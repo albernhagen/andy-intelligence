@@ -17,11 +17,12 @@ import {
   skippedCheck,
   waitingCheck,
 } from "./task-eval-checks";
-import { changeReadFromHead, changesHarness, prEvalRefusal } from "./task-eval-runs";
-import type { CaseReader } from "./task-evals";
+import { changeReadFromHead, prEvalRefusal } from "./task-eval-runs";
+import type { CaseReader } from "./task-eval-case-files";
 
 /**
- * AI-884 (ADR-0401): a platform PR that changes a harness path (`HARNESS_PATHS`) gets a task eval
+ * AI-884 (ADR-0401): a platform PR that changes a file the run reads from its head (a replayed
+ * step's procedure or result schema, `changeReadFromHead`; AI-1154, ADR-0482) gets a task eval
  * run of every case on its head commit, started by the system. One run is in flight at a time:
  * during another run, or this PR's own run on an older head, the PR waits on that run
  * (`waitingPullRequests`) and starts on its newest head when it ends. A start that loses to
@@ -148,13 +149,15 @@ async function prRefusal(
   if (!SHA.test(pr.headSha)) return { refusal: "the PR's head isn't a commit id" };
   if (!deps.codeHost) return { refusal: "the code host isn't connected" };
   const files = await deps.codeHost.listChangedFiles(deps.repo, pr.number);
-  if (!changesHarness(files)) {
+  // AI-1154 (ADR-0482): a run reads only the replayed steps' procedures and schemas from the
+  // head, so a PR changing none of them would measure main's; a listing cut short still runs.
+  if (files.complete && !changeReadFromHead(files)) {
     // AI-885: the check passes, so it can be required on every PR. Posted once per head: each
     // post adds a check run, and a reopen or a redelivered webhook would pile them up.
     if (!(await passedOnHead(deps.codeHost, deps.repo, pr.headSha))) {
       await deps.postCheck(pr.headSha, notHarnessCheck());
     }
-    return { refusal: "no agent tool or procedure file changed" };
+    return { refusal: "no file an eval run reads from the PR changed" };
   }
   return { testsChange: changeReadFromHead(files) };
 }

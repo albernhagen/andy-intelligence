@@ -16,5 +16,11 @@
     ],
     "size": "S"
   },
-  "hiddenTests": ["packages/domain/src/sync-flags.test.ts"]
+  "hiddenTests": ["packages/domain/src/sync-flags.test.ts"],
+  "checks": [
+    "node scripts/gen-exports.mjs",
+    "pnpm --filter @andy/contracts --filter @andy/domain --filter @andy/api typecheck",
+    "pnpm exec eslint packages/contracts packages/domain",
+    "pnpm exec vitest run packages/contracts packages/domain"
+  ]
 }

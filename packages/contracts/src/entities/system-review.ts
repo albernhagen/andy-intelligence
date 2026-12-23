@@ -31,7 +31,8 @@ export const SYSTEM_REVIEW_LIST_MAX = 100;
 const L = SYSTEM_REVIEW_LIMITS;
 const capped = (max: number) => z.string().trim().min(1).max(max);
 
-export const SystemReviewType = z.enum(["architecture", "security", "design", "product"]);
+/** `audit` (AI-1068): the weekly merged-PR audit, a sample of the week's merged PRs against their tickets. */
+export const SystemReviewType = z.enum(["architecture", "security", "design", "product", "audit"]);
 export type SystemReviewType = z.infer<typeof SystemReviewType>;
 
 /**
@@ -64,6 +65,11 @@ export const SystemReviewFinding = z.strictObject({
    * recorded before AI-584 and on mirrored milestone findings (their review keeps the claim).
    */
   decidedAt: Timestamp.nullable().optional(),
+  /**
+   * The merged-PR audit's finding (AI-1068): the merged ticket it is about; the ticket it becomes
+   * names it. Absent for every other type and on runs recorded before AI-1068.
+   */
+  auditedTicket: z.string().max(30).nullable().optional(),
 });
 export type SystemReviewFinding = z.infer<typeof SystemReviewFinding>;
 
@@ -204,7 +210,7 @@ export function systemReviewRunId(source: SystemReviewSource, type: SystemReview
 // ── Weekly system reviews (AI-588, ADR-0221) ────────────────────────────────────────────────
 
 /** The review types that run weekly, each as its own read-only agent step. */
-export const WEEKLY_REVIEW_TYPES = ["architecture", "design", "product"] as const;
+export const WEEKLY_REVIEW_TYPES = ["architecture", "design", "product", "audit"] as const;
 export const WeeklyReviewType = z.enum(WEEKLY_REVIEW_TYPES);
 export type WeeklyReviewType = z.infer<typeof WeeklyReviewType>;
 
@@ -213,16 +219,19 @@ export const WEEKLY_REVIEW_STEPS = {
   architecture: "architecture-review",
   design: "design-review",
   product: "product-review",
+  audit: "merged-pr-audit",
 } as const satisfies Record<WeeklyReviewType, RunStep>;
 
 /**
  * The weekly types that run: each ships with its procedure and schema in `platform/procedures/`
- * (`<step>.md`, `<step>.schema.json`). Design joined with AI-589, product with AI-590.
+ * (`<step>.md`, `<step>.schema.json`). Design joined with AI-589, product with AI-590, the
+ * merged-PR audit with AI-1068.
  */
 export const LIVE_WEEKLY_REVIEW_TYPES: readonly WeeklyReviewType[] = [
   "architecture",
   "design",
   "product",
+  "audit",
 ];
 
 /** The weekly type a run step reviews, or null for any other step. */
@@ -238,6 +247,7 @@ export const WeeklyReviewSwitches = z.strictObject({
   architecture: z.boolean(),
   design: z.boolean(),
   product: z.boolean(),
+  audit: z.boolean(),
 });
 export type WeeklyReviewSwitches = z.infer<typeof WeeklyReviewSwitches>;
 
@@ -245,6 +255,7 @@ export const DEFAULT_PROJECT_SYSTEM_REVIEWS: WeeklyReviewSwitches = {
   architecture: true,
   design: true,
   product: true,
+  audit: true,
 };
 
 /** Spread into `Project`: stored before AI-588 reads as every type on. */
@@ -289,6 +300,15 @@ export const WeeklyReviewOutput = z.object({
          */
         section: SectionId.nullable().optional(),
         proposedEdit: z.string().trim().min(1).max(SECTION_EDIT_MAX_CHARS).nullable().optional(),
+        /**
+         * AI-1068: the merged-PR audit names the merged ticket a finding is about; its ticket
+         * links to it. Other types leave it out.
+         */
+        auditedTicket: z
+          .string()
+          .regex(/^[A-Z][A-Z0-9]{0,9}-\d+$/)
+          .nullable()
+          .optional(),
       }),
     )
     .max(WEEKLY_REVIEW_FINDINGS_MAX),

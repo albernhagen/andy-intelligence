@@ -1,5 +1,5 @@
 import { DomainError } from "./errors";
-import type { CaseReader } from "./task-evals";
+import type { CaseReader } from "./task-eval-case-files";
 
 /**
  * The platform commit a task eval run starts with (AI-882, ADR-0327), and, for a branch run, the

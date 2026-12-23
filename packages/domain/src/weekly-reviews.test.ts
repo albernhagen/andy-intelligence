@@ -6,8 +6,10 @@ import {
   InMemoryRunStore,
   InMemorySystemReviewStore,
   InMemoryWatchdogQueue,
+  InMemoryReleaseNoteStore,
   InMemoryWorkTracker,
   Project as ProjectSchema,
+  ReleaseNote,
   type Project,
   type Milestone,
   type RunExecutor,
@@ -19,7 +21,17 @@ import { RunService } from "./runs";
 import { SystemReviewAlertsReader } from "./system-review-alerts";
 import { WorkflowExecutor } from "./test-executor";
 import {
+  MERGED_PR_AUDIT_SAMPLE_MAX,
+  NO_MERGED_PRS_REASON,
+  mergedPrAuditKind,
+  sampledTicketKeys,
+} from "./merged-pr-audit";
+import { SystemReviewsPage } from "./system-reviews-page";
+import { TicketService } from "./tickets";
+import {
+  WEEKLY_REVIEW_KINDS,
   WEEKLY_REVIEW_STARTS_PER_PASS,
+  WEEKLY_REVIEW_STARTS_PER_WEEK,
   WeeklyReviewService,
   finishedCutoff,
   finishedMilestone,
@@ -240,12 +252,12 @@ describe("weekly system reviews (AI-588)", () => {
 
     it("GivenTheSwitchOffOrTheProjectPausedOrNoRepo_WhenThePassRuns_ThenNothingStarts", async () => {
       await tracker.updateProject(project.id, {
-        systemReviews: { architecture: false, design: true, product: true },
+        systemReviews: { architecture: false, design: true, product: true, audit: true },
       });
       expect(await weekly.pass()).toEqual([]);
 
       await tracker.updateProject(project.id, {
-        systemReviews: { architecture: true, design: true, product: true },
+        systemReviews: { architecture: true, design: true, product: true, audit: true },
         paused: true,
       });
       expect(await weekly.pass()).toEqual([]);
@@ -258,7 +270,7 @@ describe("weekly system reviews (AI-588)", () => {
       };
       weekly = make({
         live: undefined,
-        kinds: { architecture: always, design: always, product: always },
+        kinds: { architecture: always, design: always, product: always, audit: always },
       });
       const results = await weekly.pass();
 
@@ -271,7 +283,7 @@ describe("weekly system reviews (AI-588)", () => {
       };
       weekly = make({
         live: ["design"],
-        kinds: { architecture: notUi, design: notUi, product: notUi },
+        kinds: { architecture: notUi, design: notUi, product: notUi, audit: notUi },
       });
 
       expect(await weekly.pass()).toEqual([
@@ -568,7 +580,7 @@ describe("weekly system reviews (AI-588)", () => {
         "already ran",
       );
       await tracker.updateProject(project.id, {
-        systemReviews: { architecture: false, design: true, product: true },
+        systemReviews: { architecture: false, design: true, product: true, audit: true },
       });
       await expect(weekly.runNow(await fresh(), "architecture", OWNER)).rejects.toThrow(
         "Settings → Automation",
@@ -749,15 +761,234 @@ describe("weekly system reviews (AI-588)", () => {
     });
   });
 
+  describe("merged-PR audit (AI-1068)", () => {
+    let notes: InMemoryReleaseNoteStore;
+    let merged: Ticket;
+    const audit = (over: Partial<ConstructorParameters<typeof WeeklyReviewService>[0]> = {}) => {
+      const page = new SystemReviewsPage(
+        store,
+        tracker,
+        new TicketService(tracker, null, null, () => now),
+        () => now,
+      );
+      return make({
+        live: ["audit"],
+        kinds: {
+          ...WEEKLY_REVIEW_KINDS,
+          audit: mergedPrAuditKind({ notes, tickets: tracker, now: () => now, random: () => 0 }),
+        },
+        fileFinding: (run, findingId) =>
+          page.fileFinding(
+            run,
+            findingId,
+            `agent:${run.source.kind === "weekly_review" ? run.source.runId : "x"}`,
+          ),
+        ...over,
+      });
+    };
+    const mergedNote = (pr: number, ticketKey: string | null) =>
+      ReleaseNote.parse({
+        id: `pr-${pr}`,
+        projectId: project.id,
+        prNumber: pr,
+        prUrl: `https://github.com/${REPO.fullName}/pull/${pr}`,
+        prTitle: `PR ${pr}`,
+        ticketKey,
+        ticketTitle: null,
+        risk: null,
+        mergedAt: "2026-12-08T10:00:00.000Z",
+        mergedBy: null,
+        source: "note",
+        whatChanged: null,
+        howItWorks: null,
+        needsYou: null,
+        links: [],
+        recordedAt: "2026-12-08T10:00:00.000Z",
+      });
+    const auditOutput: WeeklyReviewOutput = {
+      summary: "One of three PRs missed a criterion.",
+      notApplicable: null,
+      findings: [
+        {
+          title: "Search ignores case",
+          severity: "high",
+          evidence: "Criterion 1 vs apps/web/src/Search.tsx",
+          auditedTicket: "TRL-1",
+        },
+        { title: "No test for empty search", severity: "medium", evidence: "Search.test.tsx" },
+      ],
+    };
+
+    beforeEach(async () => {
+      notes = new InMemoryReleaseNoteStore();
+      merged = await tracker.createTicket(
+        project.id,
+        { title: "Add trail search", acceptanceCriteria: ["Search by name."] },
+        "system",
+      );
+    });
+
+    it("GivenNoPrMergedThisWeek_WhenThePassRuns_ThenItIsSkippedWithoutStartingATask", async () => {
+      weekly = audit();
+      expect(await weekly.pass()).toEqual([
+        {
+          projectId: project.id,
+          type: "audit",
+          outcome: "not_applicable",
+          reason: NO_MERGED_PRS_REASON,
+        },
+      ]);
+      expect(await runs.listActive(project.id)).toEqual([]);
+      expect((await store.get(project.id, "weekly-audit-2026-12-07"))?.source).toMatchObject({
+        runId: null,
+      });
+    });
+
+    it("GivenMergedPrsAndTheSwitchOn_WhenThePassRuns_ThenOneAuditStartsWithAtMostTheCapOfPrs", async () => {
+      for (let pr = 1; pr <= 5; pr++) await notes.put(mergedNote(pr, merged.key));
+      weekly = audit();
+      const [result] = await weekly.pass();
+
+      expect(result).toMatchObject({ type: "audit", outcome: "started" });
+      const run = await activeRun();
+      expect(run.step).toBe("merged-pr-audit");
+      const data = JSON.parse(
+        run.prompt!.split("<review-data>\n")[1]!.split("\n</review-data>")[0]!,
+      );
+      expect(data.context.prs).toHaveLength(MERGED_PR_AUDIT_SAMPLE_MAX);
+      expect(data.context.prs[0].ticket.acceptanceCriteria).toEqual(["Search by name."]);
+    });
+
+    it("GivenTheAuditSwitchOff_WhenThePassRuns_ThenNoAuditStarts", async () => {
+      await notes.put(mergedNote(1, merged.key));
+      await tracker.updateProject(project.id, {
+        systemReviews: { architecture: true, design: true, product: true, audit: false },
+      });
+      weekly = audit();
+      expect(await weekly.pass()).toEqual([]);
+      expect(await runs.listActive(project.id)).toEqual([]);
+    });
+
+    it("GivenTheWeeksStartsUsedUp_WhenThePassRuns_ThenNoFurtherAuditStarts", async () => {
+      await notes.put(mergedNote(1, merged.key));
+      weekly = audit();
+      for (let i = 0; i < WEEKLY_REVIEW_STARTS_PER_WEEK; i += 1) {
+        await weekly.pass();
+        await land((await activeRun()).id, { summary: "no findings key" });
+      }
+      expect((await weekly.pass())[0]).toMatchObject({ type: "audit", outcome: "cap_reached" });
+      expect(await runs.listActive(project.id)).toEqual([]);
+    });
+
+    it("GivenFindings_WhenTheAuditLands_ThenEachIsATicketInIdeasNamingTheMergedTicket", async () => {
+      await notes.put(mergedNote(1, merged.key));
+      weekly = audit();
+      await weekly.pass();
+      // The run service holds the service built in beforeEach, so the result is applied here.
+      const result = await weekly.applyRun(await activeRun(), auditOutput);
+
+      expect(result).toMatchObject({ summary: expect.stringContaining("2 finding(s)") });
+      const stored = await store.get(project.id, "weekly-audit-2026-12-07");
+      // The finding with no merged ticket stays open for Andy instead of filing.
+      expect(stored!.findings.map((f) => [f.status, f.auditedTicket ?? null])).toEqual([
+        ["ticketed", merged.key],
+        ["open", null],
+      ]);
+      const filed = (await tracker.listTickets(project.id)).filter((t) => t.id !== merged.id);
+      expect(filed.map((t) => t.title)).toEqual([`Audit of ${merged.key}: Search ignores case`]);
+      const first = filed.find((t) => t.title.startsWith("Audit of"))!;
+      expect(first.body).toContain(`Merged ticket: ${merged.key}`);
+      expect(first).toMatchObject({ stage: "backlog", upNextRank: null });
+      expect(stored!.findings[0]?.ticketKey).toBe(first.key);
+    });
+
+    it("GivenTheSameResultAppliedTwice_WhenItLandsAgain_ThenNoTicketIsFiledTwice", async () => {
+      await notes.put(mergedNote(1, merged.key));
+      weekly = audit();
+      await weekly.pass();
+      const run = await activeRun();
+      await weekly.applyRun(run, auditOutput);
+      const count = (await tracker.listTickets(project.id)).length;
+      expect(count).toBe(2);
+
+      await weekly.applyRun(run, auditOutput);
+      expect(await tracker.listTickets(project.id)).toHaveLength(count);
+      const stored = await store.get(project.id, "weekly-audit-2026-12-07");
+      expect(stored!.findings[0]).toMatchObject({ status: "ticketed" });
+      expect(stored!.findings[0]?.ticketKey).toBeTruthy();
+    });
+
+    it("GivenAFindingNamingATicketOutsideTheSample_WhenTheAuditLands_ThenNoTicketIsFiledForIt", async () => {
+      await notes.put(mergedNote(1, merged.key));
+      weekly = audit();
+      await weekly.pass();
+      const result = await weekly.applyRun(await activeRun(), {
+        ...auditOutput,
+        findings: [
+          { title: "Blame another", severity: "high", evidence: "x", auditedTicket: "ZZ-999" },
+        ],
+      });
+
+      expect(result).toMatchObject({ summary: expect.stringContaining("1 finding(s)") });
+      const stored = await store.get(project.id, "weekly-audit-2026-12-07");
+      expect(stored!.findings[0]).toMatchObject({ status: "open", ticketKey: null });
+      expect(stored!.findings[0]?.auditedTicket ?? null).toBeNull();
+      expect(await tracker.listTickets(project.id)).toHaveLength(1);
+    });
+
+    it("GivenAProblemTicketedInAnEarlierWeek_WhenTheAuditReportsItAgain_ThenItPointsAtThatTicket", async () => {
+      await notes.put(mergedNote(1, merged.key));
+      weekly = audit();
+      await weekly.pass();
+      await weekly.applyRun(await activeRun(), auditOutput);
+      const first = await store.get(project.id, "weekly-audit-2026-12-07");
+      const ticketKey = first!.findings[0]?.ticketKey;
+      expect(ticketKey).toBeTruthy();
+
+      now = new Date("2026-12-15T09:00:00.000Z");
+      await notes.put({ ...mergedNote(2, merged.key), mergedAt: "2026-12-14T10:00:00.000Z" });
+      weekly = audit();
+      await weekly.pass();
+      await weekly.applyRun(await activeRun(), auditOutput);
+
+      const second = await store.get(project.id, "weekly-audit-2026-12-14");
+      expect(second!.findings[0]).toMatchObject({ status: "ticketed", ticketKey });
+      expect(await tracker.listTickets(project.id)).toHaveLength(2);
+    });
+
+    it("GivenAPromptWithoutItsSample_WhenReadForKeys_ThenNoKeyIsAccepted", () => {
+      expect(sampledTicketKeys(null)).toEqual(new Set());
+      expect(sampledTicketKeys("<review-data>\nnot json\n</review-data>")).toEqual(new Set());
+      expect(
+        sampledTicketKeys(
+          '<review-data>\n{"context":{"prs":[{"ticketKey":"TRL-1"},{"ticketKey":3}]}}\n</review-data>',
+        ),
+      ).toEqual(new Set(["TRL-1"]));
+    });
+
+    it("GivenFilingFails_WhenTheAuditLands_ThenTheRunStillSucceedsAndTheFindingStaysOpen", async () => {
+      await notes.put(mergedNote(1, merged.key));
+      weekly = audit({ fileFinding: () => Promise.reject(new Error("tracker down")) });
+      await weekly.pass();
+      // The run service holds the service built in beforeEach, so the result is applied here.
+      const result = await weekly.applyRun(await activeRun(), auditOutput);
+
+      expect(result).toMatchObject({ summary: expect.stringContaining("2 finding(s)") });
+      const stored = await store.get(project.id, "weekly-audit-2026-12-07");
+      expect(stored!.findings.every((f) => f.status === "open")).toBe(true);
+    });
+  });
+
   it("GivenAProjectStoredBeforeTheSwitch_WhenRead_ThenEveryTypeIsOn", () => {
     const { systemReviews: _omit, ...older } = project;
     expect(ProjectSchema.parse(older).systemReviews).toEqual({
       architecture: true,
       design: true,
       product: true,
+      audit: true,
     });
     expect(
       ProjectSchema.parse({ ...older, systemReviews: { architecture: false } }).systemReviews,
-    ).toEqual({ architecture: false, design: true, product: true });
+    ).toEqual({ architecture: false, design: true, product: true, audit: true });
   });
 });

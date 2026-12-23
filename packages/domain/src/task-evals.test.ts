@@ -6,25 +6,16 @@ import {
   InMemoryTaskEvalStore,
   InMemoryWorkTracker,
   RoutingConfig,
-  StartTaskEvalsRequest,
-  TASK_EVAL_LIMITS,
   type Run,
   type TaskEvalCase,
+  type TaskEvalCaseResult,
   type TaskEvalRun,
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DomainError } from "./errors";
 import { RunService, STEP_LIMITS } from "./runs";
-import {
-  TASK_EVAL_CASES_DIR,
-  TaskEvalService,
-  mainBaselineOf,
-  parseCase,
-  resultOf,
-  routeKeyOf,
-  verdictOf,
-} from "./task-evals";
-import { aliasEvalView } from "./task-eval-alias-view";
+import { TASK_EVAL_CASES_DIR, parseCase } from "./task-eval-case-files";
+import { TaskEvalService, mainBaselineOf, resultOf, routeKeyOf, verdictOf } from "./task-evals";
 import { refineReadyProblem } from "./task-eval-runs";
 import { WorkflowExecutor, buildOutput } from "./test-executor";
 
@@ -75,56 +66,6 @@ const fixCase = (id: string) =>
     },
   });
 
-describe("parseCase", () => {
-  it("GivenValidCaseText_WhenParsed_ThenTheCaseWithDefaults", () => {
-    const out = parseCase("build-ai", JSON.stringify(buildCase("build-ai")));
-    expect(out).toMatchObject({ id: "build-ai", case: { fix: null, ticket: { assumptions: [] } } });
-  });
-
-  it("GivenBadCaseFiles_WhenParsed_ThenEachSaysWhy", () => {
-    expect(parseCase("x", null)).toEqual({ id: "x", problem: "the case file is gone" });
-    expect(parseCase("x", "{")).toEqual({ id: "x", problem: "the case file isn't JSON" });
-    expect(parseCase("x", JSON.stringify(buildCase("y")))).toEqual({
-      id: "x",
-      problem: "the case's id isn't its file name",
-    });
-    expect(parseCase("x", "x".repeat(TASK_EVAL_LIMITS.caseBytes + 1))).toMatchObject({
-      problem: expect.stringContaining("bytes"),
-    });
-    // A fix case must carry its PR; a build case mustn't.
-    expect(parseCase("x", JSON.stringify(buildCase("x", { step: "fix" })))).toMatchObject({
-      problem: expect.stringContaining("fix"),
-    });
-    // Hidden test paths stay inside the repo.
-    expect(
-      parseCase("x", JSON.stringify(buildCase("x", { hiddenTests: ["../etc/passwd"] }))),
-    ).toMatchObject({ problem: expect.stringContaining("hiddenTests") });
-  });
-});
-
-describe("StartTaskEvalsRequest (AI-883)", () => {
-  it("GivenBranchNames_WhenParsed_ThenOnlyPlainSameRepoBranchesPass", () => {
-    const ok = (branch: string) => StartTaskEvalsRequest.safeParse({ branch }).success;
-    expect(ok("AI-883/procedures")).toBe(true);
-    expect(ok("claude/try.1")).toBe(true);
-    // A fork's `owner:branch`, a full ref, and names git refuses.
-    for (const bad of [
-      "andy:main",
-      "refs/heads/x",
-      "a..b",
-      "a//b",
-      "a/",
-      "x.lock",
-      "/a",
-      "",
-      "a b",
-    ]) {
-      expect(ok(bad)).toBe(false);
-    }
-    expect(StartTaskEvalsRequest.parse({})).toEqual({ cases: [] });
-  });
-});
-
 describe("resultOf", () => {
   const waiting = {
     caseId: "c",
@@ -171,7 +112,7 @@ describe("resultOf", () => {
     });
   });
 
-  it("GivenACappedOrBlockedTask_WhenRecorded_ThenFailedAndMarked", () => {
+  it("GivenACappedOrBlockedTask_WhenRecorded_ThenCappedFailsAndABlockerIsMarked", () => {
     expect(
       resultOf(
         waiting,
@@ -182,12 +123,26 @@ describe("resultOf", () => {
         }),
       ),
     ).toMatchObject({ state: "failed", capped: true, failureCause: "turn_limit" });
+    // AI-1154: a blocker alone doesn't fail a case the graders passed; it is recorded.
+    const blockers = [{ kind: "sandbox", detail: "proxy blocked" }] as never;
+    expect(resultOf(waiting, task({ blockers }))).toMatchObject({
+      state: "passed",
+      blocked: true,
+      reason: null,
+    });
     expect(
       resultOf(
         waiting,
-        task({ blockers: [{ kind: "sandbox", detail: "proxy blocked" }] as never }),
+        task({
+          blockers,
+          evalGrade: { ...GOOD_GRADE, criteria: [{ met: false, why: "No cost line." }] },
+        }),
       ),
-    ).toMatchObject({ state: "failed", blocked: true, reason: "It reported a blocker." });
+    ).toMatchObject({
+      state: "failed",
+      blocked: true,
+      reason: expect.stringContaining("It reported a blocker: proxy blocked"),
+    });
   });
 
   it("GivenAFailedCheckOrUnmetCriterion_WhenGraded_ThenFailedNamingWhich", () => {
@@ -473,7 +428,7 @@ describe("TaskEvalService", () => {
     await tracker.updateProject(medi.id, { buildEnabled: true, runsAtOnce: 2 });
   });
 
-  it("GivenTwoCases_WhenStarted_ThenTheFirstRunsAsAnEvalTaskAtItsCommitAndTheSecondWaits", async () => {
+  it("GivenTwoCases_WhenStarted_ThenBothRunAtOnceAsEvalTasksAtTheirCommits (AI-1154)", async () => {
     putCase(buildCase("a-build"));
     putCase(
       buildCase("b-medi", {
@@ -486,7 +441,7 @@ describe("TaskEvalService", () => {
 
     expect(run.cases.map((c) => [c.caseId, c.state])).toEqual([
       ["a-build", "running"],
-      ["b-medi", "waiting"],
+      ["b-medi", "running"],
     ]);
     const t = await task(run.cases[0]!.runId!);
     expect(t).toMatchObject({
@@ -553,6 +508,86 @@ describe("TaskEvalService", () => {
     });
   });
 
+  it("GivenADialOfOne_WhenTwoCasesStart_ThenTheSecondWaitsAndStartsWhenTheFirstEnds (AI-1154)", async () => {
+    await tracker.updateProject(ai, { runsAtOnce: 1 });
+    putCase(buildCase("a-build"));
+    putCase(buildCase("b-build"));
+
+    const run = await evals.start(ANDY, { cases: [] });
+    expect(run.cases.map((c) => c.state)).toEqual(["running", "waiting"]);
+
+    await report(await task(run.cases[0]!.runId!));
+    expect((await store.get(run.id))!.cases.map((c) => c.state)).toEqual(["passed", "running"]);
+  });
+
+  it("GivenTwoCasesEndingAtOnce_WhenACaseWaits_ThenItStartsOnceAndTheRunEnds (AI-1154)", async () => {
+    await tracker.updateProject(ai, { runsAtOnce: 2 });
+    for (const id of ["a-build", "b-build", "c-build"]) putCase(buildCase(id));
+    const run = await evals.start(ANDY, { cases: [] });
+    expect(run.cases.map((c) => c.state)).toEqual(["running", "running", "waiting"]);
+
+    const [a, b] = [await task(run.cases[0]!.runId!), await task(run.cases[1]!.runId!)];
+    await Promise.all([report(a), report(b)]);
+    const after = (await store.get(run.id))!;
+    expect(after.cases.map((c) => c.state)).toEqual(["passed", "passed", "running"]);
+    const started = (await runStore.listActive(ai)).filter((r) => r.evalCase?.caseId === "c-build");
+    expect(started.map((r) => r.id)).toEqual([after.cases[2]!.runId]);
+
+    await report(await task(after.cases[2]!.runId!));
+    expect((await store.get(run.id))!.status).toBe("finished");
+  });
+
+  it.each([
+    { minutes: 61, state: "failed", status: "finished" },
+    { minutes: 59, state: "running", status: "running" },
+  ])(
+    "GivenAClaimNeverWrittenBack_WhenTheNextRunStartsAfter$minutes Minutes_ThenTheCaseIs$state (AI-1154)",
+    async ({ minutes, state, status }) => {
+      putCase(buildCase("a-build"));
+      const run = await evals.start(ANDY, { cases: [] });
+      const cases = [{ ...run.cases[0]!, runId: null }];
+      await store.put({ ...run, cases }, run.updatedAt);
+      now = new Date(now.getTime() + minutes * 60_000);
+
+      await evals.start(ANDY, { cases: [] }).catch(() => null);
+
+      const after = (await store.get(run.id))!;
+      expect(after.cases[0]!.state).toBe(state);
+      expect(after.status).toBe(status);
+    },
+  );
+
+  it("GivenAnotherCaseOnlyClaimed_WhenACaseHitsTheCap_ThenItFailsInsteadOfWaitingForever (AI-1154)", async () => {
+    await tracker.updateProject(ai, { runsAtOnce: 3 });
+    for (const id of ["a-build", "b-build", "c-build"]) putCase(buildCase(id));
+    const run = await evals.start(ANDY, { cases: [] });
+    const [a, b, c] = run.cases as [TaskEvalCaseResult, TaskEvalCaseResult, TaskEvalCaseResult];
+    const waiting = { ...b, state: "waiting" as const, runId: null, projectId: null };
+    const claimed = { ...c, runId: null };
+    await store.put({ ...run, cases: [a, waiting, claimed] }, run.updatedAt);
+    vi.spyOn(runs, "startEvalCase").mockRejectedValue(new DomainError("run_limit", "cap full"));
+
+    await report(await task(a.runId!));
+
+    expect((await store.get(run.id))!.cases.map((x) => x.state)).toEqual([
+      "passed",
+      "failed",
+      "running",
+    ]);
+  });
+
+  it("GivenACaseWithItsOwnChecks_WhenItStarts_ThenThePromptAndTheGradersUseThem (AI-1154)", async () => {
+    const checks = ["pnpm exec vitest run packages/domain", "pnpm -r --if-present typecheck"];
+    putCase(buildCase("a-build", { checks }));
+
+    const run = await evals.start(ANDY, { cases: [] });
+    const t = await task(run.cases[0]!.runId!);
+    expect(t.evalCase?.checks).toEqual(checks);
+    expect(t.prompt).toContain("pnpm exec vitest run packages/domain");
+    expect(t.prompt).not.toContain("pnpm run --if-present build");
+    expect((await runs.context(t.id, t.executor!)).checks).toEqual(checks);
+  });
+
   it("GivenAResultWithoutItsStepsShape_WhenReported_ThenTheCaseFails", async () => {
     putCase(buildCase("a-build"));
     const run = await evals.start(ANDY, { cases: [] });
@@ -582,11 +617,17 @@ describe("TaskEvalService", () => {
 
     await report(await task(run.cases[0]!.runId!));
 
+    // AI-1154: two cases run at once (the dial is 2); the third, not started, is skipped and
+    // the run ends once the running one ends.
+    const skipping = (await store.get(run.id))!;
+    expect(skipping.status).toBe("running");
+    expect(skipping.cases.map((c) => c.state)).toEqual(["passed", "running", "skipped"]);
+    expect(skipping.cases[2]!.reason).toMatch(/quota reserve/);
+    await report(await task(run.cases[1]!.runId!));
     const stopped = (await store.get(run.id))!;
     expect(stopped.status).toBe("stopped");
     expect(stopped.stopReason).toMatch(/80% quota reserve/);
-    expect(stopped.cases.map((c) => c.state)).toEqual(["passed", "skipped", "skipped"]);
-    expect(stopped.cases[1]!.reason).toMatch(/quota reserve/);
+    expect(stopped.cases.map((c) => c.state)).toEqual(["passed", "passed", "skipped"]);
   });
 
   it("GivenNoQuotaReading_WhenTheNextCaseWouldStart_ThenItStartsAsTheBuildQueueWould", async () => {
@@ -1019,83 +1060,5 @@ describe("TaskEvalService", () => {
       expect(note?.runId).toEqual(expect.any(String));
       expect(note?.note).toMatch(/80% quota reserve/);
     });
-  });
-});
-
-describe("aliasEvalView (AI-703)", () => {
-  const run = (over: Record<string, unknown>) =>
-    ({
-      id: "r1",
-      status: "finished",
-      cases: [{ state: "passed" }, { state: "failed" }],
-      stopReason: null,
-      verdict: null,
-      ...over,
-    }) as never;
-  const verdict = (over: Record<string, unknown> = {}) => ({
-    state: "passed",
-    passRate: 80,
-    costPerCompletedUsd: 1.5,
-    baselineRunId: "r0",
-    baselinePassRate: 100,
-    baselineCostPerCompletedUsd: 1.25,
-    reasons: [],
-    ...over,
-  });
-
-  it("GivenNoNote_ThenNull", () => {
-    expect(aliasEvalView(null, null)).toBeNull();
-  });
-
-  it("GivenNoRunStarted_ThenTheNoteSaysWhy", () => {
-    expect(aliasEvalView({ runId: null, note: "No eval run started: x" }, null)).toMatchObject({
-      state: "not_started",
-      line: "No eval run started: x",
-    });
-  });
-
-  it("GivenTheRunGoneOrRunningOrStopped_ThenItsLine", () => {
-    const note = { runId: "r1", note: null };
-    expect(aliasEvalView(note, null)?.state).toBe("gone");
-    expect(
-      aliasEvalView(
-        note,
-        run({ status: "running", cases: [{ state: "passed" }, { state: "running" }] }),
-      )?.line,
-    ).toBe("Eval run in progress: 1 of 2 cases done.");
-    expect(
-      aliasEvalView(note, run({ status: "stopped", stopReason: "the 80% quota reserve" }))?.line,
-    ).toBe("The eval run stopped: the 80% quota reserve");
-  });
-
-  it("GivenAFinishedRunWithAnEarlierRun_ThenBothSideBySide", () => {
-    expect(aliasEvalView({ runId: "r1", note: null }, run({ verdict: verdict() }))).toEqual({
-      state: "finished",
-      runId: "r1",
-      line: "New version: 80% passed, ~$1.50 per passed case. Before the move: 100% passed, ~$1.25 per passed case.",
-      passRate: 80,
-      costPerPassedUsd: 1.5,
-      before: { runId: "r0", passRate: 100, costPerPassedUsd: 1.25 },
-    });
-  });
-
-  it("GivenAFinishedRunWithNoEarlierRun_ThenItSaysThereWasNone", () => {
-    const view = aliasEvalView(
-      { runId: "r1", note: null },
-      run({
-        verdict: verdict({
-          state: "no_baseline",
-          passRate: 0,
-          costPerCompletedUsd: null,
-          baselineRunId: null,
-          baselinePassRate: null,
-          baselineCostPerCompletedUsd: null,
-        }),
-      }),
-    );
-    expect(view?.line).toBe(
-      "New version: 0% passed, no case passed. No earlier eval run on these models to compare with.",
-    );
-    expect(view?.before).toBeNull();
   });
 });

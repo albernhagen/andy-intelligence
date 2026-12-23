@@ -293,6 +293,10 @@ export const STEP_LABELS: Record<RoutedStep, RoutingLabel> = {
     name: "Weekly product review",
     description: "What shipped vs the brief → weekly product findings",
   },
+  "merged-pr-audit": {
+    name: "Weekly merged PR audit",
+    description: "A few of the week's merged PRs vs their tickets → tickets in Ideas",
+  },
   "summary-chat": {
     name: "Weekly summary",
     description: "The week's review findings → state-of-the-system summary, in one Claude turn",

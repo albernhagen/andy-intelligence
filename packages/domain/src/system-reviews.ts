@@ -13,7 +13,7 @@ import {
   type SystemReviewSource,
   type SystemReviewStore,
 } from "@andy/contracts";
-import { carryDecisions } from "./system-reviews-page";
+import { carryDecisions } from "./system-review-decisions";
 
 /**
  * System review record (AI-583, ADR-0218): fills the one store every review type writes to.

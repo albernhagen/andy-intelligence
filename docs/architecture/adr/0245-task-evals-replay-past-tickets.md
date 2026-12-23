@@ -1,6 +1,6 @@
 ---
 title: Task evals replay past tickets as real agent tasks that publish nothing, on the subscription only
-status: proposed
+status: proposed; amended by 0482 (cases run at once)
 date: 2026-12-10
 amends: 0086 (agent evals cover the review agents only)
 ---

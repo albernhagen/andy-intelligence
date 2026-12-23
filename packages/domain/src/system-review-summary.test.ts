@@ -38,7 +38,7 @@ const project = (over: Partial<Project> = {}) =>
     repos: ["o/r"],
     enabled: true,
     paused: false,
-    systemReviews: { architecture: true, design: true, product: true },
+    systemReviews: { architecture: true, design: true, product: true, audit: true },
     ...over,
   }) as Project;
 
@@ -72,7 +72,12 @@ const weekly = (
     ...over,
   });
 
-const allThree = () => [weekly("architecture"), weekly("design"), weekly("product")];
+const allThree = () => [
+  weekly("architecture"),
+  weekly("design"),
+  weekly("product"),
+  weekly("audit"),
+];
 
 const due = (over: Partial<Parameters<typeof summaryDue>[0]> = {}) =>
   summaryDue({
@@ -96,8 +101,12 @@ describe("summaryDue", () => {
   });
 
   it("GivenATypeSwitchedOff_WhenTheOthersLanded_ThenDue", () => {
-    const p = project({ systemReviews: { architecture: true, design: false, product: true } });
-    expect(due({ project: p, runs: [weekly("architecture"), weekly("product")] })).toEqual({
+    const p = project({
+      systemReviews: { architecture: true, design: false, product: true, audit: true },
+    });
+    expect(
+      due({ project: p, runs: [weekly("architecture"), weekly("product"), weekly("audit")] }),
+    ).toEqual({
       due: true,
     });
   });
@@ -142,7 +151,9 @@ describe("summaryDue", () => {
   it("GivenAPausedOrRepoLessProjectOrEveryTypeOff_WhenChecked_ThenNotDue", () => {
     expect(due({ project: project({ paused: true }) })).toMatchObject({ due: false });
     expect(due({ project: project({ repos: [] }) })).toMatchObject({ due: false });
-    const off = project({ systemReviews: { architecture: false, design: false, product: false } });
+    const off = project({
+      systemReviews: { architecture: false, design: false, product: false, audit: false },
+    });
     expect(due({ project: off })).toMatchObject({
       due: false,
       reason: "every weekly review is off",
@@ -317,7 +328,7 @@ describe("SystemReviewSummaryService", () => {
     expect(turn.mock.calls[0]?.[0]).toMatchObject({ maxMicroUsd: 500_000, maxOutputTokens: 2_000 });
     const stored = await summaries.get("p1", WEEK);
     expect(stored).toMatchObject({ status: "done", health: "good", runId: "run-9", attempts: 1 });
-    expect(stored?.reviewRunIds).toHaveLength(3);
+    expect(stored?.reviewRunIds).toHaveLength(4);
 
     // A second pass the same week writes nothing.
     expect(await service.pass()).toMatchObject([{ outcome: "not_due" }]);

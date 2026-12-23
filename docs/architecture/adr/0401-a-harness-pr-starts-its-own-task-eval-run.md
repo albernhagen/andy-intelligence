@@ -1,6 +1,6 @@
 ---
 title: A platform PR that changes the harness starts its own task eval run
-status: proposed (accepted when Andy merges AI-884's PR)
+status: proposed (accepted when Andy merges AI-884's PR); amended by 0482 (only a change to a replayed step's procedure or schema starts a run)
 date: 2026-12-21
 amends: 0245 (who starts a run), 0327 (PR runs), 0389 (where a run's procedures come from)
 ---

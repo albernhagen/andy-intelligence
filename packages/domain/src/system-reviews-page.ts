@@ -21,6 +21,7 @@ import {
 } from "@andy/contracts";
 import { DomainError } from "./errors";
 import { requireCan } from "./permissions";
+import { carryDecisions } from "./system-review-decisions";
 import { reviewTrend } from "./system-review-trends";
 import type { TicketService } from "./tickets";
 import { projectSkipReason, weekOf } from "./weekly-reviews";
@@ -74,6 +75,7 @@ const TYPE_LABEL: Record<SystemReviewType, string> = {
   security: "Security",
   design: "Design",
   product: "Product",
+  audit: "Merged PR audit",
 };
 
 const NOTE: Record<SystemReviewType, string> = {
@@ -85,6 +87,8 @@ const NOTE: Record<SystemReviewType, string> = {
     "Weekly, every project with the switch on (Settings → Automation): screens against the repo's UX rules. Not applicable without a web UI.",
   product:
     "Weekly, every project with a brief and the switch on (Settings → Automation). A milestone that finished that week is named in its input.",
+  audit:
+    "Weekly, every project with the switch on (Settings → Automation): a few of the week's merged PRs read against their tickets. Its findings become tickets in Ideas. Not applicable in a week with no merged PR linked to a ticket.",
 };
 
 /** How a review of `type` starts for `project` today (or where it is set); null when nothing can. */
@@ -224,38 +228,6 @@ function previousOfSource(
   );
 }
 
-/**
- * Carries Andy's decisions from the previous run of the same source repo onto a new security run:
- * the same risk id keeps its ticket or dismissal. Claims still in flight aren't carried. Pure.
- */
-export function carryDecisions(
-  run: SystemReviewRun,
-  previous: SystemReviewRun | null,
-): SystemReviewRun {
-  if (!previous) return run;
-  const decided = new Map(
-    previous.findings
-      .filter((f) => f.status === "dismissed" || (f.status === "ticketed" && f.ticketKey))
-      .map((f) => [f.id, f]),
-  );
-  if (decided.size === 0) return run;
-  return {
-    ...run,
-    findings: run.findings.map((f) => {
-      const d = f.status === "open" ? decided.get(f.id) : undefined;
-      return d
-        ? {
-            ...f,
-            status: d.status,
-            ticketKey: d.ticketKey,
-            reason: d.reason,
-            decidedAt: d.decidedAt,
-          }
-        : f;
-    }),
-  };
-}
-
 const notFound = (message: string) => new WorkTrackerError("not_found", message);
 
 export class SystemReviewsPage {
@@ -315,6 +287,24 @@ export class SystemReviewsPage {
     return this.decideOnRun(run, finding, decision, actor);
   }
 
+  /**
+   * AI-1068: the control plane files one finding of a merged-PR audit as a ticket in Ideas, the
+   * same way Andy's "ticket" decision does (claimed first, so it is never filed twice). No owner
+   * check: only the audit's own result reaches it, with the task's actor (`agent:<runId>`).
+   */
+  async fileFinding(
+    run: SystemReviewRun,
+    findingId: string,
+    actor: EventActor,
+  ): Promise<{ run: SystemReviewRun; ticket: Ticket | null }> {
+    if (run.type !== "audit") {
+      throw new DomainError("not_acceptable", `only the merged PR audit files its own findings`);
+    }
+    const finding = run.findings.find((f) => f.id === findingId);
+    if (!finding) throw notFound(`review ${run.id} has no finding ${findingId}`);
+    return this.decideOnRun(run, finding, { decision: "ticket" }, actor);
+  }
+
   private async decideOnRun(
     run: SystemReviewRun,
     finding: SystemReviewFinding,
@@ -362,14 +352,23 @@ export class SystemReviewsPage {
           )
         : undefined;
       const source = run.source.kind === "security_review_pr" ? ` (${run.source.url})` : "";
+      // AI-1068: an audit finding's ticket names the merged ticket it is about.
+      const audited = finding.auditedTicket ?? null;
+      const prefix =
+        run.type === "audit"
+          ? audited
+            ? `Audit of ${audited}`
+            : TYPE_LABEL.audit
+          : `${TYPE_LABEL[run.type]} review`;
       ticket =
         made ??
         (await this.tickets.create(
           projectId,
           {
-            title: `${TYPE_LABEL[run.type]} review: ${finding.title}`.slice(0, 200),
+            title: `${prefix}: ${finding.title}`.slice(0, 200),
             body: [
               `From the ${run.type} review of ${run.ranAt.slice(0, 10)}${source} ${marker}, ${finding.severity}: ${finding.id} ${finding.title}`,
+              ...(audited ? ["", `Merged ticket: ${audited}`] : []),
               ...(finding.evidence ? ["", `Evidence: ${finding.evidence}`] : []),
             ]
               .join("\n")

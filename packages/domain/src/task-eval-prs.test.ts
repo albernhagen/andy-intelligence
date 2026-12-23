@@ -11,7 +11,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DomainError } from "./errors";
 import { RunService } from "./runs";
 import { startWaitingPr, type EvalPullRequest, type PrRunDeps } from "./task-eval-prs";
-import { TASK_EVAL_CASES_DIR, TaskEvalService } from "./task-evals";
+import { TASK_EVAL_CASES_DIR } from "./task-eval-case-files";
+import { TaskEvalService } from "./task-evals";
 import { WorkflowExecutor, buildOutput } from "./test-executor";
 
 /** AI-884 (ADR-0401): a platform PR that changes the agent tool or procedures starts a run. */
@@ -173,25 +174,28 @@ describe("a platform PR that changes the harness (AI-884)", () => {
   });
 
   it.each([
-    ["platform/evals/tasks/a-build.json"],
-    [".github/workflows/claude-executor.yml"],
-    ["scripts/executor-run.mjs"],
+    ["platform/procedures/refine.md"],
+    ["platform/procedures/fix.md"],
+    ["platform/procedures/build.schema.json"],
   ])("GivenAPrChanging%s_WhenUpdated_ThenARunStarts", async (path) => {
     const p = pr(8, sha("b"));
     hostPr(p, [path]);
     expect(await evals.pullRequestUpdated(PLATFORM.fullName, p)).toMatch(/^started/);
   });
 
-  it("GivenAPrChangingNoHarnessPath_WhenUpdated_ThenNoRunStarts", async () => {
+  it("GivenAPrChangingNothingARunReads_WhenUpdated_ThenNoRunStarts (AI-1154)", async () => {
     const p = pr(9, sha("b"));
     hostPr(p, [
       "apps/api/src/main.ts",
       "platform/procedures-old.md",
-      "scripts/executor/x.mjs",
-      ".github/workflows/ci.yml",
+      "platform/procedures/ship-pr.md",
+      "platform/evals/tasks/a-build.json",
+      ".github/workflows/claude-executor.yml",
+      "scripts/executor-run.mjs",
+      "scripts/executor-checks.test.mjs",
     ]);
     expect(await evals.pullRequestUpdated(PLATFORM.fullName, p)).toBe(
-      "no run: no agent tool or procedure file changed",
+      "no run: no file an eval run reads from the PR changed",
     );
     expect(await evals.list(ANDY)).toEqual([]);
   });
@@ -258,9 +262,9 @@ describe("a platform PR that changes the harness (AI-884)", () => {
   it("GivenAPrWaitingOnAnotherRun_WhenItTurnsDraftBeforeThatRunEnds_ThenNothingStarts", async () => {
     const main = await evals.start(ANDY, { cases: [] });
     const p = pr(15, sha("b"));
-    hostPr(p, ["platform/evals/tasks/a-build.json"]);
+    hostPr(p, ["platform/procedures/build.md"]);
     expect(await evals.pullRequestUpdated(PLATFORM.fullName, p)).toBe(`waiting on ${main.id}`);
-    hostPr({ ...p, draft: true }, ["platform/evals/tasks/a-build.json"]);
+    hostPr({ ...p, draft: true }, ["platform/procedures/build.md"]);
 
     await report(await task(main.cases[0]!.runId!));
 
@@ -272,7 +276,7 @@ describe("a platform PR that changes the harness (AI-884)", () => {
     const a = pr(16, sha("b"));
     const b = pr(17, sha("c"));
     hostPr(a, ["platform/procedures/build.md"]);
-    hostPr(b, ["scripts/executor-prompt.mjs"]);
+    hostPr(b, ["platform/procedures/fix.md"]);
     await evals.pullRequestUpdated(PLATFORM.fullName, a);
     await evals.pullRequestUpdated(PLATFORM.fullName, b);
 
@@ -304,8 +308,8 @@ describe("a platform PR that changes the harness (AI-884)", () => {
 
   it.each([
     [["platform/procedures/build.md"], true],
+    // A listing cut short still starts a run, which can't show it read the change.
     [["scripts/executor-prompt.mjs", "platform/evals/tasks/a-build.json"], false],
-    [["platform/procedures/ship-pr.md", "platform/procedures/eval-judge.md"], false],
     [["platform/procedures/fix.schema.json"], true],
   ])(
     "GivenAPrChanging%s_WhenItsPassedRunMerges_ThenItIsMainsBaselineOnlyIfItReadTheChange",
@@ -316,6 +320,7 @@ describe("a platform PR that changes the harness (AI-884)", () => {
       await report(await task(first.cases[0]!.runId!));
       const p = pr(19, sha("b"));
       hostPr(p, paths);
+      if (!tested) host.pullRequests.get(19)!.files.complete = false;
       await evals.pullRequestUpdated(PLATFORM.fullName, p);
       const [prRun] = await evals.list(ANDY);
       expect(prRun!.testsChange).toBe(tested);

@@ -10,12 +10,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   FINDING_CLAIM_STALE_MS,
   SystemReviewsPage,
-  carryDecisions,
   projectSystemReviews,
   reviewStart,
   systemFindingMarker,
 } from "./system-reviews-page";
 import { TicketService } from "./tickets";
+import { carryDecisions } from "./system-review-decisions";
 
 const NOW = new Date("2026-12-06T12:00:00.000Z");
 const OWNER = "user:uid-1" as const;
@@ -97,6 +97,7 @@ describe("projectSystemReviews", () => {
       "security",
       "design",
       "product",
+      "audit",
     ]);
     const [arch, sec, design] = page.types;
     expect(sec).toMatchObject({ ageDays: 3, stale: false });
@@ -282,6 +283,13 @@ describe("SystemReviewsPage", () => {
     await expect(
       page().decide(projectId, "security-o-r-7", "R1", { decision: "ticket" }, OWNER),
     ).rejects.toThrow(/already ticketed/);
+  });
+
+  it("GivenANonAuditRun_WhenTheSystemFilesItsFinding_ThenRefused", async () => {
+    const run = (await store.get(projectId, "security-o-r-7"))!;
+    await expect(page().fileFinding(run, "R1", "agent:r1")).rejects.toThrow(
+      /only the merged PR audit/,
+    );
   });
 
   it("GivenASecurityFinding_WhenDismissed_ThenStoredWithTheReason_AndAReasonIsRequired", async () => {

@@ -26,5 +26,11 @@
         "log": "eslint packages/domain\n\n/home/runner/work/andy-intelligence/andy-intelligence/packages/domain/src/builds.ts\n  253:46  error  'executor' is not a glossary term: say 'Runs on' (the project glossary)  glossary/terms\n\n✖ 1 problem (1 error, 0 warnings)\n\n ELIFECYCLE  Command failed with exit code 1."
       }
     ]
-  }
+  },
+  "checks": [
+    "node scripts/gen-exports.mjs",
+    "pnpm --filter @andy/contracts --filter @andy/domain --filter @andy/api typecheck",
+    "pnpm exec eslint packages/contracts packages/domain",
+    "pnpm exec vitest run packages/contracts packages/domain"
+  ]
 }
