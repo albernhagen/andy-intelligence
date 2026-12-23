@@ -26,6 +26,7 @@ import {
   waitingNote,
 } from "./unowned-prs";
 import { checksState } from "./unowned-pr-checks";
+import { recommendationOf, type UnownedRecommendation } from "./unowned-recommend";
 
 const REPO = "albernhagen/andy-intelligence";
 const NOW = new Date("2026-12-10T12:00:00.000Z");
@@ -163,28 +164,59 @@ describe("tickets and notes", () => {
     expect(ownerTicket(REPO, pr, "bot").body).toContain("its branch");
   });
 
-  it("GivenEachWait_WhenNoted_ThenTheNoteNamesItAndHowToSettleIt", () => {
+  it("GivenEachWait_WhenNoted_ThenTheNoteNamesItsReasonAndExactlyOneRecommendedAction", () => {
     const pr = open(703);
     const none = { failed: [], failedAt: null, waiting: [] };
     const note = (kind: "bot" | "app" | "session", d: Parameters<typeof waitingNote>[3]) =>
       waitingNote(REPO, pr, kind, d);
-    expect(note("bot", { conflicts: true, checks: none, fixClosed: false })).toMatch(
-      /conflicts with main: ask the bot to rebase/,
-    );
-    expect(
-      note("app", { conflicts: false, checks: { ...none, failed: ["ci"] }, fixClosed: false }),
-    ).toMatch(/fix belongs in project AI/);
-    expect(
-      note("bot", { conflicts: false, checks: { ...none, failed: ["ci"] }, fixClosed: true }),
-    ).toMatch(/fix ticket closed and the PR is still open: if the fix merged, close this PR/);
-    expect(
-      note("bot", { conflicts: false, checks: { ...none, waiting: ["review"] }, fixClosed: false }),
-    ).toMatch(/review haven't passed .* re-run them/);
-    const clean = note("app", { conflicts: false, checks: none, fixClosed: false });
-    expect(clean).toMatch(
-      /^Needs you: PR #703 in .* has been open over a day and no ticket owns it/,
-    );
-    expect(clean).toMatch(/waits for a review or a merge/);
+    const cases: [string, UnownedRecommendation, RegExp][] = [
+      [note("bot", { conflicts: true, checks: none, fixClosed: false }), "rebase", /conflicts/],
+      [
+        note("session", { conflicts: true, checks: none, fixClosed: false }),
+        "merge_main",
+        /no update from main resolved it/,
+      ],
+      [note("app", { conflicts: true, checks: none, fixClosed: false }), "close", /fresh one/],
+      [
+        note("app", { conflicts: false, checks: { ...none, failed: ["ci"] }, fixClosed: false }),
+        "close",
+        /fix belongs in project AI/,
+      ],
+      [
+        note("bot", { conflicts: false, checks: { ...none, failed: ["ci"] }, fixClosed: true }),
+        "close",
+        /fix ticket closed/,
+      ],
+      [
+        note("bot", { conflicts: false, checks: { ...none, failed: ["ci"] }, fixClosed: false }),
+        "fix",
+        /ci failed/,
+      ],
+      [
+        note("bot", {
+          conflicts: false,
+          checks: { ...none, waiting: ["review"] },
+          fixClosed: false,
+        }),
+        "rerun",
+        /review haven't passed/,
+      ],
+      [
+        note("app", { conflicts: false, checks: none, fixClosed: false }),
+        "merge",
+        /review or a merge/,
+      ],
+    ];
+    for (const [text, recommended, reason] of cases) {
+      expect(text).toMatch(
+        /^Needs you: PR #703 in .* has been open over a day and no ticket owns it/,
+      );
+      expect(text).toMatch(reason);
+      expect(recommendationOf(text)).toBe(recommended);
+      // One recommendation: no "or close it" alternatives.
+      expect(text.match(/Recommended:/g)).toHaveLength(1);
+      expect(text).not.toMatch(/, or close/);
+    }
   });
 });
 
@@ -390,9 +422,10 @@ describe("UnownedPullRequests", () => {
     expect(owner!.needsYouReason).toMatchObject({ cause: "pr_unowned" });
     const link = await tracker.getLatestPullRequest(project.id, owner!.id);
     expect(link).toMatchObject({ number: 664, url: url(664), state: "open" });
+    // AI-993: green and not taken by a merge queue: the recommended merge is the button.
     expect(needsYouAction(needsYouAdvice(owner!)!, link)).toEqual({
       kind: "link",
-      label: "Open PR #664",
+      label: "Merge PR #664",
       url: url(664),
     });
 
