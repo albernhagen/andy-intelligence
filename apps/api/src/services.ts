@@ -1798,6 +1798,8 @@ export function createServices(raw: AppDeps): Services {
       {
         cache: readCache ?? undefined,
         calls: notified.codeHostCallDays ?? null,
+        // AI-942: the factory trend's improvements, from the stored change records.
+        changeRecords: deps.changeRecords ?? null,
         // AI-1064: each project's last merge and idle reason, from runs and stored PR outcomes.
         activity: deps.prOutcomes
           ? {
