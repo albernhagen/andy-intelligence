@@ -106,6 +106,8 @@ export function factoryTrend(input: {
       .reduce((n, d) => n + Object.values(d.failedByCause ?? {}).reduce((a, b) => a + b, 0), 0),
   );
   const done = doneMoves(starts, input.tickets, input.ticketEvents);
+  // A week still under way holds only part of its counts; its direction would lean "better".
+  const finished = starts.filter((s) => s + WEEK_MS <= input.to.getTime()).length;
   const series = (
     figure: FactoryFigure["figure"],
     better: FactoryFigure["better"],
@@ -114,7 +116,7 @@ export function factoryTrend(input: {
     figure,
     better,
     weeks: values,
-    direction: factoryDirection(values, better),
+    direction: factoryDirection(values.slice(0, finished), better),
   });
 
   const causes = new Map<string, number>();

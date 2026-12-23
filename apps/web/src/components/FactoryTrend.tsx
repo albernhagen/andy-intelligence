@@ -125,7 +125,7 @@ export function FactoryTrendPanel({
       figures={["ciGreenFirstTry", "reviewBlockers", "reworks", "cost"]}
       partial={partial}
       empty={null}
-      note="The last 12 weeks, oldest first. Direction compares the last 6 weeks with the first 6; a move under 10% is flat."
+      note="The last 12 weeks, oldest first. Direction compares the later half of the finished weeks with the earlier half (the week under way is left out); a move under 10% is flat."
     >
       <div className="relative overflow-x-auto">
         <table className="w-full text-sm">

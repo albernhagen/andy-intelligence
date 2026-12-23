@@ -130,6 +130,22 @@ describe("factoryTrend (AI-942)", () => {
     ]);
   });
 
+  it("GivenAFlatSeriesAndAnUnfinishedLastWeek_WhenTheTrendIsBuilt_ThenTheLastWeekIsLeftOutOfTheDirection", () => {
+    // NOW is mid-week: week 11 has only a few days of reworks so far.
+    const weeks = Array.from({ length: 12 }, (_, i) => week(i, { reworks: i === 11 ? 2 : 10 }));
+    const trend = factoryTrend({
+      weeks,
+      to: NOW,
+      runDays: [],
+      tickets: [],
+      ticketEvents: new Map(),
+      improvements: [],
+    });
+    const reworks = trend.figures.find((f) => f.figure === "reworks");
+    expect(reworks?.weeks.at(-1)).toBe(2);
+    expect(reworks?.direction).toBe("flat");
+  });
+
   it("GivenRecordsOldAndNew_WhenImprovementsAreListed_ThenOnlyTheLast60DaysShowNewestFirst", () => {
     const listed = recentImprovements(
       [
