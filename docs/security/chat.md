@@ -31,6 +31,8 @@ Never in the repo, a request, a log, a prompt or the UI. Missing or blank: the t
 - **Anchor:** `project`, `ticket:<KEY>`, `run:<id>` or `milestone:<id>`, checked by its schema and looked up inside the named project only (a run or milestone of another project is 404, as a project the caller can't read is).
 - **Input to the model:** the anchor's context pack, read again each turn: fields, the Needs-you reason and advice, the newest 20 events, the latest agent task's report, outcome and error, the PR's state; each field cut at 6,000 characters, all escaped into `<context>` as untrusted data. No hosts, no output tool, no reads: a reply only. Risk: [R-AI-645](risks/R-AI-645.md).
 - **Stored:** one conversation per anchor, `projects/{id}/chats/{anchor}` (server-only), capped (20 messages, 200,000 characters, $5).
+- **Failed task log (AI-647):** when the anchor's agent task failed on the code host, the first turn reads the end of its log through the GitHub App: one page of the workflow run's jobs, then the first failed job's log file (streamed, the end kept, at most 40,000 characters; the existing 20 MB byte cap and 20 s timeout). The text is stored on the conversation (`taskLog`, never returned by the API or MCP) and reused, so a conversation reads GitHub at most once; a failed read is stored as no log. Its last 200 lines (each cut at 500 characters) go into `<context>` as untrusted data, like the report. The repo and run id come from the stored run (`executor`), never the request. Risk: [R-AI-647](risks/R-AI-647.md).
+- **Deep link (AI-647):** a Needs-you email or digest link carries `?chat=1`; the page opens the drawer on its item with the starter offered. Nothing sends until Andy clicks, so a crafted link can't spend.
 
 ## All stored chats
 

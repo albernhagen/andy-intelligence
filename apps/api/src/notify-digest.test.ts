@@ -56,7 +56,7 @@ describe("readDigestItems", () => {
         project: "AI",
         label: "AI-1: Board",
         line: "Question: Which board?",
-        link: `${APP}/p/ai/t/AI-1`,
+        link: `${APP}/p/ai/t/AI-1?chat=1`,
         group: "decide",
       },
     ]);
@@ -186,8 +186,8 @@ describe("readDigestItems", () => {
       APP,
     );
     expect(items.map((i) => [i.kind, i.link])).toEqual([
-      ["breakdown", `${APP}/p/ai/t/AI-9`],
-      ["merge", `${APP}/p/ai/t/AI-5`],
+      ["breakdown", `${APP}/p/ai/t/AI-9?chat=1`],
+      ["merge", `${APP}/p/ai/t/AI-5?chat=1`],
       ["alert", `${APP}/p/ai/inbox`],
     ]);
     expect(items.find((i) => i.kind === "breakdown")?.line).toBe(

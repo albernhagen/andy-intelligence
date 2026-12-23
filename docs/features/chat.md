@@ -2,7 +2,7 @@
 
 A Chat button opens a right-side drawer about the item the page shows: a ticket or epic, an agent task, a milestone, or the project (AI-645, ADR-0234). Each item keeps its own conversation, resumed on open.
 
-**How it works:** each turn is one model call through the chat gateway on the `chat` step, so routing picks the model. Every turn the server reads the item again and sends its context as untrusted data: fields, why it needs Andy and the next step, its newest 20 events, its latest agent task's report and outcome, its PR's state. Conversations are stored per item (`projects/{id}/chats/{anchor}`). Replies only: the chat changes nothing (actions: AI-646).
+**How it works:** each turn is one model call through the chat gateway on the `chat` step, so routing picks the model. Every turn the server reads the item again and sends its context as untrusted data: fields, why it needs Andy and the next step, its newest 20 events, its latest agent task's report and outcome, its PR's state. When that task failed, the first turn also reads the end of its log from GitHub and keeps it on the conversation: its last 200 lines go into every turn's context, and the conversation never reads GitHub again (Start over reads it anew; AI-647). Conversations are stored per item (`projects/{id}/chats/{anchor}`). Replies only: the chat changes nothing (actions: AI-646).
 
 | What                    | How                                                                                     |
 | ----------------------- | --------------------------------------------------------------------------------------- |
@@ -13,5 +13,7 @@ A Chat button opens a right-side drawer about the item the page shows: a ticket 
 | Access                  | Owner only; an unreadable project or an item outside it reads as not found, history too |
 
 **How to use:** click **Chat** beside New in the sidebar (on a phone, in the header's menu), type, press Enter.
+
+**Chat about this (AI-647):** every Needs-you card in the inbox, a ticket's or epic's "Why it needs you" box and an agent task's page have a **Chat about this** button (on a milestone's page, the header's **Chat** opens on the milestone). It opens the drawer on that item with one starter, **Explain this and suggest a fix**: clicking it sends it; opening sends nothing. Links in Needs-you emails and the daily digest end in `?chat=1`, which opens the drawer on the linked item the same way.
 
 **API and MCP:** `GET`, `POST` (server-sent events) and `DELETE /api/projects/:id/chat` with anchor `project`, `ticket:<KEY>`, `run:<id>` or `milestone:<id>`. MCP `chat` (returns the whole reply; the web's conversation), `chat_history`, `chat_reset`. Code: `apps/web/src/components/ChatDrawer.tsx`, `apps/api/src/chat-item-service.ts`.

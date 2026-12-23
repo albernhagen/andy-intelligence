@@ -1043,6 +1043,8 @@ export function createServices(raw: AppDeps): Services {
       runs: deps.runs,
       milestones: deps.milestones ?? null,
       chats: deps.itemChats ?? new InMemoryItemChatStore(),
+      // AI-647: a failed task's log, read once per conversation.
+      codeHost: connection ? new ConnectedCodeHost(connection) : null,
     },
     chat,
     now,

@@ -3,12 +3,16 @@ import {
   WorkTrackerError,
   type ChatAnchorRef,
   type ChatEvent,
+  type CodeHost,
   type EventActor,
   type ItemChatStore,
   type ItemChatTurnResult,
   type ItemChatView,
   type MilestoneStore,
+  type Run,
   type RunStore,
+  type StoredChat,
+  type StoredChatTaskLog,
   type WorkTracker,
 } from "@andy/contracts";
 import {
@@ -20,6 +24,7 @@ import {
   itemChatMessages,
   itemChatRefusal,
   requireCan,
+  wantsTaskLog,
   type ItemChatContextInput,
 } from "@andy/domain";
 import type { ChatService } from "./chat-service";
@@ -38,6 +43,11 @@ import { storedChatTurn } from "./stored-chat";
  *
  * Caps (ADR-0028): `ITEM_CHAT_LIMITS` per conversation (messages, characters, spend), the
  * gateway's per turn and one turn in flight per project. The turn itself is `storedChatTurn`.
+ *
+ * A failed agent task's log (AI-647): when the anchor's run failed on the code host, the first
+ * turn reads the end of its log (`ITEM_CHAT_LIMITS.logChars`) and stores it on the conversation;
+ * later turns reuse it, so each conversation reads the code host at most once (the App's hourly
+ * call limit is shared). A failed read is stored too, as no log. Start over reads it again.
  */
 
 const OFF_NO_GATEWAY = "chat needs the spend ledger and a chat model";
@@ -49,6 +59,9 @@ interface Resolved {
   context: ItemChatContextInput;
 }
 
+/** The conversation as the browser and MCP see it: the stored task log stays on the server. */
+const shown = ({ taskLog: _log, ...chat }: StoredChat): StoredChat => chat;
+
 /** What the service reads the anchor from, and where it stores the conversations. */
 export interface ItemChatStores {
   tracker: Pick<
@@ -59,6 +72,8 @@ export interface ItemChatStores {
   /** Null: no milestone store in this deployment; a milestone anchor reads as not found. */
   milestones: Pick<MilestoneStore, "get"> | null;
   chats: ItemChatStore;
+  /** Null: no code host connected; a failed task's log isn't read. */
+  codeHost?: Pick<CodeHost, "workflowRunLog"> | null;
 }
 
 export class ItemChatService {
@@ -66,6 +81,7 @@ export class ItemChatService {
   private readonly runs: ItemChatStores["runs"];
   private readonly milestones: ItemChatStores["milestones"];
   private readonly store: ItemChatStore;
+  private readonly codeHost: Pick<CodeHost, "workflowRunLog"> | null;
 
   constructor(
     stores: ItemChatStores,
@@ -77,6 +93,7 @@ export class ItemChatService {
     this.runs = stores.runs;
     this.milestones = stores.milestones;
     this.store = stores.chats;
+    this.codeHost = stores.codeHost ?? null;
   }
 
   /** The anchor's conversation and whether chat is on now (and why not). */
@@ -85,7 +102,12 @@ export class ItemChatService {
     const status = this.chat
       ? await this.chat.status(projectId, "chat")
       : { on: false as const, reason: OFF_NO_GATEWAY };
-    return { anchor, label, status, chat: await this.store.get(projectId, anchor) };
+    return {
+      anchor,
+      label,
+      status,
+      chat: await this.store.get(projectId, anchor).then((c) => c && shown(c)),
+    };
   }
 
   /** Throws what `turn` would refuse before any call, so a route can answer it as plain HTTP. */
@@ -113,6 +135,7 @@ export class ItemChatService {
     const stored = await this.store.get(projectId, anchor);
     const refused = itemChatRefusal(stored, message);
     if (refused) throw new DomainError("not_acceptable", refused);
+    const taskLog = stored?.taskLog ?? (await this.readTaskLog(context.run));
 
     const result = await storedChatTurn<never, null>({
       chat: this.chat,
@@ -120,9 +143,10 @@ export class ItemChatService {
       step: "chat",
       stored,
       message,
+      ...(taskLog && !stored?.taskLog ? { keep: { taskLog } } : {}),
       system: ITEM_CHAT_SYSTEM,
       hosts: [],
-      messages: itemChatMessages(stored, itemChatContext(context), message),
+      messages: itemChatMessages(stored, itemChatContext({ ...context, taskLog }), message),
       limits: L,
       now: this.now,
       onEvent,
@@ -136,7 +160,19 @@ export class ItemChatService {
       changedReason: "the chat changed just now: send your message again",
     });
     if (result.kind !== "done") return result;
-    return { kind: "done", reply: result.reply, stop: result.stop, chat: result.chat };
+    return { kind: "done", reply: result.reply, stop: result.stop, chat: shown(result.chat) };
+  }
+
+  /** The end of a failed task's log, read once (AI-647); null when the run wants none. */
+  private async readTaskLog(run: Run | null | undefined): Promise<StoredChatTaskLog | null> {
+    if (!this.codeHost || !wantsTaskLog(run)) return null;
+    const { repo, externalId } = run.executor;
+    const text = await this.codeHost.workflowRunLog(repo, externalId, L.logChars).catch(() => null);
+    return {
+      runId: run.id,
+      text: text?.slice(-L.logChars) ?? null,
+      readAt: this.now().toISOString(),
+    };
   }
 
   /** Start over: the anchor's conversation goes. */

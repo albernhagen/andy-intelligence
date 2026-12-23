@@ -245,7 +245,8 @@ export class EmailNotifications {
         key: ticket.key,
         title: plainLine(ticket.title, 300),
         line: needsYouLine(open, ticket),
-        link: `${this.deps.appUrl}/p/${encodeURIComponent(ticket.projectId)}/t/${ticket.key}`,
+        // AI-647: the link opens the chat drawer on the ticket (`chat=1`); nothing sends.
+        link: `${this.deps.appUrl}/p/${encodeURIComponent(ticket.projectId)}/t/${ticket.key}?chat=1`,
       };
       const now = this.now();
       const outcome = await this.deps.ledger.update((s) => addPending(s, item, now));
@@ -278,7 +279,7 @@ export class EmailNotifications {
         key: epic.key,
         title: plainLine(epic.title, 300),
         line: breakdownLine(waiting),
-        link: `${this.deps.appUrl}/p/${encodeURIComponent(epic.projectId)}/t/${epic.key}#breakdown`,
+        link: `${this.deps.appUrl}/p/${encodeURIComponent(epic.projectId)}/t/${epic.key}?chat=1#breakdown`,
       };
       const now = this.now();
       const outcome = await this.deps.ledger.update((s) => addPending(s, item, now));

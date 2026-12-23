@@ -96,6 +96,7 @@ import {
   releaseAdrHoldsFrom,
 } from "../ports/work-tracker-support";
 import { applyRunPatch, buildRun, newestFirst } from "../ports/run-support";
+import { FakeWorkflowRunLogs } from "./workflow-run-logs";
 
 /** In-memory WorkTracker. Writes are synchronous, so each one is trivially atomic. */
 export class InMemoryWorkTracker implements WorkTracker {
@@ -867,6 +868,10 @@ export class InMemoryCodeHost implements CodeHost {
   async markReviewDeferred(fullName: string, number: number, comment: string): Promise<boolean> {
     return fakeMarkDeferred(this, await this.getRepo(fullName), number, comment);
   }
+
+  /** Test seam (AI-647): workflow run logs by run id, and the reads. */
+  readonly runLogs = new FakeWorkflowRunLogs();
+  workflowRunLog = (_repo: string, runId: string, max: number) => this.runLogs.read(runId, max);
 
   /** Test seam: check logs by check id. */
   readonly checkLogs = new Map<number, string>();

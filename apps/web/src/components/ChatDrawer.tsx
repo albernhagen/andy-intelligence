@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouterState } from "@tanstack/react-router";
 import { ITEM_CHAT_LIMITS, type ChatAnchorRef, type StoredChatMessage } from "@andy/contracts";
 import { Markdown } from "@/components/Markdown";
@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { anchorFromPath, useClearChat, useItemChat, useSendChat } from "@/lib/item-chat";
 import { cn } from "@/lib/utils";
+import { CHAT_STARTER, OpenChatContext, useOpenChat, type ChatTarget } from "./chat-opener";
 
 /**
  * Chat with Andy Intelligence (AI-645, ADR-0234): the Chat button and its right-side drawer.
@@ -15,24 +16,74 @@ import { cn } from "@/lib/utils";
  * project, shown as a chip Andy can clear to talk about the project instead. Each item keeps its
  * own conversation, resumed on open; nothing sends until Andy does. Outside a project there is
  * no button. The copy names no model provider.
+ *
+ * AI-647: "Chat about this" on a Needs-you item opens the drawer on that item with one starter,
+ * which sends only when clicked. A link with `chat=1` (the Needs-you email and digest) opens the
+ * drawer on its page's item the same way.
  */
-export function ChatButton({ className }: { className?: string }) {
-  const [open, setOpen] = useState(false);
-  if (!useChatPage()) return null;
+
+/**
+ * The shell's one drawer, opened by the Chat button, "Chat about this" or a `chat=1` link.
+ * Wraps the screens so any of them can open it.
+ */
+export function ChatProvider({ children }: { children: ReactNode }) {
+  const [target, setTarget] = useState<ChatTarget | null>(null);
+  useChatLink(setTarget);
   return (
-    <>
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        className={cn("h-8", className)}
-        onClick={() => setOpen(true)}
-      >
-        Chat
-      </Button>
-      <PageChat open={open} onClose={() => setOpen(false)} />
-    </>
+    <OpenChatContext.Provider value={setTarget}>
+      {children}
+      {target && (
+        <ChatDrawer
+          key={`${target.projectId}:${target.anchor}`}
+          target={target}
+          onClose={() => setTarget(null)}
+        />
+      )}
+    </OpenChatContext.Provider>
   );
+}
+
+/**
+ * A link with `chat=1` opens the drawer on its page's item, once per page visit (AI-647). The
+ * parameter stays in the address, so a reload opens it again.
+ */
+function useChatLink(open: (target: ChatTarget) => void) {
+  const location = useRouterState({ select: (s) => s.location });
+  const chat = (location.search as Record<string, unknown> | null)?.chat;
+  const handled = useRef<string | null>(null);
+  const page = anchorFromPath(location.pathname);
+  const projectId = chat === 1 || chat === "1" ? page?.projectId : undefined;
+  const anchor = page?.anchor;
+  const href = location.href;
+  useEffect(() => {
+    if (!projectId || !anchor || handled.current === href) return;
+    handled.current = href;
+    open({ projectId, anchor, starter: true });
+  }, [projectId, anchor, href, open]);
+}
+
+export function ChatButton({ className }: { className?: string }) {
+  const page = useChatPage();
+  const open = useOpenChat();
+  if (!page) return null;
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      className={cn("h-8", className)}
+      onClick={() => open({ ...page, starter: false })}
+    >
+      Chat
+    </Button>
+  );
+}
+
+/** The phone's header menu entry: the drawer on the current page's item, or null outside one. */
+export function useOpenPageChat(): (() => void) | null {
+  const page = useChatPage();
+  const open = useOpenChat();
+  return page ? () => open({ ...page, starter: false }) : null;
 }
 
 /** The current page's chat anchor, or null outside a project (no Chat there). */
@@ -41,35 +92,17 @@ export function useChatPage() {
   return anchorFromPath(pathname);
 }
 
-/**
- * The drawer on the current page's item, while `open`. The phone opens it from the header menu,
- * as its header has no room for a Chat button.
- */
-export function PageChat({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const page = useChatPage();
-  if (!page || !open) return null;
-  return <ChatDrawer projectId={page.projectId} pageAnchor={page.anchor} onClose={onClose} />;
-}
-
-function ChatDrawer({
-  projectId,
-  pageAnchor,
-  onClose,
-}: {
-  projectId: string;
-  pageAnchor: ChatAnchorRef;
-  onClose: () => void;
-}) {
-  const [anchor, setAnchor] = useState<ChatAnchorRef>(pageAnchor);
-  useEffect(() => setAnchor(pageAnchor), [pageAnchor]);
+function ChatDrawer({ target, onClose }: { target: ChatTarget; onClose: () => void }) {
+  const [anchor, setAnchor] = useState<ChatAnchorRef>(target.anchor);
   return (
     <Sheet open onOpenChange={(o) => !o && onClose()}>
       <SheetContent side="right">
         <SheetTitle>Chat with Andy Intelligence</SheetTitle>
         <Conversation
           key={anchor}
-          projectId={projectId}
+          projectId={target.projectId}
           anchor={anchor}
+          starter={target.starter && anchor === target.anchor}
           onClearAnchor={anchor === "project" ? null : () => setAnchor("project")}
         />
       </SheetContent>
@@ -83,10 +116,12 @@ type ClearChat = ReturnType<typeof useClearChat>;
 function Conversation({
   projectId,
   anchor,
+  starter,
   onClearAnchor,
 }: {
   projectId: string;
   anchor: ChatAnchorRef;
+  starter: boolean;
   onClearAnchor: (() => void) | null;
 }) {
   const view = useItemChat(projectId, anchor);
@@ -104,6 +139,20 @@ function Conversation({
     <div className="flex min-h-0 flex-1 flex-col gap-3">
       <AnchorChip label={view.data?.label ?? anchor} onClear={onClearAnchor} />
       <Log messages={messages} streaming={chat.streaming} />
+      {starter && view.data && messages.length === 0 && !chat.sending && !off && (
+        <div>
+          {/* AI-647: one click sends it; opening sent nothing. */}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-11 sm:h-8"
+            onClick={() => void chat.send(CHAT_STARTER)}
+          >
+            {CHAT_STARTER}
+          </Button>
+        </div>
+      )}
       <Notices off={off} chat={chat} errors={[chat.error, clear.error, view.error]} />
       <Composer
         id={`chat-${projectId}`}

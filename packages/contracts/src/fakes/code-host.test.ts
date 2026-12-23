@@ -259,3 +259,13 @@ describe("InMemoryCodeHost.postCheck", () => {
     ).rejects.toThrow();
   });
 });
+
+describe("InMemoryCodeHost.workflowRunLog", () => {
+  it("GivenASeededLog_WhenRead_ThenItsEndReturnsAndEachReadIsRecorded", async () => {
+    const host = new InMemoryCodeHost([]);
+    host.runLogs.logs.set("55", "start\nError: sandbox refused");
+    expect(await host.workflowRunLog(REPO, "55", 22)).toBe("Error: sandbox refused");
+    expect(await host.workflowRunLog(REPO, "56", 22)).toBeNull();
+    expect(host.runLogs.reads).toEqual(["55", "56"]);
+  });
+});
