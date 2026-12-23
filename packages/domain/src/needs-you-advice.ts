@@ -161,4 +161,9 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
     nextStep:
       "Open one of the tickets the note names and remove the other from its Blocked by. The flag clears on the next build check while a ticket of the cycle (or of its epic) is still in Ready; otherwise clear it here.",
   },
+  stalled: {
+    headline: "Its PR stalled and nothing moves it on its own",
+    nextStep:
+      "Open the PR and settle what holds it, as the note says: merge it, push a fix, or close it.",
+  },
 };

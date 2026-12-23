@@ -129,6 +129,7 @@ export const ROUTINE_CAUSES: Record<NeedsYouCause, RoutineCluster | null> = {
   pr_unowned: "unowned_prs",
   bot_pr_fix: null,
   blocker_cycle: null,
+  stalled: null,
 };
 
 /**

@@ -30,6 +30,7 @@ describe("stall repair", () => {
   let start: ReturnType<typeof vi.fn<(...args: unknown[]) => Promise<unknown>>>;
   let fileFix: ReturnType<typeof vi.fn<(...args: unknown[]) => Promise<string | null>>>;
   let updatePr: ReturnType<typeof vi.fn<(...args: unknown[]) => Promise<unknown>>>;
+  let getPr: ReturnType<typeof vi.fn<(repo: string, n: number) => Promise<unknown>>>;
   let repair: StallRepair;
 
   beforeEach(async () => {
@@ -41,12 +42,13 @@ describe("stall repair", () => {
     start = vi.fn<(...args: unknown[]) => Promise<unknown>>(async () => ({ id: "run-1" }));
     fileFix = vi.fn<(...args: unknown[]) => Promise<string | null>>(async () => "AI-900");
     updatePr = vi.fn<(...args: unknown[]) => Promise<unknown>>(async () => ({ id: "sync-1" }));
+    getPr = vi.fn(async (_repo: string, n: number) => ({ number: n, headRef: "MEDI-1/work" }));
     repair = new StallRepair({
       tracker,
       stalls,
       runs: { start } as never,
       runStore,
-      host: { getPullRequest: async (_repo: string, n: number) => ({ number: n }) as never },
+      host: { getPullRequest: getPr as never },
       syncs: { updateOwnedPr: updatePr } as never,
       fixer: { stalled: fileFix },
       now,
@@ -83,6 +85,14 @@ describe("stall repair", () => {
     await stalls.record("medi", list, [], new Date(clock).toISOString());
   }
 
+  const linkPr = (t: Ticket, n: number, repo = "albernhagen/medi") =>
+    tracker.linkPullRequest(
+      "medi",
+      t.id,
+      { number: n, url: `https://github.com/${repo}/pull/${n}`, state: "open" },
+      "system",
+    );
+
   const actionOf = async (t: Ticket) =>
     (await stalls.listOpen("medi")).find((s) => s.ticketId === t.id)?.action ?? null;
 
@@ -97,8 +107,10 @@ describe("stall repair", () => {
 
   it("GivenAStallWithAPr_WhenRepaired_ThenAnUpdateFromMainStarts", async () => {
     const t = await ticket("ready_for_review");
+    await linkPr(t, 12);
     await stalled([found(t, 12)]);
     await repair.project(await project());
+    expect(getPr).toHaveBeenCalledWith("albernhagen/medi", 12);
     expect(updatePr).toHaveBeenCalledTimes(1);
     expect(updatePr.mock.calls[0]![2]).toMatchObject({ number: 12 });
     expect(await actionOf(t)).toMatchObject({ kind: "started", step: "sync" });
@@ -136,9 +148,80 @@ describe("stall repair", () => {
     await repair.project(await project());
     const after = await tracker.getTicket("medi", t.id);
     expect(after?.needsAttention).toBe(true);
-    expect(after?.needsYouReason).toMatchObject({ kind: "system", cause: "start_failed" });
+    // No step fits: the flag offers a move out of Verifying, never a build start.
+    expect(after?.needsYouReason).toMatchObject({ kind: "system", cause: "verifying_stuck" });
+    expect(after?.needsYouReason).not.toHaveProperty("start");
     expect(JSON.stringify(after?.needsYouReason)).toContain("Plan:");
     expect(await actionOf(t)).toMatchObject({ kind: "flagged" });
+  });
+
+  it("GivenACappedBuildAndTheFixCap_WhenRepaired_ThenItIsFlaggedToStartItsBuildAgain", async () => {
+    start.mockRejectedValueOnce(new DomainError("run_limit", "MEDI-1 has 3 build tasks"));
+    fileFix.mockResolvedValueOnce(null);
+    const t = await ticket("in_progress");
+    await stalled([found(t)]);
+    await repair.project(await project());
+    expect((await tracker.getTicket("medi", t.id))?.needsYouReason).toMatchObject({
+      cause: "start_failed",
+      start: { refusedBy: "cap", step: "build" },
+    });
+  });
+
+  it("GivenAStalledAgentPr_WhenRepaired_ThenItIsFlaggedOnItsPrAndNoFixIsFiled", async () => {
+    getPr.mockResolvedValueOnce({ number: 12, headRef: "agent/MEDI-1/x" });
+    const t = await ticket("ready_for_review");
+    await linkPr(t, 12);
+    await stalled([found(t, 12)]);
+    await repair.project(await project());
+    expect(updatePr).not.toHaveBeenCalled();
+    expect(fileFix).not.toHaveBeenCalled();
+    expect((await tracker.getTicket("medi", t.id))?.needsYouReason).toMatchObject({
+      cause: "stalled",
+    });
+    expect(await actionOf(t)).toMatchObject({ kind: "flagged", step: "sync" });
+  });
+
+  it("GivenAMultiRepoProject_WhenAPrStalls_ThenItsUpdateReadsThePrInTheTicketsRepo", async () => {
+    const t = await ticket("ready_for_review");
+    await linkPr(t, 12, "albernhagen/medi-api");
+    await stalled([found(t, 12)]);
+    const both = { ...(await project()), repos: ["albernhagen/medi", "albernhagen/medi-api"] };
+    await repair.project(both);
+    expect(getPr).toHaveBeenCalledWith("albernhagen/medi-api", 12);
+    expect(updatePr).toHaveBeenCalledTimes(1);
+  });
+
+  it("GivenNoLinkedPrMatches_WhenAPrStalls_ThenNoPrIsReadByNumberAlone", async () => {
+    const t = await ticket("ready_for_review");
+    await stalled([found(t, 12)]);
+    await repair.project(await project());
+    expect(getPr).not.toHaveBeenCalled();
+    expect(updatePr).not.toHaveBeenCalled();
+    expect(await actionOf(t)).toMatchObject({ kind: "filed" });
+  });
+
+  it("GivenTheStartRecordFails_WhenRepaired_ThenNothingStarts", async () => {
+    const t = await ticket("in_progress");
+    await stalled([found(t)]);
+    vi.spyOn(stalls, "setAction").mockRejectedValueOnce(new Error("write failed"));
+    await repair.project(await project());
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it("GivenAStartMade_WhenTheLaterRecordFails_ThenTheNextCheckStartsNothingMore", async () => {
+    const t = await ticket("in_progress");
+    await stalled([found(t)]);
+    // The start is recorded before it is made; a failing write after it loses nothing.
+    const write = vi.spyOn(stalls, "setAction");
+    await repair.project(await project());
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(write.mock.invocationCallOrder[0]!).toBeLessThan(start.mock.invocationCallOrder[0]!);
+    write.mockRejectedValue(new Error("write failed"));
+    clock += HOUR;
+    await stalled([found(t)]);
+    await repair.project(await project());
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(await actionOf(t)).toMatchObject({ kind: "started", step: "build" });
   });
 
   it("GivenTheDailyCap_WhenMoreStallsWait_ThenTheRestAreFiledNotStarted", async () => {
