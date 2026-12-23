@@ -6,7 +6,6 @@
     "types": ["node"],
     "module": "ESNext",
     "moduleResolution": "Bundler",
-    "exactOptionalPropertyTypes": false,
     "esModuleInterop": true,
     "resolveJsonModule": true,
     "declaration": true,
