@@ -102,23 +102,50 @@ function literalsOverlap(a: string, b: string): boolean {
   return a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
 }
 
+const lastSegment = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
+
+/** A segment with a dot after its first character names a file (`.github` is a directory). */
+const namesFile = (segment: string): boolean => segment.lastIndexOf(".") > 0;
+
+/**
+ * AI-1164: whether two last segments could name the same file. A necessary test only: the
+ * literal text before the first `*` and after the last `*` must agree. `**`, or a plain segment
+ * that may be a directory (`src`, `.github`), can hold anything.
+ */
+function namesCanMatch(a: string, b: string): boolean {
+  const holdsAnything = (s: string) => s === "**" || (!s.includes("*") && !namesFile(s));
+  if (holdsAnything(a) || holdsAnything(b)) return true;
+  const ends = (s: string): [string, string] => {
+    const [i, j] = [s.indexOf("*"), s.lastIndexOf("*")];
+    return i < 0 ? [s, s] : [s.slice(0, i), s.slice(j + 1)];
+  };
+  const [[leadA, trailA], [leadB, trailB]] = [ends(a), ends(b)];
+  return (
+    (leadA.startsWith(leadB) || leadB.startsWith(leadA)) &&
+    (trailA.endsWith(trailB) || trailB.endsWith(trailA))
+  );
+}
+
 function pairOverlaps(a: string, b: string): boolean {
   const [globA, globB] = [a.includes("*"), b.includes("*")];
   if (!globA && !globB) return literalsOverlap(a, b);
   if (globA && globB) {
-    // Two globs: overlap unless their fixed prefixes diverge. Errs towards overlap, which
-    // only delays a run; missing an overlap would cause a conflict.
+    // Two globs: overlap unless their fixed prefixes diverge or their file names can't match.
+    // Errs towards overlap, which only delays a run; missing an overlap would cause a conflict.
     const [pa, pb] = [staticPrefix(a), staticPrefix(b)];
-    return pa.startsWith(pb) || pb.startsWith(pa);
+    return (
+      (pa.startsWith(pb) || pb.startsWith(pa)) && namesCanMatch(lastSegment(a), lastSegment(b))
+    );
   }
   const [glob, literal] = globA ? [a, b] : [b, a];
   const prefix = staticPrefix(glob);
   // The glob matches the file; the literal is a directory holding the glob's paths; or the
-  // literal may be a directory a `**` glob descends into.
+  // literal may be a directory a `**` glob descends into. A literal whose last segment has a
+  // dot names a file, which only a match covers (AI-1164).
   return (
     globMatches(glob, literal) ||
     prefix.startsWith(`${literal}/`) ||
-    (glob.includes("**") && literal.startsWith(prefix))
+    (glob.includes("**") && !namesFile(lastSegment(literal)) && literal.startsWith(prefix))
   );
 }
 

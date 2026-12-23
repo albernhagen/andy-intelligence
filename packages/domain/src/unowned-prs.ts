@@ -18,6 +18,7 @@ import { checksState, type ChecksState } from "./unowned-pr-checks";
 import type { SyncRuns } from "./sync-runs";
 import type { TicketService } from "./tickets";
 import { offerClean, type OfferUnowned } from "./unowned-offer";
+import { unownedNote, type UnownedRecommendation } from "./unowned-recommend";
 import { closeSuperseded, patchReads, supersessionOrNull } from "./unowned-prs-supersede";
 
 /**
@@ -43,8 +44,9 @@ import { closeSuperseded, patchReads, supersessionOrNull } from "./unowned-prs-s
  *   (`SyncRuns.updateOwnedPr`, its own daily cap flagged `sync_cap`).
  * - Any of the three that has been open over `WAITING_MS`, without an open fix ticket and that
  *   neither a fix nor an update from main can settle, gets its owner ticket flagged Needs-you
- *   `pr_unowned`, whose note names what it waits on and whose action opens the PR. The flag is
- *   written again only when that reason changes.
+ *   `pr_unowned`, whose note names what it waits on and ends with exactly one recommended
+ *   action, the row's primary button (AI-993, `unowned-recommend.ts`). The flag is written again
+ *   only when that note changes.
  * - The App's config proposal PR (`agent-rules/` branch, AI-1042) whose required check failed over
  *   `RULES_RED_FOR_MS` ago is closed through `CodeHost.closeProposal` (comment naming the failed
  *   checks, close, branch deleted), and its owner ticket is Cancelled. The host refuses a PR
@@ -194,27 +196,29 @@ export function waitingNote(
   const by = openedBy(pr, kind);
   const head = `PR #${pr.number} in ${repo}, opened by ${by}, has been open over a day and no ticket owns it.`;
   const names = (list: string[]) => safeChecks(list).join(", ");
-  let why: string;
-  if (detail.conflicts) {
-    why =
-      kind === "bot"
-        ? "It conflicts with main: ask the bot to rebase it (Dependabot: comment `@dependabot rebase`), or close it."
-        : kind === "session"
-          ? "It conflicts with main and the update from main didn't resolve it: merge main into its branch, or close it."
-          : "It conflicts with main: close it; the App opens a fresh one from the latest main.";
-  } else if (detail.checks.failed.length) {
-    const red = `Its required check(s) ${names(detail.checks.failed)} failed.`;
-    why = detail.fixClosed
-      ? `${red} Its fix ticket closed and the PR is still open: if the fix merged, close this PR; otherwise read the check's log, then fix it by hand or close the PR.`
-      : kind === "app"
-        ? `${red} The App writes this PR from the platform, so the fix belongs in project AI: read the check's log, file the fix there, then close or update this PR.`
-        : `${red} Read the check's log on the PR, then fix it or close the PR.`;
-  } else if (detail.checks.waiting.length) {
-    why = `Its required check(s) ${names(detail.checks.waiting)} haven't passed (cancelled, never run, or still running): re-run them from the PR's Checks tab, or close it.`;
-  } else {
-    why = "Its required checks pass, so it waits for a review or a merge: merge it, or close it.";
-  }
-  return `Needs you: ${head} ${why} Merging or closing the PR closes this ticket.`;
+  // AI-993: the reason, then exactly one recommended action (`unowned-recommend.ts`).
+  const [why, next] = ((): [string, UnownedRecommendation] => {
+    const { conflicts, checks, fixClosed } = detail;
+    if (conflicts && kind === "bot")
+      return ["It conflicts with main and a bot's branch gets no update from main.", "rebase"];
+    if (conflicts && kind === "session")
+      return ["It conflicts with main and no update from main resolved it.", "merge_main"];
+    if (conflicts)
+      return ["It conflicts with main; the App opens a fresh one from the latest main.", "close"];
+    const red = `Its required check(s) ${names(checks.failed)} failed.`;
+    if (checks.failed.length && fixClosed)
+      return [`${red} Its fix ticket closed, so the fix replaced it or can't work.`, "close"];
+    if (checks.failed.length && kind === "app")
+      return [`${red} The App writes it from the platform: a fix belongs in project AI.`, "close"];
+    if (checks.failed.length) return [`${red} No fix task is due for it.`, "fix"];
+    if (checks.waiting.length)
+      return [
+        `Its required check(s) ${names(checks.waiting)} haven't passed (cancelled, never run, or still running).`,
+        "rerun",
+      ];
+    return ["Its required checks pass and it waits for a review or a merge.", "merge"];
+  })();
+  return unownedNote(`Needs you: ${head} ${why}`, next);
 }
 
 /**

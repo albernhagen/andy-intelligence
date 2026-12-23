@@ -149,7 +149,7 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
   pr_unowned: {
     headline: "A PR no ticket owns has waited over a day",
     nextStep:
-      "Open the PR and settle what the note names: merge it, close it, or fix it. Once it merges or closes, this ticket closes itself.",
+      "Do the note's recommended action on the PR (the button). Once the PR merges or closes, this ticket closes itself.",
   },
   bot_pr_fix: {
     headline: "A PR no ticket owns is red and its fix task didn't start",
