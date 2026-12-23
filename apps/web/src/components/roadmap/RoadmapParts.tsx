@@ -278,8 +278,8 @@ export function CountChips({ counts }: { counts: Counts }) {
 
 /**
  * AI-783: marks an approved milestone done by hand, or unmarks it. For finished work with no
- * epics, which the roadmap can't count as done. Shown only for an approved milestone that has no
- * epics or is already marked.
+ * epics, which the roadmap can't count as done. Shown for an approved milestone with no epics,
+ * and for any milestone already marked.
  */
 export function MarkDoneButton({
   projectId,
@@ -291,7 +291,8 @@ export function MarkDoneButton({
   epicCount: number;
 }) {
   const set = useSetMilestoneDone(projectId);
-  if (m.status !== "approved" || (epicCount > 0 && !m.markedDone)) return null;
+  // A mark stays unmarkable in any status, so parking a milestone can't strand it.
+  if (!m.markedDone && (m.status !== "approved" || epicCount > 0)) return null;
   return (
     <span className="inline-flex flex-wrap items-center gap-2">
       <ActionButton
@@ -316,27 +317,35 @@ export function MarkDoneButton({
 export function StatusPick({
   projectId,
   milestone: m,
+  epicCount,
 }: {
   projectId: string;
-  milestone: Pick<Milestone, "id" | "name" | "status">;
+  milestone: Pick<Milestone, "id" | "name" | "status" | "markedDone">;
+  /** Given, the pick is followed by the hand "Mark done" control (AI-783). */
+  epicCount?: number;
 }) {
   const set = useSetMilestoneStatus(projectId);
   return (
-    <div className={cn("space-y-1", set.isPending && "opacity-60")}>
-      <Segmented
-        label={`Status of ${m.name}`}
-        value={m.status}
-        options={MilestoneStatus.options.map((s) => ({
-          value: s,
-          label: MILESTONE_STATUS[s].label,
-        }))}
-        onChange={(status) => {
-          if (status !== m.status && !set.isPending) set.mutate({ milestoneId: m.id, status });
-        }}
-      />
-      {/* Keyed by the click: a second refusal with the same words is a new alert, so it shows
+    <>
+      <div className={cn("space-y-1", set.isPending && "opacity-60")}>
+        <Segmented
+          label={`Status of ${m.name}`}
+          value={m.status}
+          options={MilestoneStatus.options.map((s) => ({
+            value: s,
+            label: MILESTONE_STATUS[s].label,
+          }))}
+          onChange={(status) => {
+            if (status !== m.status && !set.isPending) set.mutate({ milestoneId: m.id, status });
+          }}
+        />
+        {/* Keyed by the click: a second refusal with the same words is a new alert, so it shows
           and is announced again rather than looking like nothing happened. */}
-      {set.error && <QueryError key={set.submittedAt} error={set.error} />}
-    </div>
+        {set.error && <QueryError key={set.submittedAt} error={set.error} />}
+      </div>
+      {epicCount !== undefined && (
+        <MarkDoneButton projectId={projectId} milestone={m} epicCount={epicCount} />
+      )}
+    </>
   );
 }
