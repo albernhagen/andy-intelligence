@@ -9,7 +9,7 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import { DomainError } from "./errors";
-import { requireCan } from "./permissions";
+import { isOwner, requireCan } from "./permissions";
 import {
   classifyScope,
   lessonsElsewhere,
@@ -34,6 +34,9 @@ export interface PlatformFeedbackOptions {
 
 /** Tries to link a filed ticket to its change before giving up (AI-567). */
 export const ATTACH_TRIES = 3;
+
+/** A routed change with no ticket can't be kept this soon: its filing may still be in flight. */
+export const KEEP_GUARD_MS = 2 * 60 * 1000;
 
 function log(message: string, fields: Record<string, unknown>) {
   console.log(
@@ -74,6 +77,11 @@ export class PlatformFeedback {
     const change = await this.changes.get(id);
     if (!change) throw new DomainError("invalid_reference", `config change ${id} not found`);
     requireCan(actor, "change_project_settings", change.projectId);
+    // Filing into the platform project is owner-only on its own: project members (AI-18) with
+    // settings rights on a managed project must not file into project AI.
+    if (!isOwner(actor)) {
+      throw new DomainError("forbidden", "only the owner can switch a proposal's scope");
+    }
     const platform = this.platform;
     if (change.scopeLocked) {
       throw new DomainError(
@@ -83,6 +91,7 @@ export class PlatformFeedback {
     }
     if (change.status === "routed") {
       if (scope === "platform") return change;
+      this.refuseKeepWhileFiling(change);
       const reopened = await this.changes.unroute(id, "Andy kept it in this project.");
       await this.commentKept(reopened, actor);
       log("platform feedback kept in project", { id, projectId: change.projectId, actor });
@@ -104,6 +113,16 @@ export class PlatformFeedback {
         ? change
         : await this.changes.setScope(id, "platform", "Andy sent it to the platform.");
     return this.fileAndRoute(sent, actor);
+  }
+
+  /** Refuses Keep on a routed change with no ticket in its first `KEEP_GUARD_MS` (AI-601). */
+  private refuseKeepWhileFiling(change: ConfigChange): void {
+    if (change.platformTicket || !change.decidedAt) return;
+    if (this.now().getTime() - Date.parse(change.decidedAt) >= KEEP_GUARD_MS) return;
+    throw new DomainError(
+      "not_acceptable",
+      `config change ${change.id} is still being filed; try again in a couple of minutes`,
+    );
   }
 
   /** Accept on platform-scoped changes (AI-567): each is filed as its own ticket. */

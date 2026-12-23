@@ -230,6 +230,34 @@ describe("ConfigProposals platform feedback", () => {
     });
   });
 
+  it("GivenAutopilot_WhenSwitchingToPlatform_ThenForbiddenAndNothingFiled", async () => {
+    const { service, findings, medi, repeated, aiTickets } = await setup();
+    findings.add(...repeated(medi.id));
+    await service.sweep(medi.id);
+
+    await expect(service.setScope("cc-1", "platform", "autopilot")).rejects.toMatchObject({
+      code: "forbidden",
+    });
+    expect(await aiTickets()).toEqual([]);
+  });
+
+  it("GivenARoutedChangeWithNoTicketYet_WhenKeptWithin2Minutes_ThenRefusedUntilItsOlder", async () => {
+    const { service, findings, changes, medi, repeated, advance } = await setup();
+    findings.add(...repeated(medi.id));
+    await service.sweep(medi.id);
+    await changes.route("cc-1", "user:uid-1", NOW.toISOString());
+    advance(60_000);
+
+    await expect(service.setScope("cc-1", "project", "user:uid-1")).rejects.toMatchObject({
+      code: "not_acceptable",
+    });
+
+    advance(61_000);
+    expect(await service.setScope("cc-1", "project", "user:uid-1")).toMatchObject({
+      status: "pending",
+    });
+  });
+
   it("GivenMixedScopes_WhenAcceptedTogether_ThenRefused", async () => {
     const { service, findings, changes, ai, medi, repeated } = await setup();
     findings.add(
@@ -292,7 +320,8 @@ describe("ConfigProposals platform feedback", () => {
   });
 
   it("GivenAttachKeepsFailing_WhenSent_ThenOneTicketWithACommentAndTheChangeStaysRouted", async () => {
-    const { service, tracker, findings, changes, ai, medi, repeated, aiTickets } = await setup();
+    const { service, tracker, findings, changes, ai, medi, repeated, aiTickets, advance } =
+      await setup();
     findings.add(...repeated(medi.id));
     await service.sweep(medi.id);
     vi.spyOn(console, "error").mockImplementation(() => {});
@@ -306,7 +335,8 @@ describe("ConfigProposals platform feedback", () => {
     expect(await changes.get("cc-1")).toMatchObject({ status: "routed", platformTicket: null });
     const events = await tracker.listEvents(ai.id, ticket!.id);
     expect(events.some((e) => e.kind === "comment" && e.body?.includes("cc-1"))).toBe(true);
-    // Reopening it still works, and files nothing new.
+    // After the 2-minute guard, reopening works and files nothing new.
+    advance(121_000);
     expect(await service.setScope("cc-1", "project", "user:uid-1")).toMatchObject({
       status: "pending",
     });
