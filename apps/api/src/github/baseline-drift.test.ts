@@ -5,6 +5,7 @@ import {
   InMemoryCodeHost,
   InMemoryWorkTracker,
   type Project,
+  type QueuedCheck,
 } from "@andy/contracts";
 import { parseReleaseNote } from "@andy/domain";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -467,6 +468,102 @@ describe("BaselineDriftService.autoUpdate (ADR-0202)", () => {
       { repo: "albernhagen/gone", result: "failed", error: "the App isn't installed" },
     ]);
     expect(await new BaselineDriftService(tracker, null).autoUpdate()).toEqual([]);
+  });
+});
+
+describe("BaselineDriftService: one retry of a failed automatic update (AI-1059)", () => {
+  const NOW = new Date("2026-12-04T00:00:00Z");
+  let host: InMemoryCodeHost;
+  let tracker: InMemoryWorkTracker;
+  let queued: QueuedCheck[];
+  let red: string[] | null;
+  let service: BaselineDriftService;
+  let projectId: string;
+
+  const limited = () => Object.assign(new Error("API rate limit exceeded"), { status: 403 });
+
+  beforeEach(async () => {
+    host = new InMemoryCodeHost([repo(BASELINE_SOURCE), repo(TARGET)]);
+    host.branches.set(`${BASELINE_SOURCE.toLowerCase()}#main`, SOURCE_TIP);
+    host.repoFiles.set(BASELINE_SOURCE.toLowerCase(), sourceFiles());
+    host.repoFiles.set(TARGET, new Map([["package.json", "{}\n"]]));
+    tracker = new InMemoryWorkTracker();
+    projectId = (await tracker.createProject({ name: "Web", key: "WEB", repos: [TARGET] })).id;
+    queued = [];
+    red = null;
+    const retry = {
+      queue: {
+        scheduleCheck: async (c: QueuedCheck) => {
+          queued.push(c);
+          return "scheduled" as const;
+        },
+      },
+      limitedUntil: () => new Date("2026-12-04T00:30:00Z"),
+      now: () => NOW,
+    };
+    service = new BaselineDriftService(tracker, host, () => NOW, null, null, null, {
+      retry,
+      mainRed: async () => red,
+    });
+  });
+
+  const failure = async () => {
+    const status = await service.read(projectId);
+    const r = status.repos[0]!;
+    return r.state === "read" ? r.updateFailure : undefined;
+  };
+
+  it("GivenGitHubsLimit_WhenTheUpdateFails_ThenOneRetryIsQueuedAfterTheReset", async () => {
+    vi.spyOn(host, "proposeFiles").mockRejectedValueOnce(limited());
+    expect(await service.autoUpdate()).toEqual([
+      expect.objectContaining({ repo: TARGET, result: "failed", cause: "rate_limit" }),
+    ]);
+    expect(queued).toEqual([{ kind: "update_retry", projectId, at: "2026-12-04T00:31:00.000Z" }]);
+    expect(await failure()).toEqual(
+      expect.objectContaining({ cause: "rate_limit", retryAt: "2026-12-04T00:31:00.000Z" }),
+    );
+    // The retry after the reset opens the PR and clears the failure.
+    expect(await service.retryUpdate(projectId)).toEqual([
+      expect.objectContaining({ repo: TARGET, result: "opened" }),
+    ]);
+    expect(queued).toHaveLength(1);
+  });
+
+  it("GivenARedDefaultBranch_WhenTheUpdateRuns_ThenNoPrOpensAndOneRetryIsQueued", async () => {
+    red = ["ci / test"];
+    expect(await service.autoUpdate()).toEqual([
+      expect.objectContaining({ repo: TARGET, result: "failed", cause: "red_main" }),
+    ]);
+    expect(host.baselineProposals).toHaveLength(0);
+    expect(queued).toEqual([{ kind: "update_retry", projectId, at: "2026-12-04T01:00:00.000Z" }]);
+  });
+
+  it("GivenTheRetryFailsToo_WhenItRuns_ThenTheRowShowsTheCauseAndNoOtherRetryIsQueued", async () => {
+    red = ["ci / test"];
+    await service.autoUpdate();
+    expect(await service.retryUpdate(projectId)).toEqual([
+      expect.objectContaining({ result: "failed", cause: "red_main" }),
+    ]);
+    expect(queued).toHaveLength(1);
+    expect(await failure()).toEqual({
+      cause: "red_main",
+      error: "failing checks: ci / test",
+      retryAt: null,
+      retried: true,
+    });
+  });
+
+  it("GivenACauseThatDoesntClear_WhenTheUpdateFails_ThenItIsNotRetried", async () => {
+    vi.spyOn(host, "proposeFiles").mockRejectedValue(new Error("HTTP 500: boom"));
+    expect(await service.autoUpdate()).toEqual([
+      expect.objectContaining({ result: "failed", cause: "other" }),
+    ]);
+    expect(queued).toEqual([]);
+    expect(await failure()).toEqual(
+      expect.objectContaining({ cause: "other", retryAt: null, retried: false }),
+    );
+    // A queued retry from another failure leaves this repo alone.
+    expect(await service.retryUpdate(projectId)).toEqual([]);
   });
 });
 

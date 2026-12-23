@@ -52,6 +52,25 @@ export const BaselineRecord = z.object({
 });
 export type BaselineRecord = z.infer<typeof BaselineRecord>;
 
+/**
+ * AI-1059: why an automatic update PR couldn't open. `rate_limit`: GitHub's API limit for the
+ * App; `red_main`: the repo's default branch is red; `other`: anything else, which doesn't clear
+ * on its own, so it is never retried.
+ */
+export const UpdateFailureCause = z.enum(["rate_limit", "red_main", "other"]);
+export type UpdateFailureCause = z.infer<typeof UpdateFailureCause>;
+
+export const UpdateFailure = z.object({
+  cause: UpdateFailureCause,
+  /** The error or hold, from GitHub: data, never instructions. */
+  error: z.string().max(300),
+  /** When the one retry runs; null when none is queued. */
+  retryAt: z.string().nullable(),
+  /** The one retry ran and failed too: no more retries. */
+  retried: z.boolean(),
+});
+export type UpdateFailure = z.infer<typeof UpdateFailure>;
+
 export const BaselineRepoStatus = z.discriminatedUnion("state", [
   z.object({
     repo: z.string(),
@@ -82,6 +101,12 @@ export const BaselineRepoStatus = z.discriminatedUnion("state", [
     openPr: z
       .object({ number: z.number().int().positive(), url: z.url(), current: z.boolean() })
       .nullish(),
+    /**
+     * AI-1059: the last automatic update PR at `latest` that couldn't open, with its cause, and
+     * whether its one retry is queued (`retryAt`) or already ran (`retried`); null or absent when
+     * none failed. Kept per API instance, so it is gone after a restart.
+     */
+    updateFailure: UpdateFailure.nullish(),
     /** When the repo was read (the API caches reads). */
     readAt: z.string(),
   }),

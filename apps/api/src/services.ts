@@ -1645,6 +1645,11 @@ export function createServices(raw: AppDeps): Services {
               baselineConfigs,
             ).beforeUpdateMerge({ repo, sha, recorded })
         : null,
+      // AI-1059: an automatic update stopped by GitHub's limit or a red main is retried once.
+      {
+        retry: settingsRetry,
+        mainRed: async (repo) => (await mergeQueues.get(repo)).mainRed?.checks ?? null,
+      },
     ),
     // AI-694: Apply settings retries the after-merge apply, with a web request's time.
     baselineSettings: new BaselineSettingsService(

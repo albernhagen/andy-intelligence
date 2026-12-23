@@ -190,4 +190,28 @@ describe("groupRollouts", () => {
     expect(version?.projects.map((p) => p.projectId)).toEqual(["medi"]);
     expect(version?.counts.applied).toBe(1);
   });
+
+  it("shows a failed automatic update's cause: in progress while its retry waits, failed after it (AI-1059)", () => {
+    const failing = (
+      updateFailure: NonNullable<Extract<BaselineRepoStatus, { state: "read" }>["updateFailure"]>,
+    ) =>
+      project("medi", [
+        read("a/medi", { upToDate: false, drift: [differs], appFixable: 1, updateFailure }),
+      ]);
+    const base = { cause: "rate_limit" as const, error: "API rate limit exceeded" };
+    const [waiting] = groupRollouts([
+      failing({ ...base, retryAt: "2026-12-23T01:00:00.000Z", retried: false }),
+    ]);
+    expect(waiting?.projects[0]).toEqual(
+      expect.objectContaining({
+        state: "in_progress",
+        note: "a/medi: the update PR couldn't open: GitHub's API limit for the App: API rate limit exceeded; the App tries once more at 2026-12-23T01:00:00.000Z",
+      }),
+    );
+    const [after] = groupRollouts([failing({ ...base, retryAt: null, retried: true })]);
+    expect(after?.projects[0]?.state).toBe("failed");
+    expect(after?.projects[0]?.note).toContain(
+      "the one retry failed too, so it isn't retried again",
+    );
+  });
 });

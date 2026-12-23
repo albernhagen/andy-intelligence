@@ -765,6 +765,10 @@ export const QueuedCheck = z.discriminatedUnion("kind", [
     attempt: z.number().int().min(2).max(SETTINGS_RETRY_ATTEMPTS_MAX),
     at: Timestamp,
   }),
+  // AI-1059: a project's automatic platform files update tried once more after it failed for a
+  // cause that clears on its own (GitHub's API limit, a red default branch). One per project and
+  // minute of `at`; the retry itself queues none.
+  z.object({ kind: z.literal("update_retry"), projectId: CheckSubject, at: Timestamp }),
 ]);
 export type QueuedCheck = z.infer<typeof QueuedCheck>;
 
@@ -813,6 +817,7 @@ const CHECK_KEYS: CheckKeys = {
   config_accept: (c, second) => `config-accept-${c.changeId}-${second}`,
   // One per project, try and minute: repos limited in one apply queue one retry.
   settings_retry: (c, _second, minute) => `settings-retry-${c.projectId}-${c.attempt}-${minute}`,
+  update_retry: (c, _second, minute) => `update-retry-${c.projectId}-${minute}`,
 };
 
 /** The idempotency key of a queued check (also its task name on the queue). */
