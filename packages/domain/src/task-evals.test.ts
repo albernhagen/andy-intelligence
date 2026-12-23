@@ -586,6 +586,19 @@ describe("TaskEvalService", () => {
     expect(saved!.cases[0]).toMatchObject({ state: "waiting", runId: null });
   });
 
+  it("GivenTheResetWriteFails_WhenAnUnexpectedStartErrorHits_ThenTheStartErrorIsRethrown (AI-1157)", async () => {
+    putCase(buildCase("a-build"));
+    vi.spyOn(runs, "startEvalCase").mockRejectedValue(new Error("store down"));
+    const put = store.put.bind(store);
+    let calls = 0;
+    vi.spyOn(store, "put").mockImplementation(async (...args) => {
+      if (++calls > 2) throw new Error("write failed");
+      return put(...args);
+    });
+
+    await expect(evals.start(ANDY, { cases: [] })).rejects.toThrow("store down");
+  });
+
   it("GivenACaseWithItsOwnChecks_WhenItStarts_ThenThePromptAndTheGradersUseThem (AI-1154)", async () => {
     const checks = ["pnpm exec vitest run packages/domain", "pnpm -r --if-present typecheck"];
     putCase(buildCase("a-build", { checks }));

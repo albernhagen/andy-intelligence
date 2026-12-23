@@ -368,7 +368,11 @@ export class TaskEvalService {
       } catch (err) {
         if (!(err instanceof DomainError)) {
           // AI-1157: free the claim so the run isn't held until the stale-claim sweep.
-          await writeCase(this.store, (r) => this.stamp(r), current.id, i, { state: "waiting" });
+          // If the reset write fails too (the store is likely down), the start error still wins;
+          // the stale-claim sweep then clears the claim.
+          await writeCase(this.store, (r) => this.stamp(r), current.id, i, {
+            state: "waiting",
+          }).catch(() => undefined);
           throw err;
         }
         // A full cap while a started case runs (a claim holds no slot): wait for a case to end.
