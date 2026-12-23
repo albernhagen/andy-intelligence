@@ -168,6 +168,7 @@ import { measureReads, meterReads } from "./read-meter";
 import { PullRequestMerger } from "./merge";
 import { SetupChecklistReader } from "./setup";
 import { BaselineDriftService } from "./github/baseline-drift";
+import { liveMainRed } from "./github/update-failures";
 import { BUNDLED_BASELINE_CATALOG } from "./baseline-config";
 import { NextActionsReader } from "./next-actions";
 import { OnboardingReader } from "./onboarding";
@@ -1648,7 +1649,7 @@ export function createServices(raw: AppDeps): Services {
       // AI-1059: an automatic update stopped by GitHub's limit or a red main is retried once.
       {
         retry: settingsRetry,
-        mainRed: async (repo) => (await mergeQueues.get(repo)).mainRed?.checks ?? null,
+        mainRed: async (repo) => liveMainRed(await mergeQueues.get(repo), now()),
       },
     ),
     // AI-694: Apply settings retries the after-merge apply, with a web request's time.

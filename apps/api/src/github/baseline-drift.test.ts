@@ -19,6 +19,7 @@ import {
 } from "./baseline-drift";
 import { autoUpdateStart } from "./baseline-update";
 import { BASELINE_SOURCE } from "./registration";
+import { liveMainRed } from "./update-failures";
 
 const ROOT = new URL("../../../../", import.meta.url);
 const SOURCE_TIP = "e".repeat(40);
@@ -565,6 +566,82 @@ describe("BaselineDriftService: one retry of a failed automatic update (AI-1059)
     // A queued retry from another failure leaves this repo alone.
     expect(await service.retryUpdate(projectId)).toEqual([]);
   });
+
+  it("GivenTheProjectReadFails_WhenTheRetryRuns_ThenItReturnsWithoutThrowing", async () => {
+    vi.spyOn(tracker, "getProject").mockRejectedValueOnce(new Error("firestore unavailable"));
+    await expect(service.retryUpdate(projectId)).resolves.toEqual([]);
+    expect(queued).toEqual([]);
+  });
+
+  it("GivenTheRetrysSourceReadHitsTheLimit_WhenItFails_ThenTheRowShowsTheCauseAsRetried", async () => {
+    vi.spyOn(host, "proposeFiles").mockRejectedValueOnce(limited());
+    await service.autoUpdate();
+    vi.spyOn(host, "branchSha").mockRejectedValueOnce(limited());
+    expect(await service.retryUpdate(projectId)).toEqual([
+      expect.objectContaining({ repo: TARGET, result: "failed", cause: "rate_limit" }),
+    ]);
+    expect(queued).toHaveLength(1);
+    expect(await failure()).toEqual(
+      expect.objectContaining({ cause: "rate_limit", retryAt: null, retried: true }),
+    );
+  });
+
+  it("GivenTheRetryFailsForAnotherCause_WhenItRuns_ThenTheRowSaysTheRetryRan", async () => {
+    vi.spyOn(host, "proposeFiles").mockRejectedValueOnce(limited());
+    await service.autoUpdate();
+    vi.spyOn(host, "proposeFiles").mockRejectedValueOnce(new Error("HTTP 500: boom"));
+    await service.retryUpdate(projectId);
+    expect(await failure()).toEqual(
+      expect.objectContaining({ cause: "other", retryAt: null, retried: true }),
+    );
+  });
+
+  it("GivenTheConfigReadHitsTheLimit_WhenTheUpdateRuns_ThenOneRetryIsQueued", async () => {
+    const configs = { get: vi.fn().mockRejectedValue(limited()) };
+    const withConfigs = new BaselineDriftService(tracker, host, () => NOW, null, configs, null, {
+      retry: {
+        queue: {
+          scheduleCheck: async (c: QueuedCheck) => {
+            queued.push(c);
+            return "scheduled" as const;
+          },
+        },
+        limitedUntil: () => null,
+        now: () => NOW,
+      },
+      mainRed: async () => null,
+    });
+    expect(await withConfigs.autoUpdate()).toEqual([
+      expect.objectContaining({ repo: TARGET, result: "failed", cause: "rate_limit" }),
+    ]);
+    expect(queued).toEqual([{ kind: "update_retry", projectId, at: "2026-12-04T00:16:00.000Z" }]);
+  });
+});
+
+describe("liveMainRed (AI-1059)", () => {
+  const NOW = new Date("2026-12-04T00:00:00Z");
+  const hold = (since: string) => ({ since, checks: ["ci / test"], raisedAt: null, sha: null });
+  const entry = { number: 1 } as never;
+
+  it("GivenAHeldQueueWithAWaitingEntry_WhenRead_ThenItReturnsTheFailingChecks", () => {
+    expect(liveMainRed({ entries: [entry], mainRed: hold("2026-12-03T23:00:00Z") }, NOW)).toEqual([
+      "ci / test",
+    ]);
+  });
+
+  it("GivenAStoredHoldWithAnEmptyQueue_WhenRead_ThenItIsStale", () => {
+    expect(liveMainRed({ entries: [], mainRed: hold("2026-12-03T23:00:00Z") }, NOW)).toBeNull();
+  });
+
+  it("GivenAHoldOlderThanTheCap_WhenRead_ThenItIsStale", () => {
+    expect(
+      liveMainRed({ entries: [entry], mainRed: hold("2026-12-02T00:00:00Z") }, NOW),
+    ).toBeNull();
+  });
+
+  it("GivenNoHold_WhenRead_ThenMainIsNotRed", () => {
+    expect(liveMainRed({ entries: [entry], mainRed: null }, NOW)).toBeNull();
+  });
 });
 
 describe("BaselineDriftService with a platform files configuration (AI-585)", () => {
@@ -794,7 +871,7 @@ describe("BaselineDriftService with a platform files configuration (AI-585)", ()
     });
     await expect(service.openUpdate(project.id, TARGET, OWNER)).rejects.toThrow("firestore down");
     expect(await service.autoUpdate()).toEqual([
-      { repo: TARGET, result: "failed", error: "firestore down" },
+      { repo: TARGET, result: "failed", error: "firestore down", cause: "other" },
     ]);
     expect(host.baselineProposals).toEqual([]);
   });

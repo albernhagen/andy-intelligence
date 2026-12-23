@@ -1,5 +1,6 @@
 import type {
   BaselineRepoStatus,
+  MergeQueueState,
   Project,
   UpdateFailure,
   UpdateFailureCause,
@@ -34,6 +35,24 @@ const errorText = (err: unknown) =>
 export interface UpdateRetryDeps {
   retry: SettingsRetry;
   mainRed: (repo: string) => Promise<string[] | null>;
+}
+
+/** A red-main hold older than this is stale: it no longer stops an automatic update. */
+export const MAIN_RED_STALE_MS = 24 * 60 * 60_000;
+
+/**
+ * The failing checks of a repo's red-main hold that is still live, else null. The merge queue
+ * releases a hold only when it judges an entry (ADR-0154) or empties, so a hold with no entry
+ * waiting, or one older than `MAIN_RED_STALE_MS`, is stale and doesn't block the update.
+ */
+export function liveMainRed(
+  q: Pick<MergeQueueState, "entries" | "mainRed">,
+  now: Date,
+): string[] | null {
+  const hold = q.mainRed;
+  if (!hold || q.entries.length === 0) return null;
+  if (now.getTime() - Date.parse(hold.since) > MAIN_RED_STALE_MS) return null;
+  return hold.checks;
 }
 
 /** One repo's failed automatic update at a source commit. */
@@ -111,7 +130,8 @@ export class UpdateFailures {
         retryAt = queued.get(projectId) ?? (await this.queueRetry(projectId, cause, attempt));
         if (retryAt) queued.set(projectId, retryAt);
       }
-      const retried = attempt === 2 && clears;
+      // Any failure on the retry run is the retried one: it isn't retried again.
+      const retried = attempt === 2;
       this.failures.set(key, { sha, cause, error: o.error, retryAt, retried });
       if (this.failures.size > FAILURES_MAX) {
         const oldest = this.failures.keys().next().value;

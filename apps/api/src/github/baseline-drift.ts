@@ -106,6 +106,29 @@ function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: ob
 const errorText = (err: unknown) =>
   (err instanceof Error ? err.message : String(err)).slice(0, ERROR_MAX);
 
+/** Each enabled project's repos once, the source repo left out. */
+function autoTargets(projects: Project[]): { project: Project; repo: string }[] {
+  const targets: { project: Project; repo: string }[] = [];
+  const seen = new Set<string>([BASELINE_SOURCE.toLowerCase()]);
+  for (const project of projects) {
+    if (!project.enabled) continue;
+    for (const repo of project.repos) {
+      if (seen.has(repo.toLowerCase())) continue;
+      seen.add(repo.toLowerCase());
+      targets.push({ project, repo });
+    }
+  }
+  return targets;
+}
+
+/** AI-1059: a repo's failed automatic update, with the cause that decides its one retry. */
+const failedOutcome = (repo: string, err: unknown): AutoUpdateOutcome => ({
+  repo,
+  result: "failed",
+  error: errorText(err),
+  cause: limitedError(err) ? "rate_limit" : "other",
+});
+
 interface RepoRead {
   at: number;
   /** Source tip, repo tip and deploy settings: an unchanged key reuses the plan. */
@@ -248,33 +271,32 @@ export class BaselineDriftService {
    */
   async retryUpdate(projectId: string): Promise<AutoUpdateOutcome[]> {
     if (!this.codeHost) return [];
-    const project = await this.tracker.getProject(projectId);
-    if (!project) return [];
-    // A repo this instance saw fail for a cause that doesn't clear on its own isn't retried.
-    const repos = project.repos.filter((r) => this.failures.retriable(r));
-    return this.runAuto([{ ...project, repos }], 2);
+    // A throw would fail the watchdog call, and Cloud Tasks would redeliver it: more than one retry.
+    try {
+      const project = await this.tracker.getProject(projectId);
+      if (!project) return [];
+      // A repo this instance saw fail for a cause that doesn't clear on its own isn't retried.
+      const repos = project.repos.filter((r) => this.failures.retriable(r));
+      return await this.runAuto([{ ...project, repos }], 2);
+    } catch (err) {
+      log("ERROR", "baseline auto update retry failed", { projectId, error: errorText(err) });
+      return [];
+    }
   }
 
   private async runAuto(projects: Project[], attempt: 1 | 2): Promise<AutoUpdateOutcome[]> {
     const started = this.now().getTime();
-    const targets: { project: Project; repo: string }[] = [];
-    const seen = new Set<string>([BASELINE_SOURCE.toLowerCase()]);
-    for (const project of projects) {
-      if (!project.enabled) continue;
-      for (const repo of project.repos) {
-        if (seen.has(repo.toLowerCase())) continue;
-        seen.add(repo.toLowerCase());
-        targets.push({ project, repo });
-      }
-    }
+    const targets = autoTargets(projects);
     if (targets.length === 0) return [];
     let sha: string;
     try {
       sha = await this.sourceSha();
     } catch (err) {
-      const error = errorText(err);
-      log("WARNING", "baseline auto update: source unreadable", { error });
-      return targets.map(({ repo }) => ({ repo, result: "failed", error }));
+      log("WARNING", "baseline auto update: source unreadable", { error: errorText(err) });
+      const failed = targets.map(({ repo }) => failedOutcome(repo, err));
+      // No source commit read: the failures are kept against the last one the rollout row shows.
+      await this.failures.record(targets, failed, this.lastSourceSha ?? "", attempt);
+      return failed;
     }
     const outcomes: AutoUpdateOutcome[] = [];
     // No stored cursor (instances scale to zero): each source commit picks its own start.
@@ -296,7 +318,7 @@ export class BaselineDriftService {
       try {
         config = await this.configOf(project.id);
       } catch (err) {
-        outcomes.push({ repo, result: "failed", error: errorText(err) });
+        outcomes.push(failedOutcome(repo, err));
         continue;
       }
       if (autoUpdatePaused(config, this.now())) {
@@ -335,8 +357,7 @@ export class BaselineDriftService {
       }
       return null;
     } catch (err) {
-      const cause = limitedError(err) ? "rate_limit" : "other";
-      return { repo, result: "failed", error: errorText(err), cause };
+      return failedOutcome(repo, err);
     }
   }
 
@@ -418,9 +439,12 @@ export class BaselineDriftService {
       // Nothing to write, or this version's branch is already there (its PR closed): no PR.
       if (err instanceof DomainError && err.code === "not_acceptable")
         return { repo, result: "current" };
-      const error = errorText(err);
-      log("WARNING", "baseline auto update failed", { projectId: project.id, repo, error });
-      return { repo, result: "failed", error, cause: limitedError(err) ? "rate_limit" : "other" };
+      log("WARNING", "baseline auto update failed", {
+        projectId: project.id,
+        repo,
+        error: errorText(err),
+      });
+      return failedOutcome(repo, err);
     }
   }
 
@@ -512,8 +536,12 @@ export class BaselineDriftService {
         "code_host_unavailable",
         `can't read ${BASELINE_SOURCE}@${BASELINE_REF}: is the App installed there?`,
       );
+    this.lastSourceSha = sha;
     return sha;
   }
+
+  /** AI-1059: the source commit this instance last read; a failed source read is shown against it. */
+  private lastSourceSha: string | null = null;
 
   private async repoRead(
     project: Project,
