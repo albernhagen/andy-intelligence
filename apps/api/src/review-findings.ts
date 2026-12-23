@@ -48,7 +48,7 @@ export interface ReviewFindingsDeps {
   log: ReviewFindingLog;
   tracker: Pick<WorkTracker, "listProjects">;
   verify: ActionsTokenVerifier;
-  now?: () => Date;
+  now?: (() => Date) | undefined;
   /** AI-515: sweeps the project for repeated problems after a verdict lands; capped, never throws. */
   afterVerdict?: ((projectId: string) => Promise<unknown>) | undefined;
 }

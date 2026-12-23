@@ -381,7 +381,7 @@ function failedTaskLine(ticket: Ticket): string | null {
 }
 
 /** How many held gaps the ticket has (AI-75); null when none. */
-function heldLine(ticket: Ticket): StatusInput["held"] {
+function heldLine(ticket: Ticket): { count: number } | null {
   const count = heldGaps(ticket).length;
   return count === 0 ? null : { count };
 }

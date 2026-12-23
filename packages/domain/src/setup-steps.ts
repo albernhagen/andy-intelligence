@@ -68,7 +68,7 @@ export interface SetupFacts {
    * planned: approving a plan change creates approved milestones (AI-961), and a project planned
    * before (or by hand) has them too. Absent or null: not read, so the plan step isn't done.
    */
-  milestones?: { total: number; approved: number } | null;
+  milestones?: { total: number; approved: number } | null | undefined;
 }
 
 const isProduct = (k: SetupStepKey): k is ProductStepKey => k in PRODUCT_LABELS;

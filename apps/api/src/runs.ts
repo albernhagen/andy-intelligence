@@ -203,7 +203,7 @@ function log(
 export interface RunCallbackDeps {
   runs: RunService;
   verify: ActionsTokenVerifier;
-  now?: () => Date;
+  now?: (() => Date) | undefined;
   quota?: QuotaStore | undefined;
 }
 

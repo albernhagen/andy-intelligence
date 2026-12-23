@@ -117,7 +117,7 @@ describe("queueTicketFacts", () => {
       rank: "r".repeat(201),
       blockedBy: ["AI-1", "AI-2", "AI-2", "", ...many],
     });
-    expect(facts.blockedBy[0]).toBe("AI-2");
+    expect(facts.blockedBy![0]).toBe("AI-2");
     expect(facts.blockedBy).toHaveLength(MERGE_QUEUE_MAX_BLOCKERS);
     expect(facts.rank).toBeNull();
     expect(facts.ticketKey).toBe("AI-1");

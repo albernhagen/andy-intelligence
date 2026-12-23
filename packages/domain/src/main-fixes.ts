@@ -289,11 +289,7 @@ export class MainFixes implements MainFixer {
   ): Promise<FailingCheck[]> {
     const names = safeChecks(checks);
     const fallback = `https://github.com/${repo}/commit/${sha}/checks`;
-    let runs: {
-      name: string;
-      conclusion?: string | null | undefined;
-      url?: string | null | undefined;
-    }[] = [];
+    let runs: { name: string; conclusion?: string | null; url?: string | null | undefined }[] = [];
     try {
       runs = (await this.host.listHeadChecks(repo, sha, names)).items;
     } catch (err) {

@@ -270,49 +270,57 @@ export interface AppDeps {
    * to `/runs/{id}/watchdog` with the invoker's OIDC token. Off (no checks, route absent) when
    * not configured, e.g. local dev.
    */
-  watchdog?: {
-    queue: WatchdogQueue;
-    /** The OIDC audience: `PUBLIC_URL`. */
-    publicUrl: string;
-    /** The invoker service account the queue's tokens must be for. */
-    invokerEmail: string;
-    /** Test seam; defaults to Google's ID token verification. */
-    verifyInvokerToken?: InvokerTokenVerifier;
-  };
+  watchdog?:
+    | {
+        queue: WatchdogQueue;
+        /** The OIDC audience: `PUBLIC_URL`. */
+        publicUrl: string;
+        /** The invoker service account the queue's tokens must be for. */
+        invokerEmail: string;
+        /** Test seam; defaults to Google's ID token verification. */
+        verifyInvokerToken?: InvokerTokenVerifier;
+      }
+    | undefined;
   /**
    * Weekly model refresh (AI-477, ADR-0273): Cloud Scheduler calls `/jobs/model-refresh` with its
    * service account's OIDC token. Off (route absent) when not configured, e.g. local dev.
    */
-  modelRefresh?: {
-    /** The OIDC audience: `PUBLIC_URL`. */
-    publicUrl: string;
-    /** The scheduler's service account the tokens must be for. */
-    invokerEmail: string;
-    /** Test seam; defaults to Google's ID token verification. */
-    verifyInvokerToken?: InvokerTokenVerifier;
-  };
+  modelRefresh?:
+    | {
+        /** The OIDC audience: `PUBLIC_URL`. */
+        publicUrl: string;
+        /** The scheduler's service account the tokens must be for. */
+        invokerEmail: string;
+        /** Test seam; defaults to Google's ID token verification. */
+        verifyInvokerToken?: InvokerTokenVerifier;
+      }
+    | undefined;
   /**
    * Agent token sync (AI-565, ADR-0212): Cloud Scheduler calls `/jobs/agent-token-sync` with its
    * service account's OIDC token; the job writes the stored Claude token to managed repos. Off
    * (route absent, setup steps show the `token` command) when not configured, e.g. local dev.
    */
-  agentTokenSync?: {
-    source: AgentTokenSource;
-    ledger: AgentTokenSyncLedger;
-    /** The OIDC audience: `PUBLIC_URL`. */
-    publicUrl: string;
-    /** The scheduler's service account the tokens must be for. */
-    invokerEmail: string;
-    /** Test seam; defaults to Google's ID token verification. */
-    verifyInvokerToken?: InvokerTokenVerifier;
-  };
+  agentTokenSync?:
+    | {
+        source: AgentTokenSource;
+        ledger: AgentTokenSyncLedger;
+        /** The OIDC audience: `PUBLIC_URL`. */
+        publicUrl: string;
+        /** The scheduler's service account the tokens must be for. */
+        invokerEmail: string;
+        /** Test seam; defaults to Google's ID token verification. */
+        verifyInvokerToken?: InvokerTokenVerifier;
+      }
+    | undefined;
   /** MCP endpoint + its OAuth server; off (routes absent) when not configured. */
-  mcp?: {
-    publicUrl: string;
-    grants: OAuthGrantStore;
-    clients: ClientMetadataResolver;
-    now?: () => Date;
-  };
+  mcp?:
+    | {
+        publicUrl: string;
+        grants: OAuthGrantStore;
+        clients: ClientMetadataResolver;
+        now?: () => Date;
+      }
+    | undefined;
   /**
    * Needs-you email (AI-77): when set, a ticket that starts to need Andy is emailed, batched and
    * capped. Absent: email is off and the settings page says so.
@@ -324,19 +332,21 @@ export interface AppDeps {
    * GitHub App (ADR-0041, ADR-0043): setup from the UI, webhook receiver, repo checks at
    * registration, repo tokens for CI. Off (routes absent) when not configured, e.g. local dev.
    */
-  github?: {
-    /** This service's public origin: manifest URLs and the Actions OIDC audience. */
-    publicUrl: string;
-    connections: CodeHostConnectionStore;
-    events: CodeEventLog;
-    /** Test seams; default to the real GitHub calls. */
-    codeHostFor?: CodeHostFactory;
-    exchangeCode?: (code: string) => Promise<CreatedApp>;
-    verifyActionsToken?: ActionsTokenVerifier;
-    verifyBaselineDeviationsToken?: ActionsTokenVerifier;
-    verifySystemReviewModelToken?: ActionsTokenVerifier;
-    now?: () => Date;
-  };
+  github?:
+    | {
+        /** This service's public origin: manifest URLs and the Actions OIDC audience. */
+        publicUrl: string;
+        connections: CodeHostConnectionStore;
+        events: CodeEventLog;
+        /** Test seams; default to the real GitHub calls. */
+        codeHostFor?: CodeHostFactory;
+        exchangeCode?: (code: string) => Promise<CreatedApp>;
+        verifyActionsToken?: ActionsTokenVerifier;
+        verifyBaselineDeviationsToken?: ActionsTokenVerifier;
+        verifySystemReviewModelToken?: ActionsTokenVerifier;
+        now?: () => Date;
+      }
+    | undefined;
 }
 
 const Health = z.object({ status: z.literal("ok"), version: z.string() }).openapi("Health");

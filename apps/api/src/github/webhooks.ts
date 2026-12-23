@@ -2,7 +2,6 @@ import type { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import {
   DeliveryId,
-  type CheckRun,
   type CodeEventLog,
   type CodeHost,
   type CodeHostEvent,
@@ -15,6 +14,7 @@ import {
 } from "@andy/contracts";
 import {
   type ChecksRunning,
+  type CiFixRuns,
   effectiveMergeMode,
   type MergeQueue,
   PrSummaryCards,
@@ -105,7 +105,7 @@ export interface WebhookDeps extends EvalRunDeps {
    */
   onCheckCompleted?: (
     project: Project,
-    check: Pick<CheckRun, "headSha" | "pullRequestNumbers" | "headBranch">,
+    check: Parameters<CiFixRuns["checkCompleted"]>[1],
     checksRunning: ChecksRunning | null,
   ) => Promise<void>;
   /** AI-974: the hourly fix sweep (`CiFixRuns.maybeSweep`) for missed check deliveries. */
@@ -753,8 +753,7 @@ export const publicRoutes: RouteModule = (app, s) => {
     },
     onPullRequestPushed: (...args) => s.syncer.prPushed(...args),
     ...evalRunsOnPrs(s.taskEvals, s.changeRecords),
-    onCheckCompleted: (project, check, checksRunning) =>
-      s.fixer.checkCompleted(project, check, checksRunning),
+    onCheckCompleted: (...args) => s.fixer.checkCompleted(...args),
     onFixSweep: (project) => s.fixer.maybeSweep(project),
     releaseNotes: s.deps.releaseNotes,
     rollOutSettings: (sha, tag) =>

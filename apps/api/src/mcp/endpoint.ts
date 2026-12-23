@@ -152,8 +152,8 @@ export function registerMcpEndpoint(app: Hono<AuthEnv>, deps: McpEndpointDeps) {
       actor: actorOf(identity),
       projectAccess: deps.projectAccess,
     });
+    // No sessionIdGenerator: stateless mode, a fresh transport per request.
     const transport = new WebStandardStreamableHTTPServerTransport({
-      // No sessionIdGenerator: stateless, one transport per request.
       enableJsonResponse: true,
     });
     await server.connect(transport);

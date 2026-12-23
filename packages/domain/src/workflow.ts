@@ -44,7 +44,8 @@ export interface WorkflowSettings {
 
 export const workflowSettings = (
   p: Pick<Project, "autoRefine" | "autoBuild" | "mergeMode"> & {
-    [K in "autoPlan" | "autoPlanState"]?: Project[K] | undefined;
+    autoPlan?: Project["autoPlan"] | undefined;
+    autoPlanState?: Project["autoPlanState"] | undefined;
   },
   now: Date = new Date(),
 ): WorkflowSettings => {

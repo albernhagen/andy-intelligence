@@ -719,7 +719,7 @@ export function questionsReason(at: Date): SystemNeedsYouReason {
 export interface StartRefusalInfo {
   start?: StartFailure | undefined;
   /** The start error's `DomainError` code. */
-  code?: string;
+  code?: string | undefined;
 }
 
 /** A system flag's stored reason (ADR-0189): the note without a leading "Needs you: ", cut. */
