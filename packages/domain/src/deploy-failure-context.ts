@@ -1,5 +1,8 @@
 import type { CodeHost, TicketEvent } from "@andy/contracts";
-import { SAFE_RUN_ID, failedRunJobs, runUrl } from "./deploy-fixes";
+import { DEPLOY_RUN_PREFIX, SAFE_RUN_ID, failedRunJobs, runUrl } from "./deploy-fixes";
+
+/** Where the failed run's mark lives now (AI-1180): with the fix filing, which writes it too. */
+export { DEPLOY_RUN_PREFIX, deployRunComment } from "./deploy-fixes";
 import { SAFE_REPO, SAFE_SHA, isPlainCheckName } from "./main-fixes";
 
 /**
@@ -11,8 +14,6 @@ import { SAFE_REPO, SAFE_SHA, isPlainCheckName } from "./main-fixes";
  * only) and the end of one failed job's log, at most `DEPLOY_LOG_TAIL_CHARS`, as untrusted data.
  */
 
-/** Starts the system comment that names a failed deploy's run; also how the prompt finds it. */
-export const DEPLOY_RUN_PREFIX = "**Failed deploy run**";
 /** Characters of the failed job's log end a fix build's prompt carries. */
 export const DEPLOY_LOG_TAIL_CHARS = 2_000;
 
@@ -28,12 +29,6 @@ export interface FailedDeployContext {
   run: string;
   failedJobs: string[];
   logTail: string | null;
-}
-
-/** The comment for a ticket a failed deploy sent back; null when a part isn't safe to write. */
-export function deployRunComment(repo: string, sha: string, runId: string): string | null {
-  if (!SAFE_REPO.test(repo) || !SAFE_SHA.test(sha) || !SAFE_RUN_ID.test(runId)) return null;
-  return `${DEPLOY_RUN_PREFIX}: ${runUrl(repo, runId)} (commit ${sha}). A fix build started from this ticket gets the run's failed jobs and the end of its log.`;
 }
 
 const RUN_LINE =
