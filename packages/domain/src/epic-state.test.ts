@@ -418,6 +418,7 @@ describe("syncEpicStage and epicStageFixes (the fix-up)", () => {
       parentId: null,
       stage: "backlog",
       needsCheck: false,
+      urgent: false,
       archived: false,
       ...over,
     }) as Ticket;

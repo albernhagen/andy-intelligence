@@ -167,6 +167,7 @@ export const TicketFields = Ticket.pick({
   architectureImpactReason: true,
   outcome: true,
   needsCheck: true,
+  urgent: true,
   verification: true,
   postDeployCriteria: true,
   e2e: true,
@@ -192,6 +193,8 @@ export const TicketFields = Ticket.pick({
     refineAssumptions: z.array(Assumption).optional(),
     outcome: EpicOutcome.nullable().optional(),
     needsCheck: z.boolean().optional(),
+    /** AI-1151: only the owner changes it (`TicketService.update`). */
+    urgent: z.boolean().optional(),
     /** Set only by the system on a verify verdict's move (ADR-0239); the edit paths leave it out. */
     verification: TicketVerification.nullable().optional(),
     postDeployCriteria: Ticket.shape.postDeployCriteria.unwrap().optional(),

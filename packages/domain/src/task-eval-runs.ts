@@ -55,6 +55,7 @@ export function evalTicket(c: TaskEvalCase, project: Project, now: Date): Ticket
     outcome: null,
     milestoneId: null,
     needsCheck: false,
+    urgent: false,
     verification: null,
     risk: null,
     riskReason: null,

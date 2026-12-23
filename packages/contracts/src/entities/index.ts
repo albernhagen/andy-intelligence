@@ -557,6 +557,13 @@ export const Ticket = z.object({
    */
   needsCheck: z.boolean().default(false),
   /**
+   * AI-1151: Andy marked it Urgent. Inside its project, the next free agent task slot goes to an
+   * urgent ticket's refine, build or fix before any other ticket's; blockers, file overlaps, caps
+   * and quota still apply, and running tasks are never stopped. Only the owner sets it. Off on
+   * older documents.
+   */
+  urgent: z.boolean().default(false),
+  /**
    * Epics only (AI-858, ADR-0367): the integrator's last pass or fail verdict and its run. A fail
    * keeps the epic from closing until a later run passes. Absent or null on older documents and
    * every other ticket; only the system writes it.

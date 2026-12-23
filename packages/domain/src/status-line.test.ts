@@ -300,6 +300,7 @@ const ticket = (over: Partial<Ticket>): Ticket => ({
   outcome: null,
   milestoneId: null,
   needsCheck: false,
+  urgent: false,
   verification: null,
   postDeployCriteria: null,
   outOfScope: [],
