@@ -30,6 +30,7 @@ import type { AutopilotTasks } from "./autopilot-tasks";
 import type { ConfigProposals } from "./config-proposals";
 import { DomainError } from "./errors";
 import { MERGE_ALL_LABEL, type MergeAll } from "./needs-you-batch-merge";
+import { APPLY_RECOMMENDED_LABEL, type ApplyRecommended } from "./needs-you-batch-questions";
 import { routineClusterOf, type RoutineCluster } from "./needs-you-summary";
 import { can, requireCan, type OwnerAction } from "./permissions";
 
@@ -42,7 +43,9 @@ import { can, requireCan, type OwnerAction } from "./permissions";
  * isn't his; every other check of the rule holds, so Do all never does what Autopilot couldn't.
  * At most `DO_ALL_MAX` rows a click. Blockers that stop all work and failed tasks are in no Do all
  * group: `routineClusterOf` never puts them in a cluster. The To merge group's Merge all (AI-979,
- * `needs-you-batch-merge.ts`) is the one group that isn't routine: web app only.
+ * `needs-you-batch-merge.ts`) is the one group that isn't routine: web app only. Questions
+ * (AI-1053, ADR-0488, `needs-you-batch-questions.ts`) answer each with its recommended option as
+ * Andy's own answer: no Autopilot rule, since Autopilot never answers on its own this way.
  */
 
 /** Each Do all group's button words: the routine action Autopilot's rules share (AI-924). */
@@ -53,12 +56,16 @@ export const DO_ALL_LABELS = {
   config_proposals: "Take recommendations",
 } as const satisfies Record<DoAllCluster & RoutineCluster, string>;
 
-/** A group's button words, Merge all included. */
+/** A group's button words, Merge all and questions included. */
 export const doAllLabel = (cluster: DoAllCluster): string =>
-  cluster === "merge" ? MERGE_ALL_LABEL : DO_ALL_LABELS[cluster];
+  cluster === "merge"
+    ? MERGE_ALL_LABEL
+    : cluster === "questions"
+      ? APPLY_RECOMMENDED_LABEL
+      : DO_ALL_LABELS[cluster];
 
-/** The groups that run Autopilot's rules (Merge all has its own path). */
-type RuleCluster = Exclude<DoAllCluster, "merge">;
+/** The groups that run Autopilot's rules (Merge all and questions have their own paths). */
+type RuleCluster = Exclude<DoAllCluster, "merge" | "questions">;
 
 /** What the caller must be allowed to do on a row's project (checked per row). */
 const PERMISSION: Record<RuleCluster, OwnerAction> = {
@@ -109,6 +116,8 @@ export interface DoAllRules {
   autopilot: Pick<Autopilot, "decideNow"> | null;
   /** AI-979: the To merge group's Merge all; absent: it is off here. */
   merges?: MergeAll | null;
+  /** AI-1053: questions' Apply recommended; absent: it is off here. */
+  questions?: Pick<ApplyRecommended, "preview" | "run"> | null;
 }
 
 export class NeedsYouBatch {
@@ -130,6 +139,7 @@ export class NeedsYouBatch {
     projectId: string | null,
   ): Promise<DoAllPreview> {
     if (cluster === "merge") return this.mergeAll().preview(actor, projectId);
+    if (cluster === "questions") return this.questions().preview(actor, projectId);
     const all = await this.candidates(actor, cluster, projectId);
     return {
       cluster,
@@ -154,6 +164,9 @@ export class NeedsYouBatch {
   ): Promise<DoAllRun> {
     if (cluster === "merge") {
       return this.mergeAll().run(actor, projectId, ids, how.via ?? "mcp", how.pins);
+    }
+    if (cluster === "questions") {
+      return this.questions().run(actor, projectId, ids, how.via ?? "mcp", how.pins);
     }
     const wanted = [...new Set(ids)].slice(0, DO_ALL_MAX);
     const now = new Map(
@@ -185,6 +198,13 @@ export class NeedsYouBatch {
     const merges = this.rules.merges;
     if (!merges) throw new DomainError("not_acceptable", "Merge all isn't available here");
     return merges;
+  }
+
+  private questions(): Pick<ApplyRecommended, "preview" | "run"> {
+    const questions = this.rules.questions;
+    if (!questions)
+      throw new DomainError("not_acceptable", "Apply recommended isn't available here");
+    return questions;
   }
 
   private async runOne(

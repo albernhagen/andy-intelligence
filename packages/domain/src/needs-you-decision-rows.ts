@@ -18,6 +18,7 @@ import { needsYouDecisions, type DecisionRow, type NeedsYouDecisions } from "./n
 import type { WaitingBehind } from "./needs-you-decisions-behind";
 import { NEEDS_YOU_GROUPS, type NeedsYouGroup } from "./needs-you-group";
 import { blockerRoutine, routineClusterOf, type RoutineCluster } from "./needs-you-summary";
+import { recommendedOn } from "./needs-you-batch-questions";
 
 /**
  * The inbox's decisions read on the server (AI-1052): the daily digest email and MCP
@@ -87,6 +88,8 @@ export function inboxDecisionRows(s: DecisionSources): DecisionRow[] {
       ticketId: c.ticketId,
       cluster: group === "stale" ? "stale" : routineClusterOf(c.ticket, c.questions.length),
       since: flaggedAt(c),
+      // AI-1053: its questions Apply recommended answers; a stale card's are never listed.
+      ...(group === "stale" ? {} : recommendedOn(c.ticket, c.questions)),
     });
   const rows: Row[] = [
     ...s.blockers.map((b) =>

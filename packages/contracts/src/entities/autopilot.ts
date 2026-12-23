@@ -30,7 +30,9 @@ export const AUTOPILOT_LOG_MAX = 100;
  * log end. AI-1015 (ADR-0428): `accept_recommendation` took the recommended answer on a ticket
  * within the project's Tolerance: its open questions answered, its held questions accepted.
  * AI-943 (ADR-0463): `file_review_ticket` filed a weekly review's high or critical finding, or a
- * weekly summary's recommended next ticket, as an Ideas ticket.
+ * weekly summary's recommended next ticket, as an Ideas ticket. AI-1053 (ADR-0488):
+ * `answer_recommended` answered one question with its recommended option on Andy's Apply
+ * recommended click (always `askedBy`); Undo opens the question again.
  */
 export const AutopilotActionKind = z.enum([
   "accept_config_change",
@@ -49,6 +51,7 @@ export const AutopilotActionKind = z.enum([
   "deploy_fix_build",
   "accept_recommendation",
   "file_review_ticket",
+  "answer_recommended",
 ]);
 export type AutopilotActionKind = z.infer<typeof AutopilotActionKind>;
 
@@ -57,8 +60,10 @@ export const AutopilotSubject = z.strictObject({
   /**
    * `epic_breakdown` (AI-720): the epic whose draft was decided; `id` is the epic's id.
    * `milestone_interview` (AI-758): the milestone whose interview was accepted; `id` is its id.
+   * `question` (AI-1053): a Do all row only, one open question (`id`); logged actions name its
+   * ticket instead.
    */
-  type: z.enum(["config_change", "ticket", "epic_breakdown", "milestone_interview"]),
+  type: z.enum(["config_change", "ticket", "epic_breakdown", "milestone_interview", "question"]),
   id: Id,
   /** One line naming the item, as the inbox row shows it. */
   title: z.string().min(1).max(200),

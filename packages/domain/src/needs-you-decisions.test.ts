@@ -50,6 +50,32 @@ describe("needsYouDecisions", () => {
     });
   });
 
+  // AI-1053: open questions with a recommended option are one decision with Apply recommended.
+  it("GivenQuestionsWithARecommendedAnswer_WhenBuilt_ThenOneQuestionsDecisionCountsThem", () => {
+    const { shown } = needsYouDecisions([
+      row("a", { group: "decide", recommended: 2, allRecommended: true }),
+      row("b", { group: "decide", projectId: "ops", recommended: 1, allRecommended: false }),
+      row("c", { group: "decide" }),
+    ]);
+    const questions = shown.find((d) => d.id === "questions")!;
+    expect(questions).toMatchObject({
+      kind: "routine",
+      doAll: "questions",
+      text: "3 questions with a recommended answer",
+      count: 3,
+      projects: 2,
+      group: "decide",
+    });
+    expect(questions.rows.map((r) => r.id)).toEqual(["a", "b"]);
+    // Every question of `a` is in it, so `a` is no decision of its own; `b` keeps one for the rest.
+    expect(shown.map((d) => d.id).sort()).toEqual(["questions", "row:b", "row:c"]);
+  });
+
+  it("GivenNoRecommendedQuestion_WhenBuilt_ThenNoQuestionsDecision", () => {
+    const { shown } = needsYouDecisions([row("a", { recommended: 0 }), row("b")]);
+    expect(shown.find((d) => d.id === "questions")).toBeUndefined();
+  });
+
   it("GivenTicketsWaitingBehind_WhenRanked_ThenMostUnblockedFirstThenOldestFlag", () => {
     const behind = waitingBehind(
       [
