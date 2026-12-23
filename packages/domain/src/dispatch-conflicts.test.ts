@@ -55,6 +55,10 @@ describe("overlaps", () => {
     [["apps/web/src/**/*.tsx"], ["apps/web/src/components/Dashboard*"], true],
     [["packages/*/src/*.ts"], ["packages/domain/src/*.test.ts"], true],
     [["docs/*.md"], ["docs/*.json"], false],
+    [["packages/*/src"], ["packages/domain/src/*.ts"], true],
+    [["**/*.yml"], [".github"], true],
+    [["**/*.yml"], [".github/workflows/ci.yml"], true],
+    [["**/*.yml"], [".github/workflows/ci.ts"], false],
     [["a.ts", "b.ts"], ["c.ts", "b.ts"], true],
   ])("GivenTouches_%j_And_%j_WhenCompared_ThenOverlapIs_%s", (a, b, expected) => {
     expect(overlaps(a, b)).toBe(expected);

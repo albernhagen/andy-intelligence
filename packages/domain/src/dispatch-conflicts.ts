@@ -104,12 +104,17 @@ function literalsOverlap(a: string, b: string): boolean {
 
 const lastSegment = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
 
+/** A segment with a dot after its first character names a file (`.github` is a directory). */
+const namesFile = (segment: string): boolean => segment.lastIndexOf(".") > 0;
+
 /**
  * AI-1164: whether two last segments could name the same file. A necessary test only: the
- * literal text before the first `*` and after the last `*` must agree. `**` names anything.
+ * literal text before the first `*` and after the last `*` must agree. `**`, or a plain segment
+ * that may be a directory (`src`, `.github`), can hold anything.
  */
 function namesCanMatch(a: string, b: string): boolean {
-  if (a === "**" || b === "**") return true;
+  const holdsAnything = (s: string) => s === "**" || (!s.includes("*") && !namesFile(s));
+  if (holdsAnything(a) || holdsAnything(b)) return true;
   const ends = (s: string): [string, string] => {
     const [i, j] = [s.indexOf("*"), s.lastIndexOf("*")];
     return i < 0 ? [s, s] : [s.slice(0, i), s.slice(j + 1)];
@@ -140,7 +145,7 @@ function pairOverlaps(a: string, b: string): boolean {
   return (
     globMatches(glob, literal) ||
     prefix.startsWith(`${literal}/`) ||
-    (glob.includes("**") && !lastSegment(literal).includes(".") && literal.startsWith(prefix))
+    (glob.includes("**") && !namesFile(lastSegment(literal)) && literal.startsWith(prefix))
   );
 }
 
