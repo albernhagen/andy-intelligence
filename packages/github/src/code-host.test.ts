@@ -1231,6 +1231,37 @@ describe("GitHubCodeHost", () => {
       expect(range?.commits.complete).toBe(false);
     });
 
+    it("GivenChangedFiles_WhenTheRangeIsListed_ThenTheirPathsAndOldPathsAreListed", async () => {
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/compare/${A}...${B}`]: () =>
+          json(200, {
+            status: "ahead",
+            total_commits: 1,
+            commits: [{ sha: "1".repeat(40), commit: { message: "One" } }],
+            files: [
+              { filename: "AGENTS.md" },
+              { filename: "docs/new.md", previous_filename: "docs/old.md" },
+            ],
+          }),
+      });
+      const range = await host(fetch).listCommitsBetween("albernhagen/andy-intelligence", A, B);
+      expect(range?.files).toEqual({
+        items: ["AGENTS.md", "docs/new.md", "docs/old.md"],
+        complete: true,
+      });
+    });
+
+    it("GivenNoFileList_WhenTheRangeIsListed_ThenTheFilesAreIncomplete", async () => {
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/compare/${A}...${B}`]: () =>
+          json(200, { status: "ahead", total_commits: 0, commits: [] }),
+      });
+      const range = await host(fetch).listCommitsBetween("albernhagen/andy-intelligence", A, B);
+      expect(range?.files?.complete).toBe(false);
+    });
+
     it("GivenAnUnknownCommit_WhenTheRangeIsListed_ThenNull", async () => {
       const fetch = fakeGitHub({
         ...installed,

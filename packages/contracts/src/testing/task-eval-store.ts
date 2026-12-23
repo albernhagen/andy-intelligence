@@ -39,6 +39,7 @@ export const taskEvalRun = (over: Partial<TaskEvalRun> = {}): TaskEvalRun => ({
   branch: null,
   waitingPullRequests: [],
   testsChange: true,
+  weekly: false,
   createdAt: "2026-12-10T01:00:00.000Z",
   updatedAt: "2026-12-10T01:00:00.000Z",
   endedAt: null,

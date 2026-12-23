@@ -66,6 +66,7 @@ import {
   SystemReviewsPage,
   TaskEvalService,
   reportingOnly,
+  weeklyRegressionFiler,
   WEEKLY_REVIEW_KINDS,
   architectureReviewKind,
   EslintLayersService,
@@ -895,6 +896,18 @@ export function createServices(raw: AppDeps): Services {
       )
     : null;
   runs.setTaskEvals(taskEvals);
+  // AI-1163: a weekly run on main that scored worse files a flagged ticket in the platform's
+  // project, with the cases that got worse and the changes merged since main's run before.
+  taskEvals?.setRegressionFiler(
+    weeklyRegressionFiler({
+      tracker: deps.tracker,
+      tickets: () => ticketService,
+      host: connection ? new ConnectedCodeHost(connection) : null,
+      repo: PLATFORM_REPO,
+      projectId: PLATFORM_PROJECT_ID,
+      now,
+    }),
+  );
   service.setTicketClosed((ticket) => platformFixes.closed(ticket));
   // AI-1088: a closed ticket's follow-ups and a held accept's repair refine run on the queue, so
   // the move, cancel or accept answers once it is saved.

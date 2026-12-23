@@ -36,7 +36,10 @@ import type { CaseReader } from "./task-eval-case-files";
 
 /** What a run started by a platform PR also reads: the PR and its changed files. */
 export type EvalCodeHost = CaseReader &
-  Pick<CodeHost, "getPullRequest" | "listChangedFiles" | "listHeadChecks" | "postCheck">;
+  Pick<
+    CodeHost,
+    "getPullRequest" | "listChangedFiles" | "listHeadChecks" | "postCheck" | "listCommitsBetween"
+  >;
 
 /** A platform PR as the webhook delivers it. */
 export type EvalPullRequest = Pick<

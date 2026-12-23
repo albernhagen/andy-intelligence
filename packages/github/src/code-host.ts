@@ -114,6 +114,8 @@ const MAX_INSTALLATIONS = 10;
 const MAX_REPOS = 100;
 /** Caps on the gate's reads (ADR-0028); a longer listing comes back `complete: false`. */
 const PER_PAGE = 100;
+/** GitHub's compare lists at most this many changed files (AI-1163). */
+const COMPARE_FILES_MAX = 300;
 const MAX_FILE_PAGES = 3;
 /** Pages of check runs read per commit (AI-530): a busy main's head carries more than 100. */
 const MAX_CHECK_PAGES = 5;
@@ -1134,9 +1136,18 @@ export class GitHubCodeHost implements CodeHost {
         title: (c.commit.message.split("\n", 1)[0] ?? "").slice(0, 256),
       }),
     );
+    // AI-1163: GitHub lists at most 300 changed files on a compare; past that the list is cut.
+    const listed = res.data.files ?? [];
+    const paths = listed.flatMap((f) =>
+      f.previous_filename ? [f.filename, f.previous_filename] : [f.filename],
+    );
     return {
       status: res.data.status,
       commits: { items, complete: res.data.total_commits <= items.length },
+      files: {
+        items: paths.slice(0, COMPARE_FILES_MAX * 2),
+        complete: listed.length < COMPARE_FILES_MAX && res.data.files !== undefined,
+      },
     };
   }
 

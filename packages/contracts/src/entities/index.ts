@@ -361,6 +361,8 @@ export const NeedsYouCause = z.enum([
   "blocker_cycle",
   /** Its PR stalled and no automatic step can move it (AI-988): an agent PR, or the caps are spent. */
   "stalled",
+  /** A weekly eval run on main scored worse than the run before it (AI-1163). */
+  "eval_regressed",
 ]);
 export type NeedsYouCause = z.infer<typeof NeedsYouCause>;
 
@@ -1798,6 +1800,11 @@ export type RangeCommit = z.infer<typeof RangeCommit>;
 export interface CommitRange {
   status: CommitRangeStatus;
   commits: Listing<RangeCommit>;
+  /**
+   * AI-1163: the paths the range changed (and old paths of renames), when the host lists them;
+   * `complete` false past its cap. Absent: unknown, so a caller must treat any path as changed.
+   */
+  files?: Listing<string>;
 }
 
 /** A capped listing. `complete` false means more exist, so a caller must not assume none match. */

@@ -35,6 +35,14 @@ import {
 import { requireCan } from "./permissions";
 import { quotaStatus, readingsForDispatch } from "./quota";
 import type { RunService } from "./runs";
+import { newEvalRun } from "./task-eval-run-record";
+import {
+  WEEKLY_EVAL_TRIGGER,
+  type WeeklyEvalOutcome,
+  type WeeklyRegressionFiler,
+  fileIfRegressed,
+  startWeeklyRun,
+} from "./task-eval-weekly";
 
 /**
  * Task evals (AI-700, ADR-0245). A run replays at most five past tickets, one at a time, each as
@@ -53,6 +61,9 @@ const QUOTA_STOP =
 const RIVAL_STOP = "Another eval run started at the same time, so this one stopped.";
 
 export class TaskEvalService {
+  /** AI-1163: files the flagged ticket when a weekly run scores worse; null: none filed. */
+  private regressionFiler: WeeklyRegressionFiler | null = null;
+
   constructor(
     private readonly store: TaskEvalStore,
     private readonly runs: Pick<RunService, "startEvalCase">,
@@ -68,6 +79,11 @@ export class TaskEvalService {
     /** AI-885: the web app's origin, for the `task-evals` check's link to the runs; https only. */
     private readonly appUrl: string | null = null,
   ) {}
+
+  /** AI-1163: set once the ticket service exists (services wiring). */
+  setRegressionFiler(filer: WeeklyRegressionFiler | null): void {
+    this.regressionFiler = filer;
+  }
 
   /** The latest runs, newest first. Owner only: they name every project's tickets. */
   async list(actor: EventActor): Promise<TaskEvalRun[]> {
@@ -120,12 +136,29 @@ export class TaskEvalService {
     }
   }
 
+  /** AI-1163: the weekly run on main (`startWeeklyRun`). */
+  async startWeekly(): Promise<WeeklyEvalOutcome> {
+    if (this.codeHost) await this.settleEndedCases();
+    return startWeeklyRun({
+      store: this.store,
+      codeHost: this.codeHost,
+      repo: this.casesRepo,
+      now: this.now,
+      newId: this.newId,
+      atQuotaReserve: () => this.atQuotaReserve(),
+      lastMain: lastMainRunOf,
+      begin: () => this.begin("system", { cases: [] }, WEEKLY_EVAL_TRIGGER, null, true),
+    });
+  }
+
   private async begin(
     actor: EventActor,
     request: StartTaskEvalsRequest,
     trigger: string,
     /** AI-884: a PR run's PR and head, and the PRs it holds for after it ends. */
     pr: { number: number; headSha: string; waiting: number[]; testsChange: boolean } | null = null,
+    /** AI-1163: the weekly run on main. */
+    weekly = false,
   ): Promise<TaskEvalRun> {
     if (!this.codeHost) {
       throw new DomainError(
@@ -161,39 +194,10 @@ export class TaskEvalService {
     const at = this.now().toISOString();
     const run = await this.store.put(
       {
-        id: this.newId(),
-        status: "running",
-        startedBy: actor,
-        trigger: trigger.slice(0, TASK_EVAL_LIMITS.reason),
-        cases: usable.map((c): TaskEvalCaseResult => ({
-          caseId: c.id,
-          step: c.step,
-          project: c.project,
-          ticketKey: c.ticket.key,
-          state: "waiting",
-          runId: null,
-          projectId: null,
-          model: null,
-          effort: null,
-          costUsd: null,
-          turns: null,
-          capped: null,
-          blocked: null,
-          failureCause: null,
-          reason: null,
-          failedCheck: null,
-          criteriaMet: null,
-          criteriaTotal: null,
-        })),
-        stopReason: null,
-        routeKey: null,
-        verdict: null,
+        ...newEvalRun(this.newId(), actor, trigger, usable, at),
         ...harness, // harnessSha, and branch (AI-883)
         ...prFieldsOf(pr),
-        mergedAt: null,
-        createdAt: at,
-        updatedAt: at,
-        endedAt: null,
+        weekly,
       },
       null,
     );
@@ -396,16 +400,10 @@ export class TaskEvalService {
     const at = this.stamp(current);
     const stopped = current.stopReason !== null;
     const routeKey = routeKeyOf(current.cases);
-    const verdict = stopped
+    const baseline = stopped
       ? null
-      : verdictOf(
-          current.cases,
-          mainBaselineOf(
-            current.id,
-            routeKey,
-            await this.store.listRecent(TASK_EVAL_LIMITS.listed),
-          ),
-        );
+      : mainBaselineOf(current.id, routeKey, await this.store.listRecent(TASK_EVAL_LIMITS.listed));
+    const verdict = stopped ? null : verdictOf(current.cases, baseline);
     const ended = await this.store.put(
       {
         ...current,
@@ -417,6 +415,8 @@ export class TaskEvalService {
       current.updatedAt,
     );
     await this.postRunCheck(ended, true);
+    // AI-1163: a weekly run that scored worse files its flagged ticket.
+    await fileIfRegressed(this.regressionFiler, ended, baseline);
     // At the reserve no PR run waiting on this one starts: each waiting PR gets its skip check.
     await startWaitingPr(this.prRuns(), ended);
     return ended;
@@ -644,6 +644,8 @@ export function routeKeyOf(cases: readonly TaskEvalCaseResult[]): string {
 function onMainSince(r: TaskEvalRun): string | null {
   // AI-883: a branch run ran a branch's procedures, never main's.
   if (r.branch && r.pullRequest === null) return null;
+  // AI-1163: a weekly run sets the score PR runs compare with once at least one case passed.
+  if (r.weekly && !anyCasePassed(r)) return null;
   if (r.pullRequest === null) return r.endedAt ?? r.createdAt;
   // AI-884: a PR run that read none of its PR's changes measured main's harness, not the merge.
   if (!r.testsChange) return null;
@@ -652,6 +654,20 @@ function onMainSince(r: TaskEvalRun): string | null {
   const state = r.verdict?.state;
   const seeds = state === "no_baseline" && anyCasePassed(r);
   return state === "passed" || seeds ? r.mergedAt : null;
+}
+
+/**
+ * AI-1163: main's newest finished run on any routes, by when it became main's: the commit a
+ * weekly run compares main's tip with to tell whether anything changed. Null: none.
+ */
+export function lastMainRunOf(recent: readonly TaskEvalRun[]): TaskEvalRun | null {
+  let best: { run: TaskEvalRun; since: string } | null = null;
+  for (const r of recent) {
+    if (r.status !== "finished") continue;
+    const since = onMainSince(r);
+    if (since !== null && (!best || since > best.since)) best = { run: r, since };
+  }
+  return best?.run ?? null;
 }
 
 /**

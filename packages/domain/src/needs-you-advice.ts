@@ -166,4 +166,9 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
     nextStep:
       "Open the PR and settle what holds it, as the note says: merge it, push a fix, or close it.",
   },
+  eval_regressed: {
+    headline: "The weekly eval run on main scored worse",
+    nextStep:
+      "Read which cases got worse and the changes merged since the run before, then start the fix build here, or cancel this ticket if the drop is expected.",
+  },
 };
