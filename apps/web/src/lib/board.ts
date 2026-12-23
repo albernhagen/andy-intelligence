@@ -60,12 +60,18 @@ export function isBacklogZone(id: string): boolean {
   return id === UP_NEXT_ZONE || id === IDEAS_ZONE;
 }
 
-/** Backlog's two parts: Up next in its own order, then Ideas. */
+/**
+ * Backlog's two parts: Up next in its own order, urgent ones first (AI-1150, as refine takes them),
+ * then Ideas.
+ */
 export function splitBacklog<T extends Ticket>(backlog: readonly T[]): { upNext: T[]; ideas: T[] } {
   return {
-    upNext: backlog
-      .filter((t) => t.upNextRank !== null)
-      .sort((a, b) => compareRanks(a.upNextRank!, b.upNextRank!)),
+    upNext: urgentFirst(
+      backlog
+        .filter((t) => t.upNextRank !== null)
+        .sort((a, b) => compareRanks(a.upNextRank!, b.upNextRank!)),
+      (t) => t,
+    ),
     ideas: backlog.filter((t) => t.upNextRank === null),
   };
 }

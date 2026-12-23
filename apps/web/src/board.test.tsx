@@ -430,6 +430,19 @@ describe("board v2", () => {
     });
   });
 
+  it("GivenAnUrgentIdea_WhenDroppedOnAnUpNextCardThatIsNot_ThenItEntersUpNextAboveIt", async () => {
+    // AI-1150: the drop crosses the urgent line, so the idea joins the end of the urgent side.
+    const harness = await project();
+    await harness.service.create("ai", { title: "Plain" }, "andy", { upNext: true });
+    const idea = await harness.service.create("ai", { title: "Hot" }, "andy", { urgent: true });
+    await openBoard(harness, "AI-2");
+
+    await drag(harness.user, "AI-2", 1);
+
+    await waitFor(() => expect(titlesIn("Up next")).toEqual(["AI-2", "AI-1"]));
+    expect((await harness.tracker.getTicket("ai", idea.id))?.upNextRank).not.toBeNull();
+  });
+
   it("GivenABuildingCard_WhenDroppedOnUpNext_ThenItsStageStays", async () => {
     // AI-910: a drag never changes the stored stage; moving back is Force move on the ticket.
     const harness = await project();
