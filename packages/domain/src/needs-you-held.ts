@@ -1,6 +1,6 @@
 import type { Ticket } from "@andy/contracts";
 import { PROTECTED_PATH } from "./failure-cause";
-import { checkDor, type DorInput, heldGaps } from "./dor";
+import { capWords, checkDor, type DorInput, heldGaps } from "./dor";
 import type { NeedsYouAction, NeedsYouAdvice } from "./needs-you-reason";
 
 /**
@@ -38,7 +38,8 @@ const hasDorFields = (t: AdviceTicket): t is AdviceTicket & DorInput =>
  */
 export function withHeld(advice: NeedsYouAdvice, ticket: AdviceTicket): NeedsYouAdvice {
   if (advice.cause !== "not_ready") return advice;
-  const held: HeldAsk[] = heldGaps(ticket).map((a) => ({
+  const gaps = heldGaps(ticket);
+  const held: HeldAsk[] = gaps.map((a) => ({
     id: a.id,
     question: a.question,
     recommendation: a.recommendation?.answer ?? a.text,
@@ -51,11 +52,13 @@ export function withHeld(advice: NeedsYouAdvice, ticket: AdviceTicket): NeedsYou
     ? checkDor({ ...ticket, refineAssumptions: [] }, asked).missing.length
     : 1;
   const one = held.length === 1;
+  // ADR-0087, AI-1008: the box, not the status line, names the cap that holds them.
+  const cap = ` Held by ${capWords(gaps)}: ${one ? "it is" : "each is"} asked when the cap allows.`;
   if (others > 0) {
     return {
       ...advice,
       held,
-      nextStep: `${advice.nextStep} ${one ? "The held question below also needs" : `The ${held.length} held questions below also need`} accepting or asking: the chat doesn't settle ${one ? "it" : "them"}.`,
+      nextStep: `${advice.nextStep} ${one ? "The held question below also needs" : `The ${held.length} held questions below also need`} accepting or asking: the chat doesn't settle ${one ? "it" : "them"}.${cap}`,
     };
   }
   return {
@@ -65,8 +68,7 @@ export function withHeld(advice: NeedsYouAdvice, ticket: AdviceTicket): NeedsYou
     headline: one
       ? "A held question keeps it out of Ready"
       : `${held.length} held questions keep it out of Ready`,
-    nextStep:
-      "Accept the recommended answer, or have it asked as a question. Refining in chat won't settle it.",
+    nextStep: `Accept the recommended answer, or have it asked as a question. Refining in chat won't settle it.${cap}`,
   };
 }
 

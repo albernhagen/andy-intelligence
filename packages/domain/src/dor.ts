@@ -27,6 +27,16 @@ export function heldGaps<A extends Pick<Assumption, "status" | "demotedBy" | "co
   return (ticket.refineAssumptions ?? []).filter(isHeld);
 }
 
+/**
+ * Plain words for the cap that held gaps (ADR-0087): the daily cap when any gap waits on it.
+ * The Needs-you box and refine's notice name it; the status line doesn't (AI-1008).
+ */
+export function capWords(gaps: readonly Pick<Assumption, "demotedBy">[]): string {
+  return gaps.some((a) => a.demotedBy === "daily_cap")
+    ? "the project's daily question cap"
+    : "the limit of questions per ticket";
+}
+
 export interface DorResult {
   met: boolean;
   /** Human-readable gaps, empty when met. */

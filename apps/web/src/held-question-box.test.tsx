@@ -80,6 +80,9 @@ describe("not_ready points at its held question (AI-1000)", () => {
     expect(within(panel).queryByLabelText("Ready checklist missing")).toBeNull();
     expect(within(panel).queryByText(/Ready checklist still misses/)).toBeNull();
     expect(why.querySelectorAll("button.bg-primary, a.bg-primary")).toHaveLength(1);
+    expect(why.textContent).toContain(
+      "Held by the project's daily question cap: it is asked when the cap allows.",
+    );
     expect(panel.textContent).not.toMatch(/\(s\)|criterion\/criteria|EARS/);
   });
 

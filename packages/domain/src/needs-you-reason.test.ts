@@ -636,6 +636,17 @@ describe("not_ready points at its held questions (AI-1000)", () => {
     });
   });
 
+  // AI-1008: the status line no longer names the cap (ADR-0087), so the box does.
+  it("GivenAHeldQuestion_WhenAdvised_ThenTheBoxNamesTheCapThatHoldsIt", () => {
+    expect(notReady({}, [heldGap("a1")]).nextStep).toContain(
+      "Held by the project's daily question cap: it is asked when the cap allows.",
+    );
+    const perTicket = { ...heldGap("a1"), demotedBy: "ticket_cap" as never };
+    expect(notReady({}, [perTicket]).nextStep).toContain(
+      "Held by the limit of questions per ticket: it is asked when the cap allows.",
+    );
+  });
+
   it("GivenAHeldQuestionWithNoRecommendation_WhenListed_ThenTheAssumptionIsWhatAcceptKeeps", () => {
     expect(notReady({}, [heldGap("a1", null)]).held[0]?.recommendation).toBe(
       "Guard: refuse on configured projects.",
@@ -656,6 +667,9 @@ describe("not_ready points at its held questions (AI-1000)", () => {
     expect(advice.heldOnly).toBe(false);
     expect(advice.held.map((h) => h.id)).toEqual(["a1", "a2"]);
     expect(advice.nextStep).toContain("The 2 held questions below also need accepting or asking");
+    expect(advice.nextStep).toContain(
+      "Held by the project's daily question cap: each is asked when the cap allows.",
+    );
     expect(needsYouAction(advice, null)?.kind).toBe("refine_chat");
   });
 

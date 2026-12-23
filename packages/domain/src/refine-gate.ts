@@ -15,7 +15,7 @@ import {
   type TicketFields,
   type WorkTracker,
 } from "@andy/contracts";
-import { checkDor, countOf, heldGaps, isEars } from "./dor";
+import { capWords, checkDor, countOf, heldGaps, isEars } from "./dor";
 import { scoreFills } from "./scores";
 import { sessionRoute } from "./protected-route";
 import { closeSplitParent } from "./split-parent";
@@ -754,17 +754,10 @@ export function assumptionQuestion(a: Assumption): NewQuestion {
   };
 }
 
-/** Plain words for the cap that holds a gap (refine notices). */
-const CAP_WORDS: Record<DemotedBy, string> = {
-  daily_cap: "the project's daily question cap",
-  ticket_cap: "the limit of questions per ticket",
-};
-
 function capNotice(assumptions: Assumption[]): string {
   const demoted = assumptions.filter((a) => a.demotedBy);
   if (demoted.length === 0) return "";
-  const which =
-    CAP_WORDS[demoted.some((a) => a.demotedBy === "daily_cap") ? "daily_cap" : "ticket_cap"];
+  const which = capWords(demoted);
   const held = heldGaps({ refineAssumptions: demoted }).length;
   const holds =
     held > 0
