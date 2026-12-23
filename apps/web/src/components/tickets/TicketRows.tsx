@@ -27,11 +27,11 @@ export interface TicketRow {
   type: TicketType | null;
   size: TicketSize | null;
   /** The body the preview line is cut from (its first sentence). */
-  body?: string;
+  body?: string | undefined;
   /** Badges after the title (question counts, stage). */
   badges?: ReactNode;
   /** What the row waits on, shown under the preview: "Blocked by 1, 3". */
-  blockedBy?: string;
+  blockedBy?: string | undefined;
   /**
    * An existing ticket: the title links to it (`KEY: title`). A linked row doesn't open (a link
    * can't sit in the row's button): its preview line and badges carry the detail.
@@ -40,7 +40,7 @@ export interface TicketRow {
   /** Shown when the row opens. No details: the row doesn't open. */
   details?: ReactNode;
   /** Marks the row as needing Andy (an open required question). */
-  attention?: boolean;
+  attention?: boolean | undefined;
 }
 
 /** Which rows are open: rows start open by `initiallyOpen`; Open all / Close all set every row. */

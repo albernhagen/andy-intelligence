@@ -32,7 +32,7 @@ export function TicketPreview({
 }: {
   ticketKey: string;
   projectId: string;
-  title?: string | null;
+  title?: string | null | undefined;
 }) {
   const api = useApi();
   const ticket = useQuery({

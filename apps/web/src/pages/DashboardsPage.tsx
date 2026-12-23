@@ -497,7 +497,13 @@ function WeekChart(props: {
           dataKey="week"
           tickLine={false}
           axisLine={false}
-          padding={props.kind === "line" ? { left: 16, right: 16 } : undefined}
+          // Cast: Recharts reads undefined padding as its default; only its types refuse undefined.
+          padding={
+            (props.kind === "line" ? { left: 16, right: 16 } : undefined) as {
+              left: number;
+              right: number;
+            }
+          }
         />
         <YAxis
           tickLine={false}

@@ -50,8 +50,8 @@ export function InboxTicketCard({
 }: {
   card: InboxCard;
   /** "Ops", shown first in the location line. */
-  projectName?: string;
-  only?: boolean;
+  projectName?: string | undefined;
+  only?: boolean | undefined;
 }) {
   const { ticket } = card;
   // One lock per card: a single answer or "Accept all suggested", never both at once.

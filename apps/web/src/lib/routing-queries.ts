@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { DEFAULT_SIZE_TIERS, RoutingConfig } from "@andy/contracts";
-import { unwrap, useApi } from "./api";
+import { unwrap, useApi, type Wire } from "./api";
 import { useLivePoll } from "./live";
 import { useWrite } from "./queries";
 
@@ -47,7 +47,7 @@ export function useRouting(projectId?: string) {
 
 type RoutingSaveBody = Pick<RoutingConfig, "providers" | "tiers" | "groups"> & {
   ifUpdatedAt: string | null;
-  reason?: string;
+  reason?: string | undefined;
 };
 
 /** Saves global (`projectId` null) or one project's routing; refusals carry the API's details. */
@@ -55,11 +55,11 @@ export function useSaveRouting(projectId: string | null) {
   const api = useApi();
   return useWrite(async (body: RoutingSaveBody) =>
     projectId === null
-      ? unwrap(await api.PUT("/api/routing", { body }))
+      ? unwrap(await api.PUT("/api/routing", { body: body as Wire<RoutingSaveBody> }))
       : unwrap(
           await api.PUT("/api/projects/{projectId}/routing", {
             params: { path: { projectId } },
-            body,
+            body: body as Wire<RoutingSaveBody>,
           }),
         ),
   );

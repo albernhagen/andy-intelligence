@@ -515,7 +515,7 @@ function Detail({ entry, only }: { entry: Entry; only?: boolean }) {
   );
 }
 
-function DetailBody({ entry, only }: { entry: Entry; only?: boolean }) {
+function DetailBody({ entry, only }: { entry: Entry; only?: boolean | undefined }) {
   if (entry.kind === "blocker") return <BlockerDetail blocker={entry.blocker} />;
   if (entry.kind === "merge") return <MergeDetail merge={entry.merge} />;
   if (entry.kind === "alert") return <AlertGroupDetail group={entry.alerts} alerts={entry.list} />;

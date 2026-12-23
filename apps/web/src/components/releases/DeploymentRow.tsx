@@ -34,7 +34,7 @@ export function DeploymentRow({
   /** This deployment serves its environment now. */
   live?: boolean;
   /** Offered when the environment can roll back to this deployment: opens the confirm step. */
-  onRollback?: () => void;
+  onRollback?: (() => void) | undefined;
   /** A rollback is being asked: the button stays, disabled. */
   rollbackPending?: boolean;
 }) {

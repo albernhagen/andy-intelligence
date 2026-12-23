@@ -49,7 +49,7 @@ function epicStep(e: TreeEpic): Step | null {
 }
 
 /** A step chip: the step's name, marked when it is Andy's move. */
-function StepChip({ step, headline }: { step: Step; headline?: string }) {
+function StepChip({ step, headline }: { step: Step; headline?: string | undefined }) {
   return (
     <Badge
       data-tree-step={step.label}
@@ -87,7 +87,7 @@ function EpicNode({
   projectId,
 }: {
   epic: TreeEpic;
-  parentKey?: string;
+  parentKey?: string | undefined;
   projectId: string;
 }) {
   const [open, setOpen] = useState(false);

@@ -569,9 +569,8 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
         return c.json({ error: "body is not JSON" }, 400);
       }
       // Only branch moves are worth a record: tag pushes and deletions are dropped.
-      if (event === "push" && !isBranchPush(payload)) {
+      if (event === "push" && !isBranchPush(payload))
         return c.json({ result: "ignored", reason: "ref" }, 202);
-      }
       const repo = webhookRepo(payload);
       const project = repo ? await repos.projectFor(repo) : null;
       if (!project) {

@@ -745,7 +745,7 @@
   },
   "apps/web/src/lib/refine-chat-queries.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
+      "count": 1
     }
   },
   "apps/web/src/lib/scope.ts": {
@@ -951,7 +951,7 @@
   },
   "apps/web/src/pages/TicketPage.tsx": {
     "@typescript-eslint/no-unnecessary-condition": {
-      "count": 2
+      "count": 1
     },
     "@typescript-eslint/no-unsafe-argument": {
       "count": 2

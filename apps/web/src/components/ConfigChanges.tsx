@@ -51,7 +51,7 @@ export const FIND_REPEATED = "Find repeated problems";
 export const FIND_REPEATED_EXPLAINED =
   "Looks at recent PR reviews and agent tasks for problems seen 3 or more times and saves each for the project's next Improve run, which fixes their causes. Runs on its own on every PR and after each review and agent task; changes nothing itself.";
 
-export function ConfigChanges({ projectId }: { projectId?: string }) {
+export function ConfigChanges({ projectId }: { projectId?: string | undefined }) {
   const changes = useConfigChanges(projectId);
   const routed = useRoutedConfigChanges(projectId);
   const sweep = useSweepConfigProposals();

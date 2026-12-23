@@ -38,7 +38,7 @@ export function TicketKey({
   navOpen,
 }: {
   ticketKey: string;
-  projectId?: string;
+  projectId?: string | undefined;
   title?: string | null;
   className?: string;
   /** With `title`: classes for the key part (default muted). */

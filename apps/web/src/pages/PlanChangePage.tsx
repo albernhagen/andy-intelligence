@@ -518,7 +518,7 @@ function FooterBar({ line, children }: { line: string; children: React.ReactNode
 const plural = (n: number, word: string) => (n === 1 ? word : `${word}s`);
 
 /** Inbox rows (AI-774): one per waiting plan change, linking to its page. */
-export function PlanChangesWaiting({ projectId }: { projectId?: string }) {
+export function PlanChangesWaiting({ projectId }: { projectId?: string | undefined }) {
   const { shown, error, refetch } = useWaitingPlanChanges(projectId);
   if (error)
     return (

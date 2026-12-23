@@ -121,7 +121,7 @@ export function EpicSummary({
   drafting = false,
 }: {
   epic: Epic | ChildEpic;
-  parentKey?: string;
+  parentKey?: string | undefined;
   projectId: string;
   /** Its breakdown is being drafted now (AI-538): only callers that read the epic's runs know. */
   drafting?: boolean;
@@ -289,7 +289,7 @@ export function MarkDoneButton({
   epicCount,
 }: {
   projectId: string;
-  milestone: Pick<Milestone, "id" | "name" | "status" | "markedDone">;
+  milestone: Pick<Milestone, "id" | "name" | "status"> & { markedDone?: boolean | undefined };
   epicCount: number;
 }) {
   const set = useSetMilestoneDone(projectId);

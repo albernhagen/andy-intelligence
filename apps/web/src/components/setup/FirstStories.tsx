@@ -38,7 +38,7 @@ export function useAutoPlanHolds(projectId?: string) {
 }
 
 /** "Auto-plan reached its daily cap": what waits, when it resumes, and the manual way. */
-export function AutoPlanHolds({ projectId }: { projectId?: string }) {
+export function AutoPlanHolds({ projectId }: { projectId?: string | undefined }) {
   const { shown } = useAutoPlanHolds(projectId);
   if (shown.length === 0) return null;
   return (
@@ -79,7 +79,7 @@ export function EpicsToBreakDown({
   projectId,
   skipKeys,
 }: {
-  projectId?: string;
+  projectId?: string | undefined;
   skipKeys?: readonly string[];
 }) {
   const { shown } = useEpicsToBreakDown(projectId, skipKeys);

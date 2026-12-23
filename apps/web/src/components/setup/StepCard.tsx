@@ -33,7 +33,7 @@ export function StepCard({
   hint?: ReactNode;
   actions?: ReactNode;
   /** The main button's action, for Cmd+Enter; none when it is disabled. */
-  onSubmit?: () => void;
+  onSubmit?: (() => void) | undefined;
 }) {
   const at = useContext(StepPosition);
   const where = [at && at.n > 0 ? `Step ${at.n} of ${at.of}` : null, meta ?? null]

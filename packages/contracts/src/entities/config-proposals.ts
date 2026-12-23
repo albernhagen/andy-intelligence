@@ -296,7 +296,7 @@ export type PrOpening = z.infer<typeof PrOpening>;
 
 /** `opening` while the claim is fresh and unfailed, `failed` once it failed or went stale. */
 export function prOpeningState(
-  change: { status: string; prOpening?: PrOpening | null },
+  change: { status: string; prOpening?: PrOpening | null | undefined },
   now: Date,
 ): "opening" | "failed" | null {
   const claim = change.prOpening;

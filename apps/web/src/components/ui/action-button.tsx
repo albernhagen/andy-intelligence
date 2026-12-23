@@ -33,9 +33,9 @@ type ActionButtonProps<TData, TVariables> = Omit<
    */
   done: ReactNode | ((data: TData) => ReactNode) | false;
   /** `false` only where the screen already shows this write's error next to the button. */
-  showError?: boolean;
+  showError?: boolean | undefined;
   /** Runs after a success, e.g. to close a form. */
-  onDone?: (data: TData) => void;
+  onDone?: ((data: TData) => void) | undefined;
 } & (undefined extends TVariables ? { variables?: TVariables } : { variables: TVariables });
 
 /**

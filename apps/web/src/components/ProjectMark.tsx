@@ -27,7 +27,13 @@ export function ProjectMark({
 }
 
 /** The default mark: the project's key on a tile, in the theme's foreground colour. */
-export function KeyTile({ projectKey, className }: { projectKey: string; className?: string }) {
+export function KeyTile({
+  projectKey,
+  className,
+}: {
+  projectKey: string;
+  className?: string | undefined;
+}) {
   return (
     <span
       data-project-key-tile

@@ -70,9 +70,9 @@ export interface NeedsYouAdvice {
    * A `start_failed` flag's refusal and step (AI-868), stored or read from an older note; absent
    * or null for any other cause.
    */
-  start?: StartFailure | null;
+  start?: StartFailure | null | undefined;
   /** A `start_failed` flag's stored error code (AI-660); settles the action when `start` is none. */
-  startCode?: string | null;
+  startCode?: string | null | undefined;
   /** They are all the Ready checklist misses: the action accepts the first (AI-1000). */
   heldOnly: boolean;
 }

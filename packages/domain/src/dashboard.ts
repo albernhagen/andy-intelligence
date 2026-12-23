@@ -251,11 +251,11 @@ export class DashboardReader {
        */
       cache?: Pick<ProjectReadCache, "get" | "allProjects"> | undefined;
       /** AI-1060: code host calls per project and day; absent reads as none made. */
-      calls?: Pick<CodeHostCallDayStore, "list"> | null;
+      calls?: Pick<CodeHostCallDayStore, "list"> | null | undefined;
       /** AI-1064: runs and merges for each project's last merge and idle reason. Absent: none listed. */
       activity?: ProjectActivityReads | undefined;
       /** AI-942: change records for the factory trend's improvements. Absent: none listed. */
-      changeRecords?: Pick<ChangeRecordStore, "listForSource"> | null;
+      changeRecords?: Pick<ChangeRecordStore, "listForSource"> | null | undefined;
     } = {},
   ) {}
 

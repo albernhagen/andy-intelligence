@@ -86,7 +86,7 @@ export function WaitingDraft({
   /** A direct redraft is running (AI-527): Approve and Send back wait. */
   busy?: boolean;
   /** After Send back: the redraft starts at once (AI-527). */
-  onSentBack?: () => void;
+  onSentBack?: (() => void) | undefined;
   /** The epic's outcome: the overview's What for a draft written before overviews (AI-636). */
   epicOutcome?: string | null;
 }) {
@@ -441,7 +441,7 @@ function Decide({
   path: TicketPath;
   breakdown: EpicBreakdown;
   busy: boolean;
-  onSentBack?: () => void;
+  onSentBack?: (() => void) | undefined;
 }) {
   const api = useApi();
   const queryClient = useQueryClient();

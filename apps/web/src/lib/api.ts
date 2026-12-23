@@ -4,6 +4,17 @@ import type { paths } from "./api.gen";
 
 export type Api = Client<paths>;
 
+/**
+ * A request value as the generated client types it: optional fields without `| undefined`.
+ * Shared (Zod) types allow undefined there; JSON and query strings drop undefined fields, so
+ * both send the same request. A type-only cast (AI-1103), never a runtime change.
+ */
+export type Wire<T> = T extends readonly (infer U)[]
+  ? Wire<U>[]
+  : T extends object
+    ? { [K in keyof T]: Wire<Exclude<T[K], undefined>> }
+    : T;
+
 export interface ApiOptions {
   baseUrl: string;
   /** Returns the signed-in user's ID token, or null when signed out. */

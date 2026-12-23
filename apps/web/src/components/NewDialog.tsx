@@ -254,8 +254,8 @@ function DraftNote({ draft }: { draft: NewWorkSort }) {
 /** Ticket step 2: project (unless step 1 picked it), title, description, epic; creates it in Ideas. */
 function DescribeStep(props: {
   scope: Scope;
-  project?: string;
-  initial?: { title: string; body: string };
+  project?: string | undefined;
+  initial?: { title: string; body: string } | undefined;
   cancel: () => void;
   onSaved: (ticket: Ticket) => void;
   onNext: (ticket: Ticket) => void;
