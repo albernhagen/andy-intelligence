@@ -1756,10 +1756,15 @@ export const CheckAnnotation = z.object({
 });
 export type CheckAnnotation = z.infer<typeof CheckAnnotation>;
 
-/** A check a branch requires; `sourceId` null means any reporter counts. */
+/**
+ * A check a branch requires; `sourceId` null means any reporter counts. `codeScanning` marks a
+ * code scanning tool the branch rules name (AI-1124): its check run, named after the tool, holds
+ * a PR only once it is on the head; a repo that never uploads that tool's results isn't stalled.
+ */
 export const RequiredCheck = z.object({
   name: z.string().min(1).max(256),
   sourceId: z.string().nullable(),
+  codeScanning: z.boolean().optional(),
 });
 export type RequiredCheck = z.infer<typeof RequiredCheck>;
 

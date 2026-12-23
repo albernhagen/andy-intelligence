@@ -7,7 +7,7 @@ import type {
   Run,
   TicketType,
 } from "@andy/contracts";
-import { missingReason, missingRequiredChecks } from "./missing-checks";
+import { judgedRequired, missingReason, missingRequiredChecks } from "./missing-checks";
 
 /**
  * The review gate's rules (workflow.md §4.5, ADR-0050): pure functions over facts the host reports.
@@ -351,10 +351,13 @@ export function newestRuns(found: HeadCheck[]): HeadCheck[] {
  * The checks part of the gate: every required check and both review checks passed on the head,
  * from the trusted reporter. Exported for MCP `merge_pr` (AI-220), which judges session PRs.
  * Given `now`, a required CI check that never reported while the rest finished is
- * `required_check_missing` rather than pending (AI-994); it still blocks the merge.
+ * `required_check_missing` rather than pending (AI-994); it still blocks the merge. A code
+ * scanning tool the rules name counts only once its run is on the head (AI-1124).
  */
-export function assessChecks(required: RequiredCheck[], checks: Listing<HeadCheck>, now?: Date) {
+export function assessChecks(listed: RequiredCheck[], checks: Listing<HeadCheck>, now?: Date) {
   const reasons: GateReason[] = [];
+  // AI-1124: a code scanning tool counts once its check run is on the head.
+  const required = judgedRequired(listed, checks.items);
   if (!checks.complete) reasons.push("checks_incomplete");
   if (required.length === 0) reasons.push("no_required_checks");
   // A review check must come from the reporter the branch rules trust; none known means no pass.

@@ -95,6 +95,17 @@ describe("failedRequiredChecks", () => {
     expect(failedRequiredChecks([], listing([check("ci", "failure")])).settled).toBe(false);
   });
 
+  it("GivenACodeScanningRule_WhenItsRunFailedOrIsAbsent_ThenAFailureCountsAndAbsenceDoesNotWait", () => {
+    const scan = [...required, { name: "CodeQL", sourceId: null, codeScanning: true }];
+    const done = [check("ci", "success"), check("e2e", "success")];
+    const failed = failedRequiredChecks(scan, listing([...done, check("CodeQL", "failure")]));
+    expect(failed.settled).toBe(true);
+    expect(failed.failed.map((c) => c.name)).toEqual(["CodeQL"]);
+    expect(failedRequiredChecks(scan, listing(done))).toMatchObject({ settled: true, failed: [] });
+    const running = check("CodeQL", null, null, "in_progress");
+    expect(failedRequiredChecks(scan, listing([...done, running])).settled).toBe(false);
+  });
+
   it("GivenAllRequiredCiChecksDone_WhenAsked_ThenOnlyFailedAndTimedOutOnesCount", () => {
     const out = failedRequiredChecks(
       required,

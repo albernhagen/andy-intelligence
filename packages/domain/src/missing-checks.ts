@@ -42,3 +42,25 @@ export function missingRequiredChecks(
 export function missingReason(missing: readonly string[]): GateReason[] {
   return missing.length > 0 ? ["required_check_missing"] : [];
 }
+
+/**
+ * AI-1124: the branch rules' code scanning tools (`RequiredCheck.codeScanning`) block a merge on
+ * their results, which reach the head as a check run named after the tool. One counts like any
+ * required check, but only once a run of its name is on the head: running holds the PR, failed
+ * fails it, passed passes it. With no run it holds nothing, so a repo that has the rule but never
+ * uploads that tool's results isn't stalled, and is never named missing.
+ */
+export function judgedRequired(
+  required: readonly RequiredCheck[],
+  checks: readonly { name: string }[],
+): RequiredCheck[] {
+  return required.filter((r) => !r.codeScanning || checks.some((c) => c.name === r.name));
+}
+
+/**
+ * The required checks without the code scanning tools: the default branch's own state reads only
+ * these. The code scanning rule gates merges into the branch, not the branch's own pushes.
+ */
+export function statusChecksOnly(required: readonly RequiredCheck[]): RequiredCheck[] {
+  return required.filter((r) => !r.codeScanning);
+}
