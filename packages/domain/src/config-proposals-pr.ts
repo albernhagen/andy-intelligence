@@ -41,6 +41,30 @@ export function appendRules(
 }
 
 /**
+ * The file with `rule` taken out, as `appendRules` added it (AI-947: a rule retired or reverted),
+ * the blank line before it too; null when the rule isn't in the file as a block of its own. The
+ * rule must start the file or follow a blank line, and end the file or come before one, so text
+ * inside a longer rule or a paragraph is never cut. The last such block wins (`appendRules`
+ * appends).
+ */
+export function removeRule(current: string, rule: string): string | null {
+  if (rule.length === 0) return null;
+  let at = current.lastIndexOf(rule);
+  while (at !== -1) {
+    const before = current.slice(0, at);
+    const after = current.slice(at + rule.length);
+    if ((at === 0 || /\n[ \t]*\n$/.test(before)) && /^(\s*$|[ \t]*\n[ \t]*\n)/.test(after)) {
+      const head = before.replace(/\s+$/, "");
+      const tail = after.replace(/^\s+/, "");
+      if (head.length === 0) return tail;
+      return tail.length === 0 ? `${head}\n` : `${head}\n\n${tail}`;
+    }
+    at = at === 0 ? -1 : current.lastIndexOf(rule, at - 1);
+  }
+  return null;
+}
+
+/**
  * A branch name from the batch's change ids, within `FileProposal.branch`'s pattern: the first
  * id (sorted) plus a hash of all, so the same batch retried is refused (branch exists) while a
  * different batch sharing a first id still gets its own branch.
@@ -53,6 +77,21 @@ export function rulesBranch(changeIds: readonly string[]): string {
     .replace(/^-+/, "")
     .slice(0, 40);
   return `${RULES_BRANCH_PREFIX}${head || "change"}-${fnv1a(ids.join(","))}`;
+}
+
+/**
+ * The branch prefix of a retire or revert PR for a rule (AI-947). The unowned-PR rule skips these
+ * branches, so they are never offered to the merge queue: Andy merges them.
+ */
+export const RETIRE_BRANCH_PREFIX = "rules-retire/";
+
+/** The branch of a retire or revert PR for a rule's change record (AI-947), one per record. */
+export function retireBranch(recordId: string): string {
+  const head = recordId
+    .toLowerCase()
+    .replace(/[^a-z0-9-]/g, "-")
+    .slice(0, 40);
+  return `${RETIRE_BRANCH_PREFIX}${head}-${fnv1a(recordId)}`;
 }
 
 /** 32-bit FNV-1a as 8 hex digits: a short, stable name part (not a security check). */

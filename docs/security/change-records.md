@@ -1,6 +1,6 @@
 # Threat model: Change records
 
-Change records (AI-941, ADR-0507) store whether a merged improvement (an accepted config proposal's rules PR, a platform fix ticket's PR) helped: the signal it targets and its numbers before and after the merge. Risk: [R-AI-941](risks/R-AI-941.md). PRs that change this area update this file.
+Change records (AI-941, ADR-0507) store whether a merged improvement (an accepted config proposal's rules PR, a platform fix ticket's PR) helped: the signal it targets and its numbers before and after the merge. Risks: [R-AI-941](risks/R-AI-941.md), [R-AI-947](risks/R-AI-947.md) (revert and retire PRs). PRs that change this area update this file.
 
 ## Entry points
 
@@ -15,4 +15,4 @@ Change records (AI-941, ADR-0507) store whether a merged improvement (an accepte
 - Only a PR that merged into its repo's default branch, not from a fork, creates records: one per source (record ids are `config-<changeId>` or `fix-<ticketId>`), so a redelivered event adds none. A rules PR records at most 10 accepted changes.
 - Inputs are stored system data: accepted config changes of the same project, or a platform fix ticket's own `Platform signature:` and `Failed in project:` lines, validated against a fixed pattern and an existing project. Records hold counts, ids and slugs; no agent text.
 - The verdict pass runs at most once an hour per instance, decides at most 5 records, one capped window read each (ADR-0191). One record that fails is logged and skipped. A window whose read hit its cap counts as too little data, so it ends as `not_enough_data` rather than a skewed verdict.
-- Nothing reverts, files tickets or changes settings on a verdict.
+- AI-947 (ADR-0512): with Autopilot on (not paused), after each pass the App opens a revert PR on `worse` and a retire PR on a rule's `no_effect` twice, at most 2 a project a week and one per record ever, only in the record's merged PR's repo while it is still the project's. A rule's PR removes only that rule's text (`proposeFile`, no `.github/` or `.claude/` paths); a code change's is GitHub's revert of its merged PR. Nothing merges them on their own; Undo closes one while it is open and holds only the App's commits. Nothing files tickets or changes settings on a verdict.

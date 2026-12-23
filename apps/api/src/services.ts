@@ -121,6 +121,7 @@ import {
   PrOutcomes,
   TaskEvalCandidates,
   ChangeRecords,
+  ChangeFollowUps,
   TicketCosts,
   AdrNumbers,
   FileLeases,
@@ -1460,6 +1461,31 @@ export function createServices(raw: AppDeps): Services {
         : tasks.putBack(projectId, action, actor);
     });
   }
+  const changeRecords = deps.changeRecords
+    ? new ChangeRecords({
+        store: deps.changeRecords,
+        configChanges: deps.configChanges ?? null,
+        tracker: deps.tracker,
+        runs: deps.runs,
+        findings: deps.reviewFindings ?? noReviewFindings,
+        now,
+      })
+    : null;
+  // AI-947 (ADR-0512): after each verdict pass, Autopilot opens a revert PR on `worse` and a
+  // retire PR on a rule's `no_effect` twice, logged with Undo (which closes the PR).
+  if (changeRecords && deps.changeRecords && autopilot) {
+    const followUps = new ChangeFollowUps({
+      store: deps.changeRecords,
+      measure: (projectId, signal, from, to) => changeRecords.measure(projectId, signal, from, to),
+      tracker: deps.tracker,
+      configChanges: deps.configChanges ?? null,
+      host: connection ? new ConnectedCodeHost(connection) : null,
+      log: autopilotLog,
+      now,
+    });
+    changeRecords.onPass(() => followUps.run());
+    autopilot.onChangeUndo((projectId, action) => followUps.putBack(projectId, action));
+  }
   // AI-720 (ADR-0268): Autopilot approves epic breakdowns with no open required question once
   // their grace period ends; every Autopilot pass ends with it, and its Undo is Autopilot's.
   autopilotDrafts =
@@ -1617,16 +1643,7 @@ export function createServices(raw: AppDeps): Services {
             now,
           )
         : null,
-    changeRecords: deps.changeRecords
-      ? new ChangeRecords({
-          store: deps.changeRecords,
-          configChanges: deps.configChanges ?? null,
-          tracker: deps.tracker,
-          runs: deps.runs,
-          findings: deps.reviewFindings ?? noReviewFindings,
-          now,
-        })
-      : null,
+    changeRecords,
     weeklyReviews,
     systemReviewsPage,
     systemReviewAlerts,
