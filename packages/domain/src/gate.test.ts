@@ -4,6 +4,7 @@ import { type HeadCheck, Project } from "@andy/contracts";
 import { describe, expect, it } from "vitest";
 import {
   TOOLING_GLOBS,
+  assessChecks,
   codeownersGlobs,
   decideGate,
   outsideDocs,
@@ -207,6 +208,66 @@ describe("protected paths", () => {
     const path = new URL("../../../scripts/executor-publish.mjs", import.meta.url).href;
     const script = (await import(/* @vite-ignore */ path)) as { TOOLING_GLOBS: string[] };
     expect(TOOLING_GLOBS).toEqual(script.TOOLING_GLOBS);
+  });
+});
+
+describe("code scanning rule (AI-1124)", () => {
+  const scan = [...required, { name: "CodeQL", sourceId: null, codeScanning: true }];
+  const run = (over: Partial<HeadCheck>): HeadCheck => ({
+    name: "CodeQL",
+    status: "completed",
+    conclusion: "success",
+    sourceId: "57789",
+    ...over,
+  });
+  const judge = (extra: HeadCheck[], rules = scan) =>
+    assessChecks(rules, {
+      items: [...required.map((r) => check(r.name)), ...extra],
+      complete: true,
+    });
+
+  it("GivenTheToolsRunFailedOnTheHead_WhenJudged_ThenChecksFailed", () => {
+    const out = judge([run({ conclusion: "failure" })]);
+    expect(out.reasons).toEqual(["checks_failed"]);
+    expect(out.ciFailed).toBe(true);
+    expect(
+      decideGate(
+        facts({
+          required: scan,
+          checks: {
+            items: [...required.map((r) => check(r.name)), run({ conclusion: "failure" })],
+            complete: true,
+          },
+        }),
+      ).wouldAutoMerge,
+    ).toBe(false);
+  });
+
+  it("GivenTheToolsRunStillGoing_WhenJudged_ThenPending", () => {
+    expect(judge([run({ status: "in_progress", conclusion: null })]).reasons).toEqual([
+      "checks_pending",
+    ]);
+  });
+
+  it("GivenTheToolsRunPassed_WhenJudged_ThenNotCountedAsFailed", () => {
+    expect(judge([run({})]).reasons).toEqual([]);
+  });
+
+  it("GivenNoRunOfTheTool_WhenJudged_ThenItHoldsNothingAndIsNeverMissing", () => {
+    const out = assessChecks(
+      scan,
+      {
+        items: required.map((r) => ({ ...check(r.name), completedAt: "2026-12-22T00:00:00Z" })),
+        complete: true,
+      },
+      new Date("2026-12-23T00:00:00Z"),
+    );
+    expect(out.reasons).toEqual([]);
+    expect(out.missingChecks).toEqual([]);
+  });
+
+  it("GivenNoCodeScanningRule_WhenAFailedCodeqlRunIsOnTheHead_ThenItIsIgnoredAsToday", () => {
+    expect(judge([run({ conclusion: "failure" })], required).reasons).toEqual([]);
   });
 });
 

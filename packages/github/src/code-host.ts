@@ -894,16 +894,24 @@ export class GitHubCodeHost implements CodeHost {
       branch,
       per_page: PER_PAGE,
     });
-    const required = res.data.flatMap((rule) =>
-      rule.type === "required_status_checks"
-        ? rule.parameters!.required_status_checks.map((c) =>
-            RequiredCheck.parse({
-              name: c.context,
-              sourceId: c.integration_id === undefined ? null : String(c.integration_id),
-            }),
-          )
-        : [],
-    );
+    const required = res.data.flatMap((rule) => {
+      if (rule.type === "required_status_checks") {
+        return rule.parameters!.required_status_checks.map((c) =>
+          RequiredCheck.parse({
+            name: c.context,
+            sourceId: c.integration_id === undefined ? null : String(c.integration_id),
+          }),
+        );
+      }
+      // AI-1124: a code_scanning rule blocks the merge on its tool's results, reported as a check
+      // run named after the tool (e.g. `CodeQL`) by GitHub's own code scanning reporter.
+      if (rule.type === "code_scanning") {
+        return (rule.parameters?.code_scanning_tools ?? []).map((t) =>
+          RequiredCheck.parse({ name: t.tool, sourceId: null, codeScanning: true }),
+        );
+      }
+      return [];
+    });
     this.requiredChecks.set(key, required, REQUIRED_CHECKS_CACHE_MS);
     return required;
   }

@@ -769,6 +769,37 @@ describe("GitHubCodeHost", () => {
       );
     });
 
+    it("GivenACodeScanningRule_WhenRequiredChecksRead_ThenEachToolIsAFlaggedCheck", async () => {
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/rules/branches/main`]: () =>
+          json(200, [
+            {
+              type: "required_status_checks",
+              parameters: { required_status_checks: [{ context: "check" }] },
+            },
+            {
+              type: "code_scanning",
+              parameters: {
+                code_scanning_tools: [
+                  {
+                    tool: "CodeQL",
+                    security_alerts_threshold: "high_or_higher",
+                    alerts_threshold: "errors",
+                  },
+                ],
+              },
+            },
+          ]),
+      });
+      expect(await host(fetch).listRequiredChecks("albernhagen/andy-intelligence", "main")).toEqual(
+        [
+          { name: "check", sourceId: null },
+          { name: "CodeQL", sourceId: null, codeScanning: true },
+        ],
+      );
+    });
+
     it("GivenBotAndHumanCommits_WhenListed_ThenLoginWinsElseGitName", async () => {
       const fetch = fakeGitHub({
         ...installed,

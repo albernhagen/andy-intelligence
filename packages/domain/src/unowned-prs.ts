@@ -1,10 +1,10 @@
 import type {
   CodeHost,
-  HeadCheck,
   NewTicket,
   OpenPullRequest,
   Project,
   PullRequest,
+  RequiredCheck,
   Stage,
   Ticket,
   WorkTracker,
@@ -14,6 +14,7 @@ import { SAFE_REPO, fixesToday, repoLine, safeChecks, startFixBuild } from "./ma
 import { flagForAndy, systemReasonOf } from "./needs-you-reason";
 import { ticketKeyFor } from "./pull-requests";
 import type { RunService } from "./runs";
+import { checksState, type ChecksState } from "./unowned-pr-checks";
 import type { SyncRuns } from "./sync-runs";
 import type { TicketService } from "./tickets";
 import { closeSuperseded, patchReads, supersessionOrNull } from "./unowned-prs-supersede";
@@ -91,8 +92,6 @@ export const MAX_CLOSES = 3;
 export const BOT_FIX_PREFIX = "Fix bot PR #";
 export const UNOWNED_PREFIX = "Unowned PR #";
 const CLOSED = new Set(["done", "cancelled"]);
-const FAILED = new Set(["failure", "timed_out"]);
-const PASSED = new Set(["success", "neutral", "skipped"]);
 /** Plain author logins and branch names only reach a ticket. */
 const SAFE_LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})(?:\[bot\])?$/;
 const SAFE_BRANCH = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/;
@@ -176,40 +175,6 @@ const openedBy = (pr: OpenPullRequest, kind: UnownedKind) =>
   kind === "bot" ? safeLogin(pr.author) : who[kind];
 const safeBranch = (branch: string) =>
   SAFE_BRANCH.test(branch) && !branch.includes("..") ? `\`${branch}\`` : "its branch";
-
-/** What the PR's required checks say on its head. */
-export interface ChecksState {
-  /** Required checks that failed, with when the last of them finished (null: unknown). */
-  failed: string[];
-  failedAt: string | null;
-  /** Required checks not passed and not failed: cancelled, still running, or never run. */
-  waiting: string[];
-}
-
-/** The required checks' state on a head: `required` names, `checks` the head's latest runs. */
-export function checksState(
-  required: readonly string[],
-  checks: readonly HeadCheck[],
-): ChecksState {
-  const failed: string[] = [];
-  const waiting: string[] = [];
-  const failedTimes: string[] = [];
-  for (const name of new Set(required)) {
-    const runs = checks.filter((c) => c.name === name);
-    const bad = runs.find((c) => c.status === "completed" && FAILED.has(c.conclusion ?? ""));
-    if (bad) {
-      failed.push(name);
-      if (bad.completedAt) failedTimes.push(bad.completedAt);
-      continue;
-    }
-    if (!runs.some((c) => c.status === "completed" && PASSED.has(c.conclusion ?? ""))) {
-      waiting.push(name);
-    }
-  }
-  // The newest failure counts: the PR has been red at least since then.
-  const failedAt = failedTimes.sort().at(-1) ?? null;
-  return { failed, failedAt, waiting };
-}
 
 /**
  * The Needs-you note: what the PR waits on and the step that settles it. Plain text; names only
@@ -450,7 +415,7 @@ export class UnownedPullRequests {
       }
       if (!unowned.length) continue;
 
-      let required: string[] | null = null;
+      let listed: RequiredCheck[] | null = null;
       for (const { pr, kind } of unowned) {
         if (result.prsRead >= MAX_PR_READS) {
           log("INFO", "unowned PR reads capped", {
@@ -515,10 +480,11 @@ export class UnownedPullRequests {
           }
         }
         if (openFix) continue;
-        required ??= (await this.host.listRequiredChecks(repo, full.baseRef)).map((c) => c.name);
-        const headChecks = (await this.host.listHeadChecks(repo, pr.headSha, required)).items;
-        const checks = checksState(required, headChecks);
-        const requiredNames = new Set(required);
+        listed ??= await this.host.listRequiredChecks(repo, full.baseRef);
+        const names = listed.map((c) => c.name);
+        const headChecks = (await this.host.listHeadChecks(repo, pr.headSha, names)).items;
+        const checks = checksState(listed, headChecks);
+        const requiredNames = new Set(names);
         const waited = now.getTime() - Date.parse(pr.createdAt);
 
         // The App's config proposal PR red for a day: closed, and its owner ticket cancelled.

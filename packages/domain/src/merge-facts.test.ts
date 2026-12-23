@@ -33,6 +33,16 @@ describe("mainChecksOf", () => {
     });
   });
 
+  it("GivenACodeScanningTool_WhenMainsStateRead_ThenItIsLeftOut", () => {
+    const scan = [...required, { name: "CodeQL", sourceId: null, codeScanning: true }];
+    const checks = listing(check("ci"), check("lint"), check("CodeQL", { conclusion: "failure" }));
+    expect(mainChecksOf(scan, checks)).toEqual({ state: "passed", failing: [] });
+    expect(mainChecksOf(scan, listing(check("ci"), check("lint")))).toEqual({
+      state: "passed",
+      failing: [],
+    });
+  });
+
   it("GivenARequiredCheckFailed_WhenRead_ThenFailedNamingIt", () => {
     const checks = listing(check("ci", { conclusion: "failure" }), check("lint"));
     expect(mainChecksOf(required, checks)).toEqual({ state: "failed", failing: ["ci"] });

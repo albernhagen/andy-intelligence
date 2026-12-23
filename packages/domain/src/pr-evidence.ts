@@ -14,6 +14,7 @@ import type {
   ReviewerRole,
   Ticket,
 } from "@andy/contracts";
+import { judgedRequired } from "./missing-checks";
 import { REVIEW_CHECKS } from "./gate";
 import { OPEN_FINDING_SEVERITIES } from "./merge-verdict";
 
@@ -97,7 +98,8 @@ export function checkEvidence(
     };
   };
   return {
-    checks: required
+    // AI-1124: a code scanning tool is listed once its check run is on the head, as the gate does.
+    checks: judgedRequired(required, head.items)
       .filter((r) => !REVIEW_CHECKS.includes(r.name))
       .slice(0, 100)
       .map((r) => pick(r.name, r.sourceId, false)),

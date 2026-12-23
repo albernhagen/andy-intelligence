@@ -12,6 +12,7 @@ import type {
   WorkTracker,
 } from "@andy/contracts";
 import { REVIEW_CHECKS } from "./gate";
+import { statusChecksOnly } from "./missing-checks";
 import { effectiveTicketMergeMode } from "./merge-mode";
 import { openFindingsOn, type MainChecks } from "./merge-verdict";
 import { cascadesFrom } from "./overrides";
@@ -94,7 +95,8 @@ export function mainChecksOf(
 ): MainChecks | null {
   const failing: string[] = [];
   let running = false;
-  for (const want of required.filter((r) => !REVIEW_CHECKS.includes(r.name))) {
+  // AI-1124: the code scanning rule gates merges, not the branch's own state.
+  for (const want of statusChecksOnly(required).filter((r) => !REVIEW_CHECKS.includes(r.name))) {
     const found = checks.items.filter(
       (c) => c.name === want.name && (want.sourceId === null || c.sourceId === want.sourceId),
     );
@@ -224,7 +226,9 @@ export async function readMainChecks(
   try {
     // Only the required checks are read (AI-530): main's tip gathers hundreds of other runs.
     const required = await host.listRequiredChecks(repo, branch);
-    const names = required.map((r) => r.name).filter((n) => !REVIEW_CHECKS.includes(n));
+    const names = statusChecksOnly(required)
+      .map((r) => r.name)
+      .filter((n) => !REVIEW_CHECKS.includes(n));
     return mainChecksOf(required, await host.listHeadChecks(repo, tipSha, names));
   } catch (err) {
     console.log(

@@ -18,7 +18,6 @@ import {
   MAX_CLOSES,
   UnownedPullRequests,
   botFixTicket,
-  checksState,
   isBotFixTicketFor,
   isOwnerTicketFor,
   ownerTicket,
@@ -26,6 +25,7 @@ import {
   unownedKind,
   waitingNote,
 } from "./unowned-prs";
+import { checksState } from "./unowned-pr-checks";
 
 const REPO = "albernhagen/andy-intelligence";
 const NOW = new Date("2026-12-10T12:00:00.000Z");
@@ -105,7 +105,7 @@ describe("unownedKind", () => {
 describe("checksState", () => {
   it("GivenRequiredChecks_WhenRead_ThenFailedWithTheNewestFailureAndWaitingAreNamed", () => {
     const s = checksState(
-      ["ci", "review", "build", "lint"],
+      ["ci", "review", "build", "lint"].map((name) => ({ name, sourceId: null })),
       [
         check("ci", "failure", ago(5 * H)),
         check("build", "timed_out", ago(3 * H)),
@@ -115,7 +115,11 @@ describe("checksState", () => {
       ],
     );
     expect(s).toEqual({ failed: ["ci", "build"], failedAt: ago(3 * H), waiting: ["review"] });
-    expect(checksState(["ci"], [])).toEqual({ failed: [], failedAt: null, waiting: ["ci"] });
+    expect(checksState([{ name: "ci", sourceId: null }], [])).toEqual({
+      failed: [],
+      failedAt: null,
+      waiting: ["ci"],
+    });
   });
 });
 
@@ -236,6 +240,20 @@ describe("UnownedPullRequests", () => {
       { updateOwnedPr: updateOwnedPr as never },
       () => clock,
     );
+  });
+
+  it("GivenACodeScanningRule_WhenTheToolFailedOrNeverRan_ThenAFailureIsRedAndAbsenceIsNot", async () => {
+    host.requiredChecks = [
+      { name: "ci", sourceId: null },
+      { name: "CodeQL", sourceId: null, codeScanning: true },
+    ];
+    list(open(640, { createdAt: ago(5 * H) }), open(641, { createdAt: ago(5 * H) }));
+    setChecks(640, [check("ci", "success", ago(3 * H)), check("CodeQL", "failure", ago(3 * H))]);
+    setChecks(641, [check("ci", "success", ago(3 * H))]);
+    const result = await sweeper.sweep(project);
+    expect(result.fixes).toEqual([640]);
+    const fix = (await tickets()).find((t) => isBotFixTicketFor(t, REPO, 640));
+    expect(fix?.title).toBe("Fix bot PR #640: CodeQL is red");
   });
 
   it("GivenABotPrRedForOverTwoHours_WhenSwept_ThenOneFixTicketIsFiledAndBuilt", async () => {

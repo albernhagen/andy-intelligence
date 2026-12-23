@@ -33,7 +33,7 @@ import { DomainError } from "./tickets";
 import { flagFixCap, type CapListeners } from "./fix-cap-flag";
 import { fixCapNote, isReviewFix, type FixCapNoteInput } from "./fix-cap-note";
 import { PLAIN_WRITING_RULE } from "./plain-writing";
-import { missingRequiredChecks } from "./missing-checks";
+import { judgedRequired, missingRequiredChecks } from "./missing-checks";
 import { settleMissing } from "./missing-check-flag";
 import { deferLeftovers, type DeferralLook as Look } from "./review-deferral-filer";
 import { REVIEW_MARKERS, findingsLine, mayAnswer, reviewHasFindings } from "./review-comments";
@@ -114,7 +114,9 @@ export function failedRequiredChecks(
   checks: Listing<HeadCheck>,
   now?: Date,
 ): { settled: boolean; failed: HeadCheck[]; reviewFailed: HeadCheck[]; missing: string[] } {
-  const wanted = required.filter((r) => !REVIEW_CHECKS.includes(r.name));
+  // AI-1124: a code scanning tool counts once its check run is on the head; failed, it is fixed.
+  const judged = judgedRequired(required, checks.items);
+  const wanted = judged.filter((r) => !REVIEW_CHECKS.includes(r.name));
   const missing = missingRequiredChecks(wanted, checks, now);
   const none = { settled: false, failed: [], reviewFailed: [], missing };
   if (!checks.complete || wanted.length === 0) return none;
