@@ -265,7 +265,7 @@ export class CiFixRuns {
     check: {
       headSha: string;
       pullRequestNumbers: readonly number[];
-      headBranch?: string | null;
+      headBranch?: string | null | undefined;
     },
     checksRunning: ChecksRunning | null = null,
   ): Promise<void> {

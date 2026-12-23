@@ -291,8 +291,8 @@ function systemAdvice(
 /** The rule for a `start_failed` flag's stored error code, when its refusal was none of the five. */
 function startCodeRule(r: {
   cause: NeedsYouCause;
-  start?: StartFailure | null;
-  startCode?: string | null;
+  start?: StartFailure | null | undefined;
+  startCode?: string | null | undefined;
 }) {
   if (r.cause !== "start_failed" || r.start || !r.startCode) return null;
   return START_CODE_RULES[r.startCode] ?? null;
@@ -717,9 +717,9 @@ export function questionsReason(at: Date): SystemNeedsYouReason {
 
 /** What a `start_failed` flag stores about the refusal (AI-868, AI-660). */
 export interface StartRefusalInfo {
-  start?: StartFailure;
+  start?: StartFailure | undefined;
   /** The start error's `DomainError` code. */
-  code?: string;
+  code?: string | undefined;
 }
 
 /** A system flag's stored reason (ADR-0189): the note without a leading "Needs you: ", cut. */

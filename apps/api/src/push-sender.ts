@@ -39,7 +39,7 @@ export interface PushConfig {
    * Test seam: a plain-HTTP fake push service at this origin (e.g. `http://127.0.0.1:1234`),
    * allowed besides the push-service hosts. Never set in production.
    */
-  testOrigin?: string;
+  testOrigin?: string | undefined;
   /** Test seams: a shorter timeout, a clock. */
   timeoutMs?: number;
   now?: () => Date;

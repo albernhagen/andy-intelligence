@@ -147,7 +147,7 @@ describe("code registries (AI-145)", () => {
       const res = await app.request(`http://localhost${path.replace(/:[^/]+/g, "x")}`, {
         method,
         headers: { "content-type": "application/json" },
-        body: method === "GET" ? undefined : "{}",
+        body: method === "GET" ? null : "{}",
       });
       if (![401, 403, 503].includes(res.status)) accepted.push(`${route}: ${res.status}`);
     }

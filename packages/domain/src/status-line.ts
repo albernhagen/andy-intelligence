@@ -43,7 +43,7 @@ export interface StatusInput {
   /** 1-based place among the unblocked Ready tickets (1 = the board's "Next"); null otherwise. */
   queuePosition: number | null;
   /** Who does the work (ADR-0082); undefined until it loads. */
-  worker?: Worker;
+  worker?: Worker | undefined;
   /** The in-flight ticket whose touches a Ready ticket overlaps (ADR-0080); null or absent: none. */
   overlaps?: string | null;
   /** Why the last sync run stopped (AI-72), shown while the ticket waits for Andy; null: none. */
@@ -328,7 +328,7 @@ export interface TicketFacts {
   /** The ticket's history, oldest first. */
   events: readonly TicketEvent[];
   /** Who does the work (ADR-0082); undefined until it loads. */
-  worker?: Worker;
+  worker?: Worker | undefined;
   /** The project's in-flight view (ADR-0080); undefined until it loads. */
   inFlight?: readonly InFlightRun[];
   /** The oldest open question's line (AI-73); only the digest passes it. */
@@ -381,7 +381,7 @@ function failedTaskLine(ticket: Ticket): string | null {
 }
 
 /** How many held gaps the ticket has (AI-75); null when none. */
-function heldLine(ticket: Ticket): StatusInput["held"] {
+function heldLine(ticket: Ticket): { count: number } | null {
   const count = heldGaps(ticket).length;
   return count === 0 ? null : { count };
 }

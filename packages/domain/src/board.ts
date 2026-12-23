@@ -204,7 +204,7 @@ export function onBoard(ticket: Pick<BoardTicket, "archived">, showArchived: boo
  */
 export function boardLanes<T extends LaneTicket>(
   tickets: readonly T[],
-  options: { stage?: Stage; showArchived?: boolean; showVerifying?: boolean } = {},
+  options: { stage?: Stage | undefined; showArchived?: boolean; showVerifying?: boolean } = {},
 ): BoardLane<T>[] {
   const showArchived = options.showArchived ?? false;
   const stages = options.stage

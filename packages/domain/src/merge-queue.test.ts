@@ -102,6 +102,7 @@ class World implements QueueJudge {
   async requestSync(_repo: string, entry: MergeQueueEntry, headSha: string) {
     if (this.conflicting.has(entry.number)) return "conflict" as const;
     this.syncs.push({ number: entry.number, head: headSha });
+    return undefined;
   }
 
   async needsYou(

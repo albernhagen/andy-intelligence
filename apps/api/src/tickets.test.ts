@@ -44,7 +44,7 @@ describe("ticket API", () => {
     const res = await app.request(path, {
       method,
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined ? null : JSON.stringify(body),
     });
     return { status: res.status, json: (await res.json()) as Record<string, unknown> & unknown[] };
   };

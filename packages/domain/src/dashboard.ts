@@ -249,11 +249,11 @@ export class DashboardReader {
        * AI-710: figures kept per project counter (all projects: the all-projects counter, per
        * caller), so a repeat call with nothing changed reads one document. Absent: every call reads.
        */
-      cache?: Pick<ProjectReadCache, "get" | "allProjects">;
+      cache?: Pick<ProjectReadCache, "get" | "allProjects"> | undefined;
       /** AI-1060: code host calls per project and day; absent reads as none made. */
       calls?: Pick<CodeHostCallDayStore, "list"> | null;
       /** AI-1064: runs and merges for each project's last merge and idle reason. Absent: none listed. */
-      activity?: ProjectActivityReads;
+      activity?: ProjectActivityReads | undefined;
       /** AI-942: change records for the factory trend's improvements. Absent: none listed. */
       changeRecords?: Pick<ChangeRecordStore, "listForSource"> | null;
     } = {},
