@@ -46,7 +46,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { countsView, decisionsOf, readWaiting } from "../waiting-counts";
 import { childrenWithWaits } from "./epic-waits";
-import { run, summary, type ToolDeps } from "./tools";
+import { CHAT_ACTION_META, run, summary, type ToolDeps } from "./tools";
 
 /**
  * Parity tools (AI-40): each decision the UI offers on a ticket has a tool here. Rules live in
@@ -547,6 +547,7 @@ export function registerTicketTools(server: McpServer, deps: ToolDeps): void {
       description:
         "Edits a ticket's fields, as the ticket page does. Only the fields given change; lists replace the whole list. An epic's `acceptanceCriteria` are its Done-when list. Also sets Needs-you (`needsAttention`) and the risk and confidence scores with their reasons. Re-checks the Ready checklist.",
       inputSchema: EditInput,
+      _meta: CHAT_ACTION_META,
       annotations: { destructiveHint: false, idempotentHint: true },
     },
     ({ ticket, blockedBy, ifUpdatedAt, ...fields }) =>
@@ -572,6 +573,7 @@ export function registerTicketTools(server: McpServer, deps: ToolDeps): void {
     {
       description: "Adds a comment to a ticket's history, as Andy.",
       inputSchema: CommentInput,
+      _meta: CHAT_ACTION_META,
       annotations: { destructiveHint: false, idempotentHint: false },
     },
     ({ ticket, body }) =>

@@ -181,6 +181,7 @@ describe("MCP OAuth flow (MCP SDK client)", () => {
       "build",
       "cancel_ticket",
       "chat",
+      "chat_confirm",
       "chat_history",
       "chat_reset",
       "clear_quota_idle",

@@ -9,7 +9,7 @@ import {
 } from "@andy/domain";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { summary, type Run, type ToolDeps } from "./tools";
+import { CHAT_ACTION_META, summary, type Run, type ToolDeps } from "./tools";
 import { countsView, readWaiting } from "../waiting-counts";
 import { listNeedsMe, statusLineOf } from "./tools-tickets";
 import { ATTENTION_DESCRIPTION, withStartScore } from "./tools-scores";
@@ -142,6 +142,7 @@ export function registerCoreTools(server: McpServer, deps: ToolDeps, run: Run): 
       description:
         "Creates a ticket in Ideas (the unordered part of the Backlog); a title alone is enough and nothing runs. Returns its key and what the Ready checklist still needs. With `upNext: true` it goes straight to Up next, where refine starts on its own if the project's auto-refine is on. Open the body with the big picture (AI-951): one or two plain sentences on what part of the product it is about, what a user would notice and what it changes in the architecture, then the technical detail.",
       inputSchema: CreateTicketInput,
+      _meta: CHAT_ACTION_META,
       annotations: { destructiveHint: false, idempotentHint: false },
     },
     ({ project, upNext, ...input }) =>
@@ -183,6 +184,7 @@ export function registerCoreTools(server: McpServer, deps: ToolDeps, run: Run): 
       description:
         "Answers an open question. Re-checks the ticket's Ready checklist and clears Needs-you when nothing is open. With `siblings` (the `alsoAskedOn` question ids from `list_needs_me`), the same answer is recorded on each of them still merged with it; one answered meanwhile, or in a project you can't answer in, is skipped.",
       inputSchema: AnswerInput,
+      _meta: CHAT_ACTION_META,
       annotations: { destructiveHint: false, idempotentHint: false },
     },
     ({ questionId, answer, siblings }) =>
@@ -201,6 +203,7 @@ export function registerCoreTools(server: McpServer, deps: ToolDeps, run: Run): 
       description:
         "Starts a refine task on an Up-next ticket now: an agent reads the ticket and the repo, proposes values for the fields still empty, and records assumptions or asks up to 3 questions, which arrive in `list_needs_me` when the task ends (a few minutes). With nothing to ask, the ticket moves to Ready. When no agent task slot is free it is queued instead (`queued`, `run` null) and starts first when a slot frees. Only needed when auto-refine is off or a refine failed. With Andy at the desk, `refine_chat` refines in seconds instead. Not held by the per-ticket refine cap (AI-656): call it only when Andy asks.",
       inputSchema: RefineInput,
+      _meta: CHAT_ACTION_META,
       annotations: { destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
     ({ ticket }) =>
@@ -235,6 +238,7 @@ export function registerCoreTools(server: McpServer, deps: ToolDeps, run: Run): 
       description:
         "Starts a build task on a ticket now: an agent plans read-only, implements the ticket, runs the project's checks and opens a PR titled `<KEY>: <title>` (about 15-60 minutes). The ticket moves to In progress, then Ready for review when the PR opens. When no agent task slot is free (the project's dial or the cap across all projects) it is queued instead (`queued` with the message, `run` null) and starts first when a slot frees. Only needed when auto-build is off or a build failed. Not held by the per-ticket build cap (AI-656): call it only when Andy asks. With `updateFromMain: true` (AI-658) it starts an update-from-main task instead, on a `sync_cap` ticket's PR.",
       inputSchema: BuildInput,
+      _meta: CHAT_ACTION_META,
       annotations: { destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
     ({ ticket, fresh, updateFromMain }) =>
@@ -377,6 +381,7 @@ export function registerCoreTools(server: McpServer, deps: ToolDeps, run: Run): 
       description:
         "Moves a stored stage. Andy sees four stages (AI-910): Ideas and Up next (both Backlog), Working (Ready, In progress, Ready for review and Verifying are its steps) and Done; his one move is Ideas to Up next (`set_up_next`), and the pipeline moves the rest. Moves a ticket one stage forward (backlog → ready → in_progress → ready_for_review → done; for projects that deploy, ready_for_review → verifying → done), or back to any earlier stage in one call (out of verifying: only to in_progress). Any move into ready needs the Ready checklist. A ticket moved back to Backlog lands in Ideas, not Up next. Ready for review waits on a PR (AI-1012): a move into it needs an open PR, and a ticket finished with no PR (a spike, a review, a hand step) goes from in_progress straight to done (comment its findings and follow-up tickets first). Refused: skipping forward (except that one); moving out of Done or Cancelled (Andy, in the UI); moving back while an agent task or an open PR is on the ticket; any move of an epic, whose state follows its tickets (ADR-0164), except Andy closing one waiting for his check (ready_for_review → done).",
       inputSchema: MoveInput,
+      _meta: CHAT_ACTION_META,
       annotations: { destructiveHint: false, idempotentHint: false },
     },
     ({ ticket, to }) =>
