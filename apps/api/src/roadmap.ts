@@ -1,6 +1,7 @@
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import {
   CostTotals,
+  GroupAttention,
   MilestoneCase,
   MilestoneStatus,
   Size,
@@ -76,6 +77,7 @@ const epicFields = {
   }),
   cost: Cost,
   estimate: Estimate,
+  attention: GroupAttention,
   tickets: z
     .array(
       z.object({
@@ -119,6 +121,9 @@ const RoadmapMilestone = z.object({
   counts: epicFields.counts,
   cost: Cost,
   estimate: Estimate,
+  attention: GroupAttention.describe(
+    "The highest Attention among its epics' tickets that aren't Cancelled; null when none is scored. Computed on read, never stored",
+  ),
   epicKeys: z.array(z.string()),
   case: MilestoneCase.nullable().describe("Why it is worth building (ADR-0149); null: none yet"),
   spec: z

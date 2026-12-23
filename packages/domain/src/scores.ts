@@ -66,6 +66,27 @@ export function attention(
   return LEVELS[raised] ?? "high";
 }
 
+/** The highest of some Attention levels; null when every one is null (or there are none). */
+export function highestLevel(levels: Iterable<AttentionLevel | null>): AttentionLevel | null {
+  let best = -1;
+  for (const level of levels) if (level !== null) best = Math.max(best, LEVELS.indexOf(level));
+  return LEVELS[best] ?? null;
+}
+
+/**
+ * The highest Attention among an epic's or milestone's tickets (AI-1050), Cancelled ones left out;
+ * null when none of them is scored. Computed on read, never stored.
+ */
+export function highestAttention(
+  tickets: Iterable<
+    Pick<Ticket, "stage" | "risk" | "confidence" | "productImpact" | "architectureImpact">
+  >,
+): AttentionLevel | null {
+  const levels: (AttentionLevel | null)[] = [];
+  for (const t of tickets) if (t.stage !== "cancelled") levels.push(attention(t));
+  return highestLevel(levels);
+}
+
 /** Attention's parts in reading order, each with the field holding its reason. */
 const ATTENTION_PARTS = [
   ["risk", "riskReason"],

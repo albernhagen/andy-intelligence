@@ -4,6 +4,8 @@ import {
   attention,
   attentionBreakdown,
   attentionScore,
+  highestAttention,
+  highestLevel,
   scoreFills,
   scoreMarkers,
   sortByStartScore,
@@ -229,5 +231,44 @@ describe("attentionBreakdown", () => {
 
   it("GivenNoScores_WhenListed_ThenEmpty", () => {
     expect(attentionBreakdown({})).toEqual([]);
+  });
+});
+
+describe("highestAttention", () => {
+  const t = (
+    risk: Scored["risk"],
+    confidence: Scored["confidence"] = null,
+    stage: "backlog" | "done" | "cancelled" = "backlog",
+  ) => ({ stage, risk, confidence, productImpact: null, architectureImpact: null });
+
+  it("GivenScoredTickets_WhenRead_ThenHighestAttention", () => {
+    expect(highestAttention([t("low"), t("medium"), t(null)])).toBe("medium");
+  });
+
+  it("GivenLowConfidence_WhenRead_ThenItsRaisedLevelCounts", () => {
+    expect(highestAttention([t("medium", "low"), t("medium")])).toBe("high");
+  });
+
+  it("GivenDoneTicket_WhenRead_ThenItCounts", () => {
+    expect(highestAttention([t("high", null, "done"), t("low")])).toBe("high");
+  });
+
+  it("GivenCancelledTicket_WhenRead_ThenLeftOut", () => {
+    expect(highestAttention([t("high", null, "cancelled"), t("low")])).toBe("low");
+  });
+
+  it("GivenNoScoredTicket_WhenRead_ThenNull", () => {
+    expect(highestAttention([t(null), t(null, "low")])).toBeNull();
+    expect(highestAttention([])).toBeNull();
+  });
+});
+
+describe("highestLevel", () => {
+  it("GivenLevels_WhenRead_ThenHighest", () => {
+    expect(highestLevel(["low", null, "medium"])).toBe("medium");
+  });
+
+  it("GivenOnlyNulls_WhenRead_ThenNull", () => {
+    expect(highestLevel([null, null])).toBeNull();
   });
 });

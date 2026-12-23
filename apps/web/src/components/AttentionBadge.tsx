@@ -1,6 +1,6 @@
 import { useState, type KeyboardEvent, type SyntheticEvent } from "react";
 import { ATTENTION, attention, attentionBreakdown, attentionLabel } from "@andy/domain";
-import type { AttentionTicket } from "@andy/domain";
+import type { AttentionLevel, AttentionTicket } from "@andy/domain";
 import { Badge } from "@/components/ui/badge";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
@@ -13,6 +13,23 @@ const keep = (e: SyntheticEvent) => e.stopPropagation();
 /** Enter and Space open the popover, not the card's drag (dnd-kit listens for them). */
 function keepKeys(e: KeyboardEvent) {
   if (e.key === "Enter" || e.key === " ") e.stopPropagation();
+}
+
+/**
+ * An epic's or milestone's Attention (AI-1050): the highest among its tickets, as the API reads
+ * it, worded "up to high attention". Nothing when none of its tickets is scored.
+ */
+export function GroupAttentionBadge({ level }: { level: AttentionLevel | null }) {
+  if (!level) return null;
+  return (
+    <Badge
+      data-attention={level}
+      variant={level === "high" ? "attention" : "default"}
+      title={`The highest ${ATTENTION} among its tickets`}
+    >
+      up to {attentionLabel(level)}
+    </Badge>
+  );
 }
 
 /**

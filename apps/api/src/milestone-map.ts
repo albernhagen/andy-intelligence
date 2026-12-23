@@ -1,5 +1,5 @@
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
-import { CostTotals, Stage, TicketKey } from "@andy/contracts";
+import { CostTotals, GroupAttention, Stage, TicketKey } from "@andy/contracts";
 import { MilestoneMapReader, type MilestoneMap as MilestoneMapValue } from "@andy/domain";
 import type { AuthEnv } from "./auth";
 import type { RouteModule } from "./services";
@@ -47,6 +47,7 @@ export const MilestoneMap = z
         cost: CostTotals.extend({ partial: z.boolean() }).describe(
           "Summed over children that aren't Cancelled (AI-456): paid dollars, subscription-equivalent dollars (an estimate), tokens, finished agent tasks and those with unknown cost; partial: some totals were not read",
         ),
+        attention: GroupAttention,
       }),
     ),
     unassigned: z.array(z.string()),

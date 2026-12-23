@@ -1,5 +1,12 @@
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
-import { CostTotals, Size, Stage, TicketType, type WorkTracker } from "@andy/contracts";
+import {
+  CostTotals,
+  GroupAttention,
+  Size,
+  Stage,
+  TicketType,
+  type WorkTracker,
+} from "@andy/contracts";
 import {
   ProjectTickets,
   readEpicRollup,
@@ -38,6 +45,7 @@ export const EpicRollup = z
     cost: CostTotals.extend({ estimatedCostUsd: z.number() }),
     costedChildren: z.number().int(),
     partial: z.boolean(),
+    attention: GroupAttention,
   })
   .openapi("EpicRollup") satisfies z.ZodType<EpicRollupValue>;
 

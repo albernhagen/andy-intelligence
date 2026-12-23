@@ -9,6 +9,7 @@ import {
   formatUnknown,
   noBuildEstimate,
 } from "@/components/TicketCostLine";
+import { GroupAttentionBadge } from "@/components/AttentionBadge";
 import { StageBadge } from "@/components/TicketMarkers";
 import { TicketRows, type TicketRow } from "@/components/tickets/TicketRows";
 import { Badge } from "@/components/ui/badge";
@@ -97,9 +98,13 @@ function EpicTickets({ path, epicKey }: { path: TicketPath; epicKey: string }) {
       )}
       {r && r.children.length > 0 && (
         <>
-          <p aria-label="Epic progress" className="text-sm text-muted-foreground tabular-nums">
-            {formatEpicRollup(r)}
-          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <p aria-label="Epic progress" className="text-sm text-muted-foreground tabular-nums">
+              {formatEpicRollup(r)}
+            </p>
+            {/* AI-1050: the highest Attention among its tickets, read with the roll-up. */}
+            <GroupAttentionBadge level={r.attention} />
+          </div>
           <BuildEstimate projectId={path.projectId} epicKey={epicKey} />
           {r.partial && (
             <p className="text-xs text-muted-foreground">

@@ -84,3 +84,11 @@ export const AttentionFields = {
   attention: Impact.nullable(),
   attentionParts: z.array(AttentionPart).max(AttentionPartName.options.length),
 };
+
+/**
+ * An epic's or milestone's Attention (AI-1050): the highest among its tickets that aren't
+ * Cancelled, null when none is scored. Computed on read, never stored.
+ */
+export const GroupAttention = Impact.nullable().describe(
+  "The highest Attention among its tickets that aren't Cancelled (low, medium, high); null when none is scored. Computed on read, never stored",
+);

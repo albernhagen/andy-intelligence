@@ -34,6 +34,7 @@ import { epicChildren } from "./epic-rollup";
 import { epicStateOf, type EpicState } from "./epic-state";
 import { childGroup } from "./milestone-map";
 import { milestoneDone } from "./milestones";
+import { highestAttention, highestLevel, type AttentionLevel } from "./scores";
 import type { BoardSource } from "./work-list";
 import { workViews } from "./work-views";
 import {
@@ -117,6 +118,8 @@ interface RoadmapEpicFields {
   cost: RoadmapCost;
   /** What its unfinished tickets are likely to cost still (AI-457). */
   estimate: RemainingEstimate;
+  /** The highest Attention among the same tickets as `progress`; null: none scored (AI-1050). */
+  attention: AttentionLevel | null;
 }
 
 /** A child epic: nested one level only, so it never has children of its own. */
@@ -147,6 +150,8 @@ export interface RoadmapMilestone {
   cost: RoadmapCost;
   /** What its epics' unfinished tickets are likely to cost still (AI-457). */
   estimate: RemainingEstimate;
+  /** The highest Attention among its epics' tickets that aren't Cancelled; null: none (AI-1050). */
+  attention: AttentionLevel | null;
   /** Its top-level epics' keys in rank order; each is in `epics` unless that list was cut. */
   epicKeys: string[];
   /** Why it is worth building (ADR-0149), or null when nobody wrote one. */
@@ -284,6 +289,7 @@ function fields(
       under.flatMap((s) => byId.get(s.id) ?? []),
       model,
     ),
+    attention: highestAttention(under.flatMap((s) => byId.get(s.id) ?? [])),
   };
 }
 
@@ -359,6 +365,7 @@ function milestoneEntry(
       partial: epics.some((e) => e.cost.partial),
     },
     estimate: sumRemaining(epics.map((e) => e.estimate)),
+    attention: highestLevel(epics.map((e) => e.attention)),
     epicKeys: epics.map((e) => e.key),
     case: m.case ?? null,
     spec: m.spec ?? null,

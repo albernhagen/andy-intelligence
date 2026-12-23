@@ -2,6 +2,7 @@ import type { CostTotals, Size, Stage, Ticket, TicketType } from "@andy/contract
 import { unfinishedBlockers } from "./builds";
 import { sumCostTotals, totalCostUsd } from "./cost";
 import { DomainError } from "./errors";
+import { highestAttention, type AttentionLevel } from "./scores";
 import { blockerKeys, projectOfKey, ticketsByRef } from "./ticket-edits";
 import type { CostsOfTickets, ProjectCosts } from "./ticket-costs";
 
@@ -40,6 +41,8 @@ export interface EpicRollup {
   costedChildren: number;
   /** True when some children's totals may be missing (more than one read fills in at once). */
   partial: boolean;
+  /** The highest Attention among its children that aren't Cancelled; null: none scored (AI-1050). */
+  attention: AttentionLevel | null;
 }
 
 const byRank = (a: Ticket, b: Ticket) => (a.rank < b.rank ? -1 : a.rank > b.rank ? 1 : 0);
@@ -96,8 +99,12 @@ export function epicChildren(epic: Ticket, tickets: readonly Ticket[]): EpicChil
   }));
 }
 
-/** Progress and cost from the children and the project's stored totals. */
-export function epicRollup(children: readonly EpicChild[], costs: ProjectCosts): EpicRollup {
+/** Progress and cost from the children and the project's stored totals; `attention` as read. */
+export function epicRollup(
+  children: readonly EpicChild[],
+  costs: ProjectCosts,
+  attention: AttentionLevel | null,
+): EpicRollup {
   const counted = children.filter((c) => c.stage !== "cancelled");
   const cost = sumCostTotals(counted.flatMap((c) => costs.byTicket.get(c.id) ?? []));
   return {
@@ -106,6 +113,7 @@ export function epicRollup(children: readonly EpicChild[], costs: ProjectCosts):
     cost: { ...cost, estimatedCostUsd: totalCostUsd(cost) },
     costedChildren: counted.length,
     partial: !costs.complete,
+    attention,
   };
 }
 
@@ -141,5 +149,9 @@ export async function readEpicRollup(
       children.filter((c) => c.stage !== "cancelled").map((c) => c.id),
     ),
   ]);
-  return epicRollup(epicChildren(epic, [...tickets, ...others.flat()]), costs);
+  return epicRollup(
+    epicChildren(epic, [...tickets, ...others.flat()]),
+    costs,
+    highestAttention(children),
+  );
 }

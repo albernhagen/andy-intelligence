@@ -73,6 +73,7 @@ const epic = (
   counts: counts(over),
   cost: NO_ROADMAP_COST,
   estimate: NO_ESTIMATE,
+  attention: null,
   tickets: [],
   workflow: null,
   children: [],
@@ -122,6 +123,7 @@ const ROADMAP: ProjectRoadmap = {
       workflow: null,
       cost: NO_ROADMAP_COST,
       estimate: NO_ESTIMATE,
+      attention: null,
       effort: effort(9, 3, 5, 1),
     },
     {
@@ -162,6 +164,8 @@ const ROADMAP: ProjectRoadmap = {
       },
       cost: M4_COST,
       estimate: M4_ESTIMATE,
+      // AI-1050: the highest Attention among its epics' tickets.
+      attention: "high",
       effort: effort(32, 10, 18, 2, 2),
     },
     {
@@ -179,6 +183,7 @@ const ROADMAP: ProjectRoadmap = {
       workflow: null,
       cost: NO_ROADMAP_COST,
       estimate: NO_ESTIMATE,
+      attention: null,
       effort: effort(20, 4, 12, 4),
     },
     {
@@ -200,6 +205,7 @@ const ROADMAP: ProjectRoadmap = {
       },
       cost: NO_ROADMAP_COST,
       estimate: NO_ESTIMATE,
+      attention: null,
       effort: effort(6, 2, 3, 0, 1),
     },
   ],

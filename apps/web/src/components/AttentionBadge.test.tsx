@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { AttentionTicket } from "@andy/domain";
-import { AttentionBadge } from "./AttentionBadge";
+import { AttentionBadge, GroupAttentionBadge } from "./AttentionBadge";
 
 /** AI-1048: one Attention badge whose popover lists each part with its reason. */
 
@@ -83,5 +83,19 @@ describe("AttentionBadge", () => {
     await popover();
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(document.querySelector("[data-attention-popover]")).toBeNull());
+  });
+});
+
+describe("GroupAttentionBadge (AI-1050)", () => {
+  it("GivenALevel_WhenRendered_ThenItSaysTheHighest", () => {
+    render(<GroupAttentionBadge level="high" />);
+    const badge = screen.getByText("up to high attention");
+    expect(badge.getAttribute("data-attention")).toBe("high");
+    expect(badge.getAttribute("title")).toBe("The highest Attention among its tickets");
+  });
+
+  it("GivenNull_WhenRendered_ThenNoBadge", () => {
+    const { container } = render(<GroupAttentionBadge level={null} />);
+    expect(container.textContent).toBe("");
   });
 });
