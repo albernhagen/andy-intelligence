@@ -70,6 +70,13 @@ export const SCREENS: Screen[] = [
     url: "/all/insights/metrics",
     ready: "Metrics",
   },
+  // AI-1119: no Improve run stored yet.
+  {
+    route: "/all/insights/improve",
+    name: "all-improve",
+    url: "/all/insights/improve",
+    ready: "No Improve run has happened yet.",
+  },
   // Opens the current project's settings (the first project in a fresh browser).
   {
     route: "/projects",
@@ -186,6 +193,12 @@ export const SCREENS: Screen[] = [
     name: "dashboards",
     url: "/p/ai/insights/metrics",
     ready: "18 deployments",
+  },
+  {
+    route: "/p/$projectId/insights/improve",
+    name: "improve",
+    url: "/p/ai/insights/improve",
+    ready: "No Improve run has happened yet.",
   },
   {
     route: "/p/$projectId/runs/$runId",

@@ -16,6 +16,7 @@ export { registerDigestTools as digest } from "./tools-digest";
 export { registerDoAllTools as doAll } from "./tools-do-all";
 export { registerEpicBreakdownTools as epicBreakdown } from "./tools-epic-breakdown";
 export { registerHistoryTools as history } from "./tools-history";
+export { registerImproveRunTools as improveRuns } from "./tools-improve-runs";
 export { registerInFlightTools as inFlight } from "./tools-inflight";
 export { registerLogoTools as logo } from "./tools-logo";
 export { registerMergeTools as merge } from "./tools-merge";

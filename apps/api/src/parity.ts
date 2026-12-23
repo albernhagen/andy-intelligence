@@ -145,6 +145,13 @@ export const PARITY: readonly ParityEntry[] = [
   },
   {
     action:
+      "Improve runs under Insights (AI-1119): what each weekly Improve run chose, its evidence and the PRs it opened, per project and across projects",
+    routes: ["GET /api/improve-runs", `GET ${P}/improve-runs`],
+    tools: ["improve_runs"],
+    note: "One service (`ImproveRunsPage`); MCP wraps the cross-project list in `projects`.",
+  },
+  {
+    action:
       "Task evals (AI-700): the latest eval runs with each case's result; start a run of the eval cases; add a past agent task as a case (AI-1195)",
     routes: ["GET /api/task-evals", "POST /api/task-evals", `POST ${P}/runs/:runId/eval-case`],
     tools: ["task_evals", "start_task_evals", "add_task_eval_case"],

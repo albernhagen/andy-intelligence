@@ -27,6 +27,8 @@ describe("scope", () => {
     ["/all/board/list", "list"],
     ["/all/insights", "insights"],
     ["/p/ai/insights/metrics", "metrics"],
+    ["/p/ai/insights/improve", "improve"],
+    ["/all/insights/improve", "improve"],
     ["/p/ai/insights/releases", "releases"],
     ["/all/insights/releases", null],
     ["/p/ai/product", "product"],

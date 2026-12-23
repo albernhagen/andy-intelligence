@@ -224,7 +224,7 @@ describe("app shell", () => {
     await waitFor(() => expect(pathname(harness)).toBe("/p/ai/board/plan"));
   });
 
-  it("GivenInsights_WhenItsViewsShow_ThenStateComesFirstThenMetricsAndReleases", async () => {
+  it("GivenInsights_WhenItsViewsShow_ThenStateComesFirstThenMetricsImproveAndReleases", async () => {
     await twoProjects("/p/ai/insights");
     const views = await screen.findByRole("navigation", { name: "Insights views" });
     expect(
@@ -234,6 +234,7 @@ describe("app shell", () => {
     ).toEqual([
       ["State", "/p/ai/insights"],
       ["Metrics", "/p/ai/insights/metrics"],
+      ["Improve", "/p/ai/insights/improve"],
       ["Releases", "/p/ai/insights/releases"],
     ]);
     expect(within(views).getByRole("link", { name: "State" }).getAttribute("aria-current")).toBe(
@@ -248,7 +249,7 @@ describe("app shell", () => {
       within(views)
         .getAllByRole("link")
         .map((l) => l.textContent),
-    ).toEqual(["State", "Metrics"]);
+    ).toEqual(["State", "Metrics", "Improve"]);
   });
 
   it("GivenAProjectBoard_WhenTheSidebarRenders_ThenSettingsListsTheProjectsSectionsThenTheGlobalPages", async () => {

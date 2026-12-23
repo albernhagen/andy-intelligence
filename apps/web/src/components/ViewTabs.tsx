@@ -8,8 +8,8 @@ import { cn } from "@/lib/utils";
 const LABELS = { board: "Board views", insights: "Insights views" } as const;
 
 /**
- * The views under Board (Stages, Plan, List) or Insights (State, Metrics, Releases), AI-775: links
- * beside the page title, each to its own URL, the one on screen marked current.
+ * The views under Board (Stages, Plan, List) or Insights (State, Metrics, Improve, Releases),
+ * AI-775: links beside the page title, each to its own URL, the one on screen marked current.
  */
 export function ViewTabs({ under }: { under: "board" | "insights" }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });

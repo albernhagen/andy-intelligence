@@ -9,7 +9,7 @@ export const ALL: Scope = { kind: "all" };
 
 /**
  * The screens the sidebar links to and their views (AI-775): Inbox, Product, Architecture, Board
- * (Stages, Plan, List, In flight) and Insights (State, Metrics, Releases). Settings is global, so it is not a
+ * (Stages, Plan, List, In flight) and Insights (State, Metrics, Improve, Releases). Settings is global, so it is not a
  * scoped section. Switching scope keeps the screen.
  */
 export type Section =
@@ -23,6 +23,7 @@ export type Section =
   | "ideas"
   | "insights"
   | "metrics"
+  | "improve"
   | "releases";
 
 /** The five sidebar links (AI-775); every section is one of them or a view under one. */
@@ -32,7 +33,7 @@ export type Destination = "inbox" | "product" | "architecture" | "board" | "insi
 export function destinationOf(section: Section): Destination {
   if (section === "plan" || section === "list" || section === "in-flight" || section === "ideas")
     return "board";
-  if (section === "metrics" || section === "releases") return "insights";
+  if (section === "metrics" || section === "improve" || section === "releases") return "insights";
   return section;
 }
 
@@ -48,6 +49,7 @@ const SECTION_PATHS: Readonly<Record<Section, string>> = {
   ideas: "board/ideas",
   insights: "insights",
   metrics: "insights/metrics",
+  improve: "insights/improve",
   releases: "insights/releases",
 };
 
@@ -88,6 +90,7 @@ export function sectionFromPath(pathname: string): Section | null {
   if (rest === "/board/ideas") return "ideas";
   if (rest === "/insights") return "insights";
   if (rest === "/insights/metrics") return "metrics";
+  if (rest === "/insights/improve") return "improve"; // Improve runs (AI-1119), both scopes.
   if (pathname.startsWith("/p/") && rest === "/insights/releases") return "releases";
   if (/^\/m\/[^/]+$/.test(rest)) return "plan"; // A milestone (AI-405), opened from Plan.
   if (pathname.startsWith("/all")) return rest === "/board" ? "board" : null;

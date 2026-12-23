@@ -25,6 +25,7 @@ import {
   type EpicBreakdownService,
   type PlanChangeService,
   type SystemReviewAlertsReader,
+  type ImproveRunsPage,
   type SystemReviewsPage,
   type WeeklyReviewService,
   type ConfigProposals,
@@ -139,6 +140,8 @@ export interface ToolDeps {
   autoPlan?: AutoPlan | null;
   /** The Reviews page (AI-584): `system_reviews` and its decision; absent or null: no such tools. */
   systemReviewsPage?: SystemReviewsPage | null;
+  /** Improve runs (AI-1119): `improve_runs`; absent or null: no such tool. */
+  improveRunsPage?: ImproveRunsPage | null;
   /** Task evals (AI-700): `task_evals`, `start_task_evals`, `add_task_eval_case`; absent or null: no such tools. */
   taskEvals?: TaskEvalService | null;
   /** Weekly reviews (AI-588): `run_system_review` (AI-591); absent or null: no such tool. */

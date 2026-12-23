@@ -58,6 +58,8 @@ export const CROSS_PROJECT_ROUTES: Readonly<Record<string, string>> = {
     "Task eval runs (AI-700), platform-wide over every project's cases: owner only (`start_task_evals`, enforced).",
   "POST /api/task-evals":
     "Start a task eval run (AI-700): owner only (`start_task_evals`, enforced); the cases name their projects.",
+  "GET /api/improve-runs":
+    "Every project's Improve runs (AI-1119): readable projects only (canRead, enforced before any run is read).",
   "GET /api/system-reviews":
     "Every project's review state (AI-584): readable projects only (canRead, enforced).",
   "POST /api/config-changes/decide":
@@ -120,6 +122,8 @@ export const CROSS_PROJECT_TOOLS: Readonly<Record<string, string>> = {
     "Add project's repo picker (AI-562): owner only (`register_project`, enforced); no project yet.",
   list_needs_me: "Every project's inbox: keep readable projects.",
   list_projects: "Every project: keep readable projects.",
+  improve_runs:
+    "Without `project`, every project's Improve runs (AI-1119): readable projects only (canRead, enforced before any run is read).",
   list_routing_changes:
     "Global routing's change log (AI-275): owner only (`change_routing`, enforced).",
   list_work: "Without `project`, every project's open tickets: keep readable projects.",
