@@ -16,6 +16,22 @@ export const StoredDashboardRun = DashboardRun.omit({
 }).extend({ verifyTicketIds: z.array(Id).default([]) });
 export type StoredDashboardRun = z.infer<typeof StoredDashboardRun>;
 
+/** AI-1067: one day's PR outcomes, summed into the weekly outcome numbers. */
+export const RunDayOutcomes = z.object({
+  /** PRs linked to a ticket that merged this day, whoever opened them. */
+  mergedPrs: z.number().int().nonnegative(),
+  /**
+   * Agent tasks ended this day whose PR merged and whose hand commits were counted (Andy's
+   * commits on the PR, recorded when it closed).
+   */
+  agentPrsMerged: z.number().int().nonnegative(),
+  /** Of `agentPrsMerged`, those with no hand commit. */
+  agentPrsNoHandCommit: z.number().int().nonnegative(),
+  /** Agent tasks ended this day whose merged PR was later reverted. */
+  reverts: z.number().int().nonnegative(),
+});
+export type RunDayOutcomes = z.infer<typeof RunDayOutcomes>;
+
 export const StoredRunDay = z.object({
   projectId: Id,
   /** 00:00 UTC. */
@@ -56,6 +72,11 @@ export const StoredRunDay = z.object({
     .record(z.string().regex(/^[a-z_]{1,40}$/), z.number().int().nonnegative())
     .nullable()
     .default(null),
+  /**
+   * AI-1067: what happened to the PRs behind the weekly outcome numbers. Null in records written
+   * before it: the day is rebuilt on its next read.
+   */
+  outcomes: RunDayOutcomes.nullable().default(null),
   /** The day's costliest tasks with a known cost, costliest first. */
   expensiveRuns: z.array(StoredDashboardRun).max(DASHBOARD_EXPENSIVE_RUNS),
 });

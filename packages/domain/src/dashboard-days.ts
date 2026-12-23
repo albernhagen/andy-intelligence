@@ -8,6 +8,7 @@ import {
   type Run,
   type RunPatch,
   type PrOutcomeStore,
+  type RunDayOutcomes,
   type RunStore,
   type StoredDashboardRun,
   type StoredPrOutcome,
@@ -59,6 +60,7 @@ export type DashboardRunInput = Pick<
   | "verifyTicketIds"
   | "stoppedAtCap"
   | "failure"
+  | "outcome"
 >;
 
 /** 00:00 UTC of the day holding `iso`. */
@@ -124,6 +126,7 @@ export function runDayTotals(input: {
     })),
     agentMinutes: agentMinutes(runs),
     failedByCause: failedByCause(runs),
+    outcomes: dayOutcomes(runs, prs.length),
     expensiveRuns: costliest(runs.flatMap(storedRun)),
   };
 }
@@ -138,6 +141,25 @@ export function agentMinutes(
     ms += Math.max(0, Date.parse(r.endedAt) - Date.parse(r.startedAt));
   }
   return round(ms / 60_000, 1);
+}
+
+/**
+ * AI-1067: the day's PR outcomes. An agent task's PR merged when the gate recorded any outcome
+ * but `failed` (closed unmerged); its hand commits count only once the gate counted them.
+ */
+export function dayOutcomes(
+  runs: readonly Pick<DashboardRunInput, "outcome" | "metrics">[],
+  mergedPrs: number,
+): RunDayOutcomes {
+  const merged = runs.filter(
+    (r) => r.outcome !== null && r.outcome !== "failed" && r.metrics?.andyCommits != null,
+  );
+  return {
+    mergedPrs,
+    agentPrsMerged: merged.length,
+    agentPrsNoHandCommit: merged.filter((r) => r.metrics?.andyCommits === 0).length,
+    reverts: runs.filter((r) => r.outcome === "reverted").length,
+  };
 }
 
 /** AI-942: the failed tasks by failure cause; `unknown` when a task recorded none. */
@@ -336,14 +358,9 @@ export class DashboardRunDays {
     const stale = asked
       .filter((d) => {
         const record = byDay.get(d);
-        // AI-1060, AI-942: a record from before agent minutes or failure causes were stored is
-        // rebuilt once.
-        return (
-          !record ||
-          isDirtyRunDay(record) ||
-          record.agentMinutes === null ||
-          record.failedByCause === null
-        );
+        // AI-1060, AI-942, AI-1067: a record from before agent minutes, failure causes or
+        // outcomes were stored is rebuilt once.
+        return !record || !isCurrent(record);
       })
       .reverse();
     const failed = this.failedAt.get(projectId);
@@ -367,12 +384,7 @@ export class DashboardRunDays {
     const days = [...byDay.values()];
     return {
       days,
-      complete:
-        days.length === asked.length &&
-        days.every(
-          (d) =>
-            d.complete && !isDirtyRunDay(d) && d.agentMinutes !== null && d.failedByCause !== null,
-        ),
+      complete: days.length === asked.length && days.every((d) => d.complete && isCurrent(d)),
     };
   }
 
@@ -410,7 +422,11 @@ export class DashboardRunDays {
   }
 }
 
-/** Run fields whose change can move a day's figures. */
+/** Not dirty, and written after every field the figures read was stored. */
+const isCurrent = (d: StoredRunDay) =>
+  !isDirtyRunDay(d) && d.agentMinutes !== null && d.failedByCause !== null && d.outcomes !== null;
+
+/** Run fields whose change can move a day's figures (AI-1067: a revert sets only `outcome`). */
 const WEEK_FIELDS = [
   "status",
   "failure",
@@ -418,6 +434,7 @@ const WEEK_FIELDS = [
   "usage",
   "metrics",
   "quotaDelta",
+  "outcome",
 ] as const satisfies readonly (keyof RunPatch)[];
 
 /**

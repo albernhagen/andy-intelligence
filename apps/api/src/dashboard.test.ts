@@ -130,4 +130,28 @@ describe("dashboards API (AI-102)", () => {
     ]);
     expect(dash.expensiveRuns).toHaveLength(4);
   });
+
+  it("GivenACallerWhoCannotReadAProject_WhenOutcomeNumbersAreRead_ThenOnlyReadableProjectsReturn", async () => {
+    const limited = createApp({
+      projectAccess: { canRead: (_actor, id) => Promise.resolve(id !== "bb") },
+      verifier,
+      allowedEmails: new Set(["andy@example.com"]),
+      version: "test",
+      webConfig: { firebaseApiKey: "k", firebaseAuthDomain: "d", projectId: "p" },
+      tracker,
+      runs,
+    });
+    const read = (path: string) =>
+      limited.request(path, { headers: { authorization: "Bearer andy" } });
+
+    const all = (await (await read("/api/dashboard?weeks=1")).json()) as Dashboard;
+    expect(all.projects.map((p) => p.key)).toEqual(["AI"]);
+    // AI-1067: each line's numbers, one with no stored source said unavailable with why.
+    expect(all.projects[0]!.weeks.at(-1)!.outcomes).toMatchObject({
+      bugsFromMerged: { value: null, gap: "no_source" },
+      reverts: { value: 0, gap: null },
+      costPerMerged: { value: null, gap: "nothing_merged" },
+    });
+    expect((await read("/api/projects/bb/dashboard")).status).toBe(404);
+  });
 });
