@@ -24,6 +24,7 @@ import {
 } from "@andy/contracts";
 import { round, sumRunDays, type DashboardRunDays } from "./dashboard-days";
 import { factoryTrend } from "./dashboard-factory";
+import { weekOutcomes } from "./dashboard-outcomes";
 import type { DashboardStageMoves } from "./dashboard-stage-moves";
 import { sumUsage, usageDays, usageFigures } from "./dashboard-usage";
 import type { ProjectReadCache } from "./project-versions";
@@ -107,14 +108,17 @@ export function dashboardFigures(
   };
 
   const ticketsById = new Map(data.tickets.map((t) => [t.id, t]));
+  const partial = new Set(data.partial);
 
   const weeks: DashboardWeek[] = starts.map((start, i) => {
     const end = ends[i]!;
     const inWeek = (iso: string) => weekOf(iso) === i;
     const startIso = new Date(start).toISOString();
-    const tasks = sumRunDays(
-      data.runDays.filter((d) => Date.parse(d.day) >= start && Date.parse(d.day) < start + WEEK_MS),
+    const weekDays = data.runDays.filter(
+      (d) => Date.parse(d.day) >= start && Date.parse(d.day) < start + WEEK_MS,
     );
+    const tasks = sumRunDays(weekDays);
+    const weekMoves: TicketEvent[] = [];
     const leadTimes: number[] = [];
     let reworks = 0;
     for (const [ticketId, events] of data.ticketEvents) {
@@ -123,6 +127,7 @@ export function dashboardFigures(
       const moves = events.filter((e) => e.kind === "stage_changed");
       for (const e of moves) {
         if (!inWeek(e.createdAt)) continue;
+        weekMoves.push(e);
         if (e.data.from === "ready_for_review" && e.data.to === "in_progress") reworks++;
         if (e.data.to === "done") {
           const hours = leadTimeHours(moves, e);
@@ -131,12 +136,13 @@ export function dashboardFigures(
       }
     }
     const { green, known } = tasks.ciGreenFirstTry;
+    const median = percentile(leadTimes, 0.5);
     return {
       start: startIso,
       end: new Date(end).toISOString(),
       ticketsByStage: stageCounts(data, new Date(end).toISOString()),
       leadTimeHours: {
-        median: percentile(leadTimes, 0.5),
+        median,
         p90: percentile(leadTimes, 0.9),
         count: leadTimes.length,
       },
@@ -146,6 +152,15 @@ export function dashboardFigures(
       cost: tasks.cost,
       byStep: tasks.byStep,
       bySize: tasks.bySize,
+      outcomes: weekOutcomes({
+        days: weekDays,
+        daysComplete: !partial.has("cost"),
+        moves: weekMoves,
+        movesComplete: !partial.has("leadTime"),
+        fixTasks: tasks.byStep.find((s) => s.step === "fix")?.runs ?? 0,
+        costUsd: tasks.cost.estimatedCostUsd,
+        readyToDoneMedian: median,
+      }),
     };
   });
 
@@ -154,7 +169,7 @@ export function dashboardFigures(
     to: window.to.toISOString(),
     weeks,
     expensiveRuns: expensiveRuns(data.runDays, ticketsById),
-    partial: [...new Set(data.partial)],
+    partial: [...partial],
   };
 }
 

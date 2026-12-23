@@ -145,12 +145,24 @@ describe("dashboards page", () => {
     });
 
     expect((await region("Cost")).textContent).toContain("6 agent tasks · $5.50 estimated");
-    const rows = within(await region("By project"))
+    // AI-1067: one line per project with the seven weekly outcome numbers.
+    const outcomes = await region("Weekly outcomes");
+    const rows = within(outcomes).getAllByRole("row").slice(1);
+    expect(rows.map((r) => within(r).getByRole("link").textContent)).toEqual(["AI", "BB"]);
+    expect(within(rows[1]!).getAllByRole("cell")).toHaveLength(8);
+    expect(within(rows[1]!).getByRole("link").getAttribute("href")).toBe("/p/bb/insights/metrics");
+    // A number with no data says unavailable, and why.
+    expect(within(rows[0]!).getByText("Unavailable: no source")).toBeTruthy();
+    expect(within(outcomes).getByText(/a bug has no link to the ticket it came from/)).toBeTruthy();
+  });
+
+  it("GivenAProject_WhenItsDashboardOpens_ThenItsOwnOutcomeLineShows", async () => {
+    await open("/p/ai/insights/metrics", (h) => seedProject(h, "AI", 1.5));
+
+    const rows = within(await region("Weekly outcomes"))
       .getAllByRole("row")
       .slice(1);
-    expect(rows.map((r) => within(r).getByRole("link").textContent)).toEqual(["AI", "BB"]);
-    expect(within(rows[1]!).getByText("$3.50")).toBeTruthy();
-    expect(within(rows[1]!).getByRole("link").getAttribute("href")).toBe("/p/bb/insights/metrics");
+    expect(rows.map((r) => within(r).getByRole("link").textContent)).toEqual(["AI"]);
   });
 
   it("GivenMoreTicketsThanTheOldReadCap_WhenTheDashboardOpens_ThenTheChartIsComplete", async () => {

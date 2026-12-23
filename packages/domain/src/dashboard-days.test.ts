@@ -81,6 +81,19 @@ describe("DashboardRunDays (AI-624)", () => {
     expect(record!.expensiveRuns.map((r) => r.costUsd)).toEqual([2]);
   });
 
+  it("GivenAMergedAgentPr_WhenTheGateMarksItReverted_ThenTheDayCountsTheRevert", async () => {
+    const { wrapped, days } = await setup();
+    const run = await endRun(wrapped, "2026-12-01T10:00:00.000Z");
+    await wrapped.update(run.id, { outcome: "merged_clean" }, ["succeeded"]);
+    await days.forDays("ai", new Date(D1), new Date(D1));
+
+    // AI-1067: a revert writes only the outcome; it must still mark the day dirty.
+    await wrapped.update(run.id, { outcome: "reverted" }, ["succeeded"]);
+
+    const [record] = (await days.forDays("ai", new Date(D1), new Date(D1))).days;
+    expect(record!.outcomes).toMatchObject({ reverts: 1 });
+  });
+
   it("GivenAnEndedTaskGetsItsMetricsLater_WhenTheGateWritesThem_ThenTheDayCountsThem", async () => {
     const { wrapped, days } = await setup();
     const run = await endRun(wrapped, "2026-12-01T10:00:00.000Z");
