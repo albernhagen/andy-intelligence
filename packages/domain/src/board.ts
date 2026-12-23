@@ -17,6 +17,7 @@ import type { TicketSnapshots } from "./ticket-snapshots";
 import { NO_STORED_COSTS, type ProjectCosts, type TicketCosts } from "./ticket-costs";
 import { resolveWorker } from "./worker";
 import { epicOf } from "./overrides";
+import { urgentFirst } from "./urgent";
 
 /** Stages whose cards show a pull request; Backlog, Ready and Done ones skip the history read. */
 export const PR_STAGES: readonly Stage[] = ["in_progress", "ready_for_review"];
@@ -152,8 +153,9 @@ function cardCost(stored: CostTotals | undefined): CostTotals | null {
   };
 }
 
-/** What a lane needs of a ticket. */
-type LaneTicket = Pick<BoardTicket, "stage" | "rank" | "archived">;
+/** What a lane needs of a ticket; `urgent` is absent on older documents (not urgent). */
+type LaneTicket = Pick<BoardTicket, "stage" | "rank" | "archived"> &
+  Partial<Pick<BoardTicket, "urgent">>;
 
 /** A board lane: one stage's tickets in rank order (AI-296). */
 export interface BoardLane<T extends LaneTicket = BoardTicket> {
@@ -200,7 +202,8 @@ export function onBoard(ticket: Pick<BoardTicket, "archived">, showArchived: boo
 /**
  * The board's lanes, as the web board shows them (AI-296: Parity: the board, over MCP): each of
  * `boardStages` (or only `stage`), with the tickets `onBoard` in rank order. The web board groups
- * its cards with it too, so the two can't drift.
+ * its cards with it too, so the two can't drift. AI-1150: Ready lists urgent tickets first, each
+ * group in rank order, as the build dispatcher takes them; stored ranks are unchanged.
  */
 export function boardLanes<T extends LaneTicket>(
   tickets: readonly T[],
@@ -210,10 +213,10 @@ export function boardLanes<T extends LaneTicket>(
   const stages = options.stage
     ? [options.stage]
     : boardStages(showArchived, options.showVerifying ?? true);
-  return stages.map((stage) => ({
-    stage,
-    tickets: tickets
+  return stages.map((stage) => {
+    const lane = tickets
       .filter((t) => t.stage === stage && onBoard(t, showArchived))
-      .sort((a, b) => compareRanks(a.rank, b.rank)),
-  }));
+      .sort((a, b) => compareRanks(a.rank, b.rank));
+    return { stage, tickets: stage === "ready" ? urgentFirst(lane, (t) => t) : lane };
+  });
 }
