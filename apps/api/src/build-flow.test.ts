@@ -848,7 +848,7 @@ describe("build run flow", () => {
         reservedAdr: siblingAdr,
       });
 
-      const first = await f.ready(p, "First", ["packages/domain/**"]);
+      const first = await f.ready(p, "First", ["packages/domain/**/*.ts"]);
       const second = await f.ready(p, "Second", ["packages/domain/src/runs.ts"]);
       expect(await f.runsOf(p, second)).toEqual([]);
       expect(await f.decision(p)).toBe("touches_overlap");
@@ -857,7 +857,7 @@ describe("build run flow", () => {
       const [firstRun] = await f.runsOf(p, first);
       const [thirdRun] = await f.runsOf(p, third);
       expect(await f.runsOf(p, second)).toEqual([]);
-      expect(firstRun).toMatchObject({ step: "build", touches: ["packages/domain/**"] });
+      expect(firstRun).toMatchObject({ step: "build", touches: ["packages/domain/**/*.ts"] });
       // One above the index (0082) and above the sibling's reservation (0085), never shared.
       expect((firstRun as RunBody & { reservedAdr: number }).reservedAdr).toBe(86);
       expect((thirdRun as RunBody & { reservedAdr: number }).reservedAdr).toBe(87);
@@ -869,7 +869,7 @@ describe("build run flow", () => {
       expect(view).toHaveLength(3);
       expect(view.map((r) => r.ticketKey)).toEqual(expect.arrayContaining([null, "AI-1", "AI-3"]));
       expect(view.find((r) => r.ticketKey === "AI-1")).toMatchObject({
-        touches: ["packages/domain/**"],
+        touches: ["packages/domain/**/*.ts"],
         branch: expect.stringContaining("AI-1"),
       });
       expect((await f.t.call(`/api/projects/nope/in-flight`)).status).toBe(404);

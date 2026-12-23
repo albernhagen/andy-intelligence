@@ -183,7 +183,8 @@ export function pathsOutsideTouches(
 export function overlaps(a: readonly string[], b: readonly string[]): boolean {
   const [sa, sb] = [knownEntries(a), knownEntries(b)];
   if (!sa || !sb) return true;
-  const [ca, cb] = [sa.filter((x) => !isSharedDoc(x)), sb.filter((y) => !isSharedDoc(y))];
+  const keep = (x: string) => !isSharedDoc(x) && !isBroad(x);
+  const [ca, cb] = [sa.filter(keep), sb.filter(keep)];
   return ca.some((x) => cb.some((y) => !bothNameHubFile(x, y) && pairOverlaps(x, y)));
 }
 
@@ -211,6 +212,18 @@ export function isSharedDoc(entry: string): boolean {
       // `docs/build-log*` names the log file and its folder.
       (glob && dir === "docs/build-log" && fixed === dir),
   );
+}
+
+/**
+ * AI-1169: whether a normalized entry names a whole folder rather than files: its last part is
+ * `**` or `*`, or it is a plain folder path (no `*`, no file extension). `overlaps` leaves these
+ * out, as it does shared doc folders: a folder-wide pattern held back every build near it, and a
+ * real conflict now settles itself (an open PR's lease narrows to its changed files, AI-1168, and
+ * a conflicting PR gets an update from main, AI-715). Entries that name files still conflict.
+ */
+export function isBroad(entry: string): boolean {
+  const last = lastSegment(entry);
+  return last === "**" || last === "*" || (!entry.includes("*") && !namesFile(last));
 }
 
 /**

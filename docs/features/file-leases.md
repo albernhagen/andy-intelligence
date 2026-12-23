@@ -6,6 +6,8 @@ A lease holds a ticket back only when both name known paths (AI-1002, ADR-0335).
 
 **Loose globs** (AI-1164): a file path (its last part has a dot after the first character, so `.github` is still a folder) overlaps a `**` glob only when the glob matches it, so `apps/web/src/**/chat*` no longer holds back a ticket naming `apps/web/src/pages/DashboardsPage.tsx`. Two globs overlap only when their file names can match too: `**/chat*` and `**/inbox*` don't, while a glob ending in `**` or in a plain folder name (`packages/*/src`) still overlaps every glob under it.
 
+**Folder-wide entries never conflict** (AI-1169): an entry whose last part is `**` or `*` (`packages/domain/src/**`, `apps/api/src/mcp/*`), or a plain folder path with no `*` and no file extension (`apps/web/src`), is left out when touches are compared, as shared doc folders are. Entries that name files still conflict: `gate.ts`, `chat-*.ts`, `apps/api/**/*.ts`. A list with only folder-wide entries holds nothing back. Two builds may now edit the same file now and then. The open PR's lease narrows to its changed files (AI-1168), and a PR that conflicts with main gets an update-from-main task (AI-715).
+
 **How it works:** the build dispatcher in the control plane takes the leases when it starts a build, with one compare-and-set on the project's stored record, so two schedulers can't both take overlapping leases. PR merge and close events and build ends release them.
 
 **How to use:** nothing to set; it applies to every build. To see what holds files, open Board → In flight (MCP `list_in_flight`, `leases`). Logs: `file lease refused`, `build waits: touches overlap a file lease`, `build waits: the project holds the most file leases it may` (components `runs`, `build-dispatch`).

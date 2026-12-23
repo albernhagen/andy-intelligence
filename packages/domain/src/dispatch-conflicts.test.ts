@@ -27,9 +27,9 @@ const run = (over: Partial<Run>): Run =>
 describe("overlaps", () => {
   it.each([
     [["packages/store/src/run-store.ts"], ["packages/store/src/run-store.ts"], true],
-    [["packages/store/**"], ["packages/store/src/run-store.ts"], true],
-    [["packages/store"], ["packages/store/src/run-store.ts"], true],
-    [["packages/store/"], ["packages/store/src/x.ts"], true],
+    [["packages/store/**"], ["packages/store/src/run-store.ts"], false],
+    [["packages/store"], ["packages/store/src/run-store.ts"], false],
+    [["packages/store/"], ["packages/store/src/x.ts"], false],
     [["./packages/store/x.ts"], ["packages/store/x.ts"], true],
     [["packages/store/**"], ["packages/domain/**"], false],
     [["packages/store"], ["packages/storefront/x.ts"], false],
@@ -40,23 +40,29 @@ describe("overlaps", () => {
       true,
     ],
     [["packages/*/src/index.ts"], ["packages/domain/src/index.ts"], true],
-    [["apps/web/**/*.tsx"], ["apps/web/src"], true],
+    [["apps/web/**/*.tsx"], ["apps/web/src"], false],
     [["packages/contracts/src/entities/run*"], ["packages/contracts/src/entities/index.ts"], false],
-    [["packages/**"], ["packages/domain/*.ts"], true],
+    [["packages/**"], ["packages/domain/*.ts"], false],
     [["apps/**"], ["packages/**"], false],
     [["**/*.md"], ["packages/x.ts"], false],
-    [["**/*.md"], ["packages/docs"], true],
+    [["**/*.md"], ["packages/docs"], false],
     [["apps/web/src/**/chat*"], ["apps/web/src/pages/DashboardsPage.tsx"], false],
     [["apps/web/src/**/chat*"], ["apps/web/src/components/chat-drawer.tsx"], true],
-    [["apps/web/src/**/chat*"], ["apps/web/src/components"], true],
+    [["apps/web/src/**/chat*"], ["apps/web/src/components"], false],
     [["apps/web/src/**/chat*"], ["apps/web/src/**/inbox*"], false],
-    [["apps/web/src/**/chat*"], ["apps/web/src/components/**"], true],
+    [["apps/web/src/**/chat*"], ["apps/web/src/components/**"], false],
     [["apps/web/src/**/chat*"], ["apps/web/src/components/Dashboard*.tsx"], false],
     [["apps/web/src/**/*.tsx"], ["apps/web/src/components/Dashboard*"], true],
     [["packages/*/src/*.ts"], ["packages/domain/src/*.test.ts"], true],
     [["docs/*.md"], ["docs/*.json"], false],
     [["packages/*/src"], ["packages/domain/src/*.ts"], true],
-    [["**/*.yml"], [".github"], true],
+    [["**/*.yml"], [".github"], false],
+    // AI-1169: a folder-wide entry is left out; entries naming files still conflict.
+    [["packages/store/**/*.ts"], ["packages/store/src/run-store.ts"], true],
+    [["packages/**/*.ts"], ["packages/domain/*.ts"], true],
+    [["apps/api/src/mcp/*"], ["apps/api/src/mcp/tools-chat.ts"], false],
+    [["apps/api/src/mcp/*.ts"], ["apps/api/src/mcp/tools-chat.ts"], true],
+    [["apps/web/src", "apps/web/src/a.tsx"], ["apps/web/src/a.tsx"], true],
     [["**/*.yml"], [".github/workflows/ci.yml"], true],
     [["**/*.yml"], [".github/workflows/ci.ts"], false],
     [["a.ts", "b.ts"], ["c.ts", "b.ts"], true],
@@ -134,7 +140,7 @@ describe("untrusted touches (safe subset, no regular expressions)", () => {
 });
 
 describe("blockingRun", () => {
-  const ticket = { id: "t9", touches: ["packages/domain/**"] };
+  const ticket = { id: "t9", touches: ["packages/domain/**/*.ts"] };
 
   it("GivenNothingInFlight_WhenATicketHasNoTouches_ThenNothingBlocksIt", () => {
     expect(blockingRun({ id: "t9", touches: [] }, [])).toBeNull();
@@ -149,7 +155,7 @@ describe("blockingRun", () => {
     const newer = run({
       id: "r2",
       createdAt: "2026-11-09T11:00:00.000Z",
-      touches: ["packages/**"],
+      touches: ["packages/**/*.ts"],
     });
     const older = run({ id: "r1", touches: ["packages/domain/src/x.ts"] });
     expect(blockingRun(ticket, [newer, older])?.id).toBe("r1");
@@ -221,7 +227,7 @@ describe("overlappingKey", () => {
     branch: null,
     pullRequest: null,
     startedAt: null,
-    touches: ["packages/domain/**"],
+    touches: ["packages/domain/**/*.ts"],
     reservedAdr: null,
     ...over,
   });
@@ -234,7 +240,7 @@ describe("overlappingKey", () => {
   });
 
   it("GivenOnlyTheTicketsOwnRunOrDisjointOnes_WhenAsked_ThenNull", () => {
-    const ticket = { key: "AI-12", touches: ["packages/domain/**"] };
+    const ticket = { key: "AI-12", touches: ["packages/domain/**/*.ts"] };
     expect(overlappingKey(ticket, [view({})])).toBeNull();
     expect(overlappingKey({ key: "AI-13", touches: ["apps/**"] }, [view({})])).toBeNull();
   });
@@ -260,8 +266,8 @@ describe("shared doc folders (AI-1089)", () => {
   });
 
   it("GivenADocsGlobWiderThanTheSharedFolders_WhenCompared_ThenItStillOverlaps", () => {
-    expect(overlaps(["docs/**"], ["docs/runbooks/x.md"])).toBe(true);
-    expect(overlaps(["docs/architecture/review-gate.md"], ["docs/architecture/**"])).toBe(true);
+    expect(overlaps(["docs/**/*.md"], ["docs/runbooks/x.md"])).toBe(true);
+    expect(overlaps(["docs/architecture/review-gate.md"], ["docs/architecture/*.md"])).toBe(true);
   });
 
   it("GivenOnlySharedDocsOnBothSides_WhenAsked_ThenNoRunOrLeaseHoldsTheTicket", () => {
@@ -293,8 +299,8 @@ describe("shared doc folders (AI-1089)", () => {
 describe("a list with known paths and prose (AI-1131)", () => {
   const building = [
     "packages/domain/src/a.ts",
-    "apps/api/src/**",
-    "apps/api/src/** (weekly review and summary write hooks, autopilot undo)",
+    "apps/api/src/**/*.ts",
+    "apps/api/src/**/*.ts (weekly review and summary write hooks, autopilot undo)",
   ];
 
   it("GivenKnownPathsPlusProse_WhenAReadyTicketIsElsewhere_ThenItDoesNotOverlap", () => {
@@ -333,15 +339,21 @@ describe("shared hub files (AI-1137)", () => {
 
   it("GivenAGlobOverTheHubFilesFolder_WhenCompared_ThenItOverlapsTheHubFileToo", () => {
     expect(
-      overlaps(["packages/contracts/src/entities/*"], ["packages/contracts/src/entities/index.ts"]),
+      overlaps(
+        ["packages/contracts/src/entities/*.ts"],
+        ["packages/contracts/src/entities/index.ts"],
+      ),
     ).toBe(true);
     expect(
-      overlaps(["packages/contracts/src/entities/*"], ["packages/contracts/src/entities/run.ts"]),
+      overlaps(
+        ["packages/contracts/src/entities/*.ts"],
+        ["packages/contracts/src/entities/run.ts"],
+      ),
     ).toBe(true);
   });
 
   it("GivenABroadGlobOverAHubFile_WhenAHubOnlyTicketIsCompared_ThenItStillOverlaps", () => {
-    expect(overlaps(["apps/api/src/services.ts"], ["apps/api/**"])).toBe(true);
-    expect(overlaps(["apps/api/**"], ["apps/api/src/services.ts"])).toBe(true);
+    expect(overlaps(["apps/api/src/services.ts"], ["apps/api/**/*.ts"])).toBe(true);
+    expect(overlaps(["apps/api/**/*.ts"], ["apps/api/src/services.ts"])).toBe(true);
   });
 });
