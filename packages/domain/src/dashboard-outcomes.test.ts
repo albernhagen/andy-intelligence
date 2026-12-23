@@ -56,6 +56,13 @@ describe("weekOutcomes (AI-1067)", () => {
     expect(out.postDeployFailures).toEqual({ value: 0, gap: null });
   });
 
+  it("GivenTicketsDoneWithNoReadyMove_WhenComputed_ThenTheMedianSaysNoStartNotNothingMerged", () => {
+    const out = weekOutcomes(input({ readyToDoneMedian: null }));
+
+    expect(out.readyToMergedHours).toEqual({ value: null, gap: "no_start" });
+    expect(out.costPerMerged).toEqual({ value: 2.5, gap: null });
+  });
+
   it("GivenADayRecordFromBeforeOutcomes_WhenComputed_ThenItsNumbersSayNotRead", () => {
     const out = weekOutcomes(input({ days: [day(null)] }));
 

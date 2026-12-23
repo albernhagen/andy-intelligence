@@ -66,7 +66,10 @@ export function weekOutcomes(input: WeekOutcomeInput): WeekOutcomes {
     bugsFromMerged: gap("no_source"),
     reverts: fromDays(() => value(sum((o) => o.reverts))),
     readyToMergedHours: fromMoves(() =>
-      input.readyToDoneMedian === null ? gap("nothing_merged") : value(input.readyToDoneMedian),
+      input.readyToDoneMedian !== null
+        ? value(input.readyToDoneMedian)
+        : // Tickets done with no Ready move to measure from: not the same as nothing merged.
+          gap(done > 0 ? "no_start" : "nothing_merged"),
     ),
     costPerMerged:
       daysRead && input.movesComplete ? ratio(input.costUsd, done, 2) : gap("not_read"),

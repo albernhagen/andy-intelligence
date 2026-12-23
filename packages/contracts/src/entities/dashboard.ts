@@ -57,9 +57,10 @@ export type DashboardSize = z.infer<typeof DashboardSize>;
 /**
  * Why a weekly outcome number has no value (AI-1067): `no_source` nothing stored records it,
  * `nothing_merged` nothing merged that week to divide by, `not_read` some of the week's daily
- * records weren't rebuilt yet (a read cap or a failed read).
+ * records weren't rebuilt yet (a read cap or a failed read), `no_start` tickets were done that
+ * week but none has a Ready or In progress move to measure from.
  */
-export const OutcomeGap = z.enum(["no_source", "nothing_merged", "not_read"]);
+export const OutcomeGap = z.enum(["no_source", "nothing_merged", "not_read", "no_start"]);
 export type OutcomeGap = z.infer<typeof OutcomeGap>;
 
 /** One weekly outcome number: a value, or null with the reason. */

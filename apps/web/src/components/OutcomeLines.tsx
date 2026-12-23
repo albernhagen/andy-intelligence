@@ -33,6 +33,10 @@ const GAP: Record<OutcomeGap, { short: string; reason: string }> = {
     short: "Nothing merged",
     reason: "Nothing merged: no PR or ticket merged that week to measure.",
   },
+  no_start: {
+    short: "No start",
+    reason: "No start: the tickets done that week have no Ready move to measure from.",
+  },
   not_read: {
     short: "Not read yet",
     reason: "Not read yet: some of the week's records were not rebuilt; reload in a minute.",
