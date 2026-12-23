@@ -722,6 +722,25 @@ describe("CiFixRuns", () => {
     });
   });
 
+  it("GivenTwoWaitingFixesOneUrgent_WhenNextTicks_ThenTheUrgentTicketsFixStartsFirst", async () => {
+    // AI-1151: the urgent ticket's PR is looked at first, whatever the order they waited in.
+    const first = await agentPr(40, sha("a"));
+    const urgent = await agentPr(41, sha("b"));
+    head(40, sha("a"), [check("ci", "failure", 1), check("e2e", "success")]);
+    head(41, sha("b"), [check("ci", "failure", 2), check("e2e", "success")]);
+    await tracker.updateProject(projectId, { paused: true });
+    await completed(40, sha("a"));
+    await completed(41, sha("b"));
+    await tracker.updateTicket(projectId, urgent.ticket.id, { fields: { urgent: true } }, "andy");
+
+    await tracker.updateProject(projectId, { paused: false });
+    const started = await fixer.next(projectId);
+    expect(started).toMatchObject({ step: "fix", ticketId: urgent.ticket.id });
+    expect(await fixRunsOf(urgent.ticket.id)).toHaveLength(1);
+    // The tick's one start went to the urgent ticket, though the other's PR waited first.
+    expect(await fixRunsOf(first.ticket.id)).toEqual([]);
+  });
+
   it("GivenAWaitingFixWhoseHeadMovedOrWentGreen_WhenNext_ThenItIsDroppedWithoutARun", async () => {
     const moved = await agentPr(40, sha("a"));
     const green = await agentPr(41, sha("d"));

@@ -33,6 +33,7 @@ const ticket: Ticket = {
   outcome: null,
   milestoneId: null,
   needsCheck: false,
+  urgent: false,
   verification: null,
   postDeployCriteria: null,
   risk: null,

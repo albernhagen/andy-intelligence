@@ -8,6 +8,7 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import { attentionScore, startScore } from "./scores";
+import { urgentFirst } from "./urgent";
 
 /**
  * The ranked Ready list (AI-298): one read behind MCP `list_ready` and REST
@@ -23,17 +24,24 @@ export const matchesReadyFilters = (
   (!f.risk || t.risk === f.risk) &&
   (!f.confidence || t.confidence === f.confidence);
 
-/** Ready, unarchived tickets matching `filters`, in rank order, at most `READY_LIST_MAX`. */
+/**
+ * Ready, unarchived tickets matching `filters`, in the build dispatcher's order: urgent first
+ * (AI-1151), then rank; at most `READY_LIST_MAX`.
+ */
 export function rankReady(tickets: readonly Ticket[], filters: ReadyFilters): ReadyList {
-  const found = tickets
-    .filter((t) => t.stage === "ready" && !t.archived && matchesReadyFilters(t, filters))
-    .sort((a, b) => compareRanks(a.rank, b.rank));
+  const found = urgentFirst(
+    tickets
+      .filter((t) => t.stage === "ready" && !t.archived && matchesReadyFilters(t, filters))
+      .sort((a, b) => compareRanks(a.rank, b.rank)),
+    (t) => t,
+  );
   return {
     total: found.length,
     tickets: found.slice(0, READY_LIST_MAX).map((t) => ({
       key: t.key,
       title: t.title,
       type: t.type,
+      urgent: t.urgent,
       score: startScore(t),
       size: t.size,
       sizeReason: t.sizeReason,

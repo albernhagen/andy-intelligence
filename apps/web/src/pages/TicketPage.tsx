@@ -518,11 +518,29 @@ function Rail({ ticket: t }: { ticket: Ticket }) {
         patch={(v) => ({ parentId: v === "" ? null : v })}
       />
       {t.type !== "epic" && <TicketMilestone ticket={t} />}
+      {t.stage !== "done" && t.stage !== "cancelled" && <UrgentField ticket={t} />}
       {t.type === "epic" && <NeedsCheckField ticket={t} />}
       <BlockedBy ticket={t} tickets={tickets} />
       <HowItRuns ticket={t} tickets={tickets} />
       <CancelArchiveControls ticket={t} />
     </aside>
+  );
+}
+
+/** AI-1151: an urgent ticket takes the next free agent task slot in its project first. */
+function UrgentField({ ticket: t }: { ticket: Ticket }) {
+  const s = useTicketSave(t, "Urgent");
+  return (
+    <div className="space-y-1">
+      <Switch
+        label="Urgent"
+        description="Its refine, build or fix takes the next free agent task slot first"
+        checked={t.urgent}
+        disabled={s.pending}
+        onCheckedChange={(on) => s.save({ urgent: on })}
+      />
+      {s.error}
+    </div>
   );
 }
 

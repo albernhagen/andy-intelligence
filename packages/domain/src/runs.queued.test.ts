@@ -151,6 +151,27 @@ describe("RunService queued starts", () => {
     expect((await ticket(first.id)).queuedStep).toBe("build");
   });
 
+  it("GivenAnUrgentTicketQueuedLast_WhenASlotFrees_ThenItStartsBeforeOlderQueuedStarts", async () => {
+    // AI-1151: urgent first, then oldest first.
+    const busy = await ready("Busy");
+    await service.start(projectId, busy.id, "build");
+    const older = await ready("Older");
+    const urgent = await ready("Urgent");
+    await service.queueStart(projectId, older.id, "build", ANDY);
+    await tracker.updateTicket(
+      projectId,
+      older.id,
+      { fields: { queuedAt: "2026-12-13T10:00:00.000Z" } },
+      "system",
+    );
+    await service.queueStart(projectId, urgent.id, "build", ANDY);
+    await tracker.updateTicket(projectId, urgent.id, { fields: { urgent: true } }, "andy");
+
+    await service.cancelForTicket(projectId, busy.id);
+    expect(await service.startQueued(projectId)).toMatchObject({ ticketId: urgent.id });
+    expect((await ticket(older.id)).queuedStep).toBe("build");
+  });
+
   it("GivenAQueuedStartThatCanNoLongerRun_WhenASlotFrees_ThenItLeavesTheQueueAndSaysWhy", async () => {
     const t = await ready("Off later");
     await service.queueStart(projectId, t.id, "build", ANDY);

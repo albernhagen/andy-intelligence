@@ -69,6 +69,7 @@ import {
   pullRequestPath,
   type PullRequestTarget,
 } from "./stages";
+import { isUrgent } from "./urgent";
 
 function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: object = {}) {
   console.log(JSON.stringify({ severity, message, component: "tickets", ...fields }));
@@ -83,6 +84,18 @@ export type EditableFields = Omit<
   TicketFields,
   "dorStatus" | "milestoneId" | "verification" | "e2e"
 >;
+
+/** The edits only the owner may make, each checked only when it changes the ticket. */
+function requireOwnerEdits(current: Ticket, fields: EditableFields, actor: EventActor): void {
+  // ADR-0164: turning the check off closes a waiting epic, so only the owner changes it.
+  if (fields.needsCheck !== undefined && fields.needsCheck !== current.needsCheck) {
+    requireCan(actor, "epic_check", current.projectId);
+  }
+  // AI-1151 (ADR-0517): Urgent moves a ticket ahead of every other for a free slot.
+  if (fields.urgent !== undefined && fields.urgent !== isUrgent(current)) {
+    requireCan(actor, "mark_urgent", current.projectId);
+  }
+}
 
 /** Most tickets one Up next batch moves (AI-999): a cap on the reads and writes it fans out to. */
 export const MAX_UP_NEXT_BATCH = 50;
@@ -700,10 +713,7 @@ export class TicketService {
     ifUpdatedAt?: string,
   ): Promise<Ticket> {
     const current = await this.require(projectId, ticketId);
-    // ADR-0164: turning the check off closes a waiting epic, so only the owner changes it.
-    if (fields.needsCheck !== undefined && fields.needsCheck !== current.needsCheck) {
-      requireCan(actor, "epic_check", projectId);
-    }
+    requireOwnerEdits(current, fields, actor);
     await this.checkMergeModeOverride(projectId, fields.overrides?.mergeMode);
     if (fields.parentId && fields.parentId !== current.parentId) {
       const chain = await parentChain(this.tracker, projectId, fields.parentId);

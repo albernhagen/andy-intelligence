@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CommitCheck } from "@andy/contracts";
-import { TASK_EVALS_HOLD_PRS, reportOnly, reportingOnly } from "./task-eval-report-only";
+import { TASK_EVALS_HOLD_PRS, holding, reportOnly, reportingOnly } from "./task-eval-report-only";
 
 const base = {
   name: "task-evals" as const,
@@ -47,6 +47,14 @@ describe("reportOnly (AI-1146)", () => {
     const skip = { ...ok, conclusion: "neutral" as const };
     expect(reportOnly(ok)).toEqual(ok);
     expect(reportOnly(skip)).toEqual(skip);
+  });
+
+  it("GivenAHoldingCheck_WhenPosted_ThenItKeepsItsRealState (AI-1120)", () => {
+    const failed = { ...base, status: "completed" as const, conclusion: "failure" as const };
+    expect(reportOnly(holding(failed))).toMatchObject({ conclusion: "failure", title: base.title });
+    const running = { ...base, status: "in_progress" as const, conclusion: null };
+    expect(reportOnly(holding(running))).toMatchObject({ status: "in_progress" });
+    expect(CommitCheck.safeParse(holding(failed)).data).toEqual(failed);
   });
 
   it("GivenALongTitleAndSummary_WhenPosted_ThenTheyStayWithinTheCheckLimits", () => {

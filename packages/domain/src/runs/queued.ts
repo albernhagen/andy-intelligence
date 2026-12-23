@@ -12,6 +12,7 @@ import {
   type StartOutcome,
 } from "./shared";
 import { RunStarts } from "./start";
+import { urgentFirst } from "../urgent";
 
 /** How long after GitHub's limit resets the queued starts are tried again (clock skew). */
 export const LIMIT_RETRY_DELAY_MS = 30_000;
@@ -164,18 +165,22 @@ export abstract class RunQueuedStarts extends RunStarts {
   }
 
   /**
-   * Starts the project's queued starts (AI-899), oldest first, by Andy's start rules, until no
-   * slot is free. A start refused for any other reason leaves the queue and flags the ticket
+   * Starts the project's queued starts (AI-899), urgent tickets' first (AI-1151), then oldest
+   * first, by Andy's start rules, until no slot is free. A start refused for any other reason leaves the queue and flags the ticket
    * with that reason, so it never waits silently. Never throws.
    */
   async startQueued(projectId: string): Promise<Run | null> {
     let first: Run | null = null;
     try {
-      const queued = (await this.tracker.listTickets(projectId, { queued: true }))
-        .flatMap((t) =>
-          t.queuedStep && t.queuedAt ? [{ t, step: t.queuedStep, at: t.queuedAt }] : [],
-        )
-        .sort((a, b) => a.at.localeCompare(b.at));
+      // AI-1151: urgent tickets' starts first, each group oldest first.
+      const queued = urgentFirst(
+        (await this.tracker.listTickets(projectId, { queued: true }))
+          .flatMap((t) =>
+            t.queuedStep && t.queuedAt ? [{ t, step: t.queuedStep, at: t.queuedAt }] : [],
+          )
+          .sort((a, b) => a.at.localeCompare(b.at)),
+        (q) => q.t,
+      );
       if (queued.length === 0) return null;
       const busy = new Set((await this.runs.listActive(projectId)).map((r) => r.ticketId));
       let capped = false;

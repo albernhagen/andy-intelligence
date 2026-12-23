@@ -1,5 +1,5 @@
 import { Stage, compareRanks, type EpicCardWait, type Ticket } from "@andy/contracts";
-import { openBlockers, rankBetween, type ShownStage } from "@andy/domain";
+import { openBlockers, rankBetween, urgentFirst, type ShownStage } from "@andy/domain";
 
 export { openBlockers, runLabel } from "@andy/domain";
 
@@ -111,9 +111,12 @@ export function planUpNextDrop(
   }
 }
 
-/** The Ready card to build next: the highest-ranked one with no open blocker. */
+/**
+ * The Ready card to build next: the highest-ranked one with no open blocker, an urgent one first
+ * (AI-1151), as the build dispatcher takes them.
+ */
 export function nextUp(ready: readonly Ticket[], byId: ReadonlyMap<string, Ticket>): Ticket | null {
-  return ready.find((t) => openBlockers(t, byId).length === 0) ?? null;
+  return urgentFirst(ready, (t) => t).find((t) => openBlockers(t, byId).length === 0) ?? null;
 }
 
 export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;

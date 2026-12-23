@@ -45,6 +45,7 @@ import { ProjectSpendCaps } from "./spend-caps";
 import { MilestoneId } from "./milestone";
 import { runMilestoneFields } from "./review-finding";
 import { runEvalFields } from "./task-evals";
+import { runImproveFields } from "./change-records";
 import { projectSystemReviewFields } from "./system-review";
 import { MergeMode, MergeModeChoice } from "./merge-mode";
 import { siblingDependencyIssues } from "./sibling-dependencies";
@@ -556,6 +557,13 @@ export const Ticket = z.object({
    * review ("Waiting for your check") until the owner moves it to Done. Off on older documents.
    */
   needsCheck: z.boolean().default(false),
+  /**
+   * AI-1151: Andy marked it Urgent. Inside its project, the next free agent task slot goes to an
+   * urgent ticket's refine, build or fix before any other ticket's; blockers, file overlaps, caps
+   * and quota still apply, and running tasks are never stopped. Only the owner sets it. Off on
+   * older documents.
+   */
+  urgent: z.boolean().default(false),
   /**
    * Epics only (AI-858, ADR-0367): the integrator's last pass or fail verdict and its run. A fail
    * keeps the epic from closing until a later run passes. Absent or null on older documents and
@@ -1078,6 +1086,7 @@ export const Run = z.object({
   ...runFetchHostFields,
   ...runMilestoneFields,
   ...runEvalFields,
+  ...runImproveFields,
 });
 export type Run = z.infer<typeof Run>;
 
