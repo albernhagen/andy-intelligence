@@ -494,6 +494,30 @@ describe("PullRequestTickets", () => {
     expect(await reload(t)).toMatchObject({ stage: "in_progress", needsAttention: true });
   });
 
+  it("GivenAReplacementPullRequestIsOpen_WhenTheOlderOneCloses_ThenStaysInReviewWithTheOpenLinkAndNoFlag", async () => {
+    const t = await ticketAt("in_progress");
+    await prs.apply(prEvent("opened", { number: 912, draft: true }), project);
+    await prs.apply(prEvent("opened", { number: 952 }), project);
+    expect((await reload(t)).stage).toBe("ready_for_review");
+    const result = await prs.apply(prEvent("closed", { number: 912, state: "closed" }), project);
+    expect(result).toMatchObject({ outcome: "closed", moves: [], flagged: false });
+    expect(await reload(t)).toMatchObject({ stage: "ready_for_review", needsAttention: false });
+    expect(await tracker.getLatestPullRequest(project.id, t.id)).toMatchObject({
+      number: 952,
+      state: "open",
+    });
+  });
+
+  it("GivenTheOnlyOtherPullRequestAlreadyClosed_WhenTheLastOneCloses_ThenInProgressAndNeedsYou", async () => {
+    const t = await ticketAt("in_progress");
+    await prs.apply(prEvent("opened", { number: 912 }), project);
+    await prs.apply(prEvent("closed", { number: 912, state: "closed" }), project);
+    await prs.apply(prEvent("opened", { number: 952 }), project);
+    const result = await prs.apply(prEvent("closed", { number: 952, state: "closed" }), project);
+    expect(result).toMatchObject({ flagged: true });
+    expect(await reload(t)).toMatchObject({ stage: "in_progress", needsAttention: true });
+  });
+
   it("GivenAnInProgressTicket_WhenADraftPullRequestCloses_ThenFlaggedWithoutAMove", async () => {
     const t = await ticketAt("in_progress");
     const result = await prs.apply(prEvent("closed", { state: "closed", draft: true }), project);
