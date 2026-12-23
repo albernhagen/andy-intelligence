@@ -21,7 +21,7 @@ import { VERIFYING_SWITCH, skipsVerifying, verifiesMerges } from "./verifying";
  * into the default branch → Ready for review from Backlog, Ready or In progress; merged into it →
  * Done from any open stage (ADR-0067), or Verifying when the Verifying switch is on, the project
  * deploys and the PR changed files that deploy (ADR-0114); closed unmerged → In progress +
- * Needs-you. The ticket key
+ * Needs-you, unless another PR of the ticket is open (AI-1096). The ticket key
  * comes from the PR's head branch or the first line of its description (after any leading HTML
  * comments and "_Requested by …_" line, AI-450). PR text is untrusted
  * data: it only ever selects a ticket of the repo's own project; nothing in it is executed or
@@ -133,12 +133,20 @@ export class PullRequestTickets {
     if (!ticket) return { result: "ignored", reason: "no_ticket", ticket: key };
 
     const flaggedByThisClose = outcome === "opened" && (await this.closedLast(ticket, pr.number));
-    await this.tracker.linkPullRequest(
-      ticket.projectId,
-      ticket.id,
-      { number: pr.number, url: pr.url, state: pr.state, mergeSha: pr.mergeSha ?? null },
-      "system",
-    );
+    // AI-1096: an older PR closing while a replacement is open leaves the ticket as it is.
+    const replaced =
+      outcome === "closed" &&
+      pr.intoDefaultBranch &&
+      (await this.otherOpenPullRequest(ticket, pr.number));
+    // A replaced PR's close isn't linked, so the open replacement stays the latest link.
+    if (!replaced) {
+      await this.tracker.linkPullRequest(
+        ticket.projectId,
+        ticket.id,
+        { number: pr.number, url: pr.url, state: pr.state, mergeSha: pr.mergeSha ?? null },
+        "system",
+      );
+    }
     const reason = `PR #${pr.number} ${outcome}: ${pr.url}`;
     // AI-866: a PR closed for a fresh build isn't rework: the fresh build holds the lease now.
     const fresh =
@@ -194,7 +202,7 @@ export class PullRequestTickets {
         return { ...base, moves, unflagged: !after.needsAttention };
       }
       case "closed":
-        if (fresh) return { ...base, moves: [], flagged: false };
+        if (fresh || replaced) return { ...base, moves: [], flagged: false };
         return this.rework(ticket, reason, base);
     }
   }
@@ -279,6 +287,16 @@ export class PullRequestTickets {
     const events = await this.tracker.listEvents(ticket.projectId, ticket.id);
     const last = events.findLast((e) => e.kind === "pr_linked" && e.data.number === prNumber);
     return last?.data.state === "closed";
+  }
+
+  /** AI-1096: whether the ticket has an open PR other than `prNumber` (by each PR's last link). */
+  private async otherOpenPullRequest(ticket: Ticket, prNumber: number): Promise<boolean> {
+    const events = await this.tracker.listEvents(ticket.projectId, ticket.id);
+    const latest = new Map<number, unknown>();
+    for (const e of events) {
+      if (e.kind === "pr_linked") latest.set(Number(e.data.number), e.data.state);
+    }
+    return [...latest].some(([number, state]) => number !== prNumber && state === "open");
   }
 
   /** Closed unmerged: back to In progress (rework) and Needs-you, from review. */
