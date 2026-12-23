@@ -211,6 +211,29 @@ describe("PullRequestMerger: clean unowned PRs merge by the merge mode (AI-992)"
     expect(res).toMatchObject({ merged: true });
   });
 
+  it("GivenTheHostRefusesAnAutomaticUnownedMerge_WhenItIsRetried_ThenTheRefusalSpentNoDailySlot", async () => {
+    const t = await setup();
+    for (let i = 0; i < UNOWNED_MERGE_DAILY_CAP - 1; i++) {
+      expect((await t.offer()).result).toBe("merged");
+      t.pr.pullRequest.state = "open";
+    }
+    t.host.failMerge = new Error("Base branch was modified");
+    expect((await t.offer()).result).not.toBe("merged");
+    t.host.failMerge = null;
+    // Without the release the refusal would have used the last slot.
+    expect((await t.offer()).result).toBe("merged");
+    expect(t.host.merges).toHaveLength(UNOWNED_MERGE_DAILY_CAP);
+  });
+
+  it("GivenACleanUnownedPrOnlyBehindMain_WhenOffered_ThenTheQueueMergesItWithoutUpdatingItsBranch", async () => {
+    const t = await setup();
+    // Main moved on, with no conflict (AI-607): being behind is not a reason, so it merges as is.
+    t.host.behindDefault.add(HEAD);
+    expect((await t.merger.judge("ai", REPO, 7))?.reasons).toEqual([]);
+    expect((await t.offer()).result).toBe("merged");
+    expect(t.host.branchUpdates).toEqual([]);
+  });
+
   it("GivenTheDailyCap_WhenItFillsAndADayPasses_ThenAMergeIsRefusedThenAllowedAgain", () => {
     let now = new Date("2026-12-23T00:00:00.000Z");
     const cap = new UnownedMergeCap(() => now, 2);

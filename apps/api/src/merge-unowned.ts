@@ -65,6 +65,12 @@ export class UnownedMergeCap {
     if (own.count >= this.cap) throw new Error(UNOWNED_MERGE_CAPPED);
     own.count++;
   }
+
+  /** Gives back a claimed merge the host refused, so a refusal spends nothing. */
+  release(projectId: string): void {
+    const own = this.window(projectId);
+    if (own.count > 0) own.count--;
+  }
 }
 
 /** What an automatic offer did; `ownerMergeFiles` only with `andys_merge`. */

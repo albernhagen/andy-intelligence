@@ -228,11 +228,7 @@ export class PullRequestMerger {
    * the verdict, so they still wait for Andy. Capped per project per hour; a refusal or a failed
    * read is logged, never thrown: the next event offers it again.
    */
-  async autoOffer(
-    project: Project,
-    repo: string,
-    number: number,
-  ): Promise<"skipped" | "capped" | "not_clean" | "merged" | "queued" | "dropped" | "andys_merge"> {
+  async autoOffer(project: Project, repo: string, number: number): Promise<AutoOffer["result"]> {
     return (await this.offer(project, repo, number)).result;
   }
 
@@ -637,6 +633,8 @@ export class PullRequestMerger {
       await this.record(ticket, actor, mergeRecord(pr, mode, actor, entry.approval === "owner"));
       return { merged: true, sha: mergeSha };
     } catch (err) {
+      // `record` never throws, so only a refused merge lands here: it spends no daily-cap slot.
+      if (isAuto(entry) && owned) this.unownedCap.release(project.id);
       const mergeError = errorText(err);
       log("ERROR", "merge_pr merge refused", { ...base, error: mergeError });
       await this.record(
