@@ -20,7 +20,14 @@ import {
 import { DomainError } from "./errors";
 import { TASK_EVAL_CASES_DIR, loadTaskEvalCases, parseCase } from "./task-eval-case-files";
 import { isConflict, writeCase } from "./task-eval-case-writes";
+import {
+  asComparison,
+  comparisonProblem,
+  comparisonRouteOf,
+  comparisonScores,
+} from "./task-eval-comparisons";
 import { anyCasePassed, evalRunsLink } from "./task-eval-checks";
+import { gradeOf, secondsOf } from "./task-eval-grades";
 import { harnessOf } from "./task-eval-harness";
 import {
   type EvalCodeHost,
@@ -188,13 +195,17 @@ export class TaskEvalService {
         `no usable eval case in ${TASK_EVAL_CASES_DIR}${why ? ` (${why})` : ""}`,
       );
     }
+    // AI-1193: a comparison runs each case once per configuration, within its own cap.
+    const configurations = request.configurations ?? [];
+    const refusal = comparisonProblem(configurations, usable.length);
+    if (refusal) throw new DomainError("invalid_field", refusal);
     const harness = pr
       ? { branch: null, harnessSha: pr.headSha }
       : await harnessOf(this.codeHost, this.casesRepo, request.branch ?? null);
     const at = this.now().toISOString();
     const run = await this.store.put(
       {
-        ...newEvalRun(this.newId(), actor, trigger, usable, at),
+        ...asComparison(newEvalRun(this.newId(), actor, trigger, usable, at), configurations),
         ...harness, // harnessSha, and branch (AI-883)
         ...prFieldsOf(pr),
         weekly,
@@ -271,7 +282,7 @@ export class TaskEvalService {
     taskId: string,
     result: (found: TaskEvalCaseResult) => TaskEvalCaseResult,
   ): Promise<void> {
-    for (let attempt = 0; attempt <= TASK_EVAL_LIMITS.casesPerRun; attempt++) {
+    for (let attempt = 0; attempt <= TASK_EVAL_LIMITS.comparisonTasks; attempt++) {
       const run = await this.store.get(evalRunId);
       if (!run) return;
       const i = run.cases.findIndex((c) => c.caseId === caseId && c.runId === taskId);
@@ -291,7 +302,7 @@ export class TaskEvalService {
 
   /** Advances the run as stored now; a write another case's end won is read again and retried. */
   private async advanceLatest(evalRunId: string): Promise<void> {
-    for (let attempt = 0; attempt <= TASK_EVAL_LIMITS.casesPerRun; attempt++) {
+    for (let attempt = 0; attempt <= TASK_EVAL_LIMITS.comparisonTasks; attempt++) {
       const run = await this.store.get(evalRunId);
       if (!run) return;
       try {
@@ -361,7 +372,13 @@ export class TaskEvalService {
         // AI-884: a PR run's, at the PR head it started with.
         const procedureSha =
           current.branch || current.pullRequest !== null ? current.harnessSha : null;
-        const task = await this.runs.startEvalCase(current.id, evalCase, project, procedureSha);
+        const task = await this.runs.startEvalCase(
+          current.id,
+          evalCase,
+          project,
+          procedureSha,
+          comparisonRouteOf(current, next), // AI-1193: a comparison's configuration
+        );
         patch = {
           state: "running",
           runId: task.id,
@@ -399,16 +416,24 @@ export class TaskEvalService {
   private async endRun(current: TaskEvalRun): Promise<TaskEvalRun> {
     const at = this.stamp(current);
     const stopped = current.stopReason !== null;
+    // AI-1193: a comparison gets its per-configuration figures, never a verdict or a baseline.
+    const comparing = current.configurations.length > 0;
     const routeKey = routeKeyOf(current.cases);
-    const baseline = stopped
-      ? null
-      : mainBaselineOf(current.id, routeKey, await this.store.listRecent(TASK_EVAL_LIMITS.listed));
-    const verdict = stopped ? null : verdictOf(current.cases, baseline);
+    const baseline =
+      stopped || comparing
+        ? null
+        : mainBaselineOf(
+            current.id,
+            routeKey,
+            await this.store.listRecent(TASK_EVAL_LIMITS.listed),
+          );
+    const verdict = stopped || comparing ? null : verdictOf(current.cases, baseline);
     const ended = await this.store.put(
       {
         ...current,
         status: stopped ? "stopped" : "finished",
-        ...(stopped ? {} : { routeKey, verdict }),
+        ...(stopped || comparing ? {} : { routeKey, verdict }),
+        ...(comparing ? { comparison: comparisonScores(current) } : {}),
         updatedAt: at,
         endedAt: at,
       },
@@ -560,6 +585,7 @@ export function resultOf(c: TaskEvalCaseResult, task: Run): TaskEvalCaseResult {
     state: passed ? "passed" : "failed",
     costUsd: task.costUsd,
     turns: task.usage?.turns ?? null,
+    seconds: secondsOf(task),
     capped,
     blocked,
     failureCause: cause,
@@ -568,53 +594,6 @@ export function resultOf(c: TaskEvalCaseResult, task: Run): TaskEvalCaseResult {
     criteriaMet: graded.met,
     criteriaTotal: graded.total,
   };
-}
-
-/** The graders' verdict on a task that finished: what failed, if anything. */
-function gradeOf(task: Run): {
-  failedCheck: string | null;
-  met: number | null;
-  total: number | null;
-  problem: string | null;
-} {
-  const grade = task.evalGrade;
-  const ref = task.evalCase;
-  let failedCheck: string | null = null;
-  let met: number | null = null;
-  let total: number | null = null;
-  const problems: string[] = [];
-  if (task.step === "build" || task.step === "fix") {
-    if (!grade?.checks) {
-      problems.push(
-        `The checks didn't run after the task${grade?.problem ? `: ${grade.problem}` : "."}`,
-      );
-    } else if (!grade.checks.passed) {
-      failedCheck = grade.checks.failedCheck;
-      problems.push(
-        `A check failed with the hidden tests copied in: ${failedCheck ?? grade.checks.problem ?? "unknown"}.`,
-      );
-    }
-  }
-  const criteria = ref?.criteria ?? [];
-  if ((task.step === "build" || task.step === "refine") && criteria.length > 0) {
-    total = criteria.length;
-    if (!ref?.judgeModel) {
-      problems.push("No judge: the project's cheap tier has no subscription route on Claude Code.");
-    } else if (grade?.criteria?.length !== criteria.length) {
-      problems.push(
-        `The judge didn't mark every criterion${grade?.problem ? `: ${grade.problem}` : "."}`,
-      );
-    } else {
-      met = grade.criteria.filter((m) => m.met).length;
-      const first = grade.criteria.findIndex((m) => !m.met);
-      if (first >= 0) {
-        problems.push(
-          `The judge marked ${total - met} of ${total} criteria not met; first: ${criteria[first] ?? ""} (${grade.criteria[first]?.why ?? ""}).`,
-        );
-      }
-    }
-  }
-  return { failedCheck, met, total, problem: problems.length > 0 ? problems.join(" ") : null };
 }
 
 /** AI-701: how far a run may fall from its baseline before it fails (the spike's thresholds). */
@@ -642,6 +621,8 @@ export function routeKeyOf(cases: readonly TaskEvalCaseResult[]): string {
  * before AI-882 have no PR, so they count: the executor only ever ran main's harness.
  */
 function onMainSince(r: TaskEvalRun): string | null {
+  // AI-1193: a comparison ran chosen configurations, not main's routes.
+  if (r.configurations.length > 0) return null;
   // AI-883: a branch run ran a branch's procedures, never main's.
   if (r.branch && r.pullRequest === null) return null;
   // AI-1163: a weekly run sets the score PR runs compare with once at least one case passed.

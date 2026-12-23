@@ -100,6 +100,43 @@ describe("Task evals over MCP and REST (AI-700)", () => {
     expect(t.host.workflowRuns.size).toBe(0);
   });
 
+  it("GivenAComparisonWithAPerUseRoute_WhenStartedOverMcpOrRest_ThenBothRefuseWithTheSameReason (AI-1193)", async () => {
+    const { t, mcp, store } = await setup();
+    const configurations = [
+      { name: "sub", build: { model: "sonnet" } },
+      { name: "api", build: { provider: "claude-api", model: "opus" } },
+    ];
+    const out = await mcp("start_task_evals", { configurations });
+    expect(out.isError).toBe(true);
+    expect(out.text).toMatch(/configuration api's build route \(claude-api\) bills per use/);
+    const res = await t.call("/api/task-evals", {
+      method: "POST",
+      body: JSON.stringify({ cases: [], configurations }),
+    });
+    expect(res.status).toBe(422);
+    expect(JSON.stringify(await res.json())).toMatch(/configuration api's build route/);
+    expect(await store.listRecent(5)).toEqual([]);
+    expect(t.host.workflowRuns.size).toBe(0);
+  });
+
+  it("GivenTwoConfigurationsOverMcp_WhenStarted_ThenEachRunsTheCaseOnItsModelAndRestReadsTheSame (AI-1193)", async () => {
+    const { t, mcp } = await setup();
+    const out = await mcp("start_task_evals", {
+      configurations: [
+        { name: "opus-high", build: { model: "opus", effort: "high" } },
+        { name: "sonnet", build: { model: "sonnet" } },
+      ],
+    });
+    expect(out.isError).toBeFalsy();
+    const run = out.data as { cases: { configuration: string; model: string; effort: string }[] };
+    expect(run.cases.map((c) => [c.configuration, c.model, c.effort])).toEqual([
+      ["opus-high", "opus", "high"],
+      ["sonnet", "sonnet", null],
+    ]);
+    const viaRest: unknown = await (await t.call("/api/task-evals")).json();
+    expect((await mcp("task_evals", {})).data).toEqual(viaRest);
+  });
+
   it("GivenAMovedVersionWithItsEvalRun_WhenTheCatalogIsReadOverMcp_ThenItsItemCarriesTheWebsComparison", async () => {
     const { t, mcp, modelCatalogStore } = await setup();
     const res = await t.call("/api/task-evals", {

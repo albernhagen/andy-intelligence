@@ -137,6 +137,7 @@ function CaseRow({ c }: { c: TaskEvalCaseResult }) {
           {STATE_LABEL[c.state]}
         </span>
         <span className="font-mono text-xs">{c.caseId}</span>
+        {c.configuration && <span className="text-xs font-medium">{c.configuration}</span>}
         <span className="text-xs text-muted-foreground">
           {c.step} · {c.ticketKey}
         </span>
@@ -290,7 +291,7 @@ export function TaskEvalsSection() {
             </p>
             <ul className="divide-y divide-border text-sm">
               {run.cases.map((c) => (
-                <CaseRow key={c.caseId} c={c} />
+                <CaseRow key={`${c.caseId}:${c.configuration ?? ""}`} c={c} />
               ))}
             </ul>
           </div>
