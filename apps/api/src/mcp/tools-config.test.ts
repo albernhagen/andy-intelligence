@@ -1,4 +1,5 @@
 import {
+  InMemoryChangeRecordStore,
   InMemoryCodeEventLog,
   InMemoryCodeHost,
   InMemoryCodeHostConnectionStore,
@@ -33,6 +34,7 @@ async function setup(projectAccess: ProjectAccess = ownerOnlyAccess()) {
   const findings = new InMemoryReviewFindingSource();
   const grants = new InMemoryOAuthGrantStore();
   const runs = new InMemoryRunStore();
+  const changeRecords = new InMemoryChangeRecordStore();
   const repo = "albernhagen/andy-intelligence";
   const host = new InMemoryCodeHost([
     { fullName: repo, defaultBranch: "main", private: false, url: `https://github.com/${repo}` },
@@ -59,6 +61,7 @@ async function setup(projectAccess: ProjectAccess = ownerOnlyAccess()) {
     mcp: { publicUrl: PUBLIC_URL, grants, clients: new ClientMetadataResolver() },
     configChanges: new InMemoryConfigChangeStore(),
     reviewFindings: findings,
+    changeRecords,
     github: {
       publicUrl: PUBLIC_URL,
       connections,
@@ -97,7 +100,7 @@ async function setup(projectAccess: ProjectAccess = ownerOnlyAccess()) {
     (await tracker.createProject({ name: "Andy Intelligence", key: "AI", repos: [repo] })).id,
     { autopilot: false },
   );
-  return { call, findings, tracker, runs, host };
+  return { call, findings, tracker, runs, host, changeRecords };
 }
 
 const finding = (pullNumber: number): ReviewFinding =>
@@ -166,6 +169,45 @@ describe("config change tools", () => {
     expect(refused.isError).toBe(true);
     expect(refused.text).not.toContain("AGENTS.md");
     expect(refused.text).toBe(unknown.text.replace("no-such-change", id));
+  });
+
+  it("GivenACallerWhoCantReadTheSourceProject_WhenMeasuredIsListed_ThenItReadsAsUnknown", async () => {
+    let readable = new Set(["ai", "web"]);
+    const ctx = await setup({ canRead: (_actor, p) => Promise.resolve(readable.has(p)) });
+    const window = {
+      from: "2026-11-01T00:00:00.000Z",
+      to: "2026-11-15T00:00:00.000Z",
+      count: 1,
+      total: 5,
+      complete: true,
+    };
+    await ctx.changeRecords.create({
+      id: "fix-t1",
+      projectId: "web",
+      sourceProjectId: "ai",
+      source: "platform_fix",
+      configChangeId: null,
+      ticketId: "t1",
+      ticketKey: "AI-1",
+      pullRequest: { repo: "albernhagen/andy-intelligence", number: 1 },
+      signal: { kind: "failure_signature", signature: "sandbox-0123abcd" },
+      mergedAt: window.to,
+      before: window,
+      after: null,
+      dueAt: "2026-11-29T00:00:00.000Z",
+      extended: false,
+      verdict: null,
+      decidedAt: null,
+    });
+    const args = { status: "measured", project: "ai" };
+    const allowed = await ctx.call("list_config_changes", args);
+
+    readable = new Set(["web"]);
+    const refused = await ctx.call("list_config_changes", args);
+
+    expect(allowed.data.records).toMatchObject([{ id: "fix-t1" }]);
+    expect(refused.isError).toBe(true);
+    expect(refused.text).not.toContain("fix-t1");
   });
 
   it("GivenAPendingChange_WhenRejected_ThenRejected", async () => {

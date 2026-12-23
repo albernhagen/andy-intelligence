@@ -166,12 +166,18 @@ async function recordOf(deps: RecordDeps, change: ConfigChange) {
   return record && (await deps.projectAccess.canRead(deps.actor, record.projectId)) ? record : null;
 }
 
-/** AI-941: the project's latest 20 change records whose measured project is readable. */
+/**
+ * AI-941: the project's latest 20 change records, when the caller can read that (source)
+ * project, keeping those whose measured project is readable too: both projects are checked, as
+ * the REST route does. An unreadable source project looks the same as an unknown one.
+ */
 async function measured(deps: RecordDeps, project: string | undefined) {
   if (!project) throw new DomainError("invalid_field", "measured needs project");
-  const all = deps.changeRecords
-    ? await deps.changeRecords.listForSource(project.toLowerCase())
-    : [];
+  const source = project.toLowerCase();
+  if (!(await deps.projectAccess.canRead(deps.actor, source))) {
+    throw new DomainError("invalid_reference", `project ${project} not found`);
+  }
+  const all = deps.changeRecords ? await deps.changeRecords.listForSource(source) : [];
   const records = [];
   for (const r of all) {
     if (await deps.projectAccess.canRead(deps.actor, r.projectId)) records.push(r);

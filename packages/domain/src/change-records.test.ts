@@ -72,7 +72,7 @@ const fixTicket = {
 
 function setup(input: { runs?: Run[]; findings?: ReviewFinding[]; changes?: ConfigChange[] }) {
   const clock = { now: new Date(MERGED) };
-  const reads = { runs: 0, findings: 0 };
+  const reads = { runs: 0, findings: 0, failNext: 0 };
   const store = new InMemoryChangeRecordStore();
   const deps: ChangeRecordDeps = {
     store,
@@ -97,6 +97,10 @@ function setup(input: { runs?: Run[]; findings?: ReviewFinding[]; changes?: Conf
     findings: {
       recent: async () => {
         reads.findings++;
+        if (reads.failNext > 0) {
+          reads.failNext--;
+          throw new Error("read failed");
+        }
         return input.findings ?? [];
       },
       forPull: async () => [],
@@ -238,9 +242,9 @@ describe("ChangeRecords.pass", () => {
       ...[10, 11, 12, 13, 14, 15].map((n) => finding(n, n === 10 ? "missing-test" : "y", 3)),
     );
     clock.now = new Date(at(13));
-    expect(await records.pass()).toEqual({ decided: 0, extended: 0 });
+    expect(await records.pass()).toEqual({ decided: 0, extended: 0, failed: 0 });
     clock.now = new Date(at(15));
-    expect(await records.pass()).toEqual({ decided: 1, extended: 0 });
+    expect(await records.pass()).toEqual({ decided: 1, extended: 0, failed: 0 });
     expect(await store.get("web", "config-c1")).toMatchObject({
       verdict: "helped",
       after: { count: 1, total: 6 },
@@ -256,7 +260,7 @@ describe("ChangeRecords.pass", () => {
     });
     await records.merged({ id: "web" }, "o/r", rulesPr, null, MERGED);
     clock.now = new Date(at(15));
-    expect(await records.pass()).toEqual({ decided: 0, extended: 1 });
+    expect(await records.pass()).toEqual({ decided: 0, extended: 1, failed: 0 });
     expect(await store.get("web", "config-c1")).toMatchObject({
       extended: true,
       verdict: null,
@@ -276,6 +280,37 @@ describe("ChangeRecords.pass", () => {
     const result = await records.pass();
     expect(result.decided + result.extended).toBe(CHANGE_RECORD_LIMITS.perPass);
     expect(reads.findings).toBe(CHANGE_RECORD_LIMITS.perPass);
+  });
+
+  it("GivenOneRecordsReadFails_WhenThePassRuns_ThenTheOtherRecordsAreStillDecided", async () => {
+    const changes = [accepted("c1", findingDiff), accepted("c2", findingDiff)];
+    const { records, store, clock, reads } = setup({ findings: before, changes });
+    await records.merged({ id: "web" }, "o/r", rulesPr, null, MERGED);
+    clock.now = new Date(at(15));
+    reads.failNext = 1;
+    expect(await records.pass()).toEqual({ decided: 0, extended: 1, failed: 1 });
+    const stored = await Promise.all(["config-c1", "config-c2"].map((id) => store.get("web", id)));
+    expect(stored.filter((r) => r?.extended)).toHaveLength(1);
+  });
+
+  it("GivenAFindingReadThatHitItsCapInsideTheWindow_WhenMeasured_ThenTheWindowIsIncomplete", async () => {
+    const { maxFindings } = CHANGE_RECORD_LIMITS;
+    const findings = Array.from({ length: maxFindings }, (_, n) =>
+      finding(n % 50, n % 2 ? "missing-test" : "x", -1),
+    );
+    const { records, store } = setup({ findings, changes: [accepted("c1", findingDiff)] });
+    await records.merged({ id: "web" }, "o/r", rulesPr, null, MERGED);
+    expect((await store.get("web", "config-c1"))?.before.complete).toBe(false);
+  });
+
+  it("GivenACappedFindingReadThatReachesPastTheWindow_WhenMeasured_ThenTheWindowIsComplete", async () => {
+    const { maxFindings } = CHANGE_RECORD_LIMITS;
+    const findings = Array.from({ length: maxFindings }, (_, n) =>
+      finding(n % 50, "missing-test", n === maxFindings - 1 ? -20 : -1),
+    );
+    const { records, store } = setup({ findings, changes: [accepted("c1", findingDiff)] });
+    await records.merged({ id: "web" }, "o/r", rulesPr, null, MERGED);
+    expect((await store.get("web", "config-c1"))?.before.complete).toBe(true);
   });
 
   it("GivenAPassRanThisHour_WhenMaybePassIsCalled_ThenItDoesNothing", async () => {

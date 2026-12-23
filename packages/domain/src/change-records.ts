@@ -176,21 +176,29 @@ export class ChangeRecords {
    * Decides the records whose after window closed, at most `perPass` of them: reads the after
    * window and stores the verdict, or extends the window once when there is too little data.
    */
-  async pass(): Promise<{ decided: number; extended: number }> {
+  async pass(): Promise<{ decided: number; extended: number; failed: number }> {
     const at = this.now();
     let budget: number = CHANGE_RECORD_LIMITS.perPass;
-    const result = { decided: 0, extended: 0 };
+    const result = { decided: 0, extended: 0, failed: 0 };
     for (const project of await this.deps.tracker.listProjects()) {
       if (budget <= 0) break;
       const due = await this.deps.store.listDue(project.id, at.toISOString(), budget);
       budget -= due.length;
       for (const record of due) {
-        const next = await this.decide(record, at);
-        if (next.verdict) result.decided++;
-        else result.extended++;
+        // One record that fails (a failed read, a bad stored date) is logged and skipped, so it
+        // can't stop the records and projects after it.
+        try {
+          const next = await this.decide(record, at);
+          if (next.verdict) result.decided++;
+          else result.extended++;
+        } catch (err) {
+          result.failed++;
+          log("ERROR", "change verdict failed", { id: record.id, error: String(err) });
+        }
       }
     }
-    if (result.decided || result.extended) log("INFO", "change verdict pass", result);
+    if (result.decided || result.extended || result.failed)
+      log("INFO", "change verdict pass", result);
     return result;
   }
 
@@ -303,13 +311,17 @@ export class ChangeRecords {
       const read = await this.deps.findings.recent(projectId, { maxPulls, maxFindings });
       const pulls = new Set<string>();
       const flagged = new Set<string>();
+      const readPulls = new Set(read.map((f) => `${f.repo}#${f.pullNumber}`));
       for (const f of read) {
         if (f.recordedAt < from || f.recordedAt >= to) continue;
         const key = `${f.repo}#${f.pullNumber}`;
         pulls.add(key);
         if (f.kind === signal.findingKind) flagged.add(key);
       }
-      const complete = read.length < maxFindings;
+      // The read is newest first: it covers the window when it stopped short of both caps, or
+      // reached past the window's start.
+      const capped = read.length >= maxFindings || readPulls.size >= maxPulls;
+      const complete = !capped || read.some((f) => f.recordedAt < from);
       return { from, to, count: flagged.size, total: pulls.size, complete };
     }
     const read = await this.deps.runs.listEndedBetween(

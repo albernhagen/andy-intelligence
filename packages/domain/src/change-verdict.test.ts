@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { changeVerdict } from "./change-verdict";
 
-const w = (count: number, total: number) => ({ count, total });
+const w = (count: number, total: number, complete = true) => ({ count, total, complete });
 
 describe("changeVerdict", () => {
   it("GivenTheRateFellByAQuarterOrMore_WhenJudged_ThenHelped", () => {
@@ -26,6 +26,12 @@ describe("changeVerdict", () => {
 
   it("GivenTooFewPrsOrTasksAfterTheExtension_WhenJudged_ThenNotEnoughData", () => {
     expect(changeVerdict(w(5, 20), w(0, 4), true)).toBe("not_enough_data");
+  });
+
+  it("GivenAWindowWhoseReadHitItsCap_WhenJudged_ThenItCountsAsTooLittleData", () => {
+    expect(changeVerdict(w(8, 20), w(3, 20, false), false)).toBe("extend");
+    expect(changeVerdict(w(8, 20, false), w(3, 20), false)).toBe("extend");
+    expect(changeVerdict(w(8, 20), w(3, 20, false), true)).toBe("not_enough_data");
   });
 
   it("GivenEnoughDataAfterTheExtension_WhenJudged_ThenARealVerdict", () => {

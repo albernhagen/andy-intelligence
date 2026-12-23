@@ -8,18 +8,21 @@ export interface VerdictThresholds {
 
 /**
  * Whether a change helped (AI-941, ADR-0507), from plain numbers, no model call. Each window's
- * rate is `count / total`. With fewer than `minSample` PRs or tasks on either side the first
- * answer is `extend` (wait one more window), and `not_enough_data` once extended. Otherwise
+ * rate is `count / total`. With fewer than `minSample` PRs or tasks on either side, or a window
+ * whose read hit its cap (`complete: false`, so its numbers may be skewed), the first answer is
+ * `extend` (wait one more window), and `not_enough_data` once extended. Otherwise
  * `helped` when the after rate is at least `relativeChange` lower than the before rate, `worse`
  * when at least that much higher (or above zero from zero), else `no_effect`.
  */
 export function changeVerdict(
-  before: Pick<SignalWindow, "count" | "total">,
-  after: Pick<SignalWindow, "count" | "total">,
+  before: Pick<SignalWindow, "count" | "total" | "complete">,
+  after: Pick<SignalWindow, "count" | "total" | "complete">,
   extended: boolean,
   limits: VerdictThresholds = CHANGE_RECORD_LIMITS,
 ): ChangeVerdict | "extend" {
-  if (before.total < limits.minSample || after.total < limits.minSample) {
+  const thin = (w: Pick<SignalWindow, "total" | "complete">) =>
+    !w.complete || w.total < limits.minSample;
+  if (thin(before) || thin(after)) {
     return extended ? "not_enough_data" : "extend";
   }
   const was = before.count / before.total;
