@@ -576,6 +576,16 @@ describe("TaskEvalService", () => {
     ]);
   });
 
+  it("GivenAnUnexpectedStartError_WhenACaseStarts_ThenTheClaimIsFreed (AI-1157)", async () => {
+    putCase(buildCase("a-build"));
+    vi.spyOn(runs, "startEvalCase").mockRejectedValue(new Error("store down"));
+
+    await expect(evals.start(ANDY, { cases: [] })).rejects.toThrow("store down");
+
+    const [saved] = await store.listRecent(5);
+    expect(saved!.cases[0]).toMatchObject({ state: "waiting", runId: null });
+  });
+
   it("GivenACaseWithItsOwnChecks_WhenItStarts_ThenThePromptAndTheGradersUseThem (AI-1154)", async () => {
     const checks = ["pnpm exec vitest run packages/domain", "pnpm -r --if-present typecheck"];
     putCase(buildCase("a-build", { checks }));
