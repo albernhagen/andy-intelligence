@@ -527,6 +527,25 @@ describe("SettingsRollout after a merge (AI-577)", () => {
     expect(await tracker.listTickets("ai")).toEqual([]);
   });
 
+  it("GivenTheQueuedCheckRunsTwice_WhenARulesetChanged_ThenOneOpenTicketStays", async () => {
+    sourcePr(["platform/baseline/github/ruleset-main.json"]);
+    const rollout = new SettingsRollout(host, tracker);
+    const first = await rollout.finishSourceMerge({ number: 7, mergeSha: MERGE });
+    const second = await rollout.finishSourceMerge({ number: 7, mergeSha: MERGE });
+    expect(second).toBe(first);
+    expect(await tracker.listTickets("ai")).toHaveLength(1);
+  });
+
+  it("GivenTheChangedFilesReadFails_WhenTheQueuedCheckRuns_ThenItThrowsSoTheQueueRetries", async () => {
+    const failing = Object.assign(Object.create(host) as InMemoryCodeHost, {
+      listChangedFiles: () => Promise.reject(new Error("HTTP 502")),
+    });
+    await expect(
+      new SettingsRollout(failing, tracker).finishSourceMerge({ number: 7, mergeSha: MERGE }),
+    ).rejects.toThrow("HTTP 502");
+    expect(await tracker.listTickets("ai")).toEqual([]);
+  });
+
   it("GivenASourcePrWithoutRulesetChanges_WhenMerged_ThenNoTicket", async () => {
     sourcePr(["platform/baseline/github/labels.json", "README.md"]);
     expect(

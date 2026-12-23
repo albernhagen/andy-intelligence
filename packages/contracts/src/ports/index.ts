@@ -772,6 +772,14 @@ export const QueuedCheck = z.discriminatedUnion("kind", [
   // cause that clears on its own (GitHub's API limit, a red default branch). One per project and
   // minute of `at`; the retry itself queues none.
   z.object({ kind: z.literal("update_retry"), projectId: CheckSubject, at: Timestamp }),
+  // AI-1141: the source repo's ruleset check after a merge (does the PR change the ruleset?),
+  // run on the queue so it retries until it has read the PR's changed files. One per PR.
+  z.object({
+    kind: z.literal("source_ruleset"),
+    number: z.number().int().positive(),
+    mergeSha: z.string().regex(/^[0-9a-f]{40}$/),
+    at: Timestamp,
+  }),
 ]);
 export type QueuedCheck = z.infer<typeof QueuedCheck>;
 
@@ -821,6 +829,8 @@ const CHECK_KEYS: CheckKeys = {
   // One per project, try and minute: repos limited in one apply queue one retry.
   settings_retry: (c, _second, minute) => `settings-retry-${c.projectId}-${c.attempt}-${minute}`,
   update_retry: (c, _second, minute) => `update-retry-${c.projectId}-${minute}`,
+  // One per PR, whatever the time: a webhook redelivery queues no second check.
+  source_ruleset: (c) => `source-ruleset-${c.number}`,
 };
 
 /** The idempotency key of a queued check (also its task name on the queue). */

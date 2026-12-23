@@ -219,6 +219,8 @@ export interface Services extends Required<ToolServices> {
   baselineConfigs: BaselineConfigStore;
   /** AI-966: where a settings apply GitHub's API limit stopped queues its retry. */
   settingsRetry: SettingsRetry;
+  /** AI-1141: the queued source ruleset check; null without the GitHub App. */
+  sourceRuleset: ((pr: { number: number; mergeSha: string }) => Promise<unknown>) | null;
   dispatchNext: (projectId: string, wakeWaiters?: boolean) => Promise<unknown>;
   /** The Actions OIDC verifier for CI callbacks; null without the GitHub App. */
   verifyActionsToken: ActionsTokenVerifier | null;
@@ -1756,6 +1758,10 @@ export function createServices(raw: AppDeps): Services {
     ),
     baselineConfigs,
     settingsRetry,
+    sourceRuleset: connection
+      ? (pr) =>
+          new SettingsRollout(new ConnectedCodeHost(connection), deps.tracker).finishSourceMerge(pr)
+      : null,
     catchUps,
     baselineConfig,
     // AI-445: the What's next card and MCP `next_actions` share this reader.
