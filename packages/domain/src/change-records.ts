@@ -22,6 +22,11 @@ import { ticketKeyFor } from "./pull-requests";
 import { RULES_BRANCH_PREFIX } from "./config-proposals-pr";
 import { isAgentTask, taskCauses } from "./config-proposals-tasks";
 import { isPlatformFix, platformSignature, projectLine, signatureLine } from "./platform-fixes";
+import { improveRunIdOf, isImproveBranch } from "./improve-prs";
+import { systemReasonOf } from "./needs-you-reason";
+
+/** AI-1120: an `improve/` branch that names no Improve run, so the PR isn't an Improve PR. */
+class NoImproveRun extends Error {}
 
 /**
  * Change records (AI-941, ADR-0507): did an improvement help? When the PR behind an accepted
@@ -50,8 +55,10 @@ export type MergedPr = Pick<
 export interface ChangeRecordDeps {
   store: ChangeRecordStore;
   configChanges: Pick<ConfigChangeStore, "listAcceptedForPullRequest"> | null;
-  tracker: Pick<WorkTracker, "getTicketByKey" | "getProject" | "listProjects">;
-  runs: Pick<RunStore, "listEndedBetween">;
+  /** `createTicket`: AI-1120's to-do ticket when an Improve PR's record can't be written. */
+  tracker: Pick<WorkTracker, "getTicketByKey" | "getProject" | "listProjects" | "createTicket">;
+  /** `get`: AI-1120 reads the Improve run an Improve PR's branch names. */
+  runs: Pick<RunStore, "listEndedBetween" | "get">;
   findings: ReviewFindingSource;
   now?: () => Date;
 }
@@ -111,8 +118,9 @@ export class ChangeRecords {
 
   /**
    * A PR merged into `project`'s repo `repo`; `ticketKey` is the ticket it is linked to, if any.
-   * Records each accepted config change it carries, or the platform fix it is. The new records.
-   * Never throws (a failure is logged; the merge's other steps go on).
+   * Records each accepted config change it carries, the platform fix it is, or (AI-1120) the
+   * Improve run behind it. The new records. Never throws (a failure is logged; the merge's other
+   * steps go on). An Improve PR whose record can't be written also files a to-do ticket for Andy.
    */
   async merged(
     project: Pick<Project, "id">,
@@ -122,13 +130,16 @@ export class ChangeRecords {
     mergedAt: string,
   ): Promise<ChangeRecord[]> {
     if (pr.state !== "merged" || pr.fromFork || !pr.intoDefaultBranch) return [];
+    const improve = isImproveBranch(pr.headRef);
     try {
       const base = { pullRequest: { repo, number: pr.number }, mergedAt };
-      const drafts = pr.headRef.startsWith(RULES_BRANCH_PREFIX)
-        ? await this.configDrafts(project.id, pr.url)
-        : ticketKey
-          ? await this.fixDrafts(project.id, ticketKey)
-          : [];
+      const drafts = improve
+        ? [await this.improveDraft(project.id, pr.headRef)]
+        : pr.headRef.startsWith(RULES_BRANCH_PREFIX)
+          ? await this.configDrafts(project.id, pr.url)
+          : ticketKey
+            ? await this.fixDrafts(project.id, ticketKey)
+            : [];
       const created: ChangeRecord[] = [];
       for (const draft of drafts) {
         const record = await this.newRecord({ ...draft, ...base });
@@ -140,7 +151,64 @@ export class ChangeRecords {
       return created;
     } catch (err) {
       log("ERROR", "change record failed", { pr: pr.number, error: String(err) });
+      // A branch that names no Improve run is someone's own `improve/...` branch: logged only.
+      if (improve && !(err instanceof NoImproveRun)) await this.flagImprove(project.id, pr, err);
       return [];
+    }
+  }
+
+  /**
+   * AI-1120: the record an Improve PR's merge writes, from the Improve run its branch names: that
+   * run, in this project, with its expected signal. Throws when any of them is missing;
+   * `NoImproveRun` when the branch names no run that exists, so it isn't an Improve PR.
+   */
+  private async improveDraft(projectId: string, headRef: string) {
+    const runId = improveRunIdOf(headRef);
+    if (!runId) throw new NoImproveRun(`branch ${headRef} names no Improve run`);
+    const run = await this.deps.runs.get(runId);
+    if (!run) throw new NoImproveRun(`branch ${headRef} names no Improve run`);
+    if (run.projectId !== projectId) {
+      throw new Error(`Improve run ${runId} not found in project ${projectId}`);
+    }
+    if (!run.expectedSignal) throw new Error(`Improve run ${runId} has no expected signal`);
+    return {
+      id: changeRecordId({ improveRunId: runId }),
+      projectId,
+      sourceProjectId: projectId,
+      source: "improve_pr" as const,
+      configChangeId: null,
+      ticketId: null,
+      ticketKey: null,
+      signal: run.expectedSignal,
+    };
+  }
+
+  /**
+   * AI-1120: an Improve PR merged but its change record wasn't written, so nothing will measure
+   * it: a to-do ticket tells Andy. Each failed delivery files one, so a redelivered merge that
+   * fails again can file a second. Never throws: a ticket that can't be filed is logged.
+   */
+  private async flagImprove(projectId: string, pr: MergedPr, err: unknown): Promise<void> {
+    const note = `Improve PR #${pr.number} merged, but its change record wasn't written, so nothing measures whether it helped.`;
+    try {
+      const ticket = await this.deps.tracker.createTicket(
+        projectId,
+        {
+          title: `Change record not written for Improve PR #${pr.number}`,
+          type: "chore",
+          body: [
+            `${note} PR: ${pr.url}`,
+            `**Error:** ${String(err).slice(0, 500)}`,
+            "Fix the cause (the branch must be `improve/<task id>`, and that agent task must be in this project with its expected signal), then move this ticket to Done. The merge isn't measured.",
+          ].join("\n\n"),
+          needsAttention: true,
+          needsYouReason: systemReasonOf("todo", note, this.now()),
+        },
+        "system",
+      );
+      log("ERROR", "change record not written: flagged", { pr: pr.number, ticket: ticket.key });
+    } catch (flagErr) {
+      log("ERROR", "change record flag failed", { pr: pr.number, error: String(flagErr) });
     }
   }
 

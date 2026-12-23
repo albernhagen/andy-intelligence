@@ -45,6 +45,7 @@ import { ProjectSpendCaps } from "./spend-caps";
 import { MilestoneId } from "./milestone";
 import { runMilestoneFields } from "./review-finding";
 import { runEvalFields } from "./task-evals";
+import { runImproveFields } from "./change-records";
 import { projectSystemReviewFields } from "./system-review";
 import { MergeMode, MergeModeChoice } from "./merge-mode";
 import { siblingDependencyIssues } from "./sibling-dependencies";
@@ -1078,6 +1079,7 @@ export const Run = z.object({
   ...runFetchHostFields,
   ...runMilestoneFields,
   ...runEvalFields,
+  ...runImproveFields,
 });
 export type Run = z.infer<typeof Run>;
 

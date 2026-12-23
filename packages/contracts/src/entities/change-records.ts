@@ -86,7 +86,10 @@ export type ChangeVerdict = z.infer<typeof ChangeVerdict>;
 export const ChangeRecordId = z.string().regex(/^[A-Za-z0-9-]{1,80}$/);
 
 export const ChangeRecord = z.object({
-  /** `config-<changeId>` or `fix-<ticketId>`: one record per source, so a redelivery adds none. */
+  /**
+   * `config-<changeId>`, `fix-<ticketId>` or `improve-<runId>` (AI-1120: the Improve run behind the
+   * PR): one record per source, so a redelivery adds none.
+   */
   id: ChangeRecordId,
   /** The project whose signal is measured. */
   projectId: Id,
@@ -142,5 +145,19 @@ export type ChangeRecord = z.infer<typeof ChangeRecord>;
  * by @andy/domain, the API and the web through `exports.gen.ts`, which knip doesn't follow.
  * @public
  */
-export const changeRecordId = (source: { configChangeId: string } | { ticketId: string }) =>
-  "configChangeId" in source ? `config-${source.configChangeId}` : `fix-${source.ticketId}`;
+export const changeRecordId = (
+  source: { configChangeId: string } | { ticketId: string } | { improveRunId: string },
+) =>
+  "configChangeId" in source
+    ? `config-${source.configChangeId}`
+    : "ticketId" in source
+      ? `fix-${source.ticketId}`
+      : `improve-${source.improveRunId}`;
+
+/**
+ * AI-1120: an Improve run's fields. `expectedSignal` is the signal its PR is expected to move;
+ * when that PR merges, the change record measures it. Null on every other run.
+ */
+export const runImproveFields = {
+  expectedSignal: ChangeSignal.nullable().default(null),
+};
