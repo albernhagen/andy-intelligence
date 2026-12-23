@@ -175,6 +175,29 @@ describe("the inbox from any harness (real path)", () => {
     expect(status.data.statusLine).toEqual(line);
     expect(status.data).toHaveProperty("cost");
   });
+
+  // AI-1058: the same rollout grouping as the inbox, one card naming each project.
+  it("GivenTwoProjectsAskingOnOneManualUpdate_WhenListed_ThenOneCardNamesEachProject", async () => {
+    const ctx = await setup();
+    const title = "Manual update: Move the lint config";
+    for (const project of ["ai", "ops"]) {
+      const t = await ctx.service.create(project, story(title), "andy");
+      await ctx.service.ask(project, t.id, { text: `Which ${project} config?` }, "agent:r1");
+    }
+
+    const listed = await ctx.call("list_needs_me");
+    expect(listed.data.cards).toHaveLength(1);
+    expect(listed.data.cards[0].rollout).toEqual({
+      kind: "manual_update",
+      title,
+      projects: [
+        { projectId: "ai", ticket: "AI-1", cause: "1 open question" },
+        { projectId: "ops", ticket: "OPS-1", cause: "1 open question" },
+      ],
+    });
+    expect(listed.data.counts.total).toBe(1);
+    expect(listed.data.counts.byProject).toEqual({ ai: 1, ops: 1 });
+  });
 });
 
 // AI-444 (ADR-0177): the same reason and next step as the ticket page and the inbox row.

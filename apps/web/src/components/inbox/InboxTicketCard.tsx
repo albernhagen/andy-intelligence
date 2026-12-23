@@ -13,6 +13,7 @@ import { Kbd } from "@/components/ui/kbd";
 import { toast } from "@/components/ui/toast";
 import { errorText } from "@/lib/api";
 import type { InboxCard } from "@/lib/needs-you";
+import type { ProjectSettingsSectionId } from "@/lib/project-settings-sections";
 import { answerKey, useAnswerQuestion } from "@/lib/queries";
 import { answerChoices, InboxQuestion } from "./InboxQuestion";
 import { askedQuestions, questionAnchor } from "@/components/BreakdownDraft";
@@ -93,6 +94,7 @@ export function InboxTicketCard({
           <InlineMarkdown noLinks>{ticket.title}</InlineMarkdown>
         </h3>
       )}
+      <RolloutProjects rollout={card.rollout} />
       {questions.length > 0 ? (
         <ul className="mt-1 flex-1 divide-y divide-border">
           {questions.map((q, i) => (
@@ -134,6 +136,49 @@ export function InboxTicketCard({
     </article>
   );
 }
+
+/**
+ * AI-1058: a platform rollout's one row names each project whose ticket on it needs you, with
+ * its cause, a link to the ticket and to that project's Platform files settings. The card below
+ * is the first ticket's (the most pressing); the others open from here.
+ */
+function RolloutProjects({ rollout }: { rollout: InboxCard["rollout"] }) {
+  if (!rollout || rollout.projects.length < 2) return null;
+  return (
+    <section aria-label={`${rollout.title}: projects`} className="mt-2 space-y-1 text-sm">
+      <p className="text-muted-foreground">
+        One platform update, {rollout.projects.length} tickets that need you:
+      </p>
+      <ul className="divide-y divide-border rounded-md border border-border">
+        {rollout.projects.map((p) => (
+          <li key={p.ticketId} className="space-y-0.5 px-3 py-1">
+            <div className="flex flex-wrap items-baseline gap-2">
+              <Link
+                to="/p/$projectId/t/$ticketRef"
+                params={{ projectId: p.projectId, ticketRef: p.ticketKey ?? p.ticketId }}
+                className="font-mono text-xs font-medium underline underline-offset-2"
+              >
+                {p.ticketKey ?? "Open ticket"}
+              </Link>
+              <Link
+                to="/p/$projectId/settings"
+                params={{ projectId: p.projectId }}
+                hash={PLATFORM_FILES}
+                className="text-xs text-muted-foreground underline underline-offset-2"
+              >
+                Platform files
+              </Link>
+            </div>
+            <p className="text-xs text-muted-foreground wrap-anywhere">{p.cause}</p>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** The project's Platform files settings section, where its update and manual updates are. */
+const PLATFORM_FILES: ProjectSettingsSectionId = "baseline";
 
 /**
  * AI-526: for a question a waiting epic breakdown asked, which drafted tickets it changes and a

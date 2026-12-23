@@ -62,6 +62,34 @@ describe("readDigestItems", () => {
     ]);
   });
 
+  // AI-1058: one item per platform rollout, as the inbox row, naming each project's ticket.
+  it("GivenTwoProjectsFailingOneManualUpdate_WhenRead_ThenOneItemNamesEachProject", async () => {
+    const title = "Manual update: Move the lint config";
+    const items = await readDigestItems(
+      sources({
+        needsYou: async () => ({
+          questions: [],
+          tickets: [
+            ticket({ id: "t1", projectId: "ai", key: "AI-1", title, stage: "ready" }),
+            ticket({ id: "t2", projectId: "medi", key: "MEDI-2", title, stage: "ready" }),
+          ],
+        }),
+      }),
+      APP,
+    );
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({
+      kind: "ticket",
+      project: "All",
+      label: `${title} (2 projects)`,
+      link: `${APP}/all/inbox?item=t1`,
+    });
+    expect(items[0]?.details).toEqual([
+      expect.stringMatching(/^AI-1: /),
+      expect.stringMatching(/^MEDI-2: /),
+    ]);
+  });
+
   // AI-721: each project's Autopilot choices, linked to the item and to Undo; a failing log
   // leaves only that project out.
   it("GivenAutopilotChoices_WhenRead_ThenEachIsNewsWithItsUndoAndAFailingLogIsLeftOut", async () => {

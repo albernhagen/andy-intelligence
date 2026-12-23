@@ -1635,7 +1635,10 @@ export class TicketService {
         (asked.has(t.id) || (t.needsAttention && t.stage !== "done" && !listed.has(t.id))),
     );
     // Every reader gets the inbox's order (AI-40).
-    const { active, stale } = inboxCards({ questions: visible, tickets: flagged });
+    // Unfolded (AI-1058): every ticket's questions come back, a rollout's too.
+    const { active, stale } = inboxCards({ questions: visible, tickets: flagged }, undefined, {
+      fold: false,
+    });
     return {
       // AI-1055: a merged question's siblings follow it, so every reader can merge them again.
       questions: [...active, ...stale].flatMap((c) =>

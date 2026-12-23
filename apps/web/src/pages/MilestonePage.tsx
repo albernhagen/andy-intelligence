@@ -182,7 +182,7 @@ function NeedsYouHere({ projectId, milestone: m }: { projectId: string; mileston
   const byId = new Map(all.map((t) => [t.id, t]));
   const here = (t: Ticket | undefined) => !!t && milestoneOf(t, all) === m.id;
   const listed: { key: string; title: string; what: string }[] = [
-    ...inboxCards(needsYou.data, projectId)
+    ...inboxCards(needsYou.data, projectId, { fold: false })
       .active.filter((c) => here(byId.get(c.ticketId)))
       .map((c) => {
         const t = byId.get(c.ticketId)!;

@@ -7,7 +7,7 @@ import {
   InMemoryWorkTracker,
   SETTINGS_RETRY_ATTEMPTS_MAX,
 } from "@andy/contracts";
-import { systemReasonOf } from "@andy/domain";
+import { rolloutOf, systemReasonOf } from "@andy/domain";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CONFIG_FILES, type Gh } from "../../../../platform/baseline/github.mjs";
 import { BaselineSettingsService } from "./baseline-settings";
@@ -84,6 +84,12 @@ describe("SettingsRollout", () => {
     tracker = new InMemoryWorkTracker();
     await tracker.createProject({ name: "AI", key: "AI", repos: [BASELINE_SOURCE] });
     await tracker.createProject({ name: "Web", key: "WEB", repos: [WEB] });
+  });
+
+  it("GivenTheNeedsYouTicketTitles_WhenTheInboxGroupsByRollout_ThenItMatchesBoth", () => {
+    // AI-1058: the inbox folds these tickets into one row per rollout by title.
+    expect(rolloutOf({ title: NEEDS_YOU_TITLE })?.kind).toBe("version");
+    expect(rolloutOf({ title: LEGACY_NEEDS_YOU_TITLE })?.kind).toBe("version");
   });
 
   it("GivenATicketUnderTheTitleBeforeAI689_WhenRolledOut_ThenItIsReusedNotDuplicated", async () => {

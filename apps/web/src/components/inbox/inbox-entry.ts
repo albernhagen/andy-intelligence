@@ -10,9 +10,9 @@ import type {
 } from "@andy/contracts";
 import {
   blockerRoutine,
+  cardCluster,
   isHaltingMerge,
   recommendedOn,
-  routineClusterOf,
   type DecisionRow,
 } from "@andy/domain";
 import { blockerLabel } from "@/components/inbox/CriticalBlockers";
@@ -156,8 +156,14 @@ export function entryKey(entry: Entry): string {
   if (entry.kind === "alert-problem") return "Not checked";
   if (entry.kind === "review") return reviewAlertLabel(entry.review);
   if (entry.kind === "breakdown") return entry.waiting.epicKey;
+  const many = rolloutProjects(entry.card);
+  if (many > 1) return `${many} projects`;
   return entry.card.ticket?.key ?? "";
 }
+
+/** AI-1058: how many projects' tickets a platform rollout row holds; 0 for any other card. */
+const rolloutProjects = (card: InboxCard): number =>
+  new Set(card.rollout?.projects.map((p) => p.projectId)).size;
 
 /** A row's title. */
 export function entryTitle(entry: Entry): string {
@@ -170,6 +176,7 @@ export function entryTitle(entry: Entry): string {
   if (entry.kind === "alert-problem") return entry.problem.headline;
   if (entry.kind === "review") return entry.review.headline;
   if (entry.kind === "breakdown") return entry.waiting.epicTitle;
+  if (entry.card.rollout && entry.card.rollout.projects.length > 1) return entry.card.rollout.title;
   return entry.card.ticket?.title ?? "Ticket";
 }
 
@@ -218,8 +225,8 @@ export function decisionRow(entry: Entry): DecisionRow | null {
         ...base,
         projectId: card.projectId,
         ticketId: card.ticketId,
-        cluster:
-          entry.group === "stale" ? "stale" : routineClusterOf(card.ticket, card.questions.length),
+        // AI-1058: a rollout row over several tickets needs judgement, as `waitingCounts` counts it.
+        cluster: cardCluster(card, entry.group === "stale"),
         since: flaggedAt(card),
         // AI-1053: its questions Apply recommended answers; a stale card's are never listed.
         ...(entry.group === "stale" ? {} : recommendedOn(card.ticket, card.questions)),

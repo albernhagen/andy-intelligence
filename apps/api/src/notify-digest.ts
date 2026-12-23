@@ -23,6 +23,7 @@ import {
   needsYouWeekHeadline,
   renderWhatChangedLines,
   requireCan,
+  rolloutLine,
   type DailyDigest,
   type DigestItem,
   type NeedsYou,
@@ -169,6 +170,21 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
     for (const card of inboxCards(withoutCovered(inbox, blockers)).active) {
       const t = card.ticket;
       if (!t) continue;
+      // AI-1058: a platform rollout's tickets are one item, as in the inbox: its row there.
+      const rollout = card.rollout;
+      if (rollout && rollout.projects.length > 1) {
+        const projects = new Set(rollout.projects.map((p) => key(p.projectId)));
+        items.push({
+          kind: "ticket",
+          project: projects.size === 1 ? key(card.projectId) : "All",
+          label: `${rollout.title} (${plural(projects.size, "project")})`,
+          line: `${plural(rollout.projects.length, "ticket")} need you for this platform update.`,
+          group: card.group,
+          link: `${appUrl}/all/inbox?item=${encodeURIComponent(card.ticketId)}`,
+          details: rollout.projects.map((p) => rolloutLine([p])),
+        });
+        continue;
+      }
       items.push({
         kind: "ticket",
         project: key(card.projectId),

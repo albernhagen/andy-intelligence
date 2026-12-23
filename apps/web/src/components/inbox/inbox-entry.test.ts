@@ -207,3 +207,46 @@ describe("inbox rows: page and server (AI-1052)", () => {
     expect(ids(server)).toEqual(ids(page));
   });
 });
+
+// AI-1058: a platform rollout's tickets in several projects are one row on both sides, worded
+// as the rollout, and a judgement (no routine cluster: one action would settle one ticket).
+describe("a platform rollout's row", () => {
+  const title = "Manual update: Move the lint config";
+  const rollout: NeedsYou = {
+    questions: [],
+    tickets: [
+      flagged("m1", { title, key: "AI-7", needsYouReason: reason("not_ready") }),
+      flagged("m2", {
+        title,
+        key: "OPS-3",
+        projectId: "ops",
+        needsYouReason: reason("not_ready"),
+      }),
+    ],
+  };
+  const entries = inboxEntries({
+    blockers: [],
+    merges: [],
+    breakdowns: [],
+    security: { alerts: [], groups: [], problems: [] },
+    reviews: [],
+    cards: inboxCards(rollout),
+    projects: [],
+  });
+
+  it("GivenTwoProjectsOnOneManualUpdate_WhenListed_ThenOneRowNamedForTheRollout", () => {
+    const page = entries.flatMap((e) => decisionRow(e) ?? []);
+    const server = inboxDecisionRows({
+      inbox: rollout,
+      blockers: [],
+      merges: [],
+      breakdowns: [],
+      alertGroups: [],
+      alertProblems: [],
+      reviews: [],
+    });
+    expect(page).toHaveLength(1);
+    expect(page[0]).toMatchObject({ id: "m1", label: "2 projects", title, cluster: null });
+    expect(server.map(shape)).toEqual(page.map(shape));
+  });
+});

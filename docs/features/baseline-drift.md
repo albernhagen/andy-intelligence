@@ -22,6 +22,8 @@ On the platform source project's Platform files settings, the source repo's row 
 
 A project with no managed repo is in no rollout; a manual update that doesn't apply to a project, or that the project skips, leaves it out of that rollout. Nothing new is stored: the rollouts are built from each project's Platform files read (the same 5-minute cache) on each request; **Check again** reads this project's repos afresh and reloads the rollouts from the cache; MCP `baseline_status` with `refresh` reads every project afresh. MCP: `baseline_status` without `project` returns the same `rollouts`; the web reads `GET /api/baseline/rollouts`. Projects you can't read are never read, listed or counted.
 
+In the Needs-you inbox each rollout's tickets that need you (a project's "Platform GitHub settings not applied", or its "Manual update: <title>") are one row naming each project and its cause, not one row per project (AI-1058, [Needs-you inbox](needs-you-inbox.md)).
+
 ## Platform manual updates (AI-522, ADR-0204; catch-ups in code)
 
 Changes the update PR can't copy (a config tweak, a code change, a convention) are entries in `platform/baseline/catch-up.json`. The Baseline page lists each with its status for the project: **Ticketed** (its ticket linked), **Pending** (auto catch-up off, or the daily cap), **Done** (a `doneIf` check holds), **Not needed** (no `appliesIf` match), **Unknown** (repos unreadable) or **Skipped** (the project's platform files configuration skips it, with the reason: AI-587).
