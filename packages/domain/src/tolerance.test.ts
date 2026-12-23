@@ -88,6 +88,9 @@ describe("answerHold: answers only Andy has (AI-1199)", () => {
       "Please share the dashboard numbers.",
       "Provide the counts from production.",
       "Look up the value in the console.",
+      "Ask Andy to paste the card's rows into the ticket.",
+      "Andy pastes the numbers.",
+      "Get the counts from the Dashboards card.",
     ]) {
       expect(answerHold("direction", `What does the card show?\n${answer}`, answer)).toBe(
         "facts_needed",
@@ -96,7 +99,15 @@ describe("answerHold: answers only Andy has (AI-1199)", () => {
   });
 
   it("GivenAnOrdinaryRecommendation_WhenChecked_ThenAutopilotMayTakeIt", () => {
-    for (const answer of ["Use a table", "Send it to Up next", "Copy the existing pattern"]) {
+    for (const answer of [
+      "Use a table",
+      "Send it to Up next",
+      "Copy the existing pattern",
+      "Provide a retry button",
+      "Share the helper between both routes",
+      "Attach the footer to the layout",
+      "Fill in the missing criteria",
+    ]) {
       expect(answerHold("direction", answer, answer)).toBeNull();
     }
   });

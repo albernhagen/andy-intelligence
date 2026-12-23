@@ -80,11 +80,26 @@ const SENSITIVE =
 
 /**
  * A recommended answer that is a task for Andy, not an answer (AI-1199): "Paste the card's rows
- * into the ticket". Taking it settles the question with nothing, so it waits for him whatever the
- * cost rating says. A false match only leaves the question with Andy.
+ * into the ticket", "Ask Andy to share the counts", "Andy pastes the numbers". Taking it settles
+ * the question with nothing. A best-effort backstop: the real control is refine's `facts` cost;
+ * this catches a mis-rating. Only verbs that hand over data, so "Provide a retry button" or "Share
+ * the helper" still count as answers; a false match only leaves the question with Andy.
  */
-const ASKS_ANDY =
-  /^\W*(?:please\s+)?(?:paste|share|provide|supply|upload|attach|look\s+up|read\s+off|fill\s+in|tell\s+(?:me|us|the\s+agent))\b/i;
+const DATA_VERB = String.raw`(?:paste|upload|look\s+up|read\s+off)`;
+const HAND_OVER = String.raw`(?:share|provide|supply|send|give|get|pull|copy|export|report|fill\s+in)`;
+const DATA_NOUN = String.raw`(?:numbers|counts?|data|rows|values?|figures|metrics|logs?|screenshots?|readings?|results)`;
+const ASKS_ANDY = [
+  // Opens with a data verb: "Paste the card's rows ...".
+  new RegExp(String.raw`^\W*(?:please\s+)?${DATA_VERB}\b`, "i"),
+  // Names Andy (or "you") as the one to act: "Ask Andy to ...", "Andy pastes ...".
+  /\b(?:ask|have|get|wait\s+for)\s+(?:andy|the\s+owner)\s+to\b/i,
+  /^\W*(?:andy|you)\s+(?:(?:needs?|has|have)\s+to\s+|should\s+|must\s+|will\s+)?(?:paste|upload|look|read|share|provide|supply|send|give|check|add)\w*\b/i,
+  // Hands over data: "Share the counts from ...", "Get the numbers from the Dashboards card".
+  new RegExp(
+    String.raw`\b${HAND_OVER}\s+(?:(?:the|its|their|your|his|these|those|each|all)\s+)?(?:[\w'-]+\s+){0,3}?${DATA_NOUN}\b`,
+    "i",
+  ),
+];
 
 export type AnswerHold = Extract<
   AutopilotAskReason,
@@ -97,7 +112,7 @@ export type AnswerHold = Extract<
  */
 export function answerHold(cost: GapCost | null, text = "", answer = ""): AnswerHold | null {
   if (cost === null) return "no_cost_rating";
-  if (cost === "facts" || ASKS_ANDY.test(answer)) return "facts_needed";
+  if (cost === "facts" || ASKS_ANDY.some((r) => r.test(answer))) return "facts_needed";
   if (!ANSWERABLE.has(cost)) return "costly_answer";
   return SENSITIVE.test(text) ? "sensitive_answer" : null;
 }

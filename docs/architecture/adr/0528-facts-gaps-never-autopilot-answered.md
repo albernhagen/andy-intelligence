@@ -16,7 +16,7 @@ On AI-704 refine asked for numbers from a Dashboards card, data the build agent 
 ## Decision Outcome
 
 - `GapCost` gains `facts`: no guess will do because only Andy has the answer (production data, an account, something he saw). Refine (`refine.md`, its schema, the refine chat) rates such gaps `facts`; a `facts` gap is always asked, never assumed.
-- Autopilot leaves a question for Andy, with the new reason `facts_needed`, when its cost is `facts` or when its recommended answer starts as a task for him (paste, share, provide, supply, upload, attach, look up, read off, fill in, "tell me/us"). The wording check catches a mis-rating; a false match only leaves the question with Andy.
+- Autopilot leaves a question for Andy, with the new reason `facts_needed`, when its cost is `facts`. The `facts` rating is the control. As a best-effort backstop for a mis-rating, it also holds a recommended answer that reads as a task for him: one opening with a data verb (paste, upload, look up, read off), one naming Andy as the one to act ("Ask Andy to ...", "Andy pastes ..."), or one handing over data ("Share the counts", "Get the numbers from the card"). Verbs alone like provide or share don't count, so design answers ("Provide a retry button") still go through. Phrasings outside these patterns ("Check the console") rely on the rating; a false match only leaves the question with Andy.
 - Answering the last open question while held questions are all the Ready checklist misses flags the ticket `not_ready` with that note, as refine does (ADR-0189, AI-1000), so the box lists the held questions with Accept the recommendation.
 
 ## Consequences
