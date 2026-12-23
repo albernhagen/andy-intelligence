@@ -587,7 +587,7 @@ describe("merge_pr while main is red (AI-382)", () => {
     });
 
     expect(status.data.prWait).toMatchObject({ kind: "checks_running", prNumber: 7 });
-    expect(status.data.statusLine.text).toBe("Ready for review · PR #7 · checks running");
+    expect(status.data.statusLine.text).toBe("In review · PR #7 · checks running");
     expect(res.status).toBe(200);
     expect(((await res.json()) as { waits: unknown[] }).waits).toEqual([
       expect.objectContaining({ ticketKey: t.ticket.key, kind: "checks_running", inInbox: false }),

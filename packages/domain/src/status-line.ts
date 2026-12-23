@@ -176,13 +176,13 @@ function mainStatus(s: StatusInput, now: Date): { text: string; tone: StatusTone
     case "ready_for_review":
       if (s.prWait && s.prWait.kind !== "not_judged" && s.pr?.state === "open") {
         return {
-          text: join("Ready for review", `PR #${s.pr.number}`, s.prWait.text, waits(s.syncWaiting)),
+          text: join("In review", `PR #${s.pr.number}`, s.prWait.text, waits(s.syncWaiting)),
           tone: PR_WAIT_TONE[s.prWait.kind] ?? "default",
         };
       }
-      return { text: join("Ready for review", pr, waits(s.syncWaiting)), tone: "default" };
+      return { text: join("In review", pr, waits(s.syncWaiting)), tone: "default" };
     case "verifying":
-      return { text: join("Verifying", pr), tone: "default" };
+      return { text: join("Post-deploy check", pr), tone: "default" };
   }
 }
 
@@ -280,7 +280,7 @@ const RUN_VERBS: Record<RunStep, string> = {
   plan: "Planning",
   build: "Building",
   review: "Reviewing",
-  verify: "Verifying",
+  verify: "Checking the deploy",
   scout: "Checking models",
   sync: "Updating from main",
   fix: "Fixing failed checks",
@@ -303,6 +303,7 @@ const RUN_VERBS: Record<RunStep, string> = {
   "design-review": "Reviewing the design",
   "product-review": "Reviewing the product",
   "merged-pr-audit": "Auditing merged PRs",
+  improve: "Proposing weekly fixes",
   "summary-chat": "Writing the weekly summary",
   chat: "Chatting with Andy Intelligence",
 };

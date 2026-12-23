@@ -127,6 +127,8 @@ export const RunStep = z.enum([
   "integrate",
   "merged-pr-audit",
   "preview-check",
+  /** AI-1117: the weekly Improve task (ADR-0513, ADR-0520): proposes up to 3 fixes per project. */
+  "improve",
 ]);
 export type RunStep = z.infer<typeof RunStep>;
 

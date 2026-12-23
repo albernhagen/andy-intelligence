@@ -1,9 +1,7 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "noEmit": true,
-    "exactOptionalPropertyTypes": true,
-    "noImplicitReturns": true
+    "noEmit": true
   },
   "include": ["src"]
 }

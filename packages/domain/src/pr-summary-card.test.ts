@@ -115,7 +115,7 @@ describe("renderPrCard", () => {
     expect(card).toContain(`(${APP}/p/ai/t/AI-665)`);
     expect(card).toContain(`(${APP}/p/ai/t/AI-664)`);
     expect(card).toContain(`(${APP}/p/ai/m/m5)`);
-    expect(card).toContain("Feature · Size M · Ready for review");
+    expect(card).toContain("Feature · Size M · In review");
     expect(card).toContain("claude-opus-5-5 · strong tier · latest agent task: build");
     expect(card).toContain("$1.23 · paid · 2 agent tasks · 120k tokens in, 8k out");
     expect(card).toContain("| refine | claude-haiku-5-5 | cheap | succeeded | $0.03 |");

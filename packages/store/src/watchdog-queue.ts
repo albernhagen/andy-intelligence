@@ -12,6 +12,10 @@ export const settingsRetryUrl = (publicUrl: string, projectId: string, attempt: 
 export const updateRetryUrl = (publicUrl: string, projectId: string) =>
   `${publicUrl}/projects/${encodeURIComponent(projectId)}/update-retry`;
 
+/** The source repo's ruleset check after a PR merged (apps/api `SOURCE_RULESET_PATH`, AI-1141). */
+export const sourceRulesetUrl = (publicUrl: string, number: number, mergeSha: string) =>
+  `${publicUrl}/github/source-ruleset/${number}/${encodeURIComponent(mergeSha)}`;
+
 /** The control plane's watchdog endpoint for a run (apps/api `RUN_WATCHDOG_PATH`). */
 export const watchdogUrl = (publicUrl: string, runId: string) =>
   `${publicUrl}/runs/${encodeURIComponent(runId)}/watchdog`;
@@ -138,6 +142,7 @@ const CHECK_URLS: {
   config_accept: (base, c) => configAcceptUrl(base, c.projectId, c.changeId),
   settings_retry: (base, c) => settingsRetryUrl(base, c.projectId, c.attempt),
   update_retry: (base, c) => updateRetryUrl(base, c.projectId),
+  source_ruleset: (base, c) => sourceRulesetUrl(base, c.number, c.mergeSha),
 };
 
 export class CloudTasksWatchdogQueue implements WatchdogQueue {

@@ -140,7 +140,7 @@ export interface QueueOffer {
    * the owner route; an offer with it replaces an entry's earlier approval.
    */
   approval?: { by: "owner"; diff: string };
-  /** AI-851: the PR's ticket facts for the queue's order (blockers first, then board order). */
+  /** AI-851: the PR's ticket facts for the queue's order (blockers, urgent, then board order). */
   ticket?: QueueTicketFacts;
 }
 
@@ -296,6 +296,7 @@ export class MergeQueue {
           !offer.ticket ||
           (was.ticketKey === offer.ticket.ticketKey &&
             was.rank === offer.ticket.rank &&
+            (was.urgent ?? false) === offer.ticket.urgent &&
             JSON.stringify(was.blockedBy ?? []) === JSON.stringify(offer.ticket.blockedBy));
         if (same && sameFacts) return { next: null, result: "kept" as const };
         entries[at] = { ...was, headSha: offer.headSha, ...approval, ...takeOver, ...facts };
@@ -304,7 +305,7 @@ export class MergeQueue {
       if (q.entries.length >= MERGE_QUEUE_MAX_ENTRIES)
         return { next: null, result: "full" as const };
       const entry = this.entryOf(offer);
-      // AI-851: blockers first, then board order, then oldest first.
+      // AI-851: blockers first, then urgent (AI-1152), then board order, then oldest first.
       const entries = reorder([...q.entries, entry]);
       return { next: { ...q, entries }, result: "added" as const };
     });

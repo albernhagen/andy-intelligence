@@ -118,6 +118,22 @@ export abstract class RunReports extends RunWatchdog {
         summary = applied.summary.slice(0, RUN_SUMMARY_MAX);
       }
     }
+    // AI-1117: stored as the week's Improve run and its fixes, or the rejected result fails the
+    // run and the week (nothing is opened).
+    if (run.step === "improve" && status === "succeeded") {
+      const applied = this.improve
+        ? await this.improve.applyRun(run, result.output)
+        : { error: "Improve tasks aren't wired on this instance" };
+      if ("error" in applied) {
+        status = "failed";
+        error = applied.error;
+        log("WARNING", "improve result rejected", { runId: run.id, error });
+      } else {
+        summary = applied.summary.slice(0, RUN_SUMMARY_MAX);
+      }
+    } else if (run.step === "improve") {
+      await this.improve?.ended(run, error ?? result.summary ?? "the task failed");
+    }
     // AI-323: the day's summary is stored, or the rejected answer fails the run and the summary.
     if (run.step === "summarize" && status === "succeeded") {
       const applied = this.digestSummaries

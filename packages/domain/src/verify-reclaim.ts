@@ -71,7 +71,7 @@ async function reclaimOne(
     return;
   }
   const short = deployment.gitSha.slice(0, 7);
-  const reason = `The ${deployment.environment} deploy of ${short} succeeded and contains PR #${link.number}: back to Verifying.`;
+  const reason = `The ${deployment.environment} deploy of ${short} succeeded and contains PR #${link.number}: back to Post-deploy check.`;
   let stage = ticket.stage;
   if (stage === "in_progress") {
     await deps.tickets.move(projectId, ticket.id, "ready_for_review", "system", { reason });

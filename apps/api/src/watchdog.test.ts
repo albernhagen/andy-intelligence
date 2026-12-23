@@ -1,6 +1,7 @@
 import {
   InMemoryConfigChangeStore,
   InMemoryEpicBreakdownStore,
+  InMemoryImproveRunStore,
   InMemoryMilestoneStore,
   InMemoryStallStore,
   InMemorySystemReviewStore,
@@ -380,6 +381,48 @@ describe("dispatch check route (AI-1082)", () => {
   });
 });
 
+describe("source ruleset route (AI-1141)", () => {
+  beforeEach(() => vi.spyOn(console, "log").mockImplementation(() => {}));
+  const SHA = "e".repeat(40);
+
+  function setup(sourceRuleset: () => Promise<unknown>) {
+    const app = new Hono<AuthEnv>();
+    registerRunWatchdog(app, {
+      runs: {} as never,
+      verify: async (jwt) => {
+        if (jwt !== "invoker") throw new Error("bad token");
+      },
+      sourceRuleset,
+    });
+    return (token: string | null = "invoker", sha = SHA) =>
+      app.request(`/github/source-ruleset/7/${sha}`, {
+        method: "POST",
+        headers: token ? { authorization: `Bearer ${token}` } : {},
+      });
+  }
+
+  it("GivenTheInvokersToken_WhenTheCheckArrives_ThenItRunsAndAnswers200", async () => {
+    const run = vi.fn(async () => "AI-1");
+    expect((await setup(run)()).status).toBe(200);
+    expect(run).toHaveBeenCalledWith({ number: 7, mergeSha: SHA });
+  });
+
+  it("GivenTheCheckFails_WhenItArrives_ThenAnswers503SoTheQueueDeliversItAgain", async () => {
+    const run = vi.fn(async () => {
+      throw new Error("HTTP 502");
+    });
+    expect((await setup(run)()).status).toBe(503);
+  });
+
+  it("GivenNoTokenOrABadSha_WhenItArrives_ThenNothingRuns", async () => {
+    const run = vi.fn(async () => null);
+    const call = setup(run);
+    expect((await call(null)).status).toBe(401);
+    expect((await call("invoker", "nope")).status).toBe(404);
+    expect(run).not.toHaveBeenCalled();
+  });
+});
+
 describe("settings retry route (AI-966)", () => {
   beforeEach(() => vi.spyOn(console, "log").mockImplementation(() => {}));
 
@@ -543,12 +586,13 @@ describe("weekly system reviews pass (AI-588)", () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
   });
 
-  async function setup() {
+  async function setup(extra: { improveRuns?: InMemoryImproveRunStore } = {}) {
     const queue = new InMemoryWatchdogQueue();
     const t = githubApp(
       {},
       {
         systemReviews: new InMemorySystemReviewStore(),
+        ...extra,
         watchdog: {
           queue,
           publicUrl: PUBLIC_URL,
@@ -565,6 +609,22 @@ describe("weekly system reviews pass (AI-588)", () => {
       t.call("/system-reviews/weekly-pass", { method: "POST" }, token);
     return { ...t, queue, project, pass };
   }
+
+  it("GivenTheImproveStore_WhenThePassArrives_ThenTheProjectsWeeklyImproveTaskStartsToo", async () => {
+    const improveRuns = new InMemoryImproveRunStore();
+    const { pass, runs, project, tracker } = await setup({ improveRuns });
+    await tracker.updateProject(project.id, { runsAtOnce: 5 });
+
+    const res = await pass();
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { improve: unknown[] };
+    expect(body.improve).toEqual([
+      { projectId: project.id, outcome: "started", runId: expect.any(String) },
+    ]);
+    expect(await runs.listActive(project.id)).toEqual(
+      expect.arrayContaining([expect.objectContaining({ step: "improve", ticketId: null })]),
+    );
+  });
 
   it("GivenTheAppBoots_WhenRoutesRegister_ThenTheNextPassIsQueued", async () => {
     const { queue } = await setup();

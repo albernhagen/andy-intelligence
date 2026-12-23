@@ -190,8 +190,8 @@ const STAGE_TEXT: Record<Stage, string> = {
   backlog: "Backlog",
   ready: "Ready",
   in_progress: "In progress",
-  ready_for_review: "Ready for review",
-  verifying: "Verifying",
+  ready_for_review: "In review",
+  verifying: "Post-deploy check",
   done: "Done",
   cancelled: "Cancelled",
 };

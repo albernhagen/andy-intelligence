@@ -39,8 +39,8 @@ export const STALL_STEP_WORDS: Record<StallStep, string> = {
 
 const STALL_STAGE_WORDS: Partial<Record<Stage, string>> = {
   in_progress: "In progress",
-  ready_for_review: "Ready for review",
-  verifying: "Verifying",
+  ready_for_review: "In review",
+  verifying: "Post-deploy check",
 };
 
 /** A stalled ticket's stage as Andy reads it. */

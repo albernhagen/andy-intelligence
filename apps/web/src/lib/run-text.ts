@@ -60,6 +60,7 @@ export const STEP_VERBS: Record<RunStep, [going: string, done: string]> = {
   "design-review": ["Reviewing the design", "Reviewed the design"],
   "product-review": ["Reviewing the product", "Reviewed the product"],
   "merged-pr-audit": ["Auditing merged PRs", "Audited merged PRs"],
+  improve: ["Proposing weekly fixes", "Proposed weekly fixes"],
   "summary-chat": ["Writing the weekly summary", "Wrote the weekly summary"],
   chat: ["Chatting with Andy Intelligence", "Chatted with Andy Intelligence"],
 };
@@ -93,6 +94,7 @@ export const STEP_TITLE: Record<RunStep, string> = {
   "design-review": "Weekly design review",
   "product-review": "Weekly product review",
   "merged-pr-audit": "Weekly merged PR audit",
+  improve: "Weekly Improve run",
   "summary-chat": "Weekly state of the system",
   chat: "Chat with Andy Intelligence turn",
 };

@@ -76,14 +76,14 @@ describe("MergeQueue order (AI-851)", () => {
   let repo: Repo;
   let q: MergeQueue;
   let clock = new Date("2026-12-14T10:00:00.000Z");
-  const offer = (n: number, blockedBy: string[] = [], rank: string | null = null) =>
+  const offer = (n: number, blockedBy: string[] = [], rank: string | null = null, urgent = false) =>
     q.offer(REPO, {
       projectId: "ai",
       number: n,
       kind: "gate",
       actor: "system",
       headSha: repo.prs.get(n)!.head,
-      ticket: { ticketKey: `AI-${n}`, blockedBy, rank },
+      ticket: { ticketKey: `AI-${n}`, blockedBy, rank, urgent },
     });
   const queued = async () => (await store.get(REPO)).entries.map((e) => e.number);
 
@@ -140,6 +140,37 @@ describe("MergeQueue order (AI-851)", () => {
     await offer(1, [], "0000000900");
     await offer(2, [], "0000000100");
     expect(await queued()).toEqual([2, 1]);
+  });
+
+  it("GivenAnUrgentTicketsPr_WhenQueued_ThenItGoesAheadOfALowerRankedPr", async () => {
+    repo.add(1, { checks: "pending" });
+    repo.add(2, { checks: "pending" });
+    await offer(1, [], "0000000100");
+    await offer(2, [], "0000000900", true);
+    expect(await queued()).toEqual([2, 1]);
+  });
+
+  it("GivenAQueuedPrsTicketBecomesUrgentOrStopsBeing_WhenOfferedAgain_ThenTheEntryAndOrderFollow", async () => {
+    repo.add(1, { checks: "pending" });
+    repo.add(2, { checks: "pending" });
+    await offer(1, [], "0000000100");
+    await offer(2, [], "0000000900");
+    expect(await queued()).toEqual([1, 2]);
+    await offer(2, [], "0000000900", true);
+    expect(await queued()).toEqual([2, 1]);
+    expect((await store.get(REPO)).entries[0]!.urgent).toBe(true);
+    await offer(2, [], "0000000900", false);
+    expect(await queued()).toEqual([1, 2]);
+  });
+
+  it("GivenAnUrgentPrWhoseChecksArePending_WhenJudged_ThenItMergesOnlyOnceGreen", async () => {
+    repo.add(1, { checks: "pending" });
+    await offer(1, [], "0000000900", true);
+    expect(repo.merges).toEqual([]);
+    expect(await queued()).toEqual([1]);
+    repo.prs.get(1)!.checks = "green";
+    await q.advance(REPO, [1]);
+    expect(repo.merges).toEqual([1]);
   });
 
   it("GivenAJudgedPrMovedBehindALowerRank_WhenItsHoldCapPasses_ThenItIsNotDroppedAsStuck", async () => {

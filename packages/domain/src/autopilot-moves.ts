@@ -20,13 +20,13 @@ export type MoveChoice =
 /** Why Autopilot moved the ticket to Done, by the flag's cause; logged and commented. */
 export const MOVE_REASON: Partial<Record<SystemNeedsYouReason["cause"], string>> = {
   verifying_stuck:
-    "Moved to Done: its PR merged and it sat in Verifying for over 2 hours, so nothing checked it after the deploy.",
+    "Moved to Done: its PR merged and it sat in Post-deploy check for over 2 hours, so nothing checked it after the deploy.",
   verifying_moved_by_hand:
-    "Moved to Done: it was moved to Verifying by hand, so no post-deploy check looks at it.",
+    "Moved to Done: it was moved to Post-deploy check by hand, so no post-deploy check looks at it.",
   verify_cap:
     "Moved to Done: its post-deploy checks ended without a verdict, so nothing checked it.",
   review_no_pr:
-    "Moved to Done: it sat in Ready for review for over an hour with no PR, so no merge would ever move it on. Its work is on its timeline.",
+    "Moved to Done: it sat in In review for over an hour with no PR, so no merge would ever move it on. Its work is on its timeline.",
 };
 
 /** The stage a move-to-Done flag (other than `todo`) is settled from, by cause (AI-1012). */

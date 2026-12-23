@@ -60,6 +60,7 @@ import {
   PlanChangeService,
   SystemReviewService,
   WeeklyReviewService,
+  ImproveService,
   SystemReviewAlertsReader,
   NewWorkSortService,
   SystemReviewSummaryService,
@@ -219,6 +220,8 @@ export interface Services extends Required<ToolServices> {
   baselineConfigs: BaselineConfigStore;
   /** AI-966: where a settings apply GitHub's API limit stopped queues its retry. */
   settingsRetry: SettingsRetry;
+  /** AI-1141: the queued source ruleset check; null without the GitHub App. */
+  sourceRuleset: ((pr: { number: number; mergeSha: string }) => Promise<unknown>) | null;
   dispatchNext: (projectId: string, wakeWaiters?: boolean) => Promise<unknown>;
   /** The Actions OIDC verifier for CI callbacks; null without the GitHub App. */
   verifyActionsToken: ActionsTokenVerifier | null;
@@ -246,6 +249,8 @@ export interface Services extends Required<ToolServices> {
   systemReviews: SystemReviewService | null;
   /** Weekly system reviews (AI-588, ADR-0221); null without the record's store. */
   weeklyReviews: WeeklyReviewService | null;
+  /** The weekly Improve task (AI-1117, ADR-0520); null without the Improve run store. */
+  improve: ImproveService | null;
   /** The Reviews page and its finding decisions (AI-584); null without the record's store. */
   systemReviewsPage: SystemReviewsPage | null;
   /** Stale, failed and long-open review rows in Needs-you (AI-591); null without the record. */
@@ -316,6 +321,7 @@ export const METERED_READS = {
   milestones: ["list", "get"],
   systemReviews: ["get", "list"],
   changeRecords: ["get", "listDue", "listForSource"],
+  improveRuns: ["get"],
   taskEvals: [
     "get",
     "listRecent",
@@ -588,6 +594,18 @@ export function createServices(raw: AppDeps): Services {
           catalogNow,
         )
       : null;
+  // AI-1117: the weekly Improve task; it starts through `runs`, which hands its result back.
+  const improve: ImproveService | null = deps.improveRuns
+    ? new ImproveService({
+        tracker: deps.tracker,
+        store: deps.improveRuns,
+        runs: deps.runs,
+        reviews: deps.systemReviews ?? null,
+        start: (projectId, prompt) => runs.requestImprove(projectId, prompt),
+        now,
+        platformRepo: PLATFORM_REPO,
+      })
+    : null;
   // AI-588: weekly system reviews; their tasks start through `runs`, their results land in the
   // system review record. Null without the record's store.
   const weeklyReviews: WeeklyReviewService | null = deps.systemReviews
@@ -657,6 +675,7 @@ export function createServices(raw: AppDeps): Services {
     weeklyReviews,
   );
   epicMerged.start = (epic) => runs.integrateEpic(epic.projectId, epic.id);
+  runs.setImprove(improve); // AI-1117: the Improve task's results
   const refiner = new RefineDispatcher(deps.tracker, deps.runs, runs, now, deps.milestones ?? null);
   const builder = new BuildDispatcher(
     deps.tracker,
@@ -1654,6 +1673,7 @@ export function createServices(raw: AppDeps): Services {
         : null,
     changeRecords,
     weeklyReviews,
+    improve,
     systemReviewsPage,
     systemReviewAlerts,
     systemReviewSummaries,
@@ -1756,6 +1776,10 @@ export function createServices(raw: AppDeps): Services {
     ),
     baselineConfigs,
     settingsRetry,
+    sourceRuleset: connection
+      ? (pr) =>
+          new SettingsRollout(new ConnectedCodeHost(connection), deps.tracker).finishSourceMerge(pr)
+      : null,
     catchUps,
     baselineConfig,
     // AI-445: the What's next card and MCP `next_actions` share this reader.
