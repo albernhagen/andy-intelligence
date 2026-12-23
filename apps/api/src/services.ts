@@ -969,8 +969,12 @@ export function createServices(raw: AppDeps): Services {
     },
   );
   // AI-901: blockers that stop all work, for the inbox, MCP, the digest and the at-once email.
-  const criticalBlockers = new CriticalBlockersReader(deps.tracker, mergeHolds, quota, () =>
-    gitHubLimit.limitedUntil(),
+  const criticalBlockers = new CriticalBlockersReader(
+    deps.tracker,
+    mergeHolds,
+    quota,
+    () => gitHubLimit.limitedUntil(),
+    deps.stalls ?? null,
   );
   // AI-717: one Autopilot log for every slice, so the daily cap and Undo see every action (tests,
   // local dev: in memory). AI-721: the digest lists its choices.

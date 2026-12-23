@@ -15,6 +15,7 @@ import {
 } from "@andy/contracts";
 import {
   inboxCards,
+  withoutCovered,
   isHaltingMerge,
   needsYouLine,
   needsYouWeekCauseLines,
@@ -161,7 +162,8 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
     });
   }
   if (inbox) {
-    for (const card of inboxCards(inbox).active) {
+    // AI-1066: a ticket a project stalled row covers is listed under that row only.
+    for (const card of inboxCards(withoutCovered(inbox, blockers)).active) {
       const t = card.ticket;
       if (!t) continue;
       items.push({

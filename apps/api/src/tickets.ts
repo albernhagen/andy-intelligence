@@ -35,6 +35,7 @@ import {
   NO_DEPENDENCY_ALERTS,
   MAX_UP_NEXT_BATCH,
   sectionProposalRow,
+  withoutCovered,
 } from "@andy/domain";
 import type { WorkTracker } from "@andy/contracts";
 import { actorOf, signedIn, type AuthEnv } from "./auth";
@@ -624,7 +625,8 @@ export function registerTicketRoutes(
         }),
       );
       return {
-        ...inbox,
+        // AI-1066: a ticket a project stalled row covers is that row's, not a row of its own.
+        ...withoutCovered(inbox, criticalBlockers),
         waitingBehind,
         waitingMerges,
         dependencyAlerts,

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import type { EmailNotifyState, Notice, Ticket, WaitingMerge } from "@andy/contracts";
+import type { EmailNotifyState, Notice, Stall, Ticket, WaitingMerge } from "@andy/contracts";
+import { projectStalls } from "./critical-blockers";
 import {
   CRITICAL_EMAIL_DAILY_CAP,
   CriticalNotices,
@@ -207,5 +208,51 @@ describe("critical notices", () => {
     const first = takeNewCritical(null, many, NOW);
     expect(first.result.kind).toBe("send");
     expect(takeNewCritical(first.state, many, NOW).result.kind).toBe("none");
+  });
+});
+
+// AI-1066: a project stalled row is emailed once per stall, however its facts change.
+describe("project stalled email", () => {
+  const stall = (ticketId: string, key: string): Stall => ({
+    projectId: "ai",
+    ticketId,
+    ticketKey: key,
+    stage: "ready_for_review",
+    prNumber: 7,
+    idleSince: "2026-12-13T08:00:00.000Z",
+    firstSeenAt: "2026-12-13T10:00:00.000Z",
+    lastSeenAt: "2026-12-13T15:00:00.000Z",
+    blocked: [],
+    open: true,
+    closedAt: null,
+    action: null,
+    ladder: {
+      stallSince: "2026-12-13T10:00:00.000Z",
+      rungs: (["update_from_main", "fix", "fresh_build", "release_lease"] as const).map((step) => ({
+        step,
+        outcome: "skipped" as const,
+        note: "n",
+        at: "2026-12-13T14:00:00.000Z",
+      })),
+    },
+  });
+  const notices = (stalls: Stall[]) =>
+    criticalNotices({
+      inbox: { questions: [], tickets: [] },
+      merges: [],
+      blockers: projectStalls(stalls),
+      projects: [{ id: "ai", key: "AI" }],
+      appUrl: APP,
+    });
+
+  it("GivenAProjectStall_WhenSweptAgainWithMoreStalledTickets_ThenOneEmailOnly", async () => {
+    let stalls = [stall("t1", "AI-1")];
+    const { sent, sweep } = sweeper(() => notices(stalls));
+    expect(await sweep.sweep()).toBe("sent");
+    stalls = [stall("t1", "AI-1"), stall("t2", "AI-2")];
+    expect(await sweep.sweep()).toBe("none");
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.body).toContain("AI: Project stalled");
+    expect(sent[0]!.link).toBe(`${APP}/all/inbox?item=project_stalled%3Aai`);
   });
 });

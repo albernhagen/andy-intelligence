@@ -2,10 +2,12 @@ import {
   InMemoryOAuthGrantStore,
   InMemoryQuotaStore,
   InMemoryRunStore,
+  InMemoryStallStore,
   InMemoryWorkTracker,
+  LADDER_STEPS,
   type QuotaReading,
 } from "@andy/contracts";
-import type { MergeHold } from "@andy/domain";
+import { flagForAndy, type MergeHold } from "@andy/domain";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { describe, expect, it } from "vitest";
@@ -152,5 +154,75 @@ describe("critical blockers over the API and MCP", () => {
     };
     expect(mcp.criticalBlockers).toEqual(web.criticalBlockers);
     expect(mcp.counts).toMatchObject({ blockers: 1, byGroup: { critical: 1 }, total: 1 });
+  });
+});
+
+// AI-1066: one project row in place of the per-ticket rows the repair ladder couldn't settle.
+describe("project stalled row over the API and MCP", () => {
+  async function setUp() {
+    const stalls = new InMemoryStallStore();
+    const tracker = new InMemoryWorkTracker();
+    const grants = new InMemoryOAuthGrantStore();
+    const app = createApp({
+      verifier,
+      allowedEmails: new Set(["andy@example.com"]),
+      version: "test",
+      webConfig: { firebaseApiKey: "k", firebaseAuthDomain: "d", projectId: "p" },
+      tracker,
+      runs: new InMemoryRunStore(),
+      projectAccess: ownerOnlyAccess(),
+      mcp: { publicUrl: PUBLIC_URL, grants, clients: new ClientMetadataResolver() },
+      stalls,
+    });
+    const project = await tracker.createProject({ name: "AI", key: "AI" });
+    const ticket = await tracker.createTicket(
+      project.id,
+      { title: "Stuck PR", type: "feature" },
+      "system",
+    );
+    await flagForAndy(tracker, ticket, "fix_cap", "Needs you: fix tasks ran out.");
+    const now = new Date().toISOString();
+    const found = {
+      ticketId: ticket.id,
+      ticketKey: ticket.key,
+      stage: "ready_for_review" as const,
+      prNumber: 7,
+      idleSince: now,
+      blocked: [],
+    };
+    await stalls.record(project.id, [found], [], now);
+    await stalls.writeLadder(project.id, ticket.id, null, {
+      stallSince: now,
+      rungs: LADDER_STEPS.map((step) => ({
+        step,
+        outcome: "skipped" as const,
+        note: "n",
+        at: now,
+      })),
+    });
+    return { app, stalls, project, ticket };
+  }
+  const read = async (app: Awaited<ReturnType<typeof setUp>>["app"]) => {
+    const res = await app.request("/api/needs-you", { headers: { authorization: "Bearer andy" } });
+    return (await res.json()) as {
+      criticalBlockers: { id: string; covers?: string[] }[];
+      tickets: { id: string }[];
+    };
+  };
+
+  it("GivenALadderThatMovedNothing_WhenTheInboxIsRead_ThenOneProjectRowAndItsFixCapRowHidden", async () => {
+    const { app, project, ticket } = await setUp();
+    const web = await read(app);
+    expect(web.criticalBlockers.map((b) => b.id)).toEqual([`project_stalled:${project.id}`]);
+    expect(web.criticalBlockers[0]!.covers).toEqual([ticket.id]);
+    expect(web.tickets).toEqual([]);
+  });
+
+  it("GivenWorkRestarted_WhenTheInboxIsRead_ThenTheRowClearsAndTheTicketRowShowsAgain", async () => {
+    const { app, stalls, project, ticket } = await setUp();
+    await stalls.record(project.id, [], [], new Date().toISOString());
+    const web = await read(app);
+    expect(web.criticalBlockers).toEqual([]);
+    expect(web.tickets.map((t) => t.id)).toEqual([ticket.id]);
   });
 });

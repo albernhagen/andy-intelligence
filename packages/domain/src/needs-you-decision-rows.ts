@@ -59,6 +59,7 @@ function flaggedAt(card: InboxCard | undefined): string | null {
 const BLOCKER_LABEL: Record<string, string> = {
   quota_paused: "Quota",
   github_limited: "GitHub limit",
+  project_stalled: "Stalled",
 };
 
 /**
