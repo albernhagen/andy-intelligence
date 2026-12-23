@@ -401,6 +401,19 @@ export class FirestoreConfigChangeStore implements ConfigChangeStore {
       throw new WorkTrackerError("conflict", "only a for_improve change can be recorded here");
     }
     return this.db.runTransaction(async (tx): Promise<CreatePendingOutcome> => {
+      // A pending proposal from before AI-1118 already covers the problem: Andy decides that one.
+      if (parsed.dedupeKey !== null) {
+        const pending = (
+          await tx.get(
+            this.changes()
+              .where("projectId", "==", parsed.projectId)
+              .where("status", "==", "pending")
+              .limit(CONFIG_CHANGE_PENDING_READ_MAX),
+          )
+        ).docs.map((d) => d.data());
+        const older = pending.find((c) => c.dedupeKey === parsed.dedupeKey);
+        if (older) return { outcome: "duplicate", change: older };
+      }
       const waiting = (await tx.get(this.waitingQuery(parsed.projectId))).docs.map((d) => d.data());
       const same =
         parsed.dedupeKey === null

@@ -287,6 +287,17 @@ export class InMemoryConfigChangeStore implements ConfigChangeStore {
       const pending = { ...parsed, status: "pending" as const, decidedBy: null, decidedAt: null };
       return this.createPending(pending, maxWaiting);
     }
+    // A pending proposal from before AI-1118 already covers the problem: Andy decides that one.
+    const pending =
+      parsed.dedupeKey === null
+        ? undefined
+        : [...this.changes.values()].find(
+            (c) =>
+              c.status === "pending" &&
+              c.projectId === parsed.projectId &&
+              c.dedupeKey === parsed.dedupeKey,
+          );
+    if (pending) return { outcome: "duplicate", change: structuredClone(pending) };
     const waiting = waitingIn(this.changes, parsed.projectId);
     const same =
       parsed.dedupeKey === null ? undefined : waiting.find((c) => c.dedupeKey === parsed.dedupeKey);

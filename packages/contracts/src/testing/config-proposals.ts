@@ -412,6 +412,18 @@ export function configChangeStoreContract(
       expect((await store.latestDecision("same"))?.decidedAt).toBe(later);
     });
 
+    it("GivenAnOlderPendingProposal_WhenTheSameProblemIsRecorded_ThenThePendingOneComesBack", async () => {
+      const store = await make();
+      const older = pendingConfigChange({ projectId: "ai", dedupeKey: "same" });
+      await store.createPending(older, 10);
+
+      const again = await store.recordForImprove(waitingProblem({ dedupeKey: "same" }), 10);
+
+      expect(again).toEqual({ outcome: "duplicate", change: older });
+      expect(await store.listForImprove("ai")).toEqual([]);
+      expect(await store.listPending("ai")).toEqual([older]);
+    });
+
     it("GivenTheProjectAtItsWaitingCap_WhenAnotherIsRecorded_ThenCapped", async () => {
       const store = await make();
       await store.recordForImprove(waitingProblem(), 1);

@@ -161,7 +161,9 @@ export interface ConfigChangeStore extends ConfigChangeLog {
    * Records a repeated problem for the project's next Improve run (AI-1118, ADR-0514),
    * atomically; `change.status` must be `for_improve`. When one with the same `dedupeKey` is
    * already waiting, that one is updated in place (`diff`, `reason`, `scope*`, `decidedAt`) and
-   * comes back (`duplicate`), so a problem waits once. When the project already has `maxWaiting`
+   * comes back (`duplicate`), so a problem waits once. A pending proposal with the same
+   * `dedupeKey` (from before AI-1118) comes back unchanged (`duplicate`), and nothing is written,
+   * so Andy's Inbox card and Improve never get the same problem. When the project already has `maxWaiting`
    * waiting, nothing is written (`capped`).
    */
   recordForImprove(change: ConfigChange, maxWaiting: number): Promise<CreatePendingOutcome>;
