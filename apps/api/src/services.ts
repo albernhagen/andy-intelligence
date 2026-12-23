@@ -118,6 +118,7 @@ import {
   DashboardStageMoves,
   PrOutcomes,
   TaskEvalCandidates,
+  ChangeRecords,
   TicketCosts,
   AdrNumbers,
   FileLeases,
@@ -158,6 +159,8 @@ import { CodeHostCatchUpSource } from "./catch-ups";
 import { ChatService } from "./chat-service";
 import { SectionChatService } from "./section-chat-service";
 import { ItemChatService } from "./chat-item-service";
+import { ChatActionCatalog } from "./chat-actions";
+import { chatReadTools } from "./chat-read-tools";
 import { chatSortTurn } from "./new-work";
 import { EpicDraftService } from "./epic-draft-service";
 import { PlanChangeDraftService } from "./plan-change-draft-service";
@@ -207,6 +210,8 @@ export interface Services extends Required<ToolServices> {
   mergeQueue: MergeQueue | null;
   /** File leases (AI-847, ADR-0307): released when a ticket's PR merges or closes. */
   fileLeases: FileLeases;
+  /** AI-866: close a PR and build fresh; AI-1065: the repair ladder's third step. */
+  freshBuilds: FreshBuilds;
   /** Per-project baseline configs (AI-582, ADR-0217): read by drift, update PRs and rollout. */
   baselineConfigs: BaselineConfigStore;
   /** AI-966: where a settings apply GitHub's API limit stopped queues its retry. */
@@ -252,6 +257,8 @@ export interface Services extends Required<ToolServices> {
   prOutcomes: PrOutcomes | null;
   /** AI-944: eval cases from fixed failures; null without GitHub or the task eval store. */
   evalCandidates: TaskEvalCandidates | null;
+  /** AI-941 (ADR-0507): change records and their verdict pass; null without the store. */
+  changeRecords: ChangeRecords | null;
   /** AI-718 (ADR-0258): Autopilot on failed tasks after a deploy or a commit on main; null without Autopilot. */
   autopilotTasks: AutopilotTasks | null;
   /** AI-720 (ADR-0268): Autopilot on waiting epic breakdowns; null without Autopilot. */
@@ -298,11 +305,13 @@ export const METERED_READS = {
     "latestDecision",
     "getLookupCursor",
     "listRouted",
+    "listAcceptedForPullRequest",
   ],
   reviewFindings: ["recent", "forPull"],
   releaseNotes: ["get", "listForProject"],
   milestones: ["list", "get"],
   systemReviews: ["get", "list"],
+  changeRecords: ["get", "listDue", "listForSource"],
   taskEvals: [
     "get",
     "listRecent",
@@ -965,8 +974,12 @@ export function createServices(raw: AppDeps): Services {
     },
   );
   // AI-901: blockers that stop all work, for the inbox, MCP, the digest and the at-once email.
-  const criticalBlockers = new CriticalBlockersReader(deps.tracker, mergeHolds, quota, () =>
-    gitHubLimit.limitedUntil(),
+  const criticalBlockers = new CriticalBlockersReader(
+    deps.tracker,
+    mergeHolds,
+    quota,
+    () => gitHubLimit.limitedUntil(),
+    deps.stalls ?? null,
   );
   // AI-717: one Autopilot log for every slice, so the daily cap and Undo see every action (tests,
   // local dev: in memory). AI-721: the digest lists its choices.
@@ -1043,9 +1056,16 @@ export function createServices(raw: AppDeps): Services {
       runs: deps.runs,
       milestones: deps.milestones ?? null,
       chats: deps.itemChats ?? new InMemoryItemChatStore(),
+      // AI-647: a failed task's log, read once per conversation.
+      codeHost: connection ? new ConnectedCodeHost(connection) : null,
     },
     chat,
     now,
+    // AI-646: the opted-in MCP tools, for the caller; `services` is set below.
+    (actor) =>
+      ChatActionCatalog.of({ ...services, email: "", actor, projectAccess: deps.projectAccess }),
+    // AI-648: MCP read tools inside a turn, as the caller; `services` is set below.
+    (actor) => chatReadTools(services, actor, input.projectAccess),
   );
   // AI-741 (ADR-0297): the first fill drafts every empty section; needs GitHub.
   const firstFill: FirstFillService | null = connection
@@ -1523,6 +1543,7 @@ export function createServices(raw: AppDeps): Services {
     unownedPrs,
     mergeQueue,
     fileLeases,
+    freshBuilds,
     dispatchNext,
     verifyActionsToken:
       github && connection
@@ -1580,6 +1601,16 @@ export function createServices(raw: AppDeps): Services {
             now,
           )
         : null,
+    changeRecords: deps.changeRecords
+      ? new ChangeRecords({
+          store: deps.changeRecords,
+          configChanges: deps.configChanges ?? null,
+          tracker: deps.tracker,
+          runs: deps.runs,
+          findings: deps.reviewFindings ?? noReviewFindings,
+          now,
+        })
+      : null,
     weeklyReviews,
     systemReviewsPage,
     systemReviewAlerts,

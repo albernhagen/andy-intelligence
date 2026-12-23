@@ -1,0 +1,107 @@
+import { z } from "zod";
+import { Id, RunStep, Timestamp } from "./common";
+import { FindingKind, TaskCause } from "./config-proposals";
+
+/**
+ * Change records (AI-941, ADR-0507): when the PR behind an improvement merges (an accepted config
+ * proposal's rules PR, a platform fix ticket's PR, later an Improve PR), the platform stores the
+ * signal the change targets and its numbers over the 14 days before the merge. Once the window
+ * after the merge closes, the verdict pass reads the same signal again and stores whether the
+ * change helped. Plain thresholds, no model call. Every field is system data: no agent text.
+ */
+
+/** Caps and the plain thresholds of the verdict rule (ADR-0028, ADR-0191). */
+export const CHANGE_RECORD_LIMITS = {
+  /** Days in the before window and in the after window. */
+  windowDays: 14,
+  /** Fewest PRs or tasks a window needs on each side before a verdict. */
+  minSample: 5,
+  /** A rate this much lower (as a share of the before rate) is `helped`; this much higher, `worse`. */
+  relativeChange: 0.25,
+  /** Records one verdict pass decides at most. */
+  perPass: 5,
+  /** Ended tasks one window read takes at most. */
+  maxTasks: 300,
+  /** Reviewed PRs, and findings, one window read takes at most. */
+  maxPulls: 100,
+  maxFindings: 500,
+  /** Records one project list returns at most. */
+  listed: 20,
+  /** Accepted config changes one merged rules PR can carry (one Accept all). */
+  perPullRequest: 10,
+} as const;
+
+/** What filed the change. `improve_pr` is reserved for the Improve agent's PRs (epic AI-938). */
+export const ChangeRecordSource = z.enum(["config_proposal", "platform_fix", "improve_pr"]);
+export type ChangeRecordSource = z.infer<typeof ChangeRecordSource>;
+
+/** A platform failure's signature (`platformSignature`): the cause and an 8-hex-digit hash. */
+export const FailureSignature = z.string().regex(/^[a-z][a-z0-9_-]{0,39}-[0-9a-f]{8}$/);
+
+/**
+ * The signal a change targets: a review finding kind (share of reviewed PRs with findings that
+ * carry it), an agent-task cause (share of the step's ended tasks with it), or a platform failure
+ * signature (share of ended agent tasks that failed with it).
+ */
+export const ChangeSignal = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("finding_kind"), findingKind: FindingKind }),
+  z.object({ kind: z.literal("task_cause"), step: RunStep, cause: TaskCause }),
+  z.object({ kind: z.literal("failure_signature"), signature: FailureSignature }),
+]);
+export type ChangeSignal = z.infer<typeof ChangeSignal>;
+
+const count = z.number().int().nonnegative();
+
+/** One window's numbers: `count` of `total` PRs or tasks showed the signal. */
+export const SignalWindow = z.object({
+  from: Timestamp,
+  to: Timestamp,
+  count,
+  total: count,
+  /** False when the read hit its cap, so some PRs or tasks may be missing. */
+  complete: z.boolean(),
+});
+export type SignalWindow = z.infer<typeof SignalWindow>;
+
+/** What the after window showed against the before window. */
+export const ChangeVerdict = z.enum(["helped", "no_effect", "worse", "not_enough_data"]);
+export type ChangeVerdict = z.infer<typeof ChangeVerdict>;
+
+export const ChangeRecordId = z.string().regex(/^[A-Za-z0-9-]{1,80}$/);
+
+export const ChangeRecord = z.object({
+  /** `config-<changeId>` or `fix-<ticketId>`: one record per source, so a redelivery adds none. */
+  id: ChangeRecordId,
+  /** The project whose signal is measured. */
+  projectId: Id,
+  /** The project the source lives in (a platform fix ticket's is the platform project). */
+  sourceProjectId: Id,
+  source: ChangeRecordSource,
+  configChangeId: Id.nullable(),
+  ticketId: Id.nullable(),
+  ticketKey: z.string().max(40).nullable(),
+  pullRequest: z.object({
+    repo: z.string().regex(/^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}$/),
+    number: z.number().int().positive(),
+  }),
+  signal: ChangeSignal,
+  mergedAt: Timestamp,
+  before: SignalWindow,
+  /** Null until the verdict pass reads it. */
+  after: SignalWindow.nullable(),
+  /** When the after window closes; null once decided, so the pass's query skips it. */
+  dueAt: Timestamp.nullable(),
+  /** The after window was extended once for too little data. */
+  extended: z.boolean(),
+  verdict: ChangeVerdict.nullable(),
+  decidedAt: Timestamp.nullable(),
+});
+export type ChangeRecord = z.infer<typeof ChangeRecord>;
+
+/**
+ * The record id for a source: one per accepted config change, one per platform fix ticket. Used
+ * by @andy/domain, the API and the web through `exports.gen.ts`, which knip doesn't follow.
+ * @public
+ */
+export const changeRecordId = (source: { configChangeId: string } | { ticketId: string }) =>
+  "configChangeId" in source ? `config-${source.configChangeId}` : `fix-${source.ticketId}`;

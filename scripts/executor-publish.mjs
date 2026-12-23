@@ -207,7 +207,14 @@ export async function publish({ env, git, fetch: fetchImpl = globalThis.fetch, e
         accept: "application/vnd.github+json",
         "content-type": "application/json",
       },
-      body: JSON.stringify({ ...pr, head: env.BRANCH, base: env.BASE }),
+      // AI-881: on a project with previews the PR opens as draft; the control plane marks it
+      // ready when its preview check passes. Set by the workflow (`PREVIEWS`); absent: as before.
+      body: JSON.stringify({
+        ...pr,
+        head: env.BRANCH,
+        base: env.BASE,
+        ...(env.PREVIEWS === "true" ? { draft: true } : {}),
+      }),
     }),
     "opening the pull request",
   );

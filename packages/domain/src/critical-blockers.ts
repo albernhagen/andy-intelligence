@@ -1,7 +1,12 @@
 import {
+  CRITICAL_COVERS_MAX,
+  LADDER_STEPS,
+  ladderOf,
   type CriticalBlocker,
+  type LadderStep,
   type NeedsYouCause,
   type QuotaStatus,
+  type Stall,
   type Ticket,
   type WaitingMerge,
 } from "@andy/contracts";
@@ -33,7 +38,9 @@ export type HaltingCause =
   /** Subscription quota at the pause level. */
   | "quota_paused"
   /** GitHub's API limit for the App used up (AI-917). */
-  | "github_limited";
+  | "github_limited"
+  /** AI-1066: the repair ladder ran every step on a project's stalled PR and nothing moved. */
+  | "project_stalled";
 
 export interface HaltingCauseRule {
   title: string;
@@ -90,6 +97,11 @@ export const HALTING_CAUSES: Record<HaltingCause, HaltingCauseRule> = {
     title: "GitHub's API limit is used up",
     why: "Every GitHub call fails until it resets, so no agent task starts and no PR is read or merged; starts wait in line and run after the reset.",
     action: "How GitHub's limit works",
+  },
+  project_stalled: {
+    title: "Project stalled",
+    why: "The platform tried every repair step on its stalled PRs and none got work moving again; it tries nothing more on them until you settle them.",
+    action: "Open the oldest stalled ticket",
   },
 };
 
@@ -153,6 +165,8 @@ export interface CriticalFacts {
   quota: Pick<QuotaStatus, "level" | "pausePct" | "windows"> | null;
   /** AI-917: when GitHub's API limit for the App lets calls resume (ISO); null or absent: not limited. */
   gitHubLimitedUntil?: string | null;
+  /** AI-1066: open stall records of the projects read (`StallStore.listOpen`); absent: none read. */
+  stalls?: readonly Stall[];
 }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -208,6 +222,8 @@ export function criticalBlockers(f: CriticalFacts): CriticalBlocker[] {
       since: null,
     });
   }
+  // After quota and GitHub-limit rows, which stop every project: the cap below cuts stalls first.
+  out.push(...projectStalls(f.stalls ?? []));
   if (f.gitHubLimitedUntil) {
     out.unshift({
       id: "github_limited",
@@ -222,4 +238,81 @@ export function criticalBlockers(f: CriticalFacts): CriticalBlocker[] {
     });
   }
   return out.slice(0, CRITICAL_BLOCKERS_MAX);
+}
+
+/** How each repair ladder step is named in a project stalled row (AI-1066). */
+export const LADDER_STEP_WORDS: Record<LadderStep, string> = {
+  update_from_main: "update from main",
+  fix: "fix task",
+  fresh_build: "fresh build",
+  release_lease: "file lease release",
+};
+
+/** Flag causes a project stalled row stands in for on the tickets it covers (AI-1066). */
+export const COVERED_CAUSES: ReadonlySet<NeedsYouCause> = new Set<NeedsYouCause>([
+  "fix_cap",
+  "stalled",
+]);
+
+/**
+ * AI-1066: one `project_stalled` row per project with an open PR stall the repair ladder finished
+ * (every step ran, the stall is still open: nothing restarted work). It names the oldest such
+ * stall, the steps tried on it and their outcomes, and covers the ticket of every such stall in
+ * the project, so their `fix_cap` and `stalled` rows give way to it. Its id is the project's alone,
+ * so it is emailed once while the project stays stalled; the stall check closes the stalls when
+ * work restarts, and the row goes with them.
+ */
+export function projectStalls(stalls: readonly Stall[]): CriticalBlocker[] {
+  const byProject = new Map<string, Stall[]>();
+  for (const s of stalls) {
+    if (!s.open) continue;
+    byProject.set(s.projectId, [...(byProject.get(s.projectId) ?? []), s]);
+  }
+  const out: CriticalBlocker[] = [];
+  for (const [projectId, open] of byProject) {
+    const done = open
+      // Every ladder step ran (`ladderDone` in `stall-ladder.ts`) and the stall is still open.
+      .filter((s) => s.prNumber !== null && (ladderOf(s)?.rungs.length ?? 0) >= LADDER_STEPS.length)
+      .sort((a, b) => a.firstSeenAt.localeCompare(b.firstSeenAt));
+    const first = done[0];
+    if (!first) continue;
+    const rungs = ladderOf(first)?.rungs ?? [];
+    const tried = rungs.map((r) => `${LADDER_STEP_WORDS[r.step]} ${r.outcome}`).join(", ");
+    const keys = [...new Set(done.map((s) => s.ticketKey))].sort();
+    const shown = keys.slice(0, 5).join(", ");
+    const more = keys.length > 5 ? ` and ${keys.length - 5} more` : "";
+    const rule = HALTING_CAUSES.project_stalled;
+    out.push({
+      id: `project_stalled:${projectId}`,
+      cause: "project_stalled",
+      projectId,
+      title: `${rule.title}: ${plural(done.length, "PR")} the repair steps couldn't move`,
+      why: rule.why,
+      detail: `Stalled: ${shown}${more}. Tried on ${first.ticketKey} (PR #${first.prNumber}): ${tried}.`,
+      href: `/p/${encodeURIComponent(projectId)}/t/${encodeURIComponent(first.ticketKey)}`,
+      linkLabel: rule.action,
+      since: rungs.at(-1)?.at ?? first.firstSeenAt,
+      // Only stalls the ladder finished: a part-way or PR-less stall keeps its own row and plan.
+      covers: done.map((s) => s.ticketId).slice(0, CRITICAL_COVERS_MAX),
+    });
+  }
+  return out;
+}
+
+/**
+ * The inbox without the flagged tickets a blocker row stands in for (AI-1066): a ticket a
+ * `project_stalled` row covers drops out while its flag is `fix_cap` or `stalled`. Its open
+ * questions stay. When the row clears, those tickets show again.
+ */
+export function withoutCovered<T extends { tickets: readonly Ticket[] }>(
+  inbox: T,
+  blockers: readonly Pick<CriticalBlocker, "covers">[],
+): T {
+  const covered = new Set(blockers.flatMap((b) => b.covers ?? []));
+  if (covered.size === 0) return inbox;
+  const hidden = (t: Ticket) => {
+    const r = t.needsYouReason;
+    return covered.has(t.id) && r?.kind === "system" && COVERED_CAUSES.has(r.cause);
+  };
+  return { ...inbox, tickets: inbox.tickets.filter((t) => !hidden(t)) };
 }

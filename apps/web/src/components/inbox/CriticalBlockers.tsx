@@ -2,9 +2,15 @@ import type { CriticalBlocker } from "@andy/contracts";
 import { ClearQuotaIdle } from "@/components/ClearQuotaIdle";
 import { Badge } from "@/components/ui/badge";
 
+const BLOCKER_LABELS: Record<CriticalBlocker["cause"], string> = {
+  main_red: "Red main",
+  quota_paused: "Quota",
+  github_limited: "GitHub limit",
+  project_stalled: "Stalled",
+};
+
 /** A blocker row's key column (AI-901): what kind of halt it is. */
-export const blockerLabel = (b: CriticalBlocker) =>
-  b.cause === "quota_paused" ? "Quota" : b.cause === "github_limited" ? "GitHub limit" : "Red main";
+export const blockerLabel = (b: CriticalBlocker) => BLOCKER_LABELS[b.cause];
 
 const linkCls =
   "inline-flex items-center rounded-md border border-border bg-background px-3 py-1.5 font-medium hover:bg-muted max-sm:min-h-11";

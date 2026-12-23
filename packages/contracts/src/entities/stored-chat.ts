@@ -39,6 +39,18 @@ export const StoredChatMessage = z.object({
 });
 export type StoredChatMessage = z.infer<typeof StoredChatMessage>;
 
+/**
+ * A failed agent task's log, read once for a Chat with Andy Intelligence conversation (AI-647)
+ * and kept on it, so later turns don't read the code host again. `text` null: the read failed or
+ * found no log. Untrusted text: the task's own tools wrote it.
+ */
+export const StoredChatTaskLog = z.object({
+  runId: z.string().min(1).max(128),
+  text: z.string().max(40_000).nullable(),
+  readAt: Timestamp,
+});
+export type StoredChatTaskLog = z.infer<typeof StoredChatTaskLog>;
+
 export const StoredChat = z.object({
   /** Andy's and the model's messages in order, a reply after each of his. */
   messages: z.array(StoredChatMessage).max(L.rounds * 2),
@@ -51,6 +63,8 @@ export const StoredChat = z.object({
    * the one it started from, so a turn that ends after a start-over is dropped.
    */
   rev: z.string().max(64).default(""),
+  /** Chat with Andy Intelligence only (AI-647): the anchor's failed task's log, read once. */
+  taskLog: StoredChatTaskLog.optional(),
 });
 export type StoredChat = z.infer<typeof StoredChat>;
 

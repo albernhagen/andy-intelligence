@@ -16,8 +16,16 @@ export const CriticalBlockerCause = z.enum([
    * works until it resets; starts queue and run after it.
    */
   "github_limited",
+  /**
+   * AI-1066: the repair ladder ran every step on a project's stalled PR and none got work moving
+   * again: one row for the project in place of its per-ticket failed rows.
+   */
+  "project_stalled",
 ]);
 export type CriticalBlockerCause = z.infer<typeof CriticalBlockerCause>;
+
+/** Ticket ids one blocker row stands in for (ADR-0028); the rest keep their own rows. */
+export const CRITICAL_COVERS_MAX = 50;
 
 export const CriticalBlocker = z.object({
   /** Stable while the blocker lasts, e.g. `main_red:owner/repo`: the email sends once per id. */
@@ -38,5 +46,10 @@ export const CriticalBlocker = z.object({
   linkLabel: z.string(),
   /** When it began; null when not known. */
   since: z.string().nullable(),
+  /**
+   * AI-1066: the tickets this row stands in for. While it shows, their `fix_cap` and `stalled`
+   * rows are left out of the inbox (`withoutCovered`); absent: none.
+   */
+  covers: z.array(z.string().min(1).max(200)).max(CRITICAL_COVERS_MAX).optional(),
 });
 export type CriticalBlocker = z.infer<typeof CriticalBlocker>;

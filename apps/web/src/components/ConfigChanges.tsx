@@ -7,6 +7,7 @@ import {
   type ConfigDecisionResult,
 } from "@andy/contracts";
 import { proposalChange } from "@andy/domain";
+import { MeasuredChanges } from "@/components/ChangeRecords";
 import { ProposalImpact } from "@/components/ProposalImpact";
 import { QueryError } from "@/components/Status";
 import { TicketKey } from "@/components/TicketKey";
@@ -125,6 +126,8 @@ export function ConfigChanges({ projectId }: { projectId?: string | undefined })
         ),
       )}
       {sent.length > 0 && <SentToPlatform changes={sent} showProject={!projectId} />}
+      {/* AI-941: accepted proposals whose PR merged, and whether they helped. */}
+      {projectId && <MeasuredChanges projectId={projectId} />}
     </section>
   );
 }

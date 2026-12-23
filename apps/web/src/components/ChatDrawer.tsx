@@ -1,38 +1,101 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouterState } from "@tanstack/react-router";
-import { ITEM_CHAT_LIMITS, type ChatAnchorRef, type StoredChatMessage } from "@andy/contracts";
+import {
+  ITEM_CHAT_LIMITS,
+  type ChatAnchorRef,
+  type ChatProposal,
+  type StoredChatMessage,
+} from "@andy/contracts";
 import { Markdown } from "@/components/Markdown";
 import { QueryError } from "@/components/Status";
 import { ActionButton } from "@/components/ui/action-button";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
-import { anchorFromPath, useClearChat, useItemChat, useSendChat } from "@/lib/item-chat";
+import {
+  anchorFromPath,
+  useClearChat,
+  useItemChat,
+  useSendChat,
+  useSettleProposal,
+} from "@/lib/item-chat";
 import { cn } from "@/lib/utils";
+import { CHAT_STARTER, OpenChatContext, useOpenChat, type ChatTarget } from "./chat-opener";
 
 /**
  * Chat with Andy Intelligence (AI-645, ADR-0234): the Chat button and its right-side drawer.
  * It opens on the current page's item (a ticket or epic, an agent task, a milestone) or the
  * project, shown as a chip Andy can clear to talk about the project instead. Each item keeps its
  * own conversation, resumed on open; nothing sends until Andy does. Outside a project there is
- * no button. The copy names no model provider.
+ * no button. The copy names no model provider. The chat can propose actions (AI-646): each is a
+ * card with what it changes and its exact args, and runs only on Confirm.
+ *
+ * AI-647: "Chat about this" on a Needs-you item opens the drawer on that item with one starter,
+ * which sends only when clicked. A link with `chat=1` (the Needs-you email and digest) opens the
+ * drawer on its page's item the same way.
  */
-export function ChatButton({ className }: { className?: string }) {
-  const [open, setOpen] = useState(false);
-  if (!useChatPage()) return null;
+
+/**
+ * The shell's one drawer, opened by the Chat button, "Chat about this" or a `chat=1` link.
+ * Wraps the screens so any of them can open it.
+ */
+export function ChatProvider({ children }: { children: ReactNode }) {
+  const [target, setTarget] = useState<ChatTarget | null>(null);
+  useChatLink(setTarget);
   return (
-    <>
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        className={cn("h-8", className)}
-        onClick={() => setOpen(true)}
-      >
-        Chat
-      </Button>
-      <PageChat open={open} onClose={() => setOpen(false)} />
-    </>
+    <OpenChatContext.Provider value={setTarget}>
+      {children}
+      {target && (
+        <ChatDrawer
+          key={`${target.projectId}:${target.anchor}`}
+          target={target}
+          onClose={() => setTarget(null)}
+        />
+      )}
+    </OpenChatContext.Provider>
   );
+}
+
+/**
+ * A link with `chat=1` opens the drawer on its page's item, once per page visit (AI-647). The
+ * parameter stays in the address, so a reload opens it again.
+ */
+function useChatLink(open: (target: ChatTarget) => void) {
+  const location = useRouterState({ select: (s) => s.location });
+  const chat = (location.search as Record<string, unknown> | null)?.chat;
+  const handled = useRef<string | null>(null);
+  const page = anchorFromPath(location.pathname);
+  const projectId = chat === 1 || chat === "1" ? page?.projectId : undefined;
+  const anchor = page?.anchor;
+  const href = location.href;
+  useEffect(() => {
+    if (!projectId || !anchor || handled.current === href) return;
+    handled.current = href;
+    open({ projectId, anchor, starter: true });
+  }, [projectId, anchor, href, open]);
+}
+
+export function ChatButton({ className }: { className?: string }) {
+  const page = useChatPage();
+  const open = useOpenChat();
+  if (!page) return null;
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      className={cn("h-8", className)}
+      onClick={() => open({ ...page, starter: false })}
+    >
+      Chat
+    </Button>
+  );
+}
+
+/** The phone's header menu entry: the drawer on the current page's item, or null outside one. */
+export function useOpenPageChat(): (() => void) | null {
+  const page = useChatPage();
+  const open = useOpenChat();
+  return page ? () => open({ ...page, starter: false }) : null;
 }
 
 /** The current page's chat anchor, or null outside a project (no Chat there). */
@@ -41,35 +104,17 @@ export function useChatPage() {
   return anchorFromPath(pathname);
 }
 
-/**
- * The drawer on the current page's item, while `open`. The phone opens it from the header menu,
- * as its header has no room for a Chat button.
- */
-export function PageChat({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const page = useChatPage();
-  if (!page || !open) return null;
-  return <ChatDrawer projectId={page.projectId} pageAnchor={page.anchor} onClose={onClose} />;
-}
-
-function ChatDrawer({
-  projectId,
-  pageAnchor,
-  onClose,
-}: {
-  projectId: string;
-  pageAnchor: ChatAnchorRef;
-  onClose: () => void;
-}) {
-  const [anchor, setAnchor] = useState<ChatAnchorRef>(pageAnchor);
-  useEffect(() => setAnchor(pageAnchor), [pageAnchor]);
+function ChatDrawer({ target, onClose }: { target: ChatTarget; onClose: () => void }) {
+  const [anchor, setAnchor] = useState<ChatAnchorRef>(target.anchor);
   return (
     <Sheet open onOpenChange={(o) => !o && onClose()}>
       <SheetContent side="right">
         <SheetTitle>Chat with Andy Intelligence</SheetTitle>
         <Conversation
           key={anchor}
-          projectId={projectId}
+          projectId={target.projectId}
           anchor={anchor}
+          starter={target.starter && anchor === target.anchor}
           onClearAnchor={anchor === "project" ? null : () => setAnchor("project")}
         />
       </SheetContent>
@@ -83,10 +128,12 @@ type ClearChat = ReturnType<typeof useClearChat>;
 function Conversation({
   projectId,
   anchor,
+  starter,
   onClearAnchor,
 }: {
   projectId: string;
   anchor: ChatAnchorRef;
+  starter: boolean;
   onClearAnchor: (() => void) | null;
 }) {
   const view = useItemChat(projectId, anchor);
@@ -103,7 +150,12 @@ function Conversation({
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
       <AnchorChip label={view.data?.label ?? anchor} onClear={onClearAnchor} />
-      <Log messages={messages} streaming={chat.streaming} />
+      <Log messages={messages} streaming={chat.streaming}>
+        {(view.data?.chat?.proposals ?? []).map((p) => (
+          <ProposalCard key={p.id} projectId={projectId} anchor={anchor} proposal={p} />
+        ))}
+      </Log>
+      <Starter show={starter && Boolean(view.data) && messages.length === 0 && !off} chat={chat} />
       <Notices off={off} chat={chat} errors={[chat.error, clear.error, view.error]} />
       <Composer
         id={`chat-${projectId}`}
@@ -112,6 +164,24 @@ function Conversation({
         off={off}
         started={messages.length > 0}
       />
+    </div>
+  );
+}
+
+/** AI-647: the one starter on a "Chat about this" open; one click sends it, opening sent nothing. */
+function Starter({ show, chat }: { show: boolean; chat: SendChat }) {
+  if (!show || chat.sending) return null;
+  return (
+    <div>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="h-11 sm:h-8"
+        onClick={() => void chat.send(CHAT_STARTER)}
+      >
+        {CHAT_STARTER}
+      </Button>
     </div>
   );
 }
@@ -143,9 +213,11 @@ function AnchorChip({ label, onClear }: { label: string; onClear: (() => void) |
 function Log({
   messages,
   streaming,
+  children,
 }: {
   messages: StoredChatMessage[];
   streaming: SendChat["streaming"];
+  children: ReactNode;
 }) {
   return (
     <div className="min-h-0 flex-1 space-y-2 overflow-y-auto text-sm" aria-live="polite">
@@ -160,11 +232,88 @@ function Log({
           </div>
         ),
       )}
+      {children}
       {streaming && (
         <div>
           <p className="font-medium">{streaming.message}</p>
           <p className="text-muted-foreground">{streaming.text || "Writing a reply…"}</p>
         </div>
+      )}
+    </div>
+  );
+}
+
+const SETTLED: Record<ChatProposal["status"], string> = {
+  proposed: "Waiting for you",
+  dropped: "Not offered",
+  confirming: "Running…",
+  done: "Done",
+  failed: "Failed",
+  dismissed: "Dismissed",
+  stale: "Stale",
+};
+
+/**
+ * One proposed action: what it changes in plain words, the model's reason, the exact tool and
+ * args that will run, and Confirm or Dismiss while it waits; after, how it ended.
+ */
+function ProposalCard({
+  projectId,
+  anchor,
+  proposal: p,
+}: {
+  projectId: string;
+  anchor: ChatAnchorRef;
+  proposal: ChatProposal;
+}) {
+  const confirm = useSettleProposal(projectId, anchor, "confirm");
+  const dismiss = useSettleProposal(projectId, anchor, "dismiss");
+  const busy = confirm.isPending || dismiss.isPending;
+  return (
+    <div className="space-y-1 rounded-lg border border-border p-2" aria-label="Proposed action">
+      <p className="font-medium">{p.summary}</p>
+      {p.why && <p className="text-muted-foreground">{p.why}</p>}
+      <pre className="overflow-x-auto rounded-md bg-muted p-2 text-xs">
+        {p.tool} {JSON.stringify(p.args, null, 2)}
+      </pre>
+      {p.status === "proposed" ? (
+        <div className="flex flex-wrap justify-end gap-2">
+          <ActionButton
+            mutation={dismiss}
+            variables={p.id}
+            pending="Dismissing…"
+            done={false}
+            variant="ghost"
+            className="h-11 sm:h-9"
+            disabled={busy}
+          >
+            Dismiss
+          </ActionButton>
+          <ActionButton
+            mutation={confirm}
+            variables={p.id}
+            pending="Running…"
+            done={false}
+            variant="outline"
+            className="h-11 sm:h-9"
+            disabled={busy}
+          >
+            Confirm
+          </ActionButton>
+        </div>
+      ) : (
+        <p
+          role="status"
+          className={cn(
+            "text-xs",
+            p.status === "failed" || p.status === "stale"
+              ? "text-destructive"
+              : "text-muted-foreground",
+          )}
+        >
+          {SETTLED[p.status]}
+          {p.result ? `: ${p.result.replace(/^Dropped: /, "")}` : ""}
+        </p>
       )}
     </div>
   );

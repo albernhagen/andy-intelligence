@@ -367,6 +367,12 @@ export const PARITY: readonly ParityEntry[] = [
     ],
   },
   {
+    action: "Change records: did a merged improvement help? (AI-941)",
+    routes: [`GET ${P}/change-records`, `GET ${P}/change-records/:recordId`],
+    tools: ["list_config_changes", "status"],
+    note: "MCP: `list_config_changes` with `id` (`changeRecord`) or `status: measured`; `status` on a platform fix ticket.",
+  },
+  {
     action: "Needs-you email: configured?, test send",
     routes: ["GET /api/notify/email", "POST /api/notify/email/test"],
     tools: ["set_setting", "test_email"],

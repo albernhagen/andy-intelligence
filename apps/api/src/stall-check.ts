@@ -22,6 +22,8 @@ export function stallCheck(s: Services): StallCheck | null {
     host: s.connection ? new ConnectedCodeHost(s.connection) : null,
     syncs: s.syncer,
     fixer: s.platformFixes,
+    // AI-1065: the open PR pass runs the repair ladder on PR stalls whenever it exists.
+    ladder: Boolean(s.connection && s.merges),
     now: s.now,
   });
   return new StallCheck({

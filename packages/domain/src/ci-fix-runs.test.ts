@@ -19,8 +19,8 @@ import {
   MAX_FIX_SWEEP_PRS,
   failedRequiredChecks,
   fixPrompt,
-  mayFix,
 } from "./ci-fix-runs";
+import { mayFix } from "./fix-may-start";
 import { mayAnswer, openFindingTitles, reviewHasFindings } from "./review-comments";
 import { OpenPrPass } from "./open-pr-pass";
 import { MAX_ACTIVE_RUNS_GLOBAL, MAX_ACTIVE_RUNS_QUOTA_UNKNOWN } from "./dispatch-caps";
@@ -581,6 +581,19 @@ describe("CiFixRuns", () => {
     expect((await comments(pr.ticket.id)).at(-1)).toMatch(
       /checks still fail on PR #40 after 2 fix tasks \(adversarial-review\)\. Open findings: Still missing\./,
     );
+  });
+
+  it("GivenAStalledRedAgentPr_WhenTheLadderAsksForAFix_ThenOneStartsAndASecondLookRaisesNothing", async () => {
+    const pr = await agentPr(40, sha("a"));
+    head(40, sha("a"), [check("ci", "failure", 1), check("e2e", "success")]);
+    const project = (await tracker.getProject(projectId))!;
+    const ticket = (await tracker.getTicket(projectId, pr.ticket.id))!;
+    expect(await fixer.fixStalled(project, ticket)).not.toBeNull();
+    const [fix] = await fixRunsOf(pr.ticket.id);
+    expect(fix!.fixRun).toMatchObject({ headSha: sha("a") });
+    // The one fix ran on that head: no second, and nothing raised to Andy.
+    expect(await fixer.fixStalled(project, ticket)).toBeNull();
+    expect((await tracker.getTicket(projectId, pr.ticket.id))!.needsAttention).toBe(false);
   });
 
   it("GivenAPrThatIsNotAnOpenAgentPrAtThatHead_WhenAChecksFinish_ThenNothingStarts", async () => {

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useParams, useSearch } from "@tanstack/react-router";
-import type { DoAllCluster } from "@andy/contracts";
+import type { ChatAnchorRef, DoAllCluster } from "@andy/contracts";
 import {
   adviceLine,
   needsYouAdvice,
@@ -9,6 +9,7 @@ import {
   type RoutineCluster,
   type WhyYouItem,
 } from "@andy/domain";
+import { ChatAboutThis } from "@/components/chat-opener";
 import { ConfigChanges } from "@/components/ConfigChanges";
 import { SectionProposalsWaiting } from "@/components/inbox/SectionProposals";
 import { useWaitingBreakdowns } from "@/components/EpicBreakdown";
@@ -477,13 +478,39 @@ function whyItem(entry: Entry): { projectId: string; item: WhyYouItem | null } {
   }
 }
 
-/** The picked row's detail, led by its "Why you" line while Autopilot is on (AI-721). */
+/**
+ * What the row's "Chat about this" opens on (AI-647): its ticket or epic, else its project; null
+ * for a blocker with no project.
+ */
+function chatAnchorOfEntry(entry: Entry): { projectId: string; anchor: ChatAnchorRef } | null {
+  switch (entry.kind) {
+    case "ticket":
+      return entry.card.ticket
+        ? { projectId: entry.card.projectId, anchor: `ticket:${entry.card.ticket.key}` }
+        : { projectId: entry.card.projectId, anchor: "project" };
+    case "breakdown":
+      return { projectId: entry.waiting.projectId, anchor: `ticket:${entry.waiting.epicKey}` };
+    case "merge":
+      return { projectId: entry.merge.projectId, anchor: `ticket:${entry.merge.ticketKey}` };
+    default: {
+      const { projectId } = whyItem(entry);
+      return projectId ? { projectId, anchor: "project" } : null;
+    }
+  }
+}
+
+/**
+ * The picked row's detail, led by its "Why you" line while Autopilot is on (AI-721), and "Chat
+ * about this" on its item (AI-647).
+ */
 function Detail({ entry, only }: { entry: Entry; only?: boolean }) {
   const { projectId, item } = whyItem(entry);
+  const chat = chatAnchorOfEntry(entry);
   return (
     <div className="space-y-3">
       <WhyYou projectId={projectId} item={item} />
       <DetailBody entry={entry} only={only} />
+      {chat && <ChatAboutThis projectId={chat.projectId} anchor={chat.anchor} />}
     </div>
   );
 }

@@ -11,6 +11,7 @@ import {
   type HeldAsk,
   type NeedsYouAction,
 } from "@andy/domain";
+import { ChatAboutThis } from "@/components/chat-opener";
 import { nextMove } from "@/components/MoveControls";
 import { REFINE_CHAT_ID } from "@/components/RefineChat";
 import { QueryError } from "@/components/Status";
@@ -53,8 +54,10 @@ export function showsNeedsYouBox(ticket: Ticket): boolean {
  * questions with their recommendation, Accept and Ask me instead (AI-1000); when they are all it
  * misses, Accept the recommendation is the primary, since the refine chat can't settle them.
  * Open questions are their own ask, shown by the question cards. The text renders as safe markdown (AI-543).
+ * "Chat about this" opens the chat drawer on the ticket (AI-647); the inbox, which shows its own
+ * for every row, turns it off with `chat={false}`.
  */
-export function NeedsYouWhy({ ticket }: { ticket: Ticket }) {
+export function NeedsYouWhy({ ticket, chat = true }: { ticket: Ticket; chat?: boolean }) {
   const path = { projectId: ticket.projectId, ticketId: ticket.id };
   const runs = useRuns(path).data;
   const start = useStartRun(path);
@@ -141,6 +144,7 @@ export function NeedsYouWhy({ ticket }: { ticket: Ticket }) {
             <ExternalLink aria-hidden className="size-3.5" />
           </a>
         ))}
+        {chat && <ChatAboutThis projectId={ticket.projectId} anchor={`ticket:${ticket.key}`} />}
       </div>
       {queuedMessage(start.data) && (
         <p role="status" className="text-muted-foreground">

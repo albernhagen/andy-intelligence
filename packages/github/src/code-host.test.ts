@@ -403,6 +403,62 @@ describe("GitHubCodeHost", () => {
       expect(edit).not.toHaveBeenCalled();
     });
 
+    describe("setPullRequestDraft (AI-881)", () => {
+      /** A PR in `state`/`draft`; records each GraphQL call's query and node ID. */
+      function draftHost(pr: { state: string; draft: boolean } | null) {
+        const sent: { query: string; id: unknown }[] = [];
+        const fetch = fakeGitHub({
+          ...installed,
+          [`GET ${R}/pulls/6`]: () =>
+            pr ? json(200, { ...pr, node_id: "PR_node6" }) : json(404, { message: "Not Found" }),
+          "POST /graphql": (init) => {
+            const body = JSON.parse(init?.body as string) as {
+              query: string;
+              variables: { id: unknown };
+            };
+            sent.push({ query: body.query, id: body.variables.id });
+            return json(200, { data: {} });
+          },
+        });
+        return { gh: host(fetch), sent };
+      }
+      const REPO = "albernhagen/andy-intelligence";
+
+      it("GivenAnOpenReadyPr_WhenSetToDraft_ThenItSendsTheDraftMutationWithItsNodeId", async () => {
+        const { gh, sent } = draftHost({ state: "open", draft: false });
+        expect(await gh.setPullRequestDraft(REPO, 6, true)).toBe("written");
+        expect(sent).toHaveLength(1);
+        expect(sent[0]?.query).toContain("convertPullRequestToDraft");
+        expect(sent[0]?.query).not.toContain("markPullRequestReadyForReview");
+        expect(sent[0]?.id).toBe("PR_node6");
+      });
+
+      it("GivenAnOpenDraftPr_WhenSetReady_ThenItSendsTheReadyMutationWithItsNodeId", async () => {
+        const { gh, sent } = draftHost({ state: "open", draft: true });
+        expect(await gh.setPullRequestDraft(REPO, 6, false)).toBe("written");
+        expect(sent).toHaveLength(1);
+        expect(sent[0]?.query).toContain("markPullRequestReadyForReview");
+        expect(sent[0]?.query).not.toContain("convertPullRequestToDraft");
+        expect(sent[0]?.id).toBe("PR_node6");
+      });
+
+      it("GivenAPrAlreadyInThatState_ThenUnchangedAndNoMutation", async () => {
+        const draft = draftHost({ state: "open", draft: true });
+        expect(await draft.gh.setPullRequestDraft(REPO, 6, true)).toBe("unchanged");
+        const ready = draftHost({ state: "open", draft: false });
+        expect(await ready.gh.setPullRequestDraft(REPO, 6, false)).toBe("unchanged");
+        expect([...draft.sent, ...ready.sent]).toHaveLength(0);
+      });
+
+      it("GivenAClosedOrUnknownPr_ThenMissingAndNoMutation", async () => {
+        const closed = draftHost({ state: "closed", draft: false });
+        expect(await closed.gh.setPullRequestDraft(REPO, 6, true)).toBe("missing");
+        const gone = draftHost(null);
+        expect(await gone.gh.setPullRequestDraft(REPO, 6, true)).toBe("missing");
+        expect([...closed.sent, ...gone.sent]).toHaveLength(0);
+      });
+    });
+
     it("GivenAThreePageFileList_WhenListed_ThenRenamesKeptAndMarkedIncomplete", async () => {
       const full = Array.from({ length: 100 }, (_, i) => ({
         filename: `f${i}`,
@@ -594,6 +650,30 @@ describe("GitHubCodeHost", () => {
       );
       // A log over the byte cap is dropped, not buffered: the check's summary stands in.
       expect(await host(fetch).checkLog("albernhagen/andy-intelligence", 9, 12)).toBe("too big");
+    });
+
+    it("GivenAFailedWorkflowRun_WhenItsLogIsRead_ThenTheFailedJobsLogEndReturns", async () => {
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/actions/runs/55/jobs`]: () =>
+          json(200, {
+            total_count: 2,
+            jobs: [
+              { id: 3, conclusion: "success" },
+              { id: 4, conclusion: "failure" },
+            ],
+          }),
+        [`GET ${R}/actions/jobs/4/logs`]: () =>
+          new Response(null, { status: 302, headers: { location: "https://logs.example/b4" } }),
+        "GET /b4": () => new Response("setup\nstep 2\nError: sandbox refused"),
+        [`GET ${R}/actions/runs/56/jobs`]: () => json(404, { message: "Not Found" }),
+      });
+      const h = host(fetch);
+      expect(await h.workflowRunLog("albernhagen/andy-intelligence", "55", 22)).toBe(
+        "Error: sandbox refused",
+      );
+      expect(await h.workflowRunLog("albernhagen/andy-intelligence", "56", 100)).toBeNull();
+      expect(await h.workflowRunLog("albernhagen/andy-intelligence", "not-a-run", 100)).toBeNull();
     });
 
     it("GivenACheckWithoutAJobLog_WhenItsLogIsRead_ThenItsSummaryReturnsOrNull", async () => {

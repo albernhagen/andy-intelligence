@@ -59,7 +59,7 @@ import { cn } from "@/lib/utils";
 import { LogoMark } from "@/components/Logo";
 import { WriteProgress } from "@/components/WriteProgress";
 import { NewButton, NewDialog } from "@/components/NewDialog";
-import { ChatButton, PageChat, useChatPage } from "@/components/ChatDrawer";
+import { ChatButton, ChatProvider, useOpenPageChat } from "@/components/ChatDrawer";
 
 /** Extra header controls from outside the router (the signed-in App adds Sign out). */
 export const HeaderEndContext = createContext<ReactNode>(null);
@@ -75,7 +75,9 @@ export const HeaderEndContext = createContext<ReactNode>(null);
 export function AppShell() {
   return (
     <ProjectKeysProvider>
-      <ShellLayout />
+      <ChatProvider>
+        <ShellLayout />
+      </ChatProvider>
     </ProjectKeysProvider>
   );
 }
@@ -102,7 +104,6 @@ function ShellLayout() {
     setNewOpen(true);
   };
   const openNewTicket = openNew;
-  const [phoneChatOpen, setPhoneChatOpen] = useState(false);
   const links = destinations(scope, section);
   const settings = settingsLinks(scope, pathname);
   const shortcuts = (
@@ -131,14 +132,9 @@ function ShellLayout() {
             <PhonePauseButton scope={scope} />
             <NeedsYouCount />
             <PhoneNewTicket onClick={openNewTicket} />
-            <PhoneMenu
-              settings={settings}
-              headerEnd={headerEnd}
-              onChat={() => setPhoneChatOpen(true)}
-            />
+            <PhoneMenu settings={settings} headerEnd={headerEnd} />
           </div>
         </header>
-        <PageChat open={phoneChatOpen} onClose={() => setPhoneChatOpen(false)} />
         <WriteProgress />
         <NewVersionBanner />
         <LiveUpdatesBanner scope={scope} />
@@ -453,17 +449,9 @@ function PhoneNewTicket({ onClick }: { onClick: () => void }) {
  * The phone's menu (AI-775): Chat in a project (AI-645; the header has no room for its button),
  * the settings pages, the theme and Sign out.
  */
-function PhoneMenu({
-  settings,
-  headerEnd,
-  onChat,
-}: {
-  settings: NavItem[];
-  headerEnd: ReactNode;
-  onChat: () => void;
-}) {
+function PhoneMenu({ settings, headerEnd }: { settings: NavItem[]; headerEnd: ReactNode }) {
   const navigate = useNavigate();
-  const chat = useChatPage() !== null;
+  const onChat = useOpenPageChat();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -476,7 +464,7 @@ function PhoneMenu({
         <Ellipsis aria-hidden className="size-5" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        {chat && (
+        {onChat && (
           <DropdownMenuItem className="min-h-11" onSelect={onChat}>
             Chat
           </DropdownMenuItem>

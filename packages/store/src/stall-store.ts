@@ -1,12 +1,16 @@
 import type { Firestore } from "@google-cloud/firestore";
 import {
   STALL_ACTED_READ_MAX,
+  STALL_CLOSED_READ_MAX,
   STALL_OPEN_READ_MAX,
   Stall,
   type FoundStall,
   type StallAction,
+  type StallLadder,
   type StallStore,
+  ladderOf,
   recordedStalls,
+  sameLadder,
 } from "@andy/contracts";
 import { collections, typedCollection } from "./firestore";
 
@@ -66,6 +70,24 @@ export class FirestoreStallStore implements StallStore {
     });
   }
 
+  /** AI-1065: the ladder's compare-and-set, in one transaction on the stall's record. */
+  async writeLadder(
+    projectId: string,
+    ticketId: string,
+    expected: StallLadder | null,
+    next: StallLadder,
+  ): Promise<boolean> {
+    const ref = this.stalls(projectId).doc(ticketId);
+    return this.db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const row = snap.exists ? snap.data() : undefined;
+      if (!row?.open || row.firstSeenAt !== next.stallSince) return false;
+      if (!sameLadder(ladderOf(row), expected)) return false;
+      tx.set(ref, { ...row, ladder: next });
+      return true;
+    });
+  }
+
   async listActedSince(
     projectId: string,
     since: string,
@@ -75,6 +97,20 @@ export class FirestoreStallStore implements StallStore {
       .where("action.at", ">=", since)
       .orderBy("action.at")
       .limit(Math.min(max, STALL_ACTED_READ_MAX))
+      .get();
+    return snap.docs.map((d) => d.data());
+  }
+
+  /** AI-1065: a range on `closedAt`, served by Firestore's default single-field index. */
+  async listClosedSince(
+    projectId: string,
+    since: string,
+    max = STALL_CLOSED_READ_MAX,
+  ): Promise<Stall[]> {
+    const snap = await this.stalls(projectId)
+      .where("closedAt", ">=", since)
+      .orderBy("closedAt")
+      .limit(Math.min(max, STALL_CLOSED_READ_MAX))
       .get();
     return snap.docs.map((d) => d.data());
   }

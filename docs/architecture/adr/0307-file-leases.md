@@ -1,6 +1,6 @@
 ---
 title: A ticket's build holds a file lease on its touches until its PR merges or closes
-status: accepted, amended by 0335 (a lease blocks only when both sides name known paths)
+status: accepted, amended by 0335 (a lease blocks only when both sides name known paths) and 0511 (a PR waiting only for Andy's merge releases its lease)
 date: 2026-12-13
 amends: 0080 (overlap also counts tickets whose PR is still open, not only builds in flight)
 ---

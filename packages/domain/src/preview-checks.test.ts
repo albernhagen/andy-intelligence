@@ -481,7 +481,8 @@ describe("PreviewCheckReports", () => {
     expect((await ticketOf(ticket.id)).previewCheck).toMatchObject({ checks: 0 });
   });
 
-  it("GivenAPreviewCheckTask_WhenItFails_ThenItIsNotRetriedAndTheTicketIsNotFlagged", async () => {
+  // AI-881: the PR is held as draft until a check passes, so a check with no verdict flags.
+  it("GivenAPreviewCheckTask_WhenItFails_ThenItIsNotRetriedAndTheTicketIsFlagged", async () => {
     const ticket = await prTicket(7);
     await reports.reported(await project(), REPO.fullName, report(7));
     const [check] = await checksOf(ticket.id);
@@ -496,9 +497,60 @@ describe("PreviewCheckReports", () => {
     });
 
     expect(await checksOf(ticket.id)).toHaveLength(1);
-    expect((await ticketOf(ticket.id)).needsAttention).toBe(false);
+    const flagged = await ticketOf(ticket.id);
+    expect(flagged.needsAttention).toBe(true);
+    expect(flagged.needsYouReason).toMatchObject({ kind: "task_failed", step: "preview-check" });
     const said = (await tracker.listEvents(projectId, ticket.id)).map((e) => String(e.body ?? ""));
     expect(said.some((b) => b.startsWith("The preview-check task failed."))).toBe(true);
+    expect(said.some((b) => b.includes("PR #7 stays draft until a preview check passes"))).toBe(
+      true,
+    );
+  });
+
+  it("GivenAPreviewCheckTask_WhenItsVerdictIsRejected_ThenTheTicketIsFlagged", async () => {
+    const ticket = await prTicket(7);
+    await reports.reported(await project(), REPO.fullName, report(7));
+    const [check] = await checksOf(ticket.id);
+    await runs.context(check!.id, check!.executor!);
+
+    await runs.report(check!.id, check!.executor!, {
+      status: "succeeded",
+      summary: "done",
+      tokensIn: 1,
+      tokensOut: 1,
+      costUsd: 0,
+      output: { summary: "?", verdict: "pass", tickets: [], blockers: [] },
+    });
+
+    expect((await store.get(check!.id))?.status).toBe("failed");
+    expect((await ticketOf(ticket.id)).needsAttention).toBe(true);
+  });
+
+  it("GivenAFailedCheckOfAnOlderHead_WhenANewerHeadWasReported_ThenTheTicketIsNotFlagged", async () => {
+    const ticket = await prTicket(7);
+    await reports.reported(await project(), REPO.fullName, report(7));
+    const [check] = await checksOf(ticket.id);
+    await runs.context(check!.id, check!.executor!);
+    await tracker.updateTicket(
+      projectId,
+      ticket.id,
+      {
+        fields: {
+          previewCheck: { ...target(NEWER), checks: 0, at: NOW.toISOString(), cappedAt: null },
+        },
+      },
+      "system",
+    );
+
+    await runs.report(check!.id, check!.executor!, {
+      status: "failed",
+      summary: "The preview never answered.",
+      tokensIn: 1,
+      tokensOut: 1,
+      costUsd: 0,
+    });
+
+    expect((await ticketOf(ticket.id)).needsAttention).toBe(false);
   });
 
   it("GivenAPreviewCheckTask_WhenItReportsAVerdict_ThenTheVerdictIsKeptOnTheRun", async () => {

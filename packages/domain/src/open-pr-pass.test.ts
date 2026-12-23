@@ -197,6 +197,29 @@ describe("OpenPrPass", () => {
     expect(deps.fixer.sweep).toHaveBeenCalledOnce();
   });
 
+  it("GivenTheLadder_WhenPassed_ThenItGetsTheOpenPrsByTicketAfterTheRepairs", async () => {
+    const project = vi.fn(
+      async (_p: Project, _repo: string, _prs: ReadonlyMap<string, PullRequest>) =>
+        [{ ticket: "x" }] as never,
+    );
+    pass = new OpenPrPass({ ...deps, ladder: { project } });
+    const t = await linked(836, (k) => `agent/${k}/abc`);
+    const [result] = await pass.pass();
+    expect(project).toHaveBeenCalledOnce();
+    const prs = project.mock.calls[0]![2];
+    expect(prs.get(t.key)?.number).toBe(836);
+    expect(result!.ladderSteps).toBe(1);
+  });
+
+  it("GivenARedMain_WhenPassed_ThenTheLadderRunsNoStep", async () => {
+    const project = vi.fn(async () => []);
+    pass = new OpenPrPass({ ...deps, ladder: { project } });
+    mainChecks = [{ name: "ci", status: "completed", conclusion: "failure" } as HeadCheck];
+    await linked(836, (k) => `agent/${k}/abc`);
+    await pass.pass();
+    expect(project).not.toHaveBeenCalled();
+  });
+
   it("GivenACleanSessionPr_WhenPassed_ThenTheAutoOfferTakesIt", async () => {
     await linked(828, () => "claude/project-thread-abc");
     const [result] = await pass.pass();

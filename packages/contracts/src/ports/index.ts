@@ -940,6 +940,12 @@ export interface CodeHost {
   ): Promise<WorkflowDispatch | null>;
   /** Null when the run or the repo isn't known. */
   getWorkflowRun(fullName: string, runId: string): Promise<WorkflowRun | null>;
+  /**
+   * The end of a workflow run's log, at most `maxChars` characters (AI-647: a failed agent task's
+   * log for its chat): its first failed job's log, else its last job's. Null when the run, the
+   * repo or a log isn't there. Untrusted text: the task's own tools wrote it.
+   */
+  workflowRunLog(fullName: string, runId: string, maxChars: number): Promise<string | null>;
   /** Asks the code host to stop the run; a finished or unknown run is a no-op. */
   cancelWorkflowRun(fullName: string, runId: string): Promise<void>;
   /** Null when the pull request or the repo isn't known. */
@@ -957,6 +963,16 @@ export interface CodeHost {
     number: number,
     edit: (body: string) => string | null,
   ): Promise<"written" | "unchanged" | "missing" | "skipped">;
+  /**
+   * AI-881: turns an open PR into a draft (`draft: true`) or marks it ready for review. `missing`
+   * when the repo or PR isn't known, the App isn't installed, or the PR isn't open; `unchanged`
+   * when it already is so. Optional: hosts without it leave PRs as they are.
+   */
+  setPullRequestDraft?(
+    fullName: string,
+    number: number,
+    draft: boolean,
+  ): Promise<"written" | "unchanged" | "missing">;
   /** Empty and complete when the repo isn't known. */
   listChangedFiles(fullName: string, number: number): Promise<Listing<ChangedFile>>;
   /**

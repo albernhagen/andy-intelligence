@@ -1,4 +1,4 @@
-import { OpenPrPass, PullRequestGate } from "@andy/domain";
+import { OpenPrPass, PullRequestGate, StallLadder } from "@andy/domain";
 import { gitHubQuotaLow } from "./github/call-meter";
 import { ConnectedCodeHost } from "./github/connection";
 import type { Services } from "./services";
@@ -8,7 +8,8 @@ import type { Services } from "./services";
  * agent PRs to the shared merge queue without judging the queue's entries (the webhook's gate
  * does that), session PRs go through `merge_pr`'s all-clean auto offer, and fixes and updates
  * from main through the shared fix and sync dispatchers. Null without GitHub or the watchdog
- * queue that delivers the pass.
+ * queue that delivers the pass. AI-1065: with the stall store, the pass ends with the repair
+ * ladder on stalled PRs.
  */
 export function openPrPass(s: Services): OpenPrPass | null {
   const queue = s.deps.watchdog?.queue ?? null;
@@ -26,6 +27,7 @@ export function openPrPass(s: Services): OpenPrPass | null {
     (projectId) => s.syncer.next(projectId),
     false,
   );
+  gate.leases = s.fileLeases; // AI-1182: a PR only Andy merges holds no lease.
   return new OpenPrPass({
     tracker: s.tracker,
     host,
@@ -33,6 +35,18 @@ export function openPrPass(s: Services): OpenPrPass | null {
     offerSessionPr: (project, repo, n) => merges.autoOffer(project, repo, n),
     fixer: s.fixer,
     syncer: s.syncer,
+    ladder: s.deps.stalls
+      ? new StallLadder({
+          stalls: s.deps.stalls,
+          tracker: s.tracker,
+          runStore: s.deps.runs,
+          host,
+          fixer: s.fixer,
+          freshBuilds: s.freshBuilds,
+          leases: s.fileLeases,
+          now: s.now,
+        })
+      : null,
     gitHubLimited: () => gitHubQuotaLow(),
     queue,
     now: s.now,

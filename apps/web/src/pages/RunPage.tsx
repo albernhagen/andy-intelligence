@@ -1,4 +1,5 @@
 import { Children, isValidElement, useEffect, useState, type ReactNode } from "react";
+import { ChatAboutThis } from "@/components/chat-opener";
 import { TicketKey } from "@/components/TicketKey";
 import { Link, useParams } from "@tanstack/react-router";
 import { ChevronRight, ExternalLink } from "lucide-react";
@@ -135,14 +136,18 @@ function RunDetail({
           </>
         }
         actions={
-          log && (
-            <Button asChild size="sm" variant="outline" className="h-11 sm:h-8">
-              <a href={log} target="_blank" rel="noopener noreferrer">
-                Open log
-                <ExternalLink aria-hidden className="size-3.5" />
-              </a>
-            </Button>
-          )
+          <>
+            {/* AI-647: the chat drawer on this task; it reads a failed task's log. */}
+            <ChatAboutThis projectId={run.projectId} anchor={`run:${run.id}`} />
+            {log && (
+              <Button asChild size="sm" variant="outline" className="h-11 sm:h-8">
+                <a href={log} target="_blank" rel="noopener noreferrer">
+                  Open log
+                  <ExternalLink aria-hidden className="size-3.5" />
+                </a>
+              </Button>
+            )}
+          </>
         }
       >
         <Badge variant={STATUS_VARIANT[run.status]}>{statusText(run, now)}</Badge>

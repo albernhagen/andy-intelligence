@@ -87,13 +87,19 @@ export class FreshBuilds {
    * that stopped after the mark (the close or the ticket update failed) is resumed by the next
    * press while the ticket is still flagged `fix_cap`.
    */
-  async request(projectId: string, ticketId: string, actor: EventActor): Promise<StartOutcome> {
+  async request(
+    projectId: string,
+    ticketId: string,
+    actor: EventActor,
+    /** AI-1065: the repair ladder's step on a stalled PR, which needs no `fix_cap` flag. */
+    stalled = false,
+  ): Promise<StartOutcome> {
     requireCan(actor, "start_run", projectId);
     const host = this.host;
     if (!host) {
       throw new DomainError("executor_unavailable", "GitHub isn't connected: no PR can be closed");
     }
-    const { ticket, repo, pr, resumed } = await this.target(host, projectId, ticketId);
+    const { ticket, repo, pr, resumed } = await this.target(host, projectId, ticketId, stalled);
     if (!resumed) {
       const { failures, reviews } = await this.failed(host, repo, pr);
       await this.tracker.addComment(
@@ -183,12 +189,13 @@ export class FreshBuilds {
     host: Host,
     projectId: string,
     ticketId: string,
+    stalled: boolean,
   ): Promise<{ ticket: Ticket; repo: string; pr: PullRequest; resumed: boolean }> {
     const project = await this.tracker.getProject(projectId);
     if (!project) throw notFound("project", projectId);
     const ticket = await this.tracker.getTicket(projectId, ticketId);
     if (!ticket) throw notFound("ticket", ticketId);
-    if (!freshBuildFlag(ticket)) {
+    if (!stalled && !freshBuildFlag(ticket)) {
       throw new DomainError("not_acceptable", `${ticket.key} isn't waiting on used-up fix tasks`);
     }
     const events = await this.tracker.listEvents(projectId, ticketId);

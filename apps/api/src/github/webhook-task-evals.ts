@@ -1,10 +1,12 @@
 import type { CodeHostEvent, PullRequest } from "@andy/contracts";
+import type { ChangeRecords } from "@andy/domain";
 import type { Services } from "../services";
 import { bounded } from "./webhook-bounded";
 
 // AI-884 (ADR-0401), split from webhooks.ts (max-lines): a platform PR that changes the agent
 // tool or procedure files gets a task eval run on its head (`TaskEvalService.pullRequestUpdated`
-// checks the repo, draft, fork and changed paths).
+// checks the repo, draft, fork and changed paths). AI-941 (ADR-0507), the same epic's measuring:
+// a closed PR goes to the change records, which record a merged improvement.
 
 /** The PR events that may start a run: opened, reopened, turned ready for review, pushed. */
 const EVAL_RUN_ACTIONS = new Set(["opened", "reopened", "ready_for_review", "synchronize"]);
@@ -14,12 +16,20 @@ type EvalRunStart = (repo: string, pr: PullRequest) => Promise<string>;
 /** The webhook's dep: a PR opened, reopened, turned ready or pushed; resolves to the log line. */
 export interface EvalRunDeps {
   onPullRequestForEvals?: EvalRunStart;
+  /** AI-941: every recorded PR event, after its ticket move; acts on merges. Never throws. */
+  changeRecords?: Pick<ChangeRecords, "pullRequestClosed"> | null;
 }
 
-/** The webhook dep, when the API has task evals; spread into `WebhookDeps`. */
-export function evalRunsOnPrs(taskEvals: Services["taskEvals"]): EvalRunDeps {
-  if (!taskEvals) return {};
-  return { onPullRequestForEvals: (repo, pr) => taskEvals.pullRequestUpdated(repo, pr) };
+/** The webhook deps, when the API has task evals or change records; spread into `WebhookDeps`. */
+export function evalRunsOnPrs(
+  taskEvals: Services["taskEvals"],
+  changeRecords: Services["changeRecords"] = null,
+): EvalRunDeps {
+  if (!taskEvals) return { changeRecords };
+  return {
+    onPullRequestForEvals: (repo, pr) => taskEvals.pullRequestUpdated(repo, pr),
+    changeRecords,
+  };
 }
 
 /**

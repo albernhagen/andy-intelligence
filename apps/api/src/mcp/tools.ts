@@ -28,6 +28,7 @@ import {
   type SystemReviewsPage,
   type WeeklyReviewService,
   type ConfigProposals,
+  type ChangeRecords,
   type Autopilot,
   type ConfigRevert,
   type RoutingSettings,
@@ -146,6 +147,8 @@ export interface ToolDeps {
   systemReviewAlerts?: SystemReviewAlertsReader | null;
   /** Config proposals from review findings (ADR-0097); absent or null: no config tools. */
   configProposals?: ConfigProposals | null;
+  /** Change records (AI-941): shown by `list_config_changes` and `status`; absent: none. */
+  changeRecords?: ChangeRecords | null;
   /** Autopilot (AI-717): its log and Undo; absent or null: no autopilot tools. */
   autopilot?: Autopilot | null;
   /** Do all on routine Needs-you groups (AI-925): `act_on_group`; absent or null: no such tool. */
@@ -255,6 +258,14 @@ export type Run = <T extends object>(fn: () => Promise<T>) => Promise<CallToolRe
 
 /** A tool module's registration; each `tools-*.ts` exports one, listed in `tool-groups.ts`. */
 export type ToolGroup = (server: McpServer, deps: ToolDeps, run: Run) => void;
+
+/**
+ * A tool's registration sets `_meta: CHAT_ACTION_META` to be offered as a Chat with Andy
+ * Intelligence action (AI-646, ADR-0234): the chat can propose it, and Andy's confirm runs this
+ * tool's handler. Default off. Never on merge, promote, rollback, spend caps, routing, secrets,
+ * pause, cancel, archive or settings tools (`neverChatAction`).
+ */
+export const CHAT_ACTION_META = { chatAction: true } as const;
 
 export const summary = (t: Ticket) => ({
   key: t.key,

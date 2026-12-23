@@ -6,8 +6,9 @@ import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } fr
 import { useNavigate, useParams, useRouter, type AnyRouter } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { X } from "lucide-react";
-import { Size, TicketType, type Ticket, type Worker } from "@andy/contracts";
-import { listedMilestoneHold, ticketStatusLine } from "@andy/domain";
+import { Size, TicketType, changeRecordId, type Ticket, type Worker } from "@andy/contracts";
+import { isPlatformFix, listedMilestoneHold, ticketStatusLine } from "@andy/domain";
+import { ChangeRecordLine } from "@/components/ChangeRecords";
 import { Activity } from "@/components/Activity";
 import { boardViewToReturnTo } from "@/lib/board-scroll";
 import { CancelArchiveControls } from "@/components/CancelArchiveControls";
@@ -351,6 +352,10 @@ function Next({ ticket: t }: { ticket: Ticket }) {
         }
       />
       <NeedsYouWhy ticket={t} />
+      {/* AI-941: a platform fix's change record once its PR merged: did it help? */}
+      {isPlatformFix(t) && (
+        <ChangeRecordLine projectId={t.projectId} recordId={changeRecordId({ ticketId: t.id })} />
+      )}
       {/* An epic never moves (ADR-0164), so its Ready checklist decides nothing; past Backlog it is met.
           AI-1008: the Needs-you box already says why, so the line shows only without it. */}
       {t.type !== "epic" && t.stage === "backlog" && !showsNeedsYouBox(t) && (
