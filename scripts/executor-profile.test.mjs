@@ -30,7 +30,14 @@ import {
 const profile = JSON.parse(readFileSync(DEFAULT_PROFILE, "utf8"));
 const ROOT = "/work/proj";
 const build = (step, codeowners = "") =>
-  buildProfile({ profile, step, codeowners, root: ROOT, verifyHost: "app.example.run.app" });
+  buildProfile({
+    profile,
+    step,
+    codeowners,
+    root: ROOT,
+    verifyHost: "app.example.run.app",
+    previewHost: "pr-3---app-preview-abc123-uc.a.run.app",
+  });
 
 describe("buildProfile", () => {
   it("GivenTheSyncStep_WhenBuilt_ThenItGetsExactlyTheBuildsToolsAndSandbox", () => {
@@ -334,32 +341,9 @@ describe("buildProfile", () => {
 });
 
 describe("buildProfile: the preview-check step (AI-878, ADR-0424)", () => {
-  // The entry docs/runbooks/preview-check.md asks Andy to add to profile.json (a kept path).
-  const previewEntry = {
-    allow: ["Read", "Glob", "Grep", "Bash(node /tmp/preview-check/preview-browser.mjs *)"],
-    deny: [
-      "Edit",
-      "Write",
-      "MultiEdit",
-      "NotebookEdit",
-      "WebFetch",
-      "WebSearch",
-      "Task",
-      "Read(//tmp/preview-check/token)",
-    ],
-    sandbox: {
-      enabled: true,
-      failIfUnavailable: true,
-      allowUnsandboxedCommands: false,
-      autoAllowBashIfSandboxed: false,
-      excludedCommands: [],
-      network: {
-        allowedDomains: ["${PREVIEW_HOST}"],
-        strictAllowlist: true,
-        allowManagedDomainsOnly: true,
-      },
-    },
-  };
+  // The profile's own entry (AI-1144): every case below starts from what the executor runs.
+  const previewEntry = profile.steps["preview-check"];
+  const { "preview-check": _omitted, ...stepsWithoutPreview } = profile.steps;
   const HOSTNAME = "pr-3---shop-preview-abc123-uc.a.run.app";
   const withEntry = (entry) => ({
     ...profile,
@@ -374,6 +358,17 @@ describe("buildProfile: the preview-check step (AI-878, ADR-0424)", () => {
       previewHost,
       scan: () => ({ entries: scanEntries, tracked: new Set() }),
     });
+
+  it("GivenTheProfilesEntry_WhenBuilt_ThenItPassesTheSafetyCheckAndKeepsCredentialsOut", () => {
+    const settings = preview();
+    expect(settings.sandbox.filesystem.allowWrite).toEqual(
+      expect.arrayContaining(["/tmp/preview-check/shots", "/tmp/preview-check/tmp"]),
+    );
+    const denied = settings.sandbox.credentials.envVars.map((v) => v.name);
+    expect(denied).toEqual(
+      expect.arrayContaining(["CLAUDE_CODE_OAUTH_TOKEN", "ACTIONS_ID_TOKEN_REQUEST_TOKEN"]),
+    );
+  });
 
   it("GivenThePreviewCheckEntry_WhenBuilt_ThenEditWriteAndWebSearchAreDenied", () => {
     const { allow, deny } = preview().permissions;
@@ -396,7 +391,12 @@ describe("buildProfile: the preview-check step (AI-878, ADR-0424)", () => {
 
   it("GivenNoPreviewCheckEntry_WhenBuilt_ThenThrowsRatherThanRunReadOnly", () => {
     expect(() =>
-      buildProfile({ profile, step: "preview-check", root: ROOT, previewHost: HOSTNAME }),
+      buildProfile({
+        profile: { ...profile, steps: stepsWithoutPreview },
+        step: "preview-check",
+        root: ROOT,
+        previewHost: HOSTNAME,
+      }),
     ).toThrow(/needs its own entry/);
   });
 

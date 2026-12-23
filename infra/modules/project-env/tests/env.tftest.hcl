@@ -153,6 +153,23 @@ run "given_defaults_when_planned_then_main_is_public_preview_is_private_and_rele
   }
 }
 
+run "given_defaults_when_planned_then_preview_check_invokes_the_preview_only" {
+  command = plan
+
+  assert {
+    condition     = google_service_account_iam_member.preview_check_wif[0].member == "principalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/attribute.preview_check/yes"
+    error_message = "The preview check must federate only through attribute.preview_check (ADR-0386)."
+  }
+  assert {
+    condition     = google_cloud_run_v2_service_iam_member.preview_check_invoker[0].name == "example-preview" && google_cloud_run_v2_service_iam_member.preview_check_invoker[0].role == "roles/run.invoker"
+    error_message = "The preview check gets run.invoker on the preview service only."
+  }
+  assert {
+    condition     = google_iam_workload_identity_pool_provider.github.attribute_mapping["attribute.preview_check"] == "assertion.workflow_ref == 'example-owner/example-app/.github/workflows/agent-run.yml@refs/heads/main' && assertion.sub == 'repo:example-owner/example-app:environment:preview-check' ? 'yes' : 'no'"
+    error_message = "attribute.preview_check must be yes only for agent-run.yml on main in environment preview-check."
+  }
+}
+
 run "given_preview_disabled_when_planned_then_no_preview_resources" {
   command = plan
 
@@ -161,7 +178,7 @@ run "given_preview_disabled_when_planned_then_no_preview_resources" {
   }
 
   assert {
-    condition     = length(google_cloud_run_v2_service.preview) == 0 && length(google_service_account.preview_deployer) == 0 && length(google_artifact_registry_repository.images) == 1
+    condition     = length(google_cloud_run_v2_service.preview) == 0 && length(google_service_account.preview_deployer) == 0 && length(google_service_account.preview_check) == 0 && length(google_artifact_registry_repository.images) == 1
     error_message = "preview_enabled = false should plan no preview service, deployer or repo."
   }
 }

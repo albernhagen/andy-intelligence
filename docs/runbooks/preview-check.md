@@ -1,51 +1,36 @@
 # Runbook: turn on the preview-check task
 
-AI-878 (ADR-0424). The scripts are merged; the profile entry and the workflow job are kept paths a build agent can't edit, so Andy adds them. Until then `executor-profile.mjs` refuses the `preview-check` step ("needs its own entry in the profile"), so no such task can run half set up.
+AI-878 (ADR-0424), built in AI-1144. The profile entry (`platform/executor/profile.json` step `preview-check`), the `preview` job in `claude-executor.yml` and the check identity in `infra/modules/project-env` are merged. What is left needs Andy: cloud, GitHub settings and a secret. Do it per managed project with previews (`preview_enabled = true`). Prefix: `GCP_DEV_` for a `dev-and-prod` project (previews live in dev), else `GCP_`.
 
-Before: AI-876's identity is applied (`<service>-pr-check`, runbook `project-env.md`), and the repo has the `preview-check` environment limited to `main`. Set the `GCP_PREVIEW_CHECK_SA` variable last (step 3): it turns the reports on.
+## 1. Apply the identity
 
-## 1. Profile entry
+Apply the project's root (runbook `project-env.md`). For the environment with previews the plan adds 3 (`<service>-pr-check`, its federation grant, `run.invoker` on `<service>-preview`) and changes the provider in place (attribute `preview_check`). Anything else is drift: stop.
 
-Add to `steps` in `platform/executor/profile.json`:
+## 2. Create the GitHub environment `preview-check`
 
-```json
-"preview-check": {
-  "$comment": "AI-878, ADR-0424: a headless browser on one PR preview. Bash only for the browser runner, in the sandbox, network to the preview host only; executor-profile.mjs refuses this entry if it is loosened (previewCheckProblems).",
-  "allow": ["Read", "Glob", "Grep", "Bash(node /tmp/preview-check/preview-browser.mjs *)"],
-  "deny": ["Edit", "Write", "MultiEdit", "NotebookEdit", "WebFetch", "WebSearch", "Task", "Read(//tmp/preview-check/token)"],
-  "sandbox": {
-    "enabled": true,
-    "failIfUnavailable": true,
-    "allowUnsandboxedCommands": false,
-    "autoAllowBashIfSandboxed": false,
-    "excludedCommands": [],
-    "network": { "allowedDomains": ["${PREVIEW_HOST}"], "strictAllowlist": true, "allowManagedDomainsOnly": true },
-    "filesystem": {
-      "allowWrite": ["/tmp/preview-check/shots"],
-      "allowRead": ["/etc/ssl/certs", "/etc/ssl/openssl.cnf", "/etc/ca-certificates", "/etc/alternatives"],
-      "denyRead": ["~/.claude", "~/.ssh", "~/.config", "/home/runner/work/_temp", "/etc/claude-code"]
-    }
-  }
-}
-```
+Repo → Settings → Environments → New environment → `preview-check`. Deployment branches and tags: Selected branches → add `main`. No reviewers (a check runs unattended). The identity only trusts this environment, from `agent-run.yml` on `main`.
 
-Also copy the build step's `sandbox.credentials` block (every model, GitHub and runner variable unset) into this entry's `sandbox`.
+## 3. Give it the model credential
 
-`scripts/executor-profile.test.mjs` ("the preview-check step") holds the same entry; keep them equal.
+If the repo keeps `CLAUDE_CODE_OAUTH_TOKEN` (or `ANTHROPIC_API_KEY`) in the `agent` environment rather than as a repo secret, add the same secret to `preview-check`. The `preview` job reads it from its own environment, else the repo; without it the task fails at its first step naming the secret.
 
-## 2. Workflow job (`claude-executor.yml`, then `template/.github/workflows/agent-run.yml`)
+## 4. Set the repo variables, `PREVIEW_CHECK_SA` last
 
-1. **Context job:** accept `step == "preview-check"` only with a `previewCheck` field (`url`, `service`, `pr`, `gitSha`; the run context's `previewCheck`, AI-879); run `node "$RUNNER_TEMP/platform/scripts/executor-preview-check.mjs" --target --url … --service … --pr …` and output its host as `preview_host`. `--service` comes from the caller repo's own variable (`GCP_PREVIEW_SERVICE`, else `GCP_DEV_PREVIEW_SERVICE`, as `preview.yml` picks it), never from the context, and the job stops when the context's `service` differs: the context's URL comes from a PR run's report, which the PR's branch can shape (R-AI-879). A matching service name isn't enough, since anyone can name a service that in their own GCP project: with the check's WIF identity, read that service's own URL from the project's Cloud Run (`gcloud run services describe <service> --region … --format='value(status.url)'`, which needs `run.services.get` on it) and stop unless the context's URL is exactly `https://pr-<n>---` plus that URL's host. Refuse `previewCheck` on any other step.
-2. **Checkout** the PR head at `gitSha`, `persist-credentials: false` (read-only).
-3. **Browser:** `mkdir -p /tmp/preview-check/shots`; copy `scripts/preview-browser.mjs` from the platform checkout there; install `playwright@1.65.2` in that folder and `npx playwright install --with-deps chromium` before the agent.
-4. **Token:** in a job with `environment: preview-check` and `id-token: write`, authenticate with `google-github-actions/auth` (pinned SHA) as `GCP_PREVIEW_CHECK_SA`, `token_format: id_token`, `id_token_audience` the preview service's run.app URL; write it to `/tmp/preview-check/token` (mode 600).
-5. **Profile:** `executor-profile.mjs --step preview-check --preview-host "$PREVIEW_HOST"`; the agent env sets `PREVIEW_ORIGIN=https://$PREVIEW_HOST`, `PREVIEW_ARTIFACTS_DIR=/tmp/preview-check/shots`, `PREVIEW_ID_TOKEN_FILE=/tmp/preview-check/token`. Action flags: `--allowedTools "Read,Glob,Grep,Bash(node /tmp/preview-check/preview-browser.mjs *)" --disallowedTools "Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch,Task"`. Agent step: 10 minutes (`PREVIEW_CHECK_CAP_MINUTES`).
-6. **After the agent** (`if: always()`): run `executor-preview-check.mjs --collect --dir /tmp/preview-check/shots --out "$RUNNER_TEMP/preview-shots" --verdict <structured output>` with `PREVIEW_ID_TOKEN_FILE=/tmp/preview-check/token` set, so it can look for the exact token in the verdict (it fails if that file is gone); then delete the token in its own `if: always()` step; upload `$RUNNER_TEMP/preview-shots` with `actions/upload-artifact` (pinned SHA, 14-day retention); the report job sends the verdict to the control plane, which validates it with `previewCheckVerdictFor`.
+Repo → Settings → Secrets and variables → Actions → Variables, with the prefix, from the root's output `repo_variables`:
 
-## 3. Turn on the reports (AI-879)
+| Variable                      | From                                    |
+| ----------------------------- | --------------------------------------- |
+| `<prefix>PREVIEW_SERVICE_URL` | `preview_service_url` (the run.app URL) |
+| `<prefix>PREVIEW_CHECK_SA`    | `preview_check_email` — last            |
 
-Last, once steps 1 and 2 are merged: set the repo variable `GCP_PREVIEW_CHECK_SA`. From then on `preview.yml` reports each passing preview, and an agent PR's preview starts a check on its own. Without the variable nothing is reported, so a project never starts checks the executor can't run.
+`PREVIEW_CHECK_SA` turns it on: from then on `preview.yml` reports each passing preview, and an agent PR's preview starts a check. Without it nothing is reported, so a project never starts checks it can't run.
 
-## 4. Check it
+## 5. Check it
 
-Run one task against a sample preview: the job log shows the target host, the agent's runner calls, `collected N screenshot(s)`, and the artifact holds the PNGs. A URL for another service or tag must stop the context job.
+The next agent-built PR on the project: its `Preview` run reports the URL; an `agent-run.yml` run with job `preview` shows `Preview check of pr-<n>---…`, the runner calls, `collected N screenshot(s)`, a `preview-shots` artifact, and the PR description gets its "Preview check" table. The `context` job stops on a URL for another service or tag.
+
+## What the job does (reference)
+
+- **context:** accepts `previewCheck` (`url`, `service`, `pr`, `gitSha`) only on step `preview-check` (no branch, at most 40 turns). Reads the repo's own `PREVIEW_SERVICE`, `PREVIEW_SERVICE_URL`, `PREVIEW_CHECK_SA` and `WIF_PROVIDER` (with the prefix) and stops unless the context's service is that service and its URL is exactly `https://pr-<n>---<host of PREVIEW_SERVICE_URL>`. The URL comes from a PR run's report, which the PR's branch can shape (R-AI-879); the repo variable comes from Terraform, so a same-named service in another GCP project can't pass.
+- **preview** (environment `preview-check`, `id-token: write`; the `agent` job doesn't run): checks out the PR head read-only, checks the target again with `executor-preview-check.mjs --service-url`, installs the profile with `--preview-host`, the sandbox and Playwright `1.65.2` with Chromium in `/tmp/preview-check`, mints the ID token (audience: the preview service URL) into `/tmp/preview-check/token` (mode 600), runs the agent for at most 10 minutes (`PREVIEW_CHECK_CAP_MINUTES`) with Read, Glob, Grep and the browser runner only, collects the screenshots the verdict names (and fails the run if the verdict holds the token), deletes the token, uploads `preview-shots` (14 days).
+- **report:** posts the `preview` job's report as for any task.
