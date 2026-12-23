@@ -789,27 +789,10 @@ export class GitHubCodeHost implements CodeHost {
   async checkLog(fullName: string, checkId: number, maxChars: number): Promise<string | null> {
     const client = await this.repoClient(fullName);
     if (!client) return null;
-    // An Actions check run's id is its job's id. GitHub answers with a redirect to the log file:
-    // it is read as a stream, keeping only the end, and dropped past MAX_CHECK_LOG_BYTES
-    // (ADR-0028: the PR's own code writes the log). Any failure (another app's check, an expired
-    // or oversized log) falls back to the check's own summary.
-    try {
-      const signal = AbortSignal.timeout(20_000);
-      const res = await client.octokit.request(
-        "GET /repos/{owner}/{repo}/actions/jobs/{job_id}/logs",
-        { ...client.repo, job_id: checkId, request: { signal, redirect: "manual" } },
-      );
-      const location = res.headers.location;
-      const text =
-        typeof location === "string" && location.startsWith("https://")
-          ? await readTail(await (this.request.fetch ?? fetch)(location, { signal }), maxChars)
-          : typeof res.data === "string"
-            ? res.data
-            : "";
-      if (text.trim() !== "") return text.slice(-maxChars);
-    } catch {
-      // fall through
-    }
+    // An Actions check run's id is its job's id. Any failure (another app's check, an expired or
+    // oversized log) falls back to the check's own summary.
+    const log = await this.jobLog(client, checkId, maxChars);
+    if (log !== null) return log;
     const check = await this.notFoundAsNull(() =>
       client.octokit.request("GET /repos/{owner}/{repo}/check-runs/{check_run_id}", {
         ...client.repo,
@@ -819,6 +802,56 @@ export class GitHubCodeHost implements CodeHost {
     const out = check?.data.output;
     const text = [out?.title, out?.summary, out?.text].filter(Boolean).join("\n\n");
     return text.trim() === "" ? null : text.slice(-maxChars);
+  }
+
+  /**
+   * The end of a job's log, or null. GitHub answers with a redirect to the log file: it is read as
+   * a stream, keeping only the end, and dropped past MAX_CHECK_LOG_BYTES (ADR-0028: the PR's or
+   * the task's own code writes the log). Never throws.
+   */
+  private async jobLog(
+    client: RepoClient,
+    jobId: number,
+    maxChars: number,
+  ): Promise<string | null> {
+    try {
+      const signal = AbortSignal.timeout(20_000);
+      const res = await client.octokit.request(
+        "GET /repos/{owner}/{repo}/actions/jobs/{job_id}/logs",
+        { ...client.repo, job_id: jobId, request: { signal, redirect: "manual" } },
+      );
+      const location = res.headers.location;
+      const text =
+        typeof location === "string" && location.startsWith("https://")
+          ? await readTail(await (this.request.fetch ?? fetch)(location, { signal }), maxChars)
+          : typeof res.data === "string"
+            ? res.data
+            : "";
+      return text.trim() === "" ? null : text.slice(-maxChars);
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * AI-647: one page of the run's latest jobs, then the first failed job's log (else the last
+   * job's): two calls and the log file. Never throws: a failed read answers null.
+   */
+  async workflowRunLog(fullName: string, runId: string, maxChars: number): Promise<string | null> {
+    if (!/^[0-9]{1,20}$/.test(runId)) return null;
+    const client = await this.repoClient(fullName);
+    if (!client) return null;
+    try {
+      const res = await client.octokit.request(
+        "GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs",
+        { ...client.repo, run_id: Number(runId), filter: "latest", per_page: PER_PAGE },
+      );
+      const jobs = res.data.jobs;
+      const job = jobs.find((j) => j.conclusion === "failure") ?? jobs.at(-1);
+      return job ? await this.jobLog(client, Number(job.id), maxChars) : null;
+    } catch {
+      return null;
+    }
   }
 
   async rerunCheck(fullName: string, checkId: number): Promise<boolean> {

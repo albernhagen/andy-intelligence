@@ -135,7 +135,12 @@ describe("the header's PR line", () => {
     await h.router.navigate({ to: `/p/ai/t/${ticket.key}` });
     const panel = await screen.findByRole("dialog", { name: /^AI-1: / });
     const why = await within(panel).findByRole("region", { name: "Why it needs you" });
-    expect(within(why).queryByRole("button")).toBeNull();
+    // AI-647: only "Chat about this", an outline button.
+    expect(
+      within(why)
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual(["Chat about this"]);
     expect(within(why).queryByRole("link")).toBeNull();
     await within(panel).findByRole("region", { name: "Workflow" });
     expect(panel.querySelectorAll("button.bg-primary, a.bg-primary")).toHaveLength(0);

@@ -96,6 +96,7 @@ import {
   releaseAdrHoldsFrom,
 } from "../ports/work-tracker-support";
 import { applyRunPatch, buildRun, newestFirst } from "../ports/run-support";
+import { FakeWorkflowRunLogs } from "./workflow-run-logs";
 
 /** In-memory WorkTracker. Writes are synchronous, so each one is trivially atomic. */
 export class InMemoryWorkTracker implements WorkTracker {
@@ -793,14 +794,7 @@ export class InMemoryCodeHost implements CodeHost {
   setPullRequestDraft = (f: string, n: number, draft: boolean) =>
     prClose.setFakeDraft(this, f, n, draft);
 
-  async getPullRequest(fullName: string, number: number): Promise<PullRequest | null> {
-    if (!(await this.getRepo(fullName))) return null;
-    const pr = this.pullRequests.get(number);
-    if (!pr) return null;
-    const out = structuredClone(pr.pullRequest);
-    if (this.conflictsUnknown.has(out.headSha)) return { ...out, conflicts: null };
-    return { ...out, conflicts: this.conflictsWithDefault.has(out.headSha) };
-  }
+  getPullRequest = (f: string, n: number) => prClose.getFakePr(this, f, n);
 
   /** Seams: `fakeSupersession(host)` (AI-991); closes land in `closedWithComment`. */
   listChangedPatches = (f: string, n: number) => prClose.listFakePatches(this, f, n);
@@ -872,6 +866,8 @@ export class InMemoryCodeHost implements CodeHost {
     return fakeMarkDeferred(this, await this.getRepo(fullName), number, comment);
   }
 
+  readonly runLogs = new FakeWorkflowRunLogs(); // Test seam (AI-647): run logs and reads.
+  workflowRunLog = (_repo: string, runId: string, max: number) => this.runLogs.read(runId, max);
   /** Test seam: check logs by check id. */
   readonly checkLogs = new Map<number, string>();
 

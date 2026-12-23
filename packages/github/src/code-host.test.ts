@@ -652,6 +652,30 @@ describe("GitHubCodeHost", () => {
       expect(await host(fetch).checkLog("albernhagen/andy-intelligence", 9, 12)).toBe("too big");
     });
 
+    it("GivenAFailedWorkflowRun_WhenItsLogIsRead_ThenTheFailedJobsLogEndReturns", async () => {
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/actions/runs/55/jobs`]: () =>
+          json(200, {
+            total_count: 2,
+            jobs: [
+              { id: 3, conclusion: "success" },
+              { id: 4, conclusion: "failure" },
+            ],
+          }),
+        [`GET ${R}/actions/jobs/4/logs`]: () =>
+          new Response(null, { status: 302, headers: { location: "https://logs.example/b4" } }),
+        "GET /b4": () => new Response("setup\nstep 2\nError: sandbox refused"),
+        [`GET ${R}/actions/runs/56/jobs`]: () => json(404, { message: "Not Found" }),
+      });
+      const h = host(fetch);
+      expect(await h.workflowRunLog("albernhagen/andy-intelligence", "55", 22)).toBe(
+        "Error: sandbox refused",
+      );
+      expect(await h.workflowRunLog("albernhagen/andy-intelligence", "56", 100)).toBeNull();
+      expect(await h.workflowRunLog("albernhagen/andy-intelligence", "not-a-run", 100)).toBeNull();
+    });
+
     it("GivenACheckWithoutAJobLog_WhenItsLogIsRead_ThenItsSummaryReturnsOrNull", async () => {
       const fetch = fakeGitHub({
         ...installed,

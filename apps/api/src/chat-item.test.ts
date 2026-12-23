@@ -10,7 +10,7 @@ import {
   ItemChatStreamEvent,
 } from "@andy/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PUBLIC_URL, REPO, githubApp } from "./github/test-app";
+import { PUBLIC_URL, REPO, createdApp, githubApp } from "./github/test-app";
 import { ClientMetadataResolver } from "./mcp/client-metadata";
 import { mcpCaller } from "./mcp/test-client";
 import type { ProjectAccess } from "./project-access";
@@ -169,6 +169,76 @@ describe("chat with Andy Intelligence", () => {
     const second = s.model.calls[1]!;
     expect(second.messages[0]).toMatchObject({ role: "user", content: "why did it fail?" });
     expect(String(second.messages.at(-1)!.content)).toContain("Add login v2");
+  });
+
+  it("GivenAFailedTask_WhenTheOwnerChatsTwice_ThenItsLogTailIsInTheContextAndReadOnce", async () => {
+    const s = await setup();
+    await s.connections.save({ ...createdApp, connectedAt: "2026-12-23T00:00:00Z" });
+    const run = await s.runs.create({
+      projectId: "medi",
+      ticketId: s.ticket.id,
+      step: "build",
+      route: { harness: "claude-code", provider: "claude-sub", model: "sonnet" },
+      tier: "fast",
+      deadline: null,
+      prompt: "x",
+      maxTurns: 1,
+    });
+    await s.runs.update(
+      run.id,
+      { status: "failed", executor: { repo: REPO, ref: "w", externalId: "55" } },
+      ["queued"],
+    );
+    const lines = Array.from({ length: 300 }, (_, i) => `log line ${i}`);
+    s.host.runLogs.logs.set("55", lines.join("\n"));
+
+    await events(await s.send("Explain this and suggest a fix"));
+    await events(await s.send("and now?"));
+    for (const call of s.model.calls) {
+      const content = String(call.messages.at(-1)!.content);
+      expect(content).toContain("Agent task log (last 200 lines");
+      expect(content).toContain("log line 299");
+      expect(content).not.toContain("log line 99\n");
+    }
+    expect(s.host.runLogs.reads).toEqual(["55"]);
+    // The stored log stays on the server.
+    expect((await json(await s.view())).chat.taskLog).toBeUndefined();
+  });
+
+  it("GivenALogReadFailed_WhenTheOwnerChatsLater_ThenItIsReadAgainOnlyAfterTheWait", async () => {
+    const s = await setup();
+    await s.connections.save({ ...createdApp, connectedAt: "2026-12-23T00:00:00Z" });
+    const run = await s.runs.create({
+      projectId: "medi",
+      ticketId: s.ticket.id,
+      step: "build",
+      route: { harness: "claude-code", provider: "claude-sub", model: "sonnet" },
+      tier: "fast",
+      deadline: null,
+      prompt: "x",
+      maxTurns: 1,
+    });
+    await s.runs.update(
+      run.id,
+      { status: "failed", executor: { repo: REPO, ref: "w", externalId: "56" } },
+      ["queued"],
+    );
+
+    // No log yet: the read fails, and the next turn soon after doesn't read again.
+    await events(await s.send("Explain this"));
+    s.host.runLogs.logs.set("56", "late log line");
+    await events(await s.send("and now?"));
+    expect(s.host.runLogs.reads).toEqual(["56"]);
+
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(Date.now() + 5 * 60_000 + 1_000);
+      await events(await s.send("try again?"));
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(s.host.runLogs.reads).toEqual(["56", "56"]);
+    expect(String(s.model.calls.at(-1)!.messages.at(-1)!.content)).toContain("late log line");
   });
 
   it("GivenEachAnchor_WhenTheOwnerChats_ThenEachKeepsItsOwnConversation", async () => {

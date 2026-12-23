@@ -74,6 +74,9 @@ const WEEK_CHANGES_SHOWN = 3;
 
 const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
+/** AI-647: a ticket's or epic's link opens the chat drawer on it; nothing sends until Andy does. */
+const CHAT = "?chat=1";
+
 /**
  * Everything waiting on Andy now, each linked to where he settles it. A source that fails is left
  * out (logged), so one broken reader never stops the digest.
@@ -158,7 +161,7 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
       project: w.projectKey,
       label: `${w.epicKey}: ${w.epicTitle}`,
       line: `Breakdown waiting: ${plural(drafted, "drafted ticket")}${asked ? `, ${plural(asked, "question")}` : ""} to approve or send back`,
-      link: at(w.projectId, `/t/${encodeURIComponent(w.epicKey)}`),
+      link: at(w.projectId, `/t/${encodeURIComponent(w.epicKey)}${CHAT}`),
     });
   }
   if (inbox) {
@@ -172,7 +175,7 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
         label: `${t.key}: ${t.title}`,
         line: needsYouLine(card.questions, t),
         group: card.group,
-        link: at(card.projectId, `/t/${encodeURIComponent(t.key)}`),
+        link: at(card.projectId, `/t/${encodeURIComponent(t.key)}${CHAT}`),
       });
     }
   }
@@ -247,7 +250,7 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
       project: key(m.projectId),
       label: `${m.ticketKey}: ${m.ticketTitle}`,
       line: `PR #${m.prNumber} is clean and waits for your merge`,
-      link: at(m.projectId, `/t/${encodeURIComponent(m.ticketKey)}`),
+      link: at(m.projectId, `/t/${encodeURIComponent(m.ticketKey)}${CHAT}`),
       ...(isHaltingMerge(m) ? { group: "critical" as const } : {}),
     });
   }

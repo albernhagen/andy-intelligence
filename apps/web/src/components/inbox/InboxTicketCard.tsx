@@ -110,7 +110,7 @@ export function InboxTicketCard({
       ) : ticket && needsYouAdvice(ticket) ? (
         // AI-444, AI-473: why it was flagged and what to do, with the ticket page's actions.
         <div className="mt-3 flex-1">
-          <NeedsYouWhy ticket={ticket} />
+          <NeedsYouWhy ticket={ticket} chat={false} />
         </div>
       ) : (
         <p className="mt-3 flex flex-1 items-start gap-2 text-muted-foreground">

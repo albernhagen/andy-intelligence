@@ -106,3 +106,19 @@ export async function setFakeDraft(
   pr.pullRequest.draft = draft;
   return "written";
 }
+
+/** The fake's `getPullRequest`: a copy, with its conflict state from the test seams. */
+export async function getFakePr(
+  host: Pick<FakeHost, "getRepo" | "pullRequests"> & {
+    conflictsUnknown: Set<string>;
+    conflictsWithDefault: Set<string>;
+  },
+  fullName: string,
+  number: number,
+): Promise<PullRequest | null> {
+  const pr = (await host.getRepo(fullName)) ? host.pullRequests.get(number) : undefined;
+  if (!pr) return null;
+  const out = structuredClone(pr.pullRequest);
+  if (host.conflictsUnknown.has(out.headSha)) return { ...out, conflicts: null };
+  return { ...out, conflicts: host.conflictsWithDefault.has(out.headSha) };
+}
