@@ -127,12 +127,14 @@ export interface FinishedMilestone {
  * or after `since`; else null. `tickets` are the milestone's tickets. Pure.
  */
 export function finishedMilestone(
-  milestone: Pick<Milestone, "id" | "name" | "outcome" | "status">,
+  milestone: Pick<Milestone, "id" | "name" | "outcome" | "status" | "markedDone">,
   tickets: readonly Ticket[],
   since: string,
 ): FinishedMilestone | null {
   const epics = milestoneEpics(tickets, milestone.id);
   if (!milestoneDone(milestone, epics)) return null;
+  // AI-783: a milestone Andy marked done with no epics has no finish date to review.
+  if (epics.length === 0) return null;
   const finishedAt = epics.map((e) => e.updatedAt).reduce((a, b) => (a > b ? a : b));
   if (finishedAt < since) return null;
   return {

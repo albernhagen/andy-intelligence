@@ -190,6 +190,20 @@ export function useSetMilestoneStatus(projectId: string) {
   );
 }
 
+/** AI-783: marks a milestone done by hand (or unmarks it); auto-plan skips a done one. */
+export function useSetMilestoneDone(projectId: string) {
+  const api = useApi();
+  return useWrite(
+    async ({ milestoneId, markedDone }: { milestoneId: string; markedDone: boolean }) =>
+      unwrap(
+        await api.PATCH("/api/projects/{projectId}/milestones/{milestoneId}", {
+          params: { path: { projectId, milestoneId } },
+          body: { markedDone },
+        }),
+      ),
+  );
+}
+
 /** Writes or removes (`null`) a milestone's case (ADR-0149); logged like any milestone change. */
 export function useSetMilestoneCase(projectId: string) {
   const api = useApi();

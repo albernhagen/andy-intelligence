@@ -647,6 +647,12 @@ describe("weekly system reviews (AI-588)", () => {
       ).toBeNull();
     });
 
+    it("GivenAMilestoneMarkedDoneWithNoEpics_WhenScanned_ThenItIsSkippedWithoutThrowing", () => {
+      expect(
+        finishedMilestone(milestone({ markedDone: true }), [], "2026-12-07T00:00:00.000Z"),
+      ).toBeNull();
+    });
+
     it("GivenAMilestoneFinishedThisWeek_WhenThePassStartsAReview_ThenItsPromptNamesIt", async () => {
       const listTickets = vi.fn(async (_p: string, f?: { milestoneId?: string }) =>
         f?.milestoneId === "m1" ? [epic()] : [],

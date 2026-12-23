@@ -103,7 +103,7 @@ export function MilestonePage() {
           {m.outcome}
         </Markdown>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <StatusPick projectId={projectId} milestone={m} />
+          <StatusPick projectId={projectId} milestone={m} epicCount={epics.length} />
           <Progress done={m.progress.done} total={m.progress.total} />
           <CountChips counts={m.counts} />
         </div>

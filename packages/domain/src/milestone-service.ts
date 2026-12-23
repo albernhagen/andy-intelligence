@@ -31,7 +31,16 @@ import { requireCan } from "./permissions";
 export const MILESTONE_ENTITY = "milestone";
 
 /** The milestone fields a change can set. `case` (ADR-0149) is an object; `null` clears it. */
-const FIELDS = ["name", "outcome", "order", "status", "case", "spec", "settled"] as const;
+const FIELDS = [
+  "name",
+  "outcome",
+  "order",
+  "status",
+  "case",
+  "spec",
+  "settled",
+  "markedDone",
+] as const;
 type Field = (typeof FIELDS)[number];
 
 export interface NewMilestone {
@@ -53,6 +62,8 @@ export type MilestonePatch = Partial<{
   outcome: string;
   order: number;
   status: MilestoneStatus;
+  /** AI-783: mark it done by hand (finished work with no epics), or false to unmark. */
+  markedDone: boolean;
   /** A new case, or `null` to remove it. */
   case: MilestoneCase | null;
   /** The spec an accepted interview left (AI-452), or `null` to remove it. Not on the API or MCP. */
@@ -362,7 +373,9 @@ export class MilestoneService {
 function valueOf(m: Milestone, field: Field): unknown {
   return field === "case" || field === "spec" || field === "settled"
     ? (m[field] ?? null)
-    : m[field];
+    : field === "markedDone"
+      ? (m.markedDone ?? false)
+      : m[field];
 }
 
 /**

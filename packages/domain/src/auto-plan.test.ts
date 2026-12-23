@@ -101,6 +101,11 @@ describe("auto-plan (AI-546)", () => {
     expect(currentMilestones(ms, [epic("20", "2")], true).map((m) => m.id)).toEqual(["1"]);
   });
 
+  it("GivenAMilestoneMarkedDoneWithNoEpics_WhenCurrentIsAsked_ThenItIsSkipped (AI-783)", () => {
+    const ms = [{ ...milestone("1", 1), markedDone: true }, milestone("2", 2)];
+    expect(currentMilestones(ms, [], true).map((m) => m.id)).toEqual(["2"]);
+  });
+
   it("GivenEpicsWithoutTickets_WhenSwept_ThenEachBreakdownStartsOnce", async () => {
     const { auto, started, project } = setup({
       milestones: [milestone("1", 1)],

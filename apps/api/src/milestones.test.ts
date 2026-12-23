@@ -116,6 +116,24 @@ describe("milestones over REST and MCP (AI-304 parity)", () => {
     expect(logged).toHaveLength(1);
   });
 
+  it("GivenAMilestone_WhenMarkedDoneOverEach_ThenMarkedDoneIsSavedAndUnmarked", async () => {
+    const { rest, mcp } = await setup();
+    const m = (await rest("POST", "/api/projects/ai/milestones", { name: "M0", outcome: "x" }))
+      .json;
+    const viaRest = await rest("PATCH", `/api/projects/ai/milestones/${m.id}`, {
+      markedDone: true,
+    });
+    expect(viaRest.status).toBe(200);
+    expect(viaRest.json.markedDone).toBe(true);
+    const viaMcp = await mcp("edit_milestone", {
+      project: "AI",
+      milestone: m.id,
+      markedDone: false,
+    });
+    expect(viaMcp.isError).toBe(false);
+    expect(viaMcp.data.markedDone).toBeFalsy();
+  });
+
   it("GivenAMilestone_WhenEditedOverEach_ThenTheSameFieldsChangeAndARevertUndoesIt", async () => {
     const { rest, mcp } = await setup();
     const m = (await rest("POST", "/api/projects/ai/milestones", { name: "M4", outcome: "x" }))

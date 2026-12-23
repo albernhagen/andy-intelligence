@@ -55,6 +55,11 @@ export const Milestone = z.object({
   status: MilestoneStatus.default("not_reviewed"),
   /** Why it is worth building (ADR-0149); absent on milestones made before it or without one. */
   case: MilestoneCase.optional(),
+  /**
+   * AI-783: Andy marked it done by hand, for finished work that has no epics (the computed rule
+   * needs at least one). Absent or false: done is computed from its epics.
+   */
+  markedDone: z.boolean().optional(),
   /** Its spec, markdown, from an accepted interview (AI-452, ADR-0182); absent until one. */
   spec: z.string().trim().min(1).max(MILESTONE_SPEC_MAX).optional(),
   /**

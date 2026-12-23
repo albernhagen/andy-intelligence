@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { milestoneOf, milestoneReorder, topLevelOf } from "./milestones";
+import { milestoneDone, milestoneOf, milestoneReorder, topLevelOf } from "./milestones";
 
 /** AI-302: M4.33: Milestone entity and store (ADR-0131). */
 
@@ -86,5 +86,27 @@ describe("milestoneReorder (AI-324)", () => {
 
     expect(milestoneReorder(ms, "m1", 1)).toEqual([]);
     expect(milestoneReorder(ms, "nope", 0)).toEqual([]);
+  });
+});
+
+describe("milestoneDone (AI-783)", () => {
+  it("GivenAnApprovedMilestoneMarkedDoneWithNoEpics_WhenRead_ThenDone", () => {
+    expect(milestoneDone({ status: "approved", markedDone: true }, [])).toBe(true);
+  });
+
+  it("GivenAnApprovedMilestoneWithNoEpicsAndNoMark_WhenRead_ThenNotDone", () => {
+    expect(milestoneDone({ status: "approved" }, [])).toBe(false);
+    expect(milestoneDone({ status: "approved", markedDone: false }, [])).toBe(false);
+  });
+
+  it("GivenAMarkOnAMilestoneThatIsNotApproved_WhenRead_ThenNotDone", () => {
+    expect(milestoneDone({ status: "parked", markedDone: true }, [])).toBe(false);
+  });
+
+  it("GivenEpicsAndNoMark_WhenRead_ThenDoneOnlyWhenEveryEpicIsDone", () => {
+    expect(milestoneDone({ status: "approved" }, [{ stage: "done" }])).toBe(true);
+    expect(
+      milestoneDone({ status: "approved" }, [{ stage: "done" }, { stage: "in_progress" }]),
+    ).toBe(false);
   });
 });

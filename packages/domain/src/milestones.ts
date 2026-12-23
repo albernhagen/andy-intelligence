@@ -96,14 +96,16 @@ export function milestoneEpics<T extends MilestoneEpic>(
 }
 
 /**
- * Whether a milestone is done (computed, never stored; ADR-0131): approved, with at least one
- * epic, and every one Done. `epics` are its epics as `milestoneEpics` returns them.
+ * Whether a milestone is done (ADR-0131): approved, and either marked done by Andy (AI-783, for
+ * finished work with no epics) or with at least one epic, every one Done. `epics` are its epics
+ * as `milestoneEpics` returns them.
  */
 export function milestoneDone(
-  milestone: Pick<Milestone, "status">,
+  milestone: Pick<Milestone, "status" | "markedDone">,
   epics: readonly Pick<Ticket, "stage">[],
 ): boolean {
   return (
-    milestone.status === "approved" && epics.length > 0 && epics.every((e) => e.stage === "done")
+    milestone.status === "approved" &&
+    (milestone.markedDone === true || (epics.length > 0 && epics.every((e) => e.stage === "done")))
   );
 }

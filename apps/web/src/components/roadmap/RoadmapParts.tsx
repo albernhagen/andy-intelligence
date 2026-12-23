@@ -10,8 +10,9 @@ import {
   formatRemainingShort,
 } from "@/components/TicketCostLine";
 import { Badge } from "@/components/ui/badge";
+import { ActionButton } from "@/components/ui/action-button";
 import { Segmented } from "@/components/ui/segmented";
-import { useSetMilestoneStatus } from "@/lib/queries";
+import { useSetMilestoneDone, useSetMilestoneStatus } from "@/lib/queries";
 import type { ChildEpic, Counts, Epic, Milestone } from "@/lib/roadmap";
 import { cn } from "@/lib/utils";
 import { InlineMarkdown } from "@/components/Markdown";
@@ -276,33 +277,75 @@ export function CountChips({ counts }: { counts: Counts }) {
 }
 
 /**
+ * AI-783: marks an approved milestone done by hand, or unmarks it. For finished work with no
+ * epics, which the roadmap can't count as done. Shown for an approved milestone with no epics,
+ * and for any milestone already marked.
+ */
+export function MarkDoneButton({
+  projectId,
+  milestone: m,
+  epicCount,
+}: {
+  projectId: string;
+  milestone: Pick<Milestone, "id" | "name" | "status" | "markedDone">;
+  epicCount: number;
+}) {
+  const set = useSetMilestoneDone(projectId);
+  // A mark stays unmarkable in any status, so parking a milestone can't strand it.
+  if (!m.markedDone && (m.status !== "approved" || epicCount > 0)) return null;
+  return (
+    <span className="inline-flex flex-wrap items-center gap-2">
+      <ActionButton
+        mutation={set}
+        variables={{ milestoneId: m.id, markedDone: !m.markedDone }}
+        variant="outline"
+        size="sm"
+        pending="Saving…"
+        done={false}
+        aria-label={`${m.markedDone ? "Unmark" : "Mark"} ${m.name} done`}
+      >
+        {m.markedDone ? "Unmark done" : "Mark done"}
+      </ActionButton>
+    </span>
+  );
+}
+
+/**
  * The owner's status pick for one milestone (AI-378; the mockup's Approved | Parked): saved on
  * click, the API's refusal shown. Every write goes through the milestone route (AI-304).
  */
 export function StatusPick({
   projectId,
   milestone: m,
+  epicCount,
 }: {
   projectId: string;
-  milestone: Pick<Milestone, "id" | "name" | "status">;
+  milestone: Pick<Milestone, "id" | "name" | "status" | "markedDone">;
+  /** Given, the pick is followed by the hand "Mark done" control (AI-783). */
+  epicCount?: number;
 }) {
   const set = useSetMilestoneStatus(projectId);
   return (
-    <div className={cn("space-y-1", set.isPending && "opacity-60")}>
-      <Segmented
-        label={`Status of ${m.name}`}
-        value={m.status}
-        options={MilestoneStatus.options.map((s) => ({
-          value: s,
-          label: MILESTONE_STATUS[s].label,
-        }))}
-        onChange={(status) => {
-          if (status !== m.status && !set.isPending) set.mutate({ milestoneId: m.id, status });
-        }}
-      />
-      {/* Keyed by the click: a second refusal with the same words is a new alert, so it shows
+    <>
+      <div className={cn("space-y-1", set.isPending && "opacity-60")}>
+        <Segmented
+          label={`Status of ${m.name}`}
+          value={m.status}
+          options={MilestoneStatus.options.map((s) => ({
+            value: s,
+            label: MILESTONE_STATUS[s].label,
+          }))}
+          onChange={(status) => {
+            if (status !== m.status && !set.isPending) set.mutate({ milestoneId: m.id, status });
+          }}
+        />
+        {/* Keyed by the click: a second refusal with the same words is a new alert, so it shows
           and is announced again rather than looking like nothing happened. */}
-      {set.error && <QueryError key={set.submittedAt} error={set.error} />}
-    </div>
+        {set.error && <QueryError key={set.submittedAt} error={set.error} />}
+      </div>
+      {epicCount !== undefined && (
+        <MarkDoneButton projectId={projectId} milestone={m} epicCount={epicCount} />
+      )}
+    </>
   );
 }

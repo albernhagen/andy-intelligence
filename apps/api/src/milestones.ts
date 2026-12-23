@@ -47,6 +47,8 @@ export const PatchMilestone = z
     outcome: z.string().trim().min(1).max(MILESTONE_OUTCOME_MAX).optional(),
     order: z.number().int().min(0).max(10_000).optional(),
     status: MilestoneStatus.optional(),
+    /** AI-783: mark it done by hand, for finished work with no epics; false unmarks it. */
+    markedDone: z.boolean().optional(),
     /** ADR-0149: a new case, or null to remove it. */
     case: MilestoneCase.nullable().optional(),
     reason: Reason,
