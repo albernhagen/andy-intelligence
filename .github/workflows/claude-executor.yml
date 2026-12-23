@@ -934,6 +934,8 @@ jobs:
         env:
           OUTCOME: ${{ steps.claude.outcome }}
           EXECUTION_FILE: ${{ steps.claude.outputs.execution_file }}
+          # AI-1197: a finished result one turn past the cap still counts (executor-report.mjs).
+          MAX_TURNS: ${{ needs.context.outputs.max_turns }}
           REASON: ${{ steps.sandbox_verify.outcome == 'failure' && 'The sandbox check failed, so the agent did not run (a sandboxed Bash call could not write the checkout and .git with credentials unset)' || (steps.claude.outcome == 'skipped' && 'Executor setup failed before the agent ran' || '') }}
           # AI-444 (ADR-0177): the executor, not the ticket, failed before the agent ran (sandbox
           # check, or any other setup step). The ticket then says so.
@@ -1444,6 +1446,8 @@ jobs:
         env:
           OUTCOME: ${{ steps.claude.outcome }}
           EXECUTION_FILE: ${{ steps.claude.outputs.execution_file }}
+          # AI-1197: a finished result one turn past the cap still counts (executor-report.mjs).
+          MAX_TURNS: ${{ needs.context.outputs.max_turns }}
           REASON: ${{ steps.claude.outcome == 'skipped' && 'Executor setup failed before the agent ran' || '' }}
           PLATFORM_FAILURE: ${{ steps.claude.outcome == 'skipped' }}
         run: |

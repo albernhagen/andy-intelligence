@@ -162,7 +162,11 @@ const RULES: readonly {
     pattern: /usage limit|rate[ -]?limit|\bHTTP 429\b|quota|budget (exceeded|reached)/i,
     trusted: true,
   },
-  { cause: "turn_limit", pattern: /error_max_turns|max(imum)?[ -]turns (reached|exceeded)/i },
+  {
+    cause: "turn_limit",
+    pattern:
+      /error_max_turns|max(imum)?[ -]turns (reached|exceeded)|turns, exceeding the configured maximum/i,
+  },
   {
     cause: "sandbox_blocked",
     pattern:

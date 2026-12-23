@@ -336,6 +336,14 @@ describe("classifyFailure (AI-653)", () => {
     ["Agent stopped: error_max_budget_usd", "quota"],
     ["Agent stopped: error_max_turns", "turn_limit"],
     [
+      "Agent stopped: max turns reached after 80 turns (cap 80).\n\nStill fixing the test.",
+      "turn_limit",
+    ],
+    [
+      "Claude reported a successful result after 81 turns, exceeding the configured maximum of 80",
+      "turn_limit",
+    ],
+    [
       "Couldn't install the packages the plan names, so the build didn't start: ERR_PNPM_FETCH_404",
       "setup_failed",
     ],

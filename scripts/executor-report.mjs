@@ -6,7 +6,8 @@
 // send the agent's `structured_output` as `output`; the control plane checks it.
 //
 // Env: OUTCOME (the action step's outcome: success | failure | cancelled | skipped), EXECUTION_FILE
-// (path), REASON (optional one-line reason, used when the agent left no answer), GITHUB_WORKSPACE
+// (path), MAX_TURNS (the step's --max-turns, AI-1197), REASON (optional one-line reason, used when
+// the agent left no answer), GITHUB_WORKSPACE
 // (the checkout: refused edits are sent relative to it, AI-965).
 // Prints the report JSON on one line to stdout.
 import { Buffer } from "node:buffer";
@@ -111,8 +112,34 @@ export function runUsage(result) {
   };
 }
 
+/**
+ * AI-1197: claude-code-action fails its step when a successful result took more turns than
+ * --max-turns (the final structured-output turn can land one past the cap), though the result
+ * itself is finished. Such a result counts only when the step failed (never cancelled), the
+ * result is a non-error `success` with a structured output, and its turns are over `maxTurns`:
+ * exactly the action's own over-cap rule, so a crashed, timed-out or errored run never counts.
+ */
+export function finishedOverTurnCap({ outcome, result, maxTurns }) {
+  if (outcome !== "failure" || !Number.isFinite(maxTurns) || maxTurns <= 0) return false;
+  if (result?.subtype !== "success" || result.is_error !== false) return false;
+  if (result.structured_output === undefined || result.structured_output === null) return false;
+  return Number.isFinite(result.num_turns) && result.num_turns > maxTurns;
+}
+
+/** The executor's line for a run stopped at its turn cap (failure-cause.ts reads it as turn_limit). */
+function turnCapLine(result, maxTurns) {
+  const turns = intOrNull(result?.num_turns);
+  const over = turns !== null && Number.isFinite(maxTurns) && turns > maxTurns;
+  if (result?.subtype !== "error_max_turns" && !over) return null;
+  const counts =
+    turns === null
+      ? ""
+      : ` after ${turns} turns${Number.isFinite(maxTurns) ? ` (cap ${maxTurns})` : ""}`;
+  return `Agent stopped: max turns reached${counts}.`;
+}
+
 /** Builds { status, summary, tokensIn, tokensOut, costUsd, usage?, output?, rateLimits? } for the control plane. */
-export function buildReport({ outcome, messages, reason, workspace }) {
+export function buildReport({ outcome, messages, reason, workspace, maxTurns }) {
   const result = Array.isArray(messages)
     ? messages.findLast((m) => m && typeof m === "object" && m.type === "result")
     : undefined;
@@ -121,9 +148,13 @@ export function buildReport({ outcome, messages, reason, workspace }) {
   const cached =
     (intOrNull(usage.cache_read_input_tokens) ?? 0) +
     (intOrNull(usage.cache_creation_input_tokens) ?? 0);
-  const succeeded = outcome === "success" && result !== undefined && result.is_error !== true;
+  const succeeded =
+    (outcome === "success" && result !== undefined && result.is_error !== true) ||
+    finishedOverTurnCap({ outcome, result, maxTurns });
 
   let summary = typeof result?.result === "string" && result.result !== "" ? result.result : null;
+  const capLine = succeeded ? null : turnCapLine(result, maxTurns);
+  if (capLine !== null) summary = summary === null ? capLine : `${capLine}\n\n${summary}`;
   if (!succeeded && summary === null) {
     summary =
       reason ||
@@ -160,6 +191,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     messages: readMessages(process.env.EXECUTION_FILE),
     reason: process.env.REASON ?? "",
     workspace: process.env.GITHUB_WORKSPACE ?? "",
+    maxTurns: Number.parseInt(process.env.MAX_TURNS ?? "", 10),
   });
   process.stdout.write(`${JSON.stringify(report)}\n`);
 }
