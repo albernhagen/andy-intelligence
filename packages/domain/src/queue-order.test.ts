@@ -4,7 +4,7 @@ import { orderQueue, queueTicketFacts, waitsOnBlocker } from "./queue-order";
 
 const entry = (
   number: number,
-  ticket: { key: string; rank: string; blockedBy?: string[] } | null = null,
+  ticket: { key: string; rank: string; blockedBy?: string[]; urgent?: boolean } | null = null,
 ): MergeQueueEntry => ({
   projectId: "ai",
   number,
@@ -74,6 +74,41 @@ describe("orderQueue", () => {
     expect(numbers(orderQueue(entries))).toEqual([2, 1]);
   });
 
+  it("GivenAnUrgentTicketsPr_WhenOrdered_ThenItComesBeforeHigherRankedPrsThatAreNotUrgent", () => {
+    const entries = [
+      entry(1, { key: "AI-1", rank: "a" }),
+      entry(2, { key: "AI-2", rank: "z", urgent: true }),
+      entry(3),
+    ];
+    expect(numbers(orderQueue(entries))).toEqual([2, 1, 3]);
+  });
+
+  it("GivenAnUrgentPrWithAQueuedBlocker_WhenOrdered_ThenItsBlockerStillMergesFirst", () => {
+    const entries = [
+      entry(1, { key: "AI-1", rank: "a" }),
+      entry(2, { key: "AI-2", rank: "b", urgent: true, blockedBy: ["AI-3"] }),
+      entry(3, { key: "AI-3", rank: "z" }),
+    ];
+    expect(numbers(orderQueue(entries))).toEqual([3, 2, 1]);
+  });
+
+  it("GivenTwoUrgentPrs_WhenOrdered_ThenBoardRankThenStoredOrderAmongThem", () => {
+    const entries = [
+      entry(1, { key: "AI-1", rank: "m", urgent: true }),
+      entry(2, { key: "AI-2", rank: "a" }),
+      entry(3, { key: "AI-3", rank: "c", urgent: true }),
+      entry(4, { key: "AI-4", rank: "c", urgent: true }),
+    ];
+    expect(numbers(orderQueue(entries))).toEqual([3, 4, 1, 2]);
+  });
+
+  it("GivenAStoredEntryWithNoUrgentValue_WhenOrdered_ThenItIsNotUrgent", () => {
+    const old = MergeQueueEntry.parse({ ...entry(1), ticketKey: "AI-1", blockedBy: [], rank: "a" });
+    expect(old.urgent).toBeUndefined();
+    const urgent = entry(2, { key: "AI-2", rank: "z", urgent: true });
+    expect(numbers(orderQueue([old, urgent]))).toEqual([2, 1]);
+  });
+
   it("GivenAnOrderedQueue_WhenParsedAsStored_ThenTheEntriesStayValid", () => {
     const ordered = orderQueue([entry(2, { key: "AI-2", rank: "a", blockedBy: ["AI-1"] })]);
     expect(MergeQueueEntry.parse(ordered[0])).toMatchObject({ ticketKey: "AI-2", rank: "a" });
@@ -107,7 +142,19 @@ describe("waitsOnBlocker", () => {
 
 describe("queueTicketFacts", () => {
   it("GivenNoTicket_WhenRead_ThenNoFacts", () => {
-    expect(queueTicketFacts(null)).toEqual({ ticketKey: null, blockedBy: [], rank: null });
+    expect(queueTicketFacts(null)).toEqual({
+      ticketKey: null,
+      blockedBy: [],
+      rank: null,
+      urgent: false,
+    });
+  });
+
+  it("GivenATicketWithOrWithoutTheUrgentMark_WhenRead_ThenUrgentCopiedAndAbsentIsFalse", () => {
+    expect(queueTicketFacts({ key: "AI-1", rank: "a", blockedBy: [], urgent: true }).urgent).toBe(
+      true,
+    );
+    expect(queueTicketFacts({ key: "AI-1", rank: "a", blockedBy: [] }).urgent).toBe(false);
   });
 
   it("GivenRepeatsSelfAndTooManyBlockersOrALongRank_WhenRead_ThenCutToTheCaps", () => {
