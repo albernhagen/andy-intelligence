@@ -66,6 +66,7 @@ import type { BaselineDriftService } from "../github/baseline-drift";
 import type { BaselineSettingsService } from "../github/baseline-settings";
 import type { BaselineConfigService, TaskEvalService } from "@andy/domain";
 import type { SectionChatService } from "../section-chat-service";
+import type { ItemChatService } from "../chat-item-service";
 import type { EpicDraftService } from "../epic-draft-service";
 import type { PlanChangeDraftService } from "../plan-change-draft-service";
 import type { RefineChatService } from "../refine-chat-service";
@@ -117,6 +118,8 @@ export interface ToolDeps {
   sectionEdits?: SectionEditService;
   /** Ask for changes (AI-742); the app always passes it, unit tests may not. */
   sectionChat?: SectionChatService;
+  /** AI-645: Chat with Andy Intelligence (`chat`, `chat_history`, `chat_reset`). */
+  itemChat?: ItemChatService;
   /** The first fill (AI-741); null without GitHub, absent in unit tests. */
   firstFill?: FirstFillService | null;
   /** The New dialog's sort (AI-916); the app always passes it, unit tests may not. */

@@ -40,7 +40,8 @@ export interface StoredChatTurn<TOutput, TValue> {
   /** Andy's message, as it is stored. */
   message: string;
   system: string;
-  outputTool: ChatOutputTool;
+  /** The tool the model hands structured output back through; none: a reply only (AI-645). */
+  outputTool?: ChatOutputTool;
   /** Hosts the turn may fetch; none: no fetching. */
   hosts: string[];
   /** The conversation as the model sees it. */
@@ -110,7 +111,7 @@ export async function storedChatTurn<TOutput, TValue>(
       maxOutputTokens: t.limits.maxOutputTokens,
       maxFetches: t.limits.maxFetches,
       maxMicroUsd: t.limits.maxMicroUsd - prior.spentMicroUsd,
-      outputTool: t.outputTool,
+      ...(t.outputTool ? { outputTool: t.outputTool } : {}),
       onEvent: (event) => {
         if (event.type === "fetch" && fetched.length < t.limits.fetchedPerTurn) {
           fetched.push({ url: event.url.slice(0, t.limits.url), ok: event.ok });

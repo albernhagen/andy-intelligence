@@ -40,4 +40,10 @@ export const SECTION_PARITY: readonly ParityEntry[] = [
     tools: ["ask_for_changes", "ask_for_changes_settle", "ask_for_changes_reset"],
     note: "The web streams the reply; ask_for_changes returns it whole.",
   },
+  {
+    action: "Chat with Andy Intelligence: send, read, start over, per anchor (AI-645)",
+    routes: [`GET ${P}/chat`, `POST ${P}/chat`, `DELETE ${P}/chat`],
+    tools: ["chat", "chat_history", "chat_reset"],
+    note: "The web streams the reply; chat returns it whole.",
+  },
 ];

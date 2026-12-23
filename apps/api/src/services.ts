@@ -136,6 +136,7 @@ import {
   type AutopilotLog,
   InMemoryTicketCostStore,
   InMemoryDashboardDayStore,
+  InMemoryItemChatStore,
   InMemoryStageMoveStore,
   DIGEST_TIME_ZONE,
   type Ticket,
@@ -156,6 +157,7 @@ import { BASELINE_REF, BASELINE_SOURCE, BaselineProposer } from "./github/regist
 import { CodeHostCatchUpSource } from "./catch-ups";
 import { ChatService } from "./chat-service";
 import { SectionChatService } from "./section-chat-service";
+import { ItemChatService } from "./chat-item-service";
 import { chatSortTurn } from "./new-work";
 import { EpicDraftService } from "./epic-draft-service";
 import { PlanChangeDraftService } from "./plan-change-draft-service";
@@ -327,6 +329,7 @@ export const METERED_READS = {
   dependencyBumps: ["get"],
   catchUps: ["get"],
   autopilotLog: ["get"],
+  itemChats: ["get"],
   projectVersions: ["get"],
   mergeQueues: ["get"],
   fileLeases: ["get"],
@@ -1032,6 +1035,17 @@ export function createServices(raw: AppDeps): Services {
   );
   // AI-742: Ask for changes, the one chat box; proposals become section edits (source chat).
   const sectionChat = new SectionChatService(deps.tracker, sections, sectionEdits, chat, now);
+  // AI-645 (ADR-0234): Chat with Andy Intelligence, one conversation per anchor.
+  const itemChat = new ItemChatService(
+    {
+      tracker: deps.tracker,
+      runs: deps.runs,
+      milestones: deps.milestones ?? null,
+      chats: deps.itemChats ?? new InMemoryItemChatStore(),
+    },
+    chat,
+    now,
+  );
   // AI-741 (ADR-0297): the first fill drafts every empty section; needs GitHub.
   const firstFill: FirstFillService | null = connection
     ? new FirstFillService({
@@ -1539,6 +1553,7 @@ export function createServices(raw: AppDeps): Services {
     sections,
     sectionEdits,
     sectionChat,
+    itemChat,
     firstFill,
     newWork,
     refineChat,
