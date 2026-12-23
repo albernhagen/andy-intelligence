@@ -1,6 +1,7 @@
 import {
   WorkTrackerError,
   InMemoryCodeHost,
+  InMemoryFileLeaseStore,
   InMemoryMergeQueueStore,
   InMemoryRunStore,
   InMemoryWorkTracker,
@@ -11,6 +12,7 @@ import {
   type Ticket,
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { FileLeases } from "./file-leases";
 import { PullRequestGate } from "./gate-service";
 import { MergeQueue } from "./merge-queue";
 import { TicketService } from "./tickets";
@@ -236,5 +238,60 @@ describe("PullRequestGate merge_hold flag (AI-891)", () => {
     );
 
     expect((await ticketNow(ticket)).needsYouReason).toMatchObject({ cause: "fix_cap" });
+  });
+  describe("file lease (AI-1182)", () => {
+    const leased = async (ticket: Ticket) => {
+      const leases = new FileLeases(new InMemoryFileLeaseStore(), now);
+      await leases.acquire(projectId, {
+        ticketId: ticket.id,
+        ticketKey: ticket.key,
+        paths: ["scripts/executor-publish.mjs"],
+      });
+      const g = gate();
+      g.leases = leases;
+      return { g, held: async () => (await leases.held(projectId)).map((l) => l.ticketKey) };
+    };
+
+    it("GivenAGreenProtectedPathPr_WhenAssessed_ThenItsLeaseIsReleased", async () => {
+      const { ticket, pr } = await heldPr(green());
+      const { g, held } = await leased(ticket);
+
+      await g.apply(pushed(pr, "head1", green()), await project());
+
+      expect(await held()).toEqual([]);
+    });
+
+    it("GivenAGreenPrInManualMode_WhenAssessed_ThenItsLeaseIsReleased", async () => {
+      await tracker.updateProject(projectId, { mergeMode: "manual" });
+      const { ticket, pr } = await heldPr(green());
+      host.pullRequests.get(744)!.files.items = [{ path: "apps/web/src/a.ts", previousPath: null }];
+      const { g, held } = await leased(ticket);
+
+      await g.apply(pushed(pr, "head1", green()), await project());
+
+      expect(await held()).toEqual([]);
+    });
+
+    it("GivenAProtectedPathPrWithAFailedCheck_WhenAssessed_ThenItKeepsItsLease", async () => {
+      const { ticket, pr } = await heldPr(green());
+      const { g, held } = await leased(ticket);
+
+      await g.apply(
+        pushed(pr, "head1", [...green().slice(1), check("check", "failure")]),
+        await project(),
+      );
+
+      expect(await held()).toEqual([ticket.key]);
+    });
+
+    it("GivenAReleaseThatFails_WhenAssessed_ThenTheGateStillFlagsThePr", async () => {
+      const { ticket, pr } = await heldPr(green());
+      const g = gate();
+      g.leases = { release: () => Promise.reject(new Error("store down")) };
+
+      await g.apply(pushed(pr, "head1", green()), await project());
+
+      expect((await ticketNow(ticket)).needsYouReason).toMatchObject({ cause: "merge_hold" });
+    });
   });
 });

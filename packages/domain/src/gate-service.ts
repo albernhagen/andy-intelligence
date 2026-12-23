@@ -35,6 +35,8 @@ import {
 import { clearMergeHold, mergeHoldFor, notReadyWhy } from "./merge-hold-flags";
 import { mergeVerdict, type MergeVerdict } from "./merge-verdict";
 import { syncPendingFor } from "./sync-runs";
+import type { FileLeases } from "./file-leases";
+import { agentPrWait } from "./pr-wait";
 import { queueTicketFacts } from "./queue-order";
 import type { TicketService } from "./tickets";
 
@@ -76,6 +78,12 @@ interface AgentPr {
 
 export class PullRequestGate {
   private readonly queue: MergeQueue;
+
+  /**
+   * AI-1182 (ADR-0511): file leases, released once a PR waits only for Andy's merge, so it holds
+   * back no other build; null: leases are left alone.
+   */
+  leases: Pick<FileLeases, "release"> | null = null;
 
   constructor(
     private readonly host: CodeHost,
@@ -194,6 +202,7 @@ export class PullRequestGate {
     );
     const base = { pr: number, runId: run.id };
     log("INFO", "gate assessed", { ...base, reasons: decision.reasons });
+    if (agentPrWait(run)?.kind === "your_merge") await this.releaseLease(run, base);
     if (judged) log("INFO", "merge verdict", { ...base, mode: judged.mode, ...judged.verdict });
     // AI-891: in Needs-you only while Andy can merge it; a fix or an update from main first.
     const notReady = notReadyWhy(decision.reasons, judged?.verdict.reasons ?? null);
@@ -217,6 +226,21 @@ export class PullRequestGate {
     });
     if (offered.result === "merged") return { result: "merged", ...base };
     return { result: offered.result === "queued" ? "queued" : "assessed", ...base };
+  }
+
+  /**
+   * AI-1182: a PR only Andy's merge holds keeps no file lease. Another build may then edit its
+   * files; a conflict on merge goes to the update-from-main task like any other.
+   */
+  private async releaseLease(run: Run, base: { pr: number; runId: string }): Promise<void> {
+    if (!this.leases || !run.ticketId) return;
+    try {
+      if (await this.leases.release(run.projectId, run.ticketId)) {
+        log("INFO", "file lease released: PR waits for Andy's merge", base);
+      }
+    } catch (err) {
+      log("ERROR", "file lease not released", { ...base, error: errorText(err) });
+    }
   }
 
   /** The default branch's tip, for "contains the latest default branch"; null when unread. */
