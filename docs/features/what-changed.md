@@ -15,7 +15,7 @@ Since Andy last looked, what was built, in two groups: **Product** (features and
 
 **How to use:** pick a project, open **Insights** in the sidebar; What changed is the first card. Each entry links to its section on Product or Architecture. Over MCP: `whats_new` with `project` and optional `since`.
 
-**Keeping it current:** a PR that changes a feature updates its Product section (how it works, how to use it), and one that changes a component updates its Architecture section (tech, infra, decisions). That is the existing docs-ship-with-the-change rule (ADR-0022, the table in `AGENTS.md`). A feature's merge that changed code but no section is stored as drift and listed in the weekly summary. Wording for this in the build and ship-pr procedures is AI-929: those files are kept paths only Andy edits. Managed projects get this with no step: it reads the same release notes and the default section layout. Data model: ADR-0287.
+**Keeping it current:** a PR that changes a feature updates its Product section (how it works, how to use it), and one that changes a component updates its Architecture section (tech, infra, decisions). That is the existing docs-ship-with-the-change rule (ADR-0022, the table in `AGENTS.md`). A feature's merge that changed code but no section is stored as drift and listed in the weekly summary. The build and ship-pr procedures (step 3 of each) say so too (AI-929). Managed projects get this with no step: it reads the same release notes and the default section layout. Data model: ADR-0287.
 
 **Not yet:** drift is not yet a finding of the weekly review agent itself, only of the weekly summary, What changed and Insights (AI-928).
 
