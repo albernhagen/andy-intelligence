@@ -1,5 +1,6 @@
 import { generateKeyPairSync } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
+import { CHANGED_PATCH_MAX } from "@andy/contracts";
 import {
   GitHubCodeHost,
   INSTALLATION_CACHE_MS,
@@ -1369,6 +1370,163 @@ describe("GitHubCodeHost", () => {
         "GET /repos/albernhagen/other/installation": () => json(404, { message: "Not Found" }),
       });
       expect(await host(fetch).closeProposal("albernhagen/other", 1, HEAD, "x")).toBe(false);
+    });
+  });
+
+  describe("supersession calls (AI-991)", () => {
+    const R = "/repos/albernhagen/andy-intelligence";
+    const NAME = "albernhagen/andy-intelligence";
+    const HEAD = "a".repeat(40);
+    const TIP = "c".repeat(40);
+    const TRIAL = "d".repeat(40);
+    const pull = (over: Record<string, unknown> = {}) => ({
+      number: 12,
+      state: "open",
+      mergeable: true,
+      merge_commit_sha: TRIAL,
+      head: { ref: "dependabot/npm_and_yarn/vite-7", label: "albernhagen:dependabot/x", sha: HEAD },
+      base: { ref: "main", repo: { default_branch: "main" } },
+      ...over,
+    });
+    const trial = (tree: string, parents = [TIP, HEAD]) =>
+      fakeGitHub({
+        ...installed,
+        [`GET ${R}/pulls/12`]: () => json(200, pull()),
+        [`GET ${R}/git/commits/${TRIAL}`]: () =>
+          json(200, { tree: { sha: tree }, parents: parents.map((sha) => ({ sha })) }),
+        [`GET ${R}/branches/main`]: () =>
+          json(200, { commit: { sha: TIP, commit: { tree: { sha: "e".repeat(40) } } } }),
+      });
+
+    it("GivenATrialMergeOnTheTip_WhenAsked_ThenWhetherItsTreeIsTheTipsOwn", async () => {
+      expect(await host(trial("e".repeat(40))).mergeChangesNothing(NAME, 12, HEAD)).toBe(true);
+      expect(await host(trial("f".repeat(40))).mergeChangesNothing(NAME, 12, HEAD)).toBe(false);
+    });
+
+    it("GivenAStaleTrialMergeOrAMovedHead_WhenAsked_ThenNull", async () => {
+      // Made on an older tip, or on another head.
+      const older = trial("e".repeat(40), ["1".repeat(40), HEAD]);
+      expect(await host(older).mergeChangesNothing(NAME, 12, HEAD)).toBeNull();
+      const other = trial("e".repeat(40), [TIP, "2".repeat(40)]);
+      expect(await host(other).mergeChangesNothing(NAME, 12, HEAD)).toBeNull();
+      expect(
+        await host(trial("e".repeat(40))).mergeChangesNothing(NAME, 12, "b".repeat(40)),
+      ).toBeNull();
+      // Not mergeable yet (no trial merge), or into another branch.
+      for (const over of [
+        { mergeable: null },
+        { merge_commit_sha: null },
+        { base: { ref: "release", repo: { default_branch: "main" } } },
+      ]) {
+        const fetch = fakeGitHub({
+          ...installed,
+          [`GET ${R}/pulls/12`]: () => json(200, pull(over)),
+        });
+        expect(await host(fetch).mergeChangesNothing(NAME, 12, HEAD)).toBeNull();
+      }
+    });
+
+    it("GivenChangedFiles_WhenPatchesListed_ThenEachPatchOrNullWhenLeftOutOrTooLong", async () => {
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/pulls/12/files`]: () =>
+          json(200, [
+            { filename: "package.json", patch: "+x" },
+            { filename: "pnpm-lock.yaml" },
+            { filename: "big.json", patch: "x".repeat(CHANGED_PATCH_MAX + 1) },
+            { filename: "b.ts", previous_filename: "a.ts", patch: "" },
+          ]),
+      });
+      expect(await host(fetch).listChangedPatches(NAME, 12)).toEqual({
+        items: [
+          { path: "package.json", previousPath: null, patch: "+x" },
+          { path: "pnpm-lock.yaml", previousPath: null, patch: null },
+          { path: "big.json", previousPath: null, patch: null },
+          { path: "b.ts", previousPath: "a.ts", patch: "" },
+        ],
+        complete: true,
+      });
+    });
+
+    it("GivenAnOpenPrAtItsHead_WhenClosed_ThenItCommentsAndClosesAndKeepsTheBranch", async () => {
+      const calls: string[] = [];
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/pulls/12`]: () =>
+          json(
+            200,
+            pull({ head: { ref: "dependabot/x", label: "albernhagen:dependabot/x", sha: HEAD } }),
+          ),
+        [`POST ${R}/issues/12/comments`]: () => {
+          calls.push("comment");
+          return json(201, {});
+        },
+        [`PATCH ${R}/pulls/12`]: () => {
+          calls.push("close");
+          return json(200, {});
+        },
+      });
+      expect(await host(fetch).closePullRequest(NAME, 12, HEAD, "Superseded")).toBe(true);
+      expect(calls).toEqual(["close", "comment"]);
+      const deletes = fetch.mock.calls.filter(([, init]) => init?.method === "DELETE");
+      expect(deletes).toEqual([]);
+    });
+
+    it("GivenTheCloseFails_WhenClosed_ThenItThrowsAndNothingIsCommented", async () => {
+      let comments = 0;
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/pulls/12`]: () =>
+          json(
+            200,
+            pull({ head: { ref: "dependabot/x", label: "albernhagen:dependabot/x", sha: HEAD } }),
+          ),
+        [`POST ${R}/issues/12/comments`]: () => {
+          comments++;
+          return json(201, {});
+        },
+        [`PATCH ${R}/pulls/12`]: () => json(502, { message: "Bad Gateway" }),
+      });
+      await expect(host(fetch).closePullRequest(NAME, 12, HEAD, "Superseded")).rejects.toThrow();
+      expect(comments).toBe(0);
+    });
+
+    it("GivenTheCommentFails_WhenClosed_ThenTheCloseStillCounts", async () => {
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/pulls/12`]: () =>
+          json(
+            200,
+            pull({ head: { ref: "dependabot/x", label: "albernhagen:dependabot/x", sha: HEAD } }),
+          ),
+        [`POST ${R}/issues/12/comments`]: () => json(403, { message: "Forbidden" }),
+        [`PATCH ${R}/pulls/12`]: () => json(200, {}),
+      });
+      expect(await host(fetch).closePullRequest(NAME, 12, HEAD, "Superseded")).toBe(true);
+    });
+
+    it.each([
+      ["closed", { state: "closed" }, HEAD],
+      [
+        "from a fork",
+        { head: { ref: "dependabot/x", label: "someone:dependabot/x", sha: HEAD } },
+        HEAD,
+      ],
+      [
+        "moved since",
+        { head: { ref: "dependabot/x", label: "albernhagen:dependabot/x", sha: HEAD } },
+        "b".repeat(40),
+      ],
+    ])("GivenAPr%s_WhenClosed_ThenFalseAndNothingWritten", async (_name, over, expected) => {
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/pulls/12`]: () => json(200, pull(over)),
+      });
+      expect(await host(fetch).closePullRequest(NAME, 12, expected, "x")).toBe(false);
+      const writes = fetch.mock.calls
+        .map(([u, init]) => `${init?.method ?? "GET"} ${new URL(u as string).pathname}`)
+        .filter((p) => !p.startsWith("GET ") && !p.includes("access_tokens"));
+      expect(writes).toEqual([]);
     });
   });
 

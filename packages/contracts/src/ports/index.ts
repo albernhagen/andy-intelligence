@@ -44,6 +44,7 @@ import {
   type AnsweredVia,
   type CodeHostConnection,
   type ChangedFile,
+  type ChangedPatch,
   type FileProposal,
   type AppAccess,
   type BaselineProposal,
@@ -946,6 +947,22 @@ export interface CodeHost {
   /** Empty and complete when the repo isn't known. */
   listChangedFiles(fullName: string, number: number): Promise<Listing<ChangedFile>>;
   /**
+   * The PR's changed files with their patches (AI-991), from as many pages as `listChangedFiles`
+   * reads. Empty and complete when the repo isn't known. Untrusted text.
+   */
+  listChangedPatches(fullName: string, number: number): Promise<Listing<ChangedPatch>>;
+  /**
+   * Whether merging the PR into the default branch now would change no file (AI-991: its change
+   * is already there): the host's trial merge of head `expectedHeadSha` onto the default branch's
+   * current tip has that tip's own content. Null when that can't be shown: no trial merge yet or
+   * a stale one, a conflict, a moved head, a PR not into the default branch, an unknown repo or PR.
+   */
+  mergeChangesNothing(
+    fullName: string,
+    number: number,
+    expectedHeadSha: string,
+  ): Promise<boolean | null>;
+  /**
    * The latest result per check on a commit. With `names`, only checks of those names are read
    * (AI-530): a busy commit carries hundreds of runs, but a verdict needs only its required ones.
    */
@@ -1086,6 +1103,19 @@ export interface CodeHost {
    * branch (AI-113). Null when the App isn't installed. Throws when the repo is empty, the branch
    * already exists or the host refuses; a branch this call created is deleted again.
    */
+  /**
+   * Closes an open pull request, then comments `comment` on it, best effort (AI-991: an unowned PR
+   * whose change is on the default branch or that a newer one replaces). A failed close throws
+   * before any comment, so a retry never repeats it. Its head branch is never deleted.
+   * Refused (false), with nothing written, unless the PR is open, its head is a branch in this
+   * repo and still at `expectedHeadSha`. False too when the repo isn't known.
+   */
+  closePullRequest(
+    fullName: string,
+    number: number,
+    expectedHeadSha: string,
+    comment: string,
+  ): Promise<boolean>;
   proposeFiles(fullName: string, proposal: BaselineProposal): Promise<ProposedPullRequest | null>;
   /**
    * What the App's installation on the repo has accepted (AI-563): whether it may write workflow
