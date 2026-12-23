@@ -12,7 +12,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { RunService } from "./runs";
 import { endedCheck, evalRunsLink } from "./task-eval-checks";
 import { TASK_EVAL_CASES_DIR } from "./task-eval-case-files";
-import { reportingOnly } from "./task-eval-report-only";
+import { reportOnly, reportingOnly } from "./task-eval-report-only";
+import { forPr } from "./task-eval-prs";
 import { TaskEvalService } from "./task-evals";
 import { WorkflowExecutor, buildOutput } from "./test-executor";
 
@@ -409,6 +410,20 @@ describe("the task-evals check text (AI-885)", () => {
     expect(CommitCheck.safeParse(check).success).toBe(true);
     expect(check.summary).toContain("measured main's agent tool");
     expect(check.summary).toContain(`Run: ${run.id}.`);
+  });
+});
+
+describe("which PRs the task-evals check holds (AI-1120)", () => {
+  const failed = endedCheck(taskEvalRun({ status: "stopped", pullRequest: 7 }), null, true);
+
+  it("GivenAPrThatCantBeRead_WhenItsCheckIsPosted_ThenReportOnlyStillLetsItMerge", () => {
+    expect(failed.conclusion).toBe("failure");
+    expect(reportOnly(forPr(null, failed))).toMatchObject({ conclusion: "neutral" });
+    expect(reportOnly(forPr("andy/tweak", failed))).toMatchObject({ conclusion: "neutral" });
+  });
+
+  it("GivenAnImprovePr_WhenItsCheckIsPosted_ThenItHolds", () => {
+    expect(reportOnly(forPr("improve/run-1", failed))).toMatchObject({ conclusion: "failure" });
   });
 });
 

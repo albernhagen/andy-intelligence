@@ -12,8 +12,7 @@ export const TASK_EVALS_HOLD_PRS = false;
 const HOLDS = Symbol("task-evals check holds its PR");
 
 /**
- * AI-1120: the check for an Improve PR (`isImproveBranch`), or for a PR that can't be read: it
- * keeps its real state, so a run in progress or a failed score keeps the PR unmerged.
+ * AI-1120: the check for an Improve PR (`isImproveBranch`): it keeps its real state, so a run in progress or a failed score keeps the PR unmerged.
  */
 export function holding(check: CommitCheck): CommitCheck {
   return Object.assign({ ...check }, { [HOLDS]: true });

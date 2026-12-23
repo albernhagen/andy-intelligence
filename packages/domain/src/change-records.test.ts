@@ -262,8 +262,19 @@ describe("ChangeRecords.merged for Improve PRs (AI-1120)", () => {
   });
 
   it.each([
-    ["names no run", "improve/", [improveRun]],
-    ["names a missing run", "improve/run-9", [improveRun]],
+    ["names no run id", "improve/"],
+    ["names a run that doesn't exist", "improve/run-9"],
+    ["is an ordinary branch name", "improve/docs-typo"],
+    ["has a nested name", "improve/perf/cache"],
+  ])("GivenAnImproveBranchThat %s_WhenItMerges_ThenNoRecordAndNoTicket", async (_case, headRef) => {
+    const { records, store, filed } = setup({ improveRuns: [improveRun] });
+    const pr = { ...improvePr, headRef };
+    expect(await records.merged({ id: "ai" }, "o/p", pr, null, MERGED)).toEqual([]);
+    expect(await store.listForSource("ai", 20)).toEqual([]);
+    expect(filed).toEqual([]);
+  });
+
+  it.each([
     ["names another project's run", "improve/run-42", [{ ...improveRun, projectId: "web" }]],
     [
       "names a run with no expected signal",
@@ -300,7 +311,10 @@ describe("ChangeRecords.merged for Improve PRs (AI-1120)", () => {
   });
 
   it("GivenTheToDoTicketCantBeFiled_WhenTheRecordFails_ThenItDoesNotThrow", async () => {
-    const { records } = setup({ improveRuns: [], failTicket: true });
+    const { records } = setup({
+      improveRuns: [{ ...improveRun, expectedSignal: null }],
+      failTicket: true,
+    });
     await expect(records.merged({ id: "ai" }, "o/p", improvePr, null, MERGED)).resolves.toEqual([]);
   });
 

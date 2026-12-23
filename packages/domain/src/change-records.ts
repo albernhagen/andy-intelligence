@@ -25,6 +25,9 @@ import { isPlatformFix, platformSignature, projectLine, signatureLine } from "./
 import { improveRunIdOf, isImproveBranch } from "./improve-prs";
 import { systemReasonOf } from "./needs-you-reason";
 
+/** AI-1120: an `improve/` branch that names no Improve run, so the PR isn't an Improve PR. */
+class NoImproveRun extends Error {}
+
 /**
  * Change records (AI-941, ADR-0507): did an improvement help? When the PR behind an accepted
  * config proposal (its `agent-rules/` PR) or a platform fix ticket merges into its repo's default
@@ -147,20 +150,23 @@ export class ChangeRecords {
       return created;
     } catch (err) {
       log("ERROR", "change record failed", { pr: pr.number, error: String(err) });
-      if (improve) await this.flagImprove(project.id, pr, err);
+      // A branch that names no Improve run is someone's own `improve/...` branch: logged only.
+      if (improve && !(err instanceof NoImproveRun)) await this.flagImprove(project.id, pr, err);
       return [];
     }
   }
 
   /**
    * AI-1120: the record an Improve PR's merge writes, from the Improve run its branch names: that
-   * run, in this project, with its expected signal. Throws when any of them is missing.
+   * run, in this project, with its expected signal. Throws when any of them is missing;
+   * `NoImproveRun` when the branch names no run that exists, so it isn't an Improve PR.
    */
   private async improveDraft(projectId: string, headRef: string) {
     const runId = improveRunIdOf(headRef);
-    if (!runId) throw new Error(`branch ${headRef} names no Improve run`);
+    if (!runId) throw new NoImproveRun(`branch ${headRef} names no Improve run`);
     const run = await this.deps.runs.get(runId);
-    if (!run || run.projectId !== projectId) {
+    if (!run) throw new NoImproveRun(`branch ${headRef} names no Improve run`);
+    if (run.projectId !== projectId) {
       throw new Error(`Improve run ${runId} not found in project ${projectId}`);
     }
     if (!run.expectedSignal) throw new Error(`Improve run ${runId} has no expected signal`);
@@ -178,8 +184,8 @@ export class ChangeRecords {
 
   /**
    * AI-1120: an Improve PR merged but its change record wasn't written, so nothing will measure
-   * it: a to-do ticket tells Andy. The webhook handles each delivery once, so a failed merge files
-   * one ticket. Never throws: a ticket that can't be filed is logged.
+   * it: a to-do ticket tells Andy. Each failed delivery files one, so a redelivered merge that
+   * fails again can file a second. Never throws: a ticket that can't be filed is logged.
    */
   private async flagImprove(projectId: string, pr: MergedPr, err: unknown): Promise<void> {
     const note = `Improve PR #${pr.number} merged, but its change record wasn't written, so nothing measures whether it helped.`;

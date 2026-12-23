@@ -86,6 +86,7 @@ export async function runCheck(
   ended: boolean,
 ): Promise<CommitCheck> {
   if (run.pullRequest === null) return runningCheck(run, deps.link);
+  // AI-1120: read even while the run goes, so an Improve PR's in-progress check holds it.
   const headRef = await headRefOf(deps.codeHost, deps.repo, run.pullRequest);
   // AI-945: a PR that can't be read counts as an agent's, so a skip fails rather than passes.
   const check = ended
@@ -96,11 +97,12 @@ export async function runCheck(
 
 /**
  * AI-1120: the check as an Improve PR gets it: holding (`holding`), so it stays pending while
- * its run goes and fails when the score drops, even while evals only report on other PRs. A PR
- * that can't be read (`null`) is held too, so an Improve PR never merges unmeasured by mistake.
+ * its run goes and fails when the score drops, even while evals only report on other PRs. Only a
+ * PR known to be an Improve PR is held: one that can't be read (`null`) keeps the report-only
+ * rule (ADR-0480), so a GitHub outage never holds a person's PR.
  */
 export const forPr = (headRef: string | null, check: CommitCheck): CommitCheck =>
-  headRef === null || isImproveBranch(headRef) ? holding(check) : check;
+  headRef !== null && isImproveBranch(headRef) ? holding(check) : check;
 
 /** The PR's head branch; null when the PR can't be read. */
 async function headRefOf(
