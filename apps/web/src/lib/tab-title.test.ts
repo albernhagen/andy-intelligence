@@ -13,6 +13,7 @@ describe("tab title (AI-553)", () => {
     ["/all/board/plan", "Plan · all projects"],
     ["/all/insights", "Insights · all projects"],
     ["/p/ai/insights/metrics", "Metrics · ai"],
+    ["/p/ai/insights/improve", "Improve · ai"],
     ["/p/ai/insights/releases", "Releases · ai"],
     ["/p/ai/product/brief", "Brief · ai"],
     ["/p/ai/m/9b238996", "Milestone · ai"],

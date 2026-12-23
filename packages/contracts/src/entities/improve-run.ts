@@ -162,3 +162,31 @@ export const ImproveRun = z.object({
   runId: Id.nullable().default(null),
 });
 export type ImproveRun = z.infer<typeof ImproveRun>;
+
+/**
+ * AI-1119: how many runs one read returns, newest week first (ADR-0191: a cap on reads before
+ * fan-out). `project`: one project's Insights view (about a quarter of weeks). `allProjects`: per
+ * project under All projects, where every readable project is read.
+ */
+export const IMPROVE_RUN_READ_LIMITS = { project: 12, allProjects: 4 } as const;
+
+/** AI-1119: a chosen problem as Insights and MCP show it: its PR with the link to open it. */
+export const ImproveProblemView = ImproveProblem.extend({
+  pullRequest: ImprovePullRequest.extend({ url: z.url() }).nullable(),
+});
+export type ImproveProblemView = z.infer<typeof ImproveProblemView>;
+
+export const ImproveRunView = ImproveRun.extend({
+  problems: z.array(ImproveProblemView).max(IMPROVE_RUN_LIMITS.problems),
+});
+export type ImproveRunView = z.infer<typeof ImproveRunView>;
+
+/** AI-1119: one project's Improve runs, newest week first, capped; `more`: older runs exist. */
+export const ProjectImproveRuns = z.object({
+  projectId: Id,
+  projectKey: z.string(),
+  projectName: z.string(),
+  runs: z.array(ImproveRunView).max(IMPROVE_RUN_READ_LIMITS.project),
+  more: z.boolean(),
+});
+export type ProjectImproveRuns = z.infer<typeof ProjectImproveRuns>;

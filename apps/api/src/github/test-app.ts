@@ -67,6 +67,7 @@ export function githubApp(
     | "agentTokenSync"
     | "platformSha"
     | "taskEvals"
+    | "improveRuns"
     | "modelCatalogStore"
     | "baselineConfigs"
     | "stalls"

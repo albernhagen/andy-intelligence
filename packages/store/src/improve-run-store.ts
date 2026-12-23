@@ -21,6 +21,13 @@ export class FirestoreImproveRunStore implements ImproveRunStore {
     return (await this.coll(projectId).doc(week).get()).data() ?? null;
   }
 
+  /** AI-1119: newest week first; `week` has Firestore's automatic single-field index. */
+  async list(projectId: string, limit: number): Promise<ImproveRun[]> {
+    if (limit <= 0) return [];
+    const snap = await this.coll(projectId).orderBy("week", "desc").limit(limit).get();
+    return snap.docs.map((d) => d.data());
+  }
+
   async create(run: ImproveRun): Promise<boolean> {
     const r = ImproveRun.parse(run);
     try {

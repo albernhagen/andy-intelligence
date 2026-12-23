@@ -27,6 +27,7 @@ export { apiRoutes as baselineDrift } from "./github/baseline-drift-routes";
 export { apiRoutes as baselineSettings } from "./github/baseline-settings";
 export { apiRoutes as repoChoices } from "./github/repo-choices";
 export { apiRoutes as githubSetup } from "./github/setup";
+export { apiRoutes as improveRuns } from "./improve-runs";
 export { apiRoutes as inFlight } from "./in-flight";
 export { apiRoutes as mcp } from "./mcp";
 export { apiRoutes as merges } from "./merges";

@@ -36,5 +36,15 @@ export function improveRunStoreContract(name: string, make: () => Promise<Improv
       expect(await store.get("other", "2026-12-21")).toBeNull();
       expect(await store.get("ai", "2026-12-14")).toBeNull();
     });
+
+    it("GivenSeveralWeeks_WhenListed_ThenNewestFirstCappedAndOnlyThatProject", async () => {
+      const store = await make();
+      for (const week of ["2026-12-07", "2026-12-21", "2026-12-14"])
+        await store.put(improveRunFixture({ week }));
+      await store.put(improveRunFixture({ projectId: "other", week: "2026-12-28" }));
+      expect((await store.list("ai", 2)).map((r) => r.week)).toEqual(["2026-12-21", "2026-12-14"]);
+      expect(await store.list("ai", 0)).toEqual([]);
+      expect((await store.list("other", 5)).map((r) => r.projectId)).toEqual(["other"]);
+    });
   });
 }

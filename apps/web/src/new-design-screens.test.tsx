@@ -19,6 +19,7 @@ const SCREENS = [
   { name: "List", heading: "Board", path: "/p/ai/board/list", read: "/api/work" },
   { name: "State", heading: "Insights", path: "/p/ai/insights", read: "/system-reviews" },
   { name: "Metrics", heading: "Insights", path: "/p/ai/insights/metrics", read: "/dashboard" },
+  { name: "Improve", heading: "Insights", path: "/p/ai/insights/improve", read: "/improve-runs" },
   { name: "GitHub", heading: "GitHub", path: "/settings/github", read: "/api/github" },
 ] as const;
 
