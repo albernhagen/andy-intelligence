@@ -65,6 +65,8 @@ export const STALL_CHECK_PATH = "/stalls/check";
 export const SETTINGS_RETRY_PATH = "/projects/:projectId/settings-retry/:attempt";
 /** A project's automatic platform files update tried once more after a passing cause (AI-1059). */
 export const UPDATE_RETRY_PATH = "/projects/:projectId/update-retry";
+/** The source repo's ruleset check after a PR merged, queued by the webhook (AI-1141). */
+export const SOURCE_RULESET_PATH = "/github/source-ruleset/:number/:sha";
 /** Verified watchdog calls per instance per minute (max 2 instances; ADR-0028). */
 export const RUN_WATCHDOG_RATE_LIMIT = 30;
 
@@ -139,6 +141,8 @@ export interface RunWatchdogDeps extends FollowUpDeps {
   settingsRetry?: Pick<BaselineSettingsService, "retry">;
   /** AI-1059: a project's one automatic update retry; its route is absent when unset. */
   updateRetry?: Pick<BaselineDriftService, "retryUpdate">;
+  /** AI-1141: the source's ruleset check after a merge; throws to be delivered again. */
+  sourceRuleset?: ((pr: { number: number; mergeSha: string }) => Promise<unknown>) | null;
   /** Weekly summaries (AI-593), written after each weekly review pass; absent: none. */
   summaries?: Pick<SystemReviewSummaryService, "pass">;
   now?: () => Date;
@@ -168,6 +172,41 @@ function registerUpdateRetry(
     const results = outcomes.map((o) => ({ repo: o.repo, result: o.result }));
     log("INFO", "update retry done", { projectId: projectId.data, results });
     return c.json({ results }, 200);
+  });
+}
+
+/**
+ * AI-1141: the source repo's ruleset check, queued by the merge webhook. A failure answers 503, so
+ * the queue delivers it again until the PR's changed files are read; it is idempotent (one open
+ * ticket, refreshed). Absent when unset.
+ */
+function registerSourceRuleset(
+  app: Hono<AuthEnv>,
+  sourceRuleset: RunWatchdogDeps["sourceRuleset"],
+  verified: (authorization: string | undefined, subject: string) => Promise<boolean>,
+  limiter: FixedWindowLimiter,
+): void {
+  if (!sourceRuleset) return;
+  app.post(SOURCE_RULESET_PATH, async (c) => {
+    if (!(await verified(c.req.header("authorization"), "source-ruleset"))) {
+      return c.json({ error: "unauthenticated" }, 401);
+    }
+    const number = Number(c.req.param("number"));
+    const mergeSha = c.req.param("sha");
+    if (!Number.isInteger(number) || number < 1 || !/^[0-9a-f]{40}$/.test(mergeSha)) {
+      return c.json({ error: "not found" }, 404);
+    }
+    if (!limiter.tryTake()) return c.json({ error: "rate limited" }, 429);
+    try {
+      await sourceRuleset({ number, mergeSha });
+    } catch (err) {
+      log("WARNING", "source ruleset check failed; the queue tries again", {
+        number,
+        error: String(err),
+      });
+      return c.json({ error: "failed" }, 503);
+    }
+    return c.json({ done: true }, 200);
   });
 }
 
@@ -390,6 +429,7 @@ export function registerRunWatchdog(app: Hono<AuthEnv>, deps: RunWatchdogDeps): 
   }
 
   registerUpdateRetry(app, deps.updateRetry, verified, limiter);
+  registerSourceRuleset(app, deps.sourceRuleset, verified, limiter);
 
   const drafts = deps.autopilotDrafts;
   if (drafts) {
@@ -517,6 +557,7 @@ export const publicRoutes: RouteModule = (app, s) => {
     ...(s.autopilotTasks ? { autopilotTasks: s.autopilotTasks } : {}),
     settingsRetry: s.baselineSettings,
     updateRetry: s.baselineDrift,
+    sourceRuleset: s.sourceRuleset,
     ...(s.systemReviewSummaries ? { summaries: s.systemReviewSummaries } : {}),
     dispatch: (projectId) => s.dispatchNext(projectId),
     // AI-917: one project's failure doesn't stop the others; dispatch never throws by design.

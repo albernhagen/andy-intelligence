@@ -381,6 +381,48 @@ describe("dispatch check route (AI-1082)", () => {
   });
 });
 
+describe("source ruleset route (AI-1141)", () => {
+  beforeEach(() => vi.spyOn(console, "log").mockImplementation(() => {}));
+  const SHA = "e".repeat(40);
+
+  function setup(sourceRuleset: () => Promise<unknown>) {
+    const app = new Hono<AuthEnv>();
+    registerRunWatchdog(app, {
+      runs: {} as never,
+      verify: async (jwt) => {
+        if (jwt !== "invoker") throw new Error("bad token");
+      },
+      sourceRuleset,
+    });
+    return (token: string | null = "invoker", sha = SHA) =>
+      app.request(`/github/source-ruleset/7/${sha}`, {
+        method: "POST",
+        headers: token ? { authorization: `Bearer ${token}` } : {},
+      });
+  }
+
+  it("GivenTheInvokersToken_WhenTheCheckArrives_ThenItRunsAndAnswers200", async () => {
+    const run = vi.fn(async () => "AI-1");
+    expect((await setup(run)()).status).toBe(200);
+    expect(run).toHaveBeenCalledWith({ number: 7, mergeSha: SHA });
+  });
+
+  it("GivenTheCheckFails_WhenItArrives_ThenAnswers503SoTheQueueDeliversItAgain", async () => {
+    const run = vi.fn(async () => {
+      throw new Error("HTTP 502");
+    });
+    expect((await setup(run)()).status).toBe(503);
+  });
+
+  it("GivenNoTokenOrABadSha_WhenItArrives_ThenNothingRuns", async () => {
+    const run = vi.fn(async () => null);
+    const call = setup(run);
+    expect((await call(null)).status).toBe(401);
+    expect((await call("invoker", "nope")).status).toBe(404);
+    expect(run).not.toHaveBeenCalled();
+  });
+});
+
 describe("settings retry route (AI-966)", () => {
   beforeEach(() => vi.spyOn(console, "log").mockImplementation(() => {}));
 

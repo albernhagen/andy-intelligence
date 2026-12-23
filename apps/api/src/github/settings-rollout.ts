@@ -26,6 +26,7 @@ import {
 import { RECORD_PATH } from "../../../../platform/baseline/plan.mjs";
 import { parseRecord } from "./baseline-drift";
 import { BASELINE_REF, BASELINE_SOURCE, DATA_NOTE } from "./registration";
+import { SOURCE_NEEDS_YOU_TITLE, SOURCE_RULESET_FILE, sourceRulesetSteps } from "./source-ruleset";
 import { requiredChecks, withPinnedChecks, type Ruleset } from "./settings-checks";
 import {
   limitedAnswer,
@@ -68,6 +69,8 @@ export const ROLLOUT_DEADLINE_MS = 25_000;
  * its `apply` command (adversarial review).
  */
 export const MERGE_FOLLOW_UP_DEADLINE_MS = 8_000;
+/** AI-1141: a queued follow-up has the queue delivery's time (60 s), not the webhook's. */
+export const QUEUED_FOLLOW_UP_DEADLINE_MS = 20_000;
 /**
  * AI-694: dropping stale required checks when an update PR opens runs inside the open (a web
  * request, or the source-moved webhook's auto update), so it gets a short bound of its own.
@@ -201,11 +204,7 @@ export function rolloutRepos(projects: Project[], source = BASELINE_SOURCE): str
   return [...seen.values()].sort((a, b) => a.localeCompare(b));
 }
 
-/** AI-577: the source's own ruleset files; a merged change to one asks Andy to apply it. */
-const SOURCE_RULESET_FILE = /^platform\/baseline\/github\/ruleset-[a-z-]+\.json$/;
-/** No sha in it: one open ticket however many ruleset changes merge before Andy applies them. */
-export const SOURCE_NEEDS_YOU_TITLE = "Apply andy-intelligence's changed ruleset";
-const SOURCE_RULES_URL = `https://github.com/${BASELINE_SOURCE}/settings/rules`;
+export { SOURCE_NEEDS_YOU_TITLE };
 
 /**
  * A merged update PR's source commit prefix (`baseline/update-<sha7>`, or `-<config8>` after it
@@ -442,44 +441,48 @@ export class SettingsRollout {
     mergeSha: string;
     budgetMs?: number;
   }): Promise<string | null> {
-    // Bounded by what's left of the delivery; a redelivery runs this again (it is idempotent: one
-    // open ticket, refreshed), so a skipped or cut-off run is retried from GitHub (adversarial review).
+    // Inline fallback, for when the queue is missing or refused the check: bounded by what's left
+    // of the delivery; a redelivery runs this again (it is idempotent: one open ticket, refreshed).
     const budgetMs = pr.budgetMs ?? MERGE_FOLLOW_UP_DEADLINE_MS;
     if (budgetMs <= 0) {
       log("WARNING", "source ruleset check skipped: no time left; redeliver to retry", pr);
       return null;
     }
+    try {
+      return await this.sourceRulesetTicket(pr, budgetMs);
+    } catch (err) {
+      log("ERROR", "source ruleset needs-you failed", { ...pr, error: String(err) });
+      return null;
+    }
+  }
+
+  /**
+   * AI-1141: the queued source ruleset check, with a queue delivery's time. Throws when the
+   * changed files or the ticket can't be read or written, so the queue delivers it again.
+   */
+  async finishSourceMerge(pr: { number: number; mergeSha: string }): Promise<string | null> {
+    return this.sourceRulesetTicket(pr, QUEUED_FOLLOW_UP_DEADLINE_MS);
+  }
+
+  private async sourceRulesetTicket(
+    pr: { number: number; mergeSha: string },
+    budgetMs: number,
+  ): Promise<string | null> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const files = await Promise.race([
         this.codeHost.listChangedFiles(BASELINE_SOURCE, pr.number),
         new Promise<never>((_, reject) => {
-          timer = setTimeout(
-            () => reject(new Error("changed files not read in time; redeliver to retry")),
-            budgetMs,
-          );
+          timer = setTimeout(() => reject(new Error("changed files not read in time")), budgetMs);
         }),
       ]);
-      clearTimeout(timer);
       const changed = files.items.some(
         (f) => SOURCE_RULESET_FILE.test(f.path) || SOURCE_RULESET_FILE.test(f.previousPath ?? ""),
       );
       if (!changed) return null;
       const project = projectForRepo(await this.tracker.listProjects(), BASELINE_SOURCE);
       if (!project) return null;
-      const cli = `npx -y github:${BASELINE_SOURCE}#${pr.mergeSha}`;
-      const steps = [
-        // AI-945: main requires the App's `task-evals` check; without Checks write nothing posts it.
-        `**First:** check that recent PRs show a \`task-evals\` check. If none do, grant the App **Checks: Read and write** first (runbook \`docs/runbooks/github-app.md\` §13): applying without it blocks every PR.\n\nPR #${pr.number} changed the platform ruleset (merge \`${pr.mergeSha.slice(0, 7)}\`). Managed repos get it automatically when their platform files update PR merges; ${BASELINE_SOURCE}'s own rules stay yours to apply (ADR-0173). Runbook: \`docs/runbooks/onboard-a-repo.md\` §1a.\n\n**From the web:** on [the rulesets page](${SOURCE_RULES_URL}), edit **protect-main** so it matches [\`ruleset-main.json\` at this merge](https://github.com/${BASELINE_SOURCE}/blob/${pr.mergeSha}/platform/baseline/github/ruleset-main.json) (a required check's source app is its \`integration_id\`), and save. **Or** run, from any folder:`,
-        "",
-        "```bash",
-        `${cli} apply ${BASELINE_SOURCE} --dry-run   # differences only in the ruleset; anything else: stop`,
-        `${cli} apply ${BASELINE_SOURCE}`,
-        `${cli} check ${BASELINE_SOURCE} --only ruleset   # exit 0`,
-        "```",
-        "",
-        `Check it on [the rulesets page](${SOURCE_RULES_URL}), then move this ticket to Done.`,
-      ].join("\n");
+      const steps = sourceRulesetSteps(pr);
       const open = (await this.tracker.listTickets(project.id, { needsAttention: true })).find(
         (t) => t.title === SOURCE_NEEDS_YOU_TITLE && !t.archived && !CLOSED.has(t.stage),
       );
@@ -508,10 +511,8 @@ export class SettingsRollout {
           );
       log("INFO", "source ruleset changed: needs-you ticket", { ...pr, ticket: ticket.key });
       return ticket.key;
-    } catch (err) {
+    } finally {
       clearTimeout(timer);
-      log("ERROR", "source ruleset needs-you failed", { ...pr, error: String(err) });
-      return null;
     }
   }
 
