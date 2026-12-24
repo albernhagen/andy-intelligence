@@ -20,4 +20,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The merge commit and its base, so the check can list the PR's files without a token
+          # (AI-1219: a change to the agent rules template needs a Catch-up answer).
+          fetch-depth: 2
       - uses: ./platform/actions/release-note-check

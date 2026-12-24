@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { check, sourceContext } from "./release-note-check.mjs";
+import { changedFiles, check, sourceContext } from "./release-note-check.mjs";
 
 const event = (body, extra = {}) => ({
   repository: { default_branch: "main" },
@@ -109,6 +109,74 @@ describe("catch-up line (AI-522)", () => {
       source: "albernhagen/andy-intelligence",
       catchUpIds: expect.arrayContaining(["vitest-isolate-false"]),
     });
+  });
+});
+
+describe("agent rules template (AI-1219)", () => {
+  const base = { source: "albernhagen/andy-intelligence", catchUpIds: ["agent-rules-ticket-flow"] };
+  const touched = { ...base, changed: ["template/AGENTS.md.template", "README.md"] };
+  const inSource = (body) => ({
+    ...event(body),
+    repository: { default_branch: "main", full_name: "albernhagen/andy-intelligence" },
+  });
+
+  it.each([
+    ["no line", GOOD],
+    ["a bare none", `${GOOD}\nCatch-up: none`],
+    ["none with only punctuation", `${GOOD}\nCatch-up: none: .`],
+    ["only the template comment", `${GOOD}\nCatch-up: <!-- an id or none -->`],
+  ])("GivenTheTemplateChangedAnd%s_WhenChecked_ThenFailsSayingWhatToAdd", (_, body) => {
+    const result = check(inSource(body), touched);
+    expect(result.ok).toBe(false);
+    const text = result.lines.join("\n");
+    expect(text).toContain("template/AGENTS.md.template");
+    expect(text).toContain("Catch-up: none: wording only");
+  });
+
+  it.each([
+    ["a known id", `${GOOD}\nCatch-up: agent-rules-ticket-flow`],
+    ["none with a reason", `${GOOD}\nCatch-up: none: wording only`],
+    ["none with a dashed reason", `${GOOD}\nCatch-up: none - typo fix`],
+  ])("GivenTheTemplateChangedAnd%s_WhenChecked_ThenOk", (_, body) => {
+    expect(check(inSource(body), touched).ok).toBe(true);
+  });
+
+  it("GivenTheTemplateChangedAndAnUnknownId_WhenChecked_ThenFailsOnTheIdOnly", () => {
+    const result = check(inSource(`${GOOD}\nCatch-up: nope`), touched);
+    expect(result.ok).toBe(false);
+    expect(result.lines.join("\n")).toContain("names nope");
+    expect(result.lines.join("\n")).not.toContain("wording only");
+  });
+
+  it.each([
+    ["other files changed", { ...base, changed: ["README.md"] }],
+    ["the changed files are unknown", { ...base, changed: null }],
+    ["no changed files given", base],
+  ])("GivenNoLineAnd%s_WhenChecked_ThenOkAsBefore", (_, ctx) => {
+    expect(check(inSource(GOOD), ctx).ok).toBe(true);
+  });
+
+  it("GivenAManagedRepoChangingItsTemplatePath_WhenChecked_ThenNotChecked", () => {
+    const managed = { ...event(GOOD), repository: { default_branch: "main", full_name: "a/b" } };
+    expect(check(managed, touched).ok).toBe(true);
+  });
+
+  it("GivenARepoWithTwoCommits_WhenChangedFilesRead_ThenListsTheLastCommitsFiles", () => {
+    const dir = mkdtempSync(join(tmpdir(), "changed-"));
+    const git = (...args) =>
+      execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: dir });
+    git("init", "-q");
+    writeFileSync(join(dir, "a.txt"), "a");
+    git("add", ".");
+    git("commit", "-qm", "one");
+    writeFileSync(join(dir, "b.txt"), "b");
+    git("add", ".");
+    git("commit", "-qm", "two");
+    expect(changedFiles(dir)).toEqual(["b.txt"]);
+  });
+
+  it("GivenADirWithoutGitHistory_WhenChangedFilesRead_ThenNull", () => {
+    expect(changedFiles(mkdtempSync(join(tmpdir(), "nogit-")))).toBeNull();
   });
 });
 
