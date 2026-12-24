@@ -165,6 +165,7 @@ describe("PreviewCheckReports", () => {
   let tracker: InMemoryWorkTracker;
   let store: InMemoryRunStore;
   let host: InMemoryCodeHost;
+  let executor: WorkflowExecutor;
   let runs: RunService;
   let reports: PreviewCheckReports;
   let projectId: string;
@@ -241,7 +242,8 @@ describe("PreviewCheckReports", () => {
     tracker = new InMemoryWorkTracker(() => NOW);
     store = new InMemoryRunStore(() => NOW);
     host = new InMemoryCodeHost([REPO]);
-    runs = new RunService(tracker, store, new WorkflowExecutor(host), () => NOW);
+    executor = new WorkflowExecutor(host);
+    runs = new RunService(tracker, store, executor, () => NOW, null, null, host);
     reports = new PreviewCheckReports({
       tracker,
       runs: store,
@@ -590,5 +592,184 @@ describe("PreviewCheckReports", () => {
     const done = (await store.get(check!.id))!;
     expect(done).toMatchObject({ status: "succeeded", summary: "Preview check failed: It shows." });
     expect(done.previewVerdict?.tickets[0]?.criteria[0]?.result).toBe("fail");
+  });
+
+  // AI-1172: a check that never starts flags its draft PR's ticket, so it doesn't wait silently.
+  describe("a preview check that never starts", () => {
+    const pr = (n: number) => host.pullRequests.get(n)!.pullRequest;
+    const notes = async (ticketId: string) =>
+      (await tracker.listEvents(projectId, ticketId)).map((e) => String(e.body ?? ""));
+    const failDispatch = () =>
+      vi.spyOn(executor, "start").mockRejectedValue(new Error("GitHub answered 502"));
+
+    /** Ticket 7's check held behind ticket 6's on a dial of one; PR #7 is draft. */
+    async function heldCheck() {
+      await tracker.updateProject(projectId, { runsAtOnce: 1 });
+      const busy = await prTicket(6);
+      await reports.reported(await project(), REPO.fullName, report(6));
+      const [first] = await checksOf(busy.id);
+      const ticket = await prTicket(7);
+      pr(7).draft = true;
+      expect((await reports.reported(await project(), REPO.fullName, report(7))).outcome).toBe(
+        "held",
+      );
+      return { ticket, first: first! };
+    }
+
+    it("GivenADraftPrAtTheHead_WhenTheDispatchFails_ThenTheTicketIsFlaggedWithTheErrorAndPr", async () => {
+      const ticket = await prTicket(7);
+      pr(7).draft = true;
+      failDispatch();
+
+      const out = await reports.reported(await project(), REPO.fullName, report(7));
+
+      expect(out.outcome).toBe("ignored");
+      const [check] = await checksOf(ticket.id);
+      const flagged = await ticketOf(ticket.id);
+      expect(flagged.needsYouReason).toMatchObject({
+        kind: "task_failed",
+        step: "preview-check",
+        runId: check!.id,
+      });
+      const note = (await notes(ticket.id)).find((b) => b.includes("never ran"));
+      expect(note).toContain("GitHub answered 502");
+      expect(note).toContain("PR #7 stays draft");
+      expect(note).toContain("re-run the PR's preview deploy or push again");
+    });
+
+    it("GivenAPrThatIsNotDraftClosedOrAtTheHead_WhenTheDispatchFails_ThenTheTicketIsNotFlagged", async () => {
+      failDispatch();
+      const ready = await prTicket(7);
+      const closed = await prTicket(8);
+      pr(8).draft = true;
+      pr(8).state = "closed";
+      const moved = await prTicket(9);
+      pr(9).draft = true;
+
+      await reports.reported(await project(), REPO.fullName, report(7));
+      // The report checks the PR first; a closed PR never reaches the start, so start directly.
+      await tracker.updateTicket(
+        projectId,
+        closed.id,
+        {
+          fields: {
+            previewCheck: { ...target(HEAD, 8), checks: 0, at: NOW.toISOString(), cappedAt: null },
+          },
+        },
+        "system",
+      );
+      await runs.previewCheckTicket(projectId, closed.id);
+      await tracker.updateTicket(
+        projectId,
+        moved.id,
+        {
+          fields: {
+            previewCheck: { ...target(HEAD, 9), checks: 0, at: NOW.toISOString(), cappedAt: null },
+          },
+        },
+        "system",
+      );
+      pr(9).headSha = NEWER;
+      await runs.previewCheckTicket(projectId, moved.id);
+
+      for (const t of [ready, closed, moved]) {
+        expect((await checksOf(t.id)).map((r) => r.status)).toEqual(["failed"]);
+        expect((await ticketOf(t.id)).needsAttention).toBe(false);
+      }
+    });
+
+    it("GivenAFlaggedTicketOrANewerRequest_WhenTheDispatchFails_ThenItIsNotFlaggedAgain", async () => {
+      const flagged = await prTicket(7);
+      pr(7).draft = true;
+      await tracker.updateTicket(
+        projectId,
+        flagged.id,
+        { fields: { needsAttention: true } },
+        "andy",
+      );
+      const newer = await prTicket(8);
+      pr(8).draft = true;
+      vi.spyOn(executor, "start").mockImplementation(async (req) => {
+        if (req.ticketRef === newer.key) {
+          await tracker.updateTicket(
+            projectId,
+            newer.id,
+            {
+              fields: {
+                previewCheck: {
+                  ...target(NEWER, 8),
+                  checks: 0,
+                  at: NOW.toISOString(),
+                  cappedAt: null,
+                },
+              },
+            },
+            "system",
+          );
+        }
+        throw new Error("GitHub answered 502");
+      });
+
+      await reports.reported(await project(), REPO.fullName, report(7));
+      await reports.reported(await project(), REPO.fullName, report(8));
+
+      expect((await notes(flagged.id)).some((b) => b.includes("never ran"))).toBe(false);
+      expect((await ticketOf(newer.id)).needsAttention).toBe(false);
+    });
+
+    it("GivenAHeldCheck_WhenALaterPassSkipsIt_ThenTheTicketIsFlaggedWithWhyAndTheNextStep", async () => {
+      const { ticket, first } = await heldCheck();
+      await tracker.updateProject(projectId, { buildEnabled: false });
+      await finish(first);
+
+      await runs.startQueued(projectId);
+
+      const flagged = await ticketOf(ticket.id);
+      expect(flagged.queuedStep).toBeNull();
+      expect(flagged.needsYouReason).toMatchObject({ kind: "system", cause: "start_failed" });
+      const note = (await notes(ticket.id)).find((b) => b.includes("queued preview check"));
+      expect(note).toContain("builds are off for project MEDI");
+      expect(note).toContain("PR #7 stays draft");
+      expect(note).toContain("re-run the PR's preview deploy or push again");
+    });
+
+    it("GivenAHeldCheck_WhenACapStillHoldsIt_ThenItStaysQueuedAndUnflagged", async () => {
+      const { ticket, first } = await heldCheck();
+      await tracker.updateProject(projectId, { paused: true });
+      await finish(first);
+
+      await runs.startQueued(projectId);
+
+      const held = await ticketOf(ticket.id);
+      expect(held.queuedStep).toBe("preview-check");
+      expect(held.needsAttention).toBe(false);
+      expect(await checksOf(ticket.id)).toHaveLength(0);
+    });
+
+    it("GivenAHeldCheckOfAPrNoLongerDraft_WhenALaterPassSkipsIt_ThenTheTicketIsNotFlagged", async () => {
+      const { ticket, first } = await heldCheck();
+      pr(7).draft = false;
+      await tracker.updateProject(projectId, { buildEnabled: false });
+      await finish(first);
+
+      await runs.startQueued(projectId);
+
+      expect((await ticketOf(ticket.id)).needsAttention).toBe(false);
+    });
+
+    it("GivenTheFlagCannotBeWritten_WhenALaterPassSkipsTheCheck_ThenItLogsAndDoesNotThrow", async () => {
+      const { ticket, first } = await heldCheck();
+      await tracker.updateProject(projectId, { buildEnabled: false });
+      await finish(first);
+      vi.spyOn(tracker, "addComment").mockRejectedValue(new Error("store down"));
+
+      await expect(runs.previewCheckTicket(projectId, ticket.id)).resolves.toMatchObject({
+        skipped: expect.stringContaining("builds are off"),
+      });
+
+      expect((await ticketOf(ticket.id)).needsAttention).toBe(false);
+      const logged = vi.mocked(console.log).mock.calls.map((c) => String(c[0]));
+      expect(logged.some((l) => l.includes("skipped preview check not flagged"))).toBe(true);
+    });
   });
 });
