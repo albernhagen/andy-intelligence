@@ -45,7 +45,10 @@ export const ReleaseRequestStatus = z.enum([
 ]);
 export type ReleaseRequestStatus = z.infer<typeof ReleaseRequestStatus>;
 
-/** Statuses after which nothing changes the request. */
+/**
+ * Statuses after which nothing changes the request.
+ * @public Used by @andy/domain through `exports.gen.ts`, which knip doesn't follow.
+ */
 export const FINAL_RELEASE_REQUEST_STATUSES: readonly ReleaseRequestStatus[] = [
   "dispatch_failed",
   "succeeded",

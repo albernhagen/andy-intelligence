@@ -11,6 +11,7 @@ export interface PushSenderHarness {
   delivered: () => number;
 }
 
+/** @public Used by @andy/api through `exports.gen.ts`, which knip doesn't follow. */
 export function pushSenderContract(
   name: string,
   make: (status: number) => Promise<PushSenderHarness>,

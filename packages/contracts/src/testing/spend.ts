@@ -38,7 +38,10 @@ export interface SpendLedgerContractOptions {
   raceTimeoutMs?: number;
 }
 
-/** `make` must return a ledger with nothing recorded. */
+/**
+ * `make` must return a ledger with nothing recorded.
+ * @public Used by @andy/store through `exports.gen.ts`, which knip doesn't follow.
+ */
 export function spendLedgerContract(
   name: string,
   make: () => Promise<SpendLedger>,

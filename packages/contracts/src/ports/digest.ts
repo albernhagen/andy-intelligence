@@ -19,8 +19,12 @@ import { STALL_LINES_MAX, StallLine } from "../entities/stall";
  * never stored. Sections in order: exceptions, merged, in progress, totals.
  */
 
-/** Longest window a digest covers (ADR-0028: bounds the reads per request). */
+/**
+ * Longest window a digest covers (ADR-0028: bounds the reads per request).
+ * @public Used by @andy/api, @andy/domain through `exports.gen.ts`, which knip doesn't follow.
+ */
 export const DIGEST_MAX_HOURS = 168;
+/** @public Used by @andy/api, @andy/domain through `exports.gen.ts`, which knip doesn't follow. */
 export const DIGEST_DEFAULT_HOURS = 24;
 
 export const DigestExceptionKind = z.enum([
@@ -113,9 +117,15 @@ export type DigestTotals = z.infer<typeof DigestTotals>;
 // Ready tickets the dispatcher would take next. Computed on read from what the gate and the
 // dispatcher already decide; only for a window that reaches now (current state).
 
-/** Open PRs one digest lists (ADR-0028); `openPrsTruncated` says when more exist. */
+/**
+ * Open PRs one digest lists (ADR-0028); `openPrsTruncated` says when more exist.
+ * @public Used by @andy/domain through `exports.gen.ts`, which knip doesn't follow.
+ */
 export const DIGEST_OPEN_PRS_MAX = 20;
-/** Ready tickets one digest lists as next up (ADR-0028); `nextUpTruncated` says when more exist. */
+/**
+ * Ready tickets one digest lists as next up (ADR-0028); `nextUpTruncated` says when more exist.
+ * @public Used by @andy/domain through `exports.gen.ts`, which knip doesn't follow.
+ */
 export const DIGEST_NEXT_UP_MAX = 10;
 
 export const DigestOpenPr = z.object({

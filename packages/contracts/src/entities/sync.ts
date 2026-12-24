@@ -21,6 +21,7 @@ export type SyncOutcome = z.infer<typeof SyncOutcome>;
 /**
  * Outcomes that flag the ticket Needs-you and stop syncs on the PR head: it gets one more sync
  * after 24 hours if it still conflicts, then none until the head changes (ADR-0280).
+ * @public Used by @andy/domain through `exports.gen.ts`, which knip doesn't follow.
  */
 export const SYNC_STOP_OUTCOMES: readonly SyncOutcome[] = ["conflict_unresolved", "checks_failed"];
 
@@ -123,6 +124,7 @@ export const PrSyncState = z.object({
 });
 export type PrSyncState = z.infer<typeof PrSyncState>;
 
+/** @public Used by @andy/domain through `exports.gen.ts`, which knip doesn't follow. */
 export const PR_SYNC_EMPTY: PrSyncState = {
   pendingSince: null,
   waiting: null,

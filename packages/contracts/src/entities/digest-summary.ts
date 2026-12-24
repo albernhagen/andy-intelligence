@@ -11,6 +11,7 @@ import { Id, Route, Timestamp } from "./common";
 /**
  * Days end at midnight in this time zone (Andy's choice, 2026-11-21). A named zone, not an
  * offset, so daylight saving moves the boundary with the clocks.
+ * @public Used by @andy/domain through `exports.gen.ts`, which knip doesn't follow.
  */
 export const DIGEST_SUMMARY_TIME_ZONE = "America/Denver";
 

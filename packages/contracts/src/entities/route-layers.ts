@@ -11,7 +11,10 @@ import { Worker } from "./worker";
 export const RouteLayer = z.enum(["ticket", "epic", "project", "global"]);
 export type RouteLayer = z.infer<typeof RouteLayer>;
 
-/** The layers in precedence order, with the one name every page, tool and doc uses. */
+/**
+ * The layers in precedence order, with the one name every page, tool and doc uses.
+ * @public Used by @andy/web through `exports.gen.ts`, which knip doesn't follow.
+ */
 export const ROUTE_LAYER_NAMES: Record<RouteLayer, string> = {
   ticket: "ticket override",
   epic: "epic override",

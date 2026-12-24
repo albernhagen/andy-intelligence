@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import { ReleaseNote, releaseNoteId } from "../entities/release-notes";
 import { RELEASE_NOTE_LIST_MAX, type ReleaseNoteStore } from "../ports/release-notes";
 
-/** AI-159. `make` must return a store with nothing in it. Timestamps are UTC with a `Z`. */
+/**
+ * AI-159. `make` must return a store with nothing in it. Timestamps are UTC with a `Z`.
+ * @public Used by @andy/store through `exports.gen.ts`, which knip doesn't follow.
+ */
 export function releaseNoteStoreContract(name: string, make: () => Promise<ReleaseNoteStore>) {
   describe(`ReleaseNoteStore contract: ${name}`, () => {
     const start = Date.parse("2026-11-20T10:00:00.000Z");

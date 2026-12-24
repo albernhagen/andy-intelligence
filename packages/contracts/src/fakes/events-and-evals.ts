@@ -9,7 +9,10 @@ import {
   type RecordResult,
 } from "../ports";
 
-/** In-memory CodeEventLog. The check and the write have no await between them: atomic. */
+/**
+ * In-memory CodeEventLog. The check and the write have no await between them: atomic.
+ * @public Used by @andy/api, @andy/web through `exports.gen.ts`, which knip doesn't follow.
+ */
 export class InMemoryCodeEventLog implements CodeEventLog {
   private readonly events = new Map<string, CodeHostEvent>();
 
@@ -26,7 +29,10 @@ export class InMemoryCodeEventLog implements CodeEventLog {
   }
 }
 
-/** Fake evaluator: each case returns its scripted outcome; an unscripted case is an error. */
+/**
+ * Fake evaluator: each case returns its scripted outcome; an unscripted case is an error.
+ * @public Used by the contracts tests through `exports.gen.ts`, which knip doesn't follow.
+ */
 export class InMemoryEvaluator implements Evaluator {
   readonly runs: { suite: string; caseIds: string[] }[] = [];
 

@@ -10,7 +10,10 @@ export interface RoutingConfigStoreContractOptions {
   raceTimeoutMs?: number;
 }
 
-/** `make` must return an empty store whose clock is `now`. */
+/**
+ * `make` must return an empty store whose clock is `now`.
+ * @public Used by @andy/store through `exports.gen.ts`, which knip doesn't follow.
+ */
 export function routingConfigStoreContract(
   name: string,
   make: (now: () => Date) => Promise<RoutingConfigStore>,

@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import { RELEASE_REQUEST_LIMITS, type NewReleaseRequest } from "../entities/release-request";
 import type { ReleaseRequestStore } from "../ports/release-requests";
 
-/** `make` must return a store with nothing in it. */
+/**
+ * `make` must return a store with nothing in it.
+ * @public Used by @andy/store through `exports.gen.ts`, which knip doesn't follow.
+ */
 export function releaseRequestStoreContract(
   name: string,
   make: () => Promise<ReleaseRequestStore>,

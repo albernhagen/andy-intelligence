@@ -17,6 +17,7 @@ export interface NotifyLedgerContractOptions {
   raceTimeoutMs?: number;
 }
 
+/** @public Used by @andy/store through `exports.gen.ts`, which knip doesn't follow. */
 export function notifyLedgerContract(
   name: string,
   make: () => Promise<NotifyLedger>,
@@ -59,6 +60,7 @@ export function notifyLedgerContract(
   });
 }
 
+/** @public Used by @andy/store through `exports.gen.ts`, which knip doesn't follow. */
 export function notifyFlushQueueContract(
   name: string,
   make: () => Promise<NotifyFlushQueue>,
