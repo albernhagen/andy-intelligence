@@ -326,10 +326,19 @@ describe("shared hub files (AI-1137)", () => {
   it("GivenOnlyAHubFileInCommon_WhenCompared_ThenTheyDoNotOverlap", () => {
     expect(
       overlaps(
-        ["packages/contracts/src/entities/index.ts", "apps/api/src/services.ts", "apps/web/a.tsx"],
-        ["apps/api/src/services.ts", "packages/contracts/src/entities/index.ts", "apps/api/b.ts"],
+        ["apps/api/src/services/fields.ts", "apps/api/src/services.ts", "apps/web/a.tsx"],
+        ["apps/api/src/services.ts", "apps/api/src/services/fields.ts", "apps/api/b.ts"],
       ),
     ).toBe(false);
+  });
+
+  it("GivenTheContractsEntitiesIndexInCommon_WhenCompared_ThenTheyOverlap", () => {
+    expect(
+      overlaps(
+        ["packages/contracts/src/entities/index.ts", "apps/web/a.tsx"],
+        ["packages/contracts/src/entities/index.ts", "apps/api/b.ts"],
+      ),
+    ).toBe(true);
   });
 
   it("GivenOnlyTheServiceFieldListInCommon_WhenCompared_ThenTheyDoNotOverlap", () => {
