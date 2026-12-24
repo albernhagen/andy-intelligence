@@ -68,12 +68,6 @@ export const CLAUDE_API_PRICES: Readonly<Record<string, PricedModel>> = Object.f
   Object.values(DEFAULT_MODEL_CATALOG.models).map((m) => [m.id, pricedModelOf(m.price)]),
 );
 
-/** Claude Code's model aliases as Claude API ids in the code's catalog (AI-471). */
-export const CLAUDE_ALIAS_MODELS: Readonly<Record<string, string>> = {
-  ...DEFAULT_MODEL_CATALOG.aliases,
-  opusplan: DEFAULT_MODEL_CATALOG.aliases.opus ?? "claude-opus-5-5",
-};
-
 /**
  * The chat model for `tier`: its first Claude route's model as a priced Claude API id, else the
  * tier's default. Aliases resolve through `catalog` (AI-477), so they follow the weekly refresh;

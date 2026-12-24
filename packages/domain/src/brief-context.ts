@@ -1,5 +1,5 @@
 import { BRIEF_CONTEXT_MAX_CHARS, BRIEF_SECTIONS, type BriefSectionTitle } from "@andy/contracts";
-import { BRIEF_PATH } from "./brief";
+import { BRIEF_PATH } from "./brief-render";
 
 /**
  * The project brief in an agent task's prompt (AI-112, ADR-0053 "Who reads what"). At dispatch

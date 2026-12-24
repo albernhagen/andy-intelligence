@@ -46,15 +46,16 @@
   },
   "ignore": ["**/*.d.mts"],
   "ignoreIssues": {
+    // Kept (AI-1109): knip doesn't count the apps' imports of @andy/domain, and each of these five
+    // has app users only. boardCards: apps/web BoardPage, apps/api MCP board tools.
     "packages/domain/src/board.ts": ["exports"],
-    "packages/domain/src/chat-route.ts": ["exports"],
-    "packages/domain/src/cost-estimate.ts": ["exports"],
-    "packages/domain/src/cost.ts": ["exports"],
+    // withDigestSummary: apps/api/src/digest.ts.
     "packages/domain/src/digest-summary.ts": ["exports"],
+    // aliasesOf: apps/web ModelCatalog, apps/api MCP model tools.
     "packages/domain/src/model-catalog.ts": ["exports"],
-    "packages/domain/src/night-merge.ts": ["exports"],
+    // readyList: apps/api/src/ready.ts and MCP score tools.
     "packages/domain/src/ready-list.ts": ["exports"],
-    "packages/domain/src/spend-estimate.ts": ["exports"],
+    // WORK_VIEW_LABELS: apps/web WorkPage and WorkViewChips.
     "packages/domain/src/work-views.ts": ["exports"],
     // Kept (AI-1097): SecretManagerVersions is used only by apps/api/src/main.ts, which knip does
     // not count as a user of @andy/store exports, and it talks to Secret Manager, so no test uses it.

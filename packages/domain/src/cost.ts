@@ -20,8 +20,6 @@ import { quotaFreshness } from "./quota";
  * an estimate is what the run would have cost at API prices, not money spent.
  */
 
-export const COST_RATES_AS_OF = "2026-12-02";
-
 type Rate = ModelPrice;
 
 /**

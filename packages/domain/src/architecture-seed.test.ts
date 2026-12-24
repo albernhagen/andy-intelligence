@@ -17,7 +17,7 @@ import {
   renderOverview,
   withArchitectureBlock,
 } from "./architecture-seed";
-import { BRIEF_PATH, renderBrief } from "./brief";
+import { BRIEF_PATH, renderBrief } from "./brief-render";
 import { parseReleaseNote } from "./release-note";
 
 const answers: BriefAnswers = {

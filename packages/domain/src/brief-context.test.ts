@@ -1,6 +1,6 @@
 import { BRIEF_CONTEXT_MAX_CHARS, type BriefAnswers } from "@andy/contracts";
 import { describe, expect, it } from "vitest";
-import { renderBrief } from "./brief";
+import { renderBrief } from "./brief-render";
 import { briefContext, briefSection } from "./brief-context";
 
 const BRIEF_ANSWERS: BriefAnswers = {
