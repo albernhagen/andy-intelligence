@@ -246,8 +246,9 @@ const EXTENSIONLESS_FILES = new Set([
 ]);
 
 /**
- * AI-1137: the two big files most tickets add one line to, a schema or export in the contracts
- * entities and a line of wiring in the API's services. Two PRs that each add one conflict only
+ * AI-1137: the files most tickets add one line to: a schema or export in the contracts entities,
+ * and in the API the one-line-per-phase list in `services.ts` and the one-line-per-service field
+ * list in `services/fields.ts` (AI-1208). Two PRs that each add one conflict only
  * mechanically, and an update from main merges that (AI-715). Listing them as conflicts let one
  * build hold back the whole Ready queue. `overlaps` ignores a pair where both lists name the same
  * hub file exactly; a glob over it (a broad refactor) still overlaps. Touches still name them, so
@@ -257,6 +258,7 @@ const EXTENSIONLESS_FILES = new Set([
 export const SHARED_HUB_FILES = [
   "packages/contracts/src/entities/index.ts",
   "apps/api/src/services.ts",
+  "apps/api/src/services/fields.ts",
 ] as const;
 
 /** Whether two normalized `touches` entries are the same hub file, which never conflicts. */

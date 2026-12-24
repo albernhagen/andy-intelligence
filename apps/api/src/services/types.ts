@@ -36,15 +36,15 @@ import type {
   FileLeases,
 } from "@andy/domain";
 import type { BaselineConfigStore, AutopilotLog, Ticket } from "@andy/contracts";
-import type { AppDeps } from "./app";
-import type { AuthEnv } from "./auth";
-import type { GitHubConnection } from "./github/connection";
-import type { SettingsRetry } from "./github/settings-retry";
-import type { ChatService } from "./chat-service";
-import type { EpicDraftService } from "./epic-draft-service";
-import type { ActionsTokenVerifier } from "./github/token";
-import type { ToolServices } from "./mcp/tools";
-import type { CriticalBlockersReader } from "./critical-blockers";
+import type { AppDeps } from "../app";
+import type { AuthEnv } from "../auth";
+import type { GitHubConnection } from "../github/connection";
+import type { SettingsRetry } from "../github/settings-retry";
+import type { ChatService } from "../chat-service";
+import type { EpicDraftService } from "../epic-draft-service";
+import type { ActionsTokenVerifier } from "../github/token";
+import type { ToolServices } from "../mcp/tools";
+import type { CriticalBlockersReader } from "../critical-blockers";
 
 /**
  * The domain services every route module and MCP tool share, built once per app (one

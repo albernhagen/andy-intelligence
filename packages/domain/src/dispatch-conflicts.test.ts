@@ -332,6 +332,28 @@ describe("shared hub files (AI-1137)", () => {
     ).toBe(false);
   });
 
+  it("GivenOnlyTheServiceFieldListInCommon_WhenCompared_ThenTheyDoNotOverlap", () => {
+    expect(
+      overlaps(
+        [
+          "apps/api/src/services.ts",
+          "apps/api/src/services/fields.ts",
+          "apps/api/src/services/a.ts",
+        ],
+        ["apps/api/src/services/fields.ts", "apps/api/src/services/b.ts"],
+      ),
+    ).toBe(false);
+  });
+
+  it("GivenTheSameServiceModule_WhenCompared_ThenTheyOverlap", () => {
+    expect(
+      overlaps(
+        ["apps/api/src/services/fields.ts", "apps/api/src/services/runs.ts"],
+        ["apps/api/src/services/fields.ts", "apps/api/src/services/runs.ts"],
+      ),
+    ).toBe(true);
+  });
+
   it("GivenAHubFileAndAnotherSharedPath_WhenCompared_ThenTheyOverlap", () => {
     expect(
       overlaps(
@@ -359,5 +381,8 @@ describe("shared hub files (AI-1137)", () => {
   it("GivenABroadGlobOverAHubFile_WhenAHubOnlyTicketIsCompared_ThenItStillOverlaps", () => {
     expect(overlaps(["apps/api/src/services.ts"], ["apps/api/**/*.ts"])).toBe(true);
     expect(overlaps(["apps/api/**/*.ts"], ["apps/api/src/services.ts"])).toBe(true);
+    expect(overlaps(["apps/api/src/services/*.ts"], ["apps/api/src/services/fields.ts"])).toBe(
+      true,
+    );
   });
 });

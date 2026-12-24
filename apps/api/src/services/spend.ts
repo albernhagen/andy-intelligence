@@ -6,8 +6,8 @@ import {
   NO_PRICES,
   withClaudeApiPrices,
 } from "@andy/domain";
-import { ChatService } from "./chat-service";
-import type { wrapStores, sharedDeps } from "./services-stores";
+import { ChatService } from "../chat-service";
+import type { wrapStores, sharedDeps } from "./stores";
 
 /** The wrapped stores and the shared values every later phase of `createServices` reads. */
 export type BaseContext = ReturnType<typeof wrapStores> & ReturnType<typeof sharedDeps>;
