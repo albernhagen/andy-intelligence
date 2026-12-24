@@ -297,4 +297,22 @@ describe("improvePullRequest", () => {
     expect(body).not.toContain("@someone");
     expect(body).not.toContain("```");
   });
+
+  it("GivenToolingFiles_WhenWritten_ThenThePrWarnsAndListsThem", () => {
+    const args = {
+      controlPlaneUrl: "https://ai.andybernhagen.com",
+      projectId: "web",
+      runId: "run1",
+      model: "opus",
+      fix: fix(1, ["package.json"]),
+      files: ["package.json"],
+      kept: [],
+    };
+    const { body } = improvePullRequest({ ...args, tooling: ["package.json"] });
+    expect(body).toContain("Changes tooling or dependency files");
+    expect(body).toContain("> - `package.json`");
+    expect(prSectionProblems(body)).toEqual([]);
+    expect(parseReleaseNote(body).problems).toEqual([]);
+    expect(improvePullRequest(args).body).not.toContain("tooling or dependency");
+  });
 });

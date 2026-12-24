@@ -135,6 +135,14 @@ describe("unownedMergeMiss", () => {
     expect(miss(session, commits(), null)).toBeNull();
   });
 
+  it("GivenAnImprovePrWithSignedAppCommits_WhenJudged_ThenAndyMergesIt", () => {
+    // ADR-0535: pinned by its branch, not by its commits staying unsigned.
+    const app = "andy-intelligence[bot]";
+    const improve = open(8, { author: app, authorKind: "app", headRef: "improve/run1/1" });
+    const signed = commits({ sha: sha(5), author: app, verified: true });
+    expect(miss(improve, signed, null)).toMatch(/Improve PR is always Andy's merge/);
+  });
+
   it("GivenASessionPrWithAnotherAuthorsOrUnsignedCommit_WhenJudged_ThenTheCommitRuleDoesNotApply", () => {
     // ADR-0485: like a ticket's session PR (ADR-0223), its update-from-main commits (ADR-0246)
     // aren't the author's own; the gate's checks and both reviews judge its code instead.

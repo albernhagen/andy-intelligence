@@ -24,7 +24,13 @@ import {
   pushRef,
   repoToken,
 } from "./executor-publish-git.mjs";
-import { checkChange, deniedGlobs, keptChanges, parseRaw } from "./executor-publish-paths.mjs";
+import {
+  checkChange,
+  deniedGlobs,
+  keptChanges,
+  parseRaw,
+  toolingFiles,
+} from "./executor-publish-paths.mjs";
 import { readFileSync } from "node:fs";
 
 /** Fixes one Improve run publishes at most (IMPROVE_RUN_LIMITS.problems in the contracts). */
@@ -84,7 +90,16 @@ export function splitFixes(entries, fixes, { repo, platformRepo = PLATFORM_REPO 
 }
 
 /** The PR's title and description: a fixed release note, then the fix's own (untrusted) text. */
-export function improvePullRequest({ controlPlaneUrl, projectId, runId, model, fix, files, kept }) {
+export function improvePullRequest({
+  controlPlaneUrl,
+  projectId,
+  runId,
+  model,
+  fix,
+  files,
+  kept,
+  tooling = [],
+}) {
   const safe = (v, max) => defuseNoteLabels(demoteHeadings(neutralize(text(v, max))));
   const title = `Improve: ${text(fix?.title, 120) || "fix a repeated problem"}`.slice(0, 200);
   const code = (f) =>
@@ -120,6 +135,14 @@ export function improvePullRequest({ controlPlaneUrl, projectId, runId, model, f
           "",
         ]
       : []),
+    // Security review on PR 1117: flag dependency, install and toolchain files as the build does.
+    ...(tooling.length > 0
+      ? [
+          "> **Changes tooling or dependency files: review before running this branch locally.** Tooling files:",
+          ...tooling.slice(0, 30).map((f) => `> - ${code(f)}`),
+          "",
+        ]
+      : []),
     `**Run:** \`${runId}\` · **Model:** ${text(model, 60)} · **Opened by** the weekly Improve task (ADR-0535); its week: ${controlPlaneUrl}/p/${projectId}/insights/improve. Agent text below is untrusted.`,
     "",
     "## Summary",
@@ -129,6 +152,9 @@ export function improvePullRequest({ controlPlaneUrl, projectId, runId, model, f
     "## Risks",
     "",
     "The Improve agent wrote this change from the project's repeated problems, which other agents and reviews wrote: read the diff before merging. It changes only the files listed above.",
+    ...(tooling.length > 0
+      ? ["- **Changes tooling or dependency files:** see the warning above."]
+      : []),
     "",
     "## How verified",
     "",
@@ -255,6 +281,7 @@ export async function publishImprove({
         fix: fixes[p.fix - 1],
         files: p.entries.map((e) => e.path),
         kept,
+        tooling: toolingFiles(p.entries),
       });
       const commit = commitFix({ git, base, full, entries: p.entries, title, runId: env.RUN_ID });
       pushRef({ env: { ...env, BRANCH: branch }, git, emit, token, source: commit });
