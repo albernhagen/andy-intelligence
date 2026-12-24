@@ -204,6 +204,18 @@ export function useFreshBuild(path: TicketPath) {
   );
 }
 
+/** A `tolerance_lowered` row's button (AI-1069): the Tolerance set back, the row cleared. */
+export function useRestoreTolerance(path: TicketPath) {
+  const api = useApi();
+  return useWrite(async () =>
+    unwrap(
+      await api.POST("/api/projects/{projectId}/tickets/{ticketId}/restore-tolerance", {
+        params: { path },
+      }),
+    ),
+  );
+}
+
 /** A `sync_cap` flag's button (AI-658): one more update from main on the PR, past the daily cap. */
 export function useUpdateStart(path: TicketPath) {
   const api = useApi();

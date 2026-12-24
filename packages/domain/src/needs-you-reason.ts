@@ -366,7 +366,8 @@ export function needsYouLinks(
  * `accept_assumption`). `fresh_build`: close a `fix_cap` ticket's PR and start one fresh build from
  * main with the failed checks' log ends (AI-866, MCP `build` with `fresh`). `update_start`: start one
  * more update-from-main task on a `sync_cap` ticket's PR, past the daily cap (AI-658, MCP `build`
- * with `updateFromMain`).
+ * with `updateFromMain`). `restore_tolerance`: set back a `tolerance_lowered` row's Tolerance and
+ * move its ticket to Done (AI-1069; MCP: `set_setting` the Tolerance, then `move_ticket`).
  */
 export type NeedsYouAction =
   | { kind: "start"; step: "refine" | "build"; label: string }
@@ -380,7 +381,8 @@ export type NeedsYouAction =
   | { kind: "recompute_epic"; label: string }
   | { kind: "platform_fix"; label: string }
   | { kind: "fresh_build"; label: string }
-  | { kind: "update_start"; label: string };
+  | { kind: "update_start"; label: string }
+  | { kind: "restore_tolerance"; label: string };
 
 /** The `sync_cap` flag's button (AI-658). */
 export const UPDATE_START_LABEL = "Start an update from main";
@@ -413,6 +415,8 @@ export interface CauseRule {
     | { kind: "recompute_epic"; label: string }
     | { kind: "fresh_build"; label: string }
     | { kind: "update_start"; label: string }
+    // AI-1069: set back the project's Tolerance from before the row and clear it.
+    | { kind: "restore_tolerance"; label: string }
     // AI-994: the ticket's PR's repository branch rules, once its PR is known.
     | { kind: "branch_rules"; label: string };
   restart: RestartHelps;
@@ -556,6 +560,13 @@ export const CAUSE_RULES: Record<NeedsYouCause, CauseRule> = {
   },
   sync_stopped: { action: { kind: "pr" }, restart: "none", group: "act" },
   todo: { action: { kind: "move" }, restart: "none", group: "act" },
+  // AI-1069: a weekly outcome number crossed its line and the Tolerance dropped; Restore sets it
+  // back. Only Andy's press loosens a Tolerance: Autopilot never presses it.
+  tolerance_lowered: {
+    action: { kind: "restore_tolerance", label: "Restore tolerance" },
+    restart: "none",
+    group: "decide",
+  },
   verify_cap: { action: { kind: "move" }, restart: "none", group: "act" },
   verify_failed: {
     action: { kind: "start", step: "build", label: "Start a fix build" },

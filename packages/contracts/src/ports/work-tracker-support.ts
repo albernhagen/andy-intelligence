@@ -69,6 +69,7 @@ export function buildProject(input: NewProject): Project {
     autoBuildMaxSize: "M",
     toleranceRisk: "low",
     toleranceConfidence: "medium",
+    toleranceDrop: null,
     lastDispatch: null,
     emailNotifications: true,
     refineChat: null,
