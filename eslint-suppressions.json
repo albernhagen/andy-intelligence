@@ -1150,7 +1150,7 @@
       "count": 1
     },
     "max-params": {
-      "count": 4
+      "count": 3
     }
   },
   "packages/domain/src/config-proposals-impact.ts": {
@@ -1311,6 +1311,11 @@
   },
   "packages/domain/src/failure-cause.ts": {
     "complexity": {
+      "count": 1
+    }
+  },
+  "packages/domain/src/fix-prompt.ts": {
+    "max-params": {
       "count": 1
     }
   },
@@ -1693,7 +1698,7 @@
   },
   "packages/domain/src/sync-runs.ts": {
     "complexity": {
-      "count": 2
+      "count": 1
     },
     "max-params": {
       "count": 2

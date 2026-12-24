@@ -27,7 +27,7 @@ describe("plain writing (AI-686)", () => {
     for (const file of [
       "builds.ts",
       "runs/refine-prompt.ts",
-      "ci-fix-runs.ts",
+      "fix-prompt.ts",
       "sync-runs.ts",
       "epic-breakdown.ts",
       "digest-summary.ts",

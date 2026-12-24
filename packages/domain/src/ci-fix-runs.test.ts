@@ -18,8 +18,8 @@ import {
   FIX_SWEEP_INTERVAL_MS,
   MAX_FIX_SWEEP_PRS,
   failedRequiredChecks,
-  fixPrompt,
 } from "./ci-fix-runs";
+import { fixPrompt } from "./fix-prompt";
 import { mayFix } from "./fix-may-start";
 import { mayAnswer, openFindingTitles, reviewHasFindings } from "./review-comments";
 import { OpenPrPass } from "./open-pr-pass";
