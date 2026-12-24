@@ -240,4 +240,46 @@ describe("AutopilotEvalFix (AI-1181)", () => {
       "eval_fix_once",
     );
   });
+
+  it("GivenItsAutomaticFixBuildStoppedAtTheUsageLimit_WhenTheQuotaResets_ThenTheRestartRuleStillRestartsIt", async () => {
+    const { a } = autopilot();
+    await a.pass(projectId, 5);
+    const failedAt = new Date(NOW.getTime() - 60_000).toISOString();
+    const quotaStopped = {
+      ...ticket,
+      stage: "in_progress" as const,
+      needsAttention: true,
+      needsYouReason: {
+        kind: "task_failed" as const,
+        step: "build" as const,
+        runId: "r2",
+        reason: "Usage limit reached.",
+        logUrl: null,
+        at: failedAt,
+        failure: { cause: "quota" as const, evidence: "usage limit", platform: false },
+      },
+    } as Ticket;
+    const ctx = {
+      enabled: true,
+      undone: new Set<string>(),
+      lastDay: 0,
+      restartedToday: new Set<string>(),
+      sentBack: new Set<string>(),
+      change: null,
+      autoRefine: true,
+      evalFixed: new Set([ticket.id]),
+      quotaReset: () => true,
+    };
+    expect(failedTaskChoice(quotaStopped, null, ctx)).toMatchObject({
+      act: true,
+      kind: "restart_task",
+    });
+    expect(
+      failedTaskChoice(quotaStopped, null, { ...ctx, restartedToday: new Set([ticket.id]) }),
+    ).toEqual({ act: false, why: "restarted_once" });
+    const item = { type: "ticket" as const, ticket: quotaStopped, openQuestions: 0 };
+    expect(whyYouReason(item, whyContext(true, await log.get(projectId), NOW))).toBe(
+      "waits_for_quota",
+    );
+  });
 });

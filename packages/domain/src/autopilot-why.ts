@@ -223,14 +223,14 @@ function ticketReason(
     return "platform_fault";
   }
   const failed = failedTask(ticket as Ticket);
-  // AI-1181: a score drop's one automatic fix build ran; what it left is Andy's.
-  if (failed && ctx.evalFixed?.has(ticket.id)) return "eval_fix_once";
   if (failed) {
     if (ctx.restartedToday.has(ticket.id)) return "restarted_once";
     // AI-869: a usage-limit failure waits for the quota reading, not a deploy.
     if (failed.failure?.cause === "quota") {
       return ctx.lastDay >= AUTOPILOT_LIMITS.perDay ? "daily_cap" : "waits_for_quota";
     }
+    // AI-1181: a score drop's one automatic fix build ran; what it left is Andy's.
+    if (ctx.evalFixed?.has(ticket.id)) return "eval_fix_once";
     // AI-869: a build that timed out on both attempts goes back to refine once, never restarted.
     if (failed.step === "build" && failed.failure?.cause === "timeout") {
       if (ctx.timeoutSentBack.has(ticket.id)) return "sent_back_once";

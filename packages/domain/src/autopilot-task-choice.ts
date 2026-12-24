@@ -112,7 +112,8 @@ export function failedTaskChoice(
 ): TaskChoice | null {
   const r = failedTask(ticket);
   if (!r) return null;
-  if (ctx.evalFixed?.has(ticket.id)) {
+  // AI-1181: a usage-limit stop is not the fix failing; it restarts once after the reset.
+  if (ctx.evalFixed?.has(ticket.id) && r.failure?.cause !== "quota") {
     return { act: false, why: ctx.enabled ? "eval_fix_once" : "off" };
   }
   const run: FailedRun =
