@@ -41,6 +41,19 @@ export function keptPathsNote(kept: readonly string[]): string {
   return `It changes owner-merge files a build can't edit. Do it in a session, or split that part into its own ticket; pick the agent as the worker to build the rest anyway. Owner-merge files: ${shown}${more}.`;
 }
 
+/** The start of a kept-paths note; the note may be cut at its cap, so match the start only. */
+const KEPT_NOTE_START = keptPathsNote([]).split(" Owner-merge files:")[0] ?? "";
+
+/**
+ * Whether a ticket's flag is the session route's own (AI-1192): a system `todo` with the
+ * protected-only or kept-paths note. Any other flag is not.
+ */
+export function isSessionRouteFlag(ticket: Pick<Ticket, "needsAttention" | "needsYouReason">) {
+  const r = ticket.needsYouReason;
+  if (!ticket.needsAttention || r?.kind !== "system" || r.cause !== "todo") return false;
+  return r.note.startsWith(PROTECTED_ONLY_NOTE) || r.note.startsWith(KEPT_NOTE_START);
+}
+
 /**
  * AI-832, AI-1035: a ready change only on protected paths, or on any kept path, can't be built
  * whole, so a session does it: worker `me` and a Needs-you flag saying why. Andy's own pick, on the

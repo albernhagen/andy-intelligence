@@ -386,7 +386,7 @@ function skipReason(
   return null;
 }
 
-function readySkipText(
+export function readySkipText(
   skip: ReadySkip,
   ticket: Ticket,
   project: Partial<Pick<Project, "autoBuildMaxSize">>,
