@@ -71,6 +71,9 @@ export function WorkerControl({ ticket }: { ticket: Ticket }) {
         options={options}
       />
       {set.error && <QueryError error={set.error} />}
+      {set.data?.blocked && (
+        <p className="text-xs text-muted-foreground">Build still waits: {set.data.blocked}</p>
+      )}
     </div>
   );
 }

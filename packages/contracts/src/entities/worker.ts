@@ -17,6 +17,8 @@ export const WorkerView = z.object({
   /** The ticket's own pick; null when it follows the project's default. */
   override: WorkerChoice.nullable(),
   projectDefault: Worker,
+  /** Set when a switch to an agent still leaves the build waiting: why (AI-1192). */
+  blocked: z.string().nullable().optional(),
 });
 export type WorkerView = z.infer<typeof WorkerView>;
 
