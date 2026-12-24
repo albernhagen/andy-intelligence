@@ -4,6 +4,8 @@ import {
   ConfigChange,
   InMemoryConfigChangeStore,
   InMemoryImproveRunStore,
+  InMemoryWorkTracker,
+  type NewTicket,
   RUN_PROMPT_MAX,
   type ImproveRun,
   type Project,
@@ -65,6 +67,7 @@ function setup(
     active?: Run[];
     reviews?: ConstructorParameters<typeof ImproveService>[0]["reviews"];
     repeated?: ConstructorParameters<typeof ImproveService>[0]["repeated"];
+    platformTickets?: ConstructorParameters<typeof ImproveService>[0]["platformTickets"];
     now?: Date;
   } = {},
 ) {
@@ -87,6 +90,7 @@ function setup(
     start,
     now: () => opts.now ?? NOW,
     platformRepo: "o/platform",
+    platformTickets: opts.platformTickets ?? null,
   });
   return { service, store, start, runs, projects };
 }
@@ -688,5 +692,50 @@ describe("improvePrompt within RUN_PROMPT_MAX (AI-1186)", () => {
       problems: [],
       reviewFindingKinds: 0,
     });
+  });
+});
+
+describe("ImproveService.applyRun platform tickets (AI-1218)", () => {
+  async function filing(fail = false) {
+    const tracker = new InMemoryWorkTracker();
+    await tracker.createProject({ name: "AI", key: "AI" });
+    const tickets = {
+      create: vi.fn((projectId: string, input: NewTicket) =>
+        fail ? Promise.reject(new Error("down")) : tracker.createTicket(projectId, input, "system"),
+      ),
+    };
+    const ctx = setup({
+      platformTickets: { tracker, tickets, platformProjectId: "ai", appUrl: "https://app" },
+    });
+    await ctx.service.pass();
+    return { ...ctx, tracker, tickets };
+  }
+
+  it("GivenAManagedProjectsPlatformFix_WhenApplied_ThenItIsFiledAndTheRecordLinksTheTicket", async () => {
+    const ctx = await filing();
+    const applied = await ctx.service.applyRun(run({ projectId: "p" }), {
+      fixes: [fix(1, { scope: "platform" }), fix(2)],
+    });
+    expect(ctx.tickets.create).toHaveBeenCalledTimes(1);
+    expect(ctx.tickets.create.mock.calls[0]?.[0]).toBe("ai");
+    const ticket = ctx.tickets.create.mock.calls[0]?.[1] as NewTicket;
+    expect(ticket.title).toBe("Platform feedback from P: Improve fix for failure cause timeout-1");
+    expect(ticket.body).toContain("https://app/p/p/runs/r1");
+    const stored = (await ctx.store.get("p", WEEK)) as ImproveRun;
+    expect(stored.problems.map((x) => x.ticketKey)).toEqual(["AI-1", null]);
+    expect((applied as { summary: string }).summary).toContain("platform ticket AI-1");
+  });
+
+  it("GivenFilingFails_WhenApplied_ThenTheFixStaysRecordedWithoutATicket", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const ctx = await filing(true);
+    const applied = await ctx.service.applyRun(run({ projectId: "p" }), {
+      fixes: [fix(1, { scope: "platform" })],
+    });
+    expect(applied).toHaveProperty("summary");
+    const stored = (await ctx.store.get("p", WEEK)) as ImproveRun;
+    expect(stored.outcome).toBe("recorded");
+    expect(stored.problems.map((x) => [x.scope, x.ticketKey])).toEqual([["platform", null]]);
+    expect(log).toHaveBeenCalledWith(expect.stringContaining("improve platform ticket not filed"));
   });
 });
