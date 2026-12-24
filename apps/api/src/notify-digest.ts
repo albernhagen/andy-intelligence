@@ -61,6 +61,8 @@ export interface DigestSources {
   >;
   /** A project's product and tech changes over the last 7 days (AI-784); absent: none. */
   weekChanges?: (projectId: string) => Promise<WhatChanged>;
+  /** A project's changes over the 24 hours before this run (AI-794); absent: none. */
+  dayChanges?: (projectId: string) => Promise<WhatChanged>;
   /** Halting blockers with no row of their own (AI-901), given the merges read; absent: none. */
   blockers?: (merges: readonly WaitingMerge[]) => Promise<readonly CriticalBlocker[]>;
   /** A project's Autopilot choices in the last 24 hours (AI-721); absent: none. */
@@ -106,7 +108,8 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
 
   const autopilotOf = s.autopilot;
   const weekOf = s.needsYouWeek;
-  const [inbox, breakdowns, merges, alerts, systemReviews, summaries, choices, weeks] =
+  const dayChangesOf = s.dayChanges;
+  const [inbox, breakdowns, merges, alerts, systemReviews, summaries, choices, weeks, dayChanges] =
     await Promise.all([
       settle("needs-you", s.needsYou, null),
       settle("breakdowns", s.breakdowns, []),
@@ -132,6 +135,15 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
         projects.map(async (p) => ({
           p,
           week: weekOf ? await settle(`needs-you-week ${p.id}`, () => weekOf(p.id), null) : null,
+        })),
+      ),
+      // AI-794: one read per project; a project whose read fails is left out, with a warning.
+      Promise.all(
+        projects.map(async (p) => ({
+          p,
+          changes: dayChangesOf
+            ? await settle(`day changes ${p.id}`, () => dayChangesOf(p.id), null)
+            : null,
         })),
       ),
     ]);
@@ -244,6 +256,18 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
       line: needsYouWeekCounts(week),
       details: needsYouWeekCauseLines(week),
       link: at(p.id, "/inbox"),
+    });
+  }
+  for (const { p, changes } of dayChanges) {
+    if (!changes || changes.product.length + changes.tech.length === 0) continue;
+    items.push({
+      kind: "changes",
+      project: p.key,
+      label: "What changed",
+      line: `${plural(changes.product.length, "product change")}, ${plural(changes.tech.length, "tech change")}`,
+      // Insights' State view, where What changed is the first card (AI-784).
+      link: at(p.id, "/insights"),
+      extra: renderWhatChangedLines({ ...changes, drift: [] }, WEEK_CHANGES_SHOWN),
     });
   }
   // AI-979: two or more PRs waiting: how many, linked to the merge group, where Merge all is.

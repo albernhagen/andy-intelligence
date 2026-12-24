@@ -397,6 +397,7 @@ describe("chat read tools (AI-648)", () => {
     expect(sent.readTools!.tools.map((t) => t.name)).toEqual([
       "status",
       "get_run",
+      "run_log",
       "ticket_history",
       "list_needs_me",
       "board",
@@ -476,6 +477,49 @@ describe("chat read tools (AI-648)", () => {
       expect(read.result).toMatchObject({ isError: true });
       expect(read.result!.text).not.toContain("Secret plan");
     }
+  });
+
+  it("GivenATaskOnGitHub_WhenTheModelReadsItsLog_ThenTheTailComesBackAndAnotherProjectsIsNotRead", async () => {
+    const s = await setup({ access: { canRead: async (_, id) => id === "medi" } });
+    await s.connections.save({ ...createdApp, connectedAt: "2026-12-23T00:00:00Z" });
+    await s.tracker.createProject({ name: "Other", key: "OTH", repos: [] });
+    const task = async (projectId: string, externalId: string) => {
+      const created = await s.runs.create({
+        projectId,
+        ticketId: null,
+        step: "build",
+        route: { harness: "claude-code", provider: "claude-sub", model: "sonnet" },
+        tier: "fast",
+        deadline: null,
+        prompt: "x",
+        maxTurns: 1,
+      });
+      await s.runs.update(
+        created.id,
+        { status: "succeeded", executor: { repo: REPO, ref: "w", externalId } },
+        ["queued"],
+      );
+      return created;
+    };
+    const mine = await task("medi", "61");
+    const hidden = await task("oth", "62");
+    s.host.runLogs.logs.set("61", "step 1\nstep 2: go test failed");
+    s.host.runLogs.logs.set("62", "Secret plan");
+    s.model.answer = {
+      chunks: ["Read it."],
+      usage,
+      reads: [
+        { name: "run_log", input: { project: "MEDI", runId: mine.id } },
+        { name: "run_log", input: { project: "OTH", runId: hidden.id } },
+      ],
+    };
+    await events(await s.send("what did the build log say?"));
+    const [log, other] = s.model.reads;
+    expect(log!.result).toMatchObject({ isError: false });
+    expect(JSON.parse(log!.result!.text)).toMatchObject({ log: "step 1\nstep 2: go test failed" });
+    expect(other!.result).toMatchObject({ isError: true });
+    expect(other!.result!.text).not.toContain("Secret plan");
+    expect(s.host.runLogs.reads).toEqual(["61"]);
   });
 });
 

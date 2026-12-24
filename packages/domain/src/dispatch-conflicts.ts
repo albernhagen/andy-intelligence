@@ -246,17 +246,16 @@ const EXTENSIONLESS_FILES = new Set([
 ]);
 
 /**
- * AI-1137: the files most tickets add one line to: a schema or export in the contracts entities,
- * and in the API the one-line-per-phase list in `services.ts` and the one-line-per-service field
- * list in `services/fields.ts` (AI-1208). Two PRs that each add one conflict only
- * mechanically, and an update from main merges that (AI-715). Listing them as conflicts let one
- * build hold back the whole Ready queue. `overlaps` ignores a pair where both lists name the same
- * hub file exactly; a glob over it (a broad refactor) still overlaps. Touches still name them, so
- * the touches check still covers them. Splitting
- * the files (AI-1133) replaces this list. Lower case, as `normalize`.
+ * AI-1137, AI-1214: the two API files most tickets add one line to: the one-line-per-phase list in
+ * `services.ts` and the one-line-per-service field list in `services/fields.ts` (AI-1208). Two PRs
+ * that each add one conflict only mechanically, and an update from main merges that (AI-715).
+ * Listing them as conflicts let one build hold back the whole Ready queue. `overlaps` ignores a
+ * pair where both lists name the same hub file exactly; a glob over it (a broad refactor) still
+ * overlaps. Touches still name them, so the touches check still covers them. The contracts entities
+ * index left the list (AI-1214): it is now one line re-exporting a generated file, so no ticket
+ * edits it, and each entity has its own file that conflicts normally. Lower case, as `normalize`.
  */
 export const SHARED_HUB_FILES = [
-  "packages/contracts/src/entities/index.ts",
   "apps/api/src/services.ts",
   "apps/api/src/services/fields.ts",
 ] as const;

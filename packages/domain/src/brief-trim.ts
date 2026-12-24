@@ -4,7 +4,7 @@ import {
   type PendingSectionChange,
   type SectionId,
 } from "@andy/contracts";
-import { BRIEF_PATH, countWords, FUTURE_IDEAS_NOTE } from "./brief";
+import { BRIEF_PATH, countWords, FUTURE_IDEAS_NOTE } from "./brief-render";
 
 /**
  * Which page sections the brief draws on and how their text is cut to the brief template's word

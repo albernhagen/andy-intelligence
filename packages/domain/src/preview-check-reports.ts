@@ -145,7 +145,13 @@ export class PreviewCheckReports {
   /** A newer head gets new checks: the old head's cap flag no longer applies. */
   private async clearCapFlag(ticket: Ticket): Promise<void> {
     const reason = ticket.needsYouReason;
-    if (reason?.kind !== "system" || reason.cause !== "preview_check_cap") return;
+    // A new head gets new checks, so a flag about the old head's check is settled: the cap or a
+    // check that couldn't start (`preview_check_cap`), or a check task that failed (AI-1172).
+    const stale =
+      reason?.kind === "system"
+        ? reason.cause === "preview_check_cap"
+        : reason?.step === "preview-check";
+    if (!stale) return;
     await this.deps.tracker
       .updateTicket(
         ticket.projectId,

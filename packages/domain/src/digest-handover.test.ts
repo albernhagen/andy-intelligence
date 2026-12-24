@@ -7,7 +7,8 @@ import {
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BuildDispatcher } from "./build-dispatch";
-import { buildDigest, digestWindow, DigestReader, type DigestData } from "./digest";
+import { buildDigest, digestWindow, type DigestData } from "./digest";
+import { DigestReader } from "./digest-reader";
 import { MAX_ACTIVE_RUNS_GLOBAL } from "./dispatch-caps";
 import { DispatchFactsReader } from "./next-up";
 import { RunService } from "./runs";

@@ -7,7 +7,7 @@ import {
 } from "@andy/contracts";
 import { appPrBody } from "./app-pr-note";
 import { ADR_DIR } from "./adr-numbers";
-import { BRIEF_PATH } from "./brief";
+import { BRIEF_PATH } from "./brief-render";
 import { DomainError } from "./errors";
 import { requireCan } from "./permissions";
 

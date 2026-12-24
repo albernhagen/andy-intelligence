@@ -56,6 +56,8 @@ export type DigestItemKind =
   | "autopilot"
   /** A project's weekly Needs-you report (AI-864): on the report day only. */
   | "needs-you-week"
+  /** A project's What changed over the last 24 hours (AI-794): news. */
+  | "changes"
   | "merge"
   | "alert"
   /** A halting blocker with no row of its own (AI-901): listed first. */
@@ -97,11 +99,12 @@ const KIND_GROUP: Record<Exclude<DigestItemKind, NewsKind | "ticket">, NeedsYouG
 };
 
 /** Items that are news, not asks: never counted as waiting (AI-593, AI-721, AI-864). */
-type NewsKind = "summary" | "autopilot" | "needs-you-week";
+type NewsKind = "summary" | "autopilot" | "needs-you-week" | "changes";
 const NEWS_KINDS: ReadonlySet<DigestItemKind> = new Set<NewsKind>([
   "summary",
   "autopilot",
   "needs-you-week",
+  "changes",
 ]);
 const isNews = (i: DigestItem) => NEWS_KINDS.has(i.kind);
 
@@ -111,7 +114,8 @@ const isNews = (i: DigestItem) => NEWS_KINDS.has(i.kind);
  */
 function sectionOf(i: DigestItem): NeedsYouGroup | NewsKind {
   const kind = i.kind;
-  if (kind === "summary" || kind === "autopilot" || kind === "needs-you-week") return kind;
+  if (kind === "summary" || kind === "autopilot" || kind === "needs-you-week" || kind === "changes")
+    return kind;
   return kind === "ticket" ? (i.group ?? "decide") : (i.group ?? KIND_GROUP[kind]);
 }
 
@@ -127,6 +131,8 @@ const SECTIONS: readonly { id: NeedsYouGroup | NewsKind; title: string }[] = [
   { id: "summary", title: "Weekly state of the system" },
   // AI-864: Needs-you rows of the last 7 days per project, by cause and by who settles them.
   { id: "needs-you-week", title: "Needs-you this week" },
+  // AI-794: merged release notes of the last 24 hours per project, Product and Tech.
+  { id: "changes", title: "What changed in the last 24 hours" },
 ];
 
 /** A decision's line in the email: its key and title, or a routine cluster's count. */
@@ -378,6 +384,7 @@ export function composeDigest(
   const summaries = items.some((i) => i.kind === "summary");
   const week = items.some((i) => i.kind === "needs-you-week");
   const autopilot = items.some((i) => i.kind === "autopilot");
+  const changes = items.some((i) => i.kind === "changes");
   const projects = new Set(asks.map((i) => i.project)).size;
   const lines =
     asks.length > 0
@@ -388,9 +395,13 @@ export function composeDigest(
       : [
           summaries
             ? "Nothing waits on you. This week's state of the system is written."
-            : autopilot || !week
+            : autopilot
               ? "Nothing waits on you. Autopilot made choices for you."
-              : "Nothing waits on you. This week's Needs-you report is below.",
+              : week
+                ? "Nothing waits on you. This week's Needs-you report is below."
+                : changes
+                  ? "Nothing waits on you. What changed in the last 24 hours is below."
+                  : "Nothing waits on you.",
           "",
         ];
   if (asks.length > 0 && decisions) lines.push(...decisionLines(decisions, inbox, safeLink));
@@ -419,9 +430,11 @@ export function composeDigest(
         ? `andy-intelligence: ${count(asks.length, "thing")} need${asks.length === 1 ? "s" : ""} you today`
         : summaries
           ? "andy-intelligence: this week's state of the system"
-          : autopilot || !week
+          : autopilot
             ? "andy-intelligence: Autopilot's choices today"
-            : "andy-intelligence: this week's Needs-you report",
+            : week
+              ? "andy-intelligence: this week's Needs-you report"
+              : "andy-intelligence: nothing waits, here is what changed",
     body: lines.join("\n"),
     urgency: "low",
     link: inbox,

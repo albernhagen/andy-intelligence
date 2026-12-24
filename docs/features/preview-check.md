@@ -24,7 +24,7 @@ AI-877. How an agent checks a PR's preview ([`pr-previews.md`](pr-previews.md)) 
 - **Newer push:** replaces the request with a count of 0, so a check still waiting for the old head is dropped.
 - **Per ticket:** at most 10 in all, across heads (`MAX_PREVIEW_CHECKS_PER_TICKET`); past that a report starts nothing.
 - **Per head:** at most 3 (`PREVIEW_CHECKS_PER_HEAD`); the next report flags the ticket once (Needs-you "Preview checks are used up for this PR head", action: open the PR). A new push clears it.
-- **Failure:** not retried and not flagged; the ticket comment says why, and the next push asks again.
+- **Failure:** not retried; the ticket comment says why, and the next push asks again. On a draft agent PR it also flags the ticket (below).
 - **Verdict:** checked against the ticket (`previewCheckVerdictFor`) and kept on the run (`previewVerdict`), a rejected one fails the run.
 
 **Where the results show (AI-880).** An accepted verdict (`showPreviewVerdict`, `packages/domain/src/preview-check-table.ts`):
@@ -42,4 +42,5 @@ AI-877. How an agent checks a PR's preview ([`pr-previews.md`](pr-previews.md)) 
 - **Ready:** an accepted verdict that fails no criterion (every one passed or was skipped) marks the PR ready for review, only while it is open at the checked head.
 - **Fail:** the PR stays draft and the fix dispatcher queues a fix with the failed criteria ([`fix-tasks.md`](fix-tasks.md)), sharing the 2-fix cap; past it the ticket is flagged Needs-you with the criteria.
 - **No verdict:** a check task that fails, times out or has its result rejected flags the ticket Needs-you (the PR would otherwise stay draft), unless a newer head was reported since.
+- **Never started (AI-1172):** a check whose dispatch to the executor fails flags the ticket with the failed task's reason, its error and the PR. A queued check that a later scheduler pass skips (builds off, no usable route, the ticket's checks used up) flags it under the existing preview-checks-used-up reason, with a note saying it couldn't start and why (no new Needs-you reason). Both only while the PR is open, draft and at the checked head, the ticket still asks for that head and isn't flagged already; the next step is to re-run the preview deploy or push again. A cap that holds the start (slots, global cap, quota reserve, pause, GitHub's limit) keeps it queued, unflagged. A report for a new head clears these flags, and a failed preview-check task's flag, since the new head gets new checks.
 - **Projects without previews:** no report arrives, so their PRs open and stay non-draft as before.

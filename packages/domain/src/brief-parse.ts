@@ -1,5 +1,5 @@
 import type { BriefFound } from "@andy/contracts";
-import { DESIGN_NOT_STATED, renderBrief } from "./brief";
+import { DESIGN_NOT_STATED, renderBrief } from "./brief-render";
 import { briefSection } from "./brief-context";
 
 /**

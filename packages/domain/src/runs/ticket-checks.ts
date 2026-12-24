@@ -17,7 +17,7 @@ import {
   unfinishedBlockers,
 } from "../builds";
 import { checkDorToBuild } from "../dor";
-import { BRIEF_PATH } from "../brief";
+import { BRIEF_PATH } from "../brief-render";
 import { settledFromQuestions } from "../settled-answers";
 import { briefContext } from "../brief-context";
 import { DomainError } from "../errors";
