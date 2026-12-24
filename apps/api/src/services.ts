@@ -369,7 +369,6 @@ export const ALL_PROJECTS_WRITES = {
     "createPending",
     "decide",
     "appendReason",
-    "refreshDiff",
     "setPrOpening",
     "setScope",
     "route",
@@ -380,14 +379,12 @@ export const ALL_PROJECTS_WRITES = {
 } as const satisfies { [K in keyof AppDeps]?: readonly (keyof NonNullable<AppDeps[K]> & string)[] };
 
 /**
- * Writes of those stores that no cached view shows: a sweep's cursor, a day's feedback count,
- * the settings change log (applied changes, never in the pending or routed lists), and the
+ * Writes of those stores that no cached view shows: a sweep's cursor, the settings change log (applied changes, never in the pending or routed lists), and the
  * repeated problems waiting for Improve (AI-1118: no screen lists them).
  */
 export const NOT_SHOWN_WRITES: Partial<Record<keyof typeof ALL_PROJECTS_WRITES, string[]>> = {
   configChanges: [
     "setLookupCursor",
-    "takeFeedbackSlot",
     "append",
     "markReverted",
     "recordForImprove",
