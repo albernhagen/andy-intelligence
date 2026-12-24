@@ -1020,37 +1020,13 @@
       "count": 1
     }
   },
-  "packages/contracts/src/ports/config-changes.ts": {
-    "import-x/no-cycle": {
-      "count": 1
-    }
-  },
-  "packages/contracts/src/ports/deployments.ts": {
-    "import-x/no-cycle": {
-      "count": 1
-    }
-  },
   "packages/contracts/src/ports/index.ts": {
     "@typescript-eslint/consistent-type-imports": {
-      "count": 1
-    },
-    "import-x/no-cycle": {
-      "count": 1
-    },
-    "max-lines": {
-      "count": 1
-    }
-  },
-  "packages/contracts/src/ports/run-support.ts": {
-    "import-x/no-cycle": {
       "count": 1
     }
   },
   "packages/contracts/src/ports/work-tracker-support.ts": {
     "complexity": {
-      "count": 1
-    },
-    "import-x/no-cycle": {
       "count": 1
     },
     "max-params": {

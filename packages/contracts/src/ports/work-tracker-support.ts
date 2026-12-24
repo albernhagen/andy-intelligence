@@ -18,7 +18,7 @@ import {
   TicketChange,
   WorkTrackerError,
   type TicketFields,
-} from "./index";
+} from "./work-tracker";
 
 /**
  * Pure helpers shared by every WorkTracker adapter, so they build records and history the

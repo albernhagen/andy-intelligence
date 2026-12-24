@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { RefineChatProposal, RefineChild, RefineOutput, Ticket } from "../entities";
-import { NewTicket, TicketFields } from "./index";
+import { NewTicket, TicketFields } from "./work-tracker";
 
 /** AI-1131: the touches guards are wired into every schema that writes a ticket's touches. */
 describe("touches guards on the ticket schemas (AI-1131)", () => {
