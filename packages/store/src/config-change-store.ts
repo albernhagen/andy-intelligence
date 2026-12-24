@@ -35,15 +35,9 @@ const newestFirst = (a: ConfigChange, b: ConfigChange) =>
  * pending cap and decisions run inside transactions (serializable, queries included), so
  * concurrent proposals can't both pass. Queries use equality filters only: no composite index.
  * Each project's lookup cursor (AI-137) is one document in `proposalLookupCursors/{projectId}`.
- * Each project's platform-feedback slots (AI-567) are one document,
- * `config/platformFeedback-{projectId}`: `{ day, taken }`, reset when the day changes.
  */
 export class FirestoreConfigChangeStore implements ConfigChangeStore {
-  constructor(
-    private readonly db: Firestore,
-    /** Test seam: the emulator suite gives each test its own slot prefix. */
-    private readonly slotPrefix = "platformFeedback",
-  ) {}
+  constructor(private readonly db: Firestore) {}
 
   private changes() {
     return typedCollection(this.db, collections.configChanges.path(), ConfigChange);
@@ -307,10 +301,6 @@ export class FirestoreConfigChangeStore implements ConfigChangeStore {
     });
   }
 
-  async refreshDiff(id: string, diff: ConfigChange["diff"]): Promise<ConfigChange> {
-    return this.transition(id, "pending", (c) => ({ ...c, diff }));
-  }
-
   async setPrOpening(
     id: string,
     prOpening: ConfigChange["prOpening"],
@@ -393,19 +383,6 @@ export class FirestoreConfigChangeStore implements ConfigChangeStore {
       .map((d) => d.data())
       .sort((a, b) => (b.decidedAt ?? "").localeCompare(a.decidedAt ?? ""))
       .slice(0, Math.min(limit, PLATFORM_FEEDBACK_LIMITS.listRouted));
-  }
-
-  async takeFeedbackSlot(projectId: string, day: string, cap: number): Promise<boolean> {
-    const ref = this.db
-      .collection(collections.config.path())
-      .doc(`${this.slotPrefix}-${projectId}`);
-    return this.db.runTransaction(async (tx) => {
-      const data = (await tx.get(ref)).data() as { day?: unknown; taken?: unknown } | undefined;
-      const taken = data?.day === day && typeof data.taken === "number" ? data.taken : 0;
-      if (taken >= cap) return false;
-      tx.set(ref, { day, taken: taken + 1 });
-      return true;
-    });
   }
 
   /** AI-1118: the waiting check and cap run in one transaction, like `createPending`. */

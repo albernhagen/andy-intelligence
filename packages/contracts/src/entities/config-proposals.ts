@@ -355,10 +355,9 @@ export const ConfigScopeRequest = z.strictObject({ scope: ConfigChangeScope });
 export type ConfigScopeRequest = z.infer<typeof ConfigScopeRequest>;
 
 /**
- * Caps on platform feedback (AI-567, ADR-0191): automatic platform-feedback tickets per managed
- * project per UTC day (Andy's own switch is not capped), and routed changes one read lists.
+ * Cap on platform feedback (AI-567, ADR-0191): routed changes one read lists.
  */
-export const PLATFORM_FEEDBACK_LIMITS = { dailyPerProject: 3, listRouted: 50 } as const;
+export const PLATFORM_FEEDBACK_LIMITS = { listRouted: 50 } as const;
 
 /** Andy's decision on one or more pending changes of one project (AI-540: Accept all). */
 export const ConfigDecisionRequest = z.strictObject({
