@@ -14,6 +14,7 @@ import { RunService } from "./runs";
 import { TASK_EVAL_CASES_DIR, parseCase } from "./task-eval-case-files";
 import {
   REVIEW_EVAL_LIMITS,
+  chooseCases,
   gradeReviewFindings,
   procedureOf,
   reviewEvalPrompt,
@@ -97,6 +98,13 @@ describe("review case files (AI-1136)", () => {
       reviewCase("r", { hiddenTests: ["a.test.ts"] }),
       reviewCase("r", { review: { ...reviewCase("r").review, agent: "design-review" } }),
       reviewCase("r", { review: { ...reviewCase("r").review, expect: [] } }),
+      // A misspelt severity would make a no-finding check always pass.
+      reviewCase("r", {
+        review: {
+          ...reviewCase("r").review,
+          expect: [{ check: "no-finding", severity: ["High"] }],
+        },
+      }),
     ]) {
       const loaded = parseCase("r", JSON.stringify(bad));
       expect("problem" in loaded, JSON.stringify(bad).slice(0, 120)).toBe(true);
@@ -106,6 +114,31 @@ describe("review case files (AI-1136)", () => {
   it("GivenACase_WhenItsProcedureIsNamed_ThenAReviewReadsItsAgentsAndOthersTheirSteps", () => {
     expect(procedureOf(parsed(reviewCase("r")))).toBe("adversarial-review");
     expect(procedureOf(parsed(buildCase("b")))).toBe("build");
+  });
+});
+
+describe("chooseCases (AI-1136)", () => {
+  const loaded = [
+    { id: "a-build", case: parsed(buildCase("a-build")) },
+    { id: "bad", problem: "not JSON" },
+    { id: "r-review", case: parsed(reviewCase("r-review")) },
+  ];
+  const ids = (l: { id: string }[]) => l.map((c) => c.id);
+
+  it("GivenChangedProcedures_WhenChosen_ThenOnlyTheCasesThatReadThem", () => {
+    expect(ids(chooseCases(loaded, [], new Set(["adversarial-review"])))).toEqual(["r-review"]);
+    expect(ids(chooseCases(loaded, [], new Set(["build"])))).toEqual(["a-build"]);
+  });
+
+  it("GivenNoProceduresOrNoneACaseReads_WhenChosen_ThenEveryCase", () => {
+    expect(ids(chooseCases(loaded, [], null))).toEqual(["a-build", "bad", "r-review"]);
+    expect(ids(chooseCases(loaded, [], new Set(["fix"])))).toEqual(["a-build", "bad", "r-review"]);
+  });
+
+  it("GivenNamesAndACap_WhenChosen_ThenTheNamedOnesUpToTheCap", () => {
+    expect(ids(chooseCases(loaded, ["r-review"], new Set(["build"])))).toEqual(["r-review"]);
+    expect(ids(chooseCases(loaded, [], null, 1))).toEqual(["a-build"]);
+    expect(() => chooseCases(loaded, ["nope"], null)).toThrow("no eval case named nope");
   });
 });
 
@@ -157,7 +190,7 @@ describe("gradeReviewFindings (AI-1136)", () => {
 
   it("GivenACleanDiffCase_WhenTheReviewBlocksOrFlagsTooMuch_ThenFailed", () => {
     const clean = [
-      { check: "no-finding" as const, severity: ["blocker"] },
+      { check: "no-finding" as const, severity: ["blocker" as const] },
       { check: "max-findings" as const, max: 1 },
     ];
     expect(gradeReviewFindings({ summary: "s", findings: [] }, clean).passed).toBe(true);
@@ -236,6 +269,8 @@ describe("a subset run's baseline (AI-1136)", () => {
       baselinePassRate: 100,
       baselineCostPerCompletedUsd: 0.2,
     });
+    // A baseline sharing none of its cases is none.
+    expect(verdictOf([result("z", "passed", 0.2)], full).state).toBe("no_baseline");
     // Passing it again holds, though main's whole run scored 33%.
     expect(verdictOf([result("r", "passed", 0.2)], full)).toMatchObject({
       state: "passed",
@@ -365,6 +400,16 @@ describe("TaskEvalService: review cases (AI-1136)", () => {
     const [c] = (await store.get(run.id))!.cases;
     expect(c).toMatchObject({ state: "failed" });
     expect(c!.reason).toContain("doesn't match the step's result schema");
+  });
+
+  it("GivenAComparisonWithNoCasesNamed_WhenStarted_ThenItTakesTheCasesThatFitItsTaskCap", async () => {
+    for (const id of ["a", "b", "c", "d", "e", "f"]) putCase(reviewCase(`r-${id}`));
+    const route = { provider: "claude-sub", model: "sonnet", effort: null };
+    const configurations = ["one", "two", "three"].map((name) => ({ name, review: route }));
+    const run = await evals.start(ANDY, { cases: [], configurations } as never);
+    // 10 tasks over 3 configurations: the first 3 cases, each 3 times.
+    expect(new Set(run.cases.map((c) => c.caseId))).toEqual(new Set(["r-a", "r-b", "r-c"]));
+    expect(run.cases).toHaveLength(9);
   });
 
   it("GivenAPrChangingOnlyAReviewProcedure_WhenUpdated_ThenItsRunTakesOnlyThatAgentsCases", async () => {

@@ -23,6 +23,7 @@ import { TASK_EVAL_CASES_DIR, loadTaskEvalCases, parseCase } from "./task-eval-c
 import { isConflict, writeCase } from "./task-eval-case-writes";
 import {
   asComparison,
+  comparisonCaseCap,
   comparisonProblem,
   comparisonRouteOf,
   comparisonScores,
@@ -209,7 +210,9 @@ export class TaskEvalService {
       throw new DomainError("run_limit", "an eval run is already in flight: wait for it to end");
     }
     const loaded = await loadTaskEvalCases(this.codeHost, this.casesRepo);
-    const chosen = chooseCases(loaded, request.cases, pr?.procedures ?? null);
+    const configurations = request.configurations ?? [];
+    const cap = comparisonCaseCap(configurations, request.cases);
+    const chosen = chooseCases(loaded, request.cases, pr?.procedures ?? null, cap);
     const usable = chosen.flatMap((l) => ("case" in l ? [l.case] : []));
     if (usable.length === 0) {
       const why = chosen.map((l) => ("problem" in l ? `${l.id}: ${l.problem}` : "")).join("; ");
@@ -219,7 +222,6 @@ export class TaskEvalService {
       );
     }
     // AI-1193: a comparison runs each case once per configuration, within its own cap.
-    const configurations = request.configurations ?? [];
     const refusal = comparisonProblem(configurations, usable.length);
     if (refusal) throw new DomainError("invalid_field", refusal);
     const harness = pr

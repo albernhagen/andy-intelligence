@@ -50,11 +50,13 @@ export const CASE_PROCEDURES: Record<TaskEvalStep, readonly string[]> = {
  * The cases a run takes, up to the cap: the named ones (all when none are named), refused when a
  * name has no case. AI-1136: a PR run takes those that read a procedure its PR changed
  * (`procedures`), so it measures its change on its own cases; with none that do, every case.
+ * `cap`: the most it takes (a comparison with no cases named: as many as fit its task cap).
  */
 export function chooseCases(
   loaded: readonly LoadedCase[],
   names: readonly string[],
   procedures: ReadonlySet<string> | null,
+  cap: number = TASK_EVAL_LIMITS.casesPerRun,
 ): LoadedCase[] {
   const unknown = names.filter((id) => !loaded.some((l) => l.id === id));
   if (unknown.length > 0) {
@@ -64,7 +66,7 @@ export function chooseCases(
   const reading = named.filter(
     (l) => procedures && "case" in l && procedures.has(procedureOf(l.case)),
   );
-  return (reading.length > 0 ? reading : named).slice(0, TASK_EVAL_LIMITS.casesPerRun);
+  return (reading.length > 0 ? reading : named).slice(0, cap);
 }
 
 /**
@@ -94,7 +96,8 @@ const findingText = (f: ReviewEvalFinding) =>
   [f.title, f.scenario, f.description, f.recommendation].map(lower).join(" ");
 
 function matches(f: ReviewEvalFinding, check: TaskEvalReviewCheck): boolean {
-  if (check.severity && !check.severity.includes(f.severity)) return false;
+  const severities: readonly string[] | undefined = check.severity;
+  if (severities && !severities.includes(f.severity)) return false;
   if (check.file && !(f.file ?? "").endsWith(check.file)) return false;
   const text = findingText(f);
   return !check.mentions || check.mentions.some((m) => text.includes(m.toLowerCase()));

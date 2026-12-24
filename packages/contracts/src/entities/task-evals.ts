@@ -77,7 +77,14 @@ export type TaskEvalReviewAgent = z.infer<typeof TaskEvalReviewAgent>;
  */
 export const TaskEvalReviewCheck = z.strictObject({
   check: z.enum(["finding", "no-finding", "max-findings"]),
-  severity: z.array(z.string().min(1).max(20)).min(1).max(6).optional(),
+  /** The two schemas' severities: a misspelt one would make `no-finding` always pass. */
+  severity: z
+    .array(
+      z.enum(["blocker", "should-fix", "question", "critical", "high", "medium", "low", "info"]),
+    )
+    .min(1)
+    .max(8)
+    .optional(),
   file: z.string().min(1).max(200).optional(),
   mentions: z
     .array(z.string().min(1).max(100))
