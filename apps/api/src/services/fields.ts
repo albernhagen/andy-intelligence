@@ -81,6 +81,8 @@ export function serviceFields(c: MergeReadContext, services: () => Services): Se
     mergeHolds: c.mergeHolds,
     mergeQueues: c.mergeQueues,
     criticalBlockers: c.criticalBlockers,
+    // AI-1176: MCP `run_log` reads an agent task's log through the connected code host.
+    runLogs: c.host,
     publicUrl: deps.mcp?.publicUrl ?? null,
   };
 }

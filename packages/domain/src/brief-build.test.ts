@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buildBrief } from "./brief-build";
 import { briefTrimmed } from "./brief-trim";
 import { FUTURE_IDEAS_MAX_WORDS, type BriefAnswers } from "@andy/contracts";
-import { countWords, FUTURE_IDEAS_NOTE, renderBrief } from "./brief";
+import { countWords, FUTURE_IDEAS_NOTE, renderBrief } from "./brief-render";
 import { parseBrief } from "./brief-parse";
 
 /** AI-744: the brief rebuilt from the Product page's sections. */

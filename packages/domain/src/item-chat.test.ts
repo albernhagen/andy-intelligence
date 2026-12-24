@@ -13,6 +13,9 @@ import {
   itemChatContextBlock,
   itemChatMessages,
   itemChatRefusal,
+  hasTaskLog,
+  RUN_LOG_CHARS,
+  runLogTail,
   taskLogTail,
   wantsTaskLog,
 } from "./item-chat";
@@ -188,6 +191,33 @@ describe("itemChatContext", () => {
     expect(wantsTaskLog(run({ executor: null }))).toBe(false);
     expect(wantsTaskLog(run({ step: "chat" }))).toBe(false);
     expect(wantsTaskLog(null)).toBe(false);
+  });
+
+  it("GivenRuns_ThenAnyTaskThatRanOnTheCodeHostHasALogButAChatTurnDoesNot", () => {
+    const executor = { repo: "o/r", ref: "w", externalId: "55" };
+    const run = (over: Partial<Run>) =>
+      ({ step: "build", status: "succeeded", executor, ...over }) as Run;
+    expect(hasTaskLog(run({}))).toBe(true);
+    expect(hasTaskLog(run({ status: "running" }))).toBe(true);
+    expect(hasTaskLog(run({ executor: null }))).toBe(false);
+    expect(hasTaskLog(run({ step: "chat" }))).toBe(false);
+    expect(hasTaskLog(run({ step: "refine-chat" }))).toBe(false);
+  });
+
+  it("GivenALongLog_WhenTailedForMcp_ThenAtMost200LinesAnd20000CharactersOfWholeLines", () => {
+    const short = Array.from({ length: 300 }, (_, i) => `line ${i}`).join("\n");
+    const tail = runLogTail(short).split("\n");
+    expect(tail).toHaveLength(200);
+    expect(tail[0]).toBe("line 100");
+    expect(tail.at(-1)).toBe("line 299");
+
+    const wide = Array.from({ length: 300 }, (_, i) => `${i}:${"y".repeat(600)}`).join("\n");
+    const cut = runLogTail(wide);
+    expect(cut.length).toBeLessThanOrEqual(RUN_LOG_CHARS);
+    const lines = cut.split("\n");
+    expect(lines.at(-1)).toMatch(/^299:y+… \(cut\)$/);
+    expect(lines.every((l) => l.endsWith("… (cut)"))).toBe(true);
+    expect(lines[0]!.startsWith(`${300 - lines.length}:`)).toBe(true);
   });
 
   it("GivenAProjectAnchor_WhenPacked_ThenOnlyTheProjectShows", () => {

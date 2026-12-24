@@ -288,6 +288,36 @@ describe("composeDigest", () => {
     expect(notice.body).toContain(`${APP}/p/ai/reviews#summary`);
   });
 
+  // AI-794: What changed is news: never counted as waiting.
+  const changesItem = {
+    kind: "changes" as const,
+    project: "AI",
+    label: "What changed",
+    line: "1 product change, 0 tech changes",
+    link: `${APP}/p/ai/insights`,
+    extra: ["Product changes (1)", "- Feature: New\u0007 page · PR #9"],
+  };
+
+  it("GivenOnlyChanges_WhenComposed_ThenSentSayingNothingWaitsAndWhatChanged", () => {
+    const notice = composeDigest([changesItem], APP)!;
+    expect(notice.title).toBe("andy-intelligence: nothing waits, here is what changed");
+    expect(notice.body).toContain("Nothing waits on you. What changed in the last 24 hours");
+    expect(notice.body).toContain("What changed in the last 24 hours (1)");
+    expect(notice.body).toMatch(/ {2}- Feature: New ?page · PR #9/);
+    expect(notice.body).not.toContain("\u0007");
+  });
+
+  it("GivenAnAskAndChanges_WhenComposed_ThenOnlyTheAskCounts", () => {
+    const notice = composeDigest([ticket(1), changesItem], APP)!;
+    expect(notice.title).toBe("andy-intelligence: 1 thing needs you today");
+    expect(notice.body).toContain("1 thing waits on you across 1 project.");
+  });
+
+  it("GivenAChangesLinkOffTheAppsOrigin_WhenComposed_ThenTheInboxStandsIn", () => {
+    const notice = composeDigest([{ ...changesItem, link: "https://evil.test/x" }], APP)!;
+    expect(notice.body).not.toContain("evil.test");
+  });
+
   it("GivenASummaryWithTheWeeksChanges_WhenComposed_ThenEachLinePrintedPlainUnderIt", () => {
     const notice = composeDigest(
       [{ ...summaryItem, extra: ["Product changes (1)", "- Feature: New\u0007 page · PR #9"] }],

@@ -8,13 +8,8 @@ import {
   type TicketEvent,
 } from "@andy/contracts";
 import { describe, expect, it } from "vitest";
-import {
-  buildDigest,
-  digestWindow,
-  DigestReader,
-  type DigestData,
-  type DigestWindow,
-} from "./digest";
+import { buildDigest, digestWindow, type DigestData, type DigestWindow } from "./digest";
+import { DigestReader } from "./digest-reader";
 import { InMemoryRunStore, InMemoryWorkTracker } from "@andy/contracts";
 
 const NOW = new Date("2026-11-09T22:00:00.000Z");

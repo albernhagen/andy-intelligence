@@ -999,22 +999,9 @@
       "count": 1
     }
   },
-  "packages/domain/src/brief-context.ts": {
-    "import-x/no-cycle": {
-      "count": 1
-    }
-  },
   "packages/domain/src/brief-parse.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 11
-    },
-    "import-x/no-cycle": {
-      "count": 1
-    }
-  },
-  "packages/domain/src/brief.ts": {
-    "import-x/no-cycle": {
-      "count": 1
     }
   },
   "packages/domain/src/build-dispatch.ts": {
@@ -1137,6 +1124,14 @@
       "count": 1
     }
   },
+  "packages/domain/src/digest-reader.ts": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 1
+    }
+  },
   "packages/domain/src/digest-summary.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 4
@@ -1144,15 +1139,9 @@
   },
   "packages/domain/src/digest.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 5
+      "count": 4
     },
     "complexity": {
-      "count": 1
-    },
-    "max-lines": {
-      "count": 1
-    },
-    "max-params": {
       "count": 1
     }
   },
@@ -1618,6 +1607,22 @@
       "count": 1
     }
   },
+  "packages/domain/src/ticket-moves.ts": {
+    "@typescript-eslint/prefer-nullish-coalescing": {
+      "count": 3
+    },
+    "complexity": {
+      "count": 3
+    },
+    "max-params": {
+      "count": 1
+    }
+  },
+  "packages/domain/src/ticket-service-base.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
   "packages/domain/src/ticket-snapshots.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
@@ -1629,18 +1634,6 @@
     },
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 1
-    },
-    "@typescript-eslint/prefer-nullish-coalescing": {
-      "count": 3
-    },
-    "complexity": {
-      "count": 3
-    },
-    "max-lines": {
-      "count": 1
-    },
-    "max-params": {
-      "count": 2
     }
   },
   "packages/domain/src/tiers.ts": {

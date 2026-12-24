@@ -22,7 +22,7 @@ import {
   type Ticket,
   type WorkTracker,
 } from "@andy/contracts";
-import type { DigestReader } from "./digest";
+import type { DigestReader } from "./digest-reader";
 import { DomainError } from "./errors";
 import { can } from "./permissions";
 import type { ProjectTickets } from "./ticket-snapshots";

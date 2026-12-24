@@ -47,13 +47,6 @@ export interface RemainingEstimate {
   unestimatedTickets: number;
 }
 
-export const NOTHING_REMAINING: RemainingEstimate = {
-  remainingLowUsd: 0,
-  remainingHighUsd: 0,
-  estimatedTickets: 0,
-  unestimatedTickets: 0,
-};
-
 type Costed = Pick<BoardTicket, "type" | "stage" | "size" | "archived"> & {
   summary: { cost?: CostTotals | null | undefined };
 };

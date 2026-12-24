@@ -28,6 +28,7 @@ import type { ProjectAccess } from "./project-access";
 export const CHAT_READ_TOOLS = [
   "status",
   "get_run",
+  "run_log",
   "ticket_history",
   "list_needs_me",
   "board",

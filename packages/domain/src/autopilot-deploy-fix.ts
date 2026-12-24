@@ -90,11 +90,52 @@ export function deployFixedTickets(state: Pick<AutopilotLogState, "actions"> | n
   );
 }
 
-function log(severity: "INFO" | "ERROR", message: string, fields: Record<string, unknown>) {
-  console.log(JSON.stringify({ severity, message, component: "autopilot-deploy-fix", ...fields }));
+/** What Autopilot does with a flag a fix build settles (AI-867, AI-1181). */
+export type FixBuildChoice =
+  | { act: true; kind: "deploy_fix_build" | "eval_fix_build"; reason: string }
+  | { act: false; why: AutopilotAskReason };
+
+/**
+ * One flag whose button is Start a fix build, pressed by Autopilot once per ticket (AI-867,
+ * AI-1181): the flag it reads, its act-or-ask rule against the log, and its log words.
+ */
+export interface FixBuildRule {
+  /** Names the rule in structured logs. */
+  component: string;
+  /** The ticket's open flag this rule presses. */
+  flagged: (ticket: Ticket) => boolean;
+  /** The act-or-ask rule while Autopilot is on, against the log as it stands. */
+  choose: (ticket: Ticket, log: AutopilotLogState, at: Date) => FixBuildChoice | null;
+  /** How long a flag waits before Autopilot presses it (0: on the next pass). */
+  settleMs: number;
+  /** The logged reason when the build couldn't start. */
+  couldntStart: (error: string) => string;
 }
 
-export class AutopilotDeployFix {
+/** AI-867: the `deploy_failed` flag's rule. */
+export const DEPLOY_FIX_RULE: FixBuildRule = {
+  component: "autopilot-deploy-fix",
+  flagged: (t) => deployFixFlag(t) !== null,
+  choose: (ticket, current, at) =>
+    deployFixChoice(ticket, {
+      enabled: true,
+      undone: undoneSubjects(current),
+      lastDay: actionsInLastDay(current, at),
+      deployFixed: deployFixedTickets(current),
+    }),
+  settleMs: DEPLOY_FIX_SETTLE_MS,
+  couldntStart: (error) =>
+    `Tried to start one fix build for the failed deploy; it couldn't start (${error}), so it waits for you.`,
+};
+
+/**
+ * Presses one fix-build flag on Autopilot's pass, logs it with Undo, and puts the flag back on
+ * Undo. `AutopilotDeployFix` and `AutopilotEvalFix` are its two rules.
+ */
+export abstract class AutopilotFixBuild {
+  /** The flag this slice presses and its rule. */
+  protected abstract readonly rule: FixBuildRule;
+
   constructor(
     private readonly tracker: Pick<
       WorkTracker,
@@ -107,13 +148,17 @@ export class AutopilotDeployFix {
     private readonly queue: Pick<WatchdogQueue, "scheduleCheck"> | null = null,
   ) {}
 
-  /** A pass: the project's open `deploy_failed` flags, within `budget` actions. Never throws. */
+  private log(severity: "INFO" | "ERROR", message: string, fields: Record<string, unknown>) {
+    console.log(JSON.stringify({ severity, message, component: this.rule.component, ...fields }));
+  }
+
+  /** A pass: the project's open flags of this rule, within `budget` actions. Never throws. */
   async pass(projectId: string, budget: number): Promise<AutopilotAction[]> {
     const taken: AutopilotAction[] = [];
     try {
       const flagged = await this.tracker.listTickets(projectId, { needsAttention: true });
-      const settled = this.now().getTime() - DEPLOY_FIX_SETTLE_MS;
-      const open = flagged.filter((t) => deployFixFlag(t));
+      const settled = this.now().getTime() - this.rule.settleMs;
+      const open = flagged.filter((t) => this.rule.flagged(t));
       const flagAt = (t: Ticket) => Date.parse(t.needsYouReason?.at ?? "");
       const due = open.filter((t) => flagAt(t) <= settled).slice(0, DEPLOY_FIX_SCAN_MAX);
       // A flag still settling: queue a pass for when it has, so the fix build starts even when
@@ -126,7 +171,7 @@ export class AutopilotDeployFix {
         if (action) taken.push(action);
       }
     } catch (err) {
-      log("ERROR", "autopilot deploy fix pass failed", { projectId, error: String(err) });
+      this.log("ERROR", "autopilot fix build pass failed", { projectId, error: String(err) });
     }
     return taken;
   }
@@ -134,11 +179,11 @@ export class AutopilotDeployFix {
   /** Queues an Autopilot pass just after the flag raised at `flagAt` has settled. Never throws. */
   private async queuePass(projectId: string, flagAt: number): Promise<void> {
     if (!this.queue) return;
-    const at = new Date(flagAt + DEPLOY_FIX_SETTLE_MS + 60_000).toISOString();
+    const at = new Date(flagAt + this.rule.settleMs + 60_000).toISOString();
     await this.queue
       .scheduleCheck({ kind: "autopilot_retry", projectId, at })
       .catch((err: unknown) =>
-        log("ERROR", "autopilot deploy fix pass not queued", { projectId, error: String(err) }),
+        this.log("ERROR", "autopilot fix build pass not queued", { projectId, error: String(err) }),
       );
   }
 
@@ -148,17 +193,12 @@ export class AutopilotDeployFix {
    * flag waits for Andy, and Autopilot doesn't try again.
    */
   private async press(projectId: string, ticket: Ticket): Promise<AutopilotAction | null> {
-    if (!deployFixFlag(ticket)) return null;
+    if (!this.rule.flagged(ticket)) return null;
     const at = this.now();
     const id = configChangeId();
     const reserved = await this.store.update(projectId, (state) => {
       const current = state ?? { actions: [] };
-      const choice = deployFixChoice(ticket, {
-        enabled: true,
-        undone: undoneSubjects(current),
-        lastDay: actionsInLastDay(current, at),
-        deployFixed: deployFixedTickets(current),
-      });
+      const choice = this.rule.choose(ticket, current, at);
       if (!choice?.act) return { state: current, result: null };
       const action = AutopilotAction.parse({
         id,
@@ -188,7 +228,7 @@ export class AutopilotDeployFix {
       // An automatic start: the per-ticket build cap, the dials and the spend caps all hold.
       const run = await this.runs.start(projectId, ticket.id, "build");
       done = { ...reserved, runId: run.id };
-      log("INFO", "autopilot started a deploy fix build", {
+      this.log("INFO", "autopilot started a fix build", {
         projectId,
         ticket: ticket.key,
         runId: run.id,
@@ -196,9 +236,9 @@ export class AutopilotDeployFix {
     } catch (err) {
       done = {
         ...reserved,
-        reason: `Tried to start one fix build for the failed deploy; it couldn't start (${String(err).slice(0, 200)}), so it waits for you.`,
+        reason: this.rule.couldntStart(String(err).slice(0, 200)),
       };
-      log("ERROR", "autopilot couldn't start a deploy fix build", {
+      this.log("ERROR", "autopilot couldn't start a fix build", {
         projectId,
         ticket: ticket.key,
         error: String(err),
@@ -211,15 +251,15 @@ export class AutopilotDeployFix {
     await this.tracker
       .addComment(projectId, ticket.id, actionComment(done), AUTOPILOT_ACTOR)
       .catch((err: unknown) =>
-        log("ERROR", "autopilot follow-up failed: comment", { projectId, error: String(err) }),
+        this.log("ERROR", "autopilot follow-up failed: comment", { projectId, error: String(err) }),
       );
     return done;
   }
 
   /**
    * Undo (`Autopilot.undo` checked the owner and marked it undone): the fix build is stopped while
-   * it runs (refused once it ended: its result is on the ticket), and the `deploy_failed` flag is
-   * put back as it was.
+   * it runs (refused once it ended: its result is on the ticket), and the flag is put back as it
+   * was.
    */
   async putBack(projectId: string, action: AutopilotAction, actor: EventActor): Promise<void> {
     const ticket = await this.tracker.getTicket(projectId, action.subject.id);
@@ -243,4 +283,9 @@ export class AutopilotDeployFix {
       actor,
     );
   }
+}
+
+/** AI-867: Autopilot's fix build on a `deploy_failed` flag. */
+export class AutopilotDeployFix extends AutopilotFixBuild {
+  protected readonly rule = DEPLOY_FIX_RULE;
 }

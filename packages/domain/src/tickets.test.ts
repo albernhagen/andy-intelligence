@@ -7,7 +7,8 @@ import {
   type Run,
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { DomainError, RECENT_EVENTS, TicketService, type RunCanceller } from "./tickets";
+import { DomainError, RECENT_EVENTS, TicketService } from "./tickets";
+import type { RunCanceller } from "./ticket-service-base";
 import { waitingCounts } from "./inbox-order";
 
 /** Andy builds it himself, so he moves it to In progress by hand (AI-679). */

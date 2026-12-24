@@ -15,7 +15,7 @@ import {
   type RunExecutor,
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { DigestReader } from "./digest";
+import { DigestReader } from "./digest-reader";
 import {
   DigestSummaryResults,
   DigestSummaryService,

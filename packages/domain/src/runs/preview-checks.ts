@@ -25,6 +25,7 @@ import {
   renderPreviewTable,
   withPreviewTable,
 } from "../preview-check-table";
+import { flagForAndy, needsYouReasonOf } from "../needs-you-reason";
 import { previewGateAction } from "../preview-gate";
 import { PROVIDER_BILLING } from "../provider-billing";
 import { resolveRoute, skippedText } from "../route-resolver";
@@ -62,6 +63,7 @@ export abstract class RunPreviewChecks extends RunImproveTasks {
       if (ticket?.queuedStep === "preview-check") await this.clearQueued(ticket);
       if (typeof run === "string") {
         log("INFO", "preview check skipped", { projectId, ticketId, why: run });
+        if (ticket?.queuedStep === "preview-check") await this.flagSkippedPreviewCheck(ticket, run);
         return { started: null, waiting: null, skipped: run };
       }
       log("INFO", "preview check started", { ticket: ticket?.key, runId: run.id });
@@ -74,7 +76,10 @@ export abstract class RunPreviewChecks extends RunImproveTasks {
         return { started: null, waiting: message, skipped: null };
       }
       log("WARNING", "preview check not started", { projectId, ticketId, error: message });
-      if (ticket?.queuedStep === "preview-check") await this.clearQueued(ticket);
+      if (ticket?.queuedStep === "preview-check") {
+        await this.clearQueued(ticket);
+        await this.flagSkippedPreviewCheck(ticket, message);
+      }
       return { started: null, waiting: null, skipped: message };
     }
   }
@@ -196,10 +201,82 @@ export abstract class RunPreviewChecks extends RunImproveTasks {
       );
     } catch (err) {
       await this.closeSpend(run);
+      if (!isIntegrateCap(err)) await this.flagDispatchFailed(run, ticket, request, err);
       throw err;
     }
     await this.countPreviewCheck(ticket, request.gitSha);
     return started;
+  }
+
+  /**
+   * AI-1172: a check whose dispatch to the executor failed never runs, so its draft PR would wait
+   * for the next push. Flags the ticket with the failed task's reason (as a check that ran and
+   * failed does), when `previewCheckStillWaits` says the PR waits on it. Never throws.
+   */
+  private async flagDispatchFailed(
+    run: Run,
+    ticket: Ticket,
+    request: PreviewCheckRequest,
+    err: unknown,
+  ): Promise<void> {
+    const message = err instanceof Error ? err.message : String(err);
+    try {
+      if (!(await this.previewCheckStillWaits(ticket, request))) return;
+      const failed = (await this.runs.get(run.id)) ?? run;
+      const stored = needsYouReasonOf(failed, "task_failed", failed.error ?? message, this.now());
+      const why = `The preview-check task never ran: ${message} (${run.id}). PR #${request.pr} stays draft until a preview check passes: re-run the PR's preview deploy or push again`;
+      await this.flagNeedsYou(failed, why, stored);
+    } catch (e) {
+      log("ERROR", "preview check dispatch failure not flagged", {
+        ticket: ticket.key,
+        error: String(e),
+      });
+    }
+  }
+
+  /**
+   * AI-1172: a queued check that a later scheduler pass skipped (or couldn't start) leaves the
+   * queue, so its draft PR would wait for the next push. Flags the ticket `preview_check_cap` (its
+   * action opens the PR, where a re-run or a push gets new checks) with why, as Andy chose: no new
+   * Needs-you reason. Only when `previewCheckStillWaits` says the PR waits on it. Never throws.
+   */
+  private async flagSkippedPreviewCheck(ticket: Ticket, why: string): Promise<void> {
+    const request = ticket.previewCheck;
+    if (!request) return;
+    try {
+      if (!(await this.previewCheckStillWaits(ticket, request))) return;
+      await flagForAndy(
+        this.tracker,
+        ticket,
+        "preview_check_cap",
+        `The queued preview check couldn't start: ${why}. PR #${request.pr} stays draft until a preview check passes: fix what it names, then re-run the PR's preview deploy or push again.`,
+        this.now(),
+      );
+      log("WARNING", "skipped preview check flagged", { ticket: ticket.key, why });
+    } catch (e) {
+      log("ERROR", "skipped preview check not flagged", { ticket: ticket.key, error: String(e) });
+    }
+  }
+
+  /**
+   * Whether a check that didn't start leaves its PR waiting: the ticket isn't flagged already,
+   * still asks for this head (a newer push has its own check), and its PR is open, draft and at
+   * that head (a ready or closed PR, or a newer head, waits on nothing). Read fresh.
+   */
+  private async previewCheckStillWaits(
+    ticket: Ticket,
+    request: PreviewCheckRequest,
+  ): Promise<boolean> {
+    const fresh = await this.tracker.getTicket(ticket.projectId, ticket.id);
+    if (!fresh || fresh.needsAttention || fresh.previewCheck?.gitSha !== request.gitSha) {
+      return false;
+    }
+    const host = this.codeHost;
+    if (!host?.getPullRequest) return false;
+    const repo = (await this.tracker.getProject(ticket.projectId))?.repos[0];
+    if (!repo) return false;
+    const pr = await host.getPullRequest(repo, request.pr);
+    return pr?.state === "open" && pr.draft && pr.headSha === request.gitSha;
   }
 
   /**
