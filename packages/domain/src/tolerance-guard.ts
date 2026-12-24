@@ -182,6 +182,27 @@ const isOpenRow = (t: Ticket | null): boolean =>
   t.needsYouReason?.kind === "system" &&
   t.needsYouReason.cause === "tolerance_lowered";
 
+/**
+ * The drop a check writes. An open row keeps the Tolerance from before its first drop, so Restore
+ * undoes them all. So does a drop whose row was never linked (a failure between the drop and its
+ * row): its `previous` is still the Tolerance from before it, which the lowered one must not replace.
+ */
+function nextDrop(
+  prior: ToleranceDrop | null | undefined,
+  d: Extract<GuardDecision, { act: true }>,
+  open: { ticket: Ticket; previous: ToleranceLevel } | null,
+  at: Date,
+): ToleranceDrop {
+  const unlinked = prior && prior.ticketId === null ? prior.previous : null;
+  return {
+    week: d.week,
+    at: at.toISOString(),
+    previous: open?.previous ?? unlinked ?? d.from,
+    lowered: d.to ?? d.from,
+    ticketId: open?.ticket.id ?? null,
+  };
+}
+
 export class ToleranceGuard {
   constructor(private readonly deps: ToleranceGuardDeps) {}
 
@@ -215,13 +236,7 @@ export class ToleranceGuard {
     if (!d.act) return "skipped";
     const at = this.deps.now();
     const open = await this.openRow(project);
-    // An open row keeps the Tolerance from before its first drop, so Restore undoes them all.
-    const drop: ToleranceDrop = {
-      week: d.week,
-      at: at.toISOString(),
-      previous: open?.previous ?? d.from,
-      ticketId: open?.ticket.id ?? null,
-    };
+    const drop = nextDrop(project.toleranceDrop, d, open, at);
     try {
       await this.deps.tracker.updateProject(
         project.id,
@@ -285,6 +300,7 @@ export class ToleranceGuard {
    * Andy's Restore on a `tolerance_lowered` row: sets back the Tolerance from before the row's
    * first drop (none to set when it was already at its lowest) and moves the row's ticket to Done,
    * which clears it. The drop's week stays, so the same week's check doesn't drop it again.
+   * Refused, changing nothing, when the drop isn't this row's or the Tolerance moved since it.
    */
   async restore(projectId: string, ticketId: string, actor: EventActor): Promise<Ticket> {
     requireCan(actor, "change_project_settings", projectId);
@@ -302,11 +318,40 @@ export class ToleranceGuard {
       );
     }
     const drop = project.toleranceDrop;
-    if (drop?.ticketId === ticketId && drop.previous) {
-      await tracker.updateProject(projectId, {
-        ...toleranceFields(drop.previous),
-        toleranceDrop: { ...drop, previous: null, ticketId: null },
-      });
+    // This row's drop: linked to it, or never linked (its row was filed but the link write failed).
+    const ours = (
+      d: ToleranceDrop | null | undefined,
+    ): d is ToleranceDrop & {
+      previous: ToleranceLevel;
+      lowered: ToleranceLevel;
+    } => !!d && !!d.previous && !!d.lowered && (d.ticketId === ticketId || d.ticketId === null);
+    if (!ours(drop)) {
+      throw new DomainError(
+        "invalid_transition",
+        `${ticket.key} has no lowered Tolerance to restore: it was restored already or a later row holds it; move ${ticket.key} to Done`,
+      );
+    }
+    const lowered = toleranceText(drop.lowered);
+    if (toleranceText(toleranceOf(project)) !== lowered) {
+      throw changedSince(ticket.key);
+    }
+    try {
+      await tracker.updateProject(
+        projectId,
+        {
+          ...toleranceFields(drop.previous),
+          toleranceDrop: { ...drop, previous: null, lowered: null, ticketId: null },
+        },
+        // Only while nothing moved since the read: the same drop and the Tolerance it left.
+        (current) =>
+          current.toleranceDrop?.at === drop.at &&
+          current.toleranceDrop.ticketId === drop.ticketId &&
+          toleranceText(toleranceOf(current)) === lowered,
+      );
+    } catch (err) {
+      if (err instanceof WorkTrackerError && err.code === "conflict")
+        throw changedSince(ticket.key);
+      throw err;
     }
     return tracker.updateTicket(
       projectId,
@@ -321,6 +366,12 @@ export class ToleranceGuard {
     );
   }
 }
+
+const changedSince = (key: string) =>
+  new DomainError(
+    "invalid_transition",
+    `The Tolerance changed since ${key} lowered it; set it in Settings and move ${key} to Done`,
+  );
 
 function log(severity: string, message: string, fields: Record<string, unknown>): void {
   console.log(JSON.stringify({ severity, message, component: "tolerance-guard", ...fields }));

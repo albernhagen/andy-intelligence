@@ -29,6 +29,7 @@ async function setup() {
       week: WEEK,
       at: WEEK,
       previous: { size: "M", risk: "low", confidence: "medium" },
+      lowered: { size: "S", risk: "low", confidence: "medium" },
       ticketId: row.id,
     },
   });

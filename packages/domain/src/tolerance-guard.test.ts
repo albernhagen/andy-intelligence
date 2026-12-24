@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   InMemoryWorkTracker,
   type OutcomeNumber,
@@ -13,7 +13,7 @@ import {
   toleranceGuardDecision,
   type OutcomeWeek,
 } from "./tolerance-guard";
-import { CAUSE_RULES } from "./needs-you-reason";
+import { CAUSE_RULES, flagForAndy } from "./needs-you-reason";
 
 const NOW = new Date("2026-12-21T09:00:00.000Z");
 const WEEK = "2026-12-14T00:00:00.000Z";
@@ -110,7 +110,13 @@ describe("toleranceGuardDecision", () => {
   it("GivenADropAlreadyThisWeek_WhenDecided_ThenNotAgain", () => {
     const dropped = {
       ...project,
-      toleranceDrop: { week: WEEK, at: NOW.toISOString(), previous: null, ticketId: null },
+      toleranceDrop: {
+        week: WEEK,
+        at: NOW.toISOString(),
+        previous: null,
+        lowered: null,
+        ticketId: null,
+      },
     };
     expect(toleranceGuardDecision(dropped, { start: WEEK, outcomes: crossed })).toEqual({
       act: false,
@@ -245,6 +251,76 @@ describe("ToleranceGuard", () => {
     await expect(guard.restore(project.id, other.id, OWNER)).rejects.toMatchObject({
       code: "invalid_transition",
     });
+  });
+
+  it("GivenTheRowFailedToFileAfterTheDrop_WhenTheNextWeekCrosses_ThenRestoreStillReturnsTheOriginal", async () => {
+    vi.spyOn(tracker, "createTicket").mockRejectedValueOnce(new Error("store down"));
+    expect(await guard.pass()).toEqual([{ projectId: project.id, outcome: "failed" }]);
+    expect((await read()).autoBuildMaxSize).toBe("S");
+    expect(await rows()).toEqual([]);
+    week = { start: "2026-12-21T00:00:00.000Z", outcomes: crossed };
+    expect(await guard.pass()).toEqual([{ projectId: project.id, outcome: "lowered" }]);
+    const [row, ...more] = await rows();
+    expect(more).toEqual([]);
+    expect((await read()).toleranceDrop?.previous).toEqual({
+      size: "M",
+      risk: "low",
+      confidence: "medium",
+    });
+    await guard.restore(project.id, row!.id, OWNER);
+    const after = await read();
+    expect([after.autoBuildMaxSize, after.toleranceRisk, after.toleranceConfidence]).toEqual([
+      "M",
+      "low",
+      "medium",
+    ]);
+  });
+
+  it("GivenARowWhoseLinkWasNeverWritten_WhenAndyPressesRestore_ThenTheToleranceReturns", async () => {
+    await guard.pass();
+    const [row] = await rows();
+    const drop = (await read()).toleranceDrop!;
+    await tracker.updateProject(project.id, { toleranceDrop: { ...drop, ticketId: null } });
+    await guard.restore(project.id, row!.id, OWNER);
+    expect((await read()).autoBuildMaxSize).toBe("M");
+    expect(await rows()).toEqual([]);
+  });
+
+  it("GivenARowTheDropNoLongerPointsTo_WhenAndyPressesRestore_ThenRefusedAndTheRowStays", async () => {
+    await guard.pass();
+    const [row] = await rows();
+    const drop = (await read()).toleranceDrop!;
+    const other = await tracker.createTicket(project.id, { title: "Later row" }, "system");
+    await tracker.updateProject(project.id, { toleranceDrop: { ...drop, ticketId: other.id } });
+    await expect(guard.restore(project.id, row!.id, OWNER)).rejects.toMatchObject({
+      code: "invalid_transition",
+    });
+    expect((await read()).autoBuildMaxSize).toBe("S");
+    expect(await rows()).toHaveLength(1);
+  });
+
+  it("GivenARestoredRowFlaggedAgain_WhenAndyPressesRestore_ThenRefused", async () => {
+    await guard.pass();
+    const [row] = await rows();
+    const done = await guard.restore(project.id, row!.id, OWNER);
+    await flagForAndy(tracker, done, "tolerance_lowered", "Needs you: flagged again.", NOW);
+    expect(await rows()).toHaveLength(1);
+    await tracker.updateProject(project.id, { autoBuildMaxSize: "S" });
+    await expect(guard.restore(project.id, row!.id, OWNER)).rejects.toMatchObject({
+      code: "invalid_transition",
+    });
+    expect((await read()).autoBuildMaxSize).toBe("S");
+  });
+
+  it("GivenAndyChangedTheToleranceAfterTheDrop_WhenHePressesRestore_ThenRefusedAndHisChoiceStays", async () => {
+    await guard.pass();
+    const [row] = await rows();
+    await tracker.updateProject(project.id, { autoBuildMaxSize: "L" });
+    await expect(guard.restore(project.id, row!.id, OWNER)).rejects.toMatchObject({
+      code: "invalid_transition",
+    });
+    expect((await read()).autoBuildMaxSize).toBe("L");
+    expect(await rows()).toHaveLength(1);
   });
 
   it("GivenAndyChangedTheToleranceSinceTheRead_WhenTheCheckWrites_ThenItSkips", async () => {

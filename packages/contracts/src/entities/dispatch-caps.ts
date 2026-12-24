@@ -71,12 +71,15 @@ export type ToleranceLevel = z.infer<typeof ToleranceLevel>;
  * The weekly outcome guard's last drop (AI-1069): written only by the domain. `week` (the outcome
  * week's Monday) makes the check run at most once per project and week. `previous` is the
  * Tolerance before the open row's first drop, which its Restore button sets back; null once
- * restored or when no row is open. `ticketId` is the open row's ticket.
+ * restored or when no row is open. `lowered` is the Tolerance the drops left: Restore sets
+ * `previous` back only while the project still has it, so it never overwrites a later hand
+ * change. `ticketId` is the open row's ticket.
  */
 export const ToleranceDrop = z.object({
   week: Timestamp,
   at: Timestamp,
   previous: ToleranceLevel.nullable(),
+  lowered: ToleranceLevel.nullable(),
   ticketId: Id.nullable(),
 });
 export type ToleranceDrop = z.infer<typeof ToleranceDrop>;
