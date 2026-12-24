@@ -6,7 +6,12 @@ import type {
   ReviewFinding,
 } from "@andy/contracts";
 import { globToRegExp } from "./gate";
-import { DOCS_ONLY_HIGH_RISK_PATHS, HIGH_RISK_PATHS, KEPT_PATHS } from "./merge-paths";
+import {
+  DOCS_ONLY_HIGH_RISK_PATHS,
+  HIGH_RISK_PATHS,
+  KEPT_PATHS,
+  NPM_CLASS_HIGH_RISK_PATHS,
+} from "./merge-paths";
 
 /**
  * The merge verdict (ADR-0124, AI-215): whether a PR merges without Andy under its project's
@@ -95,6 +100,12 @@ export interface MergeFacts {
    * merges on its own (`unownedMergeMiss`). Absent for every other PR.
    */
   outsideBotClass?: boolean;
+  /**
+   * ADR-0561 (AI-1159): the merge code read this PR as Dependabot's own, in the npm class
+   * (`unownedMergeMiss` passed for a Dependabot PR). In `low-risk` mode its package.json and
+   * lockfile changes aren't high risk. Absent or false for every other PR.
+   */
+  dependabotNpm?: boolean;
 }
 
 export interface MergeVerdict {
@@ -118,6 +129,7 @@ const toRegExps = (globs: readonly string[]) => globs.map(globToRegExp);
 const KEPT = toRegExps(KEPT_PATHS);
 const HIGH_RISK = toRegExps(HIGH_RISK_PATHS);
 const DOCS_ONLY_HIGH_RISK = toRegExps(DOCS_ONLY_HIGH_RISK_PATHS);
+const NPM_CLASS_HIGH_RISK = toRegExps(NPM_CLASS_HIGH_RISK_PATHS);
 
 /** A rename counts under both names, so moving a file in or out of a listed place can't hide it. */
 const pathsOf = (files: readonly ChangedFile[]) =>
@@ -135,21 +147,24 @@ export function keptFiles(files: readonly ChangedFile[]): string[] {
 }
 
 /** Changed paths on the high-risk list (ADR-0092), with the docs-only rows for docs-only PRs. */
-export function highRiskFiles(files: readonly ChangedFile[]): string[] {
+export function highRiskFiles(files: readonly ChangedFile[], dependabotNpm = false): string[] {
   const paths = pathsOf(files);
   const docsOnly = paths.length > 0 && paths.every((p) => p.startsWith("docs/"));
-  return matching(paths, docsOnly ? [...HIGH_RISK, ...DOCS_ONLY_HIGH_RISK] : HIGH_RISK);
+  const risky = matching(paths, docsOnly ? [...HIGH_RISK, ...DOCS_ONLY_HIGH_RISK] : HIGH_RISK);
+  // ADR-0561: a Dependabot npm-class PR's manifests and lockfiles aren't held; any other path is.
+  return dependabotNpm ? risky.filter((p) => !NPM_CLASS_HIGH_RISK.some((re) => re.test(p))) : risky;
 }
 
 /**
- * Open findings (`OPEN_FINDING_SEVERITIES`) recorded for exactly this repo, PR and head. With
+ * Open findings (`OPEN_FINDING_SEVERITIES`) recorded for exactly this repo, PR and head, platform
+ * findings left out (AI-684). With
  * `deferred` (AI-982, ADR-0481: the platform filed this head's leftover adversarial findings as
  * follow-up tickets), the adversarial review's should-fix findings don't count.
  */
 export function openFindingsOn(
   findings: readonly Pick<
     ReviewFinding,
-    "repo" | "pullNumber" | "headSha" | "severity" | "reviewer"
+    "repo" | "pullNumber" | "headSha" | "severity" | "reviewer" | "platform"
   >[],
   pr: { repo: string; number: number; headSha: string },
   deferred = false,
@@ -160,6 +175,8 @@ export function openFindingsOn(
       f.pullNumber === pr.number &&
       f.headSha === pr.headSha &&
       OPEN_FINDING_SEVERITIES.includes(f.severity) &&
+      // AI-684 (ADR-0562): a platform finding is project AI's to fix, never this PR's.
+      f.platform !== true &&
       !(deferred && f.reviewer === "adversarial" && f.severity === "should-fix"),
   ).length;
 }
@@ -187,7 +204,8 @@ export function mergeVerdict(
   if (!facts.files.complete) reasons.push("files_incomplete");
   const kept = keptFiles(facts.files.items);
   if (kept.length > 0) reasons.push("kept_path");
-  const risky = mode === "low-risk" ? highRiskFiles(facts.files.items) : [];
+  const risky =
+    mode === "low-risk" ? highRiskFiles(facts.files.items, facts.dependabotNpm === true) : [];
   if (risky.length > 0) reasons.push("high_risk_path");
   if (facts.outsideBotClass === true) reasons.push("bot_merge_class");
 

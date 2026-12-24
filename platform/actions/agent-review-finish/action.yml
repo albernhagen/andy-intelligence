@@ -3,7 +3,8 @@ description: >-
   Shared second half of a PR review agent (ADR-0025, ADR-0026, ADR-0037): gate the agent's
   findings (scripts/review-gate.mjs), update the role's sticky PR comment, and fail the job on
   unaccepted blocking findings. A review that should have run and didn't fails the check
-  (ADR-0140); a skip by design (docs-only, draft, Dependabot) passes.
+  (ADR-0140); a skip by design (docs-only, draft, Dependabot) passes. In a managed repo, findings
+  on platform-managed files the PR didn't change are listed apart and don't fail it (ADR-0562).
 
 inputs:
   role:
@@ -93,7 +94,17 @@ runs:
               '[.[][] | select(.user.login == $bot and (.body | startswith("<!-- review-deferred -->")))] | last | .body // empty' \
             | head -c 20000 > "$DEFERRAL_FILE"
         fi
-        export MODE REASON PREVIOUS_FILE DEFERRAL_FILE
+        # AI-684 (ADR-0562): the PR's changed paths (the checkout is its merge commit; HEAD^1 is the
+        # base) and the pinned baseline's manifest, so findings on platform-managed files this PR
+        # didn't change don't hold it. Unreadable: an empty list, and every finding counts.
+        CHANGED_FILES="$RUNNER_TEMP/$ROLE-changed.txt"
+        : > "$CHANGED_FILES"
+        if [ "$MODE" = review ]; then
+          git diff --name-only --no-renames HEAD^1 HEAD > "$CHANGED_FILES.tmp" 2>/dev/null \
+            && mv "$CHANGED_FILES.tmp" "$CHANGED_FILES" || rm -f "$CHANGED_FILES.tmp"
+        fi
+        PLATFORM_MANIFEST="$BASELINE/platform/baseline/manifest.json"
+        export MODE REASON PREVIOUS_FILE DEFERRAL_FILE CHANGED_FILES PLATFORM_MANIFEST
         body="$RUNNER_TEMP/$ROLE-review.md"
         status=0
         node "$BASELINE/scripts/review-gate.mjs" "$body" || status=$?

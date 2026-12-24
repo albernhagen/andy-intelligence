@@ -80,6 +80,23 @@ function Sparkline({ figure }: { figure: FactoryFigure }) {
   );
 }
 
+/** AI-1185: the figure's target and whether its latest value meets it; empty without one. */
+function TargetCell({ figure }: { figure: FactoryFigure }) {
+  // An answer cached before AI-1185 has no `target`.
+  const target = figure.target ?? null;
+  if (!target) return null;
+  return (
+    <span className="inline-flex items-center gap-2">
+      <span className="tabular-nums">{factoryValueText(figure.figure, target.value)}</span>
+      {target.met !== null && (
+        <Badge variant={target.met ? "success" : "danger"}>
+          {target.met ? "Met" : "Below target"}
+        </Badge>
+      )}
+    </span>
+  );
+}
+
 function SourceLink({ record }: { record: ChangeRecord }) {
   const pr = `https://github.com/${record.pullRequest.repo}/pull/${record.pullRequest.number}`;
   return (
@@ -126,7 +143,7 @@ export function FactoryTrendPanel({
       figures={["ciGreenFirstTry", "reviewBlockers", "reworks", "cost"]}
       partial={partial}
       empty={null}
-      note="The last 12 weeks, oldest first. Direction compares the later half of the finished weeks with the earlier half (the week under way is left out); a move under 10% is flat."
+      note="The last 12 weeks, oldest first. Only CI green on first try has a target: met when its latest value reaches it. Direction compares the later half of the finished weeks with the earlier half (the week under way is left out); a move under 10% is flat."
     >
       <div className="relative overflow-x-auto">
         <table className="w-full text-sm">
@@ -135,6 +152,7 @@ export function FactoryTrendPanel({
               <th className="font-normal">Figure</th>
               <th className="font-normal">12 weeks</th>
               <th className="text-right font-normal">Latest</th>
+              <th className="text-right font-normal">Target</th>
               <th className="text-right font-normal">Direction</th>
             </tr>
           </thead>
@@ -147,6 +165,9 @@ export function FactoryTrendPanel({
                 </td>
                 <td className="text-right tabular-nums">
                   {factoryValueText(f.figure, latest(f.weeks))}
+                </td>
+                <td className="text-right">
+                  <TargetCell figure={f} />
                 </td>
                 <td className="text-right">
                   {f.direction ? (

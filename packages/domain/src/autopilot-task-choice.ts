@@ -37,6 +37,11 @@ export interface TaskContext extends AutopilotContext {
   autoRefine: boolean;
   /** Tickets Autopilot ever sent back to refine for a build that timed out twice (AI-869). */
   timeoutSentBack?: ReadonlySet<string>;
+  /**
+   * AI-1181: tickets Autopilot ever started an eval score drop's fix build on. A task of theirs
+   * that failed stays Andy's: Autopilot starts no second fix.
+   */
+  evalFixed?: ReadonlySet<string>;
   /** Whether the quota reading shows the usage limit reset since `failedAt` (AI-869). */
   quotaReset?: (failedAt: Date) => boolean;
 }
@@ -107,6 +112,10 @@ export function failedTaskChoice(
 ): TaskChoice | null {
   const r = failedTask(ticket);
   if (!r) return null;
+  // AI-1181: a usage-limit stop is not the fix failing; it restarts once after the reset.
+  if (ctx.evalFixed?.has(ticket.id) && r.failure?.cause !== "quota") {
+    return { act: false, why: ctx.enabled ? "eval_fix_once" : "off" };
+  }
   const run: FailedRun =
     failed && "timedOutTwice" in failed ? failed : { noChange: failed, timedOutTwice: false };
   if (run.timedOutTwice) return timeoutChoice(ticket, ctx);

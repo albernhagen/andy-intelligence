@@ -423,7 +423,10 @@ export function composeDigest(
     const extra = inSection.length - DIGEST_SECTION_MAX;
     if (extra > 0) lines.push(`…and ${extra} more: ${inbox}`, "");
   }
-  lines.push(`Inbox: ${inbox}`, `Change the time or turn this off: ${appUrl}/settings/email`);
+  lines.push(
+    `Inbox: ${inbox}`,
+    `Change the time or turn this off: ${appUrl}/settings/notifications`,
+  );
   return {
     title:
       asks.length > 0

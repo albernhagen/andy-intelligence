@@ -3,16 +3,16 @@ import { describe, expect, it } from "vitest";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { renderApp } from "@/test/harness";
 import { stubResizeObserver } from "@/test/resize-observer";
-import { hourLabel } from "./EmailSettingsPage";
+import { hourLabel } from "./NotificationSettingsPage";
 
 stubResizeObserver();
 
-/** AI-558: Settings → Email, the daily digest's controls, against the in-process API. */
+/** AI-558: Settings → Phone and email, the daily digest's controls, against the in-process API. */
 
 async function open(withEmail: boolean) {
   const sent: Notice[] = [];
   const ledger = new InMemoryNotifyLedger();
-  const h = renderApp("/settings/email", {
+  const h = renderApp("/settings/notifications", {
     email: withEmail
       ? {
           notifier: { notify: async (n: Notice) => void sent.push(n) },
@@ -39,7 +39,7 @@ describe("hourLabel", () => {
   });
 });
 
-describe("Settings → Email (daily digest)", () => {
+describe("Settings → Phone and email (daily digest)", () => {
   it("GivenEmailIsConfigured_WhenOpened_ThenTheDigestIsOnAtSevenMountain", async () => {
     const { digest } = await open(true);
     const toggle = await within(digest).findByRole("switch", { name: "Daily digest" });

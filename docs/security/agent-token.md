@@ -1,6 +1,6 @@
 # Threat model: agent token held by the control plane
 
-The control plane stores Andy's Claude token (`claude setup-token`) once and writes it to each managed repo's `CLAUDE_CODE_OAUTH_TOKEN` secrets (AI-565, ADR-0212). PRs that change this area update this file. Risk: [R-AI-565](risks/R-AI-565.md). Code: `apps/api/src/github/agent-token-sync.ts`, `packages/github/src/code-host.ts` (`writeAgentToken`), `packages/store/src/agent-token-store.ts`.
+The control plane stores Andy's Claude token (`claude setup-token`) once and writes it to each managed repo's `CLAUDE_CODE_OAUTH_TOKEN` secrets (AI-565, ADR-0212). PRs that change this area update this file. Risk: [R-AI-565](risks/R-AI-565.md). Code: `apps/api/src/github/agent-token-sync.ts`, `packages/github/src/code-host/repos.ts` (`writeAgentToken`), `packages/store/src/agent-token-store.ts`.
 
 | Part            | What holds                                                                                                                                                                                                                                      |
 | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

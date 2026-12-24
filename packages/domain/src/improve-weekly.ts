@@ -1,9 +1,11 @@
 import {
   ACTIVE_RUN_STATUSES,
+  ConfigProposalDiff,
   IMPROVE_RUN_LIMITS,
   ImproveOutput,
   ImproveProblemKey,
   RUN_PROMPT_MAX,
+  type ConfigChange,
   type ImproveInput,
   type ImproveProblem,
   type ImproveRun,
@@ -14,6 +16,7 @@ import {
   type SystemReviewStore,
   type WorkTracker,
 } from "@andy/contracts";
+import type { ConfigProposals } from "./config-proposals";
 import { rankImproveProblems, type ImproveCandidate } from "./improve-run";
 import { keptFiles } from "./merge-verdict";
 import { BASELINE_SOURCE_REPO } from "./setup-checklist";
@@ -35,6 +38,10 @@ import { projectSkipReason, weekOf } from "./weekly-reviews";
  * touches. The platform checks the result against `ImproveOutput` (more than 3, or any field out
  * of bounds, fails the week and opens nothing), names each fix's repo and kept paths, and stores
  * them, with the PR the executor opened for each (AI-1189, ADR-0535).
+ *
+ * AI-1186: the project's repeated problems waiting for Improve (AI-1118, ADR-0514) are read before
+ * the prompt is built and ranked with the other candidates; they are taken (moved to
+ * `given_to_improve`) only after the task started, so a skipped week leaves every one waiting.
  */
 
 /** Starts per pass across every project, so a fleet's first week doesn't start all at once. */
@@ -61,6 +68,79 @@ function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: ob
 }
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+/** The repeated problems' hand-off (`ConfigProposals`, AI-1118): read, then take after a start. */
+export type ImproveRepeatedProblems = Pick<ConfigProposals, "listForImprove" | "takeForImprove">;
+
+/** One waiting repeated problem as the prompt carries it; `examples` are untrusted PR titles. */
+export interface RepeatedProblemData {
+  id: string;
+  source: "review_findings" | "agent_tasks";
+  kind: string;
+  file: string;
+  count: number;
+  scope: ConfigChange["scope"];
+  examples?: string[];
+}
+
+/**
+ * The waiting repeated problems as ranking candidates and prompt data (AI-1186). A review-finding
+ * problem is a `review_finding_kinds` candidate keyed by its finding kind, counted in PRs; an
+ * agent-task problem is a `failure_causes` candidate keyed by its `<step>-<cause>` kind, counted
+ * in tasks. A stored diff that doesn't parse is left out. Pure.
+ */
+export function repeatedProblemInputs(waiting: readonly ConfigChange[]): {
+  candidates: ImproveCandidate[];
+  problems: RepeatedProblemData[];
+  reviewFindingKinds: number;
+} {
+  const candidates: ImproveCandidate[] = [];
+  const problems: RepeatedProblemData[] = [];
+  let reviewFindingKinds = 0;
+  for (const change of waiting) {
+    const diff = ConfigProposalDiff.safeParse(change.diff);
+    if (!diff.success) continue;
+    const d = diff.data;
+    const count = d.source === "agent_tasks" ? d.tasks.length : d.pulls.length;
+    const key = problemKey(d.kind);
+    if (key) {
+      candidates.push({
+        source: d.source === "agent_tasks" ? "failure_causes" : "review_finding_kinds",
+        key,
+        count,
+      });
+    }
+    if (d.source === "review_findings") reviewFindingKinds++;
+    problems.push({
+      id: change.id,
+      source: d.source,
+      kind: d.kind,
+      file: d.file,
+      count,
+      scope: change.scope,
+      ...(d.source === "review_findings" && d.examples.length > 0 ? { examples: d.examples } : {}),
+    });
+  }
+  return { candidates, problems, reviewFindingKinds };
+}
+
+/**
+ * The repeated problems outside the ranked top 3, or with no usable key (AI-1186): the run is
+ * told never to add an unranked problem, so these are taken without being fixed. Pure.
+ */
+export function unrankedRepeatedIds(
+  problems: readonly RepeatedProblemData[],
+  candidates: readonly ImproveCandidate[],
+): string[] {
+  const ranked = new Set(rankImproveProblems(candidates).map((c) => `${c.source}\u0000${c.key}`));
+  return problems
+    .filter((p) => {
+      const key = problemKey(p.kind);
+      const source = p.source === "agent_tasks" ? "failure_causes" : "review_finding_kinds";
+      return !key || !ranked.has(`${source}\u0000${key}`);
+    })
+    .map((p) => p.id);
+}
 
 /** Starts an Improve task (`RunService.requestImprove`). */
 export type StartImprove = (projectId: string, prompt: string) => Promise<Run>;
@@ -124,7 +204,10 @@ export function improveInputs(input: {
   return { inputs, candidates };
 }
 
-/** The task's prompt: fixed text, then one JSON-escaped data block. Pure. */
+/**
+ * The task's prompt: fixed text, then one JSON-escaped data block. Over RUN_PROMPT_MAX, the
+ * repeated problems' examples go first, then the unranked candidates; only then is it cut. Pure.
+ */
 export function improvePrompt(input: {
   project: Pick<Project, "key" | "name">;
   repo: string;
@@ -132,6 +215,8 @@ export function improvePrompt(input: {
   week: string;
   inputs: readonly ImproveInput[];
   candidates: readonly ImproveCandidate[];
+  /** AI-1186: the waiting repeated problems (untrusted examples), carried only in the data block. */
+  repeatedProblems?: readonly RepeatedProblemData[];
 }): string {
   const ranked = rankImproveProblems(input.candidates);
   const bySource = new Map<string, number>();
@@ -142,7 +227,8 @@ export function improvePrompt(input: {
       return n < PROMPT_CANDIDATES_PER_INPUT;
     })
     .map((c) => ({ source: c.source, key: c.key, count: c.count }));
-  const build = (withOthers: boolean) => {
+  const repeated = input.repeatedProblems ?? [];
+  const build = (withExamples: boolean, withOthers: boolean) => {
     const data = {
       project: { key: input.project.key, name: input.project.name },
       repo: input.repo,
@@ -151,6 +237,13 @@ export function improvePrompt(input: {
       inputs: input.inputs,
       problems: ranked,
       ...(withOthers ? { candidates: others } : {}),
+      ...(repeated.length > 0
+        ? {
+            repeatedProblems: withExamples
+              ? repeated
+              : repeated.map(({ examples: _examples, ...rest }) => rest),
+          }
+        : {}),
     };
     return [
       "You are the improve step of andy-intelligence, running headless and read-only in a checkout of the project's repository.",
@@ -164,8 +257,14 @@ export function improvePrompt(input: {
       "</improve-data>",
     ].join("\n");
   };
-  const full = build(true);
-  return full.length <= RUN_PROMPT_MAX ? full : build(false).slice(0, RUN_PROMPT_MAX);
+  for (const [withExamples, withOthers] of [
+    [true, true],
+    [false, true],
+  ] as const) {
+    const prompt = build(withExamples, withOthers);
+    if (prompt.length <= RUN_PROMPT_MAX) return prompt;
+  }
+  return build(false, false).slice(0, RUN_PROMPT_MAX);
 }
 
 /**
@@ -277,6 +376,8 @@ export class ImproveService {
       runs: Pick<RunStore, "listActive" | "listEndedBetween">;
       /** Open weekly review findings are an input; null: that input isn't read. */
       reviews: Pick<SystemReviewStore, "list"> | null;
+      /** AI-1186: the repeated problems waiting for Improve; null: that input isn't read. */
+      repeated?: ImproveRepeatedProblems | null;
       start: StartImprove;
       now: () => Date;
       /** The platform's own repo, where platform-wide fixes go. */
@@ -378,25 +479,7 @@ export class ImproveService {
       return { ...base, outcome: "unreadable", reason: "too many runs this week to count" };
     }
     if (passFull) return { ...base, outcome: "pass_cap" };
-    let findings: { id: string; status: string }[] | null = null;
-    if (this.deps.reviews) {
-      try {
-        const runs = await this.deps.reviews.list(project.id, REVIEWS_READ_MAX);
-        findings = runs
-          .filter((r) => r.source.kind === "weekly_review")
-          .flatMap((r) => r.findings.map((f) => ({ id: `${r.type}:${f.id}`, status: f.status })));
-      } catch (err) {
-        log("WARNING", "weekly review findings not read", {
-          projectId: project.id,
-          error: errorText(err),
-        });
-      }
-    }
-    const { inputs, candidates } = improveInputs({
-      ended: ended.runs,
-      endedComplete: ended.complete,
-      reviewFindings: findings,
-    });
+    const { inputs, candidates, repeated } = await this.gatherInputs(project.id, ended);
     const repo = project.repos[0] as string;
     // The week's one start: a second pass (or instance) finds this record and starts nothing.
     const claimed = await this.deps.store.create(record({ outcome: "started", inputs }));
@@ -408,18 +491,117 @@ export class ImproveService {
       week,
       inputs,
       candidates,
+      repeatedProblems: repeated?.problems ?? [],
     });
+    let run: Run;
     try {
-      const run = await this.deps.start(project.id, prompt);
-      await this.deps.store.put(record({ outcome: "started", inputs, runId: run.id }));
-      log("INFO", "improve task started", { ...base, runId: run.id });
-      return { ...base, outcome: "started", runId: run.id };
+      run = await this.deps.start(project.id, prompt);
     } catch (err) {
       // The dial, a cap, the spend gate or a non-subscription route: the week is skipped.
       const reason = errorText(err).slice(0, 500);
       await this.deps.store.put(record({ inputs, reason }));
       log("WARNING", "improve week skipped", { ...base, reason });
       return { ...base, outcome: "skipped", reason };
+    }
+    await this.deps.store.put(record({ outcome: "started", inputs, runId: run.id }));
+    log("INFO", "improve task started", { ...base, runId: run.id });
+    if (repeated && this.deps.repeated) {
+      await this.takeRepeated(
+        this.deps.repeated,
+        project.id,
+        run.id,
+        new Set(repeated.problems.map((p) => p.id)),
+        new Set(unrankedRepeatedIds(repeated.problems, candidates)),
+      );
+    }
+    return { ...base, outcome: "started", runId: run.id };
+  }
+
+  /**
+   * The week's inputs and ranking candidates: the ended runs, the open weekly review findings and
+   * (AI-1186) the waiting repeated problems. A failed read of either of the last two is logged and
+   * left out.
+   */
+  private async gatherInputs(projectId: string, ended: { runs: Run[]; complete: boolean }) {
+    let findings: { id: string; status: string }[] | null = null;
+    if (this.deps.reviews) {
+      try {
+        const runs = await this.deps.reviews.list(projectId, REVIEWS_READ_MAX);
+        findings = runs
+          .filter((r) => r.source.kind === "weekly_review")
+          .flatMap((r) => r.findings.map((f) => ({ id: `${r.type}:${f.id}`, status: f.status })));
+      } catch (err) {
+        log("WARNING", "weekly review findings not read", { projectId, error: errorText(err) });
+      }
+    }
+    const { inputs, candidates } = improveInputs({
+      ended: ended.runs,
+      endedComplete: ended.complete,
+      reviewFindings: findings,
+    });
+    const repeated = await this.readRepeated(projectId);
+    if (repeated) {
+      candidates.push(...repeated.candidates);
+      inputs.push({
+        kind: "review_finding_kinds",
+        items: repeated.reviewFindingKinds,
+        complete: true,
+      });
+    }
+    return { inputs, candidates, repeated };
+  }
+
+  /** The waiting repeated problems (AI-1186), or null when none are wired or the read fails. */
+  private async readRepeated(projectId: string) {
+    if (!this.deps.repeated) return null;
+    try {
+      return repeatedProblemInputs(await this.deps.repeated.listForImprove(projectId));
+    } catch (err) {
+      log("WARNING", "repeated problems for improve not read", {
+        projectId,
+        error: errorText(err),
+      });
+      return null;
+    }
+  }
+
+  /**
+   * Hands the waiting repeated problems to the started task (AI-1186), each once. One recorded
+   * between the read and the take is taken without being in the prompt: its id is logged. Never
+   * throws: a failed take leaves them waiting for next week's task.
+   */
+  private async takeRepeated(
+    port: ImproveRepeatedProblems,
+    projectId: string,
+    runId: string,
+    inPrompt: ReadonlySet<string>,
+    unranked: ReadonlySet<string>,
+  ) {
+    try {
+      const taken = await port.takeForImprove(projectId, runId);
+      const missing = taken.filter((c) => !inPrompt.has(c.id)).map((c) => c.id);
+      if (missing.length > 0) {
+        log("WARNING", "repeated problems taken but not in the improve prompt", {
+          projectId,
+          runId,
+          ids: missing,
+        });
+      }
+      // Outside the top 3: taken, not fixed; they wait for the sweep to record them again.
+      const dropped = taken.filter((c) => unranked.has(c.id)).map((c) => c.id);
+      if (dropped.length > 0) {
+        log("WARNING", "repeated problems taken but not ranked for improve", {
+          projectId,
+          runId,
+          ids: dropped,
+        });
+      }
+    } catch (err) {
+      log("WARNING", "repeated problems not given to improve", {
+        projectId,
+        runId,
+        error: errorText(err),
+      });
     }
   }
 

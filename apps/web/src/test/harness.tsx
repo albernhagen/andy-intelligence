@@ -54,6 +54,8 @@ export function renderApp(
     email?: Parameters<typeof createApp>[0]["email"] | undefined;
     /** AI-479: the Resend key is set but malformed. */
     emailKeyInvalid?: boolean | undefined;
+    /** AI-792: phone notifications; absent: not configured. */
+    push?: Parameters<typeof createApp>[0]["push"] | undefined;
     /** A tracker to use instead of a fresh one (e.g. one that reports epics' milestones). */
     tracker?: InMemoryWorkTracker;
     /** A component to render alone, against the same API, instead of the router. */
@@ -125,6 +127,7 @@ export function renderApp(
     improveRuns,
     projectLogos,
     catchUps: new InMemoryCatchUpLedger(),
+    push: opts.push,
     autopilotLog,
     baselineConfigs,
     ...(opts.chatModel

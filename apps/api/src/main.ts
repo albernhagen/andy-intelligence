@@ -37,6 +37,7 @@ import {
   FirestorePrOutcomeStore,
   FirestoreProjectVersions,
   FirestoreLiveSignals,
+  FirestorePushSubscriptionStore,
   FirestoreRunStore,
   FirestoreSpendLedger,
   FirestoreSpendNoticeLedger,
@@ -61,6 +62,7 @@ import { firebaseVerifier } from "./firebase";
 import { ClientMetadataResolver } from "./mcp";
 import { ResendNotifier, emailConfigFromEnv } from "./notifier-email";
 import { ownerOnlyAccess } from "./project-access";
+import { pushConfigFromEnv, pushSenderFor } from "./push-sender";
 import { addReads, logBackgroundReads } from "./read-meter";
 import { logGitHubCalls, storeCallDaysIn } from "./github/call-meter";
 
@@ -125,6 +127,19 @@ async function main() {
         }
       : undefined;
 
+  // Phone notifications (AI-792): off, logged once, until both VAPID keys are set (runbook
+  // push-notifications.md).
+  const pushConfig = pushConfigFromEnv(process.env);
+  const push =
+    pushConfig && publicUrl
+      ? {
+          sender: pushSenderFor(pushConfig),
+          store: new FirestorePushSubscriptionStore(db),
+          publicKey: pushConfig.publicKey,
+          appUrl: publicUrl,
+        }
+      : undefined;
+
   // One Secret Manager client for chat turns (AI-423), shared across reads of the key.
   const chatSecrets = new SecretManagerVersions(projectId);
   const liveSignals = new FirestoreLiveSignals(db);
@@ -132,6 +147,7 @@ async function main() {
     projectAccess: ownerOnlyAccess(),
     email,
     emailKeyInvalid: emailProblem === "key_invalid",
+    push,
     verifier: firebaseVerifier(projectId),
     allowedEmails,
     version: process.env.K_REVISION ?? "dev",

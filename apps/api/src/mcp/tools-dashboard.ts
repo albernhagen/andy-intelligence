@@ -1,5 +1,5 @@
 import { DASHBOARD_DEFAULT_WEEKS, DASHBOARD_MAX_WEEKS, Project } from "@andy/contracts";
-import { dashboardWindow } from "@andy/domain";
+import { FACTORY_CI_FIRST_TRY_TARGET, dashboardWindow } from "@andy/domain";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { Run, ToolDeps } from "./tool-deps";
@@ -21,7 +21,9 @@ export function registerDashboardTools(
     "dashboard",
     {
       description:
-        "The Dashboards page's figures, computed on request. Without `project`: delivery (tickets by stage per week, lead time, rework, CI green on first try, review blockers) and cost per week (per step and size; `cappedTurns`: chat turns cut off at their output cap), summed across projects and then per project; `usage`: GitHub calls (`codeHostCalls`) and agent task minutes per UTC day for the last 14 days, and `platformUsage`, calls made for no project. With `project`: that project's delivery, cost, costliest agent tasks and `usage`, plus its DORA metrics over 30 and 90 days (deploy frequency, lead time, change failure rate, time to restore). Both answers carry `factory`, whether the factory is getting better: 12 weekly values and a direction (better, flat or worse) for CI green on first try, review blockers, rework, failed agent tasks and cost per Done ticket, failed tasks by cause, and improvements merged in the last 60 days with their verdicts. Read-only.",
+        "The Dashboards page's figures, computed on request. Without `project`: delivery (tickets by stage per week, lead time, rework, CI green on first try, review blockers) and cost per week (per step and size; `cappedTurns`: chat turns cut off at their output cap), summed across projects and then per project; `usage`: GitHub calls (`codeHostCalls`) and agent task minutes per UTC day for the last 14 days, and `platformUsage`, calls made for no project. With `project`: that project's delivery, cost, costliest agent tasks and `usage`, plus its DORA metrics over 30 and 90 days (deploy frequency, lead time, change failure rate, time to restore). Both answers carry `factory`, whether the factory is getting better: 12 weekly values and a direction (better, flat or worse) for CI green on first try, review blockers, rework, failed agent tasks and cost per Done ticket (each figure's `target`: null except CI green on first try, whose target is " +
+        FACTORY_CI_FIRST_TRY_TARGET +
+        " with `met` saying whether its latest value reaches it, as on the web), failed tasks by cause, and improvements merged in the last 60 days with their verdicts. Read-only.",
       inputSchema: {
         project: z
           .string()

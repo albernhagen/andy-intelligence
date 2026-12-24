@@ -82,6 +82,15 @@ export function weeklyTasks({ deps, late, now, host, queue, milestones }: Result
         store: deps.improveRuns,
         runs: deps.runs,
         reviews: deps.systemReviews ?? null,
+        // AI-1186: the repeated problems waiting for Improve (built later, with config proposals).
+        repeated: deps.configChanges
+          ? {
+              listForImprove: (projectId) =>
+                need(late.configProposals, "config proposals").listForImprove(projectId),
+              takeForImprove: (projectId, runId) =>
+                need(late.configProposals, "config proposals").takeForImprove(projectId, runId),
+            }
+          : null,
         start: (projectId, prompt) => runs().requestImprove(projectId, prompt),
         now,
         platformRepo: PLATFORM_REPO,

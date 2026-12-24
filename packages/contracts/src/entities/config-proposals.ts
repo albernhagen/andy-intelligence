@@ -52,6 +52,11 @@ export const ReviewFinding = z.object({
   /** The PR head the verdict reviewed. */
   headSha: z.string().regex(/^[0-9a-f]{7,40}$/),
   recordedAt: Timestamp,
+  /**
+   * AI-684 (ADR-0562): the control plane found this finding on a platform-managed file the PR
+   * didn't change (its own read of the PR's files). It never holds the PR; absent means false.
+   */
+  platform: z.boolean().optional(),
 });
 export type ReviewFinding = z.infer<typeof ReviewFinding>;
 

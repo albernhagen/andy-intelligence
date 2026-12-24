@@ -15,7 +15,11 @@
 // In the baseline source repo only (AI-522, ADR-0204), a `Catch-up:` line names the
 // platform/baseline/catch-up.json entries the change needs, or "none". A missing or empty line
 // counts as "none" (automated PRs carry no boilerplate); only an id that isn't in the file fails.
-// Managed repos never see that rule.
+// Except (AI-1219): a PR that changes template/AGENTS.md.template, the agent rules new managed
+// projects start from, must name an id or give a reason after "none" ("none: wording only"), so a
+// new rule never misses existing projects. Changed files come from `git diff HEAD^1 HEAD` on the
+// merge checkout (fetch-depth 2, no token). Managed repos never see either rule.
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { URL, fileURLToPath } from "node:url";
 import {
@@ -42,13 +46,54 @@ export function sourceContext() {
   return { source, catchUpIds };
 }
 
-/** Problems with the description's `Catch-up:` line (AI-522); empty when it is fine. */
-export function catchUpProblems(body, catchUpIds) {
+/** The agent rules template every new managed project's AGENTS.md is seeded from. */
+export const AGENT_RULES_TEMPLATE = "template/AGENTS.md.template";
+
+/**
+ * Files the PR changes: the merge commit against its first parent (the base), in the current
+ * checkout. null when git can't tell (a depth-1 checkout, no git): the template rule is skipped.
+ */
+export function changedFiles(cwd = process.cwd()) {
+  try {
+    const out = execFileSync("git", ["diff", "--name-only", "HEAD^1", "HEAD"], {
+      cwd,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    return out.split("\n").filter(Boolean);
+  } catch {
+    return null;
+  }
+}
+
+/** The line's value, with everything from a template comment's opening on dropped. */
+function catchUpValue(body) {
   const line = /^\s*catch-up:[ \t]*(.*)$/im.exec(body ?? "");
-  // Everything from a template comment's opening on is ignored (no regex HTML filtering).
+  // No regex HTML filtering: cut at the first comment opening.
   const raw = line?.[1] ?? "";
   const cut = raw.indexOf("<!--");
-  const value = (cut >= 0 ? raw.slice(0, cut) : raw).trim();
+  return (cut >= 0 ? raw.slice(0, cut) : raw).trim();
+}
+
+/**
+ * AI-1219: a PR that changes the agent rules template must say whether existing projects need a
+ * catch-up: an id, or "none" plus a reason. Empty when it does, or the template didn't change.
+ */
+export function templateProblems(body, changed) {
+  if (!changed?.includes(AGENT_RULES_TEMPLATE)) return [];
+  const value = catchUpValue(body);
+  const none = /^none\b(.*)$/i.exec(value);
+  const reason = none ? none[1].replace(/[\s:;,.()\-–—]/g, "") : "";
+  if (value && (!none || reason)) return [];
+  return [
+    `This PR changes ${AGENT_RULES_TEMPLATE}, the agent rules new managed projects start from; existing projects only get a new rule through a catch-up.`,
+    'Add an entry to platform/baseline/catch-up.json and name it ("Catch-up: <id>"), or say why existing projects don\'t need one ("Catch-up: none: wording only").',
+  ];
+}
+
+/** Problems with the description's `Catch-up:` line (AI-522); empty when it is fine. */
+export function catchUpProblems(body, catchUpIds) {
+  const value = catchUpValue(body);
   // Missing or empty reads as "none", so automated PRs never go red on boilerplate.
   if (!value || /^none\b/i.test(value)) return [];
   const ids = value.split(/[\s,]+/).filter(Boolean);
@@ -83,7 +128,11 @@ export function check(event, ctx = null) {
   }
   const repo = (event.repository?.full_name ?? "").toLowerCase();
   const inSource = repo !== "" && repo === context.source.toLowerCase();
-  const catchUp = inSource ? catchUpProblems(pr.body, context.catchUpIds) : [];
+  // Changed files only matter in the source repo; a test passes its own list (or none).
+  const changed = !inSource ? null : ctx ? (ctx.changed ?? null) : changedFiles();
+  const catchUp = inSource
+    ? [...catchUpProblems(pr.body, context.catchUpIds), ...templateProblems(pr.body, changed)]
+    : [];
   if (problems.length === 0 && sections.length === 0 && catchUp.length === 0) {
     return pass("Release note and sections: OK.");
   }

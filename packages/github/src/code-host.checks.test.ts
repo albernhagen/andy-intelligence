@@ -1,0 +1,427 @@
+import { describe, expect, it } from "vitest";
+import { fakeGitHub, host, installed, json } from "./code-host.fixtures";
+
+describe("GitHubCodeHost", () => {
+  describe("gate reads and merge", () => {
+    const R = "/repos/albernhagen/andy-intelligence";
+
+    it("GivenACheckWithNotes_WhenAnnotationsRead_ThenTitlesAndMessagesReturnOrNull", async () => {
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/check-runs/7/annotations`]: () =>
+          json(200, [
+            { title: "Changed-line coverage", message: "87.5% (7 of 8)" },
+            { title: null, message: "x".repeat(2000) },
+          ]),
+        [`GET ${R}/check-runs/8/annotations`]: () => json(404, { message: "Not Found" }),
+      });
+      const notes = await host(fetch).checkAnnotations("albernhagen/andy-intelligence", 7);
+      expect(notes?.[0]).toEqual({ title: "Changed-line coverage", message: "87.5% (7 of 8)" });
+      expect(notes?.[1]?.title).toBe("");
+      expect(notes?.[1]?.message).toHaveLength(1000);
+      expect(await host(fetch).checkAnnotations("albernhagen/andy-intelligence", 8)).toBeNull();
+    });
+
+    it("GivenMoreChecksThanOnePage_WhenListed_ThenIncomplete", async () => {
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/commits/abc/check-runs`]: () =>
+          json(200, {
+            total_count: 101,
+            check_runs: [
+              {
+                name: "check",
+                status: "completed",
+                conclusion: "success",
+                app: { id: 15368 },
+                id: 4,
+                html_url: "https://github.com/a/b/runs/4",
+                completed_at: "2026-12-10T01:02:03Z",
+              },
+            ],
+          }),
+      });
+      expect(await host(fetch).listHeadChecks("albernhagen/andy-intelligence", "abc")).toEqual({
+        complete: false,
+        items: [
+          {
+            name: "check",
+            status: "completed",
+            conclusion: "success",
+            sourceId: "15368",
+            id: 4,
+            url: "https://github.com/a/b/runs/4",
+            completedAt: "2026-12-10T01:02:03.000Z",
+          },
+        ],
+      });
+    });
+
+    it("GivenChecksAcrossPages_WhenListed_ThenEveryPageIsReadAndComplete", async () => {
+      // main's head carried 107 check runs (AI-530): the second page was never read.
+      const run = (i: number) => ({
+        id: i + 1,
+        name: `check-${i}`,
+        status: "completed",
+        conclusion: "success",
+        app: { id: 15368 },
+      });
+      const pages: number[] = [];
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/commits/abc/check-runs`]: (_init, url) => {
+          const page = Number(url?.searchParams.get("page"));
+          pages.push(page);
+          const from = (page - 1) * 100;
+          const runs = Array.from({ length: Math.max(0, Math.min(100, 107 - from)) }, (_, i) =>
+            run(from + i),
+          );
+          return json(200, { total_count: 107, check_runs: runs });
+        },
+      });
+      const checks = await host(fetch).listHeadChecks("albernhagen/andy-intelligence", "abc");
+      expect(checks.complete).toBe(true);
+      expect(checks.items).toHaveLength(107);
+      expect(checks.items[106]).toMatchObject({ name: "check-106", conclusion: "success" });
+      expect(pages).toEqual([1, 2]);
+    });
+
+    it("GivenARunRepeatedAcrossPages_WhenListed_ThenIncomplete", async () => {
+      // A run created mid-read shifts page 2: id 100 shows twice and one run is never seen.
+      const run = (id: number) => ({
+        id,
+        name: `check-${id}`,
+        status: "completed",
+        conclusion: "success",
+        app: { id: 15368 },
+      });
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/commits/abc/check-runs`]: (_init, url) =>
+          json(200, {
+            total_count: 107,
+            check_runs:
+              url?.searchParams.get("page") === "1"
+                ? Array.from({ length: 100 }, (_, i) => run(i + 1))
+                : Array.from({ length: 7 }, (_, i) => run(i + 100)),
+          }),
+      });
+      const checks = await host(fetch).listHeadChecks("albernhagen/andy-intelligence", "abc");
+      expect(checks.complete).toBe(false);
+      expect(checks.items).toHaveLength(106);
+    });
+
+    it("GivenNames_WhenListed_ThenEachNameIsQueriedAlone", async () => {
+      // main's tip carried 461 runs (AI-530): a verdict reads only the checks it needs.
+      const asked: (string | null)[] = [];
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/commits/abc/check-runs`]: (_init, url) => {
+          const name = url?.searchParams.get("check_name") ?? null;
+          asked.push(name);
+          return json(200, {
+            total_count: 1,
+            check_runs: [
+              { id: asked.length, name, status: "completed", conclusion: "success", app: null },
+            ],
+          });
+        },
+      });
+      const checks = await host(fetch).listHeadChecks("albernhagen/andy-intelligence", "abc", [
+        "ci",
+        "lint",
+        "ci",
+      ]);
+      expect(checks.complete).toBe(true);
+      expect(checks.items.map((c) => c.name).sort()).toEqual(["ci", "lint"]);
+      expect(asked.sort()).toEqual(["ci", "lint"]);
+      expect(await host(fetch).listHeadChecks("albernhagen/andy-intelligence", "abc", [])).toEqual({
+        items: [],
+        complete: true,
+      });
+    });
+
+    it("GivenMoreNamesThanTheCap_WhenListed_ThenIncompleteWithNoRead", async () => {
+      const fetch = fakeGitHub(installed);
+      const names = Array.from({ length: 31 }, (_, i) => `c${i}`);
+      expect(
+        await host(fetch).listHeadChecks("albernhagen/andy-intelligence", "abc", names),
+      ).toEqual({ items: [], complete: false });
+    });
+
+    it("GivenMoreChecksThanThePageCap_WhenListed_ThenIncomplete", async () => {
+      const page = (n: number) =>
+        Array.from({ length: 100 }, (_, i) => ({
+          id: n * 100 + i + 1,
+          name: `c${i}`,
+          status: "queued",
+          conclusion: null,
+          app: null,
+        }));
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/commits/abc/check-runs`]: (_init, url) =>
+          json(200, {
+            total_count: 10_000,
+            check_runs: page(Number(url?.searchParams.get("page"))),
+          }),
+      });
+      const checks = await host(fetch).listHeadChecks("albernhagen/andy-intelligence", "abc");
+      expect(checks.complete).toBe(false);
+      expect(checks.items).toHaveLength(500);
+    });
+
+    it("GivenAnActionsCheck_WhenItsLogIsRead_ThenTheEndOfTheJobLogReturns", async () => {
+      const redirect = (to: string) => () =>
+        new Response(null, { status: 302, headers: { location: `https://logs.example${to}` } });
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/actions/jobs/7/logs`]: redirect("/blob/7"),
+        "GET /blob/7": () => new Response(`start\n${"é".repeat(5000)}\nerror TS2322`),
+        [`GET ${R}/actions/jobs/9/logs`]: redirect("/blob/9"),
+        "GET /blob/9": () =>
+          new Response(
+            new ReadableStream({
+              pull(controller) {
+                controller.enqueue(new Uint8Array(4 * 1024 * 1024));
+              },
+            }),
+          ),
+        [`GET ${R}/check-runs/9`]: () => json(200, { output: { title: "too big", summary: null } }),
+      });
+      expect(await host(fetch).checkLog("albernhagen/andy-intelligence", 7, 12)).toBe(
+        "error TS2322",
+      );
+      // A log over the byte cap is dropped, not buffered: the check's summary stands in.
+      expect(await host(fetch).checkLog("albernhagen/andy-intelligence", 9, 12)).toBe("too big");
+    });
+
+    it("GivenAFailedWorkflowRun_WhenItsLogIsRead_ThenTheFailedJobsLogEndReturns", async () => {
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/actions/runs/55/jobs`]: () =>
+          json(200, {
+            total_count: 2,
+            jobs: [
+              { id: 3, conclusion: "success" },
+              { id: 4, conclusion: "failure" },
+            ],
+          }),
+        [`GET ${R}/actions/jobs/4/logs`]: () =>
+          new Response(null, { status: 302, headers: { location: "https://logs.example/b4" } }),
+        "GET /b4": () => new Response("setup\nstep 2\nError: sandbox refused"),
+        [`GET ${R}/actions/runs/56/jobs`]: () => json(404, { message: "Not Found" }),
+      });
+      const h = host(fetch);
+      expect(await h.workflowRunLog("albernhagen/andy-intelligence", "55", 22)).toBe(
+        "Error: sandbox refused",
+      );
+      expect(await h.workflowRunLog("albernhagen/andy-intelligence", "56", 100)).toBeNull();
+      expect(await h.workflowRunLog("albernhagen/andy-intelligence", "not-a-run", 100)).toBeNull();
+    });
+
+    it("GivenACheckWithoutAJobLog_WhenItsLogIsRead_ThenItsSummaryReturnsOrNull", async () => {
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/actions/jobs/7/logs`]: () => json(404, { message: "Not Found" }),
+        [`GET ${R}/check-runs/7`]: () =>
+          json(200, { output: { title: "2 errors", summary: "a.ts is wrong", text: null } }),
+        [`GET ${R}/actions/jobs/8/logs`]: () => json(404, { message: "Not Found" }),
+        [`GET ${R}/check-runs/8`]: () => json(404, { message: "Not Found" }),
+      });
+      expect(await host(fetch).checkLog("albernhagen/andy-intelligence", 7, 1000)).toBe(
+        "2 errors\n\na.ts is wrong",
+      );
+      expect(await host(fetch).checkLog("albernhagen/andy-intelligence", 8, 1000)).toBeNull();
+    });
+
+    it("GivenAFailedActionsCheck_WhenRerun_ThenItsJobIsRerunOrARefusalIsFalse", async () => {
+      const fetch = fakeGitHub({
+        ...installed,
+        [`POST ${R}/actions/jobs/7/rerun`]: () => json(201, {}),
+        [`POST ${R}/actions/jobs/8/rerun`]: () => json(403, { message: "already running" }),
+        [`POST ${R}/actions/jobs/9/rerun`]: () => json(500, { message: "boom" }),
+      });
+      expect(await host(fetch).rerunCheck("albernhagen/andy-intelligence", 7)).toBe(true);
+      expect(await host(fetch).rerunCheck("albernhagen/andy-intelligence", 8)).toBe(false);
+      await expect(host(fetch).rerunCheck("albernhagen/andy-intelligence", 9)).rejects.toThrow();
+    });
+
+    // AI-982 (ADR-0481): the deferral comment, then the review-deferred label, never another.
+    it("GivenADeferral_WhenMarked_ThenTheCommentIsPostedBeforeTheOneLabel", async () => {
+      const calls: string[] = [];
+      const fetch = fakeGitHub({
+        ...installed,
+        [`POST ${R}/issues/12/comments`]: (init) => {
+          calls.push(`comment:${JSON.parse(init?.body as string).body}`);
+          return json(201, { id: 1 });
+        },
+        [`POST ${R}/issues/12/labels`]: (init) => {
+          calls.push(`labels:${JSON.parse(init?.body as string).labels.join(",")}`);
+          return json(200, []);
+        },
+        [`POST ${R}/issues/13/comments`]: () => json(404, { message: "Not Found" }),
+      });
+      expect(await host(fetch).markReviewDeferred("albernhagen/andy-intelligence", 12, "hi")).toBe(
+        true,
+      );
+      expect(calls).toEqual(["comment:hi", "labels:review-deferred"]);
+      expect(await host(fetch).markReviewDeferred("albernhagen/andy-intelligence", 13, "hi")).toBe(
+        false,
+      );
+    });
+
+    it("GivenACheck_WhenPosted_ThenACheckRunIsCreatedOnTheCommit", async () => {
+      const bodies: unknown[] = [];
+      const fetch = fakeGitHub({
+        ...installed,
+        [`POST ${R}/check-runs`]: (init) => {
+          bodies.push(JSON.parse(init?.body as string));
+          return json(201, { id: 1 });
+        },
+      });
+      const sha = "a".repeat(40);
+      const posted = await host(fetch).postCheck("albernhagen/andy-intelligence", sha, {
+        name: "task-evals",
+        status: "completed",
+        conclusion: "failure",
+        title: "Pass rate dropped",
+        summary: "Pass rate 60%.",
+        detailsUrl: "https://ai.example.com/settings/models",
+      });
+      expect(posted).toBe(true);
+      expect(bodies).toEqual([
+        {
+          name: "task-evals",
+          head_sha: sha,
+          status: "completed",
+          conclusion: "failure",
+          details_url: "https://ai.example.com/settings/models",
+          output: { title: "Pass rate dropped", summary: "Pass rate 60%." },
+        },
+      ]);
+      const running = { status: "in_progress" as const, conclusion: null, detailsUrl: null };
+      await host(fetch).postCheck("albernhagen/andy-intelligence", sha, {
+        name: "task-evals",
+        title: "Running",
+        summary: "",
+        ...running,
+      });
+      expect(bodies[1]).toEqual({
+        name: "task-evals",
+        head_sha: sha,
+        status: "in_progress",
+        output: { title: "Running", summary: "" },
+      });
+    });
+
+    it("GivenABadSha_WhenACheckIsPosted_ThenItThrowsBeforeAnyRequest", async () => {
+      const fetch = fakeGitHub({ ...installed });
+      const check = {
+        name: "task-evals" as const,
+        status: "in_progress" as const,
+        conclusion: null,
+        title: "Running",
+        summary: "",
+        detailsUrl: null,
+      };
+      await expect(
+        host(fetch).postCheck("albernhagen/andy-intelligence", "main", check),
+      ).rejects.toThrow(/sha/);
+      // Only `task-evals`: a required CI check's name is refused before any request.
+      await expect(
+        host(fetch).postCheck("albernhagen/andy-intelligence", "a".repeat(40), {
+          ...check,
+          name: "ci",
+        } as never),
+      ).rejects.toThrow();
+      expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it("GivenReviewComments_WhenTheReviewCommentIsRead_ThenTheNewestBotCommentWithTheMarkerReturns", async () => {
+      const comment = (login: string, body: string) => ({ user: { login }, body });
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/issues/5/comments`]: (_init, url) =>
+          url?.searchParams.get("page") === "1"
+            ? json(200, [
+                comment("github-actions[bot]", "<!-- adversarial-review -->\nold"),
+                // Anyone can start a comment with the marker; only the review bot's count.
+                comment("someone", "<!-- adversarial-review -->\nfake"),
+                comment("github-actions[bot]", "<!-- security-review -->\nother role"),
+                ...Array.from({ length: 97 }, () => comment("someone", "hi")),
+              ])
+            : json(200, [comment("github-actions[bot]", "<!-- adversarial-review -->\nnewest")]),
+        [`GET ${R}/issues/6/comments`]: () => json(404, { message: "Not Found" }),
+      });
+      const h = host(fetch);
+      expect(
+        await h.reviewComment("albernhagen/andy-intelligence", 5, "<!-- adversarial-review -->", 6),
+      ).toBe("newest");
+      expect(
+        await h.reviewComment(
+          "albernhagen/andy-intelligence",
+          6,
+          "<!-- adversarial-review -->",
+          99,
+        ),
+      ).toBeNull();
+    });
+
+    it("GivenBranchRules_WhenRequiredChecksRead_ThenOnlyStatusChecksReturn", async () => {
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/rules/branches/main`]: () =>
+          json(200, [
+            { type: "deletion" },
+            {
+              type: "required_status_checks",
+              parameters: {
+                required_status_checks: [
+                  { context: "check", integration_id: 15368 },
+                  { context: "x" },
+                ],
+              },
+            },
+          ]),
+      });
+      expect(await host(fetch).listRequiredChecks("albernhagen/andy-intelligence", "main")).toEqual(
+        [
+          { name: "check", sourceId: "15368" },
+          { name: "x", sourceId: null },
+        ],
+      );
+    });
+
+    it("GivenACodeScanningRule_WhenRequiredChecksRead_ThenEachToolIsAFlaggedCheck", async () => {
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/rules/branches/main`]: () =>
+          json(200, [
+            {
+              type: "required_status_checks",
+              parameters: { required_status_checks: [{ context: "check" }] },
+            },
+            {
+              type: "code_scanning",
+              parameters: {
+                code_scanning_tools: [
+                  {
+                    tool: "CodeQL",
+                    security_alerts_threshold: "high_or_higher",
+                    alerts_threshold: "errors",
+                  },
+                ],
+              },
+            },
+          ]),
+      });
+      expect(await host(fetch).listRequiredChecks("albernhagen/andy-intelligence", "main")).toEqual(
+        [
+          { name: "check", sourceId: null },
+          { name: "CodeQL", sourceId: null, codeScanning: true },
+        ],
+      );
+    });
+  });
+});

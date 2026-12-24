@@ -61,6 +61,7 @@ import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
 import type { MiddlewareHandler } from "hono";
 import * as apiRoutes from "./api-routes";
+import type { PushDeps } from "./push";
 import { requireAllowedUser, type AuthEnv, type TokenVerifier } from "./auth";
 import type { CodeHostFactory } from "./github/connection";
 import type { ActionsTokenVerifier } from "./github/token";
@@ -331,6 +332,8 @@ export interface AppDeps {
   email?: Omit<EmailNotificationsDeps, "tracker"> | undefined;
   /** AI-479: `RESEND_API_KEY` is set but malformed, so email is off; the settings page says so. */
   emailKeyInvalid?: boolean | undefined;
+  /** Phone notifications (AI-792): absent until the VAPID keys are set; Settings says so. */
+  push?: PushDeps | undefined;
   /**
    * GitHub App (ADR-0041, ADR-0043): setup from the UI, webhook receiver, repo checks at
    * registration, repo tokens for CI. Off (routes absent) when not configured, e.g. local dev.
