@@ -2,7 +2,7 @@
 // Executor permission profile (ADR-0040, ARCHITECTURE §7.2): builds the Claude Code managed
 // settings for one headless run from platform/executor/profile.json, the run's step and the
 // project's CODEOWNERS. Every CODEOWNERS path becomes an `Edit` deny, so the agent can't change
-// owned files, except for the build step (AI-873, ADR-0413: KEPT_PATH_STEPS), whose kept-path
+// owned files, except for the build and improve steps (AI-873, ADR-0413, AI-1189: KEPT_PATH_STEPS), whose kept-path
 // changes go on a PR only Andy merges; the profile's own denies hold for every step. The workflow
 // installs the result as /etc/claude-code/managed-settings.json.
 //
@@ -100,16 +100,18 @@ function withRoot(value, root) {
 /**
  * Steps that run under another step's rules. A sync run (AI-72, ADR-0083) merges main and runs the
  * project's checks: exactly the build's tools and sandbox, so it can't drift from them. A fix run
- * (AI-443, ADR-0178) edits an open PR's branch and runs the checks: the same.
+ * (AI-443, ADR-0178) edits an open PR's branch and runs the checks: the same. An Improve run
+ * (AI-1189, ADR-0535) edits the checkout for up to 3 fixes, each published as its own PR: the same.
  */
-export const STEP_ALIASES = { sync: "build", fix: "build" };
+export const STEP_ALIASES = { sync: "build", fix: "build", improve: "build" };
 
 /**
  * Steps whose agent may edit kept paths (CODEOWNERS, ADR-0124) that the profile itself doesn't
- * deny (AI-873, ADR-0413): a build publishes them on a PR only Andy merges. Every other step,
- * sync and fix included, keeps an Edit deny per CODEOWNERS pattern, as their publish refuses them.
+ * deny (AI-873, ADR-0413): a build publishes them on a PR only Andy merges; so does an Improve
+ * run, each fix on its own PR (AI-1189, ADR-0535). Every other step, sync and fix included, keeps
+ * an Edit deny per CODEOWNERS pattern, as their publish refuses them.
  */
-export const KEPT_PATH_STEPS = new Set(["build"]);
+export const KEPT_PATH_STEPS = new Set(["build", "improve"]);
 
 /**
  * A lowercase DNS host name: labels of letters, digits and inner hyphens, at least one dot, and a
@@ -234,7 +236,7 @@ function requirePreviewStep(profile, step, previewHost) {
 }
 
 /** The steps that edit the checkout: never read-only by default, and refused without their rules. */
-export const WRITE_STEPS = new Set(["build", "sync", "fix"]);
+export const WRITE_STEPS = new Set(["build", "sync", "fix", "improve"]);
 
 /** A step's name, as the workflow's context job checks it. */
 export const STEP_NAME = /^[a-z][a-z-]{0,31}$/;

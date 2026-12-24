@@ -30,17 +30,20 @@ import { projectSkipReason, weekOf } from "./weekly-reviews";
  * week. A week whose starts can't be counted (the record or the week's runs can't be read in
  * full) starts nothing and is tried on the next pass.
  *
- * The task is read-only on the executor today: it proposes at most 3 fixes, each with its
+ * The task edits the checkout on the executor (AI-1189, ADR-0535): it makes at most 3 fixes and returns each with its
  * evidence, the change, the expected signal, where it goes (platform or project) and the paths it
  * touches. The platform checks the result against `ImproveOutput` (more than 3, or any field out
  * of bounds, fails the week and opens nothing), names each fix's repo and kept paths, and stores
- * them. Opening the fixes' PRs needs the executor to publish them: a hand-off (ADR-0520).
+ * them, with the PR the executor opened for each (AI-1189, ADR-0535).
  */
 
 /** Starts per pass across every project, so a fleet's first week doesn't start all at once. */
 export const IMPROVE_STARTS_PER_PASS = 3;
-/** The task's caps (ADR-0028): turns and deadline bound its cost. */
-export const IMPROVE_RUN = { maxTurns: 120, timeoutMinutes: 45 } as const;
+/**
+ * The task's caps (ADR-0028): turns and deadline bound its cost. AI-1189: the deadline covers the
+ * executor job now that the task edits (setup and install, a 40-minute agent step, the publish).
+ */
+export const IMPROVE_RUN = { maxTurns: 120, timeoutMinutes: 70 } as const;
 /** Ended runs read to count the week's starts and gather inputs; more fails closed (no start). */
 const ENDED_RUNS_READ_MAX = 200;
 /** System review runs read for open findings (the store's own list cap). */
@@ -188,6 +191,35 @@ export function improveProblems(
   }));
 }
 
+/** AI-1189: one PR the executor opened for an Improve task's fix (`RunReportRequest`). */
+export interface ImproveTaskPullRequest {
+  /** The fix's place in the task's result, from 1. */
+  fix: number;
+  number: number;
+}
+
+/**
+ * AI-1189 (ADR-0535): each stored fix with the PR the executor opened for it, matched by the
+ * fix's place in the task's own result (`all`; the branch is `improve/<runId>/<place>`), so a fix
+ * dropped as already covered never shifts the others. The executor publishes only to the run's
+ * own repo, so a PR is recorded only on a fix whose repo is the project's. Pure.
+ */
+export function withPullRequests(
+  all: readonly ImproveOutput["fixes"][number][],
+  kept: readonly ImproveOutput["fixes"][number][],
+  problems: readonly ImproveProblem[],
+  pullRequests: readonly ImproveTaskPullRequest[],
+  projectRepo: string,
+): ImproveProblem[] {
+  return problems.map((p, i) => {
+    const place = all.indexOf(kept[i] as ImproveOutput["fixes"][number]) + 1;
+    const pr = pullRequests.find((x) => x.fix === place);
+    return pr && place > 0 && p.repo === projectRepo
+      ? { ...p, pullRequest: { repo: projectRepo, number: pr.number } }
+      : p;
+  });
+}
+
 /** Sources whose keys mean the same in every project (a cause, a finding kind); ids and blocker kinds don't. */
 const SHARED_SOURCES: readonly string[] = ["failure_causes", "review_finding_kinds"];
 
@@ -216,6 +248,25 @@ export function shareImproveFixes(
     else kept.push(f);
   }
   return { fixes: kept, covered };
+}
+
+/**
+ * The week record an Improve task started, or null when it can't be found. The pass claims the
+ * week from its own clock, so a task created just after Monday 00:00 UTC may belong to the week
+ * before: that week is tried too. Also read by change records (AI-1189) for a fix's signal.
+ */
+export async function improveRecordOf(
+  store: Pick<ImproveRunStore, "get">,
+  run: Pick<Run, "id" | "projectId" | "createdAt">,
+  now: () => Date,
+): Promise<ImproveRun | null> {
+  const created = Date.parse(run.createdAt ?? now().toISOString());
+  const weeks = new Set([weekOf(new Date(created)), weekOf(new Date(created - DAY_MS))]);
+  for (const week of weeks) {
+    const stored = await store.get(run.projectId, week);
+    if (stored && stored.runId === run.id) return stored;
+  }
+  return null;
 }
 
 export class ImproveService {
@@ -383,14 +434,8 @@ export class ImproveService {
    * from its own clock, so a task created just after Monday 00:00 UTC may belong to the week
    * before: that week is tried too.
    */
-  private async recordOf(run: Run): Promise<ImproveRun | null> {
-    const created = Date.parse(run.createdAt ?? this.deps.now().toISOString());
-    const weeks = new Set([weekOf(new Date(created)), weekOf(new Date(created - DAY_MS))]);
-    for (const week of weeks) {
-      const stored = await this.deps.store.get(run.projectId, week);
-      if (stored && stored.runId === run.id) return stored;
-    }
-    return null;
+  private recordOf(run: Run): Promise<ImproveRun | null> {
+    return improveRecordOf(this.deps.store, run, this.deps.now);
   }
 
   /**
@@ -398,7 +443,12 @@ export class ImproveService {
    * repo and kept paths. A rejected result (more than 3 fixes, a field out of bounds) records the
    * week as failed and stores no fix, so nothing is opened; the run fails.
    */
-  async applyRun(run: Run, output: unknown): Promise<{ summary: string } | { error: string }> {
+  async applyRun(
+    run: Run,
+    output: unknown,
+    /** AI-1189: the PRs the executor opened, by the fix's place in the result (1 to 3). */
+    pullRequests: readonly ImproveTaskPullRequest[] = [],
+  ): Promise<{ summary: string } | { error: string }> {
     if (run.step !== "improve") return { error: `step ${run.step} isn't improve` };
     const stored = await this.recordOf(run);
     if (!stored) return { error: "this task has no Improve week record; nothing was recorded" };
@@ -424,10 +474,26 @@ export class ImproveService {
       checked.data.fixes,
       checked.data.fixes.length > 0 ? await this.otherProblems(run.projectId) : [],
     );
-    const problems = improveProblems(
-      { fixes: shared.fixes },
-      { project: projectRepo, platform: this.platformRepo },
+    const problems = withPullRequests(
+      checked.data.fixes,
+      shared.fixes,
+      improveProblems(
+        { fixes: shared.fixes },
+        { project: projectRepo, platform: this.platformRepo },
+      ),
+      pullRequests,
+      projectRepo,
     );
+    const dropped = pullRequests.filter(
+      (pr) => !problems.some((p) => p.pullRequest?.number === pr.number),
+    );
+    if (dropped.length > 0) {
+      log("WARNING", "improve PRs not recorded on a fix", {
+        projectId: run.projectId,
+        runId: run.id,
+        pullRequests: dropped.map((pr) => pr.number),
+      });
+    }
     await this.deps.store.put({ ...stored, outcome: "recorded", reason: null, problems });
     const kept = problems.filter((p) => p.keptPaths.length > 0).length;
     log("INFO", "improve run recorded", {
@@ -439,11 +505,12 @@ export class ImproveService {
     });
     const lines = problems.map(
       (p) =>
-        `- ${p.title} (${p.repo}${p.keptPaths.length > 0 ? ", owner-merge files: Andy merges" : ""})`,
+        `- ${p.title} (${p.repo}${p.pullRequest ? ` PR #${p.pullRequest.number}` : ", no PR"}${p.keptPaths.length > 0 ? ", owner-merge files: Andy merges" : ""})`,
     );
+    const opened = problems.filter((p) => p.pullRequest).length;
     return {
       summary: [
-        `Improve: ${problems.length} fix(es) proposed.`,
+        `Improve: ${problems.length} fix(es) proposed, ${opened} PR(s) opened.`,
         ...lines,
         ...(shared.covered.length > 0
           ? [`Already a platform fix from another project: ${shared.covered.join(", ")}.`]

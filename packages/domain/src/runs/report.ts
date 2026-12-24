@@ -122,7 +122,7 @@ export abstract class RunReports extends RunWatchdog {
     // run and the week (nothing is opened).
     if (run.step === "improve" && status === "succeeded") {
       const applied = this.improve
-        ? await this.improve.applyRun(run, result.output)
+        ? await this.improve.applyRun(run, result.output, result.improvePullRequests ?? [])
         : { error: "Improve tasks aren't wired on this instance" };
       if ("error" in applied) {
         status = "failed";

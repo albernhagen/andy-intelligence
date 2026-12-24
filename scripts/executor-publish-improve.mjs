@@ -1,0 +1,273 @@
+// Executor publish, Improve runs (AI-1189, ADR-0535): the weekly Improve task's agent edits the
+// checkout for up to 3 fixes and returns each fix with the paths it changes. This splits the one
+// change into one commit per fix, each on its own branch `improve/<runId>/<fix>` from the agent's
+// base commit, and opens one PR per fix in the run's own repo. The control plane records each PR
+// on the week's Improve run from the report (`improvePullRequests`).
+//
+// Same safety as the build's publish (executor-publish.mjs): the checkout is the agent's base
+// commit, the change is applied as data and checked against the profile's denies, nothing from it
+// runs, agent text reaches git and GitHub only as arguments or JSON bodies and is never printed,
+// and the one repo token stays in memory. A kept path (CODEOWNERS) is published on a PR only Andy
+// merges, as for a build (AI-873).
+import {
+  MAX_SUMMARY,
+  defuseNoteLabels,
+  demoteHeadings,
+  neutralize,
+} from "./executor-publish-body.mjs";
+import {
+  PublishRefused,
+  REPO,
+  RUN_ID,
+  applyChange,
+  json,
+  pushRef,
+  repoToken,
+} from "./executor-publish-git.mjs";
+import { checkChange, deniedGlobs, keptChanges, parseRaw } from "./executor-publish-paths.mjs";
+import { readFileSync } from "node:fs";
+
+/** Fixes one Improve run publishes at most (IMPROVE_RUN_LIMITS.problems in the contracts). */
+export const IMPROVE_FIXES_MAX = 3;
+
+/** The platform's own repo: a `platform` fix goes there (ADR-0520), so only its runs publish one. */
+export const PLATFORM_REPO = "albernhagen/andy-intelligence";
+
+/** The branch one fix goes to; `improveBranchOf` in packages/domain/src/improve-prs.ts reads it. */
+export const improveBranch = (runId, fix) => `improve/${runId}/${fix}`;
+
+const text = (v, max) =>
+  typeof v === "string"
+    ? v
+        .replace(/[\r\n]+/g, " ")
+        .trim()
+        .slice(0, max)
+    : "";
+
+/** Whether a changed path is one a fix lists: the path itself, or under a listed folder. */
+export function listedBy(path, listed) {
+  const dir = listed.replace(/\/+$/, "");
+  return path === listed || path === dir || path.startsWith(`${dir}/`);
+}
+
+/**
+ * Which fixes this run can publish, and which changed files go to each. A fix publishes when its
+ * scope is `project`, or the run's repo is the platform's. Every changed file must belong to
+ * exactly one publishable fix: a file no such fix lists, or one two fixes list, refuses the whole
+ * change (the agent broke its procedure; nothing is pushed). A publishable fix that changed
+ * nothing opens no PR. Pure.
+ */
+export function splitFixes(entries, fixes, { repo, platformRepo = PLATFORM_REPO }) {
+  const own = String(repo).toLowerCase() === String(platformRepo).toLowerCase();
+  const plan = fixes.map((f, i) => ({
+    fix: i + 1,
+    title: text(f?.title, 120),
+    publishable:
+      (f?.scope === "project" || own) &&
+      Array.isArray(f?.paths) &&
+      f.paths.every((p) => typeof p === "string" && p !== ""),
+    paths: Array.isArray(f?.paths) ? f.paths.filter((p) => typeof p === "string") : [],
+    entries: [],
+  }));
+  const reasons = [];
+  for (const e of entries) {
+    const owners = plan.filter((p) => p.publishable && p.paths.some((l) => listedBy(e.path, l)));
+    if (owners.length === 0) {
+      reasons.push(`${e.path}: changed, but no fix this run can publish lists it`);
+    } else if (owners.length > 1) {
+      reasons.push(`${e.path}: listed by fixes ${owners.map((o) => o.fix).join(" and ")}`);
+    } else {
+      owners[0].entries.push(e);
+    }
+  }
+  return { plan, reasons };
+}
+
+/** The PR's title and description: a fixed release note, then the fix's own (untrusted) text. */
+export function improvePullRequest({ controlPlaneUrl, projectId, runId, model, fix, files, kept }) {
+  const safe = (v, max) => defuseNoteLabels(demoteHeadings(neutralize(text(v, max))));
+  const title = `Improve: ${text(fix?.title, 120) || "fix a repeated problem"}`.slice(0, 200);
+  const code = (f) =>
+    `\`${neutralize(f)
+      .replace(/`/g, "'")
+      .replace(/[\r\n]+/g, " ")}\``;
+  const summary = [
+    `**Problem:** ${safe(fix?.title, 120)}`,
+    "",
+    `**What the input showed:** ${safe(fix?.evidence, 1000)}`,
+    "",
+    `**The change:** ${safe(fix?.change, 500)}`,
+    "",
+    `**Expected signal:** ${safe(fix?.expectedSignal, 300)}`,
+    "",
+    "**Files:**",
+    ...files.slice(0, 30).map((f) => `- ${code(f)}`),
+  ]
+    .join("\n")
+    .slice(0, MAX_SUMMARY);
+  const body = [
+    "What changed: This project gets one fix for a problem that kept coming back in its agent tasks or reviews.",
+    "How it works: The weekly Improve task picked the problem from what kept failing, made one change for it and opened this pull request; once merged, the platform measures whether the problem comes back less.",
+    ...(kept.length > 0
+      ? ["Needs you: Merge it if the change looks right; it changes owner-merge files."]
+      : []),
+    "Catch-up: none",
+    "",
+    ...(kept.length > 0
+      ? [
+          "> **Only Andy merges this PR: it changes kept paths (CODEOWNERS, ADR-0124).** Kept files:",
+          ...kept.slice(0, 30).map((f) => `> - ${code(f)}`),
+          "",
+        ]
+      : []),
+    `**Run:** \`${runId}\` · **Model:** ${text(model, 60)} · **Opened by** the weekly Improve task (ADR-0535); its week: ${controlPlaneUrl}/p/${projectId}/insights/improve. Agent text below is untrusted.`,
+    "",
+    "## Summary",
+    "",
+    summary,
+    "",
+    "## Risks",
+    "",
+    "The Improve agent wrote this change from the project's repeated problems, which other agents and reviews wrote: read the diff before merging. It changes only the files listed above.",
+    "",
+    "## How verified",
+    "",
+    "This repo's checks run on this PR. After it merges, the platform measures the expected signal where it can (a repeated review finding kind) and records a verdict.",
+    "",
+    `Agent-Run: ${runId}`,
+  ].join("\n");
+  return { title, body };
+}
+
+function parseReport(text) {
+  try {
+    return JSON.parse(text ?? "null");
+  } catch {
+    return null;
+  }
+}
+
+/** The run's checked inputs, or a refusal; null `fixes` when the task failed (nothing to publish). */
+function readRun(env) {
+  const reasons = [];
+  if (!RUN_ID.test(env.RUN_ID ?? "")) reasons.push("unexpected run id");
+  if (!REPO.test(env.REPO ?? "")) reasons.push("unexpected repository");
+  if (!env.BASE || env.BASE !== env.DEFAULT_BRANCH) reasons.push("unexpected base branch");
+  if (reasons.length > 0) throw new PublishRefused(reasons);
+  const report = parseReport(env.REPORT);
+  if (report?.status !== "succeeded") return null;
+  const fixes = Array.isArray(report?.output?.fixes) ? report.output.fixes : [];
+  if (fixes.length > IMPROVE_FIXES_MAX) {
+    throw new PublishRefused([`${fixes.length} fixes; an Improve run publishes at most 3`]);
+  }
+  return fixes;
+}
+
+function readOwners(file) {
+  try {
+    return file ? readFileSync(file, "utf8") : "";
+  } catch {
+    return "";
+  }
+}
+
+/** One commit from `base` holding only the fix's files, taken from the whole change's tree. */
+function commitFix({ git, base, full, entries, title, runId }) {
+  git(["read-tree", base]);
+  for (const e of entries) {
+    const entry = git(["--literal-pathspecs", "ls-tree", "-z", full, "--", e.path]);
+    const [mode, , sha] = (entry.split("\t")[0] ?? "").split(" ");
+    if (entry && mode && sha) {
+      git(["update-index", "--add", "--cacheinfo", `${mode},${sha},${e.path}`]);
+    } else {
+      git(["update-index", "--force-remove", "--", e.path]);
+    }
+  }
+  const tree = git(["write-tree"]).trim();
+  return git(["commit-tree", tree, "-p", base, "-m", title, "-m", `Agent-Run: ${runId}`]).trim();
+}
+
+async function openPr({ env, fetchImpl, token, branch, title, body }) {
+  const pr = await json(
+    await fetchImpl(`https://api.github.com/repos/${env.REPO}/pulls`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${token}`,
+        accept: "application/vnd.github+json",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ title, body, head: branch, base: env.BASE }),
+    }),
+    "opening the pull request",
+  );
+  return Number.isInteger(pr?.number) && pr.number > 0 ? pr.number : null;
+}
+
+/**
+ * The Improve publish job. Env: PATCH, DELETED, PROFILE, CODEOWNERS (path or empty), RUN_ID,
+ * REPO, BASE, DEFAULT_BRANCH, PROJECT_ID, MODEL, REPORT, CONTROL_PLANE_URL, the two
+ * ACTIONS_ID_TOKEN_* variables. Output `pull_requests`: JSON `[{fix, number}]`. A fix whose push or
+ * PR fails is warned about and left out; the others still open.
+ */
+export async function publishImprove({
+  env,
+  git,
+  fetch: fetchImpl = globalThis.fetch,
+  emit,
+  output,
+}) {
+  const fixes = readRun(env);
+  output("pull_requests", "[]");
+  if (fixes === null) {
+    emit("The Improve task failed: nothing is published.");
+    return { pullRequests: [] };
+  }
+  git(["config", "user.name", "andy-intelligence-control[bot]"]);
+  git(["config", "user.email", "andy-intelligence-control[bot]@users.noreply.github.com"]);
+  applyChange({ env, git, index: true });
+  const entries = parseRaw(git(["diff", "--cached", "--raw", "-z", "--no-renames"]));
+  const profile = JSON.parse(readFileSync(env.PROFILE, "utf8"));
+  const refused = checkChange(entries, deniedGlobs(profile));
+  if (refused.length > 0) throw new PublishRefused(refused);
+  const { plan, reasons } = splitFixes(entries, fixes, { repo: env.REPO });
+  if (reasons.length > 0) throw new PublishRefused(reasons);
+  const owners = readOwners(env.CODEOWNERS);
+
+  // The whole change as one tree; each fix's commit takes only its own files from it.
+  const full = git(["write-tree"]).trim();
+  const base = git(["rev-parse", "HEAD"]).trim();
+  const toOpen = plan.filter((p) => p.publishable && p.entries.length > 0);
+  for (const p of plan.filter((x) => !toOpen.includes(x))) {
+    emit(`Fix ${p.fix}: ${p.publishable ? "changed no file" : "goes to another repo"}, no PR.`);
+  }
+  if (toOpen.length === 0) return { pullRequests: [] };
+  const token = await repoToken({ env, fetchImpl, emit });
+  const opened = [];
+  for (const p of toOpen) {
+    const branch = improveBranch(env.RUN_ID, p.fix);
+    try {
+      const kept = keptChanges(p.entries, owners);
+      const { title, body } = improvePullRequest({
+        controlPlaneUrl: env.CONTROL_PLANE_URL,
+        projectId: env.PROJECT_ID,
+        runId: env.RUN_ID,
+        model: env.MODEL,
+        fix: fixes[p.fix - 1],
+        files: p.entries.map((e) => e.path),
+        kept,
+      });
+      const commit = commitFix({ git, base, full, entries: p.entries, title, runId: env.RUN_ID });
+      pushRef({ env: { ...env, BRANCH: branch }, git, emit, token, source: commit });
+      const number = await openPr({ env, fetchImpl, token, branch, title, body });
+      if (number) {
+        opened.push({ fix: p.fix, number });
+        emit(`Fix ${p.fix}: opened PR #${number}${kept.length > 0 ? " (Andy merges)" : ""}.`);
+      }
+    } catch (err) {
+      const why = text(err?.message, 300).replace(/::/g, ": :");
+      emit(`::warning title=claude-executor::Fix ${p.fix} not published: ${why}`);
+    }
+  }
+  output("pull_requests", JSON.stringify(opened));
+  return { pullRequests: opened };
+}

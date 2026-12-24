@@ -1500,6 +1500,7 @@ export function createServices(raw: AppDeps): Services {
         configChanges: deps.configChanges ?? null,
         tracker: deps.tracker,
         runs: deps.runs,
+        improveRuns: deps.improveRuns ?? null,
         findings: deps.reviewFindings ?? noReviewFindings,
         now,
       })

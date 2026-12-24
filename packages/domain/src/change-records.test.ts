@@ -6,9 +6,15 @@ import {
   type ReviewFinding,
   type Run,
   type Ticket,
+  type ImproveRun,
 } from "@andy/contracts";
 import { describe, expect, it } from "vitest";
-import { ChangeRecords, configChangeSignal, type ChangeRecordDeps } from "./change-records";
+import {
+  ChangeRecords,
+  configChangeSignal,
+  improveFixSignal,
+  type ChangeRecordDeps,
+} from "./change-records";
 import { platformSignature } from "./platform-fixes";
 
 const MERGED = "2026-12-15T00:00:00.000Z";
@@ -77,6 +83,8 @@ function setup(input: {
   changes?: ConfigChange[];
   /** AI-1120: the Improve runs `runs.get` finds. */
   improveRuns?: Run[];
+  /** AI-1189: the Improve week records `improveRuns.get` finds (any week). */
+  improveWeeks?: ImproveRun[];
   failTicket?: boolean;
 }) {
   const clock = { now: new Date(MERGED) };
@@ -108,6 +116,10 @@ function setup(input: {
         );
         return { runs: runs.slice(0, limit), complete: runs.length <= limit };
       },
+    },
+    improveRuns: {
+      get: async (projectId) =>
+        (input.improveWeeks ?? []).find((w) => w.projectId === projectId) ?? null,
     },
     findings: {
       recent: async () => {
@@ -455,5 +467,89 @@ describe("ChangeRecords.pass", () => {
     clock.now = new Date(Date.parse(at(15)) + 61 * 60_000);
     await records.maybePass();
     expect(reads.findings).toBe(8);
+  });
+});
+
+describe("ChangeRecords.merged for per-fix Improve PRs (AI-1189)", () => {
+  const improveRun = run("run-42", -1, { projectId: "ai", step: "improve", expectedSignal: null });
+  const problem = (source: string, key: string) => ({
+    source,
+    key,
+    title: "t",
+    evidence: "e",
+    change: "c",
+    expectedSignal: "fewer findings",
+    pullRequest: null,
+    scope: "project",
+    repo: "o/p",
+    paths: ["a.ts"],
+    keptPaths: [],
+  });
+  const week = {
+    projectId: "ai",
+    week: "2026-12-07",
+    inputs: [],
+    problems: [
+      problem("failure_causes", "timeout"),
+      problem("review_finding_kinds", "missing-test"),
+    ],
+    createdAt: MERGED,
+    outcome: "recorded",
+    reason: null,
+    runId: "run-42",
+  } as unknown as ImproveRun;
+  const pr = (headRef: string) => ({
+    ...rulesPr,
+    number: 12,
+    url: "https://github.com/o/p/pull/12",
+    headRef,
+  });
+
+  it("GivenAFixWithAFindingKind_WhenItsPrMerges_ThenOneRecordPerFixMeasuresThatKind", async () => {
+    const { records, store, filed } = setup({ improveRuns: [improveRun], improveWeeks: [week] });
+    const created = await records.merged({ id: "ai" }, "o/p", pr("improve/run-42/2"), null, MERGED);
+    expect(created).toHaveLength(1);
+    expect(await store.get("ai", "improve-run-42-2")).toMatchObject({
+      source: "improve_pr",
+      pullRequest: { repo: "o/p", number: 12 },
+      signal: { kind: "finding_kind", findingKind: "missing-test" },
+    });
+    expect(filed).toEqual([]);
+  });
+
+  it("GivenAFixWithNoMeasurableSignal_WhenItsPrMerges_ThenNoRecordAndNoTicket", async () => {
+    const { records, store, filed } = setup({ improveRuns: [improveRun], improveWeeks: [week] });
+    expect(await records.merged({ id: "ai" }, "o/p", pr("improve/run-42/1"), null, MERGED)).toEqual(
+      [],
+    );
+    expect(await store.listForSource("ai", 20)).toEqual([]);
+    expect(filed).toEqual([]);
+  });
+
+  it("GivenABranchNamingAFixTheRunDoesNotHave_WhenItMerges_ThenAToDoTicketForAndy", async () => {
+    const { records, filed } = setup({ improveRuns: [improveRun], improveWeeks: [week] });
+    expect(await records.merged({ id: "ai" }, "o/p", pr("improve/run-42/3"), null, MERGED)).toEqual(
+      [],
+    );
+    expect(filed).toHaveLength(1);
+  });
+
+  it.each(["improve/run-42/4", "improve/run-42/1/x", "improve/run-42/0"])(
+    "GivenTheBranch %s_WhenItMerges_ThenItIsNoImprovePr",
+    async (headRef) => {
+      const { records, filed } = setup({ improveRuns: [improveRun], improveWeeks: [week] });
+      expect(await records.merged({ id: "ai" }, "o/p", pr(headRef), null, MERGED)).toEqual([]);
+      expect(filed).toEqual([]);
+    },
+  );
+
+  it("GivenEachSource_WhenItsSignalIsAsked_ThenOnlyAFindingKindMaps", () => {
+    expect(improveFixSignal({ source: "review_finding_kinds", key: "missing-test" })).toEqual({
+      kind: "finding_kind",
+      findingKind: "missing-test",
+    });
+    expect(improveFixSignal({ source: "review_finding_kinds", key: "Bad_Kind" })).toBeNull();
+    expect(improveFixSignal({ source: "failure_causes", key: "timeout" })).toBeNull();
+    expect(improveFixSignal({ source: "blockers", key: "x" })).toBeNull();
   });
 });

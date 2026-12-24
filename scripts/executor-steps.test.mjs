@@ -73,9 +73,9 @@ describe("executor context step: step list (AI-134)", () => {
     }
   });
 
-  it("GivenTheWorkflow_WhenRead_ThenOnlyBuildSyncAndFixEdit", () => {
+  it("GivenTheWorkflow_WhenRead_ThenOnlyBuildSyncFixAndImproveEdit", () => {
     const script = stepScript("Validate inputs and fetch the run context");
-    expect(script).toMatch(/^\s*build \| sync \| fix\) read_only=false ;;$/m);
+    expect(script).toMatch(/^\s*build \| sync \| fix \| improve\) read_only=false ;;$/m);
     expect(script).toMatch(/^\s*\*\) read_only=true ;;$/m);
     expect(script.match(/read_only=false/g)).toHaveLength(1);
   });

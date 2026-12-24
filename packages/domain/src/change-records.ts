@@ -2,6 +2,7 @@ import {
   CHANGE_RECORD_LIMITS,
   ConfigProposalDiff,
   FailureSignature,
+  FindingKind,
   changeRecordId,
   type ChangeRecord,
   type ChangeSignal,
@@ -12,6 +13,8 @@ import {
   type Project,
   type PullRequest,
   type ReviewFindingSource,
+  type ImproveProblem,
+  type ImproveRunStore,
   type RunStore,
   type SignalWindow,
   type Ticket,
@@ -22,7 +25,8 @@ import { ticketKeyFor } from "./pull-requests";
 import { RULES_BRANCH_PREFIX } from "./config-proposals-pr";
 import { isAgentTask, taskCauses } from "./config-proposals-tasks";
 import { isPlatformFix, platformSignature, projectLine, signatureLine } from "./platform-fixes";
-import { improveRunIdOf, isImproveBranch } from "./improve-prs";
+import { improveBranchOf, isImproveBranch } from "./improve-prs";
+import { improveRecordOf } from "./improve-weekly";
 import { systemReasonOf } from "./needs-you-reason";
 
 /** AI-1120: an `improve/` branch that names no Improve run, so the PR isn't an Improve PR. */
@@ -59,6 +63,8 @@ export interface ChangeRecordDeps {
   tracker: Pick<WorkTracker, "getTicketByKey" | "getProject" | "listProjects" | "createTicket">;
   /** `get`: AI-1120 reads the Improve run an Improve PR's branch names. */
   runs: Pick<RunStore, "listEndedBetween" | "get">;
+  /** AI-1189: the week's Improve record, for the signal of the fix a per-fix Improve PR names. */
+  improveRuns?: Pick<ImproveRunStore, "get"> | null;
   findings: ReviewFindingSource;
   now?: () => Date;
 }
@@ -100,6 +106,19 @@ export function platformFixTarget(
   return signature && projectId ? { signature, projectId } : null;
 }
 
+/**
+ * AI-1189: the signal an Improve fix targets, when the change records can measure it: a repeated
+ * review finding kind is the share of reviewed PRs with that kind. A failure cause, a blocker or a
+ * weekly review finding has no measured signal yet: null. Pure.
+ */
+export function improveFixSignal(
+  problem: Pick<ImproveProblem, "source" | "key">,
+): ChangeSignal | null {
+  if (problem.source !== "review_finding_kinds") return null;
+  const kind = FindingKind.safeParse(problem.key);
+  return kind.success ? { kind: "finding_kind", findingKind: kind.data } : null;
+}
+
 export class ChangeRecords {
   private readonly now: () => Date;
   private lastPassAt = -Infinity;
@@ -134,7 +153,7 @@ export class ChangeRecords {
     try {
       const base = { pullRequest: { repo, number: pr.number }, mergedAt };
       const drafts = improve
-        ? [await this.improveDraft(project.id, pr.headRef)]
+        ? await this.improveDrafts(project.id, pr.headRef)
         : pr.headRef.startsWith(RULES_BRANCH_PREFIX)
           ? await this.configDrafts(project.id, pr.url)
           : ticketKey
@@ -161,26 +180,44 @@ export class ChangeRecords {
    * AI-1120: the record an Improve PR's merge writes, from the Improve run its branch names: that
    * run, in this project, with its expected signal. Throws when any of them is missing;
    * `NoImproveRun` when the branch names no run that exists, so it isn't an Improve PR.
+   * AI-1189 (ADR-0535): a per-fix branch (`improve/<runId>/<fix>`) writes one record per fix
+   * (`improve-<runId>-<fix>`), its signal the run's own or else the fix's (`improveFixSignal`). A
+   * fix with no signal the records can measure (only a review finding kind maps today) writes no
+   * record and files nothing: that is the known gap, not a failure.
    */
-  private async improveDraft(projectId: string, headRef: string) {
-    const runId = improveRunIdOf(headRef);
-    if (!runId) throw new NoImproveRun(`branch ${headRef} names no Improve run`);
+  private async improveDrafts(projectId: string, headRef: string) {
+    const named = improveBranchOf(headRef);
+    if (!named) throw new NoImproveRun(`branch ${headRef} names no Improve run`);
+    const { runId, fix } = named;
     const run = await this.deps.runs.get(runId);
     if (!run) throw new NoImproveRun(`branch ${headRef} names no Improve run`);
     if (run.projectId !== projectId) {
       throw new Error(`Improve run ${runId} not found in project ${projectId}`);
     }
-    if (!run.expectedSignal) throw new Error(`Improve run ${runId} has no expected signal`);
-    return {
-      id: changeRecordId({ improveRunId: runId }),
-      projectId,
-      sourceProjectId: projectId,
-      source: "improve_pr" as const,
-      configChangeId: null,
-      ticketId: null,
-      ticketKey: null,
-      signal: run.expectedSignal,
-    };
+    let signal = run.expectedSignal;
+    if (!signal && fix !== null && this.deps.improveRuns) {
+      const week = await improveRecordOf(this.deps.improveRuns, run, this.now);
+      const problem = week?.problems[fix - 1];
+      if (!problem) throw new Error(`Improve run ${runId} has no fix ${fix}`);
+      signal = improveFixSignal(problem);
+      if (!signal) {
+        log("INFO", "improve PR has no measurable signal", { runId, fix, source: problem.source });
+        return [];
+      }
+    }
+    if (!signal) throw new Error(`Improve run ${runId} has no expected signal`);
+    return [
+      {
+        id: changeRecordId({ improveRunId: fix === null ? runId : `${runId}-${fix}` }),
+        projectId,
+        sourceProjectId: projectId,
+        source: "improve_pr" as const,
+        configChangeId: null,
+        ticketId: null,
+        ticketKey: null,
+        signal,
+      },
+    ];
   }
 
   /**

@@ -223,8 +223,44 @@ describe("the weekly Improve task's runs (AI-1117)", () => {
     const run = await land(result!.runId!, report("succeeded", { fixes: [fix(1)] }));
 
     expect(run.status).toBe("succeeded");
-    expect(run.summary).toContain("Improve: 1 fix(es) proposed.");
+    expect(run.summary).toContain("Improve: 1 fix(es) proposed, 0 PR(s) opened.");
     expect(await store.get(project.id, WEEK)).toMatchObject({ outcome: "recorded" });
+  });
+
+  it("GivenTheExecutorOpenedPrs_WhenReported_ThenEachIsRecordedOnItsFix", async () => {
+    const [result] = await improve.pass();
+    const platformFix = { ...fix(2), scope: "platform" };
+
+    const run = await land(result!.runId!, {
+      ...report("succeeded", { fixes: [fix(1), platformFix, fix(3)] }),
+      improvePullRequests: [
+        { fix: 1, number: 11 },
+        { fix: 2, number: 12 },
+        { fix: 3, number: 13 },
+      ],
+    } as ReturnType<typeof report>);
+
+    expect(run.summary).toContain("3 fix(es) proposed, 2 PR(s) opened.");
+    const week = await store.get(project.id, WEEK);
+    expect(week?.problems.map((p) => p.pullRequest)).toEqual([
+      { repo: REPO.fullName, number: 11 },
+      // A platform fix goes to the platform's repo, which this project's run can't publish to.
+      null,
+      { repo: REPO.fullName, number: 13 },
+    ]);
+  });
+
+  it("GivenARunningImproveTask_WhenItsPushGrantIsClaimed_ThenItGetsOneOnly", async () => {
+    const [result] = await improve.pass();
+    const runId = result!.runId!;
+    await service.context(runId, await callerOf(runId));
+
+    const granted = await service.claimPushGrant(runId, await callerOf(runId));
+
+    expect(granted.pushGrantedAt).not.toBeNull();
+    await expect(service.claimPushGrant(runId, await callerOf(runId))).rejects.toMatchObject({
+      code: "forbidden",
+    });
   });
 
   it("GivenMoreThanThreeFixes_WhenReported_ThenTheRunAndTheWeekFail", async () => {
