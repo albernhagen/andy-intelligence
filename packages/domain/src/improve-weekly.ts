@@ -50,6 +50,8 @@ const PROMPT_CANDIDATES_PER_INPUT = 20;
 const DAY_MS = 86_400_000;
 /** Recent weeks of other projects' records read for a repeat (AI-948); a project's read is this many. */
 const IMPROVE_SHARED_WEEKS = 4;
+/** Other projects read per result (AI-948), so the read never fans out without a cap. */
+const IMPROVE_SHARED_PROJECTS = 20;
 
 function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: object) {
   console.log(JSON.stringify({ severity, message, component: "improve", ...fields }));
@@ -186,32 +188,34 @@ export function improveProblems(
   }));
 }
 
+/** Sources whose keys mean the same in every project (a cause, a finding kind); ids and blocker kinds don't. */
+const SHARED_SOURCES: readonly string[] = ["failure_causes", "review_finding_kinds"];
+
 /**
  * AI-948: one platform fix per problem, not one per project. A fix whose source and key another
- * project's recent record already holds is the same problem seen twice: when that one is a platform
- * fix it is dropped (it reaches every project through the baseline update PR or a catch-up ticket,
- * ADR-0204); when it is a project fix, this one becomes the platform fix. `others` are the
- * problems of other projects' recorded runs. Pure.
+ * project's recent record already holds as a platform fix with an opened PR is the same problem
+ * seen twice: it is dropped, because that fix reaches every project through the baseline update PR
+ * or a catch-up ticket (ADR-0204). Only sources with project-independent keys match, and a fix
+ * with no PR yet is no cover. A project fix elsewhere is left alone: its text and paths are for
+ * that repo. `others` are the problems of other projects' recorded runs. Pure.
  */
 export function shareImproveFixes(
   fixes: ImproveOutput["fixes"],
-  others: readonly Pick<ImproveProblem, "source" | "key" | "scope">[],
-): { fixes: ImproveOutput["fixes"]; promoted: string[]; covered: string[] } {
+  others: readonly Pick<ImproveProblem, "source" | "key" | "scope" | "pullRequest">[],
+): { fixes: ImproveOutput["fixes"]; covered: string[] } {
   const id = (x: { source: string; key: string }) => `${x.source}\u0000${x.key}`;
-  const seen = new Map<string, boolean>(); // key: is any of them a platform fix
-  for (const o of others) seen.set(id(o), (seen.get(id(o)) ?? false) || o.scope === "platform");
+  const held = new Set(
+    others
+      .filter((o) => o.scope === "platform" && o.pullRequest && SHARED_SOURCES.includes(o.source))
+      .map(id),
+  );
   const kept: ImproveOutput["fixes"] = [];
-  const promoted: string[] = [];
   const covered: string[] = [];
   for (const f of fixes) {
-    const platform = seen.get(id(f));
-    if (platform) covered.push(f.key);
-    else if (platform === false) {
-      if (f.scope === "project") promoted.push(f.key);
-      kept.push({ ...f, scope: "platform" });
-    } else kept.push(f);
+    if (held.has(id(f))) covered.push(f.key);
+    else kept.push(f);
   }
-  return { fixes: kept, promoted, covered };
+  return { fixes: kept, covered };
 }
 
 export class ImproveService {
@@ -415,7 +419,11 @@ export class ImproveService {
       await this.deps.store.put({ ...stored, outcome: "failed", reason: error });
       return { error };
     }
-    const shared = shareImproveFixes(checked.data.fixes, await this.otherProblems(run.projectId));
+    // Best effort: two projects finishing at once can both store the fix (nothing is lost).
+    const shared = shareImproveFixes(
+      checked.data.fixes,
+      checked.data.fixes.length > 0 ? await this.otherProblems(run.projectId) : [],
+    );
     const problems = improveProblems(
       { fixes: shared.fixes },
       { project: projectRepo, platform: this.platformRepo },
@@ -427,7 +435,6 @@ export class ImproveService {
       runId: run.id,
       fixes: problems.length,
       kept,
-      promoted: shared.promoted.length,
       covered: shared.covered.length,
     });
     const lines = problems.map(
@@ -452,6 +459,7 @@ export class ImproveService {
       const lists = await Promise.all(
         projects
           .filter((p) => p.id !== projectId)
+          .slice(0, IMPROVE_SHARED_PROJECTS)
           .map((p) => this.deps.store.list(p.id, IMPROVE_SHARED_WEEKS)),
       );
       return lists

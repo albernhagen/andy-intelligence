@@ -368,28 +368,41 @@ describe("improveProblems", () => {
 });
 
 describe("shareImproveFixes (AI-948)", () => {
-  const other = (scope: "platform" | "project", key = "timeout-1") => ({
-    source: "failure_causes" as const,
-    key,
-    scope,
-  });
+  const pr = { repo: "o/platform", number: 5 };
+  const other = (
+    scope: "platform" | "project",
+    key = "timeout-1",
+    over: Record<string, unknown> = {},
+  ) => ({ source: "failure_causes" as const, key, scope, pullRequest: pr, ...over }) as never;
   const mine = (over: Record<string, unknown> = {}) => fix(1, over) as never;
 
-  it("GivenAnotherProjectHasThePlatformFix_WhenSharing_ThenThisFixIsDropped", () => {
+  it("GivenAnotherProjectHasThePlatformFixWithAPr_WhenSharing_ThenThisFixIsDropped", () => {
     const r = shareImproveFixes([mine(), mine({ scope: "platform" })], [other("platform")]);
-    expect(r).toEqual({ fixes: [], promoted: [], covered: ["timeout-1", "timeout-1"] });
+    expect(r).toEqual({ fixes: [], covered: ["timeout-1", "timeout-1"] });
   });
 
-  it("GivenAnotherProjectHasAProjectFix_WhenSharing_ThenThisBecomesThePlatformFix", () => {
+  it("GivenTheOtherPlatformFixHasNoPr_WhenSharing_ThenThisFixIsKept", () => {
+    const r = shareImproveFixes([mine()], [other("platform", "timeout-1", { pullRequest: null })]);
+    expect(r.fixes).toEqual([mine()]);
+  });
+
+  it("GivenASourceWithProjectSpecificKeys_WhenSharing_ThenThisFixIsKept", () => {
+    const r = shareImproveFixes(
+      [mine({ source: "weekly_review_findings" })],
+      [other("platform", "timeout-1", { source: "weekly_review_findings" })],
+    );
+    expect(r.fixes).toHaveLength(1);
+  });
+
+  it("GivenAnotherProjectHasAProjectFix_WhenSharing_ThenThisFixIsUnchanged", () => {
     const r = shareImproveFixes([mine()], [other("project")]);
-    expect(r.fixes.map((f) => f.scope)).toEqual(["platform"]);
-    expect(r.promoted).toEqual(["timeout-1"]);
+    expect(r.fixes).toEqual([mine()]);
   });
 
   it("GivenNoOtherProjectSawIt_WhenSharing_ThenTheFixIsUnchanged", () => {
     const r = shareImproveFixes([mine()], [other("platform", "other-key")]);
     expect(r.fixes).toEqual([mine()]);
-    expect(r.promoted).toEqual([]);
+    expect(r.covered).toEqual([]);
   });
 });
 
@@ -401,6 +414,14 @@ describe("ImproveService.applyRun across projects (AI-948)", () => {
       fixes: [fix(1, { scope: "platform" })],
     });
     expect(a).toHaveProperty("summary");
+    const stored = (await ctx.store.get("p", WEEK)) as ImproveRun;
+    await ctx.store.put({
+      ...stored,
+      problems: stored.problems.map((x) => ({
+        ...x,
+        pullRequest: { repo: "o/platform", number: 5 },
+      })),
+    });
     const b = await ctx.service.applyRun(run({ id: "r1", projectId: "q" }), { fixes: [fix(1)] });
     expect((b as { summary: string }).summary).toContain("Already a platform fix");
     const p = (await ctx.store.get("p", WEEK)) as ImproveRun;
