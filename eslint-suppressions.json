@@ -1844,38 +1844,68 @@
       "count": 1
     }
   },
-  "packages/github/src/code-host.test.ts": {
+  "packages/github/src/code-host.files.test.ts": {
     "@typescript-eslint/no-base-to-string": {
-      "count": 23
-    },
-    "max-lines": {
+      "count": 10
+    }
+  },
+  "packages/github/src/code-host.fixtures.ts": {
+    "@typescript-eslint/no-base-to-string": {
       "count": 1
     }
   },
-  "packages/github/src/code-host.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
+  "packages/github/src/code-host.pulls.test.ts": {
+    "@typescript-eslint/no-base-to-string": {
       "count": 4
-    },
-    "@typescript-eslint/no-unnecessary-condition": {
-      "count": 5
+    }
+  },
+  "packages/github/src/code-host.test.ts": {
+    "@typescript-eslint/no-base-to-string": {
+      "count": 8
+    }
+  },
+  "packages/github/src/code-host/checks.ts": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 1
     },
     "@typescript-eslint/no-unsafe-argument": {
       "count": 3
     },
     "@typescript-eslint/no-unsafe-assignment": {
-      "count": 6
+      "count": 2
     },
     "@typescript-eslint/no-unsafe-call": {
       "count": 1
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 6
+      "count": 4
+    }
+  },
+  "packages/github/src/code-host/files.ts": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 1
     },
-    "complexity": {
+    "@typescript-eslint/no-unsafe-assignment": {
       "count": 4
     },
-    "max-lines": {
+    "@typescript-eslint/no-unsafe-member-access": {
+      "count": 2
+    }
+  },
+  "packages/github/src/code-host/pulls.ts": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 5
+    },
+    "complexity": {
       "count": 1
+    }
+  },
+  "packages/github/src/code-host/repos.ts": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 2
+    },
+    "complexity": {
+      "count": 3
     }
   },
   "packages/github/src/setup.test.ts": {
