@@ -31,7 +31,7 @@ The next agent-built PR on the project: its `Preview` run reports the URL; an `a
 
 ## 6. Open agent PRs as draft (AI-881)
 
-In `claude-executor.yml` (a kept path), give the publish step `PREVIEWS: "true"` when the repo's `<prefix>PREVIEW_CHECK_SA` is set. The build's PR then opens as draft, and the control plane marks it ready when its preview check passes. Until this is done, a PR opens non-draft and is turned to draft only when its first preview report arrives, so the merge queue can take it before then.
+Nothing to do: since AI-1171, the build's publish step sets `PREVIEWS` itself once the repo has `<prefix>PREVIEW_SERVICE` and `<prefix>PREVIEW_CHECK_SA`. The build's PR then opens as draft, and the control plane marks it ready when its preview check passes. A change to docs, `infra/` or Markdown only gets no preview, so its PR opens ready.
 
 ## What the job does (reference)
 

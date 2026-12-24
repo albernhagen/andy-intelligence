@@ -24,7 +24,8 @@
 //   publish env: PATCH, PROFILE, CODEOWNERS (path or empty), RUN_ID, BRANCH, REPO, BASE (the PR's
 //   target: DEFAULT_BRANCH), DEFAULT_BRANCH, PROJECT_ID,
 //   TICKET_KEY, TICKET_TITLE, MODEL, REPORT (the agent's report JSON), CONTROL_PLANE_URL,
-//   ACTIONS_ID_TOKEN_REQUEST_URL, ACTIONS_ID_TOKEN_REQUEST_TOKEN, GITHUB_OUTPUT.
+//   ACTIONS_ID_TOKEN_REQUEST_URL, ACTIONS_ID_TOKEN_REQUEST_TOKEN, GITHUB_OUTPUT, and PREVIEWS
+//   ("true": the PR opens as draft unless the change gets no preview; AI-881, AI-1171).
 //   Writes outputs `branch`, `tooling_files` (JSON array) and, when a PR opened, `pull_request`.
 import { appendFileSync, readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -46,6 +47,7 @@ import {
   checkChange,
   deniedGlobs,
   dropSandboxPlaceholders,
+  getsPreview,
   installDrift,
   keptChanges,
   parseRaw,
@@ -165,6 +167,7 @@ export async function publish({ env, git, fetch: fetchImpl = globalThis.fetch, e
   const refused = checkChange(entries, deniedGlobs(profile));
   if (refused.length > 0) throw new PublishRefused(refused);
   const tooling = toolingFiles(entries);
+  const draft = env.PREVIEWS === "true" && getsPreview(entries);
   const kept = keptChanges(entries, owners);
   if (kept.length > 0) emit(`Changes ${kept.length} kept path(s): only Andy merges the PR.`);
 
@@ -217,12 +220,14 @@ export async function publish({ env, git, fetch: fetchImpl = globalThis.fetch, e
         "content-type": "application/json",
       },
       // AI-881: on a project with previews the PR opens as draft; the control plane marks it
-      // ready when its preview check passes. Set by the workflow (`PREVIEWS`); absent: as before.
+      // ready when its preview check passes. Set by the workflow (`PREVIEWS`, AI-1171); absent:
+      // as before. A change preview.yml skips (docs, infra, Markdown only) gets no preview and
+      // so no check: it opens ready, or it would wait as a draft for ever.
       body: JSON.stringify({
         ...pr,
         head: env.BRANCH,
         base: env.BASE,
-        ...(env.PREVIEWS === "true" ? { draft: true } : {}),
+        ...(draft ? { draft: true } : {}),
       }),
     }),
     "opening the pull request",

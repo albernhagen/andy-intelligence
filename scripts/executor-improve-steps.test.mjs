@@ -7,7 +7,8 @@ import { WORKFLOW, runContext, stepBlock, stepScript } from "./executor-workflow
 
 /**
  * The executor workflow's parts for AI-1189 (Improve publishes its fixes), AI-1201 (the report
- * sends the starting commit) and AI-451 (a sync or fix reads CODEOWNERS from the default branch).
+ * sends the starting commit), AI-451 (a sync or fix reads CODEOWNERS from the default branch) and
+ * AI-1171 (a build PR opens as draft on a project with previews).
  */
 
 for (const key of Object.keys(process.env)) {
@@ -126,5 +127,32 @@ describe("kept paths for sync and fix publishes (AI-451)", () => {
       expect(script, name).toContain('if [ -f "$RUNNER_TEMP/base/$f" ]');
       expect(script, name).not.toMatch(/if \[ -f "\$f" \]/);
     }
+  });
+});
+
+describe("build PRs open as draft on a project with previews (AI-1171)", () => {
+  it("GivenTheBuildPublishStep_WhenRead_ThenPreviewsFollowsThePreviewAndCheckVariables", () => {
+    const b = block("Publish the change");
+    expect(b).toContain(
+      "PREVIEWS: ${{ (vars.GCP_PREVIEW_SERVICE != '' && vars.GCP_PREVIEW_CHECK_SA != '') || (vars.GCP_DEV_PREVIEW_SERVICE != '' && vars.GCP_DEV_PREVIEW_CHECK_SA != '') }}",
+    );
+    // Only the build's publish opens a PR with a preview check after it.
+    expect(WORKFLOW.match(/^\s+PREVIEWS:/gm)).toHaveLength(1);
+  });
+
+  it("GivenTheTemplatePreviewWorkflow_WhenRead_ThenItsPathsIgnoreIsWhatThePublishSkips", async () => {
+    const { PREVIEW_IGNORED_GLOBS } = await import("./executor-publish-paths.mjs");
+    const preview = readFileSync("template/.github/workflows/preview.yml", "utf8");
+    const ignore = /paths-ignore:\n((?:\s+- .+\n)+)/.exec(preview)?.[1] ?? "";
+    const listed = [...ignore.matchAll(/- "([^"]+)"/g)].map((m) => m[1]);
+    // GitHub's `**.md` is any Markdown file at any depth: `**/*.md` here.
+    expect(listed.map((g) => (g === "**.md" ? "**/*.md" : g))).toEqual(PREVIEW_IGNORED_GLOBS);
+    // And the preview job's own gate names the same variables as the publish step.
+    expect(preview).toContain(
+      "vars.GCP_PREVIEW_SERVICE != '' || vars.GCP_DEV_PREVIEW_SERVICE != ''",
+    );
+    expect(preview).toContain(
+      "vars.GCP_PREVIEW_CHECK_SA != '' || vars.GCP_DEV_PREVIEW_CHECK_SA != ''",
+    );
   });
 });

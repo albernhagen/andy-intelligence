@@ -1613,6 +1613,9 @@ jobs:
           TICKET_TITLE: ${{ needs.context.outputs.ticket_title }}
           MODEL: ${{ needs.context.outputs.model }}
           REPORT: ${{ needs.agent.outputs.report }}
+          # AI-1171 (AI-881): with previews and the preview-check identity set up (the variables
+          # preview.yml reads), the PR opens as draft until its preview check passes.
+          PREVIEWS: ${{ (vars.GCP_PREVIEW_SERVICE != '' && vars.GCP_PREVIEW_CHECK_SA != '') || (vars.GCP_DEV_PREVIEW_SERVICE != '' && vars.GCP_DEV_PREVIEW_CHECK_SA != '') }}
         run: |
           mv .executor-platform "$RUNNER_TEMP/platform"
           codeowners=""

@@ -38,7 +38,7 @@ AI-877. How an agent checks a PR's preview ([`pr-previews.md`](pr-previews.md)) 
 
 **Draft until the check passes (AI-881).** Under all-clean the merge queue merges any clean non-draft PR, so on a project with previews the check's proof comes first:
 
-- **Draft:** the build's PR opens as draft when the executor's publish step gets `PREVIEWS=true` (the workflow change is Andy's: `claude-executor.yml` is a kept path). Until then, and as a backstop, a preview report that starts or holds a check turns a non-draft agent PR into a draft (`setPullRequestDraft`, GitHub's GraphQL draft mutations).
+- **Draft:** the build's PR opens as draft when the repo has `<prefix>PREVIEW_SERVICE` and `<prefix>PREVIEW_CHECK_SA` (AI-1171: the publish step's `PREVIEWS`). A change only to what `preview.yml` skips (`docs/`, `infra/`, Markdown; `PREVIEW_IGNORED_GLOBS`) opens ready, since no check would come. As a backstop, a preview report that starts or holds a check turns a non-draft agent PR into a draft (`setPullRequestDraft`, GitHub's GraphQL draft mutations).
 - **Ready:** an accepted verdict that fails no criterion (every one passed or was skipped) marks the PR ready for review, only while it is open at the checked head.
 - **Fail:** the PR stays draft and the fix dispatcher queues a fix with the failed criteria ([`fix-tasks.md`](fix-tasks.md)), sharing the 2-fix cap; past it the ticket is flagged Needs-you with the criteria.
 - **No verdict:** a check task that fails, times out or has its result rejected flags the ticket Needs-you (the PR would otherwise stay draft), unless a newer head was reported since.

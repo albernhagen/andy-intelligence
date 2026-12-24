@@ -656,6 +656,13 @@ describe("executor publish job", () => {
     expect(JSON.parse(h.requests.at(-1).init.body).draft).toBe(true);
   });
 
+  it("GivenAChangeThePreviewSkips_WhenPublishedWithPreviews_ThenThePrOpensReady", async () => {
+    // AI-1171: docs, infra and Markdown only get no preview, so no check would mark it ready.
+    const h = harness(["docs/a.md", "docs/notes.txt", "README.md"]);
+    await h.run({ ...baseEnv, PREVIEWS: "true" });
+    expect(JSON.parse(h.requests.at(-1).init.body)).not.toHaveProperty("draft");
+  });
+
   it("GivenAProjectWithoutPreviews_WhenPublished_ThenThePrOpensAsBeforeWithNoDraftField", async () => {
     for (const PREVIEWS of [undefined, "", "false", "1"]) {
       const h = harness(["src/a.ts"]);
