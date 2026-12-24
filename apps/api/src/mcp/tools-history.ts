@@ -2,7 +2,7 @@ import { Project, TicketKey } from "@andy/contracts";
 import { PAGE_DEFAULT, PAGE_MAX, pageOf } from "@andy/domain";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import type { Run, ToolDeps } from "./tools";
+import type { Run, ToolDeps } from "./tool-deps";
 
 /**
  * A ticket's full history and agent tasks over MCP (AI-293: Parity). Each tool reads what its

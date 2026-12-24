@@ -1,7 +1,7 @@
 import { LOGO_LIMITS, Project, SetProjectLogo } from "@andy/contracts";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import type { Run, ToolDeps } from "./tools";
+import type { Run, ToolDeps } from "./tool-deps";
 
 /**
  * Project logos (AI-393): the same service as `GET`, `PUT` and `DELETE /api/projects/{id}/logo`,

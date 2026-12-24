@@ -2,7 +2,7 @@ import { REFINE_CHAT_LIMITS, TicketKey } from "@andy/contracts";
 import { recommendedRefineReply } from "@andy/domain";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import type { Run, ToolDeps } from "./tools";
+import type { Run, ToolDeps } from "./tool-deps";
 
 /**
  * The refine chat over MCP (AI-436, ADR-0187): the web's conversation on a ticket, continued

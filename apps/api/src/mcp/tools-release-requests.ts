@@ -2,7 +2,7 @@ import { Project, type ReleaseRequest } from "@andy/contracts";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { PromoteRequest, ReleaseRequestsQuery, RollbackRequest } from "../releases";
-import type { Run, ToolDeps } from "./tools";
+import type { Run, ToolDeps } from "./tool-deps";
 
 /**
  * MCP `promote`, `rollback` and `list_release_requests` (AI-199: M6.12, ADR-0160): the same

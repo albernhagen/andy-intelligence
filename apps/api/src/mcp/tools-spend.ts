@@ -3,7 +3,7 @@ import { formatMicroUsd, type SpendView } from "@andy/domain";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { SpendByProviderView } from "../spend";
-import type { Run, ToolDeps } from "./tools";
+import type { Run, ToolDeps } from "./tool-deps";
 
 /**
  * Spend caps settings (AI-249: M10.8), the same rules as `GET`/`PUT /api/projects/{id}/spend`

@@ -1,7 +1,7 @@
 import { ChatAnchorRef, ChatProposalDecision, ItemChatTurnRequest, Project } from "@andy/contracts";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import type { Run, ToolDeps } from "./tools";
+import type { Run, ToolDeps } from "./tool-deps";
 
 /**
  * Chat with Andy Intelligence (AI-645, ADR-0234): the drawer's chat, the same stored

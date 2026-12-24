@@ -3,7 +3,7 @@ import { DomainError, requireCan, setupOwners, setupSteps, suggestProject } from
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import type { ToolDeps } from "./tools";
+import type { ToolDeps } from "./tool-deps";
 
 /**
  * `list_projects` (AI-89: M5.5): every project with its settings summary and stage counts.

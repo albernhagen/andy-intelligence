@@ -7,7 +7,7 @@ import {
   type EpicTicketWait,
   type QueuePosition,
 } from "@andy/domain";
-import type { ToolDeps } from "./tools";
+import type { ToolDeps } from "./tool-deps";
 
 /** The services a wait read uses. */
 type WaitDeps = Pick<ToolDeps, "runs" | "mergeQueues">;

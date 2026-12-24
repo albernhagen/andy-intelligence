@@ -3,7 +3,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { sendTestEmail } from "../notify";
 import { sendDigestNow } from "../notify-digest";
-import type { ToolDeps } from "./tools";
+import type { ToolDeps } from "./tool-deps";
 
 /**
  * Needs-you email over MCP: `test_email`, the same send and cap as POST /api/notify/email/test

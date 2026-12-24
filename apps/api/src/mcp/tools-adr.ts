@@ -1,6 +1,6 @@
 import { TicketKey } from "@andy/contracts";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import type { Run, ToolDeps } from "./tools";
+import type { Run, ToolDeps } from "./tool-deps";
 
 /**
  * ADR numbers for sessions (AI-384): `AdrNumbers.reserveForTicket`, the same counter build runs

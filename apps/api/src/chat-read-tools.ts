@@ -6,7 +6,8 @@ import { registerBoardTools } from "./mcp/tools-board";
 import { registerCoreTools } from "./mcp/tools-core";
 import { registerHistoryTools } from "./mcp/tools-history";
 import { registerMilestoneMapTools } from "./mcp/tools-milestone-map";
-import { run, withProjectAccess, type ToolDeps, type ToolServices } from "./mcp/tools";
+import { withProjectAccess } from "./mcp/tools";
+import { run, type ToolDeps, type ToolServices } from "./mcp/tool-deps";
 import type { ProjectAccess } from "./project-access";
 
 /**

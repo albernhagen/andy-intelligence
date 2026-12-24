@@ -1,7 +1,7 @@
 import { Project } from "@andy/contracts";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import type { Run, ToolDeps } from "./tools";
+import type { Run, ToolDeps } from "./tool-deps";
 
 /** The architecture foundation (AI-494); the web's Project settings → Setup has the same. */
 

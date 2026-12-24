@@ -17,7 +17,7 @@ import {
   type SettingDef,
   type SettingName,
 } from "./settings-catalog";
-import type { ToolDeps } from "./tools";
+import type { ToolDeps } from "./tool-deps";
 
 /**
  * Every per-project setting the settings page shows (AI-46), read with `get_project_settings`,

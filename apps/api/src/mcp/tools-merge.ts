@@ -2,7 +2,7 @@ import { Project } from "@andy/contracts";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { MERGE_PR_HOURLY_CAP } from "../merge";
-import type { Run, ToolDeps } from "./tools";
+import type { Run, ToolDeps } from "./tool-deps";
 
 /**
  * MCP `merge_pr` (AI-220, ADR-0124): coordinator sessions merge session PRs only through this

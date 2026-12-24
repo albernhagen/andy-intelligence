@@ -28,7 +28,7 @@ import {
 import { ownerOnlyAccess } from "../project-access";
 import { ClientMetadataResolver } from "./client-metadata";
 import { mcpCaller } from "./test-client";
-import { run } from "./tools";
+import { run } from "./tool-deps";
 import { registerMergeTools } from "./tools-merge";
 
 /**

@@ -2,7 +2,7 @@ import { PLAN_CHANGE_LIMITS, PlanChangeAnswers, Project } from "@andy/contracts"
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { decidePlanChange } from "../plan-change";
-import type { Run, ToolDeps } from "./tools";
+import type { Run, ToolDeps } from "./tool-deps";
 
 /**
  * Plan this change (AI-774, ADR-0311): the same read, draft, answer, approve, send back and

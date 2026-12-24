@@ -21,6 +21,10 @@
       "ignoreBinaries": ["go"],
     },
     "apps/api": {
+      // Added to the workspace's own entries (src/main.ts and the package.json scripts' files):
+      // src/fix-epic-stages.ts is a hand-run script (docs/runbooks/epic-state-fixup.md) that
+      // nothing imports (AI-1111).
+      "entry": ["src/fix-epic-stages.ts"],
       // Imported only by bundled @andy/* packages; declared here so the image's `pnpm deploy`
       // installs them (build.mjs refuses an undeclared one, AI-571).
       "ignoreDependencies": [
@@ -42,10 +46,6 @@
   },
   "ignore": ["**/*.d.mts"],
   "ignoreIssues": {
-    "apps/api/src/deployments.ts": ["exports"],
-    "apps/api/src/fix-epic-stages.ts": ["files"],
-    "apps/api/src/mcp/index.ts": ["exports"],
-    "apps/api/src/mcp/tools-scores.ts": ["exports"],
     "packages/domain/src/board.ts": ["exports"],
     "packages/domain/src/chat-route.ts": ["exports"],
     "packages/domain/src/cost-estimate.ts": ["exports"],

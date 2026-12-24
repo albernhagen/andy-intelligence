@@ -1,7 +1,7 @@
 import { emptyMergeQueue, type MergeQueueEntry, type Project, type Ticket } from "@andy/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { childrenWithWaits, epicCardWaits } from "./epic-waits";
-import type { ToolDeps } from "./tools";
+import type { ToolDeps } from "./tool-deps";
 
 const entry = (projectId: string, ticketKey: string) =>
   ({ projectId, ticketKey, number: 1 }) as MergeQueueEntry;
