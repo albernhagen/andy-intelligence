@@ -27,6 +27,7 @@ import {
   type DoAllOutcome,
   withAction,
 } from "./autopilot";
+import { evalFixedTickets } from "./autopilot-eval-fix";
 import { moveChoice, moveFlag } from "./autopilot-moves";
 import { alreadyPresentReason } from "./already-present";
 import type { CatchUps } from "./catch-ups";
@@ -438,6 +439,7 @@ export class AutopilotTasks {
         restartedToday: restartedSince(current, at.getTime() - DAY_MS),
         sentBack: sentBackTickets(current),
         timeoutSentBack: sentBackTickets(current, "send_back_timeout"),
+        evalFixed: evalFixedTickets(current),
       });
       if (!choice?.act) return { state: current, result: null };
       const action = AutopilotAction.parse({

@@ -27,7 +27,8 @@ export const AUTOPILOT_LOG_MAX = 100;
  * `fresh_build` pressed a `fix_cap` flag's button once per ticket: its PR closed and one build
  * started from main with the failed checks' log ends. AI-867: `deploy_fix_build` started one fix
  * build once per ticket on a `deploy_failed` flag, its prompt carrying the failed deploy's jobs and
- * log end. AI-1015 (ADR-0428): `accept_recommendation` took the recommended answer on a ticket
+ * log end. AI-1181: `eval_fix_build` started one fix build once per ticket on an `eval_regressed`
+ * flag (the weekly eval run on main scored worse). AI-1015 (ADR-0428): `accept_recommendation` took the recommended answer on a ticket
  * within the project's Tolerance: its open questions answered, its held questions accepted.
  * AI-943 (ADR-0463): `file_review_ticket` filed a weekly review's high or critical finding, or a
  * weekly summary's recommended next ticket, as an Ideas ticket. AI-1053 (ADR-0488):
@@ -52,6 +53,7 @@ export const AutopilotActionKind = z.enum([
   "send_back_timeout",
   "fresh_build",
   "deploy_fix_build",
+  "eval_fix_build",
   "accept_recommendation",
   "file_review_ticket",
   "answer_recommended",
@@ -233,6 +235,8 @@ export const AutopilotAskReason = z.enum([
   "fresh_build_once",
   /** Autopilot already started one fix build for this ticket's failed deploy (AI-867). */
   "deploy_fix_once",
+  /** Autopilot already started one fix build for this ticket's eval score drop (AI-1181). */
+  "eval_fix_once",
   /** A breakdown's questions propose closing, replacing or duplicating existing tickets (AI-817). */
   "replaces_tickets",
   /** AI-1015: the ticket's size is above the project's Tolerance. */

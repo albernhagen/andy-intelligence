@@ -351,6 +351,7 @@ describe("TaskEvalService.startWeekly (AI-1163)", () => {
 
   it("GivenAWeeklyRunScoringWorse_WhenItEnds_ThenAFlaggedTicketIsFiledInReady", async () => {
     const tickets = new TicketService(tracker);
+    const filedHook = vi.fn(async (_projectId: string) => undefined);
     const filer = vi.fn(
       weeklyRegressionFiler({
         tracker,
@@ -359,6 +360,7 @@ describe("TaskEvalService.startWeekly (AI-1163)", () => {
         repo: REPO,
         projectId: ai,
         now: clock,
+        filed: filedHook,
       }),
     );
     evals.setRegressionFiler(filer);
@@ -399,6 +401,8 @@ describe("TaskEvalService.startWeekly (AI-1163)", () => {
       needsYouReason: { kind: "system", cause: "eval_regressed" },
     });
     expect(filed.body).toContain("a-build (AI-424)");
+    // AI-1181: Autopilot's pass is woken once the ticket is in Ready.
+    expect(filedHook).toHaveBeenCalledWith(ai);
     expect(filed.body).toContain("A change (#9)");
     // A weekly run with no case passed never becomes the score PR runs compare with.
     expect(mainBaselineOf("next", ended.routeKey!, [ended])).toBeNull();

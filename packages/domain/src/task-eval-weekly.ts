@@ -282,7 +282,8 @@ export type WeeklyRegressionFiler = (run: TaskEvalRun, baseline: TaskEvalRun) =>
 /**
  * AI-1163: files one `bug` ticket in the platform's project for a weekly run that scored worse,
  * in Ready and flagged Needs-you (`eval_regressed`) with a Start fix build button, so no
- * dispatcher takes it before Andy sees it. One at a time: while one is open, a later drop is a
+ * dispatcher takes it before Andy sees it. AI-1181: while the project's Autopilot is on, it presses
+ * that button once (`autopilot-eval-fix.ts`). One at a time: while one is open, a later drop is a
  * comment on it, so a weekly run files at most one ticket a week.
  */
 export function weeklyRegressionFiler(deps: {
@@ -292,6 +293,11 @@ export function weeklyRegressionFiler(deps: {
   repo: string;
   projectId: string;
   now: () => Date;
+  /**
+   * AI-1181: runs after a new ticket is filed and in Ready, so Autopilot's pass (on while the
+   * project's Autopilot is on) starts its fix build without waiting for another event.
+   */
+  filed?: (projectId: string) => Promise<void>;
 }): WeeklyRegressionFiler {
   return async (run, baseline) => {
     const tickets = deps.tickets();
@@ -322,6 +328,7 @@ export function weeklyRegressionFiler(deps: {
     // Flagged first, so the dispatcher skips it (`readySkip`); in Ready, the Start fix build
     // button passes the build-stage check. A failed move still leaves the flagged ticket.
     await tickets.move(deps.projectId, ticket.id, "ready", "system").catch(() => undefined);
+    await deps.filed?.(deps.projectId).catch(() => undefined);
   };
 }
 
