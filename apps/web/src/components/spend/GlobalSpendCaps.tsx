@@ -192,12 +192,7 @@ function SpendCapChanges({ onReverted }: { onReverted: () => void }) {
       {changes.data && changes.data.length > 0 && (
         <ul className="divide-y divide-border rounded-md border border-border text-sm">
           {changes.data.map((c) => (
-            <ChangeRow
-              key={c.id}
-              change={c}
-              revert={revert}
-              onReverted={onReverted}
-            />
+            <ChangeRow key={c.id} change={c} revert={revert} onReverted={onReverted} />
           ))}
         </ul>
       )}

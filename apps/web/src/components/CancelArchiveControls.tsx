@@ -87,7 +87,6 @@ export function CancelArchiveControls({ ticket }: { ticket: Ticket }) {
           </div>
         </form>
       )}
-
     </section>
   );
 }

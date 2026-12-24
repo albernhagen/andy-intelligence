@@ -578,9 +578,7 @@ function RefineStep({
       {refine.status === "unknown" && (
         <p className="text-sm text-muted-foreground">{step.checks[0]?.detail}</p>
       )}
-      {step.marked && (
-        <MarkedLine mark={step.marked} step="proving_refine" write={mark} />
-      )}
+      {step.marked && <MarkedLine mark={step.marked} step="proving_refine" write={mark} />}
       {start.error && <QueryError error={start.error} />}
       {mark.error && <QueryError error={mark.error} />}
     </StepCard>

@@ -36,11 +36,7 @@ export function ConfigHistory({ projectId }: { projectId: string }) {
       {list.length > 0 && (
         <ul className="divide-y divide-border rounded-md border border-border text-sm">
           {list.map((c) => (
-            <ChangeRow
-              key={c.id}
-              change={c}
-              revert={revert}
-            />
+            <ChangeRow key={c.id} change={c} revert={revert} />
           ))}
         </ul>
       )}

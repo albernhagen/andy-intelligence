@@ -196,7 +196,13 @@ describe("ActionButton", () => {
       return (
         <form onSubmit={(e) => e.preventDefault()}>
           <input aria-label="Title" defaultValue="" />
-          <ActionButton type="submit" mutation={save} variables="Fix" pending="Saving…" done="Saved">
+          <ActionButton
+            type="submit"
+            mutation={save}
+            variables="Fix"
+            pending="Saving…"
+            done="Saved"
+          >
             Save
           </ActionButton>
         </form>
