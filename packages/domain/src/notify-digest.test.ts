@@ -445,7 +445,7 @@ describe("composeDigest", () => {
     expect(at("Answer and approve")).toBeLessThan(at("Platform problems"));
     expect(body).toContain(`${APP}/p/medi/t/MEDI-3`);
     expect(body).toContain(`${APP}/p/ai/t/AI-1`);
-    expect(body).toContain(`${APP}/settings/email`);
+    expect(body).toContain(`${APP}/settings/notifications`);
   });
 
   it("GivenAgentTextWithALinkAndAForeignLink_WhenComposed_ThenNeitherSurvives", () => {

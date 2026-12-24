@@ -62,7 +62,7 @@ Project settings (`/p/ai/settings`) → "Email notifications" now shows "(0 of 2
 
 If the row says **the Resend API key is invalid** (log line `email off: key invalid`): the secret holds something other than the bare key, such as pasted command text. Email stays off and the service runs (AI-479). Copy the key again in Resend, redo step 3, then redeploy as in "Leaked key" below so a new revision reads it.
 
-The daily digest (AI-558) needs nothing more: Settings → Email shows its next send; **Send digest now** sends one at once. Logs: `jsonPayload.component="notify-digest"`.
+The daily digest (AI-558) needs nothing more: Settings → Phone and email shows its next send; **Send digest now** sends one at once. Logs: `jsonPayload.component="notify-digest"`.
 
 If nothing arrives: Cloud Logging, `jsonPayload.component="notify-email"`. `email send failed` carries the provider's error name (e.g. a domain not verified).
 
@@ -71,6 +71,6 @@ If nothing arrives: Cloud Logging, `jsonPayload.component="notify-email"`. `emai
 | Scope        | How                                                                                                                                                                |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | One project  | Untick "Email notifications" in its settings, or MCP `set_setting` `emailNotifications` with `value: false`                                                        |
-| Daily digest | Settings → Email → untick "Daily digest", or MCP `set_setting` `dailyDigest` with `value: {"enabled": false}` (AI-558)                                             |
+| Daily digest | Settings → Phone and email → untick "Daily digest", or MCP `set_setting` `dailyDigest` with `value: {"enabled": false}` (AI-558)                                   |
 | Everything   | Set `email_enabled = false` in tfvars (and its Actions secret) and apply: 1 to change; the next revision sends nothing                                             |
 | Leaked key   | Resend → API keys → revoke; create a new one; step 3 again, then redeploy (`terraform apply` with any change, or a new deploy) so a revision reads the new version |
