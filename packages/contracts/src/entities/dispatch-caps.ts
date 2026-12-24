@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { Size, Timestamp } from "./common";
+import { Id, Size, Timestamp } from "./common";
 import { Confidence, Risk } from "./scores";
 
 /** Project dispatch settings and the dispatcher's last decision (ADR-0079). */
@@ -59,6 +59,28 @@ export const LastDispatch = z.object({
 });
 export type LastDispatch = z.infer<typeof LastDispatch>;
 
+/** A Tolerance's three parts, as stored on a project (AI-1015). */
+export const ToleranceLevel = z.object({
+  size: Size.nullable(),
+  risk: Risk,
+  confidence: Confidence,
+});
+export type ToleranceLevel = z.infer<typeof ToleranceLevel>;
+
+/**
+ * The weekly outcome guard's last drop (AI-1069): written only by the domain. `week` (the outcome
+ * week's Monday) makes the check run at most once per project and week. `previous` is the
+ * Tolerance before the open row's first drop, which its Restore button sets back; null once
+ * restored or when no row is open. `ticketId` is the open row's ticket.
+ */
+export const ToleranceDrop = z.object({
+  week: Timestamp,
+  at: Timestamp,
+  previous: ToleranceLevel.nullable(),
+  ticketId: Id.nullable(),
+});
+export type ToleranceDrop = z.infer<typeof ToleranceDrop>;
+
 /** Spread into `Project`; the defaults cover documents older than the fields. */
 export const projectDispatchFields = {
   /** Runs in flight the project may have, of any step (Andy's dial, ADR-0079). */
@@ -94,6 +116,8 @@ export const projectDispatchFields = {
   toleranceRisk: Risk.default("low"),
   /** The Tolerance's confidence part (AI-1015): the lowest confidence Autopilot answers at. */
   toleranceConfidence: Confidence.default("medium"),
+  /** AI-1069: the weekly outcome guard's last drop; null until its first. Never a setting. */
+  toleranceDrop: ToleranceDrop.nullable().default(null),
   /** Written only by the build dispatcher; null until its first decision. */
   lastDispatch: LastDispatch.nullable().default(null),
 };
@@ -112,5 +136,6 @@ export const projectDispatchPatch = {
   autoBuildMaxSize: Size.nullable().optional(),
   toleranceRisk: Risk.optional(),
   toleranceConfidence: Confidence.optional(),
+  toleranceDrop: ToleranceDrop.nullable().optional(),
   lastDispatch: LastDispatch.nullable().optional(),
 };

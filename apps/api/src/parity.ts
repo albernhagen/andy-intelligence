@@ -218,6 +218,13 @@ export const PARITY: readonly ParityEntry[] = [
   },
   {
     action:
+      "Restore a lowered Tolerance (AI-1069): MCP sets the Tolerance back and moves the row's ticket to Done",
+    routes: [`POST ${T}/restore-tolerance`],
+    tools: ["set_setting", "move_ticket"],
+    settings: ["autoBuildMaxSize", "toleranceRisk", "toleranceConfidence"],
+  },
+  {
+    action:
       "Start refine or build; have the platform fix a platform failure (AI-952); build fresh after fix tasks ran out (AI-866); one more update from main after the daily cap (AI-658)",
     routes: [
       `POST ${T}/runs`,

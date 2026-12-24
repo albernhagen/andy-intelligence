@@ -31,6 +31,7 @@ import {
   useRecomputeEpicStage,
   useFreshBuild,
   useUpdateStart,
+  useRestoreTolerance,
   useAcceptAssumption,
   usePromoteAssumption,
 } from "@/lib/ticket-queries";
@@ -381,7 +382,12 @@ function PrimaryWrite({
 }
 
 /** The action kinds whose button calls the API for the ticket; one list for the type and the check. */
-const API_ACTION_KINDS = ["recompute_epic", "fresh_build", "update_start"] as const;
+const API_ACTION_KINDS = [
+  "recompute_epic",
+  "fresh_build",
+  "update_start",
+  "restore_tolerance",
+] as const;
 
 type ApiAction = Extract<NeedsYouAction, { kind: (typeof API_ACTION_KINDS)[number] }>;
 
@@ -389,7 +395,10 @@ function callsApi(action: NeedsYouAction): action is ApiAction {
   return (API_ACTION_KINDS as readonly string[]).includes(action.kind);
 }
 
-/** The buttons that call the API for the ticket: recompute an epic, build fresh, update from main. */
+/**
+ * The buttons that call the API for the ticket: recompute an epic, build fresh, update from main,
+ * restore a lowered Tolerance.
+ */
 function TicketActionButton({
   ticket,
   action,
@@ -402,7 +411,35 @@ function TicketActionButton({
   const props = { ticket, label: action.label, className };
   if (action.kind === "recompute_epic") return <RecomputeButton {...props} />;
   if (action.kind === "fresh_build") return <FreshBuildButton {...props} />;
+  if (action.kind === "restore_tolerance") return <RestoreToleranceButton {...props} />;
   return <UpdateStartButton {...props} />;
+}
+
+/**
+ * A `tolerance_lowered` row's button (AI-1069): sets the project's Tolerance back to before the
+ * row and clears it.
+ */
+function RestoreToleranceButton({
+  ticket,
+  label,
+  className,
+}: {
+  ticket: Ticket;
+  label: string;
+  className: string;
+}) {
+  const restore = useRestoreTolerance({ projectId: ticket.projectId, ticketId: ticket.id });
+  return (
+    <ActionButton
+      mutation={restore}
+      pending="Restoring…"
+      done="Tolerance restored"
+      size="sm"
+      className={className}
+    >
+      {label}
+    </ActionButton>
+  );
 }
 
 /** A `fix_cap` flag's button (AI-866): closes the PR and starts one fresh build from main. */
