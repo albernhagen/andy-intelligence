@@ -68,6 +68,7 @@ describe("DashboardStageMoves (AI-625)", () => {
       ticketUpdatedAt: ticket.updatedAt,
       readAt: ticket.updatedAt,
       moves: [],
+      raises: [],
     };
     await store.put([soon]);
     const histories = vi.spyOn(tracker, "listStageChanges");
@@ -76,6 +77,54 @@ describe("DashboardStageMoves (AI-625)", () => {
 
     expect(histories).toHaveBeenCalledTimes(1);
     expect(read.moves.get(ticket.id)).toHaveLength(1);
+  });
+
+  it("GivenAFlaggedTicket_WhenRead_ThenItsRaiseTimesAreReadWithOneNarrowReadAndStored", async () => {
+    const { tracker, store, ticket } = await setup();
+    const flagged = await tracker.updateTicket(
+      "ai",
+      ticket.id,
+      { fields: { needsAttention: true } },
+      "andy",
+    );
+    const raises = vi.spyOn(tracker, "listNeedsYouRaises");
+    const at = () => Date.parse("2026-12-07T11:00:00.000Z");
+    const shape = (events: readonly { kind: string; createdAt: string }[]) =>
+      events.map((e) => [e.kind, e.createdAt]);
+
+    const read = await new DashboardStageMoves(tracker, store, at).forTickets("ai", [flagged]);
+
+    expect(raises).toHaveBeenCalledTimes(1);
+    expect(read.moves.get(ticket.id)!.map((e) => e.kind)).toEqual([
+      "stage_changed",
+      "fields_changed",
+    ]);
+    const [record] = await store.get("ai", [ticket.id]);
+    expect(record!.raises).toEqual(["2026-12-07T10:00:00.000Z"]);
+    // Another instance reads the stored record, not the history: the same moves and raises.
+    const again = await new DashboardStageMoves(tracker, store, at).forTickets("ai", [flagged]);
+    expect(raises).toHaveBeenCalledTimes(1);
+    expect(shape(again.moves.get(ticket.id)!)).toEqual(shape(read.moves.get(ticket.id)!));
+  });
+
+  it("GivenARecordStoredBeforeRaisesExisted_WhenRead_ThenTheHistoryIsReadAgain", async () => {
+    const { tracker, store, ticket } = await setup();
+    await store.put([
+      {
+        projectId: "ai",
+        ticketId: ticket.id,
+        ticketUpdatedAt: ticket.updatedAt,
+        readAt: "2026-12-07T10:30:00.000Z",
+        moves: [],
+      },
+    ]);
+    const raises = vi.spyOn(tracker, "listNeedsYouRaises");
+
+    const read = await new DashboardStageMoves(tracker, store).forTickets("ai", [ticket]);
+
+    expect(raises).toHaveBeenCalledTimes(1);
+    expect(read.moves.get(ticket.id)).toHaveLength(1);
+    expect((await store.get("ai", [ticket.id]))[0]!.raises).toEqual([]);
   });
 
   it("GivenTheTicketChangedSinceItsRecord_WhenRead_ThenTheHistoryIsReadAgain", async () => {

@@ -480,6 +480,12 @@ export interface WorkTracker {
    * those events, not the whole history (AI-816: the dashboards replay stage moves).
    */
   listStageChanges(projectId: string, ticketId: string): Promise<TicketEvent[]>;
+  /**
+   * AI-1184: when the ticket was flagged Needs-you (a `fields_changed` event whose diff sets
+   * `needsAttention` to true, so from false), oldest first, at most the newest
+   * `TICKET_EVENT_READ_MAX`; empty for an unknown ticket. One narrow read, not the whole history.
+   */
+  listNeedsYouRaises(projectId: string, ticketId: string): Promise<string[]>;
 
   /** Appends `question_asked` to the ticket. */
   askQuestion(

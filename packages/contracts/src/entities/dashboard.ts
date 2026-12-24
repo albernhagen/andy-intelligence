@@ -197,6 +197,8 @@ export const FactoryFigureName = z.enum([
   "failedTasks",
   /** Estimated agent-task cost in USD per ticket moved to Done; lower is better. */
   "costPerDone",
+  /** AI-1184: Needs-you raises per ticket moved to Done; lower is better. */
+  "needsYouPerTicket",
 ]);
 export type FactoryFigureName = z.infer<typeof FactoryFigureName>;
 
