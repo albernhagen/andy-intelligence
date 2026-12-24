@@ -31,7 +31,10 @@ export function pendingConfigChange(overrides: Partial<ConfigChange> = {}): Conf
   });
 }
 
-/** `make` must return a store with nothing in it. */
+/**
+ * `make` must return a store with nothing in it.
+ * @public Used by @andy/store through `exports.gen.ts`, which knip doesn't follow.
+ */
 export function configChangeStoreContract(
   name: string,
   make: () => Promise<ConfigChangeStore>,
@@ -492,7 +495,10 @@ export function reviewFinding(overrides: Partial<ReviewFinding> = {}): ReviewFin
   });
 }
 
-/** `make` must return a source holding exactly `findings`. */
+/**
+ * `make` must return a source holding exactly `findings`.
+ * @public Used by the contracts tests through `exports.gen.ts`, which knip doesn't follow.
+ */
 export function reviewFindingSourceContract(
   name: string,
   make: (findings: ReviewFinding[]) => Promise<ReviewFindingSource>,
@@ -565,7 +571,10 @@ export function reviewVerdict(
   };
 }
 
-/** `make` must return an empty log. */
+/**
+ * `make` must return an empty log.
+ * @public Used by @andy/store through `exports.gen.ts`, which knip doesn't follow.
+ */
 export function reviewFindingLogContract(
   name: string,
   make: () => Promise<ReviewFindingLog>,

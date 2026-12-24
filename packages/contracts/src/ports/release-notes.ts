@@ -33,10 +33,17 @@ export interface ReleaseNoteStore {
 // The What's new page and the MCP `whats_new` tool: project status per milestone epic, then the
 // window's release notes. Computed on read, never stored.
 
-/** Default and longest window, in days (ADR-0028: bounds one read). */
+/**
+ * Default and longest window, in days (ADR-0028: bounds one read).
+ * @public Used by @andy/api, @andy/domain through `exports.gen.ts`, which knip doesn't follow.
+ */
 export const WHATS_NEW_DEFAULT_DAYS = 14;
+/** @public Used by @andy/api, @andy/domain through `exports.gen.ts`, which knip doesn't follow. */
 export const WHATS_NEW_MAX_DAYS = 90;
-/** Tickets named under "Needs you" (the count covers all). */
+/**
+ * Tickets named under "Needs you" (the count covers all).
+ * @public Used by @andy/domain through `exports.gen.ts`, which knip doesn't follow.
+ */
 export const WHATS_NEW_NEEDS_YOU_MAX = 10;
 
 export const WhatsNewMilestone = z.object({

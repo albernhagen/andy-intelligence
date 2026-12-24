@@ -10,8 +10,12 @@ import { STALL_LINES_MAX, StallLine } from "./stall";
  * Computed on read from stored tickets, ticket events and runs; nothing is stored.
  */
 
-/** Weeks one dashboard covers by default, and at most (ADR-0028: bounds the reads). */
+/**
+ * Weeks one dashboard covers by default, and at most (ADR-0028: bounds the reads).
+ * @public Used by @andy/api, @andy/domain through `exports.gen.ts`, which knip doesn't follow.
+ */
 export const DASHBOARD_DEFAULT_WEEKS = 8;
+/** @public Used by @andy/api, @andy/domain through `exports.gen.ts`, which knip doesn't follow. */
 export const DASHBOARD_MAX_WEEKS = 26;
 
 /** A figure a read cap left incomplete; `projects` means some projects were left out. */
@@ -147,7 +151,10 @@ export type DashboardRun = z.infer<typeof DashboardRun>;
 /** How many of the most expensive tasks a dashboard lists. */
 export const DASHBOARD_EXPENSIVE_RUNS = 5;
 
-/** Days the usage figures cover, the last being today (AI-1060). */
+/**
+ * Days the usage figures cover, the last being today (AI-1060).
+ * @public Used by @andy/domain through `exports.gen.ts`, which knip doesn't follow.
+ */
 export const DASHBOARD_USAGE_DAYS = 14;
 
 /**
@@ -165,11 +172,17 @@ export type DashboardUsageDay = z.infer<typeof DashboardUsageDay>;
 
 /** Weeks the factory trend covers, whatever the dashboard's weeks (AI-942). */
 export const FACTORY_TREND_WEEKS = 12;
-/** Days of merged improvements the factory trend lists (AI-942). */
+/**
+ * Days of merged improvements the factory trend lists (AI-942).
+ * @public Used by @andy/domain through `exports.gen.ts`, which knip doesn't follow.
+ */
 export const FACTORY_IMPROVEMENT_DAYS = 60;
 /** Improvements one factory trend lists at most, newest merge first (ADR-0028). */
 export const FACTORY_IMPROVEMENTS_MAX = 20;
-/** Share a figure must move, late weeks against early weeks, to count as better or worse. */
+/**
+ * Share a figure must move, late weeks against early weeks, to count as better or worse.
+ * @public Used by @andy/domain through `exports.gen.ts`, which knip doesn't follow.
+ */
 export const FACTORY_DIRECTION_CHANGE = 0.1;
 
 /** The figures the factory trend follows (AI-942). */

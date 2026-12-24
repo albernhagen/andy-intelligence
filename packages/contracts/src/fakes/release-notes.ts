@@ -9,7 +9,10 @@ import {
 export const newestMergeFirst = (a: ReleaseNote, b: ReleaseNote) =>
   b.mergedAt.localeCompare(a.mergedAt) || b.prNumber - a.prNumber;
 
-/** In-memory ReleaseNoteStore (AI-159). */
+/**
+ * In-memory ReleaseNoteStore (AI-159).
+ * @public Used by @andy/api, @andy/domain, @andy/web through `exports.gen.ts`, which knip doesn't follow.
+ */
 export class InMemoryReleaseNoteStore implements ReleaseNoteStore {
   private readonly notes = new Map<string, ReleaseNote>();
 

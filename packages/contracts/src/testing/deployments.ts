@@ -10,7 +10,10 @@ import {
 import type { StoredRelease } from "../entities/release-entry";
 import type { DeploymentStore } from "../ports/deployments";
 
-/** `make` must return a store with nothing in it. */
+/**
+ * `make` must return a store with nothing in it.
+ * @public Used by @andy/store through `exports.gen.ts`, which knip doesn't follow.
+ */
 export function deploymentStoreContract(
   name: string,
   make: () => Promise<DeploymentStore>,

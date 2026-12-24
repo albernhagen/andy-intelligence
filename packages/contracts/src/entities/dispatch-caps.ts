@@ -11,7 +11,10 @@ export const RUNS_AT_ONCE_DEFAULT = 2;
  * starts reach only while a fresh quota reading shows room.
  */
 export const RUNS_AT_ONCE_MAX = 8;
-/** Agent tasks across all projects while quota is unknown, with no fresh reading (AI-722). */
+/**
+ * Agent tasks across all projects while quota is unknown, with no fresh reading (AI-722).
+ * @public Used by @andy/domain, @andy/web through `exports.gen.ts`, which knip doesn't follow.
+ */
 export const RUNS_AT_ONCE_UNKNOWN_QUOTA_MAX = 4;
 
 /** Epic runs at once per project when Andy hasn't set the limit (AI-846). */
@@ -95,7 +98,10 @@ export const projectDispatchFields = {
   lastDispatch: LastDispatch.nullable().default(null),
 };
 
-/** Spread into `ProjectPatch`: no defaults, so a patch of one switch can't reset the others. */
+/**
+ * Spread into `ProjectPatch`: no defaults, so a patch of one switch can't reset the others.
+ * @public Used by other contracts modules through `exports.gen.ts`, which knip doesn't follow.
+ */
 export const projectDispatchPatch = {
   runsAtOnce: RunsAtOnce.optional(),
   parallelBuilds: z.boolean().optional(),

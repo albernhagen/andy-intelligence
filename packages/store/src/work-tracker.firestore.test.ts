@@ -1,7 +1,7 @@
-import { Stage } from "@andy/contracts";
+import { Stage, TICKET_EVENT_READ_MAX, event } from "@andy/contracts";
 import { workTrackerContract } from "@andy/contracts/testing";
 import { describe, expect, it } from "vitest";
-import { SCHEMA_VERSION, collections, createFirestore } from "./firestore";
+import { SCHEMA_VERSION, collections, createFirestore, typedCollection } from "./firestore";
 import { FirestoreWorkTracker } from "./work-tracker";
 
 // Runs only against the Firestore emulator: `pnpm test:firestore` (needs Java), locally or in
@@ -140,6 +140,42 @@ if (process.env.FIRESTORE_EMULATOR_HOST) {
       const counts = await tracker.countByStage(project.id);
       expect(counts).toMatchObject({ done: 1, backlog: 1 });
     });
+  });
+  describe("FirestoreWorkTracker: event read caps keep the newest (AI-1079)", () => {
+    it("GivenMorePullRequestLinksThanTheCap_WhenRead_ThenTheNewestLinkAndEventsAreReturned", async () => {
+      const tracker = new FirestoreWorkTracker(db);
+      const key = `C${crypto
+        .randomUUID()
+        .slice(0, 6)
+        .toUpperCase()
+        .replace(/[^A-Z0-9]/g, "X")}`;
+      const project = await tracker.createProject({ name: "Caps", key });
+      const ticket = await tracker.createTicket(project.id, { title: "Many links" }, "andy");
+      const events = typedCollection(
+        db,
+        collections.ticketEvents.path(project.id, ticket.id),
+        collections.ticketEvents.schema,
+        collections.ticketEvents.upgraders,
+      );
+      // Written straight to the store in batches of 500 (Firestore's batch limit), in write order.
+      const total = TICKET_EVENT_READ_MAX + 1;
+      const at = Date.now();
+      for (let start = 1; start <= total; start += 500) {
+        const batch = db.batch();
+        for (let n = start; n < Math.min(start + 500, total + 1); n++) {
+          const data = { number: n, url: `https://github.com/o/r/pull/${n}`, state: "open" };
+          const linked = event(ticket, "pr_linked", "system", new Date(at + n), null, data);
+          batch.set(events.doc(linked.id), linked);
+        }
+        await batch.commit();
+      }
+
+      expect((await tracker.getLatestPullRequest(project.id, ticket.id))?.number).toBe(total);
+      const listed = await tracker.listEvents(project.id, ticket.id);
+      expect(listed).toHaveLength(TICKET_EVENT_READ_MAX);
+      expect(listed.at(-1)?.data).toMatchObject({ number: total });
+      expect(listed[0]?.data).toMatchObject({ number: total - TICKET_EVENT_READ_MAX + 1 });
+    }, 60_000);
   });
 } else {
   describe("WorkTracker contract: firestore", () => {

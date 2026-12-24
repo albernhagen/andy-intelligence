@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_SPEND_CAPS, type SpendCaps } from "../entities/spend-caps";
 import type { SpendCapsStore } from "../ports/spend-caps";
 
-/** `make` must return an empty store whose clock is `now`. */
+/**
+ * `make` must return an empty store whose clock is `now`.
+ * @public Used by @andy/store through `exports.gen.ts`, which knip doesn't follow.
+ */
 export function spendCapsStoreContract(
   name: string,
   make: (now: () => Date) => Promise<SpendCapsStore>,

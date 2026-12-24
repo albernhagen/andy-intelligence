@@ -1,6 +1,7 @@
 import type { Firestore } from "@google-cloud/firestore";
 import {
   ACTIVE_RUN_STATUSES,
+  RUN_LIST_READ_MAX,
   applyRunPatch,
   buildRun,
   newestFirst,
@@ -13,6 +14,7 @@ import {
   type RunStore,
 } from "@andy/contracts";
 import { collections, typedCollection } from "./firestore";
+import { warnIfCapped } from "./read-cap";
 
 /**
  * RunStore on Firestore: one document per run in `runs`. Status changes run in a transaction,
@@ -45,7 +47,11 @@ export class FirestoreRunStore implements RunStore {
     // Equality filters only (AI-949 adds `step`): merged single-field indexes, no composite one.
     let query = this.runs().where("projectId", "==", projectId).where("ticketId", "==", ticketId);
     if (step !== undefined) query = query.where("step", "==", step);
-    const snap = await query.get();
+    const snap = await query.limit(RUN_LIST_READ_MAX).get();
+    warnIfCapped("run-store", "listForTicket", snap.size, RUN_LIST_READ_MAX, {
+      projectId,
+      ticketId,
+    });
     return snap.docs.map((d) => d.data()).sort(newestFirst);
   }
 
@@ -53,9 +59,15 @@ export class FirestoreRunStore implements RunStore {
     // One equality query per status: equality-only filters need no composite index.
     const snaps = await Promise.all(
       ACTIVE_RUN_STATUSES.map((status) =>
-        this.runs().where("projectId", "==", projectId).where("status", "==", status).get(),
+        this.runs()
+          .where("projectId", "==", projectId)
+          .where("status", "==", status)
+          .limit(RUN_LIST_READ_MAX)
+          .get(),
       ),
     );
+    for (const s of snaps)
+      warnIfCapped("run-store", "listActive", s.size, RUN_LIST_READ_MAX, { projectId });
     return snaps.flatMap((s) => s.docs.map((d) => d.data())).sort(newestFirst);
   }
 

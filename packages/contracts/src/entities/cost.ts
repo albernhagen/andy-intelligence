@@ -92,5 +92,8 @@ export const TicketCostBuild = z.object({
 });
 export type TicketCostBuild = z.infer<typeof TicketCostBuild>;
 
-/** Tickets with stored totals that one project read returns (ADR-0028). */
+/**
+ * Tickets with stored totals that one project read returns (ADR-0028).
+ * @public Used by @andy/domain through `exports.gen.ts`, which knip doesn't follow.
+ */
 export const MAX_COSTED_TICKETS = 2_000;

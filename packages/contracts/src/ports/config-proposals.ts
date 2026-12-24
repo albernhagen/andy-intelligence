@@ -53,6 +53,12 @@ export type CreatePendingOutcome =
 /** The decisions Andy makes on a pending change; neither applies it. */
 export type ConfigChangeDecision = "accepted" | "rejected";
 
+/**
+ * Read cap (ADR-0191, AI-1079): the most changes `latestDecision` reads for one `dedupeKey`.
+ * A read that reaches it may miss the latest decision; the adapter logs a warning.
+ */
+export const CONFIG_CHANGE_DECISION_READ_MAX = 500;
+
 /** Pending proposals (here) and the applied log (`ConfigChangeLog`, M4.11) in one collection. */
 export interface ConfigChangeStore extends ConfigChangeLog {
   /**

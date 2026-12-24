@@ -61,7 +61,10 @@ export const EffectiveSpendCaps = z.object({
 });
 export type EffectiveSpendCaps = z.infer<typeof EffectiveSpendCaps>;
 
-/** Which cap a call would pass. Same names as the ledger's `SpendCapName` (AI-234). */
+/**
+ * Which cap a call would pass. Same names as the ledger's `SpendCapName` (AI-234).
+ * @public Used by @andy/domain through `exports.gen.ts`, which knip doesn't follow.
+ */
 export type SpendCapKey = keyof EffectiveSpendCaps;
 
 /** Micro-dollars counted so far in the current UTC day and month. */

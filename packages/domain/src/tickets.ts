@@ -37,7 +37,9 @@ import {
   systemReasonOf,
   type FlagWhy,
 } from "./needs-you-reason";
-import { can, requireCan } from "./permissions";
+import { readySkip, readySkipText } from "./next-up";
+import { can, isOwner, requireCan } from "./permissions";
+import { isSessionRouteFlag } from "./protected-route";
 import { mergeSiblingQuestions, questionMatchKey, siblingsOf } from "./merged-questions";
 import { mergeHoldFor } from "./merge-hold-flags";
 import { pullRequestRef, toMergeCandidates, waitingRun } from "./waiting-merges";
@@ -914,15 +916,27 @@ export class TicketService {
       delete overrides.assignee;
       if (worker) overrides.assignee = worker;
     }
+    // AI-1192: Andy's pick of the agent answers the session route's note: clear its flag.
+    const frees = worker === "agent" && isOwner(actor) && isSessionRouteFlag(ticket);
     const updated = await this.tracker.updateTicket(
       projectId,
       ticketId,
-      { fields: { overrides }, ifUpdatedAt: ticket.updatedAt },
+      {
+        fields: { overrides, ...(frees ? { needsAttention: false, needsYouReason: null } : {}) },
+        ifUpdatedAt: ticket.updatedAt,
+      },
       actor,
     );
     const epic = await this.epicFor(updated);
     if (isDispatchable(updated, project, epic)) await this.dispatchNext?.(projectId);
-    return workerView(updated, project, epic);
+    const view = workerView(updated, project, epic);
+    if (!frees) return view;
+    // Something else may still stop the build: say what, in the answer and on the ticket.
+    const skip = readySkip(updated, epic ? [epic] : [], project);
+    if (!skip) return view;
+    const blocked = readySkipText(skip, updated, project);
+    await this.tracker.addComment(projectId, ticketId, `Build still waits: ${blocked}`, "system");
+    return { ...view, blocked };
   }
 
   /** Re-parents by key: `parent` is an epic's key in the same project, or null for none. */

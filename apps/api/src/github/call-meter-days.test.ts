@@ -104,4 +104,45 @@ describe("GitHub call days (AI-1060)", () => {
     await storeCallDays();
     expect(await store.list(null, [DAY])).toEqual([]);
   });
+
+  it("GivenAnUnknownProjectId_WhenStored_ThenItAddsToThePlatformRow", async () => {
+    storeCallDaysIn(store, async () => ["ai"]);
+    await measureReads(async () => countGitHubCall(call), "dispatch", "ai");
+    await measureReads(async () => countGitHubCall(call), "dispatch", "made-up");
+    countGitHubCall(call);
+    await storeCallDays();
+    expect((await store.list("ai", [DAY]))[0]?.calls).toBe(1);
+    expect(await store.list("made-up", [DAY])).toEqual([]);
+    expect((await store.list(null, [DAY]))[0]?.calls).toBe(2);
+  });
+
+  it("GivenTheProjectListFails_WhenStored_ThenCountsWaitAndNothingThrows", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    let fail = true;
+    storeCallDaysIn(store, async () => {
+      if (fail) throw new Error("down");
+      return ["ai"];
+    });
+    await measureReads(async () => countGitHubCall(call), "dispatch", "made-up");
+    await storeCallDays();
+    expect(await store.list(null, [DAY])).toEqual([]);
+    fail = false;
+    await storeCallDays();
+    log.mockRestore();
+    expect((await store.list(null, [DAY]))[0]?.calls).toBe(1);
+  });
+
+  it("GivenTheListWasReadRecently_WhenStoredAgain_ThenItIsNotReadUntilFiveMinutesPass", async () => {
+    const list = vi.fn(async () => ["ai"]);
+    storeCallDaysIn(store, list);
+    countGitHubCall(call);
+    await storeCallDays();
+    countGitHubCall(call);
+    await storeCallDays();
+    expect(list).toHaveBeenCalledTimes(1);
+    vi.setSystemTime(new Date("2026-12-22T15:05:01Z"));
+    countGitHubCall(call);
+    await storeCallDays();
+    expect(list).toHaveBeenCalledTimes(2);
+  });
 });

@@ -8,13 +8,7 @@ import type {
   WaitingEpicBreakdown,
   WaitingMerge,
 } from "@andy/contracts";
-import {
-  blockerRoutine,
-  cardCluster,
-  isHaltingMerge,
-  recommendedOn,
-  type DecisionRow,
-} from "@andy/domain";
+import { isHaltingMerge } from "@andy/domain";
 import { blockerLabel } from "@/components/inbox/CriticalBlockers";
 import { groupLabel } from "@/components/inbox/DependencyAlerts";
 import { reviewAlertLabel } from "@/components/inbox/ReviewAlerts";
@@ -69,8 +63,9 @@ export type Group = NeedsYouGroup | "stale";
  * The list's rows in order (AI-683): by kind of ask (`NEEDS_YOU_GROUPS`: merges, answers and
  * decisions, checks and moves, security and reviews, failed work, platform problems), then Stale.
  * Ticket cards come in the domain's order (`inboxCards`), already grouped. An epic whose breakdown
- * waits is its breakdown's row only, with its own card folded in (AI-535). The server builds the
- * same rows for the email and MCP (`inboxDecisionRows`); `inbox-entry.test.ts` keeps them equal.
+ * waits is its breakdown's row only, with its own card folded in (AI-535). The decisions above
+ * the list are built by the domain's `inboxDecisionRows` (also the email and MCP), keeping this
+ * module's `entryKey` and `entryTitle` as labels; `inbox-entry.test.ts` keeps the ids equal.
  */
 export function inboxEntries({
   blockers,
@@ -188,65 +183,4 @@ export function entryTitle(entry: Entry): string {
   if (entry.kind === "review") return entry.review.headline;
   if (entry.kind === "breakdown") return entry.waiting.epicTitle;
   return entry.card.rollout?.title ?? entry.card.ticket?.title ?? "Ticket";
-}
-
-/**
- * A row as the decisions read it (AI-1051): its routine cluster (none: it needs judgement),
- * whether it stops all work, and when it was flagged. To merge rows are outside the Needs-you
- * number (AI-872), so only a halting merge is a decision.
- */
-export function decisionRow(entry: Entry): DecisionRow | null {
-  const base = {
-    id: entry.id,
-    label: entryKey(entry),
-    title: entryTitle(entry),
-    group: entry.group,
-    halting: entry.group === "critical",
-    ticketId: null,
-    cluster: null,
-    since: null,
-  };
-  switch (entry.kind) {
-    case "blocker":
-      return {
-        ...base,
-        projectId: entry.blocker.projectId,
-        cluster: blockerRoutine(entry.blocker.cause),
-        since: entry.blocker.since,
-      };
-    case "merge":
-      return entry.group === "critical" ? { ...base, projectId: entry.merge.projectId } : null;
-    case "breakdown":
-      return {
-        ...base,
-        projectId: entry.waiting.projectId,
-        ticketId: entry.waiting.epicId,
-        since: flaggedAt(entry.card),
-      };
-    case "alert":
-      return { ...base, projectId: entry.alerts.projectId };
-    case "alert-problem":
-      return { ...base, projectId: entry.problem.projectId };
-    case "review":
-      return { ...base, projectId: entry.review.projectId, since: entry.review.since };
-    case "ticket": {
-      const { card } = entry;
-      return {
-        ...base,
-        projectId: card.projectId,
-        ticketId: card.ticketId,
-        cluster: entry.group === "stale" ? "stale" : cardCluster(card),
-        since: flaggedAt(card),
-        // AI-1053: its questions Apply recommended answers; a stale card's are never listed.
-        ...(entry.group === "stale" ? {} : recommendedOn(card.ticket, card.questions)),
-      };
-    }
-  }
-}
-
-/** When a card was flagged: its reason's time, else its oldest open question's. */
-function flaggedAt(card: InboxCard | undefined): string | null {
-  if (!card) return null;
-  const asked = card.questions.map((q) => q.createdAt).sort()[0];
-  return card.ticket?.needsYouReason?.at ?? asked ?? null;
 }

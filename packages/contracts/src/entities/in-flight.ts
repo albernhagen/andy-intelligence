@@ -55,7 +55,10 @@ export const AdrHold = z.object({
 });
 export type AdrHold = z.infer<typeof AdrHold>;
 
-/** A session's hold request: who, when, and the caps checked in the same transaction. */
+/**
+ * A session's hold request: who, when, and the caps checked in the same transaction.
+ * @public Used by @andy/store through `exports.gen.ts`, which knip doesn't follow.
+ */
 export interface AdrHoldRequest {
   holder: string;
   now: string;
@@ -66,7 +69,10 @@ export interface AdrHoldRequest {
   perProject: number;
 }
 
-/** A hold was taken, or refused at a cap with the open holds that fill it. */
+/**
+ * A hold was taken, or refused at a cap with the open holds that fill it.
+ * @public Used by @andy/store through `exports.gen.ts`, which knip doesn't follow.
+ */
 export type AdrHoldResult =
   | { ok: true; hold: AdrHold }
   | { ok: false; reason: "holder_cap" | "project_cap"; open: AdrHold[] };

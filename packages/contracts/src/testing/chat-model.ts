@@ -11,7 +11,10 @@ export interface ChatModelHarness {
   delivered: () => number;
 }
 
-/** What every `ChatModel` does, whatever sits behind it. Turns here name no web hosts. */
+/**
+ * What every `ChatModel` does, whatever sits behind it. Turns here name no web hosts.
+ * @public Used by @andy/api through `exports.gen.ts`, which knip doesn't follow.
+ */
 export function chatModelContract(
   name: string,
   make: (answer: FakeChatAnswer | null) => Promise<ChatModelHarness>,

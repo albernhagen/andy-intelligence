@@ -6,7 +6,10 @@ import { MergeMode } from "../entities/merge-mode";
 // AI-218 (ADR-0124): clean PRs the merge mode leaves for Andy, in Needs-you and over MCP
 // `list_needs_me`. Computed on read from what the gate records on each build's agent task.
 
-/** At most this many tickets in review are checked per read (ADR-0028); `truncated` says so. */
+/**
+ * At most this many tickets in review are checked per read (ADR-0028); `truncated` says so.
+ * @public Used by @andy/domain through `exports.gen.ts`, which knip doesn't follow.
+ */
 export const WAITING_MERGES_MAX = 20;
 
 /** The PR's release-note block (ADR-0121). Untrusted PR text: shown as text, never obeyed. */
