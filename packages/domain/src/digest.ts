@@ -3,7 +3,6 @@ import {
   DIGEST_DEFAULT_HOURS,
   DIGEST_MAX_HOURS,
   DispatchIdleReason,
-  notFound,
   type Digest,
   type DigestException,
   type DigestHandover,
@@ -14,39 +13,23 @@ import {
   type Project,
   type QuotaClear,
   type QuotaReading,
-  type QuotaStore,
   type AutopilotAction,
-  type AutopilotLog,
-  stallActionText,
-  stallLinesOf,
-  stallStageText,
-  type Stall,
   type StallLine,
-  type StallStore,
   type Run,
-  type RunStore,
   type Ticket,
   type TicketEvent,
-  type WorkTracker,
 } from "@andy/contracts";
 import { ticketCost } from "./cost";
-import { ProjectTickets } from "./ticket-snapshots";
 import { isInFlight } from "./dispatch-caps";
-import { MilestoneHolds, milestoneOrderOf, type MilestoneReader } from "./milestone-holds";
-import {
-  idleText,
-  nextUp,
-  type DispatchFacts,
-  type DispatchFactsReader,
-  type DispatchProject,
-} from "./next-up";
+import { idleText, nextUp, type DispatchFacts, type DispatchProject } from "./next-up";
 import { openPrs } from "./open-prs";
 import { quotaStatus } from "./quota";
 import { openBlockerKeys, runLabel, syncWaiting, ticketStatusLine } from "./status-line";
 import { resolveWorker } from "./worker";
 import { epicOf, withEpicOverrides } from "./overrides";
-import type { MergeHold, MergeHoldReader } from "./merge-holds";
-import { autopilotDigest, autopilotDigestLine } from "./autopilot-digest";
+import type { MergeHold } from "./merge-holds";
+import { autopilotDigest } from "./autopilot-digest";
+import { plural, renderDigestText } from "./digest-text";
 
 /**
  * The daily digest (AI-70, ADR-0081): what Andy reads when he comes back. Exceptions first, then
@@ -108,7 +91,7 @@ export const MAX_DIGEST_QUOTA_CLEARS = 20;
 /** Ended runs one digest counts (ADR-0028). */
 export const MAX_DIGEST_RUNS = 500;
 /** A window ending this close to now shows current state (waiting, blocked, idle, quota). */
-const LIVE_SLACK_MS = 5 * 60 * 1000;
+export const LIVE_SLACK_MS = 5 * 60 * 1000;
 const REASON_MAX = 200;
 
 /**
@@ -189,7 +172,6 @@ export function buildDigest(window: DigestWindow, data: DigestData): Digest {
 const label = (t: Pick<Ticket, "key" | "title"> | undefined) =>
   t ? { ticketKey: t.key, title: t.title } : { ticketKey: null, title: null };
 const clip = (text: string) => (text.length > REASON_MAX ? `${text.slice(0, REASON_MAX)}…` : text);
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const capital = (s: string) => `${s[0]!.toUpperCase()}${s.slice(1)}`;
 
 function failedRuns(data: DigestData, byId: Map<string, Ticket>): DigestException[] {
@@ -510,107 +492,6 @@ function totalsOf(endedRuns: readonly Run[], merged: number): DigestTotals {
   };
 }
 
-// ── Plain text ───────────────────────────────────────────────────────────────
-
-const usd = (n: number) => `$${n.toFixed(2)}`;
-/** How the text and the page name who merged a PR. */
-export const MERGED_BY: Record<DigestMerged["mergedBy"], string> = {
-  gate: "auto-merged",
-  andy: "merged by Andy",
-  unknown: "merger unknown",
-};
-const day = (iso: string) => `${iso.slice(0, 16).replace("T", " ")} UTC`;
-
-function windowText(d: Pick<Digest, "window">, live: boolean): string {
-  const hours = Math.round((Date.parse(d.window.to) - Date.parse(d.window.from)) / 3_600_000);
-  return live ? `last ${plural(hours, "hour")}` : `${day(d.window.from)} to ${day(d.window.to)}`;
-}
-
-const who = (x: { ticketKey: string | null; title: string | null }) =>
-  x.ticketKey ? `${x.ticketKey}: ${x.title}` : "Project";
-
-export function gateText(m: DigestMerged): string {
-  if (!m.gate) return "merge check unknown";
-  const { wouldAutoMerge, reasons, outcome } = m.gate;
-  const gate =
-    wouldAutoMerge === null
-      ? "merge check not run"
-      : wouldAutoMerge
-        ? "merge check passed"
-        : `merge check held${reasons.length ? ` (${reasons.join(", ")})` : ""}`;
-  return outcome && outcome !== "merged_clean" ? `${gate}, ${outcome}` : gate;
-}
-
-function quotaText(delta: DigestTotals["quotaDelta"]): string | null {
-  const parts = [
-    delta["5h"] !== null ? `5-hour +${delta["5h"]} pts` : null,
-    delta.weekly !== null ? `weekly +${delta.weekly} pts` : null,
-  ].filter(Boolean);
-  return parts.length ? `quota ${parts.join(", ")}` : null;
-}
-
-/** The digest as plain text: one line when quiet. Ticket titles are Andy's text. */
-export function renderDigestText(d: Omit<Digest, "text">, live: boolean): string {
-  const head = `${d.projectKey} digest · ${windowText(d, live)}`;
-  if (d.quiet) {
-    const handover = d.handover ? handoverText(d.handover) : [];
-    return [`${head}: nothing happened.`, ...handover].join("\n");
-  }
-  const lines = [head];
-  const section = (title: string, items: string[]) => {
-    if (items.length) lines.push("", `${title} (${items.length})`, ...items.map((i) => `- ${i}`));
-  };
-  section(
-    "Exceptions",
-    d.exceptions.map((e) => `${who(e)} · ${e.reason}`),
-  );
-  // AI-721: what Autopilot chose for Andy, each undoable in Settings → Automation.
-  section("Autopilot", d.autopilot.map(autopilotDigestLine));
-  section(
-    "Merged",
-    d.merged.map((m) => {
-      const unknown = m.unknownCostRuns
-        ? ` (+${plural(m.unknownCostRuns, "agent task")} unknown)`
-        : "";
-      const by = MERGED_BY[m.mergedBy];
-      return `${who(m)} · PR #${m.prNumber} · ${by} · ${gateText(m)} · ${usd(m.costUsd)}${unknown}`;
-    }),
-  );
-  section("In progress", [
-    ...d.inProgress.inFlight.map((r) => `In flight: ${who(r)} · ${r.label}`),
-    ...d.inProgress.readyForReview.map(
-      (r) => `In review: ${who(r)}${r.prNumber ? ` · PR #${r.prNumber}` : ""}`,
-    ),
-  ]);
-  if (d.handover) lines.push(...handoverText(d.handover));
-  // AI-988: each open stall and what was done about it.
-  section(
-    "Stalls",
-    d.stalls.map(
-      (s) => `${s.ticketKey} (${stallStageText(s.stage)}): ${stallActionText(s.action)}`,
-    ),
-  );
-  const t = d.totals;
-  const totals = [
-    `${plural(t.runs, "agent task")}${t.failedRuns ? ` (${t.failedRuns} failed)` : ""}`,
-    `${usd(t.costUsd)} estimated${t.unknownCostRuns ? ` (${t.unknownCostRuns} unknown)` : ""}`,
-    quotaText(t.quotaDelta),
-    `${t.merged} merged`,
-    d.openStalls === null ? "" : plural(d.openStalls, "open stall"),
-  ].filter(Boolean);
-  lines.push("", "Totals", `- ${totals.join(" · ")}`);
-  if (d.truncated) {
-    lines.push("", "A read cap was reached: some tickets or agent tasks may be missing.");
-  }
-  return lines.join("\n");
-}
-
-const NEXT_UP_STATUS: Record<DigestHandover["nextUp"][number]["status"], string> = {
-  starts_now: "Starts now",
-  next: "Next",
-  skipped: "Skipped",
-};
-
 /** The open stall count and lines (AI-987, AI-988), only for a window that reaches now. */
 function liveStalls(
   data: Pick<DigestData, "openStalls" | "stalls">,
@@ -618,223 +499,4 @@ function liveStalls(
 ): Pick<Digest, "openStalls" | "stalls"> {
   if (!live) return { openStalls: null, stalls: [] };
   return { openStalls: data.openStalls ?? null, stalls: [...(data.stalls ?? [])] };
-}
-
-/** The digest's stall fields from the open stalls read; null: not read. */
-function stallFields(open: readonly Stall[] | null): Pick<DigestData, "openStalls" | "stalls"> {
-  return open
-    ? { openStalls: open.length, stalls: stallLinesOf(open) }
-    : { openStalls: null, stalls: [] };
-}
-
-/** The handover's two sections as text lines, each starting with a blank line. */
-export function handoverText(h: DigestHandover): string[] {
-  const lines: string[] = [];
-  if (h.openPrs.length) {
-    lines.push("", `Open PRs (${h.openPrs.length})`);
-    for (const p of h.openPrs) {
-      lines.push(`- ${p.ticketKey}: ${p.title} · PR #${p.prNumber}`);
-      lines.push(...p.lines.map((l) => `  - ${l}`));
-    }
-    if (h.openPrsTruncated) lines.push("- List cut short: more open PRs than shown.");
-  }
-  lines.push("", `Next up (${h.nextUp.length})`);
-  for (const n of h.nextUp) {
-    const why = n.reason ? ` · ${n.reason}` : "";
-    lines.push(`- ${NEXT_UP_STATUS[n.status]}: ${n.ticketKey}: ${n.title}${why}`);
-  }
-  if (h.nextUpTruncated) lines.push("- List cut short: more Ready tickets than shown.");
-  lines.push(`- ${h.idle}`);
-  return lines;
-}
-
-// ── Reader ───────────────────────────────────────────────────────────────────
-
-/**
- * Gathers a digest's data with a bounded number of reads (ADR-0028): tickets, open questions,
- * active runs, ended runs and quota, plus two reads (history, runs) per ticket that changed in
- * the window or waits in review, at most `MAX_DIGEST_TICKET_READS` tickets.
- */
-export class DigestReader {
-  constructor(
-    private readonly tracker: WorkTracker,
-    private readonly runs: RunStore,
-    private readonly quota: QuotaStore | null,
-    private readonly now: () => Date = () => new Date(),
-    /** AI-318: the project's tickets through the snapshot, so a call reads only what changed. */
-    private readonly tickets: ProjectTickets = new ProjectTickets(tracker),
-    /** AI-382: merge holds from the queue records; null: none shown. */
-    private readonly holds: MergeHoldReader | null = null,
-    /** AI-385: the dispatcher's facts for the next-up dry run; null: no handover. */
-    private readonly dispatch: Pick<DispatchFactsReader, "facts"> | null = null,
-    /** AI-385: milestones, for why a Ready ticket waits (ADR-0131); null holds those with one. */
-    private readonly milestones: MilestoneReader | null = null,
-    /** AI-721: the Autopilot log, for its choices in the window; null: none shown. */
-    private readonly autopilot: Pick<AutopilotLog, "get"> | null = null,
-    /** AI-987: the stall check's records, for the open stall count; null: not shown. */
-    private readonly stalls: Pick<StallStore, "listOpen"> | null = null,
-  ) {}
-
-  async digest(projectId: string, window: DigestWindow): Promise<Digest> {
-    const now = this.now();
-    const handover = this.handoverWanted(window, now);
-    // AI-385: the handover counts agent tasks in every project, so it reads the list instead.
-    const projects = handover ? await this.tracker.listProjects() : null;
-    const project = projects
-      ? projects.find((p) => p.id === projectId)
-      : await this.tracker.getProject(projectId);
-    if (!project) throw notFound("project", projectId);
-    const from = window.from.toISOString();
-    const to = window.to.toISOString();
-    const [tickets, questions, activeRuns, ended, quota, quotaClears, mergeHolds, autopilot] =
-      await Promise.all([
-        this.tickets.list(projectId),
-        this.tracker.listQuestions({ projectId, status: "open" }),
-        this.runs.listActive(projectId),
-        this.runs.listEndedBetween(projectId, from, to, MAX_DIGEST_RUNS),
-        this.quota ? this.quota.latest("claude-sub") : Promise.resolve([]),
-        this.quota
-          ? this.quota.clearsSince("claude-sub", from, MAX_DIGEST_QUOTA_CLEARS)
-          : Promise.resolve([]),
-        this.holds ? this.holds.forRepos(project.repos) : Promise.resolve([]),
-        this.autopilotActions(projectId),
-      ]);
-    const live = window.to.getTime() >= now.getTime() - LIVE_SLACK_MS;
-    const open = live ? await this.openStalls(projectId) : null;
-
-    const openQuestions = new Map<string, number>();
-    for (const q of questions)
-      openQuestions.set(q.ticketId, (openQuestions.get(q.ticketId) ?? 0) + 1);
-    const questionLines = new Map<string, string>();
-    for (const q of [...questions].sort((a, b) => a.createdAt.localeCompare(b.createdAt))) {
-      if (!questionLines.has(q.ticketId)) questionLines.set(q.ticketId, q.text);
-    }
-
-    // In review first (AI-385: their PRs are the handover's open PRs), then the latest changed.
-    const inReview = (t: Ticket) => t.stage === "ready_for_review" && !t.archived;
-    const toRead = tickets
-      .filter((t) => t.updatedAt >= from || inReview(t))
-      .sort(
-        (a, b) =>
-          Number(inReview(b)) - Number(inReview(a)) || b.updatedAt.localeCompare(a.updatedAt),
-      );
-    const read = toRead.slice(0, MAX_DIGEST_TICKET_READS);
-    const histories = await Promise.all(
-      read.map(async (t) => {
-        const [events, runs] = await Promise.all([
-          this.tracker.listEvents(projectId, t.id),
-          this.runs.listForTicket(projectId, t.id),
-        ]);
-        return { id: t.id, events, runs };
-      }),
-    );
-
-    const handoverData = projects
-      ? await this.handoverInput(project, projects, tickets, activeRuns)
-      : undefined;
-
-    return buildDigest(window, {
-      project,
-      tickets,
-      openQuestions,
-      questionLines,
-      activeRuns,
-      endedRuns: ended.runs,
-      ticketRuns: new Map(histories.map((h) => [h.id, h.runs])),
-      ticketEvents: new Map(histories.map((h) => [h.id, h.events])),
-      quota,
-      quotaClears,
-      mergeHolds,
-      autopilot,
-      ...stallFields(open),
-      ...(handoverData ? { handover: handoverData } : {}),
-      truncated: toRead.length > read.length || !ended.complete,
-      now,
-    });
-  }
-
-  /** The project's Autopilot log (one read); an unreadable log leaves the section out. */
-  private async autopilotActions(projectId: string): Promise<readonly AutopilotAction[]> {
-    if (!this.autopilot) return [];
-    try {
-      return (await this.autopilot.get(projectId))?.actions ?? [];
-    } catch (err) {
-      console.error(
-        JSON.stringify({
-          severity: "ERROR",
-          message: "digest: autopilot log unreadable",
-          component: "digest",
-          projectId,
-          error: err instanceof Error ? err.message : String(err),
-        }),
-      );
-      return [];
-    }
-  }
-
-  /** The project's open stalls (one capped read); an unreadable count is left out and logged. */
-  private async openStalls(projectId: string): Promise<Stall[] | null> {
-    if (!this.stalls) return null;
-    try {
-      return await this.stalls.listOpen(projectId);
-    } catch (err) {
-      console.error(
-        JSON.stringify({
-          severity: "ERROR",
-          message: "digest: open stalls unreadable",
-          component: "digest",
-          projectId,
-          error: err instanceof Error ? err.message : String(err),
-        }),
-      );
-      return null;
-    }
-  }
-
-  /** The handover is gathered only for a window that reaches now, when dispatch is wired. */
-  private handoverWanted(window: DigestWindow, now: Date): boolean {
-    return this.dispatch !== null && window.to.getTime() >= now.getTime() - LIVE_SLACK_MS;
-  }
-
-  /**
-   * The next-up dry run's own reads: the dispatcher's facts (runner, routing, quota, the other
-   * projects' active tasks; none per ticket) and one read per milestone a Ready ticket is in.
-   */
-  private async handoverInput(
-    project: Project,
-    projects: readonly Project[],
-    tickets: readonly Ticket[],
-    active: readonly Run[],
-  ): Promise<DigestData["handover"] | undefined> {
-    const holds = new MilestoneHolds(
-      this.milestones,
-      project.id,
-      milestoneOrderOf(project, this.tracker),
-    );
-    const ready = tickets.filter((t) => t.stage === "ready" && t.type !== "epic" && !t.archived);
-    let facts: DispatchFacts;
-    let reasons: (readonly [string, string | null])[];
-    try {
-      [facts, reasons] = await Promise.all([
-        this.dispatch!.facts(project.id, { projects, active }),
-        Promise.all(ready.map(async (t) => [t.id, await holds.reasonFor(t, tickets)] as const)),
-      ]);
-    } catch (err) {
-      // The rest of the digest still shows; the handover is left out and the failure logged.
-      console.error(
-        JSON.stringify({
-          severity: "ERROR",
-          message: "digest handover: dispatch facts unreadable",
-          component: "digest",
-          projectId: project.id,
-          error: err instanceof Error ? err.message : String(err),
-        }),
-      );
-      return undefined;
-    }
-    const milestoneHolds = new Map(
-      reasons.filter((r): r is readonly [string, string] => r[1] !== null),
-    );
-    return { project, milestoneHolds, facts };
-  }
 }

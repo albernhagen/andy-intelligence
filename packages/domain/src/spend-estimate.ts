@@ -8,8 +8,6 @@ import type { Model, RunUsage } from "@andy/contracts";
  * closed). `cost.ts` keeps its API-equivalent estimates for subscription runs.
  */
 
-export const MICRO_USD_PER_USD = 1_000_000;
-
 /** The model fields an estimate reads; cache prices are optional because `Model` has none yet. */
 export type PricedModel = Pick<Model, "priceInPerMTokUsd" | "priceOutPerMTokUsd"> & {
   /** Price of a cache read; absent means the input price (never below a real cache read). */

@@ -1,5 +1,5 @@
 import { BRIEF_LIST_ITEMS, FUTURE_IDEAS_MAX_WORDS } from "@andy/contracts";
-import { countWords, FUTURE_IDEAS_NOTE, plainAnswer } from "./brief";
+import { countWords, FUTURE_IDEAS_NOTE, plainAnswer } from "./brief-render";
 import { fitted, type Feeder } from "./brief-trim";
 import { headingRange, headingSlug } from "./sections";
 

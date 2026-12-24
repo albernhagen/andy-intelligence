@@ -5,7 +5,7 @@ import {
   RUN_PROMPT_MAX,
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { BRIEF_PATH } from "./brief";
+import { BRIEF_PATH } from "./brief-render";
 import { RunService } from "./runs";
 import { WorkflowExecutor } from "./test-executor";
 

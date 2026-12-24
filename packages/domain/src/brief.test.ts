@@ -8,17 +8,16 @@ import {
   InMemoryWorkTracker,
 } from "@andy/contracts";
 import { describe, expect, it, vi } from "vitest";
+import { BRIEF_STATUS_CACHE_MS, BriefService } from "./brief";
 import {
   BRIEF_PATH,
   briefSectionWords,
-  BRIEF_STATUS_CACHE_MS,
-  BriefService,
   countWords,
   DESIGN_NOT_STATED,
   FUTURE_IDEAS_NOTE,
   plainAnswer,
   renderBrief,
-} from "./brief";
+} from "./brief-render";
 
 const full: BriefAnswers = {
   projectName: "Trail log",

@@ -17,7 +17,7 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import { appPrBody } from "./app-pr-note";
-import { BRIEF_PATH } from "./brief";
+import { BRIEF_PATH } from "./brief-render";
 import { buildBrief } from "./brief-build";
 import { feedsBrief } from "./brief-trim";
 import { DomainError } from "./errors";
