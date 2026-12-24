@@ -16,7 +16,7 @@ export interface ModelRequest {
   messages: ModelMessage[];
   /** Always sent as the provider's output cap; at most `MODEL_MAX_OUTPUT_TOKENS`. */
   maxOutputTokens: number;
-  /** Stop waiting after this long; defaults to, and is capped at, 60 s, retry included. */
+  /** Stop waiting after this long; defaults to, and is capped at, `MODEL_TIMEOUT_MS`. */
   timeoutMs?: number;
 }
 
@@ -53,6 +53,18 @@ export interface ModelGateway {
   complete(request: ModelRequest): Promise<ModelResult>;
 }
 
+/**
+ * Requests one completion may send: a 5xx is retried once. A provider may bill a request that
+ * failed after generating, so one call can be billed up to this many times; callers reserve
+ * spend for every attempt (ADR-0129, M10.11).
+ * @public Kept for model-gateway adapters and callers sizing spend reservations; no caller yet.
+ */
+export const MODEL_MAX_ATTEMPTS = 2;
+/**
+ * Longest any completion may run, retry included (ADR-0028).
+ * @public Kept for model-gateway adapters, which cap each call's timeout with it; no caller yet.
+ */
+export const MODEL_TIMEOUT_MS = 60_000;
 /** Largest output cap a request may set. */
 export const MODEL_MAX_OUTPUT_TOKENS = 32_000;
 /** Messages per request. */
@@ -76,4 +88,12 @@ export function modelRequestRefusal(request: ModelRequest): string | null {
   if (chars > MODEL_MAX_INPUT_CHARS) return "input too large";
   if (request.timeoutMs !== undefined && !(request.timeoutMs > 0)) return "timeoutMs must be > 0";
   return null;
+}
+
+/**
+ * The timeout a call uses: the request's, capped at `MODEL_TIMEOUT_MS`.
+ * @public Kept for model-gateway adapters, so every adapter applies the same cap; no caller yet.
+ */
+export function modelTimeoutMs(request: ModelRequest): number {
+  return Math.min(request.timeoutMs ?? MODEL_TIMEOUT_MS, MODEL_TIMEOUT_MS);
 }
