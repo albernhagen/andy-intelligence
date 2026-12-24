@@ -93,6 +93,7 @@ export function RoutingEditor({
     const next = structuredClone(draft);
     const parts = new Set(changes.map((c) => c.part));
     try {
+      // eslint-disable-next-line no-restricted-syntax -- one save for the Save bar and Cmd+S: the bar shows saving and saved, and a refusal shows by its route
       const config = await save.mutateAsync({
         ...next,
         ifUpdatedAt: base,

@@ -34,6 +34,7 @@ export function LogoSettings({ project }: { project: Project }) {
     remove.reset();
     const read = await readLogo(file);
     if ("refused" in read) setLocal(read.refused);
+    // eslint-disable-next-line no-restricted-syntax -- a file picker that saves on change; the setting's heading shows saving, saved and the error
     else set.mutate(read);
   };
 

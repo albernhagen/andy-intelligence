@@ -127,36 +127,51 @@ function Actions({ projectId, withDev }: { projectId: string; withDev: boolean }
           ))}
         </ul>
       )}
-      <Dialog open={open !== null} onOpenChange={(o) => !o && setOpen(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Promote to prod?</DialogTitle>
-            <DialogDescription>
-              {open?.text} This starts release.yml in the project's repo and changes live traffic.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <DialogClose asChild>
-              <Button type="button" variant="outline">
-                Cancel
-              </Button>
-            </DialogClose>
-            {/* The dialog closes once the write settles; the line above says how it went. */}
-            <ActionButton
-              mutation={promote}
-              variables={{ digest: open?.digest ?? "" }}
-              pending="Promoting…"
-              done={false}
-              showError={false}
-              onDone={() => setOpen(null)}
-              onFailed={() => setOpen(null)}
-              disabled={!open}
-            >
-              Promote
-            </ActionButton>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <PromoteDialog open={open} onClose={() => setOpen(null)} promote={promote} />
     </section>
+  );
+}
+
+/** Confirms a promote; it closes once the write settles, and the line above says how it went. */
+function PromoteDialog({
+  open,
+  onClose,
+  promote,
+}: {
+  open: Action | null;
+  onClose: () => void;
+  promote: ReturnType<typeof usePromote>;
+}) {
+  return (
+    <Dialog open={open !== null} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Promote to prod?</DialogTitle>
+          <DialogDescription>
+            {open?.text} This starts release.yml in the project's repo and changes live traffic.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <DialogClose asChild>
+            <Button type="button" variant="outline">
+              Cancel
+            </Button>
+          </DialogClose>
+          {/* The dialog closes once the write settles; the line above says how it went. */}
+          <ActionButton
+            mutation={promote}
+            variables={{ digest: open?.digest ?? "" }}
+            pending="Promoting…"
+            done={false}
+            showError={false}
+            onDone={onClose}
+            onFailed={onClose}
+            disabled={!open}
+          >
+            Promote
+          </ActionButton>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

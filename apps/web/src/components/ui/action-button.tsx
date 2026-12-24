@@ -120,7 +120,13 @@ function isLatestRun<TData, TVariables>(
 function start<TData, TVariables>(
   mutation: ButtonMutation<TData, TVariables>,
   variables: TVariables,
-  { onDone, onFailed }: Pick<ActionButtonProps<TData, TVariables>, "onDone" | "onFailed">,
+  {
+    onDone,
+    onFailed,
+  }: {
+    onDone: ((data: TData) => void) | undefined;
+    onFailed: ((error: Error) => void) | undefined;
+  },
 ) {
   if (!onDone && !onFailed) {
     mutation.mutate(variables);

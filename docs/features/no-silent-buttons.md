@@ -17,4 +17,7 @@ Every click in the web app shows something (AI-449). Four parts:
 
 **Exceptions (an `eslint-disable` comment with the reason):**
 
-EXCEPTIONS
+- Save-on-change controls outside the listed files: the logo file picker (`LogoSettings`), the segmented pick in `BaselineConfigTable`, and the epic milestone select and drag reorder on `MilestonePage`. Each shows saving and its error beside the control.
+- Shared writes that one visible button already reports: the setup steps' main button and card submit (`HandStep`, `RoutingStep`, `SetupPage`), the Save bar with Cmd+S (`RoutingEditor`), and the workflow strip's step picker (`TicketWorkflow`).
+- Writes with no button of their own: the queued inline-field save (`InlineEdit`), Enter-to-add on the board (`BoardChrome`), and keyboard or drag decisions in batches (`use-idea-decisions`). Each shows pending, a toast and the error.
+- Writes that remove their own card, so the toast follows the awaited write: `InboxQuestion` and `InboxTicketCard`.

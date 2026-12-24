@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 import { TicketKey } from "@/components/TicketKey";
 import { Link, useParams } from "@tanstack/react-router";
 import { ChevronRight, GripVertical } from "lucide-react";
@@ -30,6 +30,7 @@ import {
 } from "@/components/roadmap/SortableRows";
 import { QueryError } from "@/components/Status";
 import { Badge } from "@/components/ui/badge";
+import { ActionButton } from "@/components/ui/action-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ApiError } from "@/lib/api";
@@ -298,6 +299,7 @@ function MilestoneEpics({
               setProblem(placed);
               return null;
             }
+            // eslint-disable-next-line no-restricted-syntax -- drag reorder (out of scope for AI-1128): the list shows the move and a refusal
             return rank.mutateAsync({ ticketId: ticket.id, rank: placed.rank });
           }}
           row={(e, reorder) => (
@@ -470,6 +472,7 @@ function MoveToMilestone({
         value={m.id}
         disabled={set.isPending}
         onValueChange={(v) => {
+          // eslint-disable-next-line no-restricted-syntax -- a select that saves on change (out of scope for AI-1128): it disables while saving and its error shows below
           if (v !== m.id) set.mutate(v || null);
         }}
         options={[
@@ -495,24 +498,8 @@ function NewEpic({ projectId, milestone: m }: { projectId: string; milestone: Mi
   const create = useCreateEpicInMilestone(projectId);
   const [title, setTitle] = useState("");
 
-  function submit(e: FormEvent) {
-    e.preventDefault();
-    const t = title.trim();
-    if (!t || create.isPending) return;
-    create.mutate(
-      { title: t, milestoneId: m.id },
-      {
-        onSuccess: () => setTitle(""),
-        // The epic exists: a retry would create a second one, so the title clears (AI-405).
-        onError: (err) => {
-          if (err instanceof EpicAttachError) setTitle("");
-        },
-      },
-    );
-  }
-
   return (
-    <form onSubmit={submit} className="space-y-1">
+    <form onSubmit={(e) => e.preventDefault()} className="space-y-1">
       <div className="flex gap-2">
         <Input
           aria-label={`New epic in ${m.name}`}
@@ -522,11 +509,23 @@ function NewEpic({ projectId, milestone: m }: { projectId: string; milestone: Mi
           disabled={create.isPending}
           className="h-11 min-w-0 flex-1 text-base sm:h-8 sm:text-sm"
         />
-        <Button type="submit" className="h-11 sm:h-8" disabled={!title.trim() || create.isPending}>
+        <ActionButton
+          type="submit"
+          className="h-11 sm:h-8"
+          mutation={create}
+          variables={{ title: title.trim(), milestoneId: m.id }}
+          disabled={!title.trim()}
+          pending="Creating…"
+          done={false}
+          onDone={() => setTitle("")}
+          // The epic exists: a retry would create a second one, so the title clears (AI-405).
+          onFailed={(err) => {
+            if (err instanceof EpicAttachError) setTitle("");
+          }}
+        >
           New epic
-        </Button>
+        </ActionButton>
       </div>
-      {create.error && <QueryError error={create.error} />}
     </form>
   );
 }

@@ -174,6 +174,38 @@ const descriptionOf = (cluster: DoAllCluster | null, hasResults: boolean) =>
         ? RESULTS_TEXT
         : PREVIEW_TEXT;
 
+/** Runs the group's acting rows (AI-1128: through the shared button, with pending and error). */
+function RunButton({
+  cluster,
+  projectId,
+  acting,
+  run,
+  label,
+}: {
+  cluster: DoAllCluster;
+  projectId: string | null;
+  acting: DoAllPreview["rows"];
+  run: ReturnType<typeof useDoAllRun>;
+  label: string;
+}) {
+  const pins: Record<string, string> = {};
+  for (const r of acting) if (r.pin) pins[r.subject.id] = r.pin;
+  const ids = acting.map((r) => r.subject.id);
+  return (
+    <ActionButton
+      mutation={run}
+      variables={
+        Object.keys(pins).length ? { cluster, projectId, ids, pins } : { cluster, projectId, ids }
+      }
+      disabled={ids.length === 0 || !label}
+      pending="Running…"
+      done={false}
+    >
+      {`${label}: ${ids.length}`}
+    </ActionButton>
+  );
+}
+
 function Footer({
   done,
   onClose,
@@ -193,9 +225,7 @@ function Footer({
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button disabled={count === 0 || running || !label} onClick={onStart}>
-            {running ? "Running…" : `${label}: ${count}`}
-          </Button>
+          {start}
         </>
       )}
     </DialogFooter>
@@ -231,20 +261,6 @@ export function DoAllDialog({
     setUndone(new Set());
     onClose();
   };
-  const undoOne = (projectOf: string, actionId: string) =>
-    undo.mutate(
-      { projectId: projectOf, actionId },
-      { onSuccess: () => setUndone((s) => new Set([...s, actionId])) },
-    );
-  const start = () => {
-    if (!cluster) return;
-    const pins: Record<string, string> = {};
-    for (const r of acting) if (r.pin) pins[r.subject.id] = r.pin;
-    const ids = acting.map((r) => r.subject.id);
-    run.mutate(
-      Object.keys(pins).length ? { cluster, projectId, ids, pins } : { cluster, projectId, ids },
-    );
-  };
 
   return (
     <Dialog open={cluster !== null} onOpenChange={(open) => !open && close()}>
@@ -273,21 +289,26 @@ export function DoAllDialog({
                 key={r.subject.id}
                 result={r}
                 undone={r.actionId !== null && undone.has(r.actionId)}
-                undoing={undo.isPending}
-                onUndo={(id) => undoOne(r.projectId, id)}
+                undo={undo}
+                onUndone={(id) => setUndone((s) => new Set([...s, id]))}
               />
             ))}
           </ul>
         )}
-        {run.error && <p className="text-sm text-destructive">{errorText(run.error)}</p>}
-        {undo.error && <p className="text-sm text-destructive">{errorText(undo.error)}</p>}
         <Footer
           done={results !== null}
-          label={label}
-          count={acting.length}
-          running={run.isPending}
           onClose={close}
-          onStart={start}
+          start={
+            cluster && (
+              <RunButton
+                cluster={cluster}
+                projectId={projectId}
+                acting={acting}
+                run={run}
+                label={label}
+              />
+            )
+          }
         />
       </DialogContent>
     </Dialog>

@@ -4,8 +4,7 @@ import { actorLabel } from "@andy/domain";
 import { Markdown } from "@/components/Markdown";
 import { RunItem, StartRuns } from "@/components/Runs";
 import { useUnsavedDraft } from "@/components/InlineEdit";
-import { Button } from "@/components/ui/button";
-import { QueryError } from "@/components/Status";
+import { ActionButton } from "@/components/ui/action-button";
 import { useAddComment } from "@/lib/ticket-queries";
 import { describeEvent, timeline } from "@/lib/tickets";
 import { dateTime } from "@/lib/format";
@@ -46,28 +45,26 @@ export function Activity(props: {
           ),
         )}
       </ol>
-      <form
-        className="space-y-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          comment.mutate({ body: body.trim() }, { onSuccess: () => setBody("") });
-        }}
-      >
+      <form className="space-y-2" onSubmit={(e) => e.preventDefault()}>
         <MarkdownTextarea
           aria-label="Comment"
           placeholder="Comment (markdown)"
           value={body}
           onChange={(e) => setBody(e.target.value)}
         />
-        {comment.error && <QueryError error={comment.error} />}
-        <Button
+        <ActionButton
           type="submit"
           size="sm"
           variant="outline"
-          disabled={!body.trim() || comment.isPending}
+          mutation={comment}
+          variables={{ body: body.trim() }}
+          disabled={!body.trim()}
+          pending="Commenting…"
+          done={false}
+          onDone={() => setBody("")}
         >
           Comment
-        </Button>
+        </ActionButton>
       </form>
     </section>
   );

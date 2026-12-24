@@ -36,7 +36,7 @@ export function RejectControls<TData, TVariables>({
         onChange={(e) => setReason(e.target.value)}
       />
       <ActionButton
-        mutation={mutation as ButtonMutation<TData, unknown>}
+        mutation={mutation}
         variables={variables(reason.trim())}
         pending={pendingLabel}
         done={false}

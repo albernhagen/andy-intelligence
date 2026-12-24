@@ -56,6 +56,7 @@ export function InboxQuestion({
   // this question, and a per-call callback is skipped once its component has unmounted.
   const answer = async (value: string) => {
     try {
+      // eslint-disable-next-line no-restricted-syntax -- the answer removes this card, so the toast follows the awaited write (a per-call callback is skipped once it unmounts); the buttons show pending and the error below
       await submit.mutateAsync({
         questionId: question.id,
         answer: value,
