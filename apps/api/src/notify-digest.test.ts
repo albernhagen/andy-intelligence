@@ -322,6 +322,47 @@ describe("readDigestItems", () => {
     vi.restoreAllMocks();
   });
 
+  // AI-794: each project's What changed of the last 24 hours is one news item.
+  it("GivenProjectsWithAndWithoutChanges_WhenRead_ThenOnlyChangedOnesGetAnItemCappedAtThree", async () => {
+    const dayChanges = vi.fn(async (id: string) =>
+      id === "ai"
+        ? { product: [1, 2, 3, 4].map(changeEntry), tech: [], drift: [] }
+        : { product: [], tech: [], drift: [] },
+    );
+    const items = await readDigestItems(
+      sources({ needsYou: async () => ({ questions: [], tickets: [] }), dayChanges }),
+      APP,
+    );
+    const changed = items.filter((i) => i.kind === "changes");
+    expect(changed).toHaveLength(1);
+    expect(changed[0]?.project).toBe("AI");
+    expect(changed[0]?.extra).toEqual([
+      "Product changes (4)",
+      "- Feature: Change 1 · PR #1",
+      "- Feature: Change 2 · PR #2",
+      "- Feature: Change 3 · PR #3",
+      "- and 1 more",
+      "Tech changes (0)",
+    ]);
+    expect(dayChanges).not.toHaveBeenCalledWith("old");
+  });
+
+  it("GivenOneProjectsChangesReadFails_WhenRead_ThenItIsLeftOutAndTheRestStay", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const items = await readDigestItems(
+      sources({
+        dayChanges: async (id) => {
+          if (id === "ai") throw new Error("store down");
+          return { product: [changeEntry(1)], tech: [], drift: [] };
+        },
+      }),
+      APP,
+    );
+    expect(items.filter((i) => i.kind === "changes").map((i) => i.project)).toEqual(["MEDI"]);
+    expect(items.some((i) => i.kind === "ticket")).toBe(true);
+    vi.restoreAllMocks();
+  });
+
   it("GivenOneSourceFails_WhenRead_ThenTheRestStillList", async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
     const items = await readDigestItems(

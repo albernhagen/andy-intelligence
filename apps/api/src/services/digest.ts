@@ -103,6 +103,19 @@ async function digestDecisions(s: Services) {
 
 /** The digest's sources: the inbox's readers, alerts read only (no bump starts; AI-518). */
 function digestSources(s: Services, now: () => Date = s.now): DigestSources {
+  const changesOf = async (projectId: string, days: number) => {
+    const notes = s.deps.releaseNotes;
+    if (!notes) return whatChangedOf([]);
+    const to = s.now();
+    const from = new Date(to.getTime() - days * 86_400_000);
+    return whatChangedOf(
+      await notes.listForProject(projectId, {
+        since: from.toISOString(),
+        until: to.toISOString(),
+        limit: RELEASE_NOTE_LIST_MAX,
+      }),
+    );
+  };
   return {
     tracker: s.tracker,
     needsYou: () => s.service.needsYou(),
@@ -116,19 +129,9 @@ function digestSources(s: Services, now: () => Date = s.now): DigestSources {
     // AI-593: summaries no sent digest has named yet; marked once a digest naming them is sent.
     summaries: async () => (s.systemReviewSummaries ? s.systemReviewSummaries.undigested() : []),
     // AI-784: the week's product and tech changes, from release notes (one capped read).
-    weekChanges: async (projectId) => {
-      const notes = s.deps.releaseNotes;
-      if (!notes) return whatChangedOf([]);
-      const to = s.now();
-      const from = new Date(to.getTime() - 7 * 86_400_000);
-      return whatChangedOf(
-        await notes.listForProject(projectId, {
-          since: from.toISOString(),
-          until: to.toISOString(),
-          limit: RELEASE_NOTE_LIST_MAX,
-        }),
-      );
-    },
+    weekChanges: (projectId) => changesOf(projectId, 7),
+    // AI-794: the 24 hours before this run, for every project's own What changed item.
+    dayChanges: (projectId) => changesOf(projectId, 1),
     // AI-721: each project's Autopilot choices in the last 24 hours, with their Undo.
     autopilot: async (projectId) => {
       const to = s.now();
