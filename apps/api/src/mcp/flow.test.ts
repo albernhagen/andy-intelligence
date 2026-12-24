@@ -57,7 +57,7 @@ function setup(allowList = "andy@example.com") {
       publicUrl: PUBLIC_URL,
       grants,
       now: clock,
-      clients: new ClientMetadataResolver({ fetch: metadataFetch as typeof fetch }),
+      clients: new ClientMetadataResolver({ fetch: metadataFetch }),
     },
   });
   // Route every request the MCP client makes (absolute URLs) into the app.
@@ -255,7 +255,7 @@ describe("MCP OAuth flow (MCP SDK client)", () => {
   it("GivenATokenForAUserRemovedFromTheAllowList_WhenCallingMcp_Then401", async () => {
     const ctx = setup();
     const provider = await authorize(ctx);
-    (ctx.allowedEmails as Set<string>).clear();
+    ctx.allowedEmails.clear();
     const res = await ctx.appFetch(RESOURCE, {
       method: "POST",
       headers: {
@@ -297,7 +297,7 @@ describe("MCP OAuth refresh checks", () => {
   it("GivenAUserRemovedFromTheAllowList_WhenRefreshing_ThenInvalidGrant", async () => {
     const ctx = setup();
     const provider = await authorize(ctx);
-    (ctx.allowedEmails as Set<string>).clear();
+    ctx.allowedEmails.clear();
     const res = await refresh(ctx, provider.tokens()!.refresh_token!);
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({ error: "invalid_grant" });

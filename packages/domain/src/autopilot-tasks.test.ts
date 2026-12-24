@@ -97,7 +97,7 @@ describe("failedTaskChoice", () => {
     // AI-901: a failed fix for a red default branch stays Andy's, pinned first.
     ["a halting fix ticket", flagged({ title: "Fix main: ci is red" }), ctx],
   ] as const)("GivenNotAutopilotsItem_%s_WhenChosen_ThenNull", (_, ticket, c) => {
-    expect(failedTaskChoice(ticket, null, c as TaskContext)).toBeNull();
+    expect(failedTaskChoice(ticket, null, c)).toBeNull();
   });
 
   it.each([

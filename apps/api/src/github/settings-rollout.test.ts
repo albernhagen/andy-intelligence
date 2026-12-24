@@ -295,7 +295,7 @@ describe("SettingsRollout", () => {
   it("GivenTheSourceRepo_WhenAppliedDirectly_ThenRefused", async () => {
     // Defense in depth (security review): not only the repo list keeps the source out.
     const rollout = new SettingsRollout(host, tracker);
-    await expect(rollout.applyTo(BASELINE_SOURCE, {} as never)).rejects.toThrow(/never writes/);
+    await expect(rollout.applyTo(BASELINE_SOURCE, {})).rejects.toThrow(/never writes/);
   });
 
   it("GivenTheDeadlinePassed_WhenAWriteIsDue_ThenItIsSkipped", async () => {

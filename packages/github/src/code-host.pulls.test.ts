@@ -594,7 +594,7 @@ describe("GitHubCodeHost", () => {
         await host(fetch).closeProposal("albernhagen/andy-intelligence", 12, expected, "x"),
       ).toBe(false);
       const paths = fetch.mock.calls.map(
-        ([u, init]) => `${init?.method ?? "GET"} ${new URL(u as string).pathname}`,
+        ([u, init]) => `${init?.method ?? "GET"} ${new URL(u).pathname}`,
       );
       expect(paths.filter((p) => !p.startsWith("GET ") && !p.includes("access_tokens"))).toEqual(
         [],
@@ -775,7 +775,7 @@ describe("GitHubCodeHost", () => {
       });
       expect(await host(fetch).closePullRequest(NAME, 12, expected, "x")).toBe(false);
       const writes = fetch.mock.calls
-        .map(([u, init]) => `${init?.method ?? "GET"} ${new URL(u as string).pathname}`)
+        .map(([u, init]) => `${init?.method ?? "GET"} ${new URL(u).pathname}`)
         .filter((p) => !p.startsWith("GET ") && !p.includes("access_tokens"));
       expect(writes).toEqual([]);
     });

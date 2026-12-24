@@ -1,9 +1,5 @@
-import {
-  InMemoryCodeHost,
-  InMemoryExecutor,
-  type RunHandle,
-  type RunRequest,
-} from "@andy/contracts";
+import type { InMemoryCodeHost } from "@andy/contracts";
+import { InMemoryExecutor, type RunHandle, type RunRequest } from "@andy/contracts";
 
 // Test helper for the domain tests; not exported from the package.
 

@@ -399,7 +399,7 @@ describe("epic moves are refused (ADR-0164)", () => {
     );
     // AI-397's backward moves skip `move`, so they are checked too.
     await service.create("ai", { title: "Child", parentId: epic.id }, "andy");
-    const child = (await service.findByKey("AI-2"))!;
+    const child = await service.findByKey("AI-2");
     await service.move("ai", child.id, "in_progress", "andy", { force: true });
     expect((await service.findByKey(epic.key)).stage).toBe("in_progress");
     await expect(service.moveBySession(epic.key, "backlog", "user:owner")).rejects.toThrow(

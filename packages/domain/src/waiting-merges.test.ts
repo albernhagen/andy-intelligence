@@ -10,7 +10,6 @@ import {
   emptyMergeQueue,
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
-import type { MergeQueue } from "./merge-queue";
 import { WaitingMergesReader, pullRequestRef, waitingRun } from "./waiting-merges";
 
 /** AI-218: "Waiting for your merge", read from the gate's verdict on each build. */
@@ -150,7 +149,7 @@ describe("waiting merges", () => {
     }));
     const queued = new WaitingMergesReader(tracker, runs, null, undefined, () => new Date(clock), {
       state,
-    } as unknown as Pick<MergeQueue, "state">);
+    });
 
     const { merges } = await queued.read();
 
@@ -167,7 +166,7 @@ describe("waiting merges", () => {
     await inReview("Queued", ["kept_path"]);
     const failing = new WaitingMergesReader(tracker, runs, null, undefined, () => new Date(clock), {
       state: async () => Promise.reject(new Error("store down")),
-    } as unknown as Pick<MergeQueue, "state">);
+    });
 
     expect((await failing.read()).merges.map((m) => m.queue)).toEqual([null]);
   });

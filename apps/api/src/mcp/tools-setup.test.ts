@@ -38,7 +38,7 @@ async function setup(projectAccess: ProjectAccess = ownerOnlyAccess()) {
     const res = await app.request(`/api/projects/${projectId}/${path}`, {
       headers: { authorization: "Bearer andy" },
     });
-    return { status: res.status, body: (await res.json()) as unknown };
+    return { status: res.status, body: await res.json() };
   };
   return { app, grants, call, rest, tracker };
 }

@@ -36,7 +36,7 @@ describe("board API (AI-28: Board v2)", () => {
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
       body: body === undefined ? null : JSON.stringify(body),
     });
-    return { status: res.status, json: (await res.json()) as unknown };
+    return { status: res.status, json: await res.json() };
   };
 
   it("GivenATicketWithAnOpenQuestion_WhenTheBoardIsRead_ThenItsCardCountsIt", async () => {
@@ -59,8 +59,8 @@ describe("board API (AI-28: Board v2)", () => {
       await tracker.createTicket("ai", { title: "C" }, "andy"),
     ];
 
-    const patched = await call("PATCH", `/api/projects/ai/tickets/${c!.id}`, {
-      rank: rankBetween(null, a!.rank),
+    const patched = await call("PATCH", `/api/projects/ai/tickets/${c.id}`, {
+      rank: rankBetween(null, a.rank),
     });
 
     expect(patched.status).toBe(200);

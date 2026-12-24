@@ -60,7 +60,7 @@ export function fullAppDeps(
     mcp: {
       publicUrl: PUBLIC_URL,
       grants,
-      clients: new ClientMetadataResolver({ fetch: (() => Promise.reject()) as typeof fetch }),
+      clients: new ClientMetadataResolver({ fetch: () => Promise.reject() }),
     },
     email: {
       ledger: new contracts.InMemoryNotifyLedger(),

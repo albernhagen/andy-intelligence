@@ -147,7 +147,7 @@ describe("quota-aware route fallback at dispatch", () => {
   it("GivenOnlyAPaidRouteThatWouldPassACap_WhenDispatchRuns_ThenItIsNeverStartedAndSpendCapIsKept", async () => {
     await routeOpusThenPaid();
     // Claude Code off: only the paid route is left.
-    const global = (await routing.getGlobal())!;
+    const global = await routing.getGlobal();
     global.providers["claude-sub"].enabled = false;
     await routing.put(
       {

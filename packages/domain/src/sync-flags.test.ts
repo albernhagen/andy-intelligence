@@ -48,7 +48,7 @@ describe("clearSyncFlag (AI-786)", () => {
         throw new Error("store down");
       }),
     };
-    expect(await clearSyncFlag(tracker as never, ticket, 725, new Date())).toBe(true);
+    expect(await clearSyncFlag(tracker, ticket, 725, new Date())).toBe(true);
     expect(tracker.updateTicket).toHaveBeenCalledWith(
       "ai",
       "t1",

@@ -1,9 +1,7 @@
 import { z } from "zod";
+import type { ProviderKey, QuotaReading, Urgency } from "../entities";
 import {
-  ProviderKey,
-  QuotaReading,
   Timestamp,
-  Urgency,
   type CodeHostConnection,
   type CodeHostEvent,
   type QuotaClear,

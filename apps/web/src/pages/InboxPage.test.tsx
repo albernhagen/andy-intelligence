@@ -134,12 +134,18 @@ const runReview = vi.hoisted(() => ({
   data: undefined,
 }));
 /** AI-388: the Merge button's mutation; a test sets what it answers. */
-const mergeMutation = vi.hoisted(() => ({
+const mergeMutation = vi.hoisted<{
+  mutate: ReturnType<typeof vi.fn>;
+  isPending: boolean;
+  isError: boolean;
+  error: unknown;
+  data: unknown;
+}>(() => ({
   mutate: vi.fn(),
   isPending: false,
   isError: false,
-  error: null as unknown,
-  data: undefined as unknown,
+  error: null,
+  data: undefined,
 }));
 vi.mock("@/lib/queries", () => ({
   useNeedsYou: () => ({ isPending: false, isError: false, data }),

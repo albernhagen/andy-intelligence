@@ -68,7 +68,7 @@ describe("previewWorkflowPr", () => {
     [{ workflow_ref: `other/repo/.github/workflows/preview.yml@refs/pull/7/merge` }, null],
     [{ workflow_ref: `${REPO}/.github/workflows/preview.yml@refs/pull/7/head` }, null],
   ])("GivenClaims %j_ThenThePrIs %s", (overrides, pr) => {
-    expect(previewWorkflowPr(claims(overrides as Partial<ActionsClaims>))).toBe(pr);
+    expect(previewWorkflowPr(claims(overrides))).toBe(pr);
   });
 });
 

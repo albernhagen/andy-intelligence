@@ -50,7 +50,7 @@ export function membershipStoreContract(
     it("GivenMixedCaseEmail_WhenPutAndReadBack_ThenLowerCasedEverywhere", async () => {
       const store = await make();
       await store.put(membership({ email: "  Member@Example.COM " }));
-      const stored = membership() as Membership;
+      const stored = membership();
       expect(await store.get("p1", "MEMBER@example.com")).toEqual(stored);
       expect(await store.listForEmail("Member@Example.com")).toEqual([stored]);
       expect(await store.listForProject("p1")).toEqual([stored]);

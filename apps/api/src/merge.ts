@@ -603,7 +603,7 @@ export class PullRequestMerger {
     if ("gone" in found) return { merged: false, error: found.gone };
     const { project, pr } = found;
     if (pr.headSha !== headSha) return { merged: false, error: "head moved" };
-    const actor = entry.enqueuedBy as EventActor;
+    const actor = entry.enqueuedBy;
     const { ticket, owned } = await recordedTicketOf(this.tracker, project, repo, pr);
     const mode = await modeOf(this.tracker, project, ticket);
     // The caller is checked again at merge time: a queued merge runs later, from a webhook. An

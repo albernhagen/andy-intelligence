@@ -1,5 +1,5 @@
+import type { ProviderKey } from "@andy/contracts";
 import {
-  ProviderKey,
   type DispatchDecision,
   type DispatchIdleReason,
   type Project,

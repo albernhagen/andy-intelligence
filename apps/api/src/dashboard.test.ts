@@ -65,7 +65,7 @@ describe("dashboards API (AI-102)", () => {
 
   const get = async (path: string, token = "andy") => {
     const res = await app.request(path, { headers: { authorization: `Bearer ${token}` } });
-    return { status: res.status, json: (await res.json()) as unknown };
+    return { status: res.status, json: await res.json() };
   };
 
   it("GivenSeededAgentTasks_WhenTheProjectDashboardIsRead_ThenTheNumbersMatch", async () => {

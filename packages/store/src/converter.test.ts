@@ -79,7 +79,7 @@ describe("zodConverter", () => {
   });
 
   it("rejects invalid documents on write", () => {
-    expect(() => conv.toFirestore({ ...ticket, key: "not a key" } as Ticket)).toThrow();
+    expect(() => conv.toFirestore({ ...ticket, key: "not a key" })).toThrow();
   });
 
   it("strips the version and validates on read", () => {

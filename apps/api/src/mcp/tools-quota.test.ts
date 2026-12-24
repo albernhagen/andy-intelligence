@@ -65,7 +65,7 @@ async function setup(quota?: InMemoryQuotaStore) {
   };
   const rest = async (token = "andy") => {
     const res = await app.request("/api/quota", { headers: { authorization: `Bearer ${token}` } });
-    return { status: res.status, body: (await res.json()) as unknown };
+    return { status: res.status, body: await res.json() };
   };
   return { client, call, rest };
 }

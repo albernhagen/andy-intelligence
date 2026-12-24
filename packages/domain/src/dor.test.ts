@@ -159,7 +159,7 @@ describe("held gaps (AI-75)", () => {
     ["accepted", { status: "accepted" }],
     ["promoted", { status: "promoted" }],
   ])("GivenADemotedGapThatIs%s_WhenChecked_ThenItDoesNotHold", (_, over) => {
-    expect(isHeld(assumption(over) as never)).toBe(false);
+    expect(isHeld(assumption(over))).toBe(false);
     expect(checkDor({ ...feature, refineAssumptions: [assumption(over)] as never }, 0).met).toBe(
       true,
     );

@@ -264,13 +264,13 @@ export class MilestoneService {
     if ("milestoneId" in diff) {
       const epic = await this.tracker.getTicket(projectId, change.entityId);
       if (!epic) throw notFound("ticket", change.entityId);
-      if ((epic.milestoneId ?? null) !== diff.milestoneId!.to) {
+      if ((epic.milestoneId ?? null) !== diff.milestoneId.to) {
         throw changedSince(change);
       }
       const restored = await this.setEpicMilestone(
         projectId,
         epic.id,
-        (diff.milestoneId!.from as string | null) ?? null,
+        (diff.milestoneId.from as string | null) ?? null,
         actor,
         reason,
         epic.updatedAt,
