@@ -386,6 +386,12 @@ describe("shareImproveFixes (AI-948)", () => {
     expect(r.fixes).toEqual([mine()]);
   });
 
+  it("GivenTheOtherPrWasClosedUnmerged_WhenSharing_ThenItStillCounts_KnownGap", () => {
+    // A record holds only repo and number, not the PR's state, so a closed PR is still cover.
+    const r = shareImproveFixes([mine()], [other("platform", "timeout-1", { pullRequest: pr })]);
+    expect(r.covered).toEqual(["timeout-1"]);
+  });
+
   it("GivenASourceWithProjectSpecificKeys_WhenSharing_ThenThisFixIsKept", () => {
     const r = shareImproveFixes(
       [mine({ source: "weekly_review_findings" })],
