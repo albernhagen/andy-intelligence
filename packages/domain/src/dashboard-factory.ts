@@ -7,6 +7,7 @@ import {
   type DashboardWeek,
   type FactoryDirection,
   type FactoryFigure,
+  type FactoryTarget,
   type FactoryTrend,
   type StoredRunDay,
   type Ticket,
@@ -43,6 +44,23 @@ export function factoryDirection(
   const change = early === 0 ? (late === 0 ? 0 : Infinity) : (late - early) / early;
   if (Math.abs(change) < FACTORY_DIRECTION_CHANGE) return "flat";
   return change > 0 === (better === "higher") ? "better" : "worse";
+}
+
+/**
+ * The share of PRs green on CI at the first try the factory aims for (AI-1185, Andy, 2026-12-24).
+ * The only figure with a target; the trend and the MCP dashboard both carry it from here.
+ */
+export const FACTORY_CI_FIRST_TRY_TARGET = 0.8;
+
+/** A target against a series' latest value (the latest week with one); `met` null with none. */
+export function factoryTarget(
+  weeks: readonly (number | null)[],
+  value: number,
+  better: "higher" | "lower",
+): FactoryTarget {
+  const latest = [...weeks].reverse().find((v): v is number => v !== null);
+  if (latest === undefined) return { value, met: null };
+  return { value, met: better === "higher" ? latest >= value : latest <= value };
 }
 
 /** Moves into Done per week (epics left out, as in the dashboard's other figures). */
@@ -141,11 +159,13 @@ export function factoryTrend(input: {
     figure: FactoryFigure["figure"],
     better: FactoryFigure["better"],
     values: (number | null)[],
+    target: number | null = null,
   ): FactoryFigure => ({
     figure,
     better,
     weeks: values,
     direction: factoryDirection(values.slice(0, finished), better),
+    target: target === null ? null : factoryTarget(values, target, better),
   });
 
   const causes = new Map<string, number>();
@@ -166,6 +186,7 @@ export function factoryTrend(input: {
         "ciGreenFirstTry",
         "higher",
         weeks.map((w) => w.ciGreenFirstTry.rate),
+        FACTORY_CI_FIRST_TRY_TARGET,
       ),
       series(
         "reviewBlockers",

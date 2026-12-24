@@ -12,7 +12,13 @@ import {
 import { describe, expect, it } from "vitest";
 import { DashboardReader, dashboardWindow } from "./dashboard";
 import { DashboardRunDays, failedByCause } from "./dashboard-days";
-import { factoryDirection, factoryTrend, recentImprovements } from "./dashboard-factory";
+import {
+  FACTORY_CI_FIRST_TRY_TARGET,
+  factoryDirection,
+  factoryTarget,
+  factoryTrend,
+  recentImprovements,
+} from "./dashboard-factory";
 import { DashboardStageMoves } from "./dashboard-stage-moves";
 
 const NOW = new Date("2026-11-12T12:00:00.000Z");
@@ -76,6 +82,28 @@ describe("factoryDirection (AI-942)", () => {
   });
 });
 
+describe("factoryTarget (AI-1185)", () => {
+  it("GivenALatestValueAtTheTarget_WhenRead_ThenItIsMet", () => {
+    expect(factoryTarget([0.5, 0.8], 0.8, "higher")).toEqual({ value: 0.8, met: true });
+  });
+
+  it("GivenALatestValueBelowTheTarget_WhenRead_ThenItIsNotMet", () => {
+    expect(factoryTarget([0.9, 0.79], 0.8, "higher")).toEqual({ value: 0.8, met: false });
+  });
+
+  it("GivenAQuietLatestWeek_WhenRead_ThenTheLatestWeekWithAValueCounts", () => {
+    expect(factoryTarget([0.6, 0.85, null], 0.8, "higher")).toEqual({ value: 0.8, met: true });
+  });
+
+  it("GivenNoValue_WhenRead_ThenMetIsNull", () => {
+    expect(factoryTarget([null, null], 0.8, "higher")).toEqual({ value: 0.8, met: null });
+  });
+
+  it("GivenLowerIsBetter_WhenTheLatestValueIsUnderTheTarget_ThenItIsMet", () => {
+    expect(factoryTarget([3, 1], 2, "lower")).toEqual({ value: 2, met: true });
+  });
+});
+
 describe("failedByCause (AI-942)", () => {
   it("GivenFailedAndSucceededTasks_WhenCounted_ThenOnlyFailedOnesCountByCause", () => {
     expect(
@@ -120,7 +148,15 @@ describe("factoryTrend (AI-942)", () => {
     const by = Object.fromEntries(trend.figures.map((f) => [f.figure, f]));
     expect(trend.weekStarts).toHaveLength(12);
     expect(by.reworks).toMatchObject({ direction: "worse" });
-    expect(by.ciGreenFirstTry).toMatchObject({ direction: "better" });
+    expect(by.ciGreenFirstTry).toMatchObject({
+      direction: "better",
+      target: { value: FACTORY_CI_FIRST_TRY_TARGET, met: true },
+    });
+    expect(FACTORY_CI_FIRST_TRY_TARGET).toBe(0.8);
+    // AI-1185: only CI green on first try has a target.
+    expect(trend.figures.filter((f) => f.target !== null).map((f) => f.figure)).toEqual([
+      "ciGreenFirstTry",
+    ]);
     expect(by.failedTasks!.weeks.slice(-2)).toEqual([2, 4]);
     expect(by.costPerDone!.weeks.at(-1)).toBe(10);
     expect(by.costPerDone!.weeks[0]).toBeNull();

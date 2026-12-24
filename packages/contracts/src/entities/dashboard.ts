@@ -205,6 +205,18 @@ export type FactoryFigureName = z.infer<typeof FactoryFigureName>;
 export const FactoryDirection = z.enum(["better", "flat", "worse"]);
 export type FactoryDirection = z.infer<typeof FactoryDirection>;
 
+/**
+ * A figure's target (AI-1185) and whether its latest value meets it: the value of the latest week
+ * that has one, the week under way included, as the trend shows it.
+ */
+export const FactoryTarget = z.object({
+  /** In the figure's unit: a share from 0 to 1 for CI green on first try. */
+  value: z.number().nonnegative(),
+  /** The latest value reaches the target (in the better direction); null with no value yet. */
+  met: z.boolean().nullable(),
+});
+export type FactoryTarget = z.infer<typeof FactoryTarget>;
+
 export const FactoryFigure = z.object({
   figure: FactoryFigureName,
   /** Which way is better. */
@@ -213,6 +225,8 @@ export const FactoryFigure = z.object({
   weeks: z.array(z.number().nonnegative().nullable()).max(FACTORY_TREND_WEEKS),
   /** The last six weeks' mean against the first six's; null when either half has no value. */
   direction: FactoryDirection.nullable(),
+  /** AI-1185: the figure's target; null for a figure without one (only CI green on first try). */
+  target: FactoryTarget.nullable().default(null),
 });
 export type FactoryFigure = z.infer<typeof FactoryFigure>;
 
