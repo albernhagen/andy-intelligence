@@ -381,6 +381,33 @@ describe("PreviewCheckReports", () => {
     expect((await ticketOf(ticket.id)).needsAttention).toBe(false);
   });
 
+  it("GivenAFailedPreviewCheckTaskFlag_WhenANewerPushDeploys_ThenTheFlagClears", async () => {
+    const ticket = await prTicket(7);
+    await tracker.updateTicket(
+      projectId,
+      ticket.id,
+      {
+        fields: {
+          needsAttention: true,
+          needsYouReason: {
+            kind: "task_failed",
+            step: "preview-check",
+            runId: "run-old",
+            reason: "dispatch refused",
+            logUrl: null,
+            at: new Date().toISOString(),
+          },
+        },
+      },
+      "system",
+    );
+    host.pullRequests.get(7)!.pullRequest.headSha = NEWER;
+
+    await reports.reported(await project(), REPO.fullName, report(7, NEWER));
+
+    expect((await ticketOf(ticket.id)).needsAttention).toBe(false);
+  });
+
   it("GivenTheSameHeadReportedWhileItsCheckRuns_ThenTheSecondWaitsAndStartsWhenTheFirstEnds", async () => {
     const ticket = await prTicket(7);
     await reports.reported(await project(), REPO.fullName, report(7));
@@ -726,7 +753,7 @@ describe("PreviewCheckReports", () => {
 
       const flagged = await ticketOf(ticket.id);
       expect(flagged.queuedStep).toBeNull();
-      expect(flagged.needsYouReason).toMatchObject({ kind: "system", cause: "start_failed" });
+      expect(flagged.needsYouReason).toMatchObject({ kind: "system", cause: "preview_check_cap" });
       const note = (await notes(ticket.id)).find((b) => b.includes("queued preview check"));
       expect(note).toContain("builds are off for project MEDI");
       expect(note).toContain("PR #7 stays draft");

@@ -25,7 +25,7 @@ import {
   renderPreviewTable,
   withPreviewTable,
 } from "../preview-check-table";
-import { flagStartFailed, needsYouReasonOf } from "../needs-you-reason";
+import { flagForAndy, needsYouReasonOf } from "../needs-you-reason";
 import { previewGateAction } from "../preview-gate";
 import { PROVIDER_BILLING } from "../provider-billing";
 import { resolveRoute, skippedText } from "../route-resolver";
@@ -236,17 +236,19 @@ export abstract class RunPreviewChecks extends RunImproveTasks {
 
   /**
    * AI-1172: a queued check that a later scheduler pass skipped (or couldn't start) leaves the
-   * queue, so its draft PR would wait for the next push. Flags the ticket `start_failed` with why,
-   * when `previewCheckStillWaits` says the PR waits on it. Never throws.
+   * queue, so its draft PR would wait for the next push. Flags the ticket `preview_check_cap` (its
+   * action opens the PR, where a re-run or a push gets new checks) with why, as Andy chose: no new
+   * Needs-you reason. Only when `previewCheckStillWaits` says the PR waits on it. Never throws.
    */
   private async flagSkippedPreviewCheck(ticket: Ticket, why: string): Promise<void> {
     const request = ticket.previewCheck;
     if (!request) return;
     try {
       if (!(await this.previewCheckStillWaits(ticket, request))) return;
-      await flagStartFailed(
+      await flagForAndy(
         this.tracker,
         ticket,
+        "preview_check_cap",
         `The queued preview check couldn't start: ${why}. PR #${request.pr} stays draft until a preview check passes: fix what it names, then re-run the PR's preview deploy or push again.`,
         this.now(),
       );
