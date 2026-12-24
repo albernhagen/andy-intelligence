@@ -38,7 +38,7 @@ async function setup() {
   });
   const get = async (path: string) => {
     const res = await app.request(path, { headers: { authorization: "Bearer andy" } });
-    return { status: res.status, body: (await res.json()) as unknown };
+    return { status: res.status, body: await res.json() };
   };
   const call = await mcpCaller(app, grants, `${PUBLIC_URL}/mcp`);
 

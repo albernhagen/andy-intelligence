@@ -149,7 +149,7 @@ export class CloudTasksWatchdogQueue implements WatchdogQueue {
   private readonly client: TaskCreator;
 
   constructor(private readonly options: CloudTasksWatchdogQueueOptions) {
-    this.client = options.client ?? (new CloudTasksClient() as unknown as TaskCreator);
+    this.client = options.client ?? new CloudTasksClient();
   }
 
   async schedule(check: WatchdogCheck): Promise<"scheduled" | "duplicate"> {

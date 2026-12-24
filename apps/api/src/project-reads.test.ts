@@ -146,7 +146,7 @@ async function setup(size: number) {
   const fetch = async (target: typeof app, path: string) => {
     const res = await target.request(path, { headers: { authorization: "Bearer andy" } });
     expect(res.status, path).toBe(200);
-    return (await res.json()) as unknown;
+    return await res.json();
   };
   /** Reads of one entry point, and what it returned. */
   const read = async (entry: Entry) => {

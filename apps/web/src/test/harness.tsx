@@ -2,6 +2,7 @@ import { render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
+import type { InMemoryChatModel, InMemoryWatchdogQueue } from "@andy/contracts";
 import {
   InMemoryCodeEventLog,
   InMemoryCodeHost,
@@ -14,7 +15,6 @@ import {
   InMemoryImproveRunStore,
   InMemoryMilestoneStore,
   InMemoryRoutingConfigStore,
-  InMemoryChatModel,
   InMemorySpendLedger,
   InMemorySpendCapsStore,
   InMemoryModelCatalogStore,
@@ -28,7 +28,6 @@ import {
   InMemoryQuotaStore,
   InMemoryRunStore,
   InMemoryTicketCostStore,
-  InMemoryWatchdogQueue,
   InMemoryWorkTracker,
 } from "@andy/contracts";
 import { TicketCosts, TicketService, recordCostsOnRunEnd } from "@andy/domain";

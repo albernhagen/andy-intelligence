@@ -10,7 +10,7 @@ import * as toolGroups from "./mcp/tool-groups";
 import { mcpCaller } from "./mcp/test-client";
 import { hashToken, newToken } from "./mcp/tokens";
 import { registerTools, withProjectAccess } from "./mcp/tools";
-import { run, type ToolDeps, type ToolGroup } from "./mcp/tool-deps";
+import { run, type ToolGroup } from "./mcp/tool-deps";
 import {
   CROSS_PROJECT_ROUTES,
   ownerOnlyAccess,
@@ -418,7 +418,7 @@ describe("MCP tools behind the project-access check (AI-252)", () => {
       email: "andy@example.com",
       actor: ANDY,
       projectAccess: access,
-    } as ToolDeps);
+    });
     calls.length = 0;
     return { tools, calls };
   }
@@ -527,11 +527,7 @@ describe("MCP tools behind the project-access check (AI-252)", () => {
     for (const [group, register] of Object.entries(groups)) {
       const { server, tools } = recordingServer();
       const deps = createServices(fullAppDeps());
-      register(
-        server,
-        { ...deps, email: "", actor: ANDY, projectAccess: ownerOnlyAccess() } as ToolDeps,
-        run,
-      );
+      register(server, { ...deps, email: "", actor: ANDY, projectAccess: ownerOnlyAccess() }, run);
       const [name] = [...tools.keys()];
       const body = JSON.stringify({
         jsonrpc: "2.0",

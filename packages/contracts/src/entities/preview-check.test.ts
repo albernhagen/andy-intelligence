@@ -155,7 +155,7 @@ describe("PreviewCheckVerdict", () => {
     const p = previewCheckVerdictFor(["AI-1"]);
     expect(p.safeParse(verdict()).success).toBe(true);
     const foreign = verdict({ tickets: [ticket({ key: "AI-2" })] });
-    expect(messages(foreign, p as never)).toContain("AI-2 is not a ticket in this task");
+    expect(messages(foreign, p)).toContain("AI-2 is not a ticket in this task");
     expect(PreviewCheckVerdict.safeParse(foreign).success).toBe(true);
   });
 });

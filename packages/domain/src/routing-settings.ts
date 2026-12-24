@@ -1,10 +1,10 @@
+import type { ProviderKey } from "@andy/contracts";
 import {
   configChangeId,
   CONFIG_CHANGE_LIST_MAX,
   ConfigChange,
   DEFAULT_ROUTING,
   GLOBAL_ENTITY_ID,
-  ProviderKey,
   WorkTrackerError,
   RoutingConfigInput,
   TIER_HARNESS,

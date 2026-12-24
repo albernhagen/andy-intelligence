@@ -264,7 +264,7 @@ describe("next actions over API and MCP (AI-445)", () => {
     // A new project: the owner gets its setup step; an agent or another reader never does.
     for (const actor of ["agent:run-1", "member:someone"] as const) {
       const { reader, calls } = stubbed();
-      const read = await reader.read("web", actor as never);
+      const read = await reader.read("web", actor);
       expect(read.actions.map((a) => a.kind)).toEqual([]);
       expect(calls).toEqual({ brief: 0, onboarding: 0 });
     }

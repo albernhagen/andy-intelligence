@@ -5,7 +5,7 @@ import { AutoPlanHolds, EpicsToBreakDown } from "./FirstStories";
 
 /** AI-430: an empty board and the inbox say where the first stories come from. */
 
-const roadmap = vi.hoisted(() => ({ data: undefined as unknown, asked: [] as unknown[] }));
+const roadmap = vi.hoisted(() => ({ data: undefined, asked: [] as unknown[] }));
 vi.mock("@/lib/roadmap", () => ({
   useRoadmap: (projectId: string | undefined) => {
     roadmap.asked.push(projectId);

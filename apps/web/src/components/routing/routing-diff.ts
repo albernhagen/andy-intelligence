@@ -74,7 +74,7 @@ function tierSummary(name: string, before: Route[], after: Route[]): string {
     after.every((r) => before.some((b) => sameRoute(b, r))) &&
     before.every((b) => after.some((r) => sameRoute(b, r)));
   if (sameSet) return `${name}: routes reordered`;
-  const first = after.findIndex((r, i) => !before[i] || !sameRoute(r, before[i]!));
+  const first = after.findIndex((r, i) => !before[i] || !sameRoute(r, before[i]));
   const now = after[first]!;
   const was = before[first];
   // Name only the fields that changed, so a harness edit never reads as a model change.

@@ -1,7 +1,7 @@
+import type { Stage } from "@andy/contracts";
 import {
   DEFAULT_ROUTING,
   NewTicket,
-  Stage,
   compareRanks,
   TicketKey,
   WorkTrackerError,

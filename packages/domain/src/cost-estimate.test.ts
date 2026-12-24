@@ -48,7 +48,7 @@ describe("cost estimates (AI-457)", () => {
       ticket("M", "cancelled", 9),
       ticket("M", "done", 9, { type: "epic" }),
       // One agent task reported no cost: the ticket would look cheaper than it was.
-      { ...done("L", 1), summary: { cost: cost(1, 1) } } as BoardTicket,
+      { ...done("L", 1), summary: { cost: cost(1, 1) } },
     ]);
 
     expect(samples).toEqual({ S: [0.5], M: [2], L: [] });

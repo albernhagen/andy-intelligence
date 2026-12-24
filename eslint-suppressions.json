@@ -9,11 +9,6 @@
       "count": 1
     }
   },
-  "apps/api/src/board.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 3
-    }
-  },
   "apps/api/src/chat-service.ts": {
     "@typescript-eslint/require-await": {
       "count": 1
@@ -44,16 +39,6 @@
       "count": 1
     },
     "max-lines-per-function": {
-      "count": 1
-    }
-  },
-  "apps/api/src/dashboard-mcp.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "apps/api/src/dashboard.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
@@ -125,11 +110,6 @@
       "count": 1
     }
   },
-  "apps/api/src/github/settings-rollout.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "apps/api/src/github/settings-rollout.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
@@ -157,11 +137,6 @@
     },
     "max-lines-per-function": {
       "count": 2
-    }
-  },
-  "apps/api/src/history.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "apps/api/src/logo-sanitize.ts": {
@@ -197,9 +172,6 @@
   "apps/api/src/mcp/flow.test.ts": {
     "@typescript-eslint/no-base-to-string": {
       "count": 1
-    },
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 3
     },
     "@typescript-eslint/restrict-template-expressions": {
       "count": 1
@@ -255,16 +227,6 @@
       "count": 1
     }
   },
-  "apps/api/src/mcp/tools-quota.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "apps/api/src/mcp/tools-setup.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "apps/api/src/mcp/tools-tickets.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
@@ -277,20 +239,12 @@
     "@typescript-eslint/no-non-null-assertion": {
       "count": 8
     },
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    },
     "complexity": {
       "count": 2
     }
   },
   "apps/api/src/model-refresh.ts": {
     "@typescript-eslint/prefer-nullish-coalescing": {
-      "count": 1
-    }
-  },
-  "apps/api/src/next-actions.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
@@ -324,16 +278,6 @@
       "count": 2
     }
   },
-  "apps/api/src/project-access.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
-  "apps/api/src/project-reads.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "apps/api/src/push-sender.ts": {
     "@typescript-eslint/require-await": {
       "count": 1
@@ -344,15 +288,7 @@
       "count": 2
     }
   },
-  "apps/api/src/refine-chat.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "apps/api/src/registry-snapshot.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    },
     "@typescript-eslint/prefer-promise-reject-errors": {
       "count": 1
     }
@@ -591,11 +527,6 @@
       "count": 1
     }
   },
-  "apps/web/src/components/routing/StepTiers.tsx": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "apps/web/src/components/routing/TierCard.tsx": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 3
@@ -606,10 +537,7 @@
   },
   "apps/web/src/components/routing/routing-diff.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 3
-    },
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
+      "count": 2
     }
   },
   "apps/web/src/components/routing/routing-errors.ts": {
@@ -617,11 +545,6 @@
       "count": 1
     },
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    }
-  },
-  "apps/web/src/components/setup/FirstStories.test.tsx": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
@@ -805,11 +728,6 @@
       "count": 1
     }
   },
-  "apps/web/src/pages/InboxPage.test.tsx": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
-    }
-  },
   "apps/web/src/pages/InboxPage.tsx": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 2
@@ -969,11 +887,6 @@
       "count": 3
     }
   },
-  "apps/web/src/test/harness.tsx": {
-    "@typescript-eslint/consistent-type-imports": {
-      "count": 1
-    }
-  },
   "apps/web/src/test/pick.ts": {
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 3
@@ -1009,21 +922,11 @@
       "count": 1
     }
   },
-  "packages/contracts/src/ports/index.ts": {
-    "@typescript-eslint/consistent-type-imports": {
-      "count": 1
-    }
-  },
   "packages/contracts/src/ports/work-tracker-support.ts": {
     "complexity": {
       "count": 1
     },
     "max-params": {
-      "count": 1
-    }
-  },
-  "packages/contracts/src/testing/membership.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
@@ -1115,9 +1018,6 @@
     }
   },
   "packages/domain/src/build-dispatch.ts": {
-    "@typescript-eslint/consistent-type-imports": {
-      "count": 1
-    },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 8
     },
@@ -1198,11 +1098,6 @@
       "count": 1
     },
     "max-params": {
-      "count": 1
-    }
-  },
-  "packages/domain/src/cost-estimate.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
@@ -1302,11 +1197,6 @@
       "count": 1
     }
   },
-  "packages/domain/src/epic-state.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "packages/domain/src/epic-state.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 4
@@ -1382,9 +1272,6 @@
   },
   "packages/domain/src/milestone-service.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 4
-    },
-    "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 2
     },
     "max-params": {
@@ -1579,20 +1466,7 @@
       "count": 2
     }
   },
-  "packages/domain/src/route-fallback.dispatch.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "packages/domain/src/route-resolver.ts": {
-    "@typescript-eslint/consistent-type-imports": {
-      "count": 1
-    }
-  },
   "packages/domain/src/routing-settings.ts": {
-    "@typescript-eslint/consistent-type-imports": {
-      "count": 1
-    },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 3
     },
@@ -1736,11 +1610,6 @@
       "count": 1
     }
   },
-  "packages/domain/src/test-executor.ts": {
-    "@typescript-eslint/consistent-type-imports": {
-      "count": 1
-    }
-  },
   "packages/domain/src/ticket-edits.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 2
@@ -1755,9 +1624,6 @@
     }
   },
   "packages/domain/src/tickets.ts": {
-    "@typescript-eslint/consistent-type-imports": {
-      "count": 1
-    },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 2
     },
@@ -1805,11 +1671,6 @@
     },
     "max-params": {
       "count": 1
-    }
-  },
-  "packages/domain/src/waiting-merges.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
     }
   },
   "packages/domain/src/waiting-merges.ts": {
@@ -1898,16 +1759,6 @@
       "count": 1
     }
   },
-  "packages/store/src/converter.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
-  "packages/store/src/notify-flush-queue.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "packages/store/src/spend-ledger.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 5
@@ -1919,11 +1770,6 @@
   "packages/store/src/upgrade.ts": {
     "@typescript-eslint/no-unsafe-assignment": {
       "count": 2
-    }
-  },
-  "packages/store/src/watchdog-queue.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
     }
   },
   "packages/store/src/work-tracker.ts": {

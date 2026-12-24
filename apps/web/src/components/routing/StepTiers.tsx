@@ -7,7 +7,7 @@ type Groups = RoutingConfig["groups"];
 
 const TIER_OPTIONS = [
   { value: "by_size" as StepTier, label: "By size" },
-  ...TierKey.options.map((t) => ({ value: t as StepTier, label: TIER_LABELS[t].name })),
+  ...TierKey.options.map((t) => ({ value: t, label: TIER_LABELS[t].name })),
 ];
 
 /**

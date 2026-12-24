@@ -25,7 +25,7 @@ export class CloudTasksNotifyFlushQueue implements NotifyFlushQueue {
   private readonly client: TaskCreator;
 
   constructor(private readonly options: CloudTasksNotifyFlushQueueOptions) {
-    this.client = options.client ?? (new CloudTasksClient() as unknown as TaskCreator);
+    this.client = options.client ?? new CloudTasksClient();
   }
 
   async schedule(at: string): Promise<void> {

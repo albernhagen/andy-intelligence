@@ -138,8 +138,8 @@ const mergeMutation = vi.hoisted(() => ({
   mutate: vi.fn(),
   isPending: false,
   isError: false,
-  error: null as unknown,
-  data: undefined as unknown,
+  error: null,
+  data: undefined,
 }));
 vi.mock("@/lib/queries", () => ({
   useNeedsYou: () => ({ isPending: false, isError: false, data }),
