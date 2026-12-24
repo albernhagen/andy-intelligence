@@ -1,5 +1,6 @@
 import type { Firestore } from "@google-cloud/firestore";
 import {
+  CONFIG_CHANGE_DECISION_READ_MAX,
   CONFIG_CHANGE_LIST_MAX,
   GLOBAL_ENTITY_ID,
   PLATFORM_FEEDBACK_LIMITS,
@@ -15,6 +16,7 @@ import {
   type CreatePendingOutcome,
 } from "@andy/contracts";
 import { collections, typedCollection } from "./firestore";
+import { warnIfCapped } from "./read-cap";
 
 /**
  * A guard on one pending read (ADR-0028). Pending changes are capped per project on write, so
@@ -200,7 +202,19 @@ export class FirestoreConfigChangeStore implements ConfigChangeStore {
 
   async latestDecision(dedupeKey: string): Promise<ConfigChange | null> {
     // One key's history: a change per proposal, each decided once, so small; sorted in memory.
-    const snap = await this.changes().where("dedupeKey", "==", dedupeKey).get();
+    const snap = await this.changes()
+      .where("dedupeKey", "==", dedupeKey)
+      .limit(CONFIG_CHANGE_DECISION_READ_MAX)
+      .get();
+    warnIfCapped(
+      "config-change-store",
+      "latestDecision",
+      snap.size,
+      CONFIG_CHANGE_DECISION_READ_MAX,
+      {
+        dedupeKey,
+      },
+    );
     const decided = snap.docs.map((d) => d.data()).filter((c) => c.decidedAt !== null);
     decided.sort((a, b) => (b.decidedAt ?? "").localeCompare(a.decidedAt ?? ""));
     return decided[0] ?? null;
