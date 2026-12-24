@@ -610,6 +610,35 @@ describe("ImproveService.pass with repeated problems (AI-1186)", () => {
     expect(missing?.ids).toEqual(["cc-2"]);
   });
 
+  it("GivenMoreProblemsThanTheRankedTop3_WhenTaken_ThenTheUnrankedIdsAreLogged", async () => {
+    const { repeated } = await withWaiting(
+      waiting("cc-a", "kind-a"),
+      waiting("cc-b", "kind-b"),
+      waiting("cc-c", "kind-c"),
+      waiting("cc-d", "kind-d"),
+    );
+    const logs = vi.spyOn(console, "log").mockImplementation(() => {});
+    const { service } = setup({ repeated });
+    await service.pass();
+    const dropped = logs.mock.calls
+      .map((c) => JSON.parse(String(c[0])) as { message: string; ids?: string[] })
+      .find((l) => l.message === "repeated problems taken but not ranked for improve");
+    logs.mockRestore();
+    expect(dropped?.ids).toEqual(["cc-d"]);
+  });
+
+  it("GivenTheWeekRecordFailsAfterTheStart_WhenThePassRuns_ThenNothingIsTakenAndNoSecondTaskStarts", async () => {
+    const { changeStore, repeated } = await withWaiting(waiting("cc-1", "missing-test"));
+    const { service, store, start } = setup({ repeated });
+    vi.spyOn(store, "put").mockRejectedValueOnce(new Error("down"));
+    expect((await service.pass())[0]).toMatchObject({ outcome: "error" });
+    expect(repeated.takeForImprove).not.toHaveBeenCalled();
+    expect(await changeStore.listForImprove("p")).toHaveLength(1);
+    // The claimed week record stops a second start; the problems wait for next week's task.
+    expect((await service.pass())[0]).toMatchObject({ outcome: "recorded" });
+    expect(start).toHaveBeenCalledTimes(1);
+  });
+
   it("GivenLastWeeksRunTookTheProblems_WhenNextWeekStarts_ThenItGetsNoneOfThem", async () => {
     const { changeStore, repeated } = await withWaiting(waiting("cc-1", "missing-test"));
     await setup({ repeated }).service.pass();

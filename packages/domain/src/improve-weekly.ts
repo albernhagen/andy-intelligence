@@ -124,6 +124,24 @@ export function repeatedProblemInputs(waiting: readonly ConfigChange[]): {
   return { candidates, problems, reviewFindingKinds };
 }
 
+/**
+ * The repeated problems outside the ranked top 3, or with no usable key (AI-1186): the run is
+ * told never to add an unranked problem, so these are taken without being fixed. Pure.
+ */
+export function unrankedRepeatedIds(
+  problems: readonly RepeatedProblemData[],
+  candidates: readonly ImproveCandidate[],
+): string[] {
+  const ranked = new Set(rankImproveProblems(candidates).map((c) => `${c.source}\u0000${c.key}`));
+  return problems
+    .filter((p) => {
+      const key = problemKey(p.kind);
+      const source = p.source === "agent_tasks" ? "failure_causes" : "review_finding_kinds";
+      return !key || !ranked.has(`${source}\u0000${key}`);
+    })
+    .map((p) => p.id);
+}
+
 /** Starts an Improve task (`RunService.requestImprove`). */
 export type StartImprove = (projectId: string, prompt: string) => Promise<Run>;
 
@@ -493,6 +511,7 @@ export class ImproveService {
         project.id,
         run.id,
         new Set(repeated.problems.map((p) => p.id)),
+        new Set(unrankedRepeatedIds(repeated.problems, candidates)),
       );
     }
     return { ...base, outcome: "started", runId: run.id };
@@ -556,6 +575,7 @@ export class ImproveService {
     projectId: string,
     runId: string,
     inPrompt: ReadonlySet<string>,
+    unranked: ReadonlySet<string>,
   ) {
     try {
       const taken = await port.takeForImprove(projectId, runId);
@@ -565,6 +585,15 @@ export class ImproveService {
           projectId,
           runId,
           ids: missing,
+        });
+      }
+      // Outside the top 3: taken, not fixed; they wait for the sweep to record them again.
+      const dropped = taken.filter((c) => unranked.has(c.id)).map((c) => c.id);
+      if (dropped.length > 0) {
+        log("WARNING", "repeated problems taken but not ranked for improve", {
+          projectId,
+          runId,
+          ids: dropped,
         });
       }
     } catch (err) {

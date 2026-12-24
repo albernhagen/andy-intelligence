@@ -1,4 +1,5 @@
 import {
+  ConfigChange,
   InMemoryConfigChangeStore,
   InMemoryEpicBreakdownStore,
   InMemoryImproveRunStore,
@@ -586,7 +587,12 @@ describe("weekly system reviews pass (AI-588)", () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
   });
 
-  async function setup(extra: { improveRuns?: InMemoryImproveRunStore } = {}) {
+  async function setup(
+    extra: {
+      improveRuns?: InMemoryImproveRunStore;
+      configChanges?: InMemoryConfigChangeStore;
+    } = {},
+  ) {
     const queue = new InMemoryWatchdogQueue();
     const t = githubApp(
       {},
@@ -624,6 +630,46 @@ describe("weekly system reviews pass (AI-588)", () => {
     expect(await runs.listActive(project.id)).toEqual(
       expect.arrayContaining([expect.objectContaining({ step: "improve", ticketId: null })]),
     );
+  });
+
+  it("GivenAWaitingRepeatedProblem_WhenThePassStartsImprove_ThenTheRealWiringReadsAndTakesIt", async () => {
+    // AI-1186: the `repeated` port built in services/runs.ts from the late config proposals.
+    const improveRuns = new InMemoryImproveRunStore();
+    const configChanges = new InMemoryConfigChangeStore();
+    const { pass, runs, project, tracker } = await setup({ improveRuns, configChanges });
+    await tracker.updateProject(project.id, { runsAtOnce: 5 });
+    const now = new Date().toISOString();
+    await configChanges.recordForImprove(
+      ConfigChange.parse({
+        id: "cc-1",
+        entity: "agent-config",
+        entityId: "AGENTS.md",
+        diff: {
+          source: "review_findings",
+          file: "AGENTS.md",
+          kind: "missing-test",
+          proposedText: "## A rule",
+          pulls: [1, 2, 3].map((number) => ({ repo: REPO, number })),
+          examples: [],
+        },
+        actor: "agent",
+        reason: "repeated",
+        status: "for_improve",
+        createdAt: now,
+        appliedAt: null,
+        projectId: project.id,
+        dedupeKey: `findings:${project.id}:missing-test`,
+        decidedBy: "system",
+        decidedAt: now,
+      }),
+      20,
+    );
+
+    expect((await pass()).status).toBe(200);
+    const [improve] = (await runs.listActive(project.id)).filter((r) => r.step === "improve");
+    expect(improve?.prompt).toContain('"repeatedProblems":[{"id":"cc-1"');
+    expect(await configChanges.listForImprove(project.id)).toEqual([]);
+    expect((await configChanges.get("cc-1"))?.decidedBy).toBe(`agent:${improve?.id}`);
   });
 
   it("GivenTheAppBoots_WhenRoutesRegister_ThenTheNextPassIsQueued", async () => {
