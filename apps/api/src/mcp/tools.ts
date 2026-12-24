@@ -1,6 +1,7 @@
 import type { CriticalBlockersReader } from "../critical-blockers";
 import {
   WorkTrackerError,
+  type CodeHost,
   type EventActor,
   type MergeQueueStore,
   type Ticket,
@@ -241,6 +242,11 @@ export interface ToolDeps {
   mergeHolds?: MergeHoldReader | null;
   /** Merge queues per repo (AI-860), for an epic's queue places in `status`; absent: none shown. */
   mergeQueues?: Pick<MergeQueueStore, "get"> | null;
+  /**
+   * The code host's agent task logs (AI-1176), for `run_log`; null without a connected code host,
+   * absent in unit tests: `run_log` then answers that the log couldn't be read.
+   */
+  runLogs?: Pick<CodeHost, "workflowRunLog"> | null;
   /** Halting blockers (AI-901), in `list_needs_me` and the counts; absent: none. */
   criticalBlockers?: Pick<CriticalBlockersReader, "read"> | null;
   /** MCP `merge_pr` (AI-220); absent or null: no `merge_pr` tool. */
