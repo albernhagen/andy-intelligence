@@ -270,9 +270,78 @@
             "minLength": 0,
             "maxLength": 300,
             "description": "Why your run left it over, and when onlyAndy is true, why only Andy can do it."
+          },
+          "decision": {
+            "type": ["object", "null"],
+            "additionalProperties": false,
+            "description": "Only when onlyAndy is true and the step is a decision for Andy (not a task he does): the question he answers. The platform asks it in his inbox; each option builds or closes the follow-up ticket. null for every other step.",
+            "properties": {
+              "question": {
+                "type": "string",
+                "minLength": 2,
+                "maxLength": 500,
+                "description": "One plain sentence ending in a question mark, e.g. \"Should the step list be sorted alphabetically?\""
+              },
+              "context": {
+                "type": "string",
+                "minLength": 0,
+                "maxLength": 800,
+                "description": "Big picture first: what part of the product it is about and what the answer changes; then what happens today."
+              },
+              "options": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 5,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "description": "The option as Andy would answer it; each label different from the others."
+                    },
+                    "consequence": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 300,
+                      "description": "What choosing it does or costs."
+                    },
+                    "effect": {
+                      "type": "string",
+                      "enum": ["build", "close"],
+                      "description": "build: the follow-up ticket goes to Up next to be built. close: it moves to Done with the answer recorded."
+                    }
+                  },
+                  "required": ["label", "consequence", "effect"]
+                }
+              },
+              "recommendation": {
+                "type": ["object", "null"],
+                "additionalProperties": false,
+                "description": "Your pick, or null when you cannot recommend one.",
+                "properties": {
+                  "answer": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "description": "Exactly the label of one option."
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300,
+                    "description": "Why, in one line."
+                  }
+                },
+                "required": ["answer", "reason"]
+              }
+            },
+            "required": ["question", "context", "options", "recommendation"]
           }
         },
-        "required": ["step", "onlyAndy", "why"]
+        "required": ["step", "onlyAndy", "why", "decision"]
       }
     }
   },

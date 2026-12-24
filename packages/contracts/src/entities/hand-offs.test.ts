@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { HAND_OFF_LIMITS, handOffsOf } from "./hand-offs";
+import { DRAFT_QUESTION_LIMITS, QUESTION_FORMAT_LIMITS } from "./question-format";
 import { BuildOutput } from "./index";
 
 const schema = JSON.parse(
@@ -17,7 +18,19 @@ describe("hand-offs (AI-989)", () => {
     expect(h.maxItems).toBe(HAND_OFF_LIMITS.max);
     expect(h.items.properties.step.maxLength).toBe(HAND_OFF_LIMITS.step);
     expect(h.items.properties.why.maxLength).toBe(HAND_OFF_LIMITS.why);
-    expect(h.items.required).toEqual(["step", "onlyAndy", "why"]);
+    expect(h.items.required).toEqual(["step", "onlyAndy", "why", "decision"]);
+    const d = h.items.properties.decision;
+    expect(d.properties.question.maxLength).toBe(DRAFT_QUESTION_LIMITS.question);
+    expect(d.properties.context.maxLength).toBe(QUESTION_FORMAT_LIMITS.context);
+    expect(d.properties.options.minItems).toBe(2);
+    expect(d.properties.options.maxItems).toBe(DRAFT_QUESTION_LIMITS.options);
+    const option = d.properties.options.items.properties;
+    expect(option.label.maxLength).toBe(QUESTION_FORMAT_LIMITS.label);
+    expect(option.consequence.maxLength).toBe(QUESTION_FORMAT_LIMITS.consequence);
+    expect(option.effect.enum).toEqual(["build", "close"]);
+    expect(d.properties.recommendation.properties.reason.maxLength).toBe(
+      QUESTION_FORMAT_LIMITS.reason,
+    );
   });
 
   it("GivenNoHandOffs_WhenABuildResultIsRead_ThenItIsAnEmptyList", () => {
@@ -67,5 +80,56 @@ describe("hand-offs (AI-989)", () => {
     }));
     expect(handOffsOf(many)).toHaveLength(HAND_OFF_LIMITS.max);
     expect(handOffsOf("nope")).toEqual([]);
+  });
+
+  describe("AI-1221: a decision for Andy", () => {
+    const decision = {
+      question: "Should the step list be sorted alphabetically?",
+      context: "The build page lists steps in the order callers rely on.",
+      options: [
+        { label: "Sort them", consequence: "Callers need updating.", effect: "build" },
+        { label: "Keep the order", consequence: "Nothing changes.", effect: "close" },
+      ],
+      recommendation: { answer: "Keep the order", reason: "Callers rely on it." },
+    };
+    const step = (d: unknown, onlyAndy = true) =>
+      handOffsOf([{ step: "Decide the sort order", onlyAndy, why: "", decision: d }])[0]!;
+
+    it("GivenAWellFormedDecision_WhenRead_ThenItIsKept", () => {
+      expect(step(decision).decision).toEqual(decision);
+    });
+
+    it("GivenNoRecommendation_WhenRead_ThenItIsKeptWithNone", () => {
+      expect(step({ ...decision, recommendation: null }).decision?.recommendation).toBeNull();
+    });
+
+    it.each([
+      ["no question mark", { ...decision, question: "Sort the steps" }],
+      ["one option", { ...decision, options: [decision.options[0]] }],
+      [
+        "a recommendation that is no option",
+        { ...decision, recommendation: { answer: "Maybe", reason: "r" } },
+      ],
+      [
+        "text over its cap",
+        { ...decision, context: "x".repeat(QUESTION_FORMAT_LIMITS.context + 1) },
+      ],
+      [
+        "an unknown effect",
+        { ...decision, options: [decision.options[0], { ...decision.options[1], effect: "run" }] },
+      ],
+      [
+        "two options with one label",
+        { ...decision, options: [decision.options[0], decision.options[0]] },
+      ],
+    ])("GivenADecisionWith%s_WhenRead_ThenTheStepStaysAPlainStep", (_, bad) => {
+      const read = step(bad);
+      expect(read.step).toBe("Decide the sort order");
+      expect(read.decision).toBeUndefined();
+    });
+
+    it("GivenADecisionOnAPlatformStep_WhenRead_ThenItIsDropped", () => {
+      expect(step(decision, false).decision).toBeUndefined();
+    });
   });
 });

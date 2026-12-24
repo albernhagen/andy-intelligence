@@ -372,6 +372,14 @@ export class TicketQuestions extends TicketMoves {
     actor: EventActor,
   ): Promise<Question> {
     const question = await this.tracker.answerQuestion(questionId, answer, via, actor);
+    if (isLeftoverDecision(question)) await this.settleDecision(question, actor);
+    else await this.afterAnswer(question);
+    await this.answered?.(question, actor);
+    return question;
+  }
+
+  /** Re-checks the answered question's ticket: its flag, the Ready checklist and the next move. */
+  protected async afterAnswer(question: Question): Promise<void> {
     const ticket = await this.require(question.projectId, question.ticketId);
     const open = await this.openQuestionCount(ticket.id);
     const dor = checkDor(ticket, open);
@@ -424,8 +432,65 @@ export class TicketQuestions extends TicketMoves {
       // Refine waits for the last answer by itself; a freed slot may ask a held gap (AI-75).
       await this.dispatchNext?.(ticket.projectId);
     }
-    await this.answered?.(question, actor);
-    return question;
+  }
+
+  /**
+   * AI-1221: Andy's answer to a build's leftover decision does what its option says. `build` puts
+   * the ticket in Up next (refine runs first, since it has no Ready fields); `close` moves it to
+   * Done with the answer as the move's reason. An answer that is none of the options can't be
+   * acted on, so the ticket stays flagged as a step for Andy saying what he answered. Only a ticket
+   * still in Backlog is moved: one Andy moved meanwhile keeps his move, and the answer stands.
+   */
+  protected async settleDecision(question: Question, actor: EventActor): Promise<void> {
+    const ticket = await this.require(question.projectId, question.ticketId);
+    const open = await this.openQuestionCount(ticket.id);
+    const answer = question.answer ?? "";
+    const effect = question.choices.find((c) => c.label === answer)?.effect ?? null;
+    if (ticket.stage !== "backlog" || open > 0) {
+      await this.tracker.updateTicket(
+        ticket.projectId,
+        ticket.id,
+        { fields: questionsFlag(open > 0, this.now()) },
+        "system",
+      );
+      return;
+    }
+    if (effect === "build") {
+      if (ticket.upNextRank === null) {
+        await this.enterUpNext(ticket, await this.endOfUpNext(ticket.projectId), actor);
+        await this.dispatchNext?.(ticket.projectId);
+      }
+      log("INFO", "leftover decision sent to up next", { ticket: ticket.key });
+      return;
+    }
+    if (effect === "close") {
+      const reason = `Decided: ${answer}`.slice(0, 500);
+      const cleared = await this.tracker.updateTicket(
+        ticket.projectId,
+        ticket.id,
+        { fields: { needsAttention: false }, ifUpdatedAt: ticket.updatedAt },
+        "system",
+      );
+      // Done isn't Backlog's next stage, so the move is forced; the reason records the answer.
+      await this.writeMove(cleared, "done", actor, true, reason);
+      log("INFO", "leftover decision closed", { ticket: ticket.key });
+      return;
+    }
+    await this.tracker.updateTicket(
+      ticket.projectId,
+      ticket.id,
+      {
+        fields: {
+          needsAttention: true,
+          needsYouReason: systemReasonOf(
+            "todo",
+            `You answered "${answer}", which is none of the options, so nothing moved: move this ticket to Up next to build it, or to Done.`,
+            this.now(),
+          ),
+        },
+      },
+      "system",
+    );
   }
 
   /**
@@ -446,6 +511,11 @@ export class TicketQuestions extends TicketMoves {
       });
     }
   }
+}
+
+/** A build's leftover decision (AI-1221): a question whose options say what they do. */
+export function isLeftoverDecision(question: Pick<Question, "choices">): boolean {
+  return question.choices.some((c) => c.effect !== undefined);
 }
 
 /** Whether a `fields_changed` event's data turned an assumption to accepted (AI-1088). */
