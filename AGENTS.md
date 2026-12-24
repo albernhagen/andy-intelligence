@@ -52,9 +52,9 @@ Code and architecture docs disagree? Ask which is wrong; fix neither silently. A
 ## Security (ADR-0025, ARCHITECTURE §9.1)
 
 - Every PR gets security scans and a security-review agent (`platform/procedures/security-review.md`); fix high/critical findings or ask Andy to label `security-accepted`.
-- Changed a trust boundary, entry point, credential, or IAM grant? Update its area file in `docs/security/` and its risk file in `docs/security/risks/`.
+- Changed a trust boundary, entry point, credential, or IAM grant? Update its area file in `docs/security/` and add or edit its risk file in `docs/security/risks/`.
 - Answer every adversarial-review finding: fixed (commit) or why not (ADR-0026, `docs/runbooks/adversarial-review.md`). Only a fix clears a `blocker`; if you disagree, ask Andy for `review-accepted`; never argue a reviewer out of one.
 - Caps (ADR-0191): on automatic or risky spend and on reads before fan-out.
 - Authz: check the caller's access on every project read or written, lists and counts too.
 - Built a guardrail (check, hook, scan, cap, alert, repo setting)? Make it carryable (ADR-0038, BUILD-PROMPT §5); say how managed projects get it in ARCHITECTURE §8.1 and the PR's `Managed projects` (ADR-0031).
-- Workflows: third-party actions pinned to commit SHAs, no `pull_request_target`, fewest permissions; untrusted `${{ }}` text reaches `run:` only via `env:`.
+- Workflows: SHA-pinned third-party actions, no `pull_request_target`, fewest permissions; untrusted `${{ }}` text reaches `run:` only via `env:`.
