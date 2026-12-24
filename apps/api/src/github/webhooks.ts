@@ -31,7 +31,6 @@ import {
   type TaskEvalCandidates,
   type DeployFixes,
   type UnownedPullRequests,
-  type FileLeases,
   tagReleaseOnMerge,
   type TicketService,
 } from "@andy/domain";
@@ -50,6 +49,7 @@ import { asCaller, noteCaller, noteProject } from "../read-meter";
 import type { RouteModule } from "../services";
 import { gitHubQuotaLow } from "./call-meter";
 import { autoOffer, bounded, bumpCheck, hourlySweeps, writeCard } from "./webhook-bounded";
+import { leaseDeps, type LeaseDeps } from "./webhook-leases";
 import { ConnectedCodeHost } from "./connection";
 import { BASELINE_SOURCE } from "./registration";
 import { BaselineSettingsService } from "./baseline-settings";
@@ -76,7 +76,7 @@ export const WEBHOOK_RATE_LIMIT = 300;
 export const REPO_INDEX_TTL_MS = 60_000;
 
 /** AI-884: `onPullRequestForEvals` starts a task eval run on a platform PR (`EvalRunDeps`). */
-export interface WebhookDeps extends EvalRunDeps {
+export interface WebhookDeps extends EvalRunDeps, LeaseDeps {
   /** The webhook secret, or null before GitHub is connected (deliveries then get 503). */
   secret: () => Promise<string | null>;
   /**
@@ -189,8 +189,6 @@ export interface WebhookDeps extends EvalRunDeps {
    * naming no ticket cancels its owner ticket. Never throws. Off when unset.
    */
   unownedPrs?: Pick<UnownedPullRequests, "maybeSweep" | "closed"> | null;
-  /** File leases a merged or closed PR releases (ADR-0307); an open PR's narrow (AI-1168). */
-  fileLeases?: Pick<FileLeases, "release" | "narrow"> | null;
   now?: () => Date;
 }
 
@@ -244,7 +242,8 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
   const queue = deps.mergeQueue ?? null;
   const { codeHost, tracker, runs, fileLeases } = deps;
   gate.leases = fileLeases ?? null; // AI-1182: a PR only Andy merges holds no lease.
-  const touchesCheck = new PrTouchesCheck(codeHost, tracker, runs, fileLeases ?? null);
+  const wake = (gate.wake = deps.wakeBuildQueue ?? null); // AI-1232: a freed lease starts the next.
+  const touchesCheck = new PrTouchesCheck(codeHost, tracker, runs, fileLeases ?? null, wake);
   const notes = deps.releaseNotes
     ? new ReleaseNoteRecorder(deps.codeHost, deps.tracker, deps.releaseNotes, now, deps.runs)
     : null;
@@ -791,7 +790,7 @@ export const publicRoutes: RouteModule = (app, s) => {
     evalCandidates: s.evalCandidates,
     deployFixes: s.deployFixes,
     unownedPrs: s.unownedPrs,
-    fileLeases: s.fileLeases,
+    ...leaseDeps(s),
     prCards: new PrSummaryCards({
       tracker: s.tracker,
       runs: s.deps.runs,

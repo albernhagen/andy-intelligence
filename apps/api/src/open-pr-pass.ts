@@ -28,6 +28,7 @@ export function openPrPass(s: Services): OpenPrPass | null {
     false,
   );
   gate.leases = s.fileLeases; // AI-1182: a PR only Andy merges holds no lease.
+  gate.wake = s.wakeSoon; // AI-1232: a freed lease lets a waiting Ready ticket start now.
   return new OpenPrPass({
     tracker: s.tracker,
     host,

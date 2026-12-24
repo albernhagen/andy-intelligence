@@ -50,8 +50,14 @@ describe("PrTouchesCheck", () => {
   let comments: string[];
   let check: PrTouchesCheck;
   let narrowed: string[][];
+  let narrows: boolean;
+  let wakes: string[];
+  let wakeError: Error | null;
 
   beforeEach(() => {
+    narrows = true;
+    wakes = [];
+    wakeError = null;
     run = { ...baseRun };
     files = { items: [], complete: true };
     listError = null;
@@ -81,8 +87,12 @@ describe("PrTouchesCheck", () => {
       {
         narrow: async (_p: string, _t: string, changed: readonly string[]) => {
           narrowed.push([...changed]);
-          return true;
+          return narrows;
         },
+      },
+      async (projectId: string) => {
+        if (wakeError) throw wakeError;
+        wakes.push(projectId);
       },
     );
   });
@@ -140,6 +150,27 @@ describe("PrTouchesCheck", () => {
     await check.check(event(), project);
     listError = new Error("rate limited");
     await check.check(event(), project);
+    expect(narrowed).toHaveLength(1);
+  });
+
+  it("GivenALeaseNarrowed_WhenChecked_ThenTheProjectsBuildQueueIsWoken (AI-1232)", async () => {
+    files.items = [{ path: "apps/web/a.ts", previousPath: null }];
+    await check.check(event(), project);
+    expect(wakes).toEqual(["p1"]);
+  });
+
+  it("GivenALeaseAlreadyNarrowed_WhenChecked_ThenNoWake (AI-1232)", async () => {
+    narrows = false;
+    files.items = [{ path: "apps/web/a.ts", previousPath: null }];
+    await check.check(event(), project);
+    expect(narrowed).toHaveLength(1);
+    expect(wakes).toEqual([]);
+  });
+
+  it("GivenAWakeThatFails_WhenChecked_ThenTheCheckStillFinishes (AI-1232)", async () => {
+    wakeError = new Error("queue down");
+    files.items = [{ path: "apps/web/a.ts", previousPath: null }];
+    expect(await check.check(event(), project)).toEqual({ result: "ok", commented: false });
     expect(narrowed).toHaveLength(1);
   });
 

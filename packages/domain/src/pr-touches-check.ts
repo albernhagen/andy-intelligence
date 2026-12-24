@@ -29,6 +29,8 @@ export class PrTouchesCheck {
     private readonly tracker: Pick<WorkTracker, "getTicket" | "addComment">,
     private readonly runs: Pick<RunStore, "get" | "update">,
     private readonly leases: Pick<FileLeases, "narrow"> | null = null,
+    /** AI-1232: wakes the project's build queue after a narrow frees files; null: no wake. */
+    private readonly wake: ((projectId: string) => Promise<unknown>) | null = null,
   ) {}
 
   async check(event: CodeHostEvent, project: Project): Promise<TouchesOutcome> {
@@ -41,7 +43,10 @@ export class PrTouchesCheck {
     const { state, outside, changed } = scan;
     if (changed && this.leases) {
       // A failed write keeps the lease as it was: it only delays other builds.
-      await this.leases.narrow(ticket.projectId, ticket.id, changed).catch(() => false);
+      const narrowed = await this.leases
+        .narrow(ticket.projectId, ticket.id, changed)
+        .catch(() => false);
+      if (narrowed) await this.wakeQueue(ticket.projectId, number);
     }
     const shown = outside.slice(0, MAX_STORED);
     // One comment per change of result: later heads and rechecks of the same finding stay quiet.
@@ -56,6 +61,23 @@ export class PrTouchesCheck {
     }
     await this.tracker.addComment(ticket.projectId, ticket.id, body, "system");
     return { result: state, commented: true };
+  }
+
+  /** A failed wake keeps the narrowed lease: the next dispatch starts the waiting ticket. */
+  private async wakeQueue(projectId: string, pr: number): Promise<void> {
+    try {
+      await this.wake?.(projectId);
+    } catch (err) {
+      console.log(
+        JSON.stringify({
+          severity: "ERROR",
+          message: "build queue not woken after lease narrow",
+          component: "pr-touches-check",
+          pr,
+          error: String(err),
+        }),
+      );
+    }
   }
 
   /** The agent run and ticket an open PR event belongs to; null for anything else. */
