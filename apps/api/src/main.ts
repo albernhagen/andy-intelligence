@@ -83,7 +83,9 @@ async function main() {
   logGitHubCalls();
   // AI-1060: and per project and day, stored for Insights at each flush.
   const codeHostCallDays = new FirestoreCodeHostCallDayStore(db);
-  storeCallDaysIn(codeHostCallDays);
+  const tracker = new FirestoreWorkTracker(db);
+  // AI-1132: only existing projects keep their own count; others add to the platform row.
+  storeCallDaysIn(codeHostCallDays, async () => (await tracker.listProjects()).map((p) => p.id));
   // MCP is on only when the public URL is set (it is the OAuth issuer and resource).
   const publicUrl = process.env.PUBLIC_URL?.replace(/\/+$/, "");
   // Run watchdog (M1.6b): on when its queue and invoker are set; tasks target the public URL.
@@ -141,7 +143,7 @@ async function main() {
       projectId,
     },
     readsCountedAtSource: true,
-    tracker: new FirestoreWorkTracker(db),
+    tracker,
     runs: new FirestoreRunStore(db),
     quota: new FirestoreQuotaStore(db),
     // AI-841 (ADR-0363): each project bump also publishes the signal a browser may listen to.

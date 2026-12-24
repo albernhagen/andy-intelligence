@@ -53,11 +53,31 @@ const tallies = new Map<string, Tally>();
 const pendingDays = new Map<string, CodeHostCallDay>();
 let callDays: Pick<CodeHostCallDayStore, "add"> | null = null;
 let storing = false;
+let listProjectIds: (() => Promise<string[]>) | null = null;
+let knownProjects: { ids: Set<string>; at: number } | null = null;
 
-/** Where the daily counts are stored (`main.ts`); null (tests, local) keeps none. */
-export function storeCallDaysIn(store: Pick<CodeHostCallDayStore, "add"> | null): void {
+/** How long the project list is reused (AI-1132): a flush reads it at most this often. */
+export const PROJECT_LIST_MS = 5 * 60_000;
+
+/**
+ * Where the daily counts are stored (`main.ts`); null (tests, local) keeps none. With
+ * `projectIds`, a count whose project id isn't in that list is added to the platform row (AI-1132).
+ */
+export function storeCallDaysIn(
+  store: Pick<CodeHostCallDayStore, "add"> | null,
+  projectIds: (() => Promise<string[]>) | null = null,
+): void {
   callDays = store;
+  listProjectIds = projectIds;
+  knownProjects = null;
   pendingDays.clear();
+}
+
+/** The known project ids, cached for `PROJECT_LIST_MS`; throws when the list can't be read. */
+async function projectIdSet(list: () => Promise<string[]>): Promise<Set<string>> {
+  if (knownProjects && Date.now() - knownProjects.at < PROJECT_LIST_MS) return knownProjects.ids;
+  knownProjects = { ids: new Set(await list()), at: Date.now() };
+  return knownProjects.ids;
 }
 
 /**
@@ -87,10 +107,22 @@ const dayOf = (t: Date) =>
  */
 export async function storeCallDays(): Promise<void> {
   if (!callDays || storing || pendingDays.size === 0) return;
-  const batch = [...pendingDays.values()];
-  pendingDays.clear();
   storing = true;
+  let batch: CodeHostCallDay[] = [];
   try {
+    // Without the project list, wait: a made-up id must not get a row of its own.
+    const known = listProjectIds ? await projectIdSet(listProjectIds) : null;
+    // Unknown ids fold into the platform row (the batch stays small: the map is capped).
+    const folded = new Map<string, CodeHostCallDay>();
+    for (const c of pendingDays.values()) {
+      const id = c.projectId !== null && known && !known.has(c.projectId) ? null : c.projectId;
+      const key = `${id ?? ""}|${c.day}`;
+      const e = folded.get(key) ?? { projectId: id, day: c.day, calls: 0 };
+      e.calls += c.calls;
+      folded.set(key, e);
+    }
+    batch = [...folded.values()];
+    pendingDays.clear();
     await callDays.add(batch);
   } catch (err) {
     for (const c of batch) addPending(c.projectId, c.day, c.calls);
