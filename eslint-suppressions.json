@@ -373,20 +373,6 @@
       "count": 1
     }
   },
-  "apps/api/src/services.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 2
-    },
-    "complexity": {
-      "count": 1
-    },
-    "max-lines": {
-      "count": 1
-    },
-    "max-lines-per-function": {
-      "count": 1
-    }
-  },
   "apps/api/src/settings-parity.ts": {
     "complexity": {
       "count": 1
