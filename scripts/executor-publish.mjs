@@ -12,7 +12,8 @@
 // this file keeps the `publish` job and the command line, and re-exports every helper name it
 // exported before the split, so importers keep using this path.
 //
-// Usage: executor-publish.mjs publish | sync | install-drift | drop-placeholders
+// Usage: executor-publish.mjs publish | sync | fix | improve | install-drift | drop-placeholders
+//   improve (AI-1189, ADR-0535): executor-publish-improve.mjs, one branch and PR per fix.
 //   install-drift (sync merge step): NUL-separated paths on stdin; prints the install inputs among them.
 //   drop-placeholders (agent job, before the change is collected): env WORKSPACE, MANIFEST.
 //   sync (AI-72, ADR-0083; checkout at the PR head with history): env PATCH (may be absent),
@@ -29,6 +30,7 @@ import { appendFileSync, readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { pullRequest } from "./executor-publish-body.mjs";
 import { publishFix } from "./executor-publish-fix.mjs";
+import { publishImprove } from "./executor-publish-improve.mjs";
 import {
   BRANCH,
   PublishRefused,
@@ -99,6 +101,13 @@ export {
   toolingFiles,
 } from "./executor-publish-paths.mjs";
 export { publishSync } from "./executor-publish-sync.mjs";
+export {
+  IMPROVE_FIXES_MAX,
+  improveBranch,
+  improvePullRequest,
+  publishImprove,
+  splitFixes,
+} from "./executor-publish-improve.mjs";
 
 /**
  * Whether the PR may target `base`: only the default branch (AI-769 removed `epic/<KEY>` bases).
@@ -250,13 +259,14 @@ async function main() {
     }
     return;
   }
-  if (command !== "publish" && command !== "sync" && command !== "fix") {
+  const jobs = { publish, sync: publishSync, fix: publishFix, improve: publishImprove };
+  if (!Object.hasOwn(jobs, command)) {
     throw new Error(
-      "usage: executor-publish.mjs publish | sync | fix | install-drift | drop-placeholders",
+      "usage: executor-publish.mjs publish | sync | fix | improve | install-drift | drop-placeholders",
     );
   }
   try {
-    await (command === "sync" ? publishSync : command === "fix" ? publishFix : publish)({
+    await jobs[command]({
       env,
       git: gitRunner(process.cwd()),
       emit: (line) => process.stdout.write(`${line}\n`),

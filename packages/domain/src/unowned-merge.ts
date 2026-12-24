@@ -9,6 +9,7 @@ import type {
   Ticket,
   WorkTracker,
 } from "@andy/contracts";
+import { isImproveBranch } from "./improve-prs";
 import { ticketKeyFor } from "./pull-requests";
 import { isOwnerTicketFor, unownedKind } from "./unowned-prs";
 import { isNewer, manifestBumps, versionNumbers } from "./unowned-prs-supersede";
@@ -25,6 +26,8 @@ import { isNewer, manifestBumps, versionNumbers } from "./unowned-prs-supersede"
  *   its update-from-main commits (ADR-0246) aren't its author's;
  * - a bot's PR merges on its own only when Dependabot opened it and it is in the `npm` class:
  *   every change a patch, or a minor of a 1.0+ package, in package.json files and lockfiles only.
+ *
+ * An Improve PR (`improve/` branch, ADR-0535) never merges on its own.
  *
  * Anything else, or a fact that can't be read, leaves it for Andy (`bot_merge_class`), which
  * his Merge button waives like his other reasons (ADR-0157).
@@ -93,6 +96,8 @@ export function unownedMergeMiss(projectKey: string, facts: UnownedFacts): strin
   const { listed, commits, patches } = facts;
   const kind = listed ? unownedKind(projectKey, listed) : null;
   if (!listed || !kind) return "who opened it couldn't be read";
+  // ADR-0535: an Improve PR is always Andy's merge, whatever its commits look like.
+  if (isImproveBranch(listed.headRef)) return "an Improve PR is always Andy's merge";
   if (kind === "session") return null;
   if (kind === "bot" && listed.author !== DEPENDABOT_LOGIN) {
     return "only Dependabot's PRs merge on their own";

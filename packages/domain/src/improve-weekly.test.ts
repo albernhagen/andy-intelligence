@@ -12,6 +12,7 @@ import {
   ImproveService,
   improveProblems,
   shareImproveFixes,
+  withPullRequests,
 } from "./improve-weekly";
 
 const NOW = new Date("2026-12-23T12:00:00.000Z");
@@ -364,6 +365,43 @@ describe("improveProblems", () => {
       { project: "o/p", platform: "o/platform" },
     );
     expect(p).toMatchObject({ repo: "o/p", keptPaths: [".github/workflows/ci.yml"] });
+  });
+});
+
+describe("withPullRequests (AI-1189)", () => {
+  it("GivenAFixDroppedAsCovered_WhenPrsAreMatched_ThenEachKeepsItsOwnPlace", () => {
+    const all = [fix(1), fix(2), fix(3)] as never[];
+    const kept = [all[0], all[2]] as never[];
+    const problems = improveProblems(
+      { fixes: kept },
+      {
+        project: "o/p",
+        platform: "o/platform",
+      },
+    );
+    const prs = [
+      { fix: 1, number: 21 },
+      { fix: 2, number: 22 },
+      { fix: 3, number: 23 },
+    ];
+    expect(withPullRequests(all, kept, problems, prs, "o/p").map((p) => p.pullRequest)).toEqual([
+      { repo: "o/p", number: 21 },
+      { repo: "o/p", number: 23 },
+    ]);
+  });
+
+  it("GivenAFixForAnotherRepo_WhenPrsAreMatched_ThenNoPrIsRecordedOnIt", () => {
+    const all = [fix(1, { scope: "platform" })] as never[];
+    const problems = improveProblems(
+      { fixes: all },
+      {
+        project: "o/p",
+        platform: "o/platform",
+      },
+    );
+    expect(withPullRequests(all, all, problems, [{ fix: 1, number: 5 }], "o/p")[0]).toMatchObject({
+      pullRequest: null,
+    });
   });
 });
 

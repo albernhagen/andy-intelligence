@@ -300,7 +300,7 @@ describe("sync steps of the executor workflow", () => {
     expect(WORKFLOW).toContain(
       "branch: ${{ steps.push.outputs.branch || steps.sync.outputs.branch || steps.fix.outputs.branch }}",
     );
-    expect(WORKFLOW).toContain("build | sync | fix) read_only=false ;;");
+    expect(WORKFLOW).toContain("build | sync | fix | improve) read_only=false ;;");
   });
 
   it("GivenTheChecksStep_WhenRead_ThenItRunsInTheSandboxWithTheScrubAndOnlyAfterTheAgentSynced", () => {

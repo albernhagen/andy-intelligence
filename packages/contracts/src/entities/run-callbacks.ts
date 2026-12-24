@@ -103,6 +103,20 @@ export const RunReportRequest = z.object({
   pullRequest: z.string().max(500).nullable().optional(),
   /** Build: tooling or dependency files the change touches (flagged on the PR). */
   toolingFiles: z.array(z.string().max(300)).max(50).optional(),
+  /**
+   * AI-1189 (ADR-0535): an Improve task's PRs, one per published fix: `fix` is the fix's place in
+   * the agent's result (1 to 3), `number` the PR it opened in the run's repo, on the branch
+   * `improve/<runId>/<fix>`. The control plane records each on the week's Improve run.
+   */
+  improvePullRequests: z
+    .array(
+      z.strictObject({
+        fix: z.number().int().min(1).max(3),
+        number: z.number().int().positive(),
+      }),
+    )
+    .max(3)
+    .optional(),
   /** Sync: the PR already contained the default branch, so the agent didn't run (AI-72). */
   alreadyCurrent: z.boolean().optional(),
   /**

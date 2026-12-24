@@ -156,6 +156,7 @@ function changeRecordServices({ deps, now, host, autopilot, autopilotLog }: Read
         configChanges: deps.configChanges ?? null,
         tracker: deps.tracker,
         runs: deps.runs,
+        improveRuns: deps.improveRuns ?? null,
         findings: deps.reviewFindings ?? noReviewFindings,
         now,
       })

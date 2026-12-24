@@ -16,16 +16,17 @@ describe("task limits", () => {
       .find((l) => l.includes("timeout-minutes:") && l.includes("'build' && 55"));
     expect(line).toBeDefined();
     expect(line).toContain(
-      "needs.context.outputs.step == 'build' && 55 || ((needs.context.outputs.step == 'sync' || needs.context.outputs.step == 'fix') && 40) || (needs.context.outputs.step == 'summarize' && 10) || (needs.context.outputs.step == 'verify' && 20) || 25",
+      "needs.context.outputs.step == 'build' && 55 || ((needs.context.outputs.step == 'sync' || needs.context.outputs.step == 'fix' || needs.context.outputs.step == 'improve') && 40) || (needs.context.outputs.step == 'summarize' && 10) || (needs.context.outputs.step == 'verify' && 20) || 25",
     );
     expect([
       agentStepMinutes("build"),
       agentStepMinutes("sync"),
       agentStepMinutes("fix"),
+      agentStepMinutes("improve"),
       agentStepMinutes("summarize"),
       agentStepMinutes("verify"),
       agentStepMinutes("refine"),
-    ]).toEqual([55, 40, 40, 10, 20, 25]);
+    ]).toEqual([55, 40, 40, 40, 10, 20, 25]);
   });
 
   it("GivenABuild_WhenItsPromptIsServed_ThenItEndsWithItsTurnCapAndMinutes", () => {

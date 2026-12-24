@@ -133,6 +133,8 @@ export interface RunResult {
   evalGrade?: unknown;
   /** AI-1195: the commit the executor checked out before the agent ran; absent: unknown. */
   startSha?: string | null | undefined;
+  /** AI-1189: an Improve task's PRs, by the fix's place in its result (1 to 3). */
+  improvePullRequests?: { fix: number; number: number }[] | undefined;
 }
 
 /** A build's error when it finished with a valid result and no PR (AI-718 reads it). */

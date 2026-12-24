@@ -8,7 +8,8 @@ import { VERIFY_CAP_MINUTES } from "@andy/contracts";
  */
 export function agentStepMinutes(step: string): number {
   if (step === "build") return 55;
-  if (step === "sync" || step === "fix") return 40;
+  // AI-1189: an Improve task edits for its fixes, as long as a fix run.
+  if (step === "sync" || step === "fix" || step === "improve") return 40;
   if (step === "summarize") return 10;
   if (step === "verify") return VERIFY_CAP_MINUTES;
   return 25;

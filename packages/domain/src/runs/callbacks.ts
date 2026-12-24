@@ -6,6 +6,7 @@ import {
   type VerifyTarget,
   type Run,
   type RunEvalCase,
+  type RunStep,
 } from "@andy/contracts";
 import { PROVIDER_BILLING } from "../provider-billing";
 import { branchFor } from "../builds";
@@ -13,6 +14,9 @@ import { withTaskLimits } from "../task-limits";
 import { DomainError } from "../errors";
 import { helperAllowance, type RunContext, EDITING_STEPS, type RunCaller, log } from "./shared";
 import { RunPreviewChecks } from "./preview-checks";
+
+/** The steps whose executor gets one repo token to push (ADR-0063; AI-1189 adds `improve`). */
+const PUSH_STEPS: readonly RunStep[] = ["build", "sync", "fix", "improve"];
 
 /** What a running task asks for: its instructions (context) and its one-time push grant. */
 export abstract class RunCallbacks extends RunPreviewChecks {
@@ -181,10 +185,11 @@ export abstract class RunCallbacks extends RunPreviewChecks {
       log("WARNING", "push token request for an eval task", { runId });
       throw new DomainError("forbidden", `run ${runId} is an eval task; eval tasks never push`);
     }
-    if (run.step !== "build" && run.step !== "sync" && run.step !== "fix") {
+    // AI-1189 (ADR-0535): an Improve task pushes its fixes' `improve/<runId>/<n>` branches.
+    if (!PUSH_STEPS.includes(run.step)) {
       throw new DomainError(
         "forbidden",
-        `run ${runId} is a ${run.step} run; only build, update-from-main and fix runs push`,
+        `run ${runId} is a ${run.step} run; only build, update-from-main, fix and Improve runs push`,
       );
     }
     if (run.status !== "running")
