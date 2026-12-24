@@ -4,9 +4,8 @@ import type { ChatAnchorRef, DoAllCluster } from "@andy/contracts";
 import {
   adviceLine,
   needsYouAdvice,
-  needsYouDecisions,
+  inboxDecisions,
   requiredOpenOf,
-  type RoutineCluster,
   type WhyYouItem,
 } from "@andy/domain";
 import { ChatAboutThis } from "@/components/chat-opener";
@@ -36,13 +35,12 @@ import { useAutoPlanOnMount } from "@/lib/auto-plan";
 import { Loading, QueryError } from "@/components/Status";
 import { Button } from "@/components/ui/button";
 import { useWaitingCounts } from "@/components/useWaitingCounts";
-import { countIn, groupCountIn, inboxCards, NEEDS_YOU_GROUPS, summaryIn } from "@/lib/needs-you";
+import { countIn, groupCountIn, inboxCards, NEEDS_YOU_GROUPS } from "@/lib/needs-you";
 import { useNeedsYou, useProjects } from "@/lib/queries";
 import { showsError } from "@/lib/live";
 import { useIsPhone } from "@/lib/use-phone";
 import { cn } from "@/lib/utils";
 import {
-  decisionRow,
   entryKey,
   entryTitle,
   inboxEntries,
@@ -126,17 +124,22 @@ export function InboxPage() {
   // Every row with an action, as the header, side nav and What's next count them (AI-539); the
   // auto-plan cap notice is no row of its own (its epics are listed under "to break down").
   const count = counts ? countIn(counts, projectId) : 0;
-  // AI-1051: the ranked decisions above the list, from its rows; routine clusters the list
-  // doesn't show row by row (config proposals, epics to break down) come from the counts.
-  const counted: Partial<Record<RoutineCluster, number>> = {};
-  if (counts)
-    for (const l of summaryIn(counts, projectId).lines)
-      if (l.kind === "routine") counted[l.id as RoutineCluster] = l.count;
-  const decisions = needsYouDecisions(
-    entries.flatMap((e) => decisionRow(e) ?? []),
-    needsYou.data.waitingBehind,
-    counted,
-  );
+  // AI-1051: the ranked decisions above the list, built by the domain's row builder (AI-1155)
+  // with this page's own labels and titles; routine clusters the list doesn't show row by row
+  // (config proposals, epics to break down) come from the counts.
+  const decisions = inboxDecisions({
+    inbox: needsYou.data,
+    projectId,
+    blockers,
+    merges,
+    breakdowns: breakdowns.shown,
+    alertGroups,
+    alertProblems: problems,
+    reviews,
+    waitingBehind: needsYou.data.waitingBehind,
+    ...(counts ? { counts } : {}),
+    labels: new Map(entries.map((e) => [e.id, { label: entryKey(e), title: entryTitle(e) }])),
+  });
   const summary = (
     <>
       <InboxDecisions
