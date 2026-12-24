@@ -47,8 +47,6 @@ const waitingIn = (changes: Map<string, ConfigChange>, projectId: string | null)
 export class InMemoryConfigChangeStore implements ConfigChangeStore {
   private readonly changes = new Map<string, ConfigChange>();
   private readonly cursors = new Map<string, ProposalLookupCursor>();
-  /** Platform-feedback slots taken, by `projectId:day` (AI-567). */
-  private readonly slots = new Map<string, number>();
 
   async createPending(change: ConfigChange, maxPending: number): Promise<CreatePendingOutcome> {
     const parsed = ConfigChange.parse(change);
@@ -199,10 +197,6 @@ export class InMemoryConfigChangeStore implements ConfigChangeStore {
     return structuredClone(next);
   }
 
-  async refreshDiff(id: string, diff: ConfigChange["diff"]): Promise<ConfigChange> {
-    return this.transition(id, "pending", (c) => ({ ...c, diff }));
-  }
-
   async setPrOpening(
     id: string,
     prOpening: ConfigChange["prOpening"],
@@ -269,14 +263,6 @@ export class InMemoryConfigChangeStore implements ConfigChangeStore {
       .sort((a, b) => (b.decidedAt ?? "").localeCompare(a.decidedAt ?? ""))
       .slice(0, Math.min(limit, PLATFORM_FEEDBACK_LIMITS.listRouted))
       .map((c) => structuredClone(c));
-  }
-
-  async takeFeedbackSlot(projectId: string, day: string, cap: number): Promise<boolean> {
-    const key = `${projectId}:${day}`;
-    const taken = this.slots.get(key) ?? 0;
-    if (taken >= cap) return false;
-    this.slots.set(key, taken + 1);
-    return true;
   }
 
   /**
