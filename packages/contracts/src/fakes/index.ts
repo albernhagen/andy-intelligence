@@ -278,6 +278,14 @@ export class InMemoryWorkTracker implements WorkTracker {
     );
   }
 
+  async listNeedsYouRaises(projectId: string, ticketId: string): Promise<string[]> {
+    if (this.tickets.get(ticketId)?.projectId !== projectId) return [];
+    return (this.events.get(ticketId) ?? [])
+      .filter((e) => e.kind === "fields_changed" && raisesFlag(e))
+      .slice(-TICKET_EVENT_READ_MAX)
+      .map((e) => e.createdAt);
+  }
+
   async getLatestPullRequest(projectId: string, ticketId: string): Promise<PullRequestLink | null> {
     if (this.tickets.get(ticketId)?.projectId !== projectId) return null;
     const linked = (this.events.get(ticketId) ?? []).filter((e) => e.kind === "pr_linked").at(-1);
@@ -413,6 +421,11 @@ export class InMemoryWorkTracker implements WorkTracker {
     return ticket;
   }
 }
+
+/** A `fields_changed` diff that set the Needs-you flag (AI-1184). */
+const raisesFlag = (e: TicketEvent) =>
+  (e.data.diff as Record<string, { to?: unknown } | undefined> | undefined)?.needsAttention?.to ===
+  true;
 
 const clone = <T>(value: T | undefined): T | null =>
   value === undefined ? null : structuredClone(value);

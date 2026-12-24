@@ -23,6 +23,7 @@ const FIGURE_LABEL: Record<FactoryFigureName, string> = {
   reworks: "Rework",
   failedTasks: "Failed agent tasks",
   costPerDone: "Cost per Done ticket",
+  needsYouPerTicket: "Needs-you items per Done ticket",
 };
 
 const DIRECTION: Record<

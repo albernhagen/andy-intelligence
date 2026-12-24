@@ -130,6 +130,58 @@ describe("factoryTrend (AI-942)", () => {
     ]);
   });
 
+  it("GivenRaisesAndDoneTickets_WhenTheTrendIsBuilt_ThenNeedsYouPerTicketIsRaisesOverDoneOrNull", () => {
+    const at = (w: number, n: number) => new Date(START + w * WEEK_MS + n * 1000).toISOString();
+    const event = (id: string, w: number, n: number, kind: TicketEvent["kind"], data: object) =>
+      ({
+        id,
+        ticketId: "t1",
+        kind,
+        actor: "system",
+        runId: null,
+        body: null,
+        data,
+        createdAt: at(w, n),
+      }) as TicketEvent;
+    const raise = (id: string, w: number, n: number) =>
+      event(id, w, n, "fields_changed", { diff: { needsAttention: { from: false, to: true } } });
+    const done = (id: string, w: number, n: number) =>
+      event(id, w, n, "stage_changed", { from: "ready_for_review", to: "done" });
+    const cleared = event("c", 1, 9, "fields_changed", {
+      diff: { needsAttention: { from: true, to: false } },
+    });
+    // Week 1: 2 raises over 3 done; week 2: 1 raise, none done; weeks 6 to 10: 3 raises per done.
+    const events = [
+      raise("r1", 1, 1),
+      raise("r2", 1, 2),
+      cleared,
+      done("d1", 1, 3),
+      done("d2", 1, 4),
+      done("d3", 1, 5),
+      raise("r3", 2, 1),
+      ...[6, 7, 8, 9, 10].flatMap((w) => [
+        done(`d${w}`, w, 1),
+        raise(`a${w}`, w, 2),
+        raise(`b${w}`, w, 3),
+        raise(`c${w}`, w, 4),
+      ]),
+    ];
+
+    const trend = factoryTrend({
+      weeks: Array.from({ length: 12 }, (_, i) => week(i)),
+      to: NOW,
+      runDays: [],
+      tickets: [{ id: "t1", type: "feature" }],
+      ticketEvents: new Map([["t1", events]]),
+      improvements: [],
+    });
+
+    const figure = trend.figures.find((f) => f.figure === "needsYouPerTicket");
+    expect(figure).toMatchObject({ better: "lower", direction: "worse" });
+    expect(figure!.weeks).toEqual([null, 0.67, null, null, null, null, 3, 3, 3, 3, 3, null]);
+    expect(trend.figures).toHaveLength(6);
+  });
+
   it("GivenAFlatSeriesAndAnUnfinishedLastWeek_WhenTheTrendIsBuilt_ThenTheLastWeekIsLeftOutOfTheDirection", () => {
     // NOW is mid-week: week 11 has only a few days of reworks so far.
     const weeks = Array.from({ length: 12 }, (_, i) => week(i, { reworks: i === 11 ? 2 : 10 }));
@@ -177,7 +229,7 @@ describe("DashboardReader factory trend (AI-942)", () => {
       undefined,
       { changeRecords: store },
     );
-    return { reader, ai, bb };
+    return { reader, ai, bb, tracker };
   };
   const window = () => dashboardWindow(new Date(Date.now() + 1000), 2);
 
@@ -189,6 +241,23 @@ describe("DashboardReader factory trend (AI-942)", () => {
     expect(dash.weeks).toHaveLength(2);
     expect(dash.factory!.weekStarts).toHaveLength(12);
     expect(dash.factory!.improvements.map((r) => r.id)).toEqual(["fix-own"]);
+  });
+
+  it("GivenAFlaggedTicketMovedToDone_WhenItsDashboardIsRead_ThenTheTrendCountsOneRaisePerDoneTicket", async () => {
+    const { reader, ai, tracker } = await setup();
+    const t = await tracker.createTicket(ai.id, { title: "Flagged then done" }, "andy");
+    await tracker.updateTicket(ai.id, t.id, { fields: { needsAttention: true } }, "andy");
+    await tracker.updateTicket(
+      ai.id,
+      t.id,
+      { stage: { to: "done", forced: true, reason: "x" } },
+      "andy",
+    );
+
+    const dash = await reader.project(ai.id, window());
+
+    const figure = dash.factory!.figures.find((f) => f.figure === "needsYouPerTicket");
+    expect(figure!.weeks.at(-1)).toBe(1);
   });
 
   it("GivenAMeasuredProjectTheCallerMayNotRead_WhenAllIsRead_ThenItsImprovementIsLeftOut", async () => {

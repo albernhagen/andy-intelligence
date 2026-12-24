@@ -416,6 +416,22 @@ export class FirestoreWorkTracker implements WorkTracker {
     return capped("listStageChanges", snap, TICKET_EVENT_READ_MAX, projectId).reverse();
   }
 
+  /**
+   * AI-1184: one equality filter on the diff's nested `needsAttention.to` (its single-field
+   * index), ordered by document id like `listStageChanges`; only `fields_changed` events carry
+   * a diff, and a diff holds only changed fields, so `to: true` is a raise from false.
+   */
+  async listNeedsYouRaises(projectId: string, ticketId: string): Promise<string[]> {
+    const snap = await this.events(projectId, ticketId)
+      .where("data.diff.needsAttention.to", "==", true)
+      .orderBy(FieldPath.documentId(), "desc")
+      .limit(TICKET_EVENT_READ_MAX)
+      .get();
+    return capped("listNeedsYouRaises", snap, TICKET_EVENT_READ_MAX, projectId)
+      .reverse()
+      .map((e) => e.createdAt);
+  }
+
   async askQuestion(
     projectId: string,
     ticketId: string,

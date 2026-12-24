@@ -65,6 +65,29 @@ function doneMoves(
   return counts;
 }
 
+/**
+ * Needs-you raises per week (AI-1184): `fields_changed` events that set `needsAttention` to
+ * true, as the stage-move reader returns them beside the moves. Epics' raises count: a flagged
+ * epic asks Andy too.
+ */
+function raisesPerWeek(
+  weekStarts: readonly number[],
+  ticketEvents: ReadonlyMap<string, readonly TicketEvent[]>,
+): number[] {
+  const counts = weekStarts.map(() => 0);
+  for (const events of ticketEvents.values()) {
+    for (const e of events) {
+      if (e.kind !== "fields_changed") continue;
+      const diff = e.data.diff as Record<string, { to?: unknown } | undefined> | undefined;
+      if (diff?.needsAttention?.to !== true) continue;
+      const t = Date.parse(e.createdAt);
+      const i = weekStarts.findIndex((s) => t >= s && t < s + WEEK_MS);
+      if (i >= 0) counts[i] = (counts[i] ?? 0) + 1;
+    }
+  }
+  return counts;
+}
+
 /** The improvements merged in the last 60 days, newest merge first, capped. */
 export function recentImprovements(records: readonly ChangeRecord[], now: Date): ChangeRecord[] {
   const since = now.getTime() - FACTORY_IMPROVEMENT_DAYS * DAY_MS;
@@ -106,6 +129,12 @@ export function factoryTrend(input: {
       .reduce((n, d) => n + Object.values(d.failedByCause ?? {}).reduce((a, b) => a + b, 0), 0),
   );
   const done = doneMoves(starts, input.tickets, input.ticketEvents);
+  const raises = raisesPerWeek(starts, input.ticketEvents);
+  /** A week's count per ticket moved to Done; null for a week with none done. */
+  const perDone = (value: number, i: number) => {
+    const n = done[i] ?? 0;
+    return n === 0 ? null : round(value / n, 2);
+  };
   // A week still under way holds only part of its counts; its direction would lean "better".
   const finished = starts.filter((s) => s + WEEK_MS <= input.to.getTime()).length;
   const series = (
@@ -152,10 +181,12 @@ export function factoryTrend(input: {
       series(
         "costPerDone",
         "lower",
-        weeks.map((w, i) => {
-          const n = done[i] ?? 0;
-          return n === 0 ? null : round(w.cost.estimatedCostUsd / n, 2);
-        }),
+        weeks.map((w, i) => perDone(w.cost.estimatedCostUsd, i)),
+      ),
+      series(
+        "needsYouPerTicket",
+        "lower",
+        raises.map((n, i) => perDone(n, i)),
       ),
     ],
     failedByCause: [...causes]
