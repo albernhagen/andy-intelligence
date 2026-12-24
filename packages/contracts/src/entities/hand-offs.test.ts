@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { HAND_OFF_LIMITS, handOffsOf } from "./hand-offs";
 import { DRAFT_QUESTION_LIMITS, QUESTION_FORMAT_LIMITS } from "./question-format";
+import { AskedQuestion } from "../ports/work-tracker";
 import { BuildOutput } from "./index";
 
 const schema = JSON.parse(
@@ -131,5 +132,15 @@ describe("hand-offs (AI-989)", () => {
     it("GivenADecisionOnAPlatformStep_WhenRead_ThenItIsDropped", () => {
       expect(step(decision, false).decision).toBeUndefined();
     });
+  });
+});
+
+describe("AI-1221: asked questions can't set an effect", () => {
+  it("GivenAChoiceWithAnEffect_WhenAskedThroughTheApi_ThenTheEffectIsDropped", () => {
+    const asked = AskedQuestion.parse({
+      text: "Sort them?",
+      choices: [{ label: "Yes", consequence: "Sorted.", effect: "close" }],
+    });
+    expect(asked.choices).toEqual([{ label: "Yes", consequence: "Sorted." }]);
   });
 });

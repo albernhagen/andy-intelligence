@@ -17,6 +17,7 @@ import {
   Worker,
   Question,
   questionFormatFields,
+  QuestionChoice,
   QuestionStatus,
   Run,
   ScopeList,
@@ -231,9 +232,13 @@ export type NewQuestion = z.input<typeof NewQuestion>;
 
 /**
  * A question as the API or MCP asks it (AI-1015): `cost` gates Autopilot's answers, so only refine
- * sets it; a caller's `cost` is dropped and the question waits for Andy (`no_cost_rating`).
+ * sets it; a caller's `cost` is dropped and the question waits for Andy (`no_cost_rating`). A
+ * choice's `effect` moves the ticket on Andy's answer (AI-1221), so only a build's hand-off sets
+ * it: a caller's is dropped too.
  */
-export const AskedQuestion = NewQuestion.omit({ cost: true });
+export const AskedQuestion = NewQuestion.omit({ cost: true }).extend({
+  choices: z.array(QuestionChoice.omit({ effect: true })).default([]),
+});
 
 export const QuestionFilter = z.object({
   projectId: Id.optional(),
