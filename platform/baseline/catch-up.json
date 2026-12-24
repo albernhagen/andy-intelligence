@@ -181,6 +181,17 @@
       ],
       "appliesIf": [{ "path": "go.mod" }],
       "doneIf": [{ "path": "package.json", "contains": "scripts/go-lint.mjs" }]
+    },
+    {
+      "id": "agent-rules-contract-first",
+      "title": "Add the contract-first rule to AGENTS.md",
+      "source": "AI-904",
+      "body": "PR reviews flagged `contract-drift` (code out of step with its schemas or ports) on 9 of 20 recent PRs with findings in one managed project, and 4 were held by a blocking finding (AI-904). New projects' AGENTS.md now says: \"Change a schema or port first, then every adapter and fake, then run the shared contract suite.\" Add that line to this repo's AGENTS.md, in its engineering rules or the closest general rules. Keep the repo's own rules.",
+      "acceptanceCriteria": [
+        "The repo's AGENTS.md shall tell agents to change a schema or port first, then every adapter and fake, then run the shared contract suite"
+      ],
+      "appliesIf": [{ "path": "AGENTS.md" }],
+      "doneIf": [{ "path": "AGENTS.md", "contains": "shared contract suite" }]
     }
   ]
 }

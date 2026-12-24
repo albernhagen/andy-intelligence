@@ -28,8 +28,8 @@ The control plane moves tickets and merges PRs:
 
 - Link each PR to its ticket: the key in the branch (`<KEY>/<short-name>`) or the ticket link first.
 - Build only the ticket you were given; the control plane builds Ready ones, fixes a red `main` and retries failed tasks.
-- Keep unfinished PRs draft: under all-clean, a clean PR merges on its own.
-- Finished without a PR? Comment findings and follow-ups; move to Done, not Ready for review.
+- Keep unfinished PRs draft: a clean PR merges on its own.
+- No PR? Comment findings and follow-ups; move to Done, not Ready for review.
 - One in, one out: a ticket adding a screen, navigation link, setting, data store or API endpoint names what it replaces, or why nothing can go.
 
 ## Docs ship with the change
@@ -42,17 +42,18 @@ The control plane moves tickets and merges PRs:
 | Any step a person runs by hand               | A runbook                                                                           |
 | Trust boundary, entry point, credential, IAM | `docs/security/threat-model.md`; a new feature's: its own `docs/security/<area>.md` |
 
-No shared lists: a new entry (feature, ADR, security area) is a new file, not a line other PRs edit. `README.md` describes the project, not each feature.
+No shared lists: a new entry (feature, ADR, security area) is a new file, not a line other PRs edit. `README.md` covers the project, not features.
 
 ## Engineering
 
 - `pnpm lint && pnpm typecheck && pnpm test && pnpm build` must pass before opening a PR. Git hooks (lefthook) run them; never `--no-verify`.
-- Every PR description starts with the release-note block (`release-note` check): `What changed:` (≤ 25 words), `How it works:` (≤ 45), optional `Needs you:` (≤ 25).
-- A web app's Playwright specs are the `e2e` check: a failed assertion fails, screenshots never do. List the web app's and its tests' folders in `.github/e2e-paths` so other PRs skip it.
+- PR descriptions start with the release-note block (`release-note` check): `What changed:` (≤ 25 words), `How it works:` (≤ 45), optional `Needs you:` (≤ 25).
+- A web app's Playwright specs are the `e2e` check: a failed assertion fails, screenshots never do. List its app and test folders in `.github/e2e-paths`.
 - Pin third-party GitHub Actions to commit SHAs. Never use `pull_request_target`. Give workflows the fewest permissions that work.
-- Anything that can scale or spend needs a cap.
+- Anything that scales or spends needs a cap.
+- Change a schema or port first, then every adapter and fake; run the shared contract suite.
 - UI, API and docs: only `docs/glossary/` terms (lint: `glossary` option).
 
 ## Reviews
 
-Before the first push, review your diff (`docs/pre-push-review.md`). Every PR gets agent security and adversarial reviews. Fix high/critical security findings and adversarial `blocker`s, or ask the owner for `security-accepted` / `review-accepted` with a reason. Answer every finding: fixed (commit) or why not.
+Before the first push, review your diff (`docs/pre-push-review.md`). Every PR gets security and adversarial reviews. Fix high/critical security findings and adversarial `blocker`s, or ask the owner for `security-accepted` / `review-accepted` with a reason. Answer each finding: fixed or why not.
