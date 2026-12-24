@@ -9,11 +9,14 @@ import {
   type TaskEvalCaseResult,
   type TaskEvalRun,
 } from "@andy/contracts";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { RunService } from "./runs";
 import { TASK_EVAL_CASES_DIR, parseCase } from "./task-eval-case-files";
 import {
   REVIEW_EVAL_LIMITS,
+  REVIEW_EVAL_ROUTE,
   chooseCases,
   gradeReviewFindings,
   procedureOf,
@@ -114,6 +117,15 @@ describe("review case files (AI-1136)", () => {
   it("GivenACase_WhenItsProcedureIsNamed_ThenAReviewReadsItsAgentsAndOthersTheirSteps", () => {
     expect(procedureOf(parsed(reviewCase("r")))).toBe("adversarial-review");
     expect(procedureOf(parsed(buildCase("b")))).toBe("build");
+  });
+});
+
+describe("review cases' model (AI-1136)", () => {
+  it("GivenTheLiveReviewWorkflows_WhenRead_ThenTheyPinTheModelReviewCasesRunOn", () => {
+    for (const wf of ["adversarial-review.yml", "security-review.yml"]) {
+      const text = readFileSync(join(__dirname, "../../../.github/workflows", wf), "utf8");
+      expect(text, wf).toContain(`--model ${REVIEW_EVAL_ROUTE.model}\n`);
+    }
   });
 });
 
@@ -348,7 +360,7 @@ describe("TaskEvalService: review cases (AI-1136)", () => {
       step: "review",
       ticketId: null,
       maxTurns: REVIEW_EVAL_LIMITS.maxTurns,
-      route: { harness: "claude-code", provider: "claude-sub" },
+      route: { harness: "claude-code", provider: "claude-sub", model: "sonnet" },
       evalCase: {
         caseId: "review-a",
         baseSha: sha("a"),

@@ -12,7 +12,7 @@ import {
 } from "@andy/contracts";
 import { PROVIDER_BILLING } from "../provider-billing";
 import { evalTicket } from "../task-eval-runs";
-import { REVIEW_EVAL_LIMITS, reviewEvalPrompt } from "../task-eval-reviews";
+import { REVIEW_EVAL_LIMITS, REVIEW_EVAL_ROUTE, reviewEvalPrompt } from "../task-eval-reviews";
 import { blockingRun, editingRuns, runTouches } from "../dispatch-conflicts";
 import { BuildsOff, DomainError, SlotFull } from "../errors";
 import { requireCan } from "../permissions";
@@ -347,7 +347,12 @@ export abstract class RunStarts extends RunTicketChecks {
     const repo = project.repos[0];
     if (!repo) throw new DomainError("invalid_repo", `project ${project.key} has no repo`);
     const ticket = evalTicket(c, project, this.now());
-    const chosen = await this.evalRoute(ticket, c.step, route);
+    // AI-1136: a review case runs on the live review workflows' model, unless compared.
+    const chosen = await this.evalRoute(
+      ticket,
+      c.step,
+      route ?? (c.step === "review" ? { ...REVIEW_EVAL_ROUTE } : null),
+    );
     // AI-1154: a case may name its own checks, scoped to what it changes.
     const checks = c.checks ?? (await this.checksAtStart(project, c.step));
     const limits =
