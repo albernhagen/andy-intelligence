@@ -189,25 +189,25 @@ function mainStatus(s: StatusInput, now: Date): { text: string; tone: StatusTone
 /** The status line's tone per wait (AI-549): Andy's merge and a finding ask for him. */
 const PR_WAIT_TONE: Partial<Record<PrWait["kind"], StatusTone>> = {
   checks_failed: "danger",
-  review_finding: "attention",
   checks_running: "running",
-  your_merge: "attention",
   merging: "success",
+  review_finding: "attention",
   session_merge: "success",
+  your_merge: "attention",
 };
 
 const waits = (why: string | null | undefined) => (why ? `update from main waits: ${why}` : null);
 
 /** Plain words for why a wanted sync waits (status line, digest). */
 export const SYNC_WAIT_WORDS: Record<SyncWaitReason, string> = {
-  paused: "auto-build is paused",
+  builds_off: "builds are off, so no update-from-main tasks",
+  daily_cap: "3 updates from main in 24 hours",
   global_cap: "the global cap is reached",
+  paused: "auto-build is paused",
+  pr_cap: "not checked yet (more open PRs than one check covers); next in line",
   quota_reserve: "quota is at the reserve",
   quota_warn: "quota is at warn: one agent task at a time",
-  daily_cap: "3 updates from main in 24 hours",
   ticket_busy: "another agent task of the ticket is in flight",
-  builds_off: "builds are off, so no update-from-main tasks",
-  pr_cap: "not checked yet (more open PRs than one check covers); next in line",
 };
 
 /**
@@ -276,36 +276,36 @@ export function queuePosition(ticket: Ticket, tickets: readonly Ticket[]): numbe
 }
 
 const RUN_VERBS: Record<RunStep, string> = {
-  refine: "Refining",
-  plan: "Planning",
-  build: "Building",
-  review: "Reviewing",
-  verify: "Checking the deploy",
-  scout: "Checking models",
-  sync: "Updating from main",
-  fix: "Fixing failed checks",
-  "plan-project": "Planning the project",
-  ideate: "Shaping an idea",
-  "plan-epic": "Drafting tickets",
-  summarize: "Summarizing",
-  "draft-brief": "Drafting the brief",
-  "first-fill": "Drafting empty sections",
-  integrate: "Running the e2e command",
-  "preview-check": "Checking the preview",
-  "brief-chat": "Chatting about the brief",
-  "plan-chat": "Chatting about the plan",
-  "ideate-chat": "Chatting about an idea",
-  "milestone-chat": "Interviewing about a milestone",
-  "refine-chat": "Chatting about a ticket",
-  "epic-chat": "Drafting an epic's tickets",
-  "milestone-review": "Reviewing a milestone",
   "architecture-review": "Reviewing the architecture",
-  "design-review": "Reviewing the design",
-  "product-review": "Reviewing the product",
-  "merged-pr-audit": "Auditing merged PRs",
-  improve: "Proposing weekly fixes",
-  "summary-chat": "Writing the weekly summary",
+  "brief-chat": "Chatting about the brief",
+  build: "Building",
   chat: "Chatting with Andy Intelligence",
+  "design-review": "Reviewing the design",
+  "draft-brief": "Drafting the brief",
+  "epic-chat": "Drafting an epic's tickets",
+  "first-fill": "Drafting empty sections",
+  fix: "Fixing failed checks",
+  ideate: "Shaping an idea",
+  "ideate-chat": "Chatting about an idea",
+  improve: "Proposing weekly fixes",
+  integrate: "Running the e2e command",
+  "merged-pr-audit": "Auditing merged PRs",
+  "milestone-chat": "Interviewing about a milestone",
+  "milestone-review": "Reviewing a milestone",
+  plan: "Planning",
+  "plan-chat": "Chatting about the plan",
+  "plan-epic": "Drafting tickets",
+  "plan-project": "Planning the project",
+  "preview-check": "Checking the preview",
+  "product-review": "Reviewing the product",
+  refine: "Refining",
+  "refine-chat": "Chatting about a ticket",
+  review: "Reviewing",
+  scout: "Checking models",
+  summarize: "Summarizing",
+  "summary-chat": "Writing the weekly summary",
+  sync: "Updating from main",
+  verify: "Checking the deploy",
 };
 
 /** "Refining · 3 min" while running; "Refine queued · 2 hours" before it starts (`durationText`). */

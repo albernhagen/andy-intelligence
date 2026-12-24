@@ -78,8 +78,8 @@ export interface NeedsYouAdvice {
 }
 
 const HEADLINE: Record<RunNeedsYouReason["kind"], (step: string) => string> = {
-  task_failed: (step) => `The ${step} task failed`,
   platform_failed: (step) => `The platform failed before the ${step} agent ran`,
+  task_failed: (step) => `The ${step} task failed`,
   task_lost: (step) => `The local ${step} task was lost`,
 };
 
@@ -88,24 +88,24 @@ const PLATFORM_FIX_STEP =
   "Have the platform fix it files a fix ticket that an agent builds; this ticket goes on when the fix is Done.";
 
 const NEXT_STEP: Record<RunNeedsYouReason["kind"], (step: string) => string> = {
-  task_failed: (step) => `Check the task's log, then start the ${step} task again.`,
   platform_failed: () =>
     `Not your ticket's fault: the platform needs a fix, and starting the task again won't help. ${PLATFORM_FIX_STEP}`,
+  task_failed: (step) => `Check the task's log, then start the ${step} task again.`,
   // History only (ADR-0376): the local runner is gone, so a restart runs on GitHub Actions.
   task_lost: () => "Start it again: it runs on GitHub Actions now. Or take it over.",
 };
 
 /** A failure cause in plain words (AI-653): the label MCP and the web show beside it. */
 export const FAILURE_CAUSE_LABEL: Record<FailureCause, string> = {
-  executor_limit: "Platform limit",
-  sandbox_blocked: "Sandbox blocked",
-  setup_failed: "Setup failed",
   checks_failed: "Checks failed",
-  turn_limit: "Turn limit",
-  timeout: "Timed out",
+  executor_limit: "Platform limit",
   quota: "Usage limit",
   result_rejected: "Result rejected",
   runner_lost: "Your computer went away",
+  sandbox_blocked: "Sandbox blocked",
+  setup_failed: "Setup failed",
+  timeout: "Timed out",
+  turn_limit: "Turn limit",
   unknown: "Unknown cause",
 };
 
@@ -122,6 +122,11 @@ const FAILURE_ADVICE: Record<
     hint?: { headline: (step: string) => string; nextStep: (step: string) => string };
   } | null
 > = {
+  checks_failed: {
+    headline: (step) => `The project's checks fail on the ${step} task's code`,
+    nextStep: (step) =>
+      `Read the failing check in the task log, then start the ${step} task again or fix it by hand.`,
+  },
   executor_limit: {
     headline: (step) => `The platform refused the ${step} task's change`,
     nextStep: () =>
@@ -132,6 +137,16 @@ const FAILURE_ADVICE: Record<
         `Check the task log: if the platform refused the change, the platform needs a fix; otherwise start the ${step} task again.`,
     },
   },
+  quota: {
+    headline: (step) => `A usage limit stopped the ${step} task`,
+    nextStep: (step) =>
+      `Wait for the usage window to reset (Dashboards shows quota), then start the ${step} task again.`,
+  },
+  result_rejected: {
+    headline: (step) => `The ${step} task's result was rejected`,
+    nextStep: rejStep,
+  },
+  runner_lost: null,
   sandbox_blocked: {
     headline: (step) => `The sandbox blocked the ${step} task`,
     nextStep: () =>
@@ -153,31 +168,16 @@ const FAILURE_ADVICE: Record<
         `Read the evidence: if the task names a package that doesn't exist, fix the ticket and start the build again; otherwise start the ${step} task again.`,
     },
   },
-  checks_failed: {
-    headline: (step) => `The project's checks fail on the ${step} task's code`,
+  timeout: {
+    headline: (step) => `The ${step} task passed its deadline`,
     nextStep: (step) =>
-      `Read the failing check in the task log, then start the ${step} task again or fix it by hand.`,
+      `Check the task log for where it stalled, then start the ${step} task again or split the ticket.`,
   },
   turn_limit: {
     headline: (step) => `The ${step} task ran out of turns`,
     nextStep: (step) =>
       `The ticket is likely too big for one task: split it or narrow its scope, then start the ${step} task again.`,
   },
-  timeout: {
-    headline: (step) => `The ${step} task passed its deadline`,
-    nextStep: (step) =>
-      `Check the task log for where it stalled, then start the ${step} task again or split the ticket.`,
-  },
-  quota: {
-    headline: (step) => `A usage limit stopped the ${step} task`,
-    nextStep: (step) =>
-      `Wait for the usage window to reset (Dashboards shows quota), then start the ${step} task again.`,
-  },
-  result_rejected: {
-    headline: (step) => `The ${step} task's result was rejected`,
-    nextStep: rejStep,
-  },
-  runner_lost: null,
   unknown: null,
 };
 
@@ -430,8 +430,59 @@ export interface CauseRule {
  * is capped), so a cap cause's start does run.
  */
 export const CAUSE_RULES: Record<NeedsYouCause, CauseRule> = {
-  questions: { action: { kind: "ask" }, restart: "none", group: "decide" },
-  plan_review: {
+  // AI-848: editing one ticket's Blocked by breaks the cycle; the next build pass that reads
+  // the flagged ticket (a cycle ticket, or one of its epic's, still in Ready) clears the flag.
+  blocker_cycle: {
+    action: { kind: "fields", label: "Open the ticket" },
+    restart: "none",
+    group: "decide",
+  },
+  // AI-730: the fix's own build carries what settles it, like a red main's.
+  bot_pr_fix: {
+    action: { kind: "start", step: "build", label: "Start fix build" },
+    restart: "helps",
+    group: "failed",
+  },
+  build_cap: {
+    action: { kind: "start", step: "build", label: "Start build again" },
+    restart: "may_repeat",
+    group: "failed",
+  },
+  deploy_failed: {
+    action: { kind: "start", step: "build", label: "Start a fix build" },
+    restart: "may_repeat",
+    group: "failed",
+  },
+  // AI-726: the fix's own build carries what settles it, like a red main's.
+  deploy_fix: {
+    action: { kind: "start", step: "build", label: "Start fix build" },
+    restart: "helps",
+    group: "critical",
+  },
+  // AI-865: a web button, no runbook; Autopilot presses it once.
+  epic_sync: {
+    action: { kind: "recompute_epic", label: "Recompute the epic's stage" },
+    restart: "none",
+    group: "failed",
+  },
+  // AI-1163: a weekly eval run on main scored worse; the fix ticket's own build carries the
+  // cases that got worse and the changes merged since the run before.
+  eval_regressed: {
+    action: { kind: "start", step: "build", label: "Start fix build" },
+    restart: "helps",
+    group: "failed",
+  },
+  // AI-866: a fresh build from main carries the failed checks' log ends; once per ticket.
+  fix_cap: { action: FRESH_BUILD_ACTION, restart: "helps", group: "failed" },
+  main_red_fix: {
+    action: { kind: "start", step: "build", label: "Start fix build" },
+    restart: "helps",
+    group: "critical",
+  },
+  merge_failed: { action: { kind: "pr" }, restart: "none", group: "act" },
+  merge_hold: { action: { kind: "pr" }, restart: "none", group: "merge" },
+  night_report: { action: { kind: "pr" }, restart: "none", group: "act" },
+  night_skipped: {
     action: { kind: "start", step: "build", label: "Start build" },
     restart: "helps",
     group: "act",
@@ -442,84 +493,15 @@ export const CAUSE_RULES: Record<NeedsYouCause, CauseRule> = {
     restart: "repeats",
     group: "decide",
   },
-  verifying_stuck: { action: { kind: "move" }, restart: "none", group: "act" },
-  verifying_moved_by_hand: { action: { kind: "move" }, restart: "none", group: "act" },
-  review_no_pr: { action: { kind: "move" }, restart: "none", group: "act" },
-  verify_failed: {
-    action: { kind: "start", step: "build", label: "Start a fix build" },
-    restart: "helps",
-    group: "failed",
-  },
-  verify_cap: { action: { kind: "move" }, restart: "none", group: "act" },
-  deploy_failed: {
-    action: { kind: "start", step: "build", label: "Start a fix build" },
-    restart: "may_repeat",
-    group: "failed",
-  },
-  // Three refine runs already ran: talk it through instead of a fourth blind run.
-  refine_cap: {
-    action: { kind: "refine_chat", label: "Refine with Claude" },
-    restart: "repeats",
-    group: "decide",
-  },
-  build_cap: {
-    action: { kind: "start", step: "build", label: "Start build again" },
-    restart: "may_repeat",
-    group: "failed",
-  },
-  // A broken route fails every start until the routing or the ticket's pin changes. AI-868: a
-  // flag's stored refusal picks its own action (`START_REFUSAL_RULES`); this is the fallback.
-  start_failed: {
-    action: { kind: "settings", label: "Open model settings", section: "models" },
-    restart: "repeats",
-    group: "failed",
-  },
-  // AI-866: a fresh build from main carries the failed checks' log ends; once per ticket.
-  fix_cap: { action: FRESH_BUILD_ACTION, restart: "helps", group: "failed" },
-  // AI-658: Andy's own start needs no cap (ADR-0191): one more update from main on the PR.
-  sync_cap: {
-    action: { kind: "update_start", label: UPDATE_START_LABEL },
-    restart: "may_repeat",
-    group: "failed",
-  },
-  // AI-879: the PR holds the last check's result; a new push resets the count and the flag.
-  preview_check_cap: { action: { kind: "pr" }, restart: "none", group: "act" },
-  sync_stopped: { action: { kind: "pr" }, restart: "none", group: "act" },
-  pr_closed: {
-    action: { kind: "start", step: "build", label: "Start a build again" },
-    restart: "may_repeat",
-    group: "act",
-  },
-  // AI-994: a stale check name in the branch rules; a fix task or re-run can't make it report.
-  required_check_missing: {
-    action: { kind: "branch_rules", label: "Open the branch rules" },
-    restart: "none",
-    group: "act",
-  },
-  merge_hold: { action: { kind: "pr" }, restart: "none", group: "merge" },
-  merge_failed: { action: { kind: "pr" }, restart: "none", group: "act" },
   plan_rejected: {
     action: { kind: "start", step: "build", label: "Start build" },
     restart: "helps",
     group: "act",
   },
-  // AI-865: a web button, no runbook; Autopilot presses it once.
-  epic_sync: {
-    action: { kind: "recompute_epic", label: "Recompute the epic's stage" },
-    restart: "none",
-    group: "failed",
-  },
-  night_skipped: {
+  plan_review: {
     action: { kind: "start", step: "build", label: "Start build" },
     restart: "helps",
     group: "act",
-  },
-  night_report: { action: { kind: "pr" }, restart: "none", group: "act" },
-  todo: { action: { kind: "move" }, restart: "none", group: "act" },
-  main_red_fix: {
-    action: { kind: "start", step: "build", label: "Start fix build" },
-    restart: "helps",
-    group: "critical",
   },
   // AI-654: the fix's own build carries what settles it.
   platform_fix: {
@@ -533,43 +515,61 @@ export const CAUSE_RULES: Record<NeedsYouCause, CauseRule> = {
     restart: "may_repeat",
     group: "platform",
   },
-  // AI-726: the fix's own build carries what settles it, like a red main's.
-  deploy_fix: {
-    action: { kind: "start", step: "build", label: "Start fix build" },
-    restart: "helps",
-    group: "critical",
+  pr_closed: {
+    action: { kind: "start", step: "build", label: "Start a build again" },
+    restart: "may_repeat",
+    group: "act",
   },
   // AI-730: the ticket links the PR it owns; merging or closing that PR settles it. AI-993: the
   // button is the note's one recommended action, on the PR (`unowned-recommend.ts`).
   pr_unowned: { action: { kind: "pr" }, restart: "none", group: "act" },
-  // AI-730: the fix's own build carries what settles it, like a red main's.
-  bot_pr_fix: {
-    action: { kind: "start", step: "build", label: "Start fix build" },
-    restart: "helps",
-    group: "failed",
-  },
-  // AI-848: editing one ticket's Blocked by breaks the cycle; the next build pass that reads
-  // the flagged ticket (a cycle ticket, or one of its epic's, still in Ready) clears the flag.
-  blocker_cycle: {
-    action: { kind: "fields", label: "Open the ticket" },
-    restart: "none",
+  // AI-879: the PR holds the last check's result; a new push resets the count and the flag.
+  preview_check_cap: { action: { kind: "pr" }, restart: "none", group: "act" },
+  questions: { action: { kind: "ask" }, restart: "none", group: "decide" },
+  // Three refine runs already ran: talk it through instead of a fourth blind run.
+  refine_cap: {
+    action: { kind: "refine_chat", label: "Refine with Claude" },
+    restart: "repeats",
     group: "decide",
   },
+  // AI-994: a stale check name in the branch rules; a fix task or re-run can't make it report.
+  required_check_missing: {
+    action: { kind: "branch_rules", label: "Open the branch rules" },
+    restart: "none",
+    group: "act",
+  },
+  review_no_pr: { action: { kind: "move" }, restart: "none", group: "act" },
   // AI-988: a stalled PR no automatic step can move; the PR is where it is settled.
   stalled: { action: { kind: "pr" }, restart: "none", group: "act" },
-  // AI-1163: a weekly eval run on main scored worse; the fix ticket's own build carries the
-  // cases that got worse and the changes merged since the run before.
-  eval_regressed: {
-    action: { kind: "start", step: "build", label: "Start fix build" },
+  // A broken route fails every start until the routing or the ticket's pin changes. AI-868: a
+  // flag's stored refusal picks its own action (`START_REFUSAL_RULES`); this is the fallback.
+  start_failed: {
+    action: { kind: "settings", label: "Open model settings", section: "models" },
+    restart: "repeats",
+    group: "failed",
+  },
+  // AI-658: Andy's own start needs no cap (ADR-0191): one more update from main on the PR.
+  sync_cap: {
+    action: { kind: "update_start", label: UPDATE_START_LABEL },
+    restart: "may_repeat",
+    group: "failed",
+  },
+  sync_stopped: { action: { kind: "pr" }, restart: "none", group: "act" },
+  todo: { action: { kind: "move" }, restart: "none", group: "act" },
+  verify_cap: { action: { kind: "move" }, restart: "none", group: "act" },
+  verify_failed: {
+    action: { kind: "start", step: "build", label: "Start a fix build" },
     restart: "helps",
     group: "failed",
   },
+  verifying_moved_by_hand: { action: { kind: "move" }, restart: "none", group: "act" },
+  verifying_stuck: { action: { kind: "move" }, restart: "none", group: "act" },
 };
 
 /** Whether a failed task's restart can help, by its kind (AI-656; AI-653 classifies further). */
 export const RUN_RESTART: Record<RunNeedsYouReason["kind"], RestartHelps> = {
-  task_failed: "may_repeat",
   platform_failed: "repeats",
+  task_failed: "may_repeat",
   task_lost: "helps",
 };
 

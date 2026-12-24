@@ -8,6 +8,8 @@ All records carry `project_id` where applicable. Zod schemas in `packages/contra
 
 **Schema files (AI-1207).** One file per entity in `packages/contracts/src/entities/` (`project.ts`, `ticket.ts`, `run.ts`, `quota.ts`, ...); `index.ts` only re-exports the generated barrel (ADR-0130). A feature's Project or Run fields are a fragment in the feature's own file, spread on one line in the sorted block ending `Project` or `Run`. Files import each other directly, never through `index.ts`, with no cycle. `STEP_GROUP_OF` is sorted by key; enum options keep their order, since callers rely on it.
 
+**Maps keyed by a kind (AI-1209).** `Record<kind, …>` maps that grow with each Needs-you cause, failure cause, task step or setting (`needs-you-*.ts`, `status-line.ts`, web `run-text.ts`, `settings-labels.ts`) keep keys sorted, so two PRs adding kinds insert at different places; `map-order.test.ts` checks the exported ones. Option maps keep the order people see.
+
 **Rollups** (cost per ticket/epic/model/provider) are **computed on read with Firestore aggregation queries** in v1.x; no denormalized counters. One exception (ADR-0183): each ticket's cost totals are stored (`StoredTicketCost`), rewritten from its agent tasks when one ends, so an epic's cost is one read per project.
 
 | Entity | Key fields |
