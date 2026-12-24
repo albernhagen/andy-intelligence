@@ -215,99 +215,99 @@ export const TIER_LABELS: Record<TierKey, RoutingLabel> = {
  * (docs/architecture/glossary/).
  */
 export const STEP_LABELS: Record<RoutedStep, RoutingLabel> = {
-  refine: {
-    name: "Refine",
-    description:
-      "Ticket in Up next → Ready ticket (Ready checklist filled), questions for you, or child tickets if too big",
+  "architecture-review": {
+    name: "Weekly architecture review",
+    description: "Code vs architecture docs, ADRs and agent rules → weekly findings",
   },
-  plan: {
-    name: "Plan",
-    description: "Ready ticket → build plan you approve before its build starts",
-  },
+  "brief-chat": { name: "Brief chat", description: "Chat turn on the brief → updated draft brief" },
   build: { name: "Build", description: "Ticket → code and an open PR" },
-  review: { name: "Review", description: "Open PR → adversarial and security review findings" },
-  verify: {
-    name: "Post-deploy check",
-    description: "Deployed release → pass or fail per ticket; a pass moves the ticket to Done",
+  chat: {
+    name: "Chat with Andy Intelligence",
+    description: "One turn of the chat you open from any item or the project",
+  },
+  "design-review": {
+    name: "Weekly design review",
+    description: "Web UI → weekly design findings",
+  },
+  "draft-brief": { name: "Draft brief", description: "Your notes → draft brief" },
+  "epic-chat": {
+    name: "Epic draft",
+    description: "Epic → epic breakdown in one Claude turn (Draft tickets, Redraft, Send back)",
+  },
+  "first-fill": {
+    name: "First fill",
+    description: "The repo → drafts of empty product and architecture sections",
+  },
+  fix: { name: "Fix", description: "Agent PR with failed required checks → fix commits" },
+  ideate: { name: "Shape an idea", description: "Idea → epic in Ideas and a spec draft PR" },
+  "ideate-chat": {
+    name: "Shape an idea chat",
+    description: "Chat turn on an idea → updated draft epic and spec",
+  },
+  improve: {
+    name: "Weekly Improve run",
+    description: "The week's repeated problems → at most 3 proposed fixes",
   },
   integrate: {
     name: "Integrator",
     description: "Epic whose tickets all merged → its e2e command's result on the epic",
   },
-  "preview-check": {
-    name: "Preview check",
-    description: "Agent PR's preview → pass, fail or skipped per acceptance criterion",
-  },
-  sync: { name: "Update from main", description: "Agent PR behind main → main merged into it" },
-  fix: { name: "Fix", description: "Agent PR with failed required checks → fix commits" },
-  "plan-project": {
-    name: "Plan project",
-    description: "Brief → project plan: milestones in order, each with its epic",
-  },
-  ideate: { name: "Shape an idea", description: "Idea → epic in Ideas and a spec draft PR" },
-  summarize: { name: "Summarize", description: "A day's tickets and PRs → the digest's summary" },
-  "plan-epic": {
-    name: "Plan epic",
-    description: "Epic → epic breakdown (draft child tickets) for your approval",
-  },
-  "draft-brief": { name: "Draft brief", description: "Your notes → draft brief" },
-  "first-fill": {
-    name: "First fill",
-    description: "The repo → drafts of empty product and architecture sections",
-  },
-  "brief-chat": { name: "Brief chat", description: "Chat turn on the brief → updated draft brief" },
-  "plan-chat": {
-    name: "Plan chat",
-    description: "Chat turn on the project plan → updated draft milestones",
-  },
-  "ideate-chat": {
-    name: "Shape an idea chat",
-    description: "Chat turn on an idea → updated draft epic and spec",
+  "merged-pr-audit": {
+    name: "Weekly merged PR audit",
+    description: "A few of the week's merged PRs vs their tickets → tickets in Ideas",
   },
   "milestone-chat": {
     name: "Milestone interview",
     description: "Chat turn on an approved milestone → draft epics and their child tickets",
-  },
-  "refine-chat": {
-    name: "Refine chat",
-    description: "Chat turn on a ticket in Up next → proposed ticket changes",
-  },
-  "epic-chat": {
-    name: "Epic draft",
-    description: "Epic → epic breakdown in one Claude turn (Draft tickets, Redraft, Send back)",
   },
   // AI-770: retired (never listed on Models); kept so older tasks still have a name.
   "milestone-review": {
     name: "Milestone review (retired)",
     description: "Finished milestone → findings; the weekly reviews cover this now",
   },
-  "architecture-review": {
-    name: "Weekly architecture review",
-    description: "Code vs architecture docs, ADRs and agent rules → weekly findings",
+  plan: {
+    name: "Plan",
+    description: "Ready ticket → build plan you approve before its build starts",
   },
-  "design-review": {
-    name: "Weekly design review",
-    description: "Web UI → weekly design findings",
+  "plan-chat": {
+    name: "Plan chat",
+    description: "Chat turn on the project plan → updated draft milestones",
+  },
+  "plan-epic": {
+    name: "Plan epic",
+    description: "Epic → epic breakdown (draft child tickets) for your approval",
+  },
+  "plan-project": {
+    name: "Plan project",
+    description: "Brief → project plan: milestones in order, each with its epic",
+  },
+  "preview-check": {
+    name: "Preview check",
+    description: "Agent PR's preview → pass, fail or skipped per acceptance criterion",
   },
   "product-review": {
     name: "Weekly product review",
     description: "What shipped vs the brief → weekly product findings",
   },
-  "merged-pr-audit": {
-    name: "Weekly merged PR audit",
-    description: "A few of the week's merged PRs vs their tickets → tickets in Ideas",
+  refine: {
+    name: "Refine",
+    description:
+      "Ticket in Up next → Ready ticket (Ready checklist filled), questions for you, or child tickets if too big",
   },
-  improve: {
-    name: "Weekly Improve run",
-    description: "The week's repeated problems → at most 3 proposed fixes",
+  "refine-chat": {
+    name: "Refine chat",
+    description: "Chat turn on a ticket in Up next → proposed ticket changes",
   },
+  review: { name: "Review", description: "Open PR → adversarial and security review findings" },
+  summarize: { name: "Summarize", description: "A day's tickets and PRs → the digest's summary" },
   "summary-chat": {
     name: "Weekly summary",
     description: "The week's review findings → state-of-the-system summary, in one Claude turn",
   },
-  chat: {
-    name: "Chat with Andy Intelligence",
-    description: "One turn of the chat you open from any item or the project",
+  sync: { name: "Update from main", description: "Agent PR behind main → main merged into it" },
+  verify: {
+    name: "Post-deploy check",
+    description: "Deployed release → pass or fail per ticket; a pass moves the ticket to Done",
   },
 };
 

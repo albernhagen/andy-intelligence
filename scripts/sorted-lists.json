@@ -1,0 +1,62 @@
+{
+  "//": "Shared lists that stay sorted (AI-1210), checked by scripts/sorted-lists.mjs; its header explains the fields.",
+  "lists": [
+    {
+      "file": "packages/contracts/src/entities/project.ts",
+      "list": "Project feature fields",
+      "after": "// Feature field fragments",
+      "kind": "spread"
+    },
+    {
+      "file": "packages/contracts/src/entities/run.ts",
+      "list": "Run feature fields",
+      "after": "// Feature field fragments",
+      "kind": "spread"
+    },
+    {
+      "file": "packages/contracts/src/entities/routing.ts",
+      "list": "STEP_GROUP_OF",
+      "after": "export const STEP_GROUP_OF = {",
+      "kind": "key"
+    },
+    {
+      "file": "apps/api/src/mcp/tool-groups.ts",
+      "list": "MCP tool modules",
+      "kind": "export-from"
+    },
+    {
+      "file": "apps/api/src/api-routes.ts",
+      "list": "API route modules",
+      "kind": "export-from"
+    },
+    {
+      "file": "apps/api/src/public-routes.ts",
+      "list": "public route modules",
+      "kind": "export-from"
+    },
+    {
+      "file": "packages/domain/src/status-line.ts",
+      "list": "RUN_VERBS",
+      "after": "const RUN_VERBS: Record<RunStep, string> = {",
+      "kind": "key"
+    },
+    {
+      "file": "apps/web/src/lib/run-text.ts",
+      "list": "STEP_VERBS",
+      "after": "export const STEP_VERBS: Record<RunStep,",
+      "kind": "key"
+    },
+    {
+      "file": "apps/web/src/lib/run-text.ts",
+      "list": "STEP_TITLE",
+      "after": "export const STEP_TITLE: Record<RunStep, string> = {",
+      "kind": "key"
+    },
+    {
+      "file": "apps/web/src/lib/settings-labels.ts",
+      "list": "STEP_LABELS",
+      "after": "export const STEP_LABELS: Record<RoutedStep, RoutingLabel> = {",
+      "kind": "key"
+    }
+  ]
+}
