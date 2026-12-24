@@ -8,7 +8,7 @@
  */
 
 import type { CodeHost, Repo } from "@andy/contracts";
-import { DomainError } from "./errors";
+import { DomainError, OverBudget } from "./errors";
 
 export interface ContextBudget {
   pattern: string;
@@ -129,9 +129,10 @@ export async function requireWithinBudget(
   }
   const failure = budgetFailure(budgets, change.path, change.base, change.next);
   if (failure) {
-    throw new DomainError(
-      "not_acceptable",
+    throw new OverBudget(
       `Not opened: the PR would fail ${repo.fullName}'s context budget check (${failure}). Trim ${change.path} to make room, then accept again, or reject this proposal.`,
+      change.path,
+      failure,
     );
   }
 }
