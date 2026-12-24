@@ -136,6 +136,19 @@ export function toolingFiles(entries) {
   return entries.map((e) => e.path).filter((p) => patterns.some((re) => re.test(p)));
 }
 
+/**
+ * AI-1171: the template's `preview.yml` `paths-ignore`. A PR changing only these gets no preview,
+ * so no preview check would ever mark it ready: it must not open as draft. Keep in step with
+ * template/.github/workflows/preview.yml (a test reads it).
+ */
+export const PREVIEW_IGNORED_GLOBS = ["docs/**", "infra/**", "**/*.md"];
+
+/** Whether a change gets a PR preview: some changed path isn't in `PREVIEW_IGNORED_GLOBS`. */
+export function getsPreview(entries) {
+  const patterns = PREVIEW_IGNORED_GLOBS.map(globToRegExp);
+  return entries.some((e) => !patterns.some((re) => re.test(e.path)));
+}
+
 function expandBraces(glob) {
   const m = /^(.*)\{([^}]+)\}(.*)$/.exec(glob);
   return m ? m[2].split(",").map((alt) => `${m[1]}${alt}${m[3]}`) : [glob];
