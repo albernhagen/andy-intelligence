@@ -6,10 +6,10 @@ import {
   SystemReviewSummaryService,
   SystemReviewsPage,
 } from "@andy/domain";
-import { noReviewFindings } from "./config-proposals";
-import { chatSummaryWriter } from "./system-review-summary";
-import type { DocsContext, planServices } from "./services-plan";
-import { PLATFORM_PROJECT_ID } from "./services-types";
+import { noReviewFindings } from "../config-proposals";
+import { chatSummaryWriter } from "../system-review-summary";
+import type { DocsContext, planServices } from "./plan";
+import { PLATFORM_PROJECT_ID } from "./types";
 
 export type PlanContext = DocsContext & ReturnType<typeof planServices>;
 

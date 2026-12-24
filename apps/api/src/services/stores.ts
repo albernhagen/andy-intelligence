@@ -20,10 +20,10 @@ import {
   type ProjectVersions,
   type Ticket,
 } from "@andy/contracts";
-import type { AppDeps } from "./app";
-import { ConnectedCodeHost, GitHubConnection, gitHubCodeHost } from "./github/connection";
-import { ALL_PROJECTS_WRITES, metered } from "./services-meter";
-import { lateServices } from "./services-types";
+import type { AppDeps } from "../app";
+import { ConnectedCodeHost, GitHubConnection, gitHubCodeHost } from "../github/connection";
+import { ALL_PROJECTS_WRITES, metered } from "./meter";
+import { lateServices } from "./types";
 
 /**
  * The app's stores, wrapped in the order `createServices` has always used: read metering, the

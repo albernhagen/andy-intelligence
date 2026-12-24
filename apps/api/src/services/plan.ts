@@ -14,16 +14,16 @@ import {
   SectionService,
 } from "@andy/domain";
 import { InMemoryItemChatStore } from "@andy/contracts";
-import { SectionChatService } from "./section-chat-service";
-import { ItemChatService } from "./chat-item-service";
-import { ChatActionCatalog } from "./chat-actions";
-import { chatReadTools } from "./chat-read-tools";
-import { chatSortTurn } from "./new-work";
-import { EpicDraftService } from "./epic-draft-service";
-import { PlanChangeDraftService } from "./plan-change-draft-service";
-import { RefineChatService } from "./refine-chat-service";
-import type { projectServices, VerifyContext } from "./services-projects";
-import { need } from "./services-types";
+import { SectionChatService } from "../section-chat-service";
+import { ItemChatService } from "../chat-item-service";
+import { ChatActionCatalog } from "../chat-actions";
+import { chatReadTools } from "../chat-read-tools";
+import { chatSortTurn } from "../new-work";
+import { EpicDraftService } from "../epic-draft-service";
+import { PlanChangeDraftService } from "../plan-change-draft-service";
+import { RefineChatService } from "../refine-chat-service";
+import type { projectServices, VerifyContext } from "./projects";
+import { need } from "./types";
 
 export type ProjectsContext = VerifyContext & ReturnType<typeof projectServices>;
 
