@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { InMemoryWorkTracker } from "../fakes";
 import { postDeployCriteriaOf } from "../entities";
-import { TicketFields } from "./index";
+import { TicketFields } from "./work-tracker";
 
 /** ADR-0270: an edit of another field never resets the ticked criteria (Zod 4 `.partial()` defaults). */
 describe("postDeployCriteria through ticket edits", () => {

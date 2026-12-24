@@ -7,7 +7,7 @@ import {
   type NewDeployment,
 } from "../entities/deployment";
 import type { StoredRelease } from "../entities/release-entry";
-import { WorkTrackerError } from "./index";
+import { WorkTrackerError } from "./work-tracker";
 
 // ── DeploymentStore ──────────────────────────────────────────────────────────
 // Deployments per project and environment (AI-161: M6.3). Storage only: who may record one and
