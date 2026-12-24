@@ -1024,11 +1024,8 @@
       "count": 1
     }
   },
-  "packages/contracts/src/entities/index.ts": {
+  "packages/contracts/src/entities/repo-settings.ts": {
     "complexity": {
-      "count": 1
-    },
-    "max-lines": {
       "count": 1
     }
   },
@@ -1071,14 +1068,6 @@
       "count": 1
     },
     "max-params": {
-      "count": 1
-    }
-  },
-  "packages/contracts/src/testing/index.ts": {
-    "@typescript-eslint/consistent-type-imports": {
-      "count": 1
-    },
-    "max-lines": {
       "count": 1
     }
   },
