@@ -1,4 +1,9 @@
-import { ImproveProblem, InMemoryWorkTracker, type NewTicket } from "@andy/contracts";
+import {
+  ImproveProblem,
+  InMemoryConfigChangeStore,
+  InMemoryWorkTracker,
+  type NewTicket,
+} from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   fileImprovePlatformTickets,
@@ -63,6 +68,8 @@ describe("improveProblemFiled", () => {
 describe("fileImprovePlatformTickets", () => {
   let tracker: InMemoryWorkTracker;
   let created: NewTicket[];
+  let slots: InMemoryConfigChangeStore;
+  let now: Date;
   const deps = () => ({
     tracker,
     tickets: {
@@ -73,9 +80,13 @@ describe("fileImprovePlatformTickets", () => {
     },
     platformProjectId: "ai",
     appUrl: "https://app.example",
+    slots,
+    now: () => now,
   });
 
   beforeEach(async () => {
+    slots = new InMemoryConfigChangeStore();
+    now = new Date("2026-12-24T10:00:00.000Z");
     vi.spyOn(console, "log").mockImplementation(() => {});
     tracker = new InMemoryWorkTracker();
     created = [];
@@ -145,5 +156,56 @@ describe("fileImprovePlatformTickets", () => {
     const out = await fileImprovePlatformTickets(d, medi, run, [problem()]);
     expect(out[0]?.ticketKey).toBe(null);
     expect(d.tickets.create).not.toHaveBeenCalled();
+  });
+
+  // AI-1213: at most 3 automatic platform-feedback tickets per project per UTC day.
+  const fixes = (n: number, prefix = "cause") =>
+    Array.from({ length: n }, (_, i) => problem({ key: `${prefix}-${i}` }));
+
+  it("GivenThreeFiledToday_WhenAFourthIsDue_ThenItIsHeldWithoutATicketAndFiledTheNextDay", async () => {
+    const first = await fileImprovePlatformTickets(deps(), medi, run, fixes(3));
+    expect(first.every((p) => p.ticketKey)).toBe(true);
+
+    const held = await fileImprovePlatformTickets(deps(), medi, run, fixes(1, "later"));
+    expect(held[0]?.ticketKey).toBe(null);
+    expect(created).toHaveLength(3);
+    expect(console.log).toHaveBeenCalledWith(
+      expect.stringContaining("improve platform tickets held for a later day"),
+    );
+
+    now = new Date("2026-12-25T00:00:01.000Z");
+    const next = await fileImprovePlatformTickets(deps(), medi, run, held);
+    expect(next[0]?.ticketKey).toMatch(/^AI-\d+$/);
+    expect(created).toHaveLength(4);
+  });
+
+  it("GivenAnotherProjectAtItsCap_WhenThisProjectFiles_ThenItsOwnSlotsAreUsed", async () => {
+    await fileImprovePlatformTickets(deps(), { id: "acme", key: "ACME" }, run, fixes(3, "acme"));
+    const out = await fileImprovePlatformTickets(deps(), medi, run, [problem()]);
+    expect(out[0]?.ticketKey).toMatch(/^AI-\d+$/);
+  });
+
+  it("GivenAnOpenTicketForTheProblem_WhenLinked_ThenNoSlotIsTaken", async () => {
+    await fileImprovePlatformTickets(deps(), medi, run, [problem()]);
+    await fileImprovePlatformTickets(deps(), medi, run, [problem()]);
+    const out = await fileImprovePlatformTickets(deps(), medi, run, fixes(2));
+    expect(out.every((p) => p.ticketKey)).toBe(true);
+    expect(created).toHaveLength(3);
+  });
+
+  it("GivenTwoRunsFilingAtOnce_WhenTheyRace_ThenAtMostThreeAreFiledThatDay", async () => {
+    const results = await Promise.all([
+      fileImprovePlatformTickets(deps(), medi, run, fixes(3, "a")),
+      fileImprovePlatformTickets(deps(), medi, { ...run, runId: "r2" }, fixes(3, "b")),
+    ]);
+    expect(created).toHaveLength(3);
+    expect(results.flat().filter((p) => p.ticketKey)).toHaveLength(3);
+  });
+
+  it("GivenTheDailyCountCantBeRead_WhenFiled_ThenNoneIsFiled", async () => {
+    vi.spyOn(slots, "takePlatformFeedbackSlot").mockRejectedValue(new Error("down"));
+    const out = await fileImprovePlatformTickets(deps(), medi, run, [problem()]);
+    expect(out[0]?.ticketKey).toBe(null);
+    expect(created).toEqual([]);
   });
 });

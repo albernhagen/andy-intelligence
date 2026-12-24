@@ -95,16 +95,21 @@ export function weeklyTasks({ deps, late, now, host, queue, milestones, appUrl }
         now,
         platformRepo: PLATFORM_REPO,
         // AI-1218: a managed project's platform fixes become tickets in project `ai` (the ticket
-        // service is built later, before any task can report).
-        platformTickets: {
-          tracker: deps.tracker,
-          tickets: {
-            create: (projectId, input, actor) =>
-              need(late.service, "the ticket service").create(projectId, input, actor),
-          },
-          platformProjectId: PLATFORM_PROJECT_ID,
-          appUrl,
-        },
+        // service is built later, before any task can report). AI-1213: capped per project per
+        // day by the config change store; without it nothing is filed automatically.
+        platformTickets: deps.configChanges
+          ? {
+              tracker: deps.tracker,
+              tickets: {
+                create: (projectId, input, actor) =>
+                  need(late.service, "the ticket service").create(projectId, input, actor),
+              },
+              platformProjectId: PLATFORM_PROJECT_ID,
+              appUrl,
+              slots: deps.configChanges,
+              now,
+            }
+          : null,
       })
     : null;
   // AI-1119: Improve runs under Insights and in MCP, read from the same store.

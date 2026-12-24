@@ -153,6 +153,12 @@ export interface ConfigChangeStore extends ConfigChangeLog {
    */
   listRouted(projectId: string | undefined, limit: number): Promise<ConfigChange[]>;
   /**
+   * Takes one of the project's automatic platform-feedback slots for UTC `day` (`YYYY-MM-DD`,
+   * AI-1213): true when fewer than `max` were taken that day, counting this one; false, and
+   * nothing written, otherwise. Atomic: concurrent calls never take more than `max` in a day.
+   */
+  takePlatformFeedbackSlot(projectId: string, day: string, max: number): Promise<boolean>;
+  /**
    * Records a repeated problem for the project's next Improve run (AI-1118, ADR-0514),
    * atomically; `change.status` must be `for_improve`. When one with the same `dedupeKey` is
    * already waiting, that one is updated in place (`diff`, `reason`, `scope*`, `decidedAt`) and

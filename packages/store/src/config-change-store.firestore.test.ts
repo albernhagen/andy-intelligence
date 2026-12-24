@@ -15,6 +15,11 @@ if (process.env.FIRESTORE_EMULATOR_HOST) {
         const existing = await db.collection(name).get();
         await Promise.all(existing.docs.map((d) => d.ref.delete()));
       }
+      // AI-1213: the daily slots, and only those: other suites keep their own `config` documents.
+      const config = await db.collection("config").get();
+      await Promise.all(
+        config.docs.filter((d) => d.id.startsWith("platformFeedback-")).map((d) => d.ref.delete()),
+      );
       return new FirestoreConfigChangeStore(db);
     },
     // Three transactions on one query: the emulator's lock wait plus client backoff (AI-71).

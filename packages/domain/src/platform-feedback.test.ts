@@ -6,6 +6,7 @@ import {
   InMemoryWorkTracker,
   ReviewFinding,
 } from "@andy/contracts";
+import { pendingConfigChange } from "@andy/contracts/testing";
 import { ConfigProposals } from "./config-proposals";
 import { classifyScope, lessonTitle, platformFeedbackTicket } from "./platform-feedback";
 import { TicketService } from "./tickets";
@@ -346,5 +347,69 @@ describe("ConfigProposals platform feedback", () => {
       status: "pending",
     });
     expect(await aiTickets()).toHaveLength(1);
+  });
+});
+
+/** AI-1213: automatic platform-feedback tickets are capped at 3 per project per UTC day. */
+describe("PlatformFeedback daily cap on automatic filings", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+  });
+
+  async function withPlatformLessons(n: number) {
+    const ctx = await setup();
+    const ids: string[] = [];
+    for (let i = 0; i < n; i++) {
+      const change = pendingConfigChange({
+        id: `lesson-${i}`,
+        projectId: ctx.medi.id,
+        diff: diff("AGENTS.md", `kind-${i}`),
+        scope: "platform",
+      });
+      await ctx.changes.createPending(change, 10);
+      ids.push(change.id);
+    }
+    return { ...ctx, ids };
+  }
+
+  it("GivenThreeAutomaticFilingsToday_WhenAFourthIsAccepted_ThenRefusedAndItStaysPendingForALaterDay", async () => {
+    const { service, changes, ids, aiTickets, advance } = await withPlatformLessons(4);
+    for (const id of ids.slice(0, 3)) await service.decide(id, "accepted", "autopilot");
+
+    await expect(service.decide(ids[3] as string, "accepted", "autopilot")).rejects.toMatchObject({
+      code: "not_acceptable",
+    });
+    expect(await changes.get(ids[3] as string)).toMatchObject({
+      status: "pending",
+      scope: "platform",
+    });
+    expect(await aiTickets()).toHaveLength(3);
+
+    advance(24 * 60 * 60 * 1000);
+    expect(await service.decide(ids[3] as string, "accepted", "autopilot")).toMatchObject({
+      status: "routed",
+    });
+    expect(await aiTickets()).toHaveLength(4);
+  });
+
+  it("GivenTheCapReached_WhenAndyAcceptsOrSendsByHand_ThenFiledWhateverTheCount", async () => {
+    const { service, ids, aiTickets } = await withPlatformLessons(5);
+    for (const id of ids.slice(0, 3)) await service.decide(id, "accepted", "autopilot");
+
+    await service.decide(ids[3] as string, "accepted", "user:uid-1");
+    await service.setScope(ids[4] as string, "platform", "user:uid-1");
+
+    expect(await aiTickets()).toHaveLength(5);
+  });
+
+  it("GivenFiveAutomaticAcceptsAtOnce_WhenTheyRace_ThenAtMostThreeAreFiled", async () => {
+    const { service, ids, aiTickets } = await withPlatformLessons(5);
+
+    const results = await Promise.allSettled(
+      ids.map((id) => service.decide(id, "accepted", "autopilot")),
+    );
+
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(3);
+    expect(await aiTickets()).toHaveLength(3);
   });
 });

@@ -698,6 +698,8 @@ describe("improvePrompt within RUN_PROMPT_MAX (AI-1186)", () => {
 describe("ImproveService.applyRun platform tickets (AI-1218)", () => {
   async function filing(fail = false) {
     const tracker = new InMemoryWorkTracker();
+    const slots = new InMemoryConfigChangeStore();
+    const clock = { now: NOW };
     await tracker.createProject({ name: "AI", key: "AI" });
     const tickets = {
       create: vi.fn((projectId: string, input: NewTicket) =>
@@ -705,10 +707,17 @@ describe("ImproveService.applyRun platform tickets (AI-1218)", () => {
       ),
     };
     const ctx = setup({
-      platformTickets: { tracker, tickets, platformProjectId: "ai", appUrl: "https://app" },
+      platformTickets: {
+        tracker,
+        tickets,
+        platformProjectId: "ai",
+        appUrl: "https://app",
+        slots,
+        now: () => clock.now,
+      },
     });
     await ctx.service.pass();
-    return { ...ctx, tracker, tickets };
+    return { ...ctx, tracker, tickets, slots, clock };
   }
 
   it("GivenAManagedProjectsPlatformFix_WhenApplied_ThenItIsFiledAndTheRecordLinksTheTicket", async () => {
@@ -737,5 +746,23 @@ describe("ImproveService.applyRun platform tickets (AI-1218)", () => {
     expect(stored.outcome).toBe("recorded");
     expect(stored.problems.map((x) => [x.scope, x.ticketKey])).toEqual([["platform", null]]);
     expect(log).toHaveBeenCalledWith(expect.stringContaining("improve platform ticket not filed"));
+  });
+
+  it("GivenTheDailyCapHeldAFix_WhenALaterPassRuns_ThenItIsFiledAndLinked", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const ctx = await filing();
+    const day = NOW.toISOString().slice(0, 10);
+    for (let i = 0; i < 3; i++) await ctx.slots.takePlatformFeedbackSlot("p", day, 3);
+    await ctx.service.applyRun(run({ projectId: "p" }), { fixes: [fix(1, { scope: "platform" })] });
+    expect(ctx.tickets.create).not.toHaveBeenCalled();
+
+    await ctx.service.pass();
+    expect(ctx.tickets.create).not.toHaveBeenCalled();
+
+    ctx.clock.now = new Date(NOW.getTime() + 24 * 60 * 60 * 1000);
+    await ctx.service.pass();
+    expect(ctx.tickets.create).toHaveBeenCalledTimes(1);
+    const stored = (await ctx.store.get("p", WEEK)) as ImproveRun;
+    expect(stored.problems.map((x) => x.ticketKey)).toEqual(["AI-1"]);
   });
 });

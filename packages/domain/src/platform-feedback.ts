@@ -30,6 +30,9 @@ export interface ScopeVerdict {
   locked: boolean;
 }
 
+/** The UTC day the daily cap on automatic platform feedback counts (AI-1213), as `YYYY-MM-DD`. */
+export const feedbackDay = (now: Date): string => now.toISOString().slice(0, 10);
+
 /** A proposal's source and kind across projects: the same lesson elsewhere. */
 export const lessonKey = (diff: ConfigProposalDiff): string => `${diff.source}:${diff.kind}`;
 

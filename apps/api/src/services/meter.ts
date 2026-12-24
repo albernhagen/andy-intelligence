@@ -99,7 +99,8 @@ export const ALL_PROJECTS_WRITES = {
 /**
  * Writes of those stores that no cached view shows: a sweep's cursor,
  * the settings change log (applied changes, never in the pending or routed lists), and the
- * repeated problems waiting for Improve (AI-1118: no screen lists them).
+ * repeated problems waiting for Improve (AI-1118: no screen lists them), and the daily count of
+ * automatic platform feedback (AI-1213: no screen shows it).
  */
 export const NOT_SHOWN_WRITES: Partial<Record<keyof typeof ALL_PROJECTS_WRITES, string[]>> = {
   configChanges: [
@@ -108,6 +109,7 @@ export const NOT_SHOWN_WRITES: Partial<Record<keyof typeof ALL_PROJECTS_WRITES, 
     "markReverted",
     "recordForImprove",
     "takeForImprove",
+    "takePlatformFeedbackSlot",
   ],
 };
 
