@@ -266,7 +266,7 @@ export class InMemoryWorkTracker implements WorkTracker {
 
   async listEvents(projectId: string, ticketId: string): Promise<TicketEvent[]> {
     this.requireTicket(projectId, ticketId);
-    return structuredClone((this.events.get(ticketId) ?? []).slice(0, TICKET_EVENT_READ_MAX));
+    return structuredClone((this.events.get(ticketId) ?? []).slice(-TICKET_EVENT_READ_MAX));
   }
 
   async listStageChanges(projectId: string, ticketId: string): Promise<TicketEvent[]> {
@@ -274,16 +274,13 @@ export class InMemoryWorkTracker implements WorkTracker {
     return structuredClone(
       (this.events.get(ticketId) ?? [])
         .filter((e) => e.kind === "stage_changed")
-        .slice(0, TICKET_EVENT_READ_MAX),
+        .slice(-TICKET_EVENT_READ_MAX),
     );
   }
 
   async getLatestPullRequest(projectId: string, ticketId: string): Promise<PullRequestLink | null> {
     if (this.tickets.get(ticketId)?.projectId !== projectId) return null;
-    const linked = (this.events.get(ticketId) ?? [])
-      .filter((e) => e.kind === "pr_linked")
-      .slice(0, TICKET_EVENT_READ_MAX)
-      .at(-1);
+    const linked = (this.events.get(ticketId) ?? []).filter((e) => e.kind === "pr_linked").at(-1);
     return linked ? PullRequestLink.parse(linked.data) : null;
   }
 

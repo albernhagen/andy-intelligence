@@ -30,7 +30,7 @@ describe("read caps on the in-memory fakes (AI-1079)", () => {
     expect(await store.listActive("ai")).toHaveLength(RUN_LIST_READ_MAX);
   });
 
-  it("GivenMoreEventsThanTheCap_WhenListed_ThenTheOldestCapAreReturned", async () => {
+  it("GivenMoreEventsThanTheCap_WhenListed_ThenTheNewestCapAreReturnedOldestFirst", async () => {
     const tracker = new InMemoryWorkTracker();
     const project = await tracker.createProject({ key: "AI", name: "AI" });
     const ticket = await tracker.createTicket(project.id, { title: "t" }, "system");
@@ -39,7 +39,21 @@ describe("read caps on the in-memory fakes (AI-1079)", () => {
     }
     const events = await tracker.listEvents(project.id, ticket.id);
     expect(events).toHaveLength(TICKET_EVENT_READ_MAX);
-    expect(events[0]?.kind).toBe("created");
+    // The oldest event (`created`) is the one cut; the newest comment is kept, last.
+    expect(events[0]?.body).toBe("c0");
+    expect(events.at(-1)?.body).toBe(`c${TICKET_EVENT_READ_MAX - 1}`);
+  });
+
+  it("GivenMorePullRequestLinksThanTheCap_WhenTheLatestIsRead_ThenItIsTheNewestLink", async () => {
+    const tracker = new InMemoryWorkTracker();
+    const project = await tracker.createProject({ key: "AI", name: "AI" });
+    const ticket = await tracker.createTicket(project.id, { title: "t" }, "system");
+    for (let n = 1; n <= TICKET_EVENT_READ_MAX + 1; n++) {
+      const link = { number: n, url: `https://github.com/o/r/pull/${n}`, state: "open" as const };
+      await tracker.linkPullRequest(project.id, ticket.id, link, "system");
+    }
+    const latest = await tracker.getLatestPullRequest(project.id, ticket.id);
+    expect(latest?.number).toBe(TICKET_EVENT_READ_MAX + 1);
   });
 
   it("GivenMoreTicketsAndQuestionsThanTheCaps_WhenListed_ThenEachListStopsAtItsCap", async () => {

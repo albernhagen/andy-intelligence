@@ -381,35 +381,37 @@ export class FirestoreWorkTracker implements WorkTracker {
 
   async listEvents(projectId: string, ticketId: string): Promise<TicketEvent[]> {
     if (!(await this.getTicket(projectId, ticketId))) throw notFound("ticket", ticketId);
-    // Event ids sort in write order (see eventId); the cap keeps the oldest.
+    // Event ids sort in write order (see eventId): read newest first so the cap keeps the
+    // newest events, then return them oldest first.
     const snap = await this.events(projectId, ticketId)
-      .orderBy(FieldPath.documentId())
+      .orderBy(FieldPath.documentId(), "desc")
       .limit(TICKET_EVENT_READ_MAX)
       .get();
-    return capped("listEvents", snap, TICKET_EVENT_READ_MAX, projectId);
+    return capped("listEvents", snap, TICKET_EVENT_READ_MAX, projectId).reverse();
   }
 
-  /** An equality filter on `kind` (single-field index); the newest is the highest id. */
+  /**
+   * An equality filter on `kind` ordered by document id (the single-field index serves both):
+   * the newest is the highest id, so one document is read.
+   */
   async getLatestPullRequest(projectId: string, ticketId: string): Promise<PullRequestLink | null> {
     const snap = await this.events(projectId, ticketId)
       .where("kind", "==", "pr_linked")
-      .limit(TICKET_EVENT_READ_MAX)
+      .orderBy(FieldPath.documentId(), "desc")
+      .limit(1)
       .get();
-    const newest = capped("getLatestPullRequest", snap, TICKET_EVENT_READ_MAX, projectId)
-      .sort((a, b) => (a.id < b.id ? -1 : 1))
-      .at(-1);
+    const newest = snap.docs[0]?.data();
     return newest ? PullRequestLink.parse(newest.data) : null;
   }
 
-  /** An equality filter on `kind` (single-field index), in write order (AI-816). */
+  /** An equality filter on `kind` (single-field index), the newest cap, in write order (AI-816). */
   async listStageChanges(projectId: string, ticketId: string): Promise<TicketEvent[]> {
     const snap = await this.events(projectId, ticketId)
       .where("kind", "==", "stage_changed")
+      .orderBy(FieldPath.documentId(), "desc")
       .limit(TICKET_EVENT_READ_MAX)
       .get();
-    return capped("listStageChanges", snap, TICKET_EVENT_READ_MAX, projectId).sort((a, b) =>
-      a.id < b.id ? -1 : 1,
-    );
+    return capped("listStageChanges", snap, TICKET_EVENT_READ_MAX, projectId).reverse();
   }
 
   async askQuestion(

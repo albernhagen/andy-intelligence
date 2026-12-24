@@ -467,7 +467,7 @@ export interface WorkTracker {
     link: PullRequestLink,
     actor: EventActor,
   ): Promise<TicketEvent>;
-  /** Oldest first; at most the first `TICKET_EVENT_READ_MAX` events. */
+  /** Oldest first; at most the newest `TICKET_EVENT_READ_MAX` events. */
   listEvents(projectId: string, ticketId: string): Promise<TicketEvent[]>;
   /**
    * The newest `pr_linked` link of the ticket, or null (also for an unknown ticket). Reads only
@@ -475,7 +475,8 @@ export interface WorkTracker {
    */
   getLatestPullRequest(projectId: string, ticketId: string): Promise<PullRequestLink | null>;
   /**
-   * The ticket's `stage_changed` events, oldest first; empty for an unknown ticket. Reads only
+   * The ticket's `stage_changed` events (at most the newest `TICKET_EVENT_READ_MAX`), oldest
+   * first; empty for an unknown ticket. Reads only
    * those events, not the whole history (AI-816: the dashboards replay stage moves).
    */
   listStageChanges(projectId: string, ticketId: string): Promise<TicketEvent[]>;
