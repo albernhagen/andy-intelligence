@@ -1,19 +1,8 @@
-import {
-  Confidence,
-  Project,
-  READY_LIST_MAX,
-  Risk,
-  Size,
-  type Ticket,
-  type WorkTracker,
-} from "@andy/contracts";
+import { Confidence, Project, Risk, Size, type Ticket, type WorkTracker } from "@andy/contracts";
 import { attentionScore, readyList, startScore } from "@andy/domain";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-
-/** Most tickets one `list_ready` answer carries (ADR-0028); `total` says how many matched. */
-export const LIST_READY_MAX = READY_LIST_MAX;
 
 const ListReadyInput = {
   project: z

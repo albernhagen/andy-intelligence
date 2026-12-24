@@ -43,7 +43,7 @@ import type { SettingsRetry } from "./github/settings-retry";
 import type { ChatService } from "./chat-service";
 import type { EpicDraftService } from "./epic-draft-service";
 import type { ActionsTokenVerifier } from "./github/token";
-import type { ToolServices } from "./mcp/tools";
+import type { ToolServices } from "./mcp/tool-deps";
 import type { CriticalBlockersReader } from "./critical-blockers";
 
 /**

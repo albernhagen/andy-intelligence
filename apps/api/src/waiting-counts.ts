@@ -11,7 +11,7 @@ import {
   type InboxRollout,
   type RoadmapLike,
 } from "@andy/domain";
-import type { ToolDeps } from "./mcp/tools";
+import type { ToolDeps } from "./mcp/tool-deps";
 
 /**
  * Everything waiting on the viewer, read once for MCP `status`, `list_needs_me` and the board's

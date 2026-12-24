@@ -9,7 +9,6 @@ import {
   type ReleaseRequestStore,
 } from "@andy/contracts";
 import {
-  REPORTING_WORKFLOWS,
   mayFinish,
   planStart,
   releaseRequestMismatch,
@@ -45,9 +44,6 @@ import { PLATFORM_PROJECT_ID, type RouteModule } from "./services";
 
 export const DEPLOYMENTS_PATH = "/deployments";
 export const DEPLOYMENT_FINISH_PATH = "/deployments/:deploymentId/finish";
-/** The workflow files that may report (paths under `.github/workflows/`). */
-export const DEPLOY_WORKFLOW = REPORTING_WORKFLOWS.deploy;
-export const RELEASE_WORKFLOW = REPORTING_WORKFLOWS.release;
 /** Verified reports per instance per minute (max 2 instances; ADR-0028). A deploy sends two. */
 export const DEPLOYMENT_REPORT_RATE_LIMIT = 30;
 /** Report bodies are a few fields; anything larger is refused before parsing. */

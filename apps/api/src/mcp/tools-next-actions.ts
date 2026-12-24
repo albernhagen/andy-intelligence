@@ -1,7 +1,7 @@
 import { Project } from "@andy/contracts";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import type { Run, ToolDeps } from "./tools";
+import type { Run, ToolDeps } from "./tool-deps";
 
 /**
  * Read-only `next_actions` (AI-445): the same list as the board's "What's next" card and

@@ -8,7 +8,7 @@ import {
 } from "@andy/contracts";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import type { Run, ToolDeps } from "./tools";
+import type { Run, ToolDeps } from "./tool-deps";
 
 /**
  * Milestones over MCP (ADR-0131, AI-304: M4.34): the same `MilestoneService` as the milestone

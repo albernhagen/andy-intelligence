@@ -6,7 +6,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "./app";
 import type { TokenVerifier } from "./auth";
-import type { ToolDeps } from "./mcp/tools";
+import type { ToolDeps } from "./mcp/tool-deps";
 import { registerTicketTools } from "./mcp/tools-tickets";
 import { ownerOnlyAccess } from "./project-access";
 

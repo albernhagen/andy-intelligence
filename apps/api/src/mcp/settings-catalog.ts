@@ -50,7 +50,7 @@ import {
 import { z } from "zod";
 import { updateDigest } from "../notify-digest";
 import { shown as spendShown } from "./tools-spend";
-import type { ToolDeps } from "./tools";
+import type { ToolDeps } from "./tool-deps";
 
 /**
  * Every setting MCP `set_setting` can change (AI-780, ADR-0278): one entry per setting the web

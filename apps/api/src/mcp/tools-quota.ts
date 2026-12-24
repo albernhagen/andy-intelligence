@@ -1,6 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import type { ToolDeps } from "./tools";
+import type { ToolDeps } from "./tool-deps";
 
 /**
  * Quota over MCP: `get_quota` reads what GET /api/quota returns, through the same service call

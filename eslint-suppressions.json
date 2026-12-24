@@ -221,16 +221,16 @@
       "count": 2
     }
   },
-  "apps/api/src/mcp/tool-groups.ts": {
-    "import-x/no-cycle": {
+  "apps/api/src/mcp/ticket-status.ts": {
+    "max-lines-per-function": {
       "count": 1
+    },
+    "max-params": {
+      "count": 2
     }
   },
   "apps/api/src/mcp/tools-core.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    },
-    "import-x/no-cycle": {
       "count": 1
     },
     "max-lines-per-function": {
@@ -269,18 +269,7 @@
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
     },
-    "import-x/no-cycle": {
-      "count": 1
-    },
     "max-lines-per-function": {
-      "count": 2
-    },
-    "max-params": {
-      "count": 2
-    }
-  },
-  "apps/api/src/mcp/tools.ts": {
-    "import-x/no-cycle": {
       "count": 1
     }
   },

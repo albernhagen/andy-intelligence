@@ -2,7 +2,7 @@ import { CatchUpId, OpenBaselineUpdate, Project } from "@andy/contracts";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { BaselineRolloutsReader } from "../baseline-rollouts";
-import type { Run, ToolDeps } from "./tools";
+import type { Run, ToolDeps } from "./tool-deps";
 
 /**
  * Baseline version and drift per repo (AI-496): the same service as `GET` and
