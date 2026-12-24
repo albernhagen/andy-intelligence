@@ -35,7 +35,7 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
   eval_regressed: {
     headline: "The weekly eval run on main scored worse",
     nextStep:
-      "Read which cases got worse and the changes merged since the run before, then start the fix build here, or cancel this ticket if the drop is expected.",
+      "Read which cases got worse and the changes merged since the run before, then start the fix build here, or cancel this ticket if the drop is expected. While Autopilot is on, it starts one fix build itself.",
   },
   // AI-866: one fresh build from main per ticket; a second time the PR is Andy's.
   fix_cap: {

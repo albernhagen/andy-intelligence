@@ -124,6 +124,10 @@ export function evalsAndVerification(c: TicketContext) {
       repo: PLATFORM_REPO,
       projectId: PLATFORM_PROJECT_ID,
       now,
+      // AI-1181: Autopilot's pass, queued, starts the fix build while Autopilot is on.
+      filed: async (projectId) => {
+        if (late.autopilotTasks) await c.autopilotPass(projectId);
+      },
     }),
   );
   service.setTicketClosed((ticket) => c.platformFixes.closed(ticket));

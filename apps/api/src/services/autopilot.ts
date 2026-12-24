@@ -4,6 +4,7 @@ import {
   AutopilotDeployFix,
   AutopilotDrafts,
   AutopilotEpicSync,
+  AutopilotEvalFix,
   AutopilotFreshBuild,
   AutopilotReviewFiling,
   AutopilotRoutine,
@@ -61,7 +62,7 @@ export function autopilotServices(c: ReadsContext) {
   return { autopilotTasks, autopilotRoutine, autopilotDrafts, changeRecords };
 }
 
-/** The slices that act on one flag each, and the recommended answers (AI-865, AI-866, AI-867, AI-943, AI-1015). */
+/** The slices that act on one flag each, and the recommended answers (AI-865, AI-866, AI-867, AI-943, AI-1015, AI-1181). */
 function autopilotSlices(c: ReadsContext) {
   const { deps, late, now, runs, service, autopilot, autopilotLog: log } = c;
   // AI-865: Autopilot presses an `epic_sync` flag's button once, as soon as it is raised.
@@ -97,10 +98,12 @@ function autopilotSlices(c: ReadsContext) {
   const deployFix = autopilot
     ? new AutopilotDeployFix(deps.tracker, log, runs, now, c.queue)
     : null;
+  // AI-1181: Autopilot starts one fix build per ticket on an `eval_regressed` flag, on its pass.
+  const evalFix = autopilot ? new AutopilotEvalFix(deps.tracker, log, runs, now, c.queue) : null;
   // AI-1015 (ADR-0428): Autopilot takes the recommended answers on tickets within the project's
   // Tolerance; every pass ends with it, under its own caps.
   const answers = autopilot ? new AutopilotAnswers(deps.tracker, log, service, runs, now) : null;
-  return { epicSync, reviewFiling, freshBuild, deployFix, answers };
+  return { epicSync, reviewFiling, freshBuild, deployFix, evalFix, answers };
 }
 
 interface Slices {
@@ -109,8 +112,11 @@ interface Slices {
   reviewFiling: AutopilotReviewFiling | null;
   freshBuild: AutopilotFreshBuild | null;
   deployFix: AutopilotDeployFix | null;
+  evalFix: AutopilotEvalFix | null;
   answers: AutopilotAnswers | null;
 }
+
+type UndoSlice = Pick<AutopilotTasks, "putBack">;
 
 /** Each Autopilot ticket action's Undo goes to the slice that took it. */
 function wireTicketUndo(
@@ -118,26 +124,20 @@ function wireTicketUndo(
   tasks: AutopilotTasks,
   s: Slices,
 ) {
-  autopilot.onTicketUndo((projectId, action, actor) => {
+  // The slice that put back each kind it logs; the rest are the routine's or the tasks'.
+  const byKind: Partial<Record<string, UndoSlice | null>> = {
+    accept_recommendation: s.answers,
     // AI-1053: an Apply recommended answer reopens the same way (one question, Andy's).
-    if (
-      s.answers &&
-      (action.kind === "accept_recommendation" || action.kind === "answer_recommended")
-    ) {
-      return s.answers.putBack(projectId, action, actor);
-    }
-    if (s.reviewFiling && action.kind === "file_review_ticket") {
-      return s.reviewFiling.putBack(projectId, action, actor);
-    }
-    if (s.epicSync && action.kind === "recompute_epic_stage") {
-      return s.epicSync.putBack(projectId, action, actor);
-    }
-    if (s.freshBuild && action.kind === "fresh_build") {
-      return s.freshBuild.putBack(projectId, action, actor);
-    }
-    if (s.deployFix && action.kind === "deploy_fix_build") {
-      return s.deployFix.putBack(projectId, action, actor);
-    }
+    answer_recommended: s.answers,
+    file_review_ticket: s.reviewFiling,
+    recompute_epic_stage: s.epicSync,
+    fresh_build: s.freshBuild,
+    deploy_fix_build: s.deployFix,
+    eval_fix_build: s.evalFix,
+  };
+  autopilot.onTicketUndo((projectId, action, actor) => {
+    const slice = byKind[action.kind];
+    if (slice) return slice.putBack(projectId, action, actor);
     return s.routine && isRoutineKind(action.kind)
       ? s.routine.putBack(projectId, action, actor)
       : tasks.putBack(projectId, action, actor);
@@ -214,8 +214,9 @@ function wirePass(
     config: ReadsContext["autopilot"];
   },
 ) {
-  const { routine, epicSync, freshBuild, deployFix, answers, drafts, config } = s;
-  if (!(routine || drafts || epicSync || freshBuild || deployFix || answers || config)) return;
+  const { routine, epicSync, freshBuild, deployFix, evalFix, answers, drafts, config } = s;
+  const any = [routine, drafts, epicSync, freshBuild, deployFix, evalFix, answers, config];
+  if (!any.some(Boolean)) return;
   tasks?.onPass(async (projectId, budget) => {
     // AI-1015: recommended answers first, under their own caps (they spend none of `budget`);
     // a held question accepted may free the repair refine below.
@@ -232,6 +233,10 @@ function wirePass(
     // AI-867: a `deploy_failed` flag's one fix build.
     if (deployFix && budget - taken.length > 0) {
       taken.push(...(await deployFix.pass(projectId, budget - taken.length)));
+    }
+    // AI-1181: an `eval_regressed` flag's one fix build.
+    if (evalFix && budget - taken.length > 0) {
+      taken.push(...(await evalFix.pass(projectId, budget - taken.length)));
     }
     if (drafts && budget - taken.length > 0) {
       taken.push(...(await drafts.pass(projectId, budget - taken.length)));

@@ -9,6 +9,7 @@ import type {
 } from "@andy/contracts";
 import { freshBuildChoice } from "./autopilot-fresh-build";
 import { deployFixChoice } from "./autopilot-deploy-fix";
+import { evalFixChoice } from "./autopilot-eval-fix";
 import {
   AUTOPILOT_ASK_TEXT,
   AUTOPILOT_LIMITS,
@@ -97,6 +98,8 @@ export interface WhyContext extends AutopilotContext {
   freshBuilt?: ReadonlySet<string>;
   /** Tickets Autopilot ever started a fix build on after a failed deploy (AI-867). */
   deployFixed?: ReadonlySet<string>;
+  /** Tickets Autopilot ever started a fix build on after an eval score drop (AI-1181). */
+  evalFixed?: ReadonlySet<string>;
   /** AI-1015: the project's Tolerance; absent: not known, so a question's line says it is Andy's. */
   tolerance?: Tolerance;
   /** AI-1015: tickets Autopilot took recommended answers on in the last 24 hours. */
@@ -142,6 +145,7 @@ export function whyContext(
     recomputedToday: ids((a) => a.kind === "recompute_epic_stage" && Date.parse(a.at) > since),
     freshBuilt: ids((a) => a.kind === "fresh_build"),
     deployFixed: ids((a) => a.kind === "deploy_fix_build"),
+    evalFixed: ids((a) => a.kind === "eval_fix_build"),
     ...(tolerance
       ? {
           tolerance,
@@ -211,11 +215,16 @@ function ticketReason(
   // AI-867: a failed deploy gets one fix build that is told why it failed.
   const deployFix = deployFixChoice(ticket, { ...ctx, deployFixed: ctx.deployFixed ?? new Set() });
   if (deployFix) return deployFix.act ? "next_pass" : deployFix.why;
+  // AI-1181: a weekly eval score drop gets one fix build.
+  const evalFix = evalFixChoice(ticket, { ...ctx, evalFixed: ctx.evalFixed ?? new Set() });
+  if (evalFix) return evalFix.act ? "next_pass" : evalFix.why;
   const r = ticket.needsYouReason;
   if (r?.kind === "platform_failed" || (r?.kind === "task_failed" && r.failure?.platform)) {
     return "platform_fault";
   }
   const failed = failedTask(ticket as Ticket);
+  // AI-1181: a score drop's one automatic fix build ran; what it left is Andy's.
+  if (failed && ctx.evalFixed?.has(ticket.id)) return "eval_fix_once";
   if (failed) {
     if (ctx.restartedToday.has(ticket.id)) return "restarted_once";
     // AI-869: a usage-limit failure waits for the quota reading, not a deploy.

@@ -21,6 +21,7 @@ export const AUTOPILOT_KIND_TEXT: Record<AutopilotAction["kind"], string> = {
   send_back_timeout: "Sent back to refine, build timed out twice",
   fresh_build: "Closed the PR and built fresh from main",
   deploy_fix_build: "Started a fix build for a failed deploy",
+  eval_fix_build: "Started a fix build for an eval score drop",
   accept_recommendation: "Took the recommended answers, within the Tolerance",
   file_review_ticket: "Filed a review finding or recommended ticket in Ideas",
   answer_recommended: "Answered a question with its recommended option, on your Apply recommended",
