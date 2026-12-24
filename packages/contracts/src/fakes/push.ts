@@ -26,6 +26,11 @@ export class InMemoryPushSubscriptionStore implements PushSubscriptionStore {
     this.subs.set(parsed.endpoint, parsed);
   }
 
+  async getByEndpoint(endpoint: string): Promise<PushSubscription | null> {
+    const s = this.subs.get(endpoint);
+    return s ? structuredClone(s) : null;
+  }
+
   async deleteByEndpoint(endpoint: string): Promise<boolean> {
     return this.subs.delete(endpoint);
   }

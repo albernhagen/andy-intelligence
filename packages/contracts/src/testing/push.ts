@@ -94,6 +94,15 @@ export function pushSubscriptionStoreContract(
       expect(await store.listByUid("uid-a")).toEqual([pushSubscription(1)]);
     });
 
+    it("GivenAStoredEndpoint_WhenReadByEndpoint_ThenItsHolderComesBackAndAnUnknownOneIsNull", async () => {
+      const store = await make();
+      await store.save(pushSubscription(1, { uid: "uid-b" }));
+      expect(await store.getByEndpoint(pushSubscription(1).endpoint)).toEqual(
+        pushSubscription(1, { uid: "uid-b" }),
+      );
+      expect(await store.getByEndpoint(pushSubscription(2).endpoint)).toBeNull();
+    });
+
     it("GivenAnInvalidSubscription_WhenSaved_ThenRejectedAndNothingStored", async () => {
       const store = await make();
       await expect(

@@ -168,7 +168,11 @@ export async function unownedHold(
   repo: string,
   pr: PullRequest,
   checks: Listing<HeadCheck>,
-): Promise<{ outsideBotClass: boolean; checks: "checks_failed" | "checks_pending" | null }> {
+): Promise<{
+  outsideBotClass: boolean;
+  dependabotNpm: boolean;
+  checks: "checks_failed" | "checks_pending" | null;
+}> {
   const [open, commits] = await Promise.all([
     host.listOpenPullRequestSummaries(repo),
     host.listPullRequestCommits(repo, pr.number),
@@ -176,10 +180,8 @@ export async function unownedHold(
   const listed = open?.items.find(
     (p) => p.number === pr.number && p.headRef === pr.headRef && !p.fromFork,
   );
-  const patches =
-    listed?.authorKind === "bot" && listed.author === DEPENDABOT_LOGIN
-      ? await host.listChangedPatches(repo, pr.number)
-      : null;
+  const dependabot = listed?.authorKind === "bot" && listed.author === DEPENDABOT_LOGIN;
+  const patches = dependabot ? await host.listChangedPatches(repo, pr.number) : null;
   const miss = unownedMergeMiss(project.key, { listed, commits, patches });
   if (miss) {
     console.log(
@@ -196,6 +198,8 @@ export async function unownedHold(
   const state = headChecksState(checks);
   return {
     outsideBotClass: miss !== null,
+    // ADR-0561 (AI-1159): in the npm class, so low-risk mode doesn't hold its manifests.
+    dependabotNpm: dependabot && miss === null,
     checks: state === "passed" ? null : state === "failed" ? "checks_failed" : "checks_pending",
   };
 }

@@ -304,7 +304,11 @@ locals {
     # adding the API key's version (runbook email-notifications.md). Until then the API sends
     # nothing and logs "email not configured".
     var.email_enabled ? { EMAIL_FROM = var.email_from, EMAIL_TO = var.email_to } : {},
+    # Phone notifications (AI-792): set only once Andy sets vapid_public_key, after adding the
+    # private key's version (runbook push-notifications.md). Until then push is off.
+    local.push_enabled ? { VAPID_PUBLIC_KEY = var.vapid_public_key } : {},
   )
+  push_enabled = var.vapid_public_key != ""
 
   runtime_settings = {
     version = 1
@@ -314,10 +318,17 @@ locals {
     publicEnv = [
       "GCP_PROJECT_ID", "FIREBASE_AUTH_DOMAIN", "PUBLIC_URL", "WATCHDOG_QUEUE",
       "WATCHDOG_INVOKER_EMAIL", "MODEL_REFRESH_INVOKER_EMAIL", "AGENT_TOKEN_SYNC_INVOKER_EMAIL",
+      # The VAPID public key is public by design: every browser that subscribes is sent it.
+      "VAPID_PUBLIC_KEY",
     ]
-    secrets = var.email_enabled ? {
-      RESEND_API_KEY = "${google_secret_manager_secret.resend_api_key.secret_id}:latest"
-    } : {}
+    secrets = merge(
+      var.email_enabled ? {
+        RESEND_API_KEY = "${google_secret_manager_secret.resend_api_key.secret_id}:latest"
+      } : {},
+      local.push_enabled ? {
+        VAPID_PRIVATE_KEY = "${google_secret_manager_secret.vapid_private_key.secret_id}:latest"
+      } : {},
+    )
     serviceAccount = google_service_account.runtime.email
     # Cost caps (ADR-0028): bound billed time per request and requests per instance.
     # 240s (AI-421, ADR-0174): a streamed brief chat turn runs up to 180s (CHAT_LIMITS.timeoutMs),
@@ -465,6 +476,28 @@ resource "google_secret_manager_secret" "resend_api_key" {
 # The runtime reads this secret only; nothing can add versions but Andy.
 resource "google_secret_manager_secret_iam_member" "runtime_reads_resend_api_key" {
   secret_id = google_secret_manager_secret.resend_api_key.id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.runtime.email}"
+}
+
+# ── Phone notifications (AI-792, ADR-0052) ──────────────────────────────────────
+# The VAPID private key's container only: Andy adds its version by hand (runbook
+# push-notifications.md), so the key never passes through Terraform, state or the repo. It signs
+# every push; alone it reaches no device (a push also needs a stored subscription).
+
+resource "google_secret_manager_secret" "vapid_private_key" {
+  secret_id = "vapid-private-key"
+
+  replication {
+    auto {}
+  }
+
+  depends_on = [google_project_service.apis]
+}
+
+# The runtime reads this secret only; nothing can add versions but Andy.
+resource "google_secret_manager_secret_iam_member" "runtime_reads_vapid_private_key" {
+  secret_id = google_secret_manager_secret.vapid_private_key.id
   role      = "roles/secretmanager.secretAccessor"
   member    = "serviceAccount:${google_service_account.runtime.email}"
 }

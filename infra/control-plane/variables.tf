@@ -65,6 +65,17 @@ variable "email_enabled" {
   }
 }
 
+variable "vapid_public_key" {
+  type        = string
+  description = "Phone notifications (AI-792): the VAPID public key, base64url. Set it only after the vapid-private-key secret has a version (runbook push-notifications.md); empty keeps push off. Public by design."
+  default     = ""
+
+  validation {
+    condition     = var.vapid_public_key == "" || can(regex("^[A-Za-z0-9_-]{80,100}$", var.vapid_public_key))
+    error_message = "vapid_public_key must be empty or the base64url public key web-push generate-vapid-keys prints."
+  }
+}
+
 variable "email_from" {
   type        = string
   description = "Sender of Needs-you emails (AI-77), on the domain verified in Resend. Used only with email_enabled. Never committed: set via gitignored terraform.tfvars."

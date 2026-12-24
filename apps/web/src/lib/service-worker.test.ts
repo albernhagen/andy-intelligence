@@ -65,6 +65,21 @@ describe("sw.js", () => {
     });
   });
 
+  it("GivenADeclarativeWebPushPayload_WhenPushed_ThenItShowsItsNotification", async () => {
+    const { handlers, self } = loadWorker();
+    const data = {
+      json: () => ({
+        web_push: 8030,
+        notification: { title: "Andy Intelligence", body: "Test", navigate: `${ORIGIN}/x` },
+      }),
+    };
+    await fire(handlers.push!, { data });
+    expect(self.registration.showNotification).toHaveBeenCalledWith("Andy Intelligence", {
+      body: "Test",
+      data: { url: `${ORIGIN}/x` },
+    });
+  });
+
   it("GivenAnUnreadablePayload_WhenPushed_ThenItStillShowsTheDefaultNotification", async () => {
     const { handlers, self } = loadWorker();
     const data = {

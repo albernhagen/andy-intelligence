@@ -2,6 +2,7 @@ import { useId } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { EMAIL_RUNBOOK } from "@/components/EmailControls";
 import { PageHeader } from "@/components/PageHeader";
+import { PushControls } from "@/components/PushControls";
 import { SettingRow, SwitchRow } from "@/components/SettingRow";
 import { SettingsTabs } from "@/components/SettingsTabs";
 import { Loading, QueryError } from "@/components/Status";
@@ -28,12 +29,13 @@ const LAST_OUTCOME = {
 } as const;
 
 /**
- * Settings → Email (AI-558): the daily Needs-you digest for every project (on by default, the
+ * Settings → Phone and email (AI-792; was Settings → Email): phone notifications for this device,
+ * then email (AI-558): the daily Needs-you digest for every project (on by default, the
  * hour in Mountain time, Send digest now), with email's status and test send. Each project's own
  * per-item email switch stays on its settings page. MCP twins: `set_setting` `dailyDigest`,
  * `send_digest_now`, `test_email`.
  */
-export function EmailSettingsPage() {
+export function NotificationSettingsPage() {
   const api = useApi();
   const queryClient = useQueryClient();
   const hourId = useId();
@@ -59,10 +61,11 @@ export function EmailSettingsPage() {
   const digest = data?.digest ?? null;
   return (
     <section>
-      <PageHeader title="Email">
+      <PageHeader title="Phone and email">
         <SettingsTabs />
       </PageHeader>
       <div className="max-w-3xl space-y-4">
+        <PushControls />
         {status.isPending && <Loading />}
         {status.error && (
           <QueryError

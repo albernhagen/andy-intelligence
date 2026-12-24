@@ -132,14 +132,31 @@ describe("PullRequestMerger: clean unowned PRs merge by the merge mode (AI-992)"
     expect(events.some((e) => e.kind === "comment" && e.body?.includes("merged PR #7"))).toBe(true);
   });
 
-  it("GivenLowRisk_WhenACleanUnownedPrIsOffered_ThenTheModesHighRiskListStillApplies", async () => {
+  it("GivenLowRisk_WhenACleanDependabotNpmMinorIsOffered_ThenItMergesDespiteTheManifestRows", async () => {
+    // ADR-0561 (AI-1159): package.json and the lockfile don't hold a Dependabot npm-class PR.
     const t = await setup("low-risk");
-    // package.json and the lockfile are on the high-risk list: low-risk leaves them to Andy.
-    expect((await t.offer()).result).toBe("not_clean");
-    expect((await t.merger.judge("ai", REPO, 7))?.reasons).toEqual(["high_risk_path"]);
-    // A change off the list joins under low-risk too.
-    t.pr.files.items = [{ path: "docs/notes.md", previousPath: null }];
     expect((await t.merger.judge("ai", REPO, 7))?.reasons).toEqual([]);
+    expect((await t.offer()).result).toBe("merged");
+  });
+
+  it("GivenLowRisk_WhenTheDependabotPrAlsoChangesNpmrc_ThenTheHighRiskListStillHoldsIt", async () => {
+    const t = await setup("low-risk");
+    t.pr.files.items.push({ path: ".npmrc", previousPath: null });
+    fakeSupersession(t.host).patches.set(7, {
+      items: [patch("^3.22.0", "^3.24.0"), { path: ".npmrc", previousPath: null, patch: null }],
+      complete: true,
+    });
+    const judged = await t.merger.judge("ai", REPO, 7);
+    expect(judged?.reasons).toEqual(["high_risk_path", "bot_merge_class"]);
+  });
+
+  it("GivenLowRisk_WhenADependabotMajorIsOffered_ThenTheManifestRowsStillHoldIt", async () => {
+    const t = await setup("low-risk", "^4.0.0");
+    expect((await t.offer()).result).toBe("not_clean");
+    expect((await t.merger.judge("ai", REPO, 7))?.reasons).toEqual([
+      "high_risk_path",
+      "bot_merge_class",
+    ]);
   });
 
   it.each([null, "manual"] as const)(

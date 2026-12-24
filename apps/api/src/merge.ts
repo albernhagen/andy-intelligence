@@ -493,7 +493,9 @@ export class PullRequestMerger {
         upToDate: await upToDateFor(host, repo, pr, baseSha, "merge-pr"),
         openFindings: await openFindingsFor(this.findings, project.id, repo, pr, "merge-pr"),
         readyForReview: subject?.stage === "ready_for_review" || baseline !== null,
-        ...(hold ? { outsideBotClass: hold.outsideBotClass } : {}),
+        ...(hold
+          ? { outsideBotClass: hold.outsideBotClass, dependabotNpm: hold.dependabotNpm }
+          : {}),
         // AI-596 (ADR-0219): main's checks, and whether this head fixes a red main.
         ...(await mainFactsFor(host, repo, pr, baseSha, { required, checks }, "merge-pr")),
       },

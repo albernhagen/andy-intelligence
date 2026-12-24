@@ -6,11 +6,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { neutralize } from "./executor-publish-body.mjs";
 import {
-  BRANCH,
   PublishRefused,
   REPO,
   RUN_ID,
   SHA,
+  SYNC_BRANCH,
   applyChange,
   json,
   pushRef,
@@ -121,14 +121,19 @@ async function postAnswers({ env, fetchImpl, token, headSha, body }) {
 }
 
 /**
- * A fix run's publish (AI-443, ADR-0178). In the project checkout at the PR head the agent
- * started from, it checks the agent's patch with the same path checks as a build (in a scratch
+ * A fix run's publish (AI-443, ADR-0178). On a build's branch or, since AI-1143 (ADR-0560), a
+ * session's PR branch. In the project checkout at the PR head the agent started from, it checks the agent's patch with the same path checks as a build (in a scratch
  * index first; an empty change is refused), applies it, commits it on top of that head and pushes
  * it as a fast forward of the PR branch. Never rebases or forces; runs none of the change.
  */
 export async function publishFix({ env, git, fetch: fetchImpl = globalThis.fetch, emit, output }) {
   const reasons = [];
-  if (!BRANCH.test(env.BRANCH ?? "")) reasons.push("unexpected branch name");
+  // AI-1143 (ADR-0560): a build's agent/ branch or a session's PR branch (claude/<name>,
+  // <KEY>/<name>), the list a sync pushes to; the context job checks the ticket key.
+  const branch = env.BRANCH ?? "";
+  if (!SYNC_BRANCH.test(branch) || branch.includes("..") || branch.endsWith(".lock")) {
+    reasons.push("unexpected branch name");
+  }
   if (!RUN_ID.test(env.RUN_ID ?? "")) reasons.push("unexpected run id");
   if (!REPO.test(env.REPO ?? "")) reasons.push("unexpected repository");
   if (!SHA.test(env.HEAD_SHA ?? "")) reasons.push("unexpected HEAD_SHA");

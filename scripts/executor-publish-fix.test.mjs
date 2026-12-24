@@ -198,6 +198,37 @@ describe("fix publish", () => {
     );
   });
 
+  // AI-1143 (ADR-0560): a session PR that belongs to a ticket takes the fix on its own branch.
+  it.each(["claude/project-thread-1z619a", "AI-3/short-name"])(
+    "GivenAFixOnTheSessionBranch %s_WhenPublished_ThenOneUnforcedPushGoesToThatBranch",
+    async (branch) => {
+      const { root, head } = repo();
+      const patch = change(root, { "a.ts": "export const a: number = 1;\n" });
+      const h = harness(root, { PATCH: patch, HEAD_SHA: head, BRANCH: branch });
+      const result = await h.run();
+      expect(h.pushes).toHaveLength(1);
+      const args = h.pushes[0].args;
+      expect(args.at(-1)).toBe(`${result.headSha}:refs/heads/${branch}`);
+      expect(args.some((a) => a.startsWith("--force") || a.startsWith("+"))).toBe(false);
+      expect(sh(root, "rev-parse", `${result.headSha}^`)).toBe(head);
+    },
+  );
+
+  it.each([
+    "baseline/v1.6.2",
+    "agent-rules/x",
+    "improve/x",
+    "claude/a..b",
+    "claude/x.lock",
+    "release/1",
+  ])("GivenAFixOnTheBranch %s_WhenPublished_ThenItIsRefused", async (branch) => {
+    const { root, head } = repo();
+    const patch = change(root, { "a.ts": "export const a: number = 1;\n" });
+    const h = harness(root, { PATCH: patch, HEAD_SHA: head, BRANCH: branch });
+    await expect(h.run()).rejects.toThrow(/unexpected branch name/);
+    expect(h.pushes).toEqual([]);
+  });
+
   it("GivenAFixWithReplies_WhenPublished_ThenTheAnswersArePostedBeforeThePush", async () => {
     const { root, head } = repo();
     const patch = change(root, { "a.ts": "export const a: number = 1;\n" });

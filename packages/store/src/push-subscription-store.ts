@@ -66,6 +66,11 @@ export class FirestorePushSubscriptionStore implements PushSubscriptionStore {
     });
   }
 
+  async getByEndpoint(endpoint: string): Promise<PushSubscription | null> {
+    const snap = await this.subs().doc(pushSubscriptionDocId(endpoint)).get();
+    return snap.exists ? (snap.data() ?? null) : null;
+  }
+
   async deleteByEndpoint(endpoint: string): Promise<boolean> {
     const ref = this.subs().doc(pushSubscriptionDocId(endpoint));
     return this.db.runTransaction(async (tx) => {

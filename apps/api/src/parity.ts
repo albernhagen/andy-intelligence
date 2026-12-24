@@ -514,6 +514,18 @@ export const PARITY: readonly ParityEntry[] = [
     oneSide: "The browser half of MCP sign-in.",
   },
   {
+    action: "Phone notifications on this device (AI-792)",
+    routes: [
+      "GET /api/push",
+      "POST /api/push/subscribe",
+      "POST /api/push/unsubscribe",
+      "POST /api/push/test",
+    ],
+    tools: [],
+    oneSide:
+      "Needs the device's browser: its permission prompt and push subscription; the test push goes to that device.",
+  },
+  {
     action: "GitHub App setup",
     routes: ["GET /api/github", "GET /api/github/manifest", "POST /api/github/connect"],
     tools: [],
@@ -551,7 +563,11 @@ export const PARITY: readonly ParityEntry[] = [
  * plus flows that need a browser or return a secret. Existing MCP tools stay. Adding a web-only
  * action means adding its name here; a ticket, question, plan, milestone or run action can't be.
  */
-export const WEB_ONLY_ALLOWED: ReadonlySet<string> = new Set(["OAuth consent", "GitHub App setup"]);
+export const WEB_ONLY_ALLOWED: ReadonlySet<string> = new Set([
+  "OAuth consent",
+  "GitHub App setup",
+  "Phone notifications on this device (AI-792)",
+]);
 
 /**
  * Routes in the areas Andy works in from Claude; an action touching one always needs a tool.
