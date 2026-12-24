@@ -2,6 +2,7 @@ import {
   InMemoryCodeHost,
   InMemoryRunStore,
   InMemoryWorkTracker,
+  WorkTrackerError,
   type Run,
   type Ticket,
 } from "@andy/contracts";
@@ -191,5 +192,38 @@ describe("AI-1221: a build's leftover decision asks a real question", () => {
     const { made } = await build([decisionStep()]);
     const now = await reread(made);
     expect(now).toMatchObject({ needsAttention: true, needsYouReason: { cause: "todo" } });
+  });
+
+  it("GivenTheTicketChangesWhileAClosingAnswerLands_WhenAndyAnswers_ThenTheAnswerStandsAndTheTicketStaysHisStep", async () => {
+    const { made } = await build([decisionStep()]);
+    const [q] = await questionsOn(made);
+    const update = tracker.updateTicket.bind(tracker);
+    vi.spyOn(tracker, "updateTicket").mockImplementation(async (p, id, patch, actor) => {
+      if (patch.ifUpdatedAt) throw new WorkTrackerError("conflict", "changed meanwhile");
+      return update(p, id, patch, actor);
+    });
+    const answered = vi.fn(async () => undefined);
+    const service = new TicketService(
+      tracker,
+      null,
+      dispatch,
+      () => NOW,
+      null,
+      undefined,
+      null,
+      answered,
+    );
+    await expect(service.answer(q!.id, "Keep the order", "ui", "andy")).resolves.toMatchObject({
+      status: "answered",
+    });
+    vi.mocked(tracker.updateTicket).mockRestore();
+    const now = await reread(made);
+    expect(now).toMatchObject({
+      stage: "backlog",
+      needsAttention: true,
+      needsYouReason: { cause: "todo" },
+    });
+    expect(now.needsYouReason).toMatchObject({ note: expect.stringContaining("move it to Done") });
+    expect(answered).toHaveBeenCalled();
   });
 });

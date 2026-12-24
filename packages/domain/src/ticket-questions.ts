@@ -455,6 +455,36 @@ export class TicketQuestions extends TicketMoves {
       );
       return;
     }
+    if (effect === null) {
+      await this.flagUnsettled(
+        ticket,
+        `You answered "${answer}", which is none of the options, so nothing moved: move this ticket to Up next to build it, or to Done.`,
+      );
+      return;
+    }
+    try {
+      await this.actOnDecision(ticket, effect, answer, actor);
+    } catch (err) {
+      // The answer is stored already: a write that lost a race (an edit landed meanwhile) or a
+      // refused move must not fail it, so the ticket stays Andy's step, saying what to do.
+      const conflict = err instanceof WorkTrackerError && err.code === "conflict";
+      if (!conflict && !(err instanceof DomainError)) throw err;
+      log("WARNING", "leftover decision not acted on", { ticket: ticket.key, error: err.message });
+      const where = effect === "build" ? "Up next" : "Done";
+      await this.flagUnsettled(
+        ticket,
+        `You answered "${answer}", but the ticket changed meanwhile, so it didn't move: move it to ${where}.`,
+      );
+    }
+  }
+
+  /** `build`: into Up next (refine runs first). `close`: a forced move to Done naming the answer. */
+  private async actOnDecision(
+    ticket: Ticket,
+    effect: "build" | "close",
+    answer: string,
+    actor: EventActor,
+  ): Promise<void> {
     if (effect === "build") {
       if (ticket.upNextRank === null) {
         await this.enterUpNext(ticket, await this.endOfUpNext(ticket.projectId), actor);
@@ -463,31 +493,24 @@ export class TicketQuestions extends TicketMoves {
       log("INFO", "leftover decision sent to up next", { ticket: ticket.key });
       return;
     }
-    if (effect === "close") {
-      const reason = `Decided: ${answer}`.slice(0, 500);
-      const cleared = await this.tracker.updateTicket(
-        ticket.projectId,
-        ticket.id,
-        { fields: { needsAttention: false }, ifUpdatedAt: ticket.updatedAt },
-        "system",
-      );
-      // Done isn't Backlog's next stage, so the move is forced; the reason records the answer.
-      await this.writeMove(cleared, "done", actor, true, reason);
-      log("INFO", "leftover decision closed", { ticket: ticket.key });
-      return;
-    }
+    const cleared = await this.tracker.updateTicket(
+      ticket.projectId,
+      ticket.id,
+      { fields: { needsAttention: false }, ifUpdatedAt: ticket.updatedAt },
+      "system",
+    );
+    // Done isn't Backlog's next stage, so the move is forced; the reason records the answer.
+    await this.writeMove(cleared, "done", actor, true, `Decided: ${answer}`.slice(0, 500));
+    log("INFO", "leftover decision closed", { ticket: ticket.key });
+  }
+
+  /** Keeps a leftover decision as Andy's step (`todo`, Move to Done), with what he must do. */
+  private async flagUnsettled(ticket: Ticket, note: string): Promise<void> {
     await this.tracker.updateTicket(
       ticket.projectId,
       ticket.id,
       {
-        fields: {
-          needsAttention: true,
-          needsYouReason: systemReasonOf(
-            "todo",
-            `You answered "${answer}", which is none of the options, so nothing moved: move this ticket to Up next to build it, or to Done.`,
-            this.now(),
-          ),
-        },
+        fields: { needsAttention: true, needsYouReason: systemReasonOf("todo", note, this.now()) },
       },
       "system",
     );
