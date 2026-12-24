@@ -28,7 +28,7 @@ Needs you: <!-- ≤ 25 words: a step only Andy can take -->
 
 <!-- A platform feature or guardrail: how managed projects get it (baseline file, action, control plane) or why not. Else "n/a". -->
 
-<!-- Must existing managed repos adapt by hand (config, code, a convention)? Add an entry to platform/baseline/catch-up.json and name its id; CI checks this line (AI-522). -->
+<!-- Must existing managed repos adapt by hand (config, code, a convention)? Add an entry to platform/baseline/catch-up.json and name its id; CI checks this line (AI-522). Changed template/AGENTS.md.template? Name an id, or give a reason: "none: wording only" (AI-1219). -->
 
 Catch-up: <!-- the catch-up.json id, or none -->
 
