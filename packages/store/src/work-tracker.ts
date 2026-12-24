@@ -381,10 +381,12 @@ export class FirestoreWorkTracker implements WorkTracker {
 
   async listEvents(projectId: string, ticketId: string): Promise<TicketEvent[]> {
     if (!(await this.getTicket(projectId, ticketId))) throw notFound("ticket", ticketId);
-    // Event ids sort in write order (see eventId): read newest first so the cap keeps the
-    // newest events, then return them oldest first.
+    // Read newest first so the cap keeps the newest events, then return them oldest first.
+    // `createdAt` is the event id's millisecond; Firestore breaks ties by id in the same
+    // direction, so this is write order. Not `documentId() desc`: a bare descending key scan
+    // is refused ("Firestore does not support descending key scans").
     const snap = await this.events(projectId, ticketId)
-      .orderBy(FieldPath.documentId(), "desc")
+      .orderBy("createdAt", "desc")
       .limit(TICKET_EVENT_READ_MAX)
       .get();
     return capped("listEvents", snap, TICKET_EVENT_READ_MAX, projectId).reverse();
