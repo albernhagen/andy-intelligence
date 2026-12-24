@@ -9,7 +9,8 @@ import { MAX_CHANGED_FILES } from "./executor-publish-paths.mjs";
 
 export const BRANCH = /^agent\/[A-Z][A-Z0-9]{0,9}-[0-9]{1,9}\/[A-Za-z0-9-]{1,64}$/;
 /**
- * A sync may also push to a session's PR branch (AI-715): `claude/<name>` or `<KEY>/<name>`.
+ * A sync may also push to a session's PR branch (AI-715): `claude/<name>` or `<KEY>/<name>`; so may a fix
+ * (AI-1143, ADR-0560), whose `<KEY>/` the context job checks against the run's ticket.
  * The control plane (`SYNC_BRANCH` in packages/domain/src/sync-runs.ts) and the context job check
  * the same list.
  */

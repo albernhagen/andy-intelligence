@@ -1,5 +1,12 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -37,7 +44,14 @@ const passed = (sha) =>
     findings: JSON.stringify({ summary: "ok", findings: [] }),
   }).body;
 
-function finish({ mode, outcome = "skipped", previous = "", carriedFrom = "" }) {
+function finish({
+  mode,
+  outcome = "skipped",
+  previous = "",
+  carriedFrom = "",
+  findings = "",
+  cwd = undefined,
+}) {
   const fake = mkdtempSync(join(tmpdir(), "review-finish-"));
   writeFileSync(join(fake, "gh"), FAKE_GH);
   chmodSync(join(fake, "gh"), 0o755);
@@ -48,6 +62,7 @@ function finish({ mode, outcome = "skipped", previous = "", carriedFrom = "" }) 
     ["-eo", "pipefail", "-c", runScript(ACTION_DIR, "Gate and comment")],
     {
       encoding: "utf8",
+      cwd,
       env: {
         ...cleanGitEnv(),
         PATH: `${fake}:${process.env.PATH}`,
@@ -63,7 +78,7 @@ function finish({ mode, outcome = "skipped", previous = "", carriedFrom = "" }) 
         REASON_IN: "",
         OUTCOME: outcome,
         ACCEPTED: "false",
-        FINDINGS: "",
+        FINDINGS: findings,
         EXECUTION_FILE: "",
         SHA: HEAD,
         CARRIED_FROM: carriedFrom,
@@ -105,5 +120,77 @@ describe("agent-review-finish: Gate and comment", () => {
 
   it("GivenASkipByDesign_WhenFinished_ThenTheCheckPasses", () => {
     expect(finish({ mode: "skipped" }).status).toBe(0);
+  });
+
+  describe("AI-684 (ADR-0562): platform findings in a managed repo", () => {
+    /** A checkout whose HEAD changes `changed` on top of its base, as the PR's merge commit does. */
+    const checkout = (changed) => {
+      const dir = mkdtempSync(join(tmpdir(), "review-finish-repo-"));
+      const git = (...args) =>
+        spawnSync("git", args, { cwd: dir, env: cleanGitEnv(), encoding: "utf8" });
+      git("init", "-q");
+      git(
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@t",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "base",
+      );
+      for (const path of changed) {
+        mkdirSync(join(dir, path, ".."), { recursive: true });
+        writeFileSync(join(dir, path), "x\n");
+      }
+      git("add", "-A");
+      git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "pr");
+      return dir;
+    };
+    const blocker = JSON.stringify({
+      summary: "s",
+      findings: [
+        {
+          severity: "blocker",
+          title: "t",
+          file: "scripts/eslint-split.mjs",
+          scenario: "s",
+          recommendation: "r",
+        },
+      ],
+    });
+
+    it("GivenABlockerOnAnUnchangedPlatformFile_WhenFinished_ThenTheCheckPasses", () => {
+      const result = finish({
+        mode: "review",
+        outcome: "success",
+        findings: blocker,
+        cwd: checkout(["src/a.ts"]),
+      });
+      expect(result.status).toBe(0);
+      expect(result.comment).toContain("**Platform findings (1)**");
+    });
+
+    it("GivenTheSameBlockerOnAPlatformFileThePrChanged_WhenFinished_ThenTheCheckFails", () => {
+      const result = finish({
+        mode: "review",
+        outcome: "success",
+        findings: blocker,
+        cwd: checkout(["scripts/eslint-split.mjs"]),
+      });
+      expect(result.status).toBe(1);
+      expect(result.comment).not.toContain("Platform findings");
+    });
+
+    it("GivenNoReadableDiff_WhenFinished_ThenEveryFindingCountsAsBefore", () => {
+      const result = finish({
+        mode: "review",
+        outcome: "success",
+        findings: blocker,
+        cwd: mkdtempSync(join(tmpdir(), "review-finish-nogit-")),
+      });
+      expect(result.status).toBe(1);
+    });
   });
 });

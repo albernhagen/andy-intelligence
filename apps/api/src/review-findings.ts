@@ -1,16 +1,23 @@
 import {
   REVIEW_VERDICT_LIMITS,
   ReviewVerdictReport,
+  type CodeHost,
+  type Project,
   type ReviewFindingLog,
   type ReviewerRole,
   type WorkTracker,
 } from "@andy/contracts";
-import { projectForRepo } from "@andy/domain";
+import {
+  fileReviewPlatformFeedback,
+  markPlatformFindings,
+  namesPlatformFile,
+  projectForRepo,
+} from "@andy/domain";
 import type { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type { AuthEnv } from "./auth";
 import type { ActionsTokenVerifier } from "./github/token";
-import type { RouteModule } from "./services";
+import { PLATFORM_PROJECT_ID, type RouteModule } from "./services";
 import { FixedWindowLimiter } from "./mcp/rate-limit";
 
 /**
@@ -19,6 +26,10 @@ import { FixedWindowLimiter } from "./mcp/rate-limit";
  * calling comes only from the token: the repo, the PR (`refs/pull/<n>/merge`) and the reviewer
  * (the workflow file). The body carries the head SHA and findings, checked and capped; their
  * text is untrusted data. Stored findings feed the config proposals sweep (ADR-0097).
+ *
+ * AI-684 (ADR-0562): in a managed project, a finding on a platform-managed file the PR didn't
+ * change is stored marked `platform` (the PR's files read here, one code host read, only when a
+ * finding names such a file) and filed as platform feedback in project AI, capped.
  */
 
 export const REVIEW_FINDINGS_PATH = "/review/findings";
@@ -51,6 +62,15 @@ export interface ReviewFindingsDeps {
   now?: (() => Date) | undefined;
   /** AI-515: sweeps the project for repeated problems after a verdict lands; capped, never throws. */
   afterVerdict?: ((projectId: string) => Promise<unknown>) | undefined;
+  /** AI-684: the PR's files, to mark platform findings; null without GitHub (none marked). */
+  host?: (() => Promise<Pick<CodeHost, "listChangedFiles"> | null>) | undefined;
+  /** AI-684: files platform findings as platform feedback in project AI; absent: not filed. */
+  platformFeedback?:
+    | ((
+        project: Pick<Project, "id" | "key">,
+        verdict: Parameters<typeof fileReviewPlatformFeedback>[2],
+      ) => Promise<unknown>)
+    | undefined;
 }
 
 function log(severity: "INFO" | "WARNING", message: string, fields: Record<string, unknown> = {}) {
@@ -67,8 +87,43 @@ export const publicRoutes: RouteModule = (app, s) => {
     verify: s.verifyActionsToken,
     now: s.now,
     afterVerdict: proposals ? (projectId) => proposals.autoSweep(projectId) : undefined,
+    host: async () => (s.connection ? s.connection.codeHost() : null),
+    platformFeedback: (project, verdict) =>
+      fileReviewPlatformFeedback(
+        {
+          tracker: s.deps.tracker,
+          tickets: s.service,
+          platformProjectId: PLATFORM_PROJECT_ID,
+          now: s.now,
+        },
+        project,
+        verdict,
+      ),
   });
 };
+
+/**
+ * AI-684: the findings with platform ones marked. Only a managed project's verdict naming a
+ * platform-managed file reads the PR's files; a failed read marks none (they count as before).
+ */
+async function withPlatformMarks<F extends { file: string | null; severity: string }>(
+  deps: ReviewFindingsDeps,
+  project: Pick<Project, "id">,
+  caller: { repo: string; pullNumber: number },
+  findings: F[],
+): Promise<(F & { platform?: true })[]> {
+  if (project.id === PLATFORM_PROJECT_ID || !deps.host || !namesPlatformFile(findings)) {
+    return findings;
+  }
+  try {
+    const host = await deps.host();
+    const files = host ? await host.listChangedFiles(caller.repo, caller.pullNumber) : null;
+    return markPlatformFindings(findings, files);
+  } catch (err) {
+    log("WARNING", "changed files not read: no platform findings marked", { error: String(err) });
+    return findings;
+  }
+}
 
 export function registerReviewFindings(app: Hono<AuthEnv>, deps: ReviewFindingsDeps): void {
   const now = deps.now ?? (() => new Date());
@@ -117,8 +172,9 @@ export function registerReviewFindings(app: Hono<AuthEnv>, deps: ReviewFindingsD
         headSha: body.data.headSha,
         recordedAt,
       };
+      const findings = await withPlatformMarks(deps, project, caller, body.data.findings);
       await deps.log.recordVerdict(
-        { ...identity, findings: body.data.findings.map((f) => ({ ...identity, ...f })) },
+        { ...identity, findings: findings.map((f) => ({ ...identity, ...f })) },
         REVIEW_VERDICT_LIMITS.perProject,
       );
       log("INFO", "review verdict recorded", {
@@ -126,6 +182,11 @@ export function registerReviewFindings(app: Hono<AuthEnv>, deps: ReviewFindingsD
         findings: body.data.findings.length,
       });
       await deps.afterVerdict?.(project.id);
+      if (findings.some((f) => f.platform)) {
+        await deps.platformFeedback?.(project, { ...caller, findings }).catch((err: unknown) => {
+          log("WARNING", "platform feedback not filed", { error: String(err) });
+        });
+      }
       return c.json({ recorded: body.data.findings.length }, 201);
     },
   );

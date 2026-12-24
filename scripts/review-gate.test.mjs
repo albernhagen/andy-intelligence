@@ -8,6 +8,7 @@ import {
   parseFindings,
   reviewedShaMarker,
   sanitize,
+  tableSeverities,
   usageLine,
 } from "./review-gate.mjs";
 
@@ -370,5 +371,72 @@ describe("evaluate (deferred)", () => {
   it("GivenTheContractsCap_WhenCompared_ThenTheGateDefersTheSameNumber", () => {
     expect(MAX_DEFERRED).toBe(MAX_DEFERRED_FINDINGS);
     expect(ROLES.adversarial.deferrable).toEqual(["should-fix", "question"]);
+  });
+});
+
+describe("evaluate: platform findings (AI-684, ADR-0562)", () => {
+  const base = { mode: "review", accepted: false, sha: "abc123" };
+  const platform = {
+    platform: new Set(["scripts/eslint-split.mjs", ".github/workflows/ci.yml"]),
+    changed: new Set(["src/app.ts", ".github/workflows/ci.yml"]),
+  };
+
+  it("GivenABlockerOnAnUnchangedPlatformFile_WhenEvaluated_ThenItPassesAndListsItApart", () => {
+    const result = evaluate({
+      ...base,
+      role: "adversarial",
+      platform,
+      findings: output([finding("blocker", { file: "scripts/eslint-split.mjs", scenario: "s" })]),
+    });
+    expect(result.pass).toBe(true);
+    expect(result.body).toContain("no blocker or should-fix findings");
+    expect(result.body).toContain("**Platform findings (1)**");
+    expect(result.body).toContain("| platform blocker |");
+    // Deferred mode and fix tasks read the table: platform rows never count there.
+    expect(tableSeverities(result.body, ROLES.adversarial)).toEqual([]);
+  });
+
+  it("GivenABlockerOnAPlatformFileThePrChanged_WhenEvaluated_ThenItStillFails", () => {
+    const result = evaluate({
+      ...base,
+      role: "adversarial",
+      platform,
+      findings: output([finding("blocker", { file: "./.github/workflows/ci.yml:12" })]),
+    });
+    expect(result.pass).toBe(false);
+    expect(result.body).not.toContain("Platform findings");
+  });
+
+  it("GivenNoPlatformContext_WhenEvaluated_ThenEveryFindingCountsAsBefore", () => {
+    const result = evaluate({
+      ...base,
+      findings: output([finding("high", { file: "scripts/eslint-split.mjs" })]),
+    });
+    expect(result.pass).toBe(false);
+  });
+
+  it("GivenAPlatformFindingBesideAnOwnBlocker_WhenEvaluated_ThenOnlyTheOwnOneHoldsIt", () => {
+    const result = evaluate({
+      ...base,
+      platform,
+      findings: output([
+        finding("medium", { file: "scripts/eslint-split.mjs" }),
+        finding("high", { file: "src/app.ts" }),
+      ]),
+    });
+    expect(result.pass).toBe(false);
+    expect(result.body).toContain("1 high/critical");
+    expect(result.body).toContain("high 1 · medium 0");
+    expect(tableSeverities(result.body, ROLES.security)).toEqual(["high"]);
+  });
+
+  it("GivenACriticalSecurityFindingOnAnUnchangedPlatformFile_WhenEvaluated_ThenItStillFails", () => {
+    const result = evaluate({
+      ...base,
+      platform,
+      findings: output([finding("critical", { file: "scripts/eslint-split.mjs" })]),
+    });
+    expect(result.pass).toBe(false);
+    expect(result.body).not.toContain("Platform findings");
   });
 });
