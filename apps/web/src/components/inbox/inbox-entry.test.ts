@@ -19,7 +19,7 @@ import {
   type DecisionRow,
   type NeedsYou,
 } from "@andy/domain";
-import { decisionRow, entryKey, entryTitle, inboxEntries } from "./inbox-entry";
+import { entryKey, entryTitle, inboxEntries } from "./inbox-entry";
 
 /*
  * AI-1052: the server builds the inbox's rows again for the daily email and MCP `list_needs_me`
@@ -161,7 +161,17 @@ describe("inbox rows: page and server (AI-1052)", () => {
     reviews,
     cards: inboxCards(inbox),
     projects: [],
-  }).flatMap((e) => decisionRow(e) ?? []);
+  });
+  const pageRows = inboxDecisionRows({
+    inbox,
+    blockers,
+    merges,
+    breakdowns,
+    alertGroups,
+    alertProblems,
+    reviews,
+    labels: new Map(page.map((e) => [e.id, { label: entryKey(e), title: entryTitle(e) }])),
+  });
   const server = inboxDecisionRows({
     inbox,
     blockers,
@@ -173,9 +183,9 @@ describe("inbox rows: page and server (AI-1052)", () => {
   });
 
   it("GivenOneFixture_WhenBothBuildTheRows_ThenTheSameIdsGroupsAndOrder", () => {
-    expect(server.map(shape)).toEqual(page.map(shape));
+    expect(server.map(shape)).toEqual(pageRows.map(shape));
     // Every kind of row is in the fixture, so a new id format on either side fails here.
-    expect(page.map((r) => r.id)).toEqual(
+    expect(pageRows.map((r) => r.id)).toEqual(
       expect.arrayContaining([
         "quota_paused",
         "https://github.com/a/b/pull/2",
@@ -190,7 +200,7 @@ describe("inbox rows: page and server (AI-1052)", () => {
   });
 
   it("GivenARecommendedQuestionAndAStaleCard_WhenBothBuildTheRows_ThenOnlyTheLiveCardCountsItOnBothSides", () => {
-    for (const rows of [page, server]) {
+    for (const rows of [pageRows, server]) {
       expect(rows.find((r) => r.id === "r")).toMatchObject({
         recommended: 1,
         allRecommended: true,
@@ -205,7 +215,7 @@ describe("inbox rows: page and server (AI-1052)", () => {
   it("GivenOneFixture_WhenBothAreRanked_ThenTheSameDecisionsInTheSameOrder", () => {
     const ids = (rows: DecisionRow[]) =>
       needsYouDecisions(rows).shown.map((d) => [d.id, d.rows.map((r) => r.id)]);
-    expect(ids(server)).toEqual(ids(page));
+    expect(ids(server)).toEqual(ids(pageRows));
   });
 
   it("GivenOneRolloutInTwoProjects_WhenListed_ThenOneRowNamesBothAndNeedsJudgement", () => {
@@ -235,6 +245,34 @@ describe("inbox rows: page and server (AI-1052)", () => {
     expect(entryTitle(row!)).toBe(settings);
     expect(row!.kind === "ticket" && row!.projectNames).toEqual({ ops: "Ops", medi: "Medi" });
     // Settling it in one click would settle only the first project's ticket.
-    expect(decisionRow(row!)?.cluster).toBeNull();
+    const [decision] = inboxDecisionRows({
+      inbox,
+      blockers: [],
+      merges: [],
+      breakdowns: [],
+      alertGroups: [],
+      alertProblems: [],
+      reviews: [],
+      labels: new Map([[row!.id, { label: entryKey(row!), title: entryTitle(row!) }]]),
+    });
+    expect(decision).toMatchObject({ label: "2 projects", title: settings, cluster: null });
+  });
+
+  it("GivenTwoProjectsCards_WhenOneProjectsRowsAreBuilt_ThenTheOtherIsLeftOutButBlockersStay", () => {
+    const two: NeedsYou = {
+      questions: [],
+      tickets: [flagged("x"), flagged("y", { projectId: "other" })],
+    };
+    const rows = inboxDecisionRows({
+      inbox: two,
+      projectId: "ai",
+      blockers,
+      merges: [],
+      breakdowns: [],
+      alertGroups: [],
+      alertProblems: [],
+      reviews: [],
+    });
+    expect(rows.map((r) => r.id)).toEqual(["quota_paused", "main_red:a/b", "x"]);
   });
 });

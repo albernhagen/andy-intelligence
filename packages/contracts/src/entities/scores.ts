@@ -32,7 +32,10 @@ export const TicketScores = {
   architectureImpactReason: reason.nullable().default(null),
 };
 
-/** The same fields for a partial write: Zod 4 would turn a default into "reset" inside `.partial()`. */
+/**
+ * The same fields for a partial write: Zod 4 would turn a default into "reset" inside `.partial()`.
+ * @public Used by other contracts modules through `exports.gen.ts`, which knip doesn't follow.
+ */
 export const TicketScoreFields = {
   risk: Risk.nullable().optional(),
   riskReason: reason.nullable().optional(),
@@ -88,6 +91,7 @@ export const AttentionFields = {
 /**
  * An epic's or milestone's Attention (AI-1050): the highest among its tickets that aren't
  * Cancelled, null when none is scored. Computed on read, never stored.
+ * @public Used by @andy/api through `exports.gen.ts`, which knip doesn't follow.
  */
 export const GroupAttention = Impact.nullable().describe(
   "The highest Attention among its tickets that aren't Cancelled (low, medium, high); null when none is scored. Computed on read, never stored",

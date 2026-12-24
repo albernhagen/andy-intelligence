@@ -178,7 +178,10 @@ export type RefineChatApplyResult = z.infer<typeof RefineChatApplyResult>;
 export const projectRefineChatFields = {
   refineChat: RefineChat.nullable().default(null),
 };
-/** Spread into `ProjectPatch` (storage only; set by the domain). */
+/**
+ * Spread into `ProjectPatch` (storage only; set by the domain).
+ * @public Used by other contracts modules through `exports.gen.ts`, which knip doesn't follow.
+ */
 export const projectRefineChatPatch = {
   refineChat: RefineChat.nullable().optional(),
 };

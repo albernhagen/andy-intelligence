@@ -373,20 +373,6 @@
       "count": 1
     }
   },
-  "apps/api/src/services.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 2
-    },
-    "complexity": {
-      "count": 1
-    },
-    "max-lines": {
-      "count": 1
-    },
-    "max-lines-per-function": {
-      "count": 1
-    }
-  },
   "apps/api/src/settings-parity.ts": {
     "complexity": {
       "count": 1
@@ -1024,11 +1010,8 @@
       "count": 1
     }
   },
-  "packages/contracts/src/entities/index.ts": {
+  "packages/contracts/src/entities/repo-settings.ts": {
     "complexity": {
-      "count": 1
-    },
-    "max-lines": {
       "count": 1
     }
   },
@@ -1071,14 +1054,6 @@
       "count": 1
     },
     "max-params": {
-      "count": 1
-    }
-  },
-  "packages/contracts/src/testing/index.ts": {
-    "@typescript-eslint/consistent-type-imports": {
-      "count": 1
-    },
-    "max-lines": {
       "count": 1
     }
   },
@@ -1958,11 +1933,6 @@
       "count": 1
     }
   },
-  "packages/store/src/config-change-store.ts": {
-    "reads/bounded": {
-      "count": 1
-    }
-  },
   "packages/store/src/converter.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
@@ -1971,11 +1941,6 @@
   "packages/store/src/notify-flush-queue.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
-    }
-  },
-  "packages/store/src/run-store.ts": {
-    "reads/bounded": {
-      "count": 2
     }
   },
   "packages/store/src/spend-ledger.ts": {
@@ -1999,9 +1964,6 @@
   "packages/store/src/work-tracker.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
-    },
-    "reads/bounded": {
-      "count": 9
     }
   },
   "platform/actions/image-scan/compare.mjs": {

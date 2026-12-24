@@ -9,9 +9,15 @@ import { Timestamp } from "./common";
  * build run keeps the PR's fix state. At most `MAX_FIX_RUNS_PER_PR` per PR, one per PR head.
  */
 
-/** Fix runs per PR for failed CI checks that reached the executor, ever (ADR-0028). */
+/**
+ * Fix runs per PR for failed CI checks that reached the executor, ever (ADR-0028).
+ * @public Used by @andy/domain through `exports.gen.ts`, which knip doesn't follow.
+ */
 export const MAX_FIX_RUNS_PER_PR = 2;
-/** Fix runs per PR for review findings only (AI-831, ADR-0293), counted apart from CI ones. */
+/**
+ * Fix runs per PR for review findings only (AI-831, ADR-0293), counted apart from CI ones.
+ * @public Used by @andy/domain through `exports.gen.ts`, which knip doesn't follow.
+ */
 export const MAX_REVIEW_FIX_RUNS_PER_PR = 2;
 
 /**
@@ -156,6 +162,7 @@ export const PrFixState = z.object({
 });
 export type PrFixState = z.infer<typeof PrFixState>;
 
+/** @public Used by @andy/domain through `exports.gen.ts`, which knip doesn't follow. */
 export const PR_FIX_EMPTY: PrFixState = {
   wantedHeadSha: null,
   waiting: null,

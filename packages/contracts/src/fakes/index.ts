@@ -30,9 +30,6 @@ import {
   type ProposedPullRequest,
   type RepoToken,
   type RequiredCheck,
-  type Run,
-  type RunStep,
-  type RunStatus,
   type WorkflowDispatch,
   type WorkflowRun,
   type AnsweredVia,
@@ -68,15 +65,14 @@ import {
   type QuotaStore,
   quotaClearId,
   type RunHandle,
-  type RunPatch,
   type RunReport,
-  type RunStore,
-  type NewRun,
   WatchdogCheck,
   type WatchdogQueue,
   QueuedCheck,
   queuedCheckKey,
-  ACTIVE_RUN_STATUSES,
+  QUESTION_LIST_READ_MAX,
+  TICKET_EVENT_READ_MAX,
+  TICKET_LIST_READ_MAX,
   type TicketChange,
   type TicketFilter,
   type WorkTracker,
@@ -95,7 +91,6 @@ import {
   projectChanged,
   releaseAdrHoldsFrom,
 } from "../ports/work-tracker-support";
-import { applyRunPatch, buildRun, newestFirst } from "../ports/run-support";
 import { FakeWorkflowRunLogs } from "./workflow-run-logs";
 
 /** In-memory WorkTracker. Writes are synchronous, so each one is trivially atomic. */
@@ -196,6 +191,7 @@ export class InMemoryWorkTracker implements WorkTracker {
       .filter((t) => !filter.queued || t.queuedAt != null)
       .filter((t) => filter.parentId === undefined || t.parentId === filter.parentId)
       .filter((t) => filter.milestoneId === undefined || t.milestoneId === filter.milestoneId)
+      .slice(0, TICKET_LIST_READ_MAX)
       .sort((a, b) => compareRanks(a.rank, b.rank))
       .map((t) => structuredClone(t));
   }
@@ -203,6 +199,7 @@ export class InMemoryWorkTracker implements WorkTracker {
   async listTicketsChangedSince(projectId: string, since: string): Promise<Ticket[]> {
     return [...this.tickets.values()]
       .filter((t) => t.projectId === projectId && t.updatedAt >= since)
+      .slice(0, TICKET_LIST_READ_MAX)
       .sort((a, b) => compareRanks(a.rank, b.rank))
       .map((t) => structuredClone(t));
   }
@@ -269,13 +266,15 @@ export class InMemoryWorkTracker implements WorkTracker {
 
   async listEvents(projectId: string, ticketId: string): Promise<TicketEvent[]> {
     this.requireTicket(projectId, ticketId);
-    return structuredClone(this.events.get(ticketId) ?? []);
+    return structuredClone((this.events.get(ticketId) ?? []).slice(-TICKET_EVENT_READ_MAX));
   }
 
   async listStageChanges(projectId: string, ticketId: string): Promise<TicketEvent[]> {
     if (this.tickets.get(ticketId)?.projectId !== projectId) return [];
     return structuredClone(
-      (this.events.get(ticketId) ?? []).filter((e) => e.kind === "stage_changed"),
+      (this.events.get(ticketId) ?? [])
+        .filter((e) => e.kind === "stage_changed")
+        .slice(-TICKET_EVENT_READ_MAX),
     );
   }
 
@@ -403,6 +402,7 @@ export class InMemoryWorkTracker implements WorkTracker {
       .filter((q) => filter.ticketId === undefined || q.ticketId === filter.ticketId)
       .filter((q) => filter.status === undefined || q.status === filter.status)
       .filter((q) => filter.createdSince === undefined || q.createdAt >= filter.createdSince)
+      .slice(0, QUESTION_LIST_READ_MAX)
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
       .map((q) => structuredClone(q));
   }
@@ -463,57 +463,6 @@ export class InMemoryExecutor implements Executor {
 
   private handleFor(runId: string): RunHandle {
     return { runId, externalId: `fake-${runId}`, url: null, executor: null };
-  }
-}
-
-/** In-memory RunStore. Check-and-write has no await in between, so updates are atomic. */
-export class InMemoryRunStore implements RunStore {
-  private readonly runs = new Map<string, Run>();
-
-  constructor(private readonly now: () => Date = () => new Date()) {}
-
-  async create(input: NewRun): Promise<Run> {
-    const run = buildRun(input, crypto.randomUUID(), this.now());
-    this.runs.set(run.id, run);
-    return structuredClone(run);
-  }
-
-  async get(runId: string): Promise<Run | null> {
-    return clone(this.runs.get(runId));
-  }
-
-  async listForTicket(projectId: string, ticketId: string, step?: RunStep): Promise<Run[]> {
-    return [...this.runs.values()]
-      .filter((r) => r.projectId === projectId && r.ticketId === ticketId)
-      .filter((r) => step === undefined || r.step === step)
-      .sort(newestFirst)
-      .map((r) => structuredClone(r));
-  }
-
-  async listActive(projectId: string): Promise<Run[]> {
-    return [...this.runs.values()]
-      .filter((r) => r.projectId === projectId && ACTIVE_RUN_STATUSES.includes(r.status))
-      .sort(newestFirst)
-      .map((r) => structuredClone(r));
-  }
-
-  async listEndedBetween(projectId: string, from: string, to: string, limit: number) {
-    const within = (r: Run) => !!r.endedAt && r.endedAt >= from && r.endedAt <= to;
-    const found = [...this.runs.values()]
-      .filter((r) => r.projectId === projectId && within(r))
-      .sort((a, b) => (b.endedAt ?? "").localeCompare(a.endedAt ?? ""));
-    return {
-      runs: found.slice(0, limit).map((r) => structuredClone(r)),
-      complete: found.length <= limit,
-    };
-  }
-
-  async update(runId: string, patch: RunPatch, from: readonly RunStatus[]): Promise<Run> {
-    const current = this.runs.get(runId);
-    if (!current) throw notFound("run", runId);
-    const run = applyRunPatch(current, patch, from);
-    this.runs.set(runId, run);
-    return structuredClone(run);
   }
 }
 

@@ -7,6 +7,7 @@ import { Id, ProviderKey, Timestamp } from "./common";
  * integer micro-dollars (1 USD = 1,000,000), never floats, so totals add exactly.
  */
 
+/** @public Used by @andy/domain through `exports.gen.ts`, which knip doesn't follow. */
 export const MICRO_USD_PER_USD = 1_000_000;
 
 /** A non-negative amount in micro-dollars. */

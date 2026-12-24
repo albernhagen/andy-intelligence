@@ -8,7 +8,12 @@ import {
 } from "../entities/config-proposals";
 import { WorkTrackerError } from "../ports";
 import { CONFIG_CHANGE_LIST_MAX, GLOBAL_ENTITY_ID } from "../ports/config-changes";
-import { appendedReason, rerecorded, reopened } from "../ports/config-proposals";
+import {
+  CONFIG_CHANGE_DECISION_READ_MAX,
+  appendedReason,
+  rerecorded,
+  reopened,
+} from "../ports/config-proposals";
 import type {
   ConfigChangeDecision,
   ConfigChangeStore,
@@ -38,11 +43,10 @@ const inProjectLog = (c: ConfigChange, projectId: string) =>
 const waitingIn = (changes: Map<string, ConfigChange>, projectId: string | null) =>
   [...changes.values()].filter((c) => c.status === "for_improve" && c.projectId === projectId);
 
+/** @public Used by @andy/api, @andy/domain, @andy/web through `exports.gen.ts`, which knip doesn't follow. */
 export class InMemoryConfigChangeStore implements ConfigChangeStore {
   private readonly changes = new Map<string, ConfigChange>();
   private readonly cursors = new Map<string, ProposalLookupCursor>();
-  /** Platform-feedback slots taken, by `projectId:day` (AI-567). */
-  private readonly slots = new Map<string, number>();
 
   async createPending(change: ConfigChange, maxPending: number): Promise<CreatePendingOutcome> {
     const parsed = ConfigChange.parse(change);
@@ -118,9 +122,11 @@ export class InMemoryConfigChangeStore implements ConfigChangeStore {
   }
 
   async latestDecision(dedupeKey: string): Promise<ConfigChange | null> {
-    const decided = [...this.changes.values()].filter(
-      (c) => c.dedupeKey === dedupeKey && c.decidedAt !== null,
-    );
+    // The adapter's cap, taken before the decided filter, as its query reads them.
+    const decided = [...this.changes.values()]
+      .filter((c) => c.dedupeKey === dedupeKey)
+      .slice(0, CONFIG_CHANGE_DECISION_READ_MAX)
+      .filter((c) => c.decidedAt !== null);
     const latest = decided.sort((a, b) => (b.decidedAt ?? "").localeCompare(a.decidedAt ?? ""))[0];
     return latest ? structuredClone(latest) : null;
   }
@@ -191,10 +197,6 @@ export class InMemoryConfigChangeStore implements ConfigChangeStore {
     return structuredClone(next);
   }
 
-  async refreshDiff(id: string, diff: ConfigChange["diff"]): Promise<ConfigChange> {
-    return this.transition(id, "pending", (c) => ({ ...c, diff }));
-  }
-
   async setPrOpening(
     id: string,
     prOpening: ConfigChange["prOpening"],
@@ -261,14 +263,6 @@ export class InMemoryConfigChangeStore implements ConfigChangeStore {
       .sort((a, b) => (b.decidedAt ?? "").localeCompare(a.decidedAt ?? ""))
       .slice(0, Math.min(limit, PLATFORM_FEEDBACK_LIMITS.listRouted))
       .map((c) => structuredClone(c));
-  }
-
-  async takeFeedbackSlot(projectId: string, day: string, cap: number): Promise<boolean> {
-    const key = `${projectId}:${day}`;
-    const taken = this.slots.get(key) ?? 0;
-    if (taken >= cap) return false;
-    this.slots.set(key, taken + 1);
-    return true;
   }
 
   /**
@@ -347,7 +341,10 @@ export class InMemoryConfigChangeStore implements ConfigChangeStore {
   }
 }
 
-/** In-memory ReviewFindingLog; tests `add` loose findings or record verdicts. */
+/**
+ * In-memory ReviewFindingLog; tests `add` loose findings or record verdicts.
+ * @public Used by @andy/api, @andy/domain, @andy/web through `exports.gen.ts`, which knip doesn't follow.
+ */
 export class InMemoryReviewFindingSource implements ReviewFindingLog {
   private readonly findings: ReviewFinding[] = [];
   private readonly verdicts = new Map<string, ReviewVerdict>();

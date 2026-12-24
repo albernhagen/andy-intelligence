@@ -53,6 +53,12 @@ export type CreatePendingOutcome =
 /** The decisions Andy makes on a pending change; neither applies it. */
 export type ConfigChangeDecision = "accepted" | "rejected";
 
+/**
+ * Read cap (ADR-0191, AI-1079): the most changes `latestDecision` reads for one `dedupeKey`.
+ * A read that reaches it may miss the latest decision; the adapter logs a warning.
+ */
+export const CONFIG_CHANGE_DECISION_READ_MAX = 500;
+
 /** Pending proposals (here) and the applied log (`ConfigChangeLog`, M4.11) in one collection. */
 export interface ConfigChangeStore extends ConfigChangeLog {
   /**
@@ -107,12 +113,6 @@ export interface ConfigChangeStore extends ConfigChangeLog {
    */
   appendReason(id: string, text: string): Promise<ConfigChange>;
   /**
-   * Replaces a pending change's `diff` with fresher evidence (AI-631: the sweep refreshes a
-   * pending proposal's impact); nothing else changes. Atomic. `conflict` when the change isn't
-   * pending (decided meanwhile), `not_found` when unknown.
-   */
-  refreshDiff(id: string, diff: ConfigChange["diff"]): Promise<ConfigChange>;
-  /**
    * A pending change's `prOpening` (AI-897), set only while its current claim's `at` is
    * `expectedAt` (null: no claim): two accepts can't both claim it. Nothing else changes. Atomic.
    * `conflict` when the change isn't pending or the claim moved, `not_found` when unknown.
@@ -152,11 +152,6 @@ export interface ConfigChangeStore extends ConfigChangeLog {
    * at PLATFORM_FEEDBACK_LIMITS.listRouted).
    */
   listRouted(projectId: string | undefined, limit: number): Promise<ConfigChange[]>;
-  /**
-   * Takes one of the project's automatic platform-feedback slots for `day` (`YYYY-MM-DD`, UTC),
-   * atomically: false, and nothing written, when `cap` are already taken that day (AI-567).
-   */
-  takeFeedbackSlot(projectId: string, day: string, cap: number): Promise<boolean>;
   /**
    * Records a repeated problem for the project's next Improve run (AI-1118, ADR-0514),
    * atomically; `change.status` must be `for_improve`. When one with the same `dedupeKey` is

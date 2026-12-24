@@ -1,5 +1,6 @@
 import type { Firestore } from "@google-cloud/firestore";
 import {
+  CONFIG_CHANGE_DECISION_READ_MAX,
   CONFIG_CHANGE_LIST_MAX,
   GLOBAL_ENTITY_ID,
   PLATFORM_FEEDBACK_LIMITS,
@@ -15,6 +16,7 @@ import {
   type CreatePendingOutcome,
 } from "@andy/contracts";
 import { collections, typedCollection } from "./firestore";
+import { warnIfCapped } from "./read-cap";
 
 /**
  * A guard on one pending read (ADR-0028). Pending changes are capped per project on write, so
@@ -33,15 +35,9 @@ const newestFirst = (a: ConfigChange, b: ConfigChange) =>
  * pending cap and decisions run inside transactions (serializable, queries included), so
  * concurrent proposals can't both pass. Queries use equality filters only: no composite index.
  * Each project's lookup cursor (AI-137) is one document in `proposalLookupCursors/{projectId}`.
- * Each project's platform-feedback slots (AI-567) are one document,
- * `config/platformFeedback-{projectId}`: `{ day, taken }`, reset when the day changes.
  */
 export class FirestoreConfigChangeStore implements ConfigChangeStore {
-  constructor(
-    private readonly db: Firestore,
-    /** Test seam: the emulator suite gives each test its own slot prefix. */
-    private readonly slotPrefix = "platformFeedback",
-  ) {}
+  constructor(private readonly db: Firestore) {}
 
   private changes() {
     return typedCollection(this.db, collections.configChanges.path(), ConfigChange);
@@ -200,7 +196,19 @@ export class FirestoreConfigChangeStore implements ConfigChangeStore {
 
   async latestDecision(dedupeKey: string): Promise<ConfigChange | null> {
     // One key's history: a change per proposal, each decided once, so small; sorted in memory.
-    const snap = await this.changes().where("dedupeKey", "==", dedupeKey).get();
+    const snap = await this.changes()
+      .where("dedupeKey", "==", dedupeKey)
+      .limit(CONFIG_CHANGE_DECISION_READ_MAX)
+      .get();
+    warnIfCapped(
+      "config-change-store",
+      "latestDecision",
+      snap.size,
+      CONFIG_CHANGE_DECISION_READ_MAX,
+      {
+        dedupeKey,
+      },
+    );
     const decided = snap.docs.map((d) => d.data()).filter((c) => c.decidedAt !== null);
     decided.sort((a, b) => (b.decidedAt ?? "").localeCompare(a.decidedAt ?? ""));
     return decided[0] ?? null;
@@ -293,10 +301,6 @@ export class FirestoreConfigChangeStore implements ConfigChangeStore {
     });
   }
 
-  async refreshDiff(id: string, diff: ConfigChange["diff"]): Promise<ConfigChange> {
-    return this.transition(id, "pending", (c) => ({ ...c, diff }));
-  }
-
   async setPrOpening(
     id: string,
     prOpening: ConfigChange["prOpening"],
@@ -379,19 +383,6 @@ export class FirestoreConfigChangeStore implements ConfigChangeStore {
       .map((d) => d.data())
       .sort((a, b) => (b.decidedAt ?? "").localeCompare(a.decidedAt ?? ""))
       .slice(0, Math.min(limit, PLATFORM_FEEDBACK_LIMITS.listRouted));
-  }
-
-  async takeFeedbackSlot(projectId: string, day: string, cap: number): Promise<boolean> {
-    const ref = this.db
-      .collection(collections.config.path())
-      .doc(`${this.slotPrefix}-${projectId}`);
-    return this.db.runTransaction(async (tx) => {
-      const data = (await tx.get(ref)).data() as { day?: unknown; taken?: unknown } | undefined;
-      const taken = data?.day === day && typeof data.taken === "number" ? data.taken : 0;
-      if (taken >= cap) return false;
-      tx.set(ref, { day, taken: taken + 1 });
-      return true;
-    });
   }
 
   /** AI-1118: the waiting check and cap run in one transaction, like `createPending`. */

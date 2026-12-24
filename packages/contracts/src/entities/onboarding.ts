@@ -56,7 +56,10 @@ export const projectOnboardingFields = {
   setupMarks: OnboardingMarks.default({}),
 };
 
-/** Spread into `ProjectPatch` (storage only; never in ProjectSettings: the domain sets it). */
+/**
+ * Spread into `ProjectPatch` (storage only; never in ProjectSettings: the domain sets it).
+ * @public Used by other contracts modules through `exports.gen.ts`, which knip doesn't follow.
+ */
 export const projectOnboardingPatch = {
   setupMarks: OnboardingMarks.optional(),
 };

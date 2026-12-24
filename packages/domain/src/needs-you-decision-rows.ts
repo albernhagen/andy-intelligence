@@ -45,6 +45,10 @@ export interface DecisionSources {
   waitingBehind?: WaitingBehind;
   /** The Needs-you counts: routine clusters the list doesn't show row by row come from them. */
   counts?: ReturnType<typeof waitingCounts>;
+  /** One project's inbox (`/p/<project>/inbox`): its cards only; blockers come already filtered. */
+  projectId?: string | undefined;
+  /** Words for a row, by row id: the inbox page keeps its own labels and titles (`entryKey`). */
+  labels?: ReadonlyMap<string, { label: string; title: string }>;
 }
 
 type Group = NeedsYouGroup | "stale";
@@ -69,7 +73,7 @@ const BLOCKER_LABEL: Record<string, string> = {
  * To merge rows are outside the Needs-you number (AI-872): only a halting merge is a row here.
  */
 export function inboxDecisionRows(s: DecisionSources): DecisionRow[] {
-  const cards = inboxCards(s.inbox);
+  const cards = inboxCards(s.inbox, s.projectId);
   const epics = new Set(s.breakdowns.map((w) => w.epicId));
   const cardOf = (epicId: string) =>
     [...cards.active, ...cards.stale].find((c) => c.ticketId === epicId);
@@ -161,15 +165,20 @@ export function inboxDecisionRows(s: DecisionSources): DecisionRow[] {
   const rank = new Map<Group, number>(NEEDS_YOU_GROUPS.map((g, i) => [g.id, i]));
   rows.sort((x, y) => (rank.get(x.group) ?? 0) - (rank.get(y.group) ?? 0));
   const stale = cards.stale.filter((c) => !epics.has(c.ticketId)).map((c) => ticket(c, "stale"));
-  return [...rows, ...stale].map((r) => ({ ...r, halting: r.group === "critical" }));
+  return [...rows, ...stale].map((r) => ({
+    ...r,
+    ...s.labels?.get(r.id),
+    halting: r.group === "critical",
+  }));
 }
 
 /** Routine clusters the list counts but doesn't show row by row, from the Needs-you counts. */
 export function countedClusters(
   counts: ReturnType<typeof waitingCounts>,
+  projectId?: string,
 ): Partial<Record<RoutineCluster, number>> {
   const counted: Partial<Record<RoutineCluster, number>> = {};
-  for (const l of summaryIn(counts).lines)
+  for (const l of summaryIn(counts, projectId).lines)
     if (l.kind === "routine") counted[l.id as RoutineCluster] = l.count;
   return counted;
 }
@@ -179,6 +188,6 @@ export function inboxDecisions(s: DecisionSources): NeedsYouDecisions {
   return needsYouDecisions(
     inboxDecisionRows(s),
     s.waitingBehind ?? {},
-    s.counts ? countedClusters(s.counts) : {},
+    s.counts ? countedClusters(s.counts, s.projectId) : {},
   );
 }

@@ -383,6 +383,16 @@ export const TicketFilter = z.object({
 });
 export type TicketFilter = z.infer<typeof TicketFilter>;
 
+/**
+ * Read caps (ADR-0191, AI-1079): the most documents one list read takes. Set well above real
+ * use; a read that reaches its cap returns the cut list and the adapter logs a warning.
+ */
+export const TICKET_LIST_READ_MAX = 5_000;
+/** One ticket's history events per read (all events, or one kind of them). */
+export const TICKET_EVENT_READ_MAX = 2_000;
+/** Questions per `listQuestions` read. */
+export const QUESTION_LIST_READ_MAX = 2_000;
+
 export interface WorkTracker {
   /** Project id is the lowercased key; a duplicate key is a `conflict`. */
   createProject(input: NewProject): Promise<Project>;
@@ -415,11 +425,12 @@ export interface WorkTracker {
   /** Allocates the next key (e.g. "AI-7") and appends a `created` event. */
   createTicket(projectId: string, input: NewTicket, actor: EventActor): Promise<Ticket>;
   getTicket(projectId: string, ticketId: string): Promise<Ticket | null>;
-  /** Sorted by rank. */
+  /** Sorted by rank; reads at most `TICKET_LIST_READ_MAX` tickets. */
   listTickets(projectId: string, filter?: TicketFilter): Promise<Ticket[]>;
   /**
    * Every ticket of the project (archived ones too) last changed at or after `since` (ISO time),
-   * sorted by rank. Reads only those tickets: the board and ticket list refresh with it (AI-317).
+   * sorted by rank. Reads only those tickets, at most `TICKET_LIST_READ_MAX`: the board and
+   * ticket list refresh with it (AI-317).
    */
   listTicketsChangedSince(projectId: string, since: string): Promise<Ticket[]>;
   /** The project's ticket with this key (e.g. "AI-7"), or null. Reads only that ticket. */
@@ -456,7 +467,7 @@ export interface WorkTracker {
     link: PullRequestLink,
     actor: EventActor,
   ): Promise<TicketEvent>;
-  /** Oldest first. */
+  /** Oldest first; at most the newest `TICKET_EVENT_READ_MAX` events. */
   listEvents(projectId: string, ticketId: string): Promise<TicketEvent[]>;
   /**
    * The newest `pr_linked` link of the ticket, or null (also for an unknown ticket). Reads only
@@ -464,7 +475,8 @@ export interface WorkTracker {
    */
   getLatestPullRequest(projectId: string, ticketId: string): Promise<PullRequestLink | null>;
   /**
-   * The ticket's `stage_changed` events, oldest first; empty for an unknown ticket. Reads only
+   * The ticket's `stage_changed` events (at most the newest `TICKET_EVENT_READ_MAX`), oldest
+   * first; empty for an unknown ticket. Reads only
    * those events, not the whole history (AI-816: the dashboards replay stage moves).
    */
   listStageChanges(projectId: string, ticketId: string): Promise<TicketEvent[]>;
@@ -503,7 +515,7 @@ export interface WorkTracker {
    */
   reopenQuestion(questionId: string, actor: EventActor): Promise<Question>;
   getQuestion(questionId: string): Promise<Question | null>;
-  /** Oldest first. */
+  /** Oldest first; reads at most `QUESTION_LIST_READ_MAX` questions. */
   listQuestions(filter?: QuestionFilter): Promise<Question[]>;
 }
 
@@ -633,13 +645,22 @@ export type RunPatch = z.input<typeof RunPatch>;
 
 export const ACTIVE_RUN_STATUSES: readonly RunStatus[] = ["queued", "running"];
 
+/**
+ * Read cap (ADR-0191, AI-1079): the most runs `listForTicket` reads, and `listActive` reads per
+ * status. A read that reaches it returns the cut list and the adapter logs a warning.
+ */
+export const RUN_LIST_READ_MAX = 1_000;
+
 export interface RunStore {
   /** A new run in `queued`, with a generated id and `createdAt`. */
   create(input: NewRun): Promise<Run>;
   get(runId: string): Promise<Run | null>;
-  /** Newest first; with `step`, only that step's runs (AI-949: refine dispatch reads refines only). */
+  /**
+   * Newest first, at most `RUN_LIST_READ_MAX`; with `step`, only that step's runs (AI-949:
+   * refine dispatch reads refines only).
+   */
   listForTicket(projectId: string, ticketId: string, step?: RunStep): Promise<Run[]>;
-  /** Runs in `queued` or `running` for the project. */
+  /** Runs in `queued` or `running` for the project. At most `RUN_LIST_READ_MAX` per status. */
   listActive(projectId: string): Promise<Run[]>;
   /**
    * The project's runs whose `endedAt` is within [from, to], newest first (AI-70). Reads at most

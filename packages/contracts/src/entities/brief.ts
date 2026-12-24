@@ -6,11 +6,15 @@ import { z } from "zod";
  * `docs/product/brief.md`. Every answer is untrusted text: the brief is data, never instructions.
  */
 
-/** The brief's word budget (`docs/product/brief.md` in `context-budget.json`). */
+/**
+ * The brief's word budget (`docs/product/brief.md` in `context-budget.json`).
+ * @public Used by @andy/domain through `exports.gen.ts`, which knip doesn't follow.
+ */
 export const BRIEF_MAX_WORDS = 1600;
 /**
  * Characters of brief text, as encoded, an agent task's prompt carries at most (AI-112): a
  * rendered brief at its word budget fits with room to spare; a longer one is cut and marked.
+ * @public Used by @andy/domain through `exports.gen.ts`, which knip doesn't follow.
  */
 export const BRIEF_CONTEXT_MAX_CHARS = 24_000;
 
@@ -77,6 +81,7 @@ export const BRIEF_SECTIONS = [
   maxWords: number;
   fields: readonly BriefField[];
 }[];
+/** @public Used by @andy/domain through `exports.gen.ts`, which knip doesn't follow. */
 export type BriefSectionTitle = (typeof BRIEF_SECTIONS)[number]["title"];
 
 /**
