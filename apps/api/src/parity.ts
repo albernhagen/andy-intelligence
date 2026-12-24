@@ -238,6 +238,13 @@ export const PARITY: readonly ParityEntry[] = [
     tools: ["ticket_history", "list_runs", "get_run"],
   },
   {
+    action: "An agent task's log tail",
+    routes: [],
+    tools: ["run_log"],
+    oneSide:
+      "The agent task page links to the full log on GitHub; Claude and the chat read its end over MCP (AI-1176).",
+  },
+  {
     action: "Which layer set worker, tier and route",
     routes: [`GET ${T}/routing`],
     tools: ["status"],
