@@ -13,6 +13,7 @@ import type {
   SystemReviewSummaryService,
   OpenPrPass,
   StallCheck,
+  ToleranceGuard,
 } from "@andy/domain";
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
 import { z } from "@hono/zod-openapi";
@@ -24,6 +25,7 @@ import { FixedWindowLimiter } from "./mcp/rate-limit";
 import type { RouteModule } from "./services";
 import { openPrPass } from "./open-pr-pass";
 import { stallCheck } from "./stall-check";
+import { toleranceGuard } from "./tolerance-guard";
 import { weeklyEvalOf } from "./weekly-eval";
 import { registerFollowUps, type FollowUpDeps } from "./watchdog-follow-ups";
 
@@ -143,6 +145,11 @@ export interface RunWatchdogDeps extends FollowUpDeps {
   updateRetry?: Pick<BaselineDriftService, "retryUpdate">;
   /** AI-1141: the source's ruleset check after a merge; throws to be delivered again. */
   sourceRuleset?: ((pr: { number: number; mergeSha: string }) => Promise<unknown>) | null;
+  /**
+   * AI-1069: the weekly outcome guard, run on the weekly review pass's chain (never throws);
+   * absent: none.
+   */
+  toleranceGuard?: Pick<ToleranceGuard, "pass"> | null;
   /** Weekly summaries (AI-593), written after each weekly review pass; absent: none. */
   summaries?: Pick<SystemReviewSummaryService, "pass">;
   now?: () => Date;
@@ -302,13 +309,16 @@ export function registerRunWatchdog(app: Hono<AuthEnv>, deps: RunWatchdogDeps): 
       const summaries = deps.summaries ? await deps.summaries.pass() : [];
       // AI-1117: and each project's weekly Improve task (one a week; never throws).
       const improve = deps.improve ? await deps.improve.pass() : [];
+      // AI-1069: and each project's weekly outcome check (one drop a week at most; never throws).
+      const tolerance = deps.toleranceGuard ? await deps.toleranceGuard.pass() : [];
       log("INFO", "weekly review pass delivered", {
         next,
         started: results.filter((r) => r.outcome === "started").length,
         summaries: summaries.filter((r) => r.outcome === "written").length,
         improveStarted: improve.filter((r) => r.outcome === "started").length,
+        toleranceLowered: tolerance.filter((r) => r.outcome === "lowered").length,
       });
-      return c.json({ next, results, summaries, improve }, 200);
+      return c.json({ next, results, summaries, improve, tolerance }, 200);
     });
   }
 
@@ -550,6 +560,7 @@ export const publicRoutes: RouteModule = (app, s) => {
     ...(s.releaseRequests ? { release: s.releaseRequests } : {}),
     ...(s.weeklyReviews ? { weeklyReviews: s.weeklyReviews } : {}),
     improve: s.improve,
+    toleranceGuard: toleranceGuard(s),
     ...(s.autopilotDrafts ? { autopilotDrafts: s.autopilotDrafts } : {}),
     ...(s.breakdowns ? { breakdowns: s.breakdowns } : {}),
     ...(s.planChanges ? { planChanges: s.planChanges } : {}),

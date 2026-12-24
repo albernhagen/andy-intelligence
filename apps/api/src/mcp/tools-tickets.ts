@@ -48,6 +48,11 @@ const EditInput = {
   postDeployCriteria: TicketFields.shape.postDeployCriteria.describe(
     "ADR-0270: the acceptance criteria, copied word for word, a post-deploy check can see on the live app without signing in; the ticket page's Checked after deploy. Replaces the list; [] means none can (the ticket gets only the deploy's health check, then Done as deployed, not verified). Marks that match no criterion are ignored.",
   ),
+  sourceTicketId: TicketKey.nullable()
+    .optional()
+    .describe(
+      "A bug's source (AI-1198): the key of the ticket in the same project it was filed against; null clears it. Never the ticket itself.",
+    ),
   blockedBy: z
     .array(TicketKey)
     .optional()

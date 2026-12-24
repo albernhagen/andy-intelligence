@@ -146,9 +146,10 @@ describe("dashboards API (AI-102)", () => {
 
     const all = (await (await read("/api/dashboard?weeks=1")).json()) as Dashboard;
     expect(all.projects.map((p) => p.key)).toEqual(["AI"]);
-    // AI-1067: each line's numbers, one with no stored source said unavailable with why.
+    // AI-1067: each line's numbers, one with nothing merged said unavailable with why; AI-1198:
+    // no bug with a source counts 0.
     expect(all.projects[0]!.weeks.at(-1)!.outcomes).toMatchObject({
-      bugsFromMerged: { value: null, gap: "no_source" },
+      bugsFromMerged: { value: 0, gap: null },
       reverts: { value: 0, gap: null },
       costPerMerged: { value: null, gap: "nothing_merged" },
     });

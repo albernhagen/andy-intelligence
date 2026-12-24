@@ -23,6 +23,7 @@ const input = (over: Partial<WeekOutcomeInput> = {}): WeekOutcomeInput => ({
   fixTasks: 2,
   costUsd: 5,
   readyToDoneMedian: 7.5,
+  bugsFromMerged: 2,
   ...over,
 });
 
@@ -32,7 +33,7 @@ describe("weekOutcomes (AI-1067)", () => {
       cleanMergeShare: { value: 0.75, gap: null },
       fixTasksPerPr: { value: 0.5, gap: null },
       postDeployFailures: { value: 1, gap: null },
-      bugsFromMerged: { value: null, gap: "no_source" },
+      bugsFromMerged: { value: 2, gap: null },
       reverts: { value: 1, gap: null },
       readyToMergedHours: { value: 7.5, gap: null },
       costPerMerged: { value: 2.5, gap: null },
@@ -45,6 +46,7 @@ describe("weekOutcomes (AI-1067)", () => {
         days: [day({ mergedPrs: 0, agentPrsMerged: 0, agentPrsNoHandCommit: 0, reverts: 0 })],
         moves: [],
         readyToDoneMedian: null,
+        bugsFromMerged: 0,
       }),
     );
 
@@ -54,6 +56,7 @@ describe("weekOutcomes (AI-1067)", () => {
     expect(out.costPerMerged).toEqual({ value: null, gap: "nothing_merged" });
     expect(out.reverts).toEqual({ value: 0, gap: null });
     expect(out.postDeployFailures).toEqual({ value: 0, gap: null });
+    expect(out.bugsFromMerged).toEqual({ value: 0, gap: null });
   });
 
   it("GivenTicketsDoneWithNoReadyMove_WhenComputed_ThenTheMedianSaysNoStartNotNothingMerged", () => {
@@ -77,6 +80,7 @@ describe("weekOutcomes (AI-1067)", () => {
 
     expect(out.postDeployFailures.gap).toBe("not_read");
     expect(out.readyToMergedHours.gap).toBe("not_read");
+    expect(out.bugsFromMerged.gap).toBe("not_read");
     expect(out.cleanMergeShare.value).toBe(0.75);
   });
 });
