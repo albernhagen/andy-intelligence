@@ -53,6 +53,17 @@ describe("isPlatformFinding", () => {
     expect(isPlatformFinding({ file: "scripts/eslint-split.mjs" }, null)).toBe(false);
   });
 
+  it("GivenACriticalOrHighFindingOnAnUnchangedPlatformFile_WhenChecked_ThenItStillCounts", () => {
+    for (const severity of ["critical", "high"]) {
+      expect(isPlatformFinding({ file: "scripts/eslint-split.mjs", severity }, context)).toBe(
+        false,
+      );
+    }
+    expect(
+      isPlatformFinding({ file: "scripts/eslint-split.mjs", severity: "medium" }, context),
+    ).toBe(true);
+  });
+
   it("GivenOddFileValues_WhenNormalized_ThenOnlyTheRepoPathIsLeft", () => {
     expect(findingPath(" ./a/b.ts:3-9 ")).toBe("a/b.ts");
     expect(findingPath(42)).toBe("");

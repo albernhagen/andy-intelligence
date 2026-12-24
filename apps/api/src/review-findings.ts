@@ -106,7 +106,7 @@ export const publicRoutes: RouteModule = (app, s) => {
  * AI-684: the findings with platform ones marked. Only a managed project's verdict naming a
  * platform-managed file reads the PR's files; a failed read marks none (they count as before).
  */
-async function withPlatformMarks<F extends { file: string | null }>(
+async function withPlatformMarks<F extends { file: string | null; severity: string }>(
   deps: ReviewFindingsDeps,
   project: Pick<Project, "id">,
   caller: { repo: string; pullNumber: number },

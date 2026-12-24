@@ -11,7 +11,7 @@ AI-684. A managed repo carries platform-managed files (the baseline manifest's `
 
 ## Decision Outcome
 
-In a managed repo (any repo but the manifest's `source`), a review finding whose `file` is on the manifest's `managed` list and which the PR didn't change (not among its changed paths, either name of a rename) is a **platform finding**:
+In a managed repo (any repo but the manifest's `source`), a review finding whose `file` is on the manifest's `managed` list and which the PR didn't change (not among its changed paths, either name of a rename) is a **platform finding**, unless it is a critical or high security finding (those always count: the reviewer read the untrusted diff, so a real vulnerability must never pass by being pinned on an unchanged file):
 
 - **Review gate** (`scripts/review-gate.mjs`, rule in `scripts/review-platform.mjs`): the finish action passes the pinned baseline's manifest and the PR's changed paths (`git diff HEAD^1 HEAD` of the checked-out merge commit). Platform findings are listed apart under "Platform findings" with a `platform <severity>` cell, so deferral and fix tasks never count them, and they don't fail the check. No changed-path list, or the platform's own repo: every finding counts as before.
 - **Merge verdict**: the control plane marks the same findings itself when it records a verdict (its own read of the PR's files with the App, one read and only when a finding names a platform file; a failed read marks none). Never from the workflow's body: the report's strict schema refuses a `platform` field. `openFindingsOn` and the PR evidence counts skip marked findings.

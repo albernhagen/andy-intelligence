@@ -15,13 +15,17 @@ const listing = (paths: string[], complete = true) => ({
   items: paths.map((path) => ({ path, previousPath: null })),
   complete,
 });
-const onCi = { file: ".github/workflows/ci.yml" };
-const onOwn = { file: "src/app.ts" };
+const onCi = { file: ".github/workflows/ci.yml", severity: "blocker" };
+const onOwn = { file: "src/app.ts", severity: "blocker" };
 
 describe("markPlatformFindings", () => {
   it("GivenAFindingOnAnUnchangedPlatformFile_WhenMarked_ThenOnlyItIsPlatform", () => {
-    const marked = markPlatformFindings([onCi, onOwn, { file: null }], listing(["src/app.ts"]));
-    expect(marked.map((f) => f.platform === true)).toEqual([true, false, false]);
+    const marked = markPlatformFindings(
+      [onCi, onOwn, { file: null, severity: "blocker" }, { ...onCi, severity: "high" }],
+      listing(["src/app.ts"]),
+    );
+    // A critical or high finding always stays the PR's (the reviewer read the untrusted diff).
+    expect(marked.map((f) => f.platform === true)).toEqual([true, false, false, false]);
   });
 
   it("GivenThePrChangedThatFileOrRenamedIt_WhenMarked_ThenItIsThePrs", () => {

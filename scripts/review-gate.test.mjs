@@ -420,13 +420,23 @@ describe("evaluate: platform findings (AI-684, ADR-0562)", () => {
       ...base,
       platform,
       findings: output([
-        finding("critical", { file: "scripts/eslint-split.mjs" }),
+        finding("medium", { file: "scripts/eslint-split.mjs" }),
         finding("high", { file: "src/app.ts" }),
       ]),
     });
     expect(result.pass).toBe(false);
     expect(result.body).toContain("1 high/critical");
-    expect(result.body).toContain("critical 0 · high 1");
+    expect(result.body).toContain("high 1 · medium 0");
     expect(tableSeverities(result.body, ROLES.security)).toEqual(["high"]);
+  });
+
+  it("GivenACriticalSecurityFindingOnAnUnchangedPlatformFile_WhenEvaluated_ThenItStillFails", () => {
+    const result = evaluate({
+      ...base,
+      platform,
+      findings: output([finding("critical", { file: "scripts/eslint-split.mjs" })]),
+    });
+    expect(result.pass).toBe(false);
+    expect(result.body).not.toContain("Platform findings");
   });
 });

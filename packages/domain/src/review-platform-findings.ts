@@ -25,6 +25,13 @@ import type { TicketService } from "./tickets";
 /** Platform feedback tickets these findings file per managed project per rolling 24 hours. */
 export const REVIEW_PLATFORM_FEEDBACK_DAILY_CAP = 3;
 
+/**
+ * Security severities that always count, even on a platform file: the reviewer read the untrusted
+ * diff, so a real vulnerability must never pass by being pinned on an unchanged file (the gate's
+ * `ALWAYS_BLOCKING` in scripts/review-platform.mjs says the same).
+ */
+export const ALWAYS_BLOCKING_SEVERITIES: ReadonlySet<string> = new Set(["critical", "high"]);
+
 /** What follows "Platform feedback from <KEY>: " in these tickets' titles. */
 export const REVIEW_FEEDBACK_TITLE = "review finding on ";
 
@@ -53,11 +60,12 @@ export const namesPlatformFile = (findings: readonly { file: string | null }[]):
   findings.some((f) => isBaselineFile(reviewFindingPath(f.file)));
 
 /**
- * Marks each finding on a platform-managed file the PR didn't change (`platform: true`). An
+ * Marks each finding on a platform-managed file the PR didn't change (`platform: true`), never a
+ * critical or high one. An
  * incomplete or missing file list marks none (fail closed: the finding counts as before). A
  * rename counts under both names.
  */
-export function markPlatformFindings<F extends { file: string | null }>(
+export function markPlatformFindings<F extends { file: string | null; severity: string }>(
   findings: readonly F[],
   changed: Listing<ChangedFile> | null,
 ): (F & { platform?: true })[] {
@@ -67,7 +75,9 @@ export function markPlatformFindings<F extends { file: string | null }>(
   );
   return findings.map((f) => {
     const path = reviewFindingPath(f.file);
-    return isBaselineFile(path) && !touched.has(path) ? { ...f, platform: true as const } : f;
+    const platform =
+      isBaselineFile(path) && !touched.has(path) && !ALWAYS_BLOCKING_SEVERITIES.has(f.severity);
+    return platform ? { ...f, platform: true as const } : f;
   });
 }
 

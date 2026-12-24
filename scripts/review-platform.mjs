@@ -29,9 +29,15 @@ export function platformPaths(manifest, repo) {
   return new Set(managed.map((m) => m?.path).filter((p) => typeof p === "string" && p !== ""));
 }
 
-/** Whether a finding names a platform-managed file the PR didn't change. */
+/**
+ * Security findings these severities always count, even on a platform file: the reviewer read the
+ * untrusted diff, so a real vulnerability must never pass by being pinned on an unchanged file.
+ */
+export const ALWAYS_BLOCKING = new Set(["critical", "high"]);
+
+/** Whether a finding names a platform-managed file the PR didn't change (never critical/high). */
 export function isPlatformFinding(finding, context) {
-  if (!context) return false;
+  if (!context || ALWAYS_BLOCKING.has(finding?.severity)) return false;
   const path = findingPath(finding?.file);
   return path !== "" && context.platform.has(path) && !context.changed.has(path);
 }
