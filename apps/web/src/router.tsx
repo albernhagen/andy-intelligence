@@ -20,7 +20,7 @@ import { PickProjectPage } from "@/pages/PickProjectPage";
 import { GitHubCallbackPage, GitHubPage } from "@/pages/GitHubPage";
 import { InboxPage } from "@/pages/InboxPage";
 import { NewProjectPage, ProjectsPage } from "@/pages/ProjectsPage";
-import { EmailSettingsPage } from "@/pages/EmailSettingsPage";
+import { NotificationSettingsPage } from "@/pages/NotificationSettingsPage";
 import { ModelsPage } from "@/pages/ModelsPage";
 import { ProjectSettingsPage } from "@/pages/ProjectSettingsPage";
 import { settingsSectionHash } from "@/lib/project-settings-sections";
@@ -359,9 +359,11 @@ const routeTree = rootRoute.addChildren([
   createRoute({ getParentRoute: () => rootRoute, path: "/settings/models", component: ModelsPage }),
   createRoute({
     getParentRoute: () => rootRoute,
-    path: "/settings/email",
-    component: EmailSettingsPage,
+    path: "/settings/notifications",
+    component: NotificationSettingsPage,
   }),
+  // AI-792: Settings → Email became Settings → Phone and email; old links (digest emails) land.
+  moved("/settings/email", "/settings/notifications"),
   createRoute({
     getParentRoute: () => rootRoute,
     path: "/settings/github/callback",

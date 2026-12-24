@@ -10,7 +10,7 @@ What is built on `main` now. Target design: [ARCHITECTURE.md](docs/architecture/
  Browser UI ─┐                                   ┌─ Firestore (tickets, questions, history, runs, OAuth grants, webhook events)
              ├─▶ Cloud Run: control-plane ───────┤
  Claude (MCP)┤   API + /mcp + OAuth + SPA        ├─ Cloud Tasks queue (run-watchdog: one check per run at its deadline)
- GitHub App ─┘   + /webhooks/github                ├─ Secret Manager (GitHub App key, webhook secret, Resend key)
+ GitHub App ─┘   + /webhooks/github                ├─ Secret Manager (GitHub App key, webhook secret, Resend, VAPID keys)
                                                    └─ Resend (Needs-you email; off until configured)
  GitHub PRs ──▶ CI checks + review agents (GitHub Actions)
  Agent tasks ◀─▶ agent-run.yml → claude-executor.yml (GitHub Actions; dispatched by the App, call back with OIDC)
@@ -77,6 +77,8 @@ Security checks on PRs, the project baseline and running locally: [`docs/develop
 Run watchdog (M1.6b: Claude Code executor: watchdog + retry): on when `PUBLIC_URL`, `WATCHDOG_QUEUE` (Cloud Tasks queue name, `projects/…/queues/run-watchdog`) and `WATCHDOG_INVOKER_EMAIL` (the `tasks-invoker` service account) are set; Terraform sets them. Off locally: no deadline check.
 
 Needs-you email (AI-77): on when `RESEND_API_KEY`, `EMAIL_FROM` and `EMAIL_TO` are set (Terraform, with `email_enabled`); else off, logged once. Flushes and the daily digest (AI-558) ride the `run-watchdog` queue. Setup: [`docs/runbooks/email-notifications.md`](docs/runbooks/email-notifications.md).
+
+Phone notifications (AI-792): on when `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` are set: [`push-notifications.md`](docs/runbooks/push-notifications.md).
 
 Each MCP tool module (`apps/api/src/mcp/tools-*.ts`) has one sorted line in `tool-groups.ts`; each route module exports `apiRoutes` or `publicRoutes`, one sorted line in `api-routes.ts` or `public-routes.ts` (AI-145). `pnpm lint` fails when a line in these or another list in `scripts/sorted-lists.json` is out of order (AI-1210). API services are built in per-feature modules in `apps/api/src/services/`, each a function that takes what earlier phases built and returns its services; `services.ts` lists them one `.add` line each, in build order (a new phase goes right after the last phase it reads), and `services/fields.ts` has one line per `Services` field (AI-1208). Tools call the same `TicketService` as the REST API. `pnpm reference` lists every tool and route.
 

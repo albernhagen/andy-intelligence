@@ -128,6 +128,7 @@ export const REACHED_OTHERWISE: Readonly<Record<string, string>> = {
   "/projects": "opens the current project's settings, or offers a first project",
   "/p/$projectId/ready": "redirects to the board's Ready lane",
   "/p/$projectId/digest": "redirects to Insights (was What's new)",
+  "/settings/email": "redirects to /settings/notifications; older digest emails link it",
   // AI-775: the old pages' URLs, each redirected to its new place with its query string.
   "/p/$projectId/board": "redirects to the board's Stages view, the project's root",
   "/p/$projectId/roadmap": "redirects to the board's Plan view",

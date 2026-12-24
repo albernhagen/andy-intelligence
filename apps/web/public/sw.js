@@ -8,7 +8,12 @@
 
 const DEFAULT_TITLE = "andy-intelligence";
 
-/** Notification text from a push payload: only string `title`, `body`, `url` are read. */
+/**
+ * Notification text from a push payload: only string `title`, `body` and link are read. The API
+ * sends Declarative Web Push (`{ web_push: 8030, notification: { title, body, navigate } }`,
+ * AI-792); Safari shows that itself, and other browsers land here. A flat `{ title, body, url }`
+ * is read too.
+ */
 function noticeFrom(data) {
   let payload;
   try {
@@ -17,10 +22,12 @@ function noticeFrom(data) {
     payload = {};
   }
   const pick = (value) => (typeof value === "string" ? value : "");
+  const declared = payload && typeof payload.notification === "object" && payload.notification;
+  const source = declared || payload || {};
   return {
-    title: pick(payload && payload.title) || DEFAULT_TITLE,
-    body: pick(payload && payload.body),
-    url: pick(payload && payload.url) || "/",
+    title: pick(source.title) || DEFAULT_TITLE,
+    body: pick(source.body),
+    url: pick(declared ? source.navigate : source.url) || "/",
   };
 }
 

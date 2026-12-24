@@ -82,6 +82,13 @@ export const CROSS_PROJECT_ROUTES: Readonly<Record<string, string>> = {
   "POST /api/notify/email/digest/send":
     "Daily digest send now, every project's waiting items to the owner (AI-558): owner only (`send_test_email`, enforced).",
   "POST /api/oauth/approve": "The caller's own MCP grant: nothing to filter.",
+  "GET /api/push": "Phone notifications (AI-792): the caller's own devices; nothing per project.",
+  "POST /api/push/subscribe":
+    "Phone notifications (AI-792): stores a device for the caller (uid from the session); no project.",
+  "POST /api/push/unsubscribe":
+    "Phone notifications (AI-792): deletes the caller's own device only; no project.",
+  "POST /api/push/test":
+    "Phone notifications (AI-792): a test push to the caller's own devices, 5 an hour; no project.",
   "POST /api/projects": "Creates a project: owner only.",
   "POST /api/questions/:questionId/answer": "Check the question's ticket's project.",
   "POST /api/quota/clear": "Subscription quota: owner only.",
