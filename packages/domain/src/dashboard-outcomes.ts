@@ -10,7 +10,8 @@ import { round } from "./dashboard-days";
 /**
  * The weekly outcome numbers (AI-1067): whether agent work holds up, one line per project.
  * Pure: computed from the week's stored daily agent-task records (AI-624) and the stage moves
- * the dashboard already replays (AI-625). Nothing new is stored but the daily PR outcome sums.
+ * the dashboard already replays (AI-625), and each bug's source ticket (AI-1198). Nothing new is
+ * stored but the daily PR outcome sums.
  */
 
 export interface WeekOutcomeInput {
@@ -28,6 +29,11 @@ export interface WeekOutcomeInput {
   costUsd: number;
   /** Median hours from Ready to Done for tickets done this week; null with none. */
   readyToDoneMedian: number | null;
+  /**
+   * AI-1198: bug tickets made this week whose source ticket was Done when the bug was made,
+   * replayed from the same stage moves (so a capped read leaves it unread).
+   */
+  bugsFromMerged: number;
 }
 
 const value = (v: number): OutcomeNumber => ({ value: v, gap: null });
@@ -62,8 +68,7 @@ export function weekOutcomes(input: WeekOutcomeInput): WeekOutcomes {
       ),
     ),
     postDeployFailures: fromMoves(() => value(sentBack)),
-    // No stored link from a bug to the ticket it came from (out of scope for AI-1067).
-    bugsFromMerged: gap("no_source"),
+    bugsFromMerged: fromMoves(() => value(input.bugsFromMerged)),
     reverts: fromDays(() => value(sum((o) => o.reverts))),
     readyToMergedHours: fromMoves(() =>
       input.readyToDoneMedian !== null

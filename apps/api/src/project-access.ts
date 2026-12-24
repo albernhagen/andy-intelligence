@@ -181,6 +181,7 @@ export const TICKET_KEY_FIELDS = [
   "ticket",
   "parent",
   "parentId",
+  "sourceTicketId",
   "blockedBy",
   "tickets",
   "above",

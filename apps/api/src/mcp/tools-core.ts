@@ -38,6 +38,11 @@ const CreateTicketInput = NewTicket.omit({
     "feature, chore, bug or epic (ADR-0058). Omit it: refine fills it, and the rest, from the title.",
   ),
   parentId: NewTicket.shape.parentId.describe("An epic's key or id in the same project, or null."),
+  sourceTicketId: TicketKey.nullable()
+    .default(null)
+    .describe(
+      "A bug's source (AI-1198): the key of the ticket in the same project it was filed against, or null. Counts it on the dashboard's Bugs against merged tickets when that ticket was Done.",
+    ),
   upNext: z
     .boolean()
     .default(false)

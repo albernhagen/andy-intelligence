@@ -59,7 +59,8 @@ export const DashboardSize = z.enum([...Size.options, "unsized"]);
 export type DashboardSize = z.infer<typeof DashboardSize>;
 
 /**
- * Why a weekly outcome number has no value (AI-1067): `no_source` nothing stored records it,
+ * Why a weekly outcome number has no value (AI-1067): `no_source` nothing stored records it (no
+ * longer given since AI-1198; kept so an answer cached before it still reads),
  * `nothing_merged` nothing merged that week to divide by, `not_read` some of the week's daily
  * records weren't rebuilt yet (a read cap or a failed read), `no_start` tickets were done that
  * week but none has a Ready or In progress move to measure from.
@@ -85,7 +86,10 @@ export const WeekOutcomes = z.object({
   fixTasksPerPr: OutcomeNumber,
   /** Tickets sent back from Verifying (a post-deploy check failed) this week. */
   postDeployFailures: OutcomeNumber,
-  /** Bugs filed against tickets merged this week: no stored link from a bug to its ticket. */
+  /**
+   * Bug tickets made this week whose source ticket (`Ticket.sourceTicketId`, AI-1198) was Done
+   * when the bug was made; 0 when none has a source.
+   */
   bugsFromMerged: OutcomeNumber,
   /** Agent PRs reverted, by their task's end day. */
   reverts: OutcomeNumber,
