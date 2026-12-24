@@ -156,4 +156,58 @@ describe("inboxDecisions", () => {
       expect.objectContaining({ id: "config_proposals", count: 2, rows: [] }),
     ]);
   });
+
+  it("GivenAProjectId_WhenRowsAreBuilt_ThenAnotherProjectsCardIsLeftOut", () => {
+    const inbox = {
+      questions: [],
+      tickets: [flagged("a"), flagged("b", { projectId: "other" })],
+    };
+    const ids = (projectId?: string) =>
+      inboxDecisionRows({ ...empty, inbox, reviews: [], projectId }).map((r) => r.id);
+    expect(ids("ai")).toEqual(["a"]);
+    expect(ids()).toEqual(expect.arrayContaining(["a", "b"]));
+  });
+
+  it("GivenAProjectId_WhenCountsAreRanked_ThenOnlyThatProjectsClustersCount", () => {
+    const counts = waitingCounts(
+      { questions: [], tickets: [] },
+      { configProposals: [{ projectId: "ai" }, { projectId: "other" }, { projectId: "other" }] },
+    );
+    const { shown } = inboxDecisions({
+      ...empty,
+      inbox: { questions: [], tickets: [] },
+      reviews: [],
+      counts,
+      projectId: "ai",
+    });
+    expect(shown).toEqual([expect.objectContaining({ id: "config_proposals", count: 1 })]);
+  });
+
+  it("GivenLabels_WhenRowsAreBuilt_ThenARowTakesItsLabelAndTitleAndOthersKeepTheirs", () => {
+    const rows = inboxDecisionRows({
+      ...empty,
+      inbox: { questions: [], tickets: [flagged("a"), flagged("b")] },
+      reviews: [],
+      labels: new Map([["a", { label: "2 projects", title: "Shared" }]]),
+    });
+    expect(rows.find((r) => r.id === "a")).toMatchObject({ label: "2 projects", title: "Shared" });
+    expect(rows.find((r) => r.id === "b")).toMatchObject({ label: "B", title: "Title b" });
+  });
+
+  it("GivenARolloutInTwoProjects_WhenRowsAreBuilt_ThenOneRowHasNoRoutineCluster", () => {
+    const title = "Platform GitHub settings not applied";
+    const rows = inboxDecisionRows({
+      ...empty,
+      inbox: {
+        questions: [],
+        tickets: [
+          flagged("ops1", { projectId: "ops", title }),
+          flagged("medi1", { projectId: "medi", title }),
+        ],
+      },
+      reviews: [],
+    });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.cluster).toBeNull();
+  });
 });

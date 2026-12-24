@@ -46,7 +46,7 @@ export interface DecisionSources {
   /** The Needs-you counts: routine clusters the list doesn't show row by row come from them. */
   counts?: ReturnType<typeof waitingCounts>;
   /** One project's inbox (`/p/<project>/inbox`): its cards only; blockers come already filtered. */
-  projectId?: string;
+  projectId?: string | undefined;
   /** Words for a row, by row id: the inbox page keeps its own labels and titles (`entryKey`). */
   labels?: ReadonlyMap<string, { label: string; title: string }>;
 }
