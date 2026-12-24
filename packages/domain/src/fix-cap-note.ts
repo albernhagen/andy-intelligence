@@ -163,9 +163,20 @@ function fitAll(items: readonly string[], budget: number): string[] {
   return out;
 }
 
-/** Fix runs of the PR that reached the executor. */
-export function fixRunsOf(runs: readonly Run[], buildRunId: string): Run[] {
+/**
+ * Fix runs of the PR that reached the executor: by the build run that opened it, or, for a
+ * session's PR (`buildRunId` null, AI-1226), by the PR's URL among runs with no build run.
+ */
+export function fixRunsOf(
+  runs: readonly Run[],
+  buildRunId: string | null,
+  pullRequest: string | null = null,
+): Run[] {
   return runs.filter(
-    (r) => r.step === "fix" && r.fixRun?.buildRunId === buildRunId && wasDispatched(r),
+    (r) =>
+      r.step === "fix" &&
+      r.fixRun?.buildRunId === buildRunId &&
+      (buildRunId !== null || r.fixRun.pullRequest === pullRequest) &&
+      wasDispatched(r),
   );
 }

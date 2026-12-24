@@ -36,7 +36,7 @@ export const ALWAYS_BLOCKING_SEVERITIES: ReadonlySet<string> = new Set(["critica
 export const REVIEW_FEEDBACK_TITLE = "review finding on ";
 
 /** Stages a filed ticket may still be open in: a repeat there files nothing. */
-const OPEN_STAGES: readonly Stage[] = [
+export const OPEN_STAGES: readonly Stage[] = [
   "backlog",
   "ready",
   "in_progress",
@@ -45,6 +45,17 @@ const OPEN_STAGES: readonly Stage[] = [
 ];
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** The platform project's tickets in an open stage (`OPEN_STAGES`), read once per filing. */
+export async function openTickets(
+  tracker: Pick<WorkTracker, "listTickets">,
+  projectId: string,
+): Promise<Ticket[]> {
+  const lists = await Promise.all(
+    OPEN_STAGES.map((stage) => tracker.listTickets(projectId, { stage })),
+  );
+  return lists.flat();
+}
 
 /** A finding's `file` as a repo path: no leading `./` or `/`, no `:line` suffix. */
 export function reviewFindingPath(file: string | null | undefined): string {
@@ -156,11 +167,7 @@ export async function fileReviewPlatformFeedback(
     groups.set(key, group);
   }
   if (groups.size === 0) return [];
-  const open: Ticket[] = (
-    await Promise.all(
-      OPEN_STAGES.map((stage) => deps.tracker.listTickets(deps.platformProjectId, { stage })),
-    )
-  ).flat();
+  const open = await openTickets(deps.tracker, deps.platformProjectId);
   const prefix = `Platform feedback from ${project.key}: ${REVIEW_FEEDBACK_TITLE}`;
   const since = deps.now().getTime() - DAY_MS;
   let filedToday = open.filter(

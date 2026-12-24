@@ -151,6 +151,11 @@ export const NeedsYouCause = z.enum([
   "stalled",
   /** A weekly eval run on main scored worse than the run before it (AI-1163). */
   "eval_regressed",
+  /**
+   * A weekly outcome number crossed its line, so the project's Tolerance was lowered one level, or
+   * was already at its lowest (AI-1069).
+   */
+  "tolerance_lowered",
 ]);
 export type NeedsYouCause = z.infer<typeof NeedsYouCause>;
 

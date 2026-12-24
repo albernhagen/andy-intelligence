@@ -7,6 +7,8 @@ import { Timestamp } from "./common";
  * on the PR's branch gets the failing checks' logs, fixes the cause, and the executor pushes the
  * fix once the project's checks pass in its sandbox. A fix run is a Run with step `fix`; its PR's
  * build run keeps the PR's fix state. At most `MAX_FIX_RUNS_PER_PR` per PR, one per PR head.
+ * AI-1226: a session's PR linked to a ticket gets fix runs too; it has no build run, so its
+ * fix state is read from its own fix runs, matched by the PR.
  */
 
 /**
@@ -104,11 +106,17 @@ export type FixOutput = z.infer<typeof FixOutput>;
 
 /** On a fix run: the PR it fixes and how it ended. */
 export const FixRunRecord = z.object({
-  /** The build run that opened the PR. */
-  buildRunId: z.string().min(1).max(64),
+  /**
+   * The build run that opened the PR; null for a session's PR linked to the ticket
+   * (AI-1226), whose fix tasks are counted by `pullRequest`.
+   */
+  buildRunId: z.string().min(1).max(64).nullable(),
   pullRequest: z.url(),
   number: z.number().int().positive(),
-  /** The PR's head branch (`agent/<KEY>/<buildRunId>`): the only branch the run may push. */
+  /**
+   * The PR's head branch (`agent/<KEY>/<buildRunId>`, or a session's `claude/<name>` or
+   * `<KEY>/<name>`): the only branch the run may push.
+   */
   branch: z.string().min(1).max(200),
   /** The PR head whose checks failed. */
   headSha: Sha,

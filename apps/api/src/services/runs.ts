@@ -22,7 +22,7 @@ import {
 } from "@andy/domain";
 import type { Ticket } from "@andy/contracts";
 import type { BaseContext, spendServices } from "./spend";
-import { need } from "./types";
+import { PLATFORM_PROJECT_ID, need } from "./types";
 
 export type SpendContext = BaseContext & ReturnType<typeof spendServices>;
 
@@ -73,7 +73,7 @@ export function taskResults({ deps, late, now }: SpendContext) {
 export type ResultsContext = SpendContext & ReturnType<typeof taskResults>;
 
 /** The weekly Improve task and the weekly system reviews; both start through the run service. */
-export function weeklyTasks({ deps, late, now, host, queue, milestones }: ResultsContext) {
+export function weeklyTasks({ deps, late, now, host, queue, milestones, appUrl }: ResultsContext) {
   const runs = () => need(late.runs, "the run service");
   // AI-1117: the weekly Improve task; it starts through `runs`, which hands its result back.
   const improve: ImproveService | null = deps.improveRuns
@@ -94,6 +94,17 @@ export function weeklyTasks({ deps, late, now, host, queue, milestones }: Result
         start: (projectId, prompt) => runs().requestImprove(projectId, prompt),
         now,
         platformRepo: PLATFORM_REPO,
+        // AI-1218: a managed project's platform fixes become tickets in project `ai` (the ticket
+        // service is built later, before any task can report).
+        platformTickets: {
+          tracker: deps.tracker,
+          tickets: {
+            create: (projectId, input, actor) =>
+              need(late.service, "the ticket service").create(projectId, input, actor),
+          },
+          platformProjectId: PLATFORM_PROJECT_ID,
+          appUrl,
+        },
       })
     : null;
   // AI-1119: Improve runs under Insights and in MCP, read from the same store.

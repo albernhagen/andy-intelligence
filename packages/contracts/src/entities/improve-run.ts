@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { Id, Timestamp } from "./common";
+import { TicketKey } from "./ticket";
 
 /**
  * Improve runs (AI-1116, ADR-0513, epic AI-938): once a week per project, an agent reads the
@@ -113,6 +114,11 @@ export const ImproveProblem = z.strictObject({
   paths: z.array(ImproveFixPath).max(IMPROVE_FIX_LIMITS.paths).default([]),
   /** Those of `paths` on the kept list (ADR-0124): non-empty means Andy merges the PR. */
   keptPaths: z.array(ImproveFixPath).max(IMPROVE_FIX_LIMITS.paths).default([]),
+  /**
+   * AI-1218: a managed project's platform fix can't open a PR (ADR-0535), so it is filed as a
+   * ticket in the platform project; its key, or null when none was filed (already open, failed).
+   */
+  ticketKey: TicketKey.nullable().default(null),
 });
 export type ImproveProblem = z.infer<typeof ImproveProblem>;
 

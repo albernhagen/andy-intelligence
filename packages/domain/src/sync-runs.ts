@@ -19,6 +19,7 @@ import {
   type MergedPrRef,
   type EventActor,
 } from "@andy/contracts";
+import { rotate } from "./agent-pr-runs";
 import { latestMergedPr } from "./conflict-source";
 import { atGlobalCap, atWarnCap, isInFlight, wasDispatched } from "./dispatch-caps";
 import { dispatchLevel } from "./quota";
@@ -229,6 +230,86 @@ function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: ob
 
 /** Stages with an open agent PR: in review, or back in progress for rework. */
 const PR_STAGES = new Set<Stage>(["ready_for_review", "in_progress"]);
+
+/**
+ * Open, non-draft session PRs (AI-715; AI-1226 for fixes), at most `limit` GitHub reads: per
+ * ticket in a PR stage, its latest linked PR when that link is open, in the project's repo, not
+ * the PR an agent run already covers, into the default branch, not from a fork, on a session
+ * branch (`claude/<name>` or `<KEY>/<name>`). `start` (the fix sweep's cursor): tickets in key
+ * order from that index, wrapping, so the read cap can't skip the same ones every time; else
+ * recently changed tickets first. `looked`: tickets looked at, to move the cursor on by.
+ */
+export async function linkedSessionPrs(
+  tracker: Pick<WorkTracker, "listTickets" | "getLatestPullRequest">,
+  host: Pick<CodeHost, "getPullRequest">,
+  look: {
+    projectId: string;
+    repo: string;
+    /** Open agent PRs and their tickets: these tickets need no link read. */
+    agent: readonly { run: Run; ticket: Ticket }[];
+    limit: number;
+    start?: number;
+  },
+): Promise<{ found: { ticket: Ticket; pr: PullRequest }[]; looked: number }> {
+  const { projectId, repo, agent, limit, start } = look;
+  if (limit === 0) return { found: [], looked: 0 };
+  const covered = new Set(agent.map((a) => a.run.links.pullRequest));
+  const agentTickets = new Set(agent.map((a) => a.ticket.id));
+  const tickets = (
+    await Promise.all([...PR_STAGES].map((stage) => tracker.listTickets(projectId, { stage })))
+  )
+    .flat()
+    // A ticket an agent PR already covers needs no link read; nor does a bot's or the App's
+    // owner ticket (AI-990): its PR is never on a session branch.
+    .filter(
+      (t) =>
+        !t.archived && t.type !== "epic" && !agentTickets.has(t.id) && !isNonSessionOwnerTicket(t),
+    );
+  // ADR-0191: one link read per ticket, capped; recently changed tickets first (a thread's
+  // push or PR event updates its ticket), so a long tail of idle ones can't starve them.
+  // AI-1226: the fix sweep rotates through them by key instead (`start`).
+  if (start === undefined) tickets.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  else tickets.sort((a, b) => a.key.localeCompare(b.key));
+  const ordered = start === undefined ? tickets : rotate(tickets, start, tickets.length);
+  if (tickets.length > MAX_SESSION_LINK_READS_PER_TICK) {
+    log("INFO", "session PR link reads capped", {
+      projectId,
+      tickets: tickets.length,
+      cap: MAX_SESSION_LINK_READS_PER_TICK,
+    });
+  }
+  const out: { ticket: Ticket; pr: PullRequest }[] = [];
+  let reads = 0;
+  let looked = 0;
+  for (const ticket of ordered.slice(0, MAX_SESSION_LINK_READS_PER_TICK)) {
+    if (reads >= limit) {
+      log("INFO", "session PR reads wait for the next tick", { projectId, reason: "pr_cap" });
+      break;
+    }
+    looked++;
+    const link = await tracker.getLatestPullRequest(projectId, ticket.id);
+    if (!link || link.state !== "open" || covered.has(link.url)) continue;
+    if (repoOfPullRequestUrl(link.url)?.toLowerCase() !== repo.toLowerCase()) continue;
+    reads++;
+    const pr = await host.getPullRequest(repo, link.number);
+    if (pr && pr.url === link.url && isSessionPr(pr)) out.push({ ticket, pr });
+  }
+  return { found: out, looked };
+}
+
+/** An open, non-draft PR from this repo into the default branch, on a session branch (AI-715). */
+export function isSessionPr(
+  pr: Pick<PullRequest, "state" | "draft" | "fromFork" | "intoDefaultBranch" | "headRef">,
+): boolean {
+  return (
+    pr.state === "open" &&
+    !pr.draft &&
+    !pr.fromFork &&
+    pr.intoDefaultBranch &&
+    !pr.headRef.startsWith("agent/") &&
+    isSyncBranch(pr.headRef)
+  );
+}
 
 export class SyncRuns {
   constructor(
@@ -456,8 +537,7 @@ export class SyncRuns {
    * stopped-head rule. Only a session branch, never a draft, a fork or a bot's branch.
    */
   async updateOwnedPr(project: Project, ticket: Ticket, pr: PullRequest): Promise<Run | null> {
-    if (pr.state !== "open" || pr.draft || pr.fromFork || !pr.intoDefaultBranch) return null;
-    if (pr.headRef.startsWith("agent/") || !isSyncBranch(pr.headRef)) return null;
+    if (!isSessionPr(pr)) return null;
     if (!project.buildEnabled || project.paused) return null;
     return this.startSessionSync(project, ticket, pr, await this.quotaLevel());
   }
@@ -531,8 +611,7 @@ export class SyncRuns {
 
   /**
    * Open, non-draft session PRs that conflict with the default branch (AI-715), at most `limit`
-   * GitHub reads: per ticket in a PR stage, its latest linked PR when that link is open, in the
-   * project's repo, not the PR an agent run already covers, on a session branch.
+   * GitHub reads (`linkedSessionPrs`).
    */
   private async sessionPrs(
     projectId: string,
@@ -540,58 +619,15 @@ export class SyncRuns {
     agent: readonly { run: Run; ticket: Ticket }[],
     limit: number,
   ): Promise<{ ticket: Ticket; pr: PullRequest }[]> {
-    if (!this.host || limit === 0) return [];
-    const covered = new Set(agent.map((a) => a.run.links.pullRequest));
-    const agentTickets = new Set(agent.map((a) => a.ticket.id));
-    const tickets = (
-      await Promise.all(
-        [...PR_STAGES].map((stage) => this.tracker.listTickets(projectId, { stage })),
-      )
-    )
-      .flat()
-      // A ticket an agent PR already covers needs no link read; nor does a bot's or the App's
-      // owner ticket (AI-990): its PR is never on a session branch.
-      .filter(
-        (t) =>
-          !t.archived &&
-          t.type !== "epic" &&
-          !agentTickets.has(t.id) &&
-          !isNonSessionOwnerTicket(t),
-      );
-    // ADR-0191: one link read per ticket, capped; recently changed tickets first (a thread's
-    // push or PR event updates its ticket), so a long tail of idle ones can't starve them.
-    tickets.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-    if (tickets.length > MAX_SESSION_LINK_READS_PER_TICK) {
-      log("INFO", "session PR link reads capped", {
-        projectId,
-        tickets: tickets.length,
-        cap: MAX_SESSION_LINK_READS_PER_TICK,
-      });
-    }
+    if (!this.host) return [];
     const out: { ticket: Ticket; pr: PullRequest }[] = [];
-    let reads = 0;
-    for (const ticket of tickets.slice(0, MAX_SESSION_LINK_READS_PER_TICK)) {
-      if (reads >= limit) {
-        log("INFO", "session PR syncs wait for the next tick", { projectId, reason: "pr_cap" });
-        break;
-      }
-      const link = await this.tracker.getLatestPullRequest(projectId, ticket.id);
-      if (!link || link.state !== "open" || covered.has(link.url)) continue;
-      if (repoOfPullRequestUrl(link.url)?.toLowerCase() !== repo.toLowerCase()) continue;
-      reads++;
-      const pr = await this.host.getPullRequest(repo, link.number);
-      if (
-        !pr ||
-        pr.state !== "open" ||
-        pr.draft ||
-        pr.fromFork ||
-        !pr.intoDefaultBranch ||
-        pr.url !== link.url ||
-        pr.headRef.startsWith("agent/") ||
-        !isSyncBranch(pr.headRef)
-      ) {
-        continue;
-      }
+    const { found } = await linkedSessionPrs(this.tracker, this.host, {
+      projectId,
+      repo,
+      agent,
+      limit,
+    });
+    for (const { ticket, pr } of found) {
       const contains =
         pr.conflicts == null ? await this.host.headContains(repo, pr.headSha, pr.baseRef) : null;
       // AI-786: a session PR that no longer conflicts drops its stale flag.

@@ -127,6 +127,7 @@ export const ROUTINE_CAUSES: Record<NeedsYouCause, RoutineCluster | null> = {
   sync_cap: null,
   sync_stopped: "conflicts",
   todo: null,
+  tolerance_lowered: null,
   verify_cap: "to_done",
   verify_failed: null,
   verifying_moved_by_hand: "to_done",

@@ -17,6 +17,10 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import type { ConfigProposals } from "./config-proposals";
+import {
+  recordImprovePlatformTickets,
+  type ImprovePlatformTicketDeps,
+} from "./improve-platform-tickets";
 import { rankImproveProblems, type ImproveCandidate } from "./improve-run";
 import { keptFiles } from "./merge-verdict";
 import { BASELINE_SOURCE_REPO } from "./setup-checklist";
@@ -287,6 +291,7 @@ export function improveProblems(
     repo: f.scope === "platform" ? repos.platform : repos.project,
     paths: f.paths,
     keptPaths: keptFiles(f.paths.map((path) => ({ path, previousPath: null }))),
+    ticketKey: null,
   }));
 }
 
@@ -382,6 +387,11 @@ export class ImproveService {
       now: () => Date;
       /** The platform's own repo, where platform-wide fixes go. */
       platformRepo?: string;
+      /**
+       * AI-1218: files a managed project's platform fixes as tickets in the platform project;
+       * null or absent: they stay proposals on the record.
+       */
+      platformTickets?: ImprovePlatformTicketDeps | null;
     },
   ) {}
 
@@ -646,7 +656,7 @@ export class ImproveService {
     }
     const project = await this.deps.tracker.getProject(run.projectId);
     const projectRepo = project?.repos[0];
-    if (!projectRepo) {
+    if (!project || !projectRepo) {
       const error = "the project has no repo; nothing was recorded";
       await this.deps.store.put({ ...stored, outcome: "failed", reason: error });
       return { error };
@@ -656,7 +666,7 @@ export class ImproveService {
       checked.data.fixes,
       checked.data.fixes.length > 0 ? await this.otherProblems(run.projectId) : [],
     );
-    const problems = withPullRequests(
+    let problems = withPullRequests(
       checked.data.fixes,
       shared.fixes,
       improveProblems(
@@ -676,7 +686,10 @@ export class ImproveService {
         pullRequests: dropped.map((pr) => pr.number),
       });
     }
-    await this.deps.store.put({ ...stored, outcome: "recorded", reason: null, problems });
+    const recorded: ImproveRun = { ...stored, outcome: "recorded", reason: null, problems };
+    await this.deps.store.put(recorded);
+    // AI-1218: after the record is stored, so a failed filing leaves every fix recorded.
+    problems = await recordImprovePlatformTickets(this.deps, project, run.id, recorded);
     const kept = problems.filter((p) => p.keptPaths.length > 0).length;
     log("INFO", "improve run recorded", {
       projectId: run.projectId,
@@ -687,7 +700,7 @@ export class ImproveService {
     });
     const lines = problems.map(
       (p) =>
-        `- ${p.title} (${p.repo}${p.pullRequest ? ` PR #${p.pullRequest.number}` : ", no PR"}${p.keptPaths.length > 0 ? ", owner-merge files: Andy merges" : ""})`,
+        `- ${p.title} (${p.repo}${p.pullRequest ? ` PR #${p.pullRequest.number}` : ", no PR"}${p.ticketKey ? `, platform ticket ${p.ticketKey}` : ""}${p.keptPaths.length > 0 ? ", owner-merge files: Andy merges" : ""})`,
     );
     const opened = problems.filter((p) => p.pullRequest).length;
     return {

@@ -71,6 +71,8 @@ export const NewTicket = Ticket.pick({ title: true }).extend({
   type: Ticket.shape.type.default(null),
   body: z.string().default(""),
   parentId: Id.nullable().default(null),
+  /** AI-1198: the ticket it came from, by key or id in the same project; stored as its id. */
+  sourceTicketId: Id.nullable().default(null),
   acceptanceCriteria: z.array(z.string()).default([]),
   assumptions: z.array(z.string()).default([]),
   size: Ticket.shape.size.default(null),
@@ -102,6 +104,7 @@ export const TicketFields = Ticket.pick({
   touches: true,
   overrides: true,
   needsAttention: true,
+  sourceTicketId: true,
   needsYouReason: true,
   dorStatus: true,
   blockedBy: true,
@@ -151,6 +154,8 @@ export const TicketFields = Ticket.pick({
     needsCheck: z.boolean().optional(),
     /** AI-1151: only the owner changes it (`TicketService.update`). */
     urgent: z.boolean().optional(),
+    /** AI-1198: by key or id in the same project; `TicketService.update` stores its id. */
+    sourceTicketId: Id.nullable().optional(),
     /** Set only by the system on a verify verdict's move (ADR-0239); the edit paths leave it out. */
     verification: TicketVerification.nullable().optional(),
     postDeployCriteria: Ticket.shape.postDeployCriteria.unwrap().optional(),
