@@ -15,7 +15,7 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import type { ConfigProposals } from "./config-proposals";
-import { DomainError } from "./errors";
+import { DomainError, OverBudget } from "./errors";
 import { keptFiles } from "./merge-verdict";
 import { AUTOPILOT_ACTOR, requireCan } from "./permissions";
 
@@ -193,6 +193,14 @@ export function configChangeChoice(change: ConfigChange, ctx: AutopilotContext):
     kind: recommendation.verdict === "accept" ? "accept_config_change" : "reject_config_change",
     reason: `Recommended ${recommendation.verdict}: ${recommendation.why}`.slice(0, 500),
   };
+}
+
+/** The logged reason when an accept was turned into a reject because the file is full (AI-1203). */
+function overBudgetReason(err: OverBudget): string {
+  return `Recommended accept, but ${err.path} has no room for the rule (${err.failure}), so it was rejected. Trim ${err.path} to take new rules; it comes back only if it repeats on 3 new PRs or tasks, and Undo puts it back to you.`.slice(
+    0,
+    500,
+  );
 }
 
 /** Whether `file` is on the kept list, which only Andy merges (ADR-0124). */
@@ -424,12 +432,11 @@ export class Autopilot {
       },
     );
     if (typeof reserved === "string") return { outcome: "skipped", why: reserved };
-    const decision = reserved.kind === "accept_config_change" ? "accepted" : "rejected";
     let pullRequest: AutopilotAction["pullRequest"];
+    let logged: AutopilotAction;
+    let decision: "accepted" | "rejected";
     try {
-      const result = await this.proposals.decideMany([change.id], decision, AUTOPILOT_ACTOR);
-      if (result.changes.length === 0) throw new Error(`marking ${change.id} ${decision} failed`);
-      pullRequest = result.pullRequest ?? null;
+      ({ logged, decision, pullRequest } = await this.decideLogged(change.id, reserved));
     } catch (err) {
       // Not decided (decided meanwhile, or the PR couldn't open): give the slot back; Andy
       // still sees the item.
@@ -445,16 +452,17 @@ export class Autopilot {
       return { outcome: "failed", error: String(err) };
     }
     // Decided: the action stays in the log whatever happens next, so it can be undone.
-    const done = { ...reserved, pullRequest };
-    if (pullRequest) {
+    const done = { ...logged, pullRequest };
+    if (pullRequest || logged !== reserved) {
       try {
         await this.replace(projectId, done);
       } catch (err) {
-        // The action is logged without its PR; Undo still finds the PR on the change.
+        // The action is logged without its PR (or as the accept it began as); Undo still finds
+        // the PR on the change.
         log("ERROR", "autopilot action's PR not logged", {
           projectId,
           actionId: done.id,
-          pullRequest: pullRequest.number,
+          pullRequest: pullRequest?.number ?? null,
           error: String(err),
         });
       }
@@ -467,6 +475,37 @@ export class Autopilot {
       askedBy: asked,
     });
     return { outcome: "done", action: done };
+  }
+
+  /**
+   * Decides one change as its reserved action says. AI-1203: when an accept's PR would fail the
+   * repo's context budget check, the file has no room for the rule, so the accept can never open
+   * its PR and a retry each pass would leave the proposal in Andy's inbox for good: it is rejected
+   * instead, logged as a reject with why. Undo puts it back to pending for him. Throws when the
+   * change wasn't decided.
+   */
+  private async decideLogged(
+    changeId: string,
+    reserved: AutopilotAction,
+  ): Promise<{
+    logged: AutopilotAction;
+    decision: "accepted" | "rejected";
+    pullRequest: AutopilotAction["pullRequest"];
+  }> {
+    let decision: "accepted" | "rejected" =
+      reserved.kind === "accept_config_change" ? "accepted" : "rejected";
+    let logged = reserved;
+    let result;
+    try {
+      result = await this.proposals.decideMany([changeId], decision, AUTOPILOT_ACTOR);
+    } catch (err) {
+      if (!(err instanceof OverBudget) || decision !== "accepted") throw err;
+      decision = "rejected";
+      logged = { ...reserved, kind: "reject_config_change", reason: overBudgetReason(err) };
+      result = await this.proposals.decideMany([changeId], decision, AUTOPILOT_ACTOR);
+    }
+    if (result.changes.length === 0) throw new Error(`marking ${changeId} ${decision} failed`);
+    return { logged, decision, pullRequest: result.pullRequest ?? null };
   }
 
   private async replace(projectId: string, action: AutopilotAction): Promise<void> {

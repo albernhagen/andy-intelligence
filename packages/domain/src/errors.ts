@@ -52,6 +52,22 @@ export class SlotFull extends DomainError {
   }
 }
 
+/**
+ * An accept refused because its PR would fail the repo's context budget check (AI-900): the file
+ * has no room for the rule. Autopilot rejects the proposal instead of retrying it (AI-1203).
+ */
+export class OverBudget extends DomainError {
+  constructor(
+    message: string,
+    /** The file that has no room. */
+    readonly path: string,
+    /** The budget check's own words, e.g. "AGENTS.md would grow 33 words, …". */
+    readonly failure: string,
+  ) {
+    super("not_acceptable", message);
+  }
+}
+
 /** A build refused because the project's builds are off (AI-868 tells it from other refusals). */
 export class BuildsOff extends DomainError {
   constructor(projectKey: string, details: string[] = []) {

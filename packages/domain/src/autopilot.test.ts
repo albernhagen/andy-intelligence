@@ -19,6 +19,7 @@ import {
   withAction,
   type AutopilotCodeHost,
 } from "./autopilot";
+import { OverBudget } from "./errors";
 
 const NOW = new Date("2026-12-10T12:00:00.000Z");
 
@@ -289,6 +290,64 @@ describe("Autopilot", () => {
     expect(await autopilot.decideConfigChanges("ai")).toEqual([]);
     log.mockRestore();
     expect((await autopilot.view("ai")).actions).toEqual([]);
+  });
+
+  it("GivenAFullFile_WhenAPassAccepts_ThenItRejectsTheProposalAndSaysWhy", async () => {
+    const { autopilot, changes, decideMany } = setup();
+    const change = proposal("accept");
+    await changes.createPending(change, 10);
+    const failure = "AGENTS.md would grow 33 words, from 897 to 930 of its 900";
+    decideMany.mockRejectedValueOnce(new OverBudget("Not opened", "AGENTS.md", failure));
+
+    const [action] = await autopilot.decideConfigChanges("ai");
+
+    expect(decideMany).toHaveBeenLastCalledWith([change.id], "rejected", expect.any(String));
+    expect((await changes.get(change.id))?.status).toBe("rejected");
+    expect(action).toMatchObject({ kind: "reject_config_change", pullRequest: null });
+    expect(action!.reason).toContain("AGENTS.md has no room for the rule");
+    expect(action!.reason).toContain(failure);
+    expect((await autopilot.view("ai")).actions).toEqual([action]);
+  });
+
+  it("GivenAFullFile_WhenAndyAsksWithDoAll_ThenItIsRejectedAsAsked", async () => {
+    const { autopilot, changes, decideMany } = setup();
+    const change = proposal("accept");
+    await changes.createPending(change, 10);
+    decideMany.mockRejectedValueOnce(new OverBudget("Not opened", "AGENTS.md", "full"));
+
+    const outcome = await autopilot.decideNow("ai", change.id, "user:u1");
+
+    expect(outcome).toMatchObject({
+      outcome: "done",
+      action: { kind: "reject_config_change", askedBy: "user:u1" },
+    });
+    expect((await changes.get(change.id))?.status).toBe("rejected");
+  });
+
+  it("GivenARejectForAFullFile_WhenUndone_ThenItIsPendingAndLeftToAndy", async () => {
+    const { autopilot, changes, decideMany } = setup();
+    const change = proposal("accept");
+    await changes.createPending(change, 10);
+    decideMany.mockRejectedValueOnce(new OverBudget("Not opened", "AGENTS.md", "full"));
+    const [action] = await autopilot.decideConfigChanges("ai");
+
+    await autopilot.undo("ai", action!.id, "user:u1");
+
+    expect((await changes.get(change.id))?.status).toBe("pending");
+    expect(await autopilot.decideConfigChanges("ai")).toEqual([]);
+  });
+
+  it("GivenAFullFileAndTheRejectFails_WhenAPassRuns_ThenItsSlotIsGivenBack", async () => {
+    const { autopilot, changes, decideMany } = setup();
+    await changes.createPending(proposal("accept"), 10);
+    decideMany
+      .mockRejectedValueOnce(new OverBudget("Not opened", "AGENTS.md", "full"))
+      .mockRejectedValueOnce(new Error("store down"));
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    expect(await autopilot.decideConfigChanges("ai")).toEqual([]);
+    log.mockRestore();
+    expect((await autopilot.view("ai")).actions).toEqual([]);
+    expect((await changes.listPending("ai")).length).toBe(1);
   });
 
   it("GivenAnAcceptedProposal_WhenUndone_ThenItsPrClosesAndItIsPendingAndNeverRedecided", async () => {

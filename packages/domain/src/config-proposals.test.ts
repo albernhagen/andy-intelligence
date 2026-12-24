@@ -16,6 +16,7 @@ import {
   proposeFromFindings,
   type ConfigProposalLimits,
 } from "./config-proposals";
+import { OverBudget } from "./errors";
 
 const NOW = new Date("2026-11-12T12:00:00.000Z");
 
@@ -725,7 +726,9 @@ describe("ConfigProposals", () => {
 
     const refused = service.decide("cc-1", "accepted", "user:uid-1");
 
-    await expect(refused).rejects.toMatchObject({ code: "not_acceptable" });
+    // AI-1203: its own error, so Autopilot rejects the proposal rather than retry it.
+    await expect(refused).rejects.toBeInstanceOf(OverBudget);
+    await expect(refused).rejects.toMatchObject({ code: "not_acceptable", path: "AGENTS.md" });
     await expect(refused).rejects.toThrow(
       /context budget check \(AGENTS\.md would grow 33 words, from 897 to 930 of its 900.*Trim AGENTS\.md/,
     );
