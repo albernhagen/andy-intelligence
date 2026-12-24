@@ -1,5 +1,7 @@
 import { InMemoryWorkTracker, type Ticket, type Worker } from "@andy/contracts";
 import { describe, expect, it, vi } from "vitest";
+import { systemReasonOf } from "./needs-you-reason";
+import { keptPathsNote, keptTouches } from "./protected-route";
 import { TicketService } from "./tickets";
 import { isDispatchable, resolveWorker, workerView } from "./worker";
 
@@ -99,6 +101,69 @@ describe("TicketService.setWorker", () => {
 
     expect(view).toMatchObject({ worker: "agent", override: "agent" });
     expect((await tracker.getTicket("ai", created.id))?.overrides.assignee).toBe("claude-code");
+  });
+
+  describe("a session-routed ticket (AI-1192)", () => {
+    async function routed(touches: string[] = [".github/workflows/ci.yml", "apps/web/a.ts"]) {
+      const s = await setup();
+      await s.tracker.updateTicket(
+        "ai",
+        s.created.id,
+        {
+          fields: {
+            touches,
+            size: "S",
+            overrides: { assignee: "me" },
+            needsAttention: true,
+            needsYouReason: systemReasonOf("todo", keptPathsNote(keptTouches(touches)), new Date()),
+          },
+        },
+        "system",
+      );
+      return s;
+    }
+
+    it("GivenTheSessionFlag_WhenAndyPicksAgent_ThenTheFlagClearsAndItDispatches", async () => {
+      const { tracker, service, created, dispatchNext } = await routed();
+      const view = await service.setWorker("ai", created.id, "agent", "andy");
+      const t = await tracker.getTicket("ai", created.id);
+      expect(t?.needsAttention).toBe(false);
+      expect(t?.needsYouReason ?? null).toBeNull();
+      expect(view.blocked ?? null).toBeNull();
+      expect(dispatchNext).toHaveBeenCalledWith("ai");
+    });
+
+    it("GivenTheSessionFlag_WhenTheSystemPicksAgent_ThenItIsRefusedAndTheFlagStays", async () => {
+      const { tracker, service, created } = await routed();
+      await expect(service.setWorker("ai", created.id, "agent", "system")).rejects.toThrow();
+      expect((await tracker.getTicket("ai", created.id))?.needsAttention).toBe(true);
+    });
+
+    it("GivenAnotherFlag_WhenAndyPicksAgent_ThenTheFlagStays", async () => {
+      const { tracker, service, created } = await routed();
+      await tracker.updateTicket(
+        "ai",
+        created.id,
+        {
+          fields: {
+            needsAttention: true,
+            needsYouReason: systemReasonOf("questions", "Questions wait.", new Date()),
+          },
+        },
+        "system",
+      );
+      await service.setWorker("ai", created.id, "agent", "andy");
+      expect((await tracker.getTicket("ai", created.id))?.needsAttention).toBe(true);
+    });
+
+    it("GivenAnArchivedTicket_WhenAndyPicksAgent_ThenTheAnswerSaysWhyItWaits", async () => {
+      const { tracker, service, created } = await routed();
+      await tracker.updateTicket("ai", created.id, { fields: { archived: true } }, "system");
+      const view = await service.setWorker("ai", created.id, "agent", "andy");
+      expect(view.blocked).toBe("Archived");
+      const events = await tracker.listEvents("ai", created.id);
+      expect(events.some((e) => e.body?.startsWith("Build still waits"))).toBe(true);
+    });
   });
 
   it("GivenASwitch_WhenTheResultIsAnAgent_ThenOnlyThatDispatches", async () => {
