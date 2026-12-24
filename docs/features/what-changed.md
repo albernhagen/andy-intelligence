@@ -10,6 +10,7 @@ Since Andy last looked, what was built, in two groups: **Product** (features and
 | Product and Architecture, top of page  | One line: "Since you last looked: 4 product changes, 3 tech changes", and See what changed                 |
 | Product and Architecture, each section | "Changed Dec 9" while a merge changed its file after you last opened it; press it to mark the section read |
 | Daily digest, weekly summary item      | The week's product and tech changes, three of each and a count of the rest, then drift                     |
+| Daily digest, What changed item        | Per project, the last 24 hours' product and tech changes, three of each and a count of the rest (AI-794)   |
 | MCP `whats_new`                        | The same groups and drift, in `changes` and in the text                                                    |
 | Old `/p/<project>/whats-new` URL       | Opens Insights' State view                                                                                 |
 
