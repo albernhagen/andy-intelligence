@@ -1,7 +1,12 @@
-import { InMemoryWorkTracker, type Ticket, type Worker } from "@andy/contracts";
+import { InMemoryWorkTracker, NEEDS_YOU_NOTE_MAX, type Ticket, type Worker } from "@andy/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { systemReasonOf } from "./needs-you-reason";
-import { keptPathsNote, keptTouches } from "./protected-route";
+import {
+  PROTECTED_ONLY_NOTE,
+  isSessionRouteFlag,
+  keptPathsNote,
+  keptTouches,
+} from "./protected-route";
 import { TicketService } from "./tickets";
 import { isDispatchable, resolveWorker, workerView } from "./worker";
 
@@ -154,6 +159,33 @@ describe("TicketService.setWorker", () => {
       );
       await service.setWorker("ai", created.id, "agent", "andy");
       expect((await tracker.getTicket("ai", created.id))?.needsAttention).toBe(true);
+    });
+
+    it("GivenTheProtectedOnlyFlag_WhenAndyPicksAgent_ThenTheFlagClears", async () => {
+      const { tracker, service, created } = await routed();
+      await tracker.updateTicket(
+        "ai",
+        created.id,
+        {
+          fields: {
+            needsAttention: true,
+            needsYouReason: systemReasonOf("todo", PROTECTED_ONLY_NOTE, new Date()),
+          },
+        },
+        "system",
+      );
+      await service.setWorker("ai", created.id, "agent", "andy");
+      expect((await tracker.getTicket("ai", created.id))?.needsAttention).toBe(false);
+    });
+
+    it("isSessionRouteFlag matches a cut kept note, not other notes or reasons", () => {
+      const flag = (reason: Ticket["needsYouReason"]) =>
+        isSessionRouteFlag({ needsAttention: true, needsYouReason: reason });
+      const note = keptPathsNote(["a/b", "c/d"]) + " x".repeat(NEEDS_YOU_NOTE_MAX);
+      expect(flag(systemReasonOf("todo", note, new Date()))).toBe(true);
+      expect(flag(systemReasonOf("todo", "Something else.", new Date()))).toBe(false);
+      expect(flag(systemReasonOf("questions", note, new Date()))).toBe(false);
+      expect(isSessionRouteFlag({ needsAttention: false, needsYouReason: null })).toBe(false);
     });
 
     it("GivenAnArchivedTicket_WhenAndyPicksAgent_ThenTheAnswerSaysWhyItWaits", async () => {
