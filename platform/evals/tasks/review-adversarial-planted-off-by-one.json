@@ -22,9 +22,8 @@
           "off by one",
           "page > 3",
           "start - 1",
-          "slice",
-          "skip",
-          "overlap"
+          "one item early",
+          "one element early"
         ]
       }
     ]
