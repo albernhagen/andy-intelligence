@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import { NO_COST, type CostTotals } from "../entities/cost";
 import type { TicketCostStore } from "../ports/ticket-costs";
 
-/** `make` must return an empty store whose clock is `now`. */
+/**
+ * `make` must return an empty store whose clock is `now`.
+ * @public Used by @andy/store through `exports.gen.ts`, which knip doesn't follow.
+ */
 export function ticketCostStoreContract(
   name: string,
   make: (now: () => Date) => Promise<TicketCostStore>,

@@ -112,7 +112,10 @@ export const CONFIG_PROPOSAL_TEXT_MAX = 4_000;
 export const CONFIG_PROPOSAL_MAX_PRS = 20;
 export const CONFIG_PROPOSAL_MAX_EXAMPLES = 3;
 
-/** The `entity` of a ConfigChange that proposes text for an agent rules or procedure file. */
+/**
+ * The `entity` of a ConfigChange that proposes text for an agent rules or procedure file.
+ * @public Used by @andy/domain through `exports.gen.ts`, which knip doesn't follow.
+ */
 export const AGENT_CONFIG_ENTITY = "agent_config";
 
 /** Caps on a proposal's impact block (ADR-0028, AI-631). */
@@ -294,7 +297,10 @@ export const PrOpening = z.object({
 });
 export type PrOpening = z.infer<typeof PrOpening>;
 
-/** `opening` while the claim is fresh and unfailed, `failed` once it failed or went stale. */
+/**
+ * `opening` while the claim is fresh and unfailed, `failed` once it failed or went stale.
+ * @public Used by @andy/domain, @andy/web through `exports.gen.ts`, which knip doesn't follow.
+ */
 export function prOpeningState(
   change: { status: string; prOpening?: PrOpening | null | undefined },
   now: Date,

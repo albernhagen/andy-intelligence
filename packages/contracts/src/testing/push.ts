@@ -52,7 +52,10 @@ export interface PushSubscriptionStoreContractOptions {
   raceTimeoutMs?: number;
 }
 
-/** `make` must return a store with nothing in it. */
+/**
+ * `make` must return a store with nothing in it.
+ * @public Used by @andy/store through `exports.gen.ts`, which knip doesn't follow.
+ */
 export function pushSubscriptionStoreContract(
   name: string,
   make: () => Promise<PushSubscriptionStore>,

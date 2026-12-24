@@ -8,6 +8,7 @@ export interface ModelGatewayHarness {
   delivered: () => number;
 }
 
+/** @public Used by the contracts tests through `exports.gen.ts`, which knip doesn't follow. */
 export function modelGatewayContract(
   name: string,
   make: (answer: FakeModelAnswer | null) => Promise<ModelGatewayHarness>,

@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import type { MergeQueueEntry, MergeQueueState } from "../entities/merge-queue";
 import type { MergeQueueStore } from "../ports/merge-queue";
 
-/** `make` must return an empty store. */
+/**
+ * `make` must return an empty store.
+ * @public Used by @andy/store through `exports.gen.ts`, which knip doesn't follow.
+ */
 export function mergeQueueStoreContract(name: string, make: () => Promise<MergeQueueStore>): void {
   describe(`MergeQueueStore contract: ${name}`, () => {
     const entry = (number: number): MergeQueueEntry => ({

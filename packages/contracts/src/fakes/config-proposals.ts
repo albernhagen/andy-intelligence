@@ -38,6 +38,7 @@ const inProjectLog = (c: ConfigChange, projectId: string) =>
 const waitingIn = (changes: Map<string, ConfigChange>, projectId: string | null) =>
   [...changes.values()].filter((c) => c.status === "for_improve" && c.projectId === projectId);
 
+/** @public Used by @andy/api, @andy/domain, @andy/web through `exports.gen.ts`, which knip doesn't follow. */
 export class InMemoryConfigChangeStore implements ConfigChangeStore {
   private readonly changes = new Map<string, ConfigChange>();
   private readonly cursors = new Map<string, ProposalLookupCursor>();
@@ -347,7 +348,10 @@ export class InMemoryConfigChangeStore implements ConfigChangeStore {
   }
 }
 
-/** In-memory ReviewFindingLog; tests `add` loose findings or record verdicts. */
+/**
+ * In-memory ReviewFindingLog; tests `add` loose findings or record verdicts.
+ * @public Used by @andy/api, @andy/domain, @andy/web through `exports.gen.ts`, which knip doesn't follow.
+ */
 export class InMemoryReviewFindingSource implements ReviewFindingLog {
   private readonly findings: ReviewFinding[] = [];
   private readonly verdicts = new Map<string, ReviewVerdict>();

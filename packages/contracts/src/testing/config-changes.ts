@@ -7,7 +7,10 @@ import {
   type ConfigChangeLog,
 } from "../ports/config-changes";
 
-/** The applied log (M4.11). `make` must return a store with nothing in it. */
+/**
+ * The applied log (M4.11). `make` must return a store with nothing in it.
+ * @public Used by @andy/domain, @andy/store through `exports.gen.ts`, which knip doesn't follow.
+ */
 export function configChangeLogContract(name: string, make: () => Promise<ConfigChangeLog>) {
   describe(`ConfigChangeLog contract: ${name}`, () => {
     const start = Date.parse("2026-11-12T10:00:00.000Z");

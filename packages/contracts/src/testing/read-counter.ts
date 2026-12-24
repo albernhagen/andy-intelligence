@@ -14,6 +14,7 @@ export interface ReadCounter<T> {
 
 const READ = /^(get|list|count)/;
 
+/** @public Used by @andy/api, @andy/domain through `exports.gen.ts`, which knip doesn't follow. */
 export function countReads<T extends object>(target: T): ReadCounter<T> {
   let reads = 0;
   let returned: unknown[] = [];

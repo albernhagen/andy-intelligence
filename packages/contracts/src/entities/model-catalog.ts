@@ -78,7 +78,13 @@ export const ConfirmModelPriceRequest = z.object({
 });
 export type ConfirmModelPriceRequest = z.infer<typeof ConfirmModelPriceRequest>;
 
-/** Most models one provider list read keeps (ADR-0028). */
+/**
+ * Most models one provider list read keeps (ADR-0028).
+ * @public Used by @andy/api through `exports.gen.ts`, which knip doesn't follow.
+ */
 export const MODEL_CATALOG_MAX_LISTED = 500;
-/** Most models the catalog holds; past it the oldest non-alias models drop off. */
+/**
+ * Most models the catalog holds; past it the oldest non-alias models drop off.
+ * @public Used by @andy/domain through `exports.gen.ts`, which knip doesn't follow.
+ */
 export const MODEL_CATALOG_MAX_MODELS = 100;
