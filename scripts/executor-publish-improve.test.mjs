@@ -5,7 +5,9 @@ import { dirname, join } from "node:path";
 import { URL } from "node:url";
 import { describe, expect, it } from "vitest";
 import { parseReleaseNote, prSectionProblems } from "../packages/domain/src/release-note.ts";
+import { BASELINE_SOURCE_REPO } from "../packages/domain/src/setup-checklist.ts";
 import { DEFAULT_PROFILE } from "./executor-profile.mjs";
+import { PLATFORM_REPO } from "./executor-publish-improve.mjs";
 import {
   PublishRefused,
   gitRunner,
@@ -249,6 +251,11 @@ describe("publishImprove (AI-1189)", () => {
 });
 
 describe("splitFixes", () => {
+  it("GivenThePlatformRepo_WhenCompared_ThenItIsTheOneTheControlPlaneSendsPlatformFixesTo", () => {
+    // ImproveService sends platform fixes to BASELINE_SOURCE_REPO; the executor must agree.
+    expect(PLATFORM_REPO).toBe(BASELINE_SOURCE_REPO);
+  });
+
   const e = (path) => ({ path });
   it("GivenAFileTwoFixesList_WhenSplit_ThenItIsRefused", () => {
     const { reasons } = splitFixes([e("a.ts")], [fix(1, ["a.ts"]), fix(2, ["a.ts"])], {
