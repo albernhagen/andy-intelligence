@@ -9,11 +9,12 @@ import {
   kindOf,
   parseNameStatus,
   plan,
-  planFor,
+  planFor as planForInEnv,
   recursive,
   sinceLastPass,
   vitestRoot,
 } from "./changed-checks.mjs";
+import { cleanGitEnv } from "./git-env.mjs";
 
 /** AI-983: agent tasks on the default checks run only what their changed files need. */
 
@@ -149,10 +150,21 @@ describe("changed-checks (AI-983)", () => {
   });
 });
 
+/** `planFor` runs git with process.env: give it none of the GIT_* variables a git hook exports (AI-1196). */
+function planFor(root, opts) {
+  const removed = Object.entries(process.env).filter(([key]) => !(key in cleanGitEnv()));
+  for (const [key] of removed) delete process.env[key];
+  try {
+    return planForInEnv(root, opts);
+  } finally {
+    for (const [key, value] of removed) process.env[key] = value;
+  }
+}
+
 function gitRepo() {
   const root = mkdtempSync(join(tmpdir(), "changed-checks-"));
   const sh = (...args) => {
-    const r = spawnSync("git", args, { cwd: root, encoding: "utf8" });
+    const r = spawnSync("git", args, { cwd: root, encoding: "utf8", env: cleanGitEnv() });
     if (r.status !== 0) throw new Error(r.stderr);
     return r.stdout;
   };
@@ -264,6 +276,39 @@ describe("changed-checks in a checkout (AI-983)", () => {
     writeFileSync(join(root, "packages/domain/src/a.ts"), "export const a = 2;\n");
     sh("update-index", "--skip-worktree", "packages/domain/src/a.ts");
     expect(planFor(root, { since: false }).plan.mode).toBe("full");
+  });
+
+  it("GivenGitHookVariablesPointAtAnotherRepo_WhenPlanned_ThenThatRepoIsUntouched (AI-1196)", () => {
+    const outer = mkdtempSync(join(tmpdir(), "changed-checks-outer-"));
+    const run = (...args) => {
+      const r = spawnSync("git", args, { cwd: outer, encoding: "utf8", env: cleanGitEnv() });
+      if (r.status !== 0) throw new Error(r.stderr);
+      return r.stdout;
+    };
+    run("init", "-q", "-b", "main");
+    run("config", "user.email", "t@example.com");
+    run("config", "user.name", "t");
+    writeFileSync(join(outer, "keep.txt"), "keep\n");
+    run("add", "-A");
+    run("commit", "-qm", "outer");
+    const before = [run("rev-parse", "HEAD"), run("ls-files", "-s")];
+    const saved = { ...process.env };
+    Object.assign(process.env, {
+      GIT_DIR: join(outer, ".git"),
+      GIT_WORK_TREE: outer,
+      GIT_INDEX_FILE: join(outer, ".git", "index"),
+    });
+    try {
+      const { root } = gitRepo();
+      writeFileSync(join(root, "packages/domain/src/a.ts"), "export const a = 2;\n");
+      expect(planFor(root, { since: false }).plan.packages).toEqual(["@a/domain"]);
+    } finally {
+      for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"]) {
+        if (saved[key] === undefined) delete process.env[key];
+        else process.env[key] = saved[key];
+      }
+    }
+    expect([run("rev-parse", "HEAD"), run("ls-files", "-s")]).toEqual(before);
   });
 
   it("GivenLanes_WhenExecuted_ThenEveryStepReportsAndALaneStopsAtItsFailure", async () => {
