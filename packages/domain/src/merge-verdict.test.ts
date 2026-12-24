@@ -192,6 +192,44 @@ describe("mergeVerdict", () => {
     expect(mergeVerdict(facts, "all-clean").verdict).toBe("merge");
   });
 
+  describe("ADR-0561: Dependabot npm class in low-risk mode", () => {
+    const npm = {
+      items: [file("package.json"), file("apps/web/package.json"), file("pnpm-lock.yaml")],
+      complete: true,
+    };
+
+    it("GivenADependabotNpmClassPr_WhenLowRisk_ThenItsManifestsAndLockfileDontHoldIt", () => {
+      const v = mergeVerdict(clean({ files: npm, dependabotNpm: true }), "low-risk");
+      expect(v).toMatchObject({ verdict: "merge", reasons: [], highRiskFiles: [] });
+    });
+
+    it("GivenTheSameFilesOnAnyOtherPr_WhenLowRisk_ThenTheyStillHoldIt", () => {
+      for (const facts of [clean({ files: npm }), clean({ files: npm, dependabotNpm: false })]) {
+        expect(mergeVerdict(facts, "low-risk")).toMatchObject({
+          verdict: "wait",
+          reasons: ["high_risk_path"],
+          highRiskFiles: ["package.json", "apps/web/package.json", "pnpm-lock.yaml"],
+        });
+      }
+    });
+
+    it("GivenADependabotNpmClassPrThatAlsoChangesNpmrc_WhenLowRisk_ThenNpmrcStillHoldsIt", () => {
+      const files = { items: [...npm.items, file(".npmrc")], complete: true };
+      expect(highRiskFiles(files.items, true)).toEqual([".npmrc"]);
+      expect(mergeVerdict(clean({ files, dependabotNpm: true }), "low-risk").reasons).toEqual([
+        "high_risk_path",
+      ]);
+    });
+
+    it("GivenADependabotPrOutsideTheNpmClass_WhenLowRisk_ThenItStillWaits", () => {
+      const v = mergeVerdict(
+        clean({ files: npm, dependabotNpm: false, outsideBotClass: true }),
+        "low-risk",
+      );
+      expect(v.reasons).toEqual(["high_risk_path", "bot_merge_class"]);
+    });
+  });
+
   it("GivenAFileRenamedOutOfAKeptPlace_WhenJudged_ThenTheOldNameStillCounts", () => {
     expect(keptFiles([file("tmp/ci.yml", ".github/workflows/ci.yml")])).toEqual([
       ".github/workflows/ci.yml",
@@ -349,5 +387,12 @@ describe("openFindingsOn", () => {
     ];
     expect(openFindingsOn(findings, pr)).toBe(3);
     expect(openFindingsOn(findings, pr, true)).toBe(2);
+  });
+
+  // AI-684 (ADR-0562): findings on platform files this PR didn't change are project AI's.
+  it("GivenPlatformFindings_WhenCounted_ThenTheyNeverCount", () => {
+    const pr = { repo: "a/b", number: 7, headSha: "abc1234" };
+    const findings = [f({ severity: "blocker", platform: true }), f({ platform: false }), f({})];
+    expect(openFindingsOn(findings, pr)).toBe(2);
   });
 });

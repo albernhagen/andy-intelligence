@@ -17,9 +17,14 @@
 // ADR-0481): the control App added `review-deferred` after filing this head's leftover findings as
 // follow-up tickets; DEFERRAL_FILE holds its comment naming them. It passes only should-fix and
 // question findings, at most MAX_DEFERRED, never a blocker.
+//
+// Platform findings (AI-684, ADR-0562): in a managed repo, PLATFORM_MANIFEST (the pinned baseline's
+// manifest) and CHANGED_FILES (the PR's changed paths) mark findings on platform-managed files the
+// PR didn't change. They are listed apart, never count toward the verdict, and go to project AI.
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { passingVerdict, reviewedSha } from "./review-carry.mjs";
+import { isPlatformFinding, readPlatformContext } from "./review-platform.mjs";
 
 export const ROLES = {
   security: {
@@ -138,7 +143,7 @@ export function usageLine(messages) {
   return parts.length > 0 ? `Usage: ${parts.join(", ")}.` : "";
 }
 
-function findingsTable(findings, role) {
+function findingsTable(findings, role, severityCell = (s) => s) {
   const sorted = [...findings].sort(
     (a, b) => role.severities.indexOf(a.severity) - role.severities.indexOf(b.severity),
   );
@@ -146,7 +151,7 @@ function findingsTable(findings, role) {
     const where = f.file
       ? `\`${sanitize(f.file)}${f.line ? `:${Number(f.line) || ""}` : ""}\``
       : "";
-    return `| ${f.severity} | ${sanitize(f.title)} | ${where} | ${sanitize(f[role.detail.field])} | ${sanitize(f.recommendation)} |`;
+    return `| ${severityCell(f.severity)} | ${sanitize(f.title)} | ${where} | ${sanitize(f[role.detail.field])} | ${sanitize(f.recommendation)} |`;
   });
   return [
     `| Severity | Finding | Where | ${role.detail.heading} | Fix |`,
@@ -227,6 +232,7 @@ export function evaluate({
   previous = "",
   carriedFrom = "",
   deferral = "",
+  platform = null,
 }) {
   const role = ROLES[roleKey];
   if (!role) throw new Error(`unknown review role: ${roleKey}`);
@@ -278,9 +284,12 @@ export function evaluate({
     };
   }
 
-  const blocking = parsed.findings.filter((f) => role.blocking.includes(f.severity));
+  // AI-684 (ADR-0562): findings on platform files this PR didn't change never hold it.
+  const onPlatform = parsed.findings.filter((f) => isPlatformFinding(f, platform));
+  const own = parsed.findings.filter((f) => !isPlatformFinding(f, platform));
+  const blocking = own.filter((f) => role.blocking.includes(f.severity));
   const counts = role.severities
-    .map((s) => `${s} ${parsed.findings.filter((f) => f.severity === s).length}`)
+    .map((s) => `${s} ${own.filter((f) => f.severity === s).length}`)
     .join(" · ");
   let verdict;
   if (blocking.length === 0) verdict = `✅ ${role.title}: no ${role.blockingName} findings`;
@@ -289,7 +298,12 @@ export function evaluate({
   else
     verdict = `❌ ${role.title}: ${blocking.length} ${role.blockingName} — fix or ask Andy for \`${role.label}\``;
 
-  const table = parsed.findings.length > 0 ? `\n\n${findingsTable(parsed.findings, role)}` : "";
+  const table = own.length > 0 ? `\n\n${findingsTable(own, role)}` : "";
+  // The severity cell reads "platform <severity>", so `tableSeverities` never counts these rows.
+  const platformTable =
+    onPlatform.length > 0
+      ? `\n\n**Platform findings (${onPlatform.length})**: on platform-managed files this PR didn't change. They don't hold this PR; the control plane sends them to project AI as platform feedback (ADR-0562).\n\n${findingsTable(onPlatform, role, (s) => `platform ${s}`)}`
+      : "";
   const summary = parsed.summary ? `\n\n${sanitize(parsed.summary)}` : "";
   const resolved =
     parsed.resolved.length > 0
@@ -297,7 +311,7 @@ export function evaluate({
       : "";
   return {
     pass: blocking.length === 0 || accepted,
-    body: `${head}${reviewedShaMarker(safeSha)}\n### ${verdict}\n\n${counts}${summary}${table}${resolved}${footer}`,
+    body: `${head}${reviewedShaMarker(safeSha)}\n### ${verdict}\n\n${counts}${summary}${table}${platformTable}${resolved}${footer}`,
   };
 }
 
@@ -331,6 +345,11 @@ function main() {
     previous: readText(process.env.PREVIOUS_FILE),
     carriedFrom: process.env.CARRIED_FROM ?? "",
     deferral: readText(process.env.DEFERRAL_FILE),
+    platform: readPlatformContext({
+      manifestFile: process.env.PLATFORM_MANIFEST,
+      changedFile: process.env.CHANGED_FILES,
+      repo: process.env.GITHUB_REPOSITORY,
+    }),
   });
   writeFileSync(process.argv[2], result.body);
   process.stdout.write(`${result.body}\n`);

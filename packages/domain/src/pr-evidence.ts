@@ -116,7 +116,7 @@ export function checkEvidence(
 export function openFindingsByReviewer(
   recent: readonly Pick<
     ReviewFinding,
-    "repo" | "pullNumber" | "headSha" | "severity" | "reviewer"
+    "repo" | "pullNumber" | "headSha" | "severity" | "reviewer" | "platform"
   >[],
   pr: { repo: string; number: number; headSha: string },
 ): Record<ReviewerRole, number> | null {
@@ -126,7 +126,8 @@ export function openFindingsByReviewer(
   const counts: Record<ReviewerRole, number> = { adversarial: 0, security: 0 };
   for (const f of recent) {
     if (f.repo !== pr.repo || f.pullNumber !== pr.number || f.headSha !== pr.headSha) continue;
-    if (OPEN_FINDING_SEVERITIES.includes(f.severity)) counts[f.reviewer]++;
+    // AI-684 (ADR-0562): platform findings are project AI's, not this PR's.
+    if (OPEN_FINDING_SEVERITIES.includes(f.severity) && f.platform !== true) counts[f.reviewer]++;
   }
   return counts;
 }

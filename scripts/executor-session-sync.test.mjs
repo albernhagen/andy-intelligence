@@ -3,8 +3,8 @@ import { runContext } from "./executor-workflow-testlib.mjs";
 
 /**
  * AI-715 (ADR-0246): the context step of `claude-executor.yml`, run as written, lets a sync
- * update a session's PR branch (`claude/<name>`, `<KEY>/<name>`) and nothing else; a fix stays
- * on agent branches.
+ * update a session's PR branch (`claude/<name>`, `<KEY>/<name>`) and nothing else; since AI-1143
+ * (ADR-0560) a fix may too, on a `<KEY>/` branch only for the run's own ticket.
  */
 
 const run = (step, branch) => ({
@@ -42,8 +42,26 @@ describe("executor session PR branches (AI-715)", () => {
     expect(r.status).not.toBe(0);
   });
 
-  it("GivenAFixOnASessionBranch_WhenTheContextIsRead_ThenTheStepFails", () => {
-    const r = runContext(run("fix", "claude/project-thread-1z619a"));
-    expect(r.status).not.toBe(0);
+  // AI-1143 (ADR-0560): a fix may push to a session PR that belongs to the run's ticket.
+  it.each(["claude/project-thread-1z619a", "AI-3/short-name"])(
+    "GivenAFixOn %s_WhenTheContextIsRead_ThenTheBranchIsTheOutput",
+    (branch) => {
+      const r = runContext(run("fix", branch));
+      expect(r.status, r.log).toBe(0);
+      expect(r.value("branch")).toBe(branch);
+    },
+  );
+
+  it.each(["AI-4/short-name", "main", "baseline/v1", "agent-rules/x", "improve/x", "claude/a..b"])(
+    "GivenAFixOn %s_WhenTheContextIsRead_ThenTheStepFails",
+    (branch) => {
+      const r = runContext(run("fix", branch));
+      expect(r.status).not.toBe(0);
+    },
+  );
+
+  it("GivenASyncOnAnotherTicketsKeyBranch_WhenTheContextIsRead_ThenItStillPassesAsBefore", () => {
+    const r = runContext(run("sync", "AI-4/short-name"));
+    expect(r.status, r.log).toBe(0);
   });
 });
