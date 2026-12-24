@@ -10,10 +10,10 @@ import {
   subscriptionQuotaLevels,
 } from "@andy/domain";
 import { InMemoryAutopilotLog } from "@andy/contracts";
-import { gitHubLimit } from "./github/call-meter";
-import { BaselineProposer } from "./github/registration";
-import { CriticalBlockersReader } from "./critical-blockers";
-import type { TicketContext, evalsAndVerification } from "./services-tickets";
+import { gitHubLimit } from "../github/call-meter";
+import { BaselineProposer } from "../github/registration";
+import { CriticalBlockersReader } from "../critical-blockers";
+import type { TicketContext, evalsAndVerification } from "./tickets";
 
 export type VerifyContext = TicketContext & ReturnType<typeof evalsAndVerification>;
 

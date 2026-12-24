@@ -12,8 +12,8 @@ import {
   ChangeRecords,
   isRoutineKind,
 } from "@andy/domain";
-import { noReviewFindings } from "./config-proposals";
-import type { ReleaseContext, projectReads } from "./services-releases";
+import { noReviewFindings } from "../config-proposals";
+import type { ReleaseContext, projectReads } from "./releases";
 
 export type ReadsContext = ReleaseContext & ReturnType<typeof projectReads>;
 

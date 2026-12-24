@@ -13,9 +13,9 @@ import {
   wakeAfterRunEnd,
 } from "@andy/domain";
 import { InMemoryMergeQueueStore } from "@andy/contracts";
-import { PullRequestMerger } from "./merge";
-import { measureReads } from "./read-meter";
-import type { WeeklyContext, runServices } from "./services-runs";
+import { PullRequestMerger } from "../merge";
+import { measureReads } from "../read-meter";
+import type { WeeklyContext, runServices } from "./runs";
 
 export type RunsContext = WeeklyContext & ReturnType<typeof runServices>;
 

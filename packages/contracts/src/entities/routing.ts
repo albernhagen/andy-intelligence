@@ -113,37 +113,40 @@ const Tiers = z.preprocess(
 export const StepGroup = z.enum(["chat", "planning", "building", "reviewing", "weekly-reviews"]);
 export type StepGroup = z.infer<typeof StepGroup>;
 
-/** Each routed step's group. History-only steps keep a group so stored configs still upgrade. */
+/**
+ * Each routed step's group, sorted by step name (AI-1207). History-only steps keep a group so stored
+ * configs still upgrade.
+ */
 export const STEP_GROUP_OF = {
-  chat: "chat",
-  "refine-chat": "chat",
-  refine: "planning",
-  plan: "planning",
-  "plan-project": "planning",
-  ideate: "planning",
-  "plan-epic": "planning",
-  "draft-brief": "planning",
-  "first-fill": "planning",
-  "brief-chat": "planning",
-  "plan-chat": "planning",
-  "ideate-chat": "planning",
-  "milestone-chat": "planning",
-  "epic-chat": "planning",
-  build: "building",
-  fix: "building",
-  sync: "building",
-  review: "reviewing",
-  verify: "reviewing",
-  integrate: "reviewing",
-  "preview-check": "reviewing",
-  summarize: "reviewing",
-  "milestone-review": "weekly-reviews",
   "architecture-review": "weekly-reviews",
+  "brief-chat": "planning",
+  build: "building",
+  chat: "chat",
   "design-review": "weekly-reviews",
-  "product-review": "weekly-reviews",
-  "merged-pr-audit": "weekly-reviews",
-  "summary-chat": "weekly-reviews",
+  "draft-brief": "planning",
+  "epic-chat": "planning",
+  "first-fill": "planning",
+  fix: "building",
+  ideate: "planning",
+  "ideate-chat": "planning",
   improve: "weekly-reviews",
+  integrate: "reviewing",
+  "merged-pr-audit": "weekly-reviews",
+  "milestone-chat": "planning",
+  "milestone-review": "weekly-reviews",
+  plan: "planning",
+  "plan-chat": "planning",
+  "plan-epic": "planning",
+  "plan-project": "planning",
+  "preview-check": "reviewing",
+  "product-review": "weekly-reviews",
+  refine: "planning",
+  "refine-chat": "chat",
+  review: "reviewing",
+  summarize: "reviewing",
+  "summary-chat": "weekly-reviews",
+  sync: "building",
+  verify: "reviewing",
 } as const satisfies Record<RoutedStep, StepGroup>;
 
 /** Each group's tier until Andy changes it (the AI-765 design). */

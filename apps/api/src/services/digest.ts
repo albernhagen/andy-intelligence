@@ -7,10 +7,10 @@ import {
   whatChangedOf,
 } from "@andy/domain";
 import { RELEASE_NOTE_LIST_MAX, DIGEST_TIME_ZONE } from "@andy/contracts";
-import type { AppDeps } from "./app";
-import { readDigestItems, type DigestSources } from "./notify-digest";
-import { decisionsOf, readWaiting } from "./waiting-counts";
-import type { Services } from "./services-types";
+import type { AppDeps } from "../app";
+import { readDigestItems, type DigestSources } from "../notify-digest";
+import { decisionsOf, readWaiting } from "../waiting-counts";
+import type { Services } from "./types";
 
 /** The at-once blocker email on the email adapter (AI-901); null while email is not configured. */
 export function criticalEmail(

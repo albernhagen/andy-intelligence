@@ -1,5 +1,5 @@
-import type { AppDeps } from "./app";
-import { meterReads } from "./read-meter";
+import type { AppDeps } from "../app";
+import { meterReads } from "../read-meter";
 
 /**
  * Each metered store's read methods (AI-315), listed so a write is never counted and a new read

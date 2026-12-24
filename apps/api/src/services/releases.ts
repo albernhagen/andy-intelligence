@@ -11,13 +11,13 @@ import {
   WhatsNewReader,
 } from "@andy/domain";
 import { InMemoryBaselineConfigStore } from "@andy/contracts";
-import { gitHubLimit } from "./github/call-meter";
-import type { SettingsRetry } from "./github/settings-retry";
-import { BASELINE_REF, BASELINE_SOURCE } from "./github/registration";
-import { CodeHostCatchUpSource } from "./catch-ups";
-import { BUNDLED_BASELINE_CATALOG } from "./baseline-config";
-import { OnboardingReader } from "./onboarding";
-import type { ReviewContext, configServices } from "./services-reviews";
+import { gitHubLimit } from "../github/call-meter";
+import type { SettingsRetry } from "../github/settings-retry";
+import { BASELINE_REF, BASELINE_SOURCE } from "../github/registration";
+import { CodeHostCatchUpSource } from "../catch-ups";
+import { BUNDLED_BASELINE_CATALOG } from "../baseline-config";
+import { OnboardingReader } from "../onboarding";
+import type { ReviewContext, configServices } from "./reviews";
 
 export type ConfigContext = ReviewContext & ReturnType<typeof configServices>;
 

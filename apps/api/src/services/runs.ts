@@ -21,8 +21,8 @@ import {
   type VerifyTickets,
 } from "@andy/domain";
 import type { Ticket } from "@andy/contracts";
-import type { BaseContext, spendServices } from "./services-spend";
-import { need } from "./services-types";
+import type { BaseContext, spendServices } from "./spend";
+import { need } from "./types";
 
 export type SpendContext = BaseContext & ReturnType<typeof spendServices>;
 
