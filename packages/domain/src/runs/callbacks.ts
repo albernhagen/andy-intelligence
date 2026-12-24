@@ -106,7 +106,9 @@ export abstract class RunCallbacks extends RunPreviewChecks {
       maxTurns,
       prompt: withTaskLimits(prompt, maxTurns, run.step),
       ticket: { projectId: run.projectId, key: c.ticketKey, title: c.ticketTitle },
-      branch: run.step === "refine" ? null : branchFor(c.ticketKey, run.id),
+      // Read-only refine and review (AI-1136) tasks have no branch.
+      branch:
+        run.step === "refine" || run.step === "review" ? null : branchFor(c.ticketKey, run.id),
       sync:
         run.step === "fix" && c.pullRequest !== null
           ? { pullRequest: c.pullRequest, headSha: c.baseSha }
@@ -128,6 +130,8 @@ export abstract class RunCallbacks extends RunPreviewChecks {
         hiddenTests: c.hiddenTests,
         criteria: c.criteria,
         judgeModel: c.judgeModel,
+        // AI-1136: the review agent whose procedure and result schema the executor reads.
+        reviewAgent: c.review?.agent ?? null,
       },
     };
   }

@@ -16,7 +16,6 @@ import {
   type TaskEvalCaseResult,
   type TaskEvalRun,
   type TaskEvalStore,
-  type TaskEvalVerdict,
   type WorkTracker,
 } from "@andy/contracts";
 import { DomainError } from "./errors";
@@ -28,10 +27,12 @@ import {
   comparisonRouteOf,
   comparisonScores,
 } from "./task-eval-comparisons";
-import { anyCasePassed, evalRunsLink } from "./task-eval-checks";
+import { evalRunsLink } from "./task-eval-checks";
 import { addCaseFromTask } from "./task-eval-task-cases";
 import { gradeOf, secondsOf } from "./task-eval-grades";
 import { harnessOf } from "./task-eval-harness";
+import { lastMainRunOf, mainBaselineOf, routeKeyOf, verdictOf } from "./task-eval-verdicts";
+import { chooseCases } from "./task-eval-reviews";
 import {
   type EvalCodeHost,
   type EvalPullRequest,
@@ -182,8 +183,17 @@ export class TaskEvalService {
     actor: EventActor,
     request: StartTaskEvalsRequest,
     trigger: string,
-    /** AI-884: a PR run's PR and head, and the PRs it holds for after it ends. */
-    pr: { number: number; headSha: string; waiting: number[]; testsChange: boolean } | null = null,
+    /**
+     * AI-884: a PR run's PR and head, and the PRs it holds for after it ends. AI-1136: the
+     * procedures the PR changed; the run takes only the cases that read them (null: all).
+     */
+    pr: {
+      number: number;
+      headSha: string;
+      waiting: number[];
+      testsChange: boolean;
+      procedures?: ReadonlySet<string> | null;
+    } | null = null,
     /** AI-1163: the weekly run on main. */
     weekly = false,
   ): Promise<TaskEvalRun> {
@@ -199,14 +209,7 @@ export class TaskEvalService {
       throw new DomainError("run_limit", "an eval run is already in flight: wait for it to end");
     }
     const loaded = await loadTaskEvalCases(this.codeHost, this.casesRepo);
-    const wanted = request.cases.length > 0 ? new Set(request.cases) : null;
-    const unknown = request.cases.filter((id) => !loaded.some((l) => l.id === id));
-    if (unknown.length > 0) {
-      throw new DomainError("invalid_reference", `no eval case named ${unknown.join(", ")}`);
-    }
-    const chosen = loaded
-      .filter((l) => !wanted || wanted.has(l.id))
-      .slice(0, TASK_EVAL_LIMITS.casesPerRun);
+    const chosen = chooseCases(loaded, request.cases, pr?.procedures ?? null);
     const usable = chosen.flatMap((l) => ("case" in l ? [l.case] : []));
     if (usable.length === 0) {
       const why = chosen.map((l) => ("problem" in l ? `${l.id}: ${l.problem}` : "")).join("; ");
@@ -485,12 +488,13 @@ export class TaskEvalService {
       now: () => this.now(),
       postCheck: (headSha, check) => this.postCheck(headSha, check),
       link: evalRunsLink(this.appUrl),
-      start: (number, headSha, waiting, testsChange) =>
+      start: (number, headSha, waiting, testsChange, procedures) =>
         this.begin("system", { cases: [] }, prTrigger(number), {
           number,
           headSha,
           waiting,
           testsChange,
+          procedures,
         }),
     };
   }
@@ -616,128 +620,4 @@ export function resultOf(c: TaskEvalCaseResult, task: Run): TaskEvalCaseResult {
   };
 }
 
-/** AI-701: how far a run may fall from its baseline before it fails (the spike's thresholds). */
-const TASK_EVAL_THRESHOLDS = {
-  /** Pass rate, in percentage points, below the baseline's. */
-  passRateDropPoints: 10,
-  /** Cost per completed (passed) case, in percent above the baseline's. */
-  costRisePercent: 25,
-} as const;
-
-/** The baseline key (AI-701): each case with the model and effort it ran on, by case id. */
-export function routeKeyOf(cases: readonly TaskEvalCaseResult[]): string {
-  return [...cases]
-    .sort((a, b) => a.caseId.localeCompare(b.caseId))
-    .map((c) => `${c.caseId}=${c.model ?? "-"}/${c.effort ?? "-"}`)
-    .join(",")
-    .slice(0, 2000);
-}
-
-/**
- * AI-882: when a run counts as main's: a main run (no PR, no branch) from when it ended, or a PR
- * run from when its PR merged at the run's commit and its run passed (AI-1142: or had no baseline
- * to compare with). Null: not a main run (a
- * branch run, AI-883, never is). Runs from
- * before AI-882 have no PR, so they count: the executor only ever ran main's harness.
- */
-function onMainSince(r: TaskEvalRun): string | null {
-  // AI-1193: a comparison ran chosen configurations, not main's routes.
-  if (r.configurations.length > 0) return null;
-  // AI-883: a branch run ran a branch's procedures, never main's.
-  if (r.branch && r.pullRequest === null) return null;
-  // AI-1163: a weekly run sets the score PR runs compare with once at least one case passed.
-  if (r.weekly && !anyCasePassed(r)) return null;
-  if (r.pullRequest === null) return r.endedAt ?? r.createdAt;
-  // AI-884: a PR run that read none of its PR's changes measured main's harness, not the merge.
-  if (!r.testsChange) return null;
-  // AI-1142 (ADR-0476): a run with no baseline is the first measurement of the harness that
-  // merged, so it seeds main's baseline, once at least one case passed.
-  const state = r.verdict?.state;
-  const seeds = state === "no_baseline" && anyCasePassed(r);
-  return state === "passed" || seeds ? r.mergedAt : null;
-}
-
-/**
- * AI-1163: main's newest finished run on any routes, by when it became main's: the commit a
- * weekly run compares main's tip with to tell whether anything changed. Null: none.
- */
-export function lastMainRunOf(recent: readonly TaskEvalRun[]): TaskEvalRun | null {
-  let best: { run: TaskEvalRun; since: string } | null = null;
-  for (const r of recent) {
-    if (r.status !== "finished") continue;
-    const since = onMainSince(r);
-    if (since !== null && (!best || since > best.since)) best = { run: r, since };
-  }
-  return best?.run ?? null;
-}
-
-/**
- * AI-882: the baseline for a finished run, main or PR alike: the newest finished main run on the
- * same routes (`routeKey`), newest by when it became main's. Null: no such run (`no_baseline`).
- */
-export function mainBaselineOf(
-  runId: string,
-  routeKey: string,
-  recent: readonly TaskEvalRun[],
-): TaskEvalRun | null {
-  let best: { run: TaskEvalRun; since: string } | null = null;
-  for (const r of recent) {
-    if (r.id === runId || r.status !== "finished" || r.routeKey !== routeKey) continue;
-    const since = onMainSince(r);
-    if (since !== null && (!best || since > best.since)) best = { run: r, since };
-  }
-  return best?.run ?? null;
-}
-
-const round = (n: number, places: number) => Math.round(n * 10 ** places) / 10 ** places;
-
-/**
- * A finished run against its baseline (AI-701): it fails when its pass rate is more than 10
- * points below the baseline's, or its cost per completed case more than 25% above it.
- */
-export function verdictOf(
-  cases: readonly TaskEvalCaseResult[],
-  baseline: TaskEvalRun | null,
-): TaskEvalVerdict {
-  const passed = cases.filter((c) => c.state === "passed").length;
-  const passRate = cases.length > 0 ? round((passed / cases.length) * 100, 1) : 0;
-  const cost = cases.reduce((sum, c) => sum + (c.costUsd ?? 0), 0);
-  const costPerCompletedUsd = passed > 0 ? round(cost / passed, 4) : null;
-  const base = baseline?.verdict ?? null;
-  if (!baseline || !base) {
-    return {
-      state: "no_baseline",
-      passRate,
-      costPerCompletedUsd,
-      baselineRunId: null,
-      baselinePassRate: null,
-      baselineCostPerCompletedUsd: null,
-      reasons: [],
-    };
-  }
-  const reasons: string[] = [];
-  const drop = base.passRate - passRate;
-  if (drop > TASK_EVAL_THRESHOLDS.passRateDropPoints) {
-    reasons.push(
-      `Pass rate fell ${round(drop, 1)} points, from ${base.passRate}% to ${passRate}%.`,
-    );
-  }
-  const before = base.costPerCompletedUsd;
-  if (before !== null && before > 0 && costPerCompletedUsd !== null) {
-    const rise = ((costPerCompletedUsd - before) / before) * 100;
-    if (rise > TASK_EVAL_THRESHOLDS.costRisePercent) {
-      reasons.push(
-        `Cost per completed case rose ${round(rise, 0)}%, from $${before} to $${costPerCompletedUsd}.`,
-      );
-    }
-  }
-  return {
-    state: reasons.length > 0 ? "failed" : "passed",
-    passRate,
-    costPerCompletedUsd,
-    baselineRunId: baseline.id,
-    baselinePassRate: base.passRate,
-    baselineCostPerCompletedUsd: before,
-    reasons,
-  };
-}
+export { lastMainRunOf, mainBaselineOf, routeKeyOf, verdictOf } from "./task-eval-verdicts";

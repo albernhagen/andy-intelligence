@@ -3,6 +3,7 @@ import {
   BuildOutput,
   FixOutput,
   RefineOutput,
+  ReviewEvalOutput,
   TaskEvalStep,
   type ChangedFile,
   type Listing,
@@ -12,6 +13,7 @@ import {
   type TaskEvalCase,
   type Ticket,
 } from "@andy/contracts";
+import { CASE_PROCEDURES } from "./task-eval-reviews";
 
 /**
  * Task evals (AI-700, ADR-0245): helpers for the agent tasks that replay a case. An eval task
@@ -83,7 +85,9 @@ export function evalOutputProblem(run: Run, output: unknown): string | null {
         ? FixOutput
         : run.step === "refine"
           ? RefineOutput
-          : null;
+          : run.step === "review"
+            ? ReviewEvalOutput // AI-1136: the shape both review schemas share
+            : null;
   if (!schema) return `a ${run.step} task can't be an eval task`;
   const parsed = schema.safeParse(output);
   return parsed.success ? null : "its result doesn't match the step's result schema";
@@ -118,14 +122,17 @@ export function refineReadyProblem(output: unknown): string | null {
 
 /**
  * AI-884: the files a PR run reads from the PR head (`procedureSha`): the procedure and result
- * schema of each step a case replays (`TaskEvalStep`). Everything else stays main's, so since
- * AI-1154 (ADR-0482) only a PR changing one of these starts a run.
+ * schema each case reads (`TaskEvalStep`; AI-1136: a review case, its agent's), by path.
+ * Everything else stays main's, so since AI-1154 (ADR-0482) only a PR changing one of these
+ * starts a run.
  */
-const READ_FROM_HEAD: ReadonlySet<string> = new Set(
-  TaskEvalStep.options.flatMap((step) => [
-    `platform/procedures/${step}.md`,
-    `platform/procedures/${step}.schema.json`,
-  ]),
+const READ_FROM_HEAD: ReadonlyMap<string, string> = new Map(
+  TaskEvalStep.options
+    .flatMap((step) => CASE_PROCEDURES[step])
+    .flatMap((name) => [
+      [`platform/procedures/${name}.md`, name] as const,
+      [`platform/procedures/${name}.schema.json`, name] as const,
+    ]),
 );
 
 /**
@@ -133,9 +140,24 @@ const READ_FROM_HEAD: ReadonlySet<string> = new Set(
  * False also for a listing cut short: the change can't be shown to be read.
  */
 export function changeReadFromHead(files: Listing<ChangedFile>): boolean {
-  if (!files.complete) return false;
-  const read = (path: string | null) => path !== null && READ_FROM_HEAD.has(path);
-  return files.items.some((f) => read(f.path) || read(f.previousPath));
+  return (proceduresReadFromHead(files)?.size ?? 0) > 0;
+}
+
+/**
+ * AI-1136: the procedures (`procedureOf` names) whose files the PR changed, so its run takes
+ * only the cases that read them. Null for a listing cut short: what changed isn't known, so the
+ * run takes every case.
+ */
+export function proceduresReadFromHead(files: Listing<ChangedFile>): ReadonlySet<string> | null {
+  if (!files.complete) return null;
+  const names = new Set<string>();
+  for (const f of files.items) {
+    for (const path of [f.path, f.previousPath]) {
+      const name = path === null ? undefined : READ_FROM_HEAD.get(path);
+      if (name) names.add(name);
+    }
+  }
+  return names;
 }
 
 /**

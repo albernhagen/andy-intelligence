@@ -2,7 +2,7 @@ import { z } from "zod";
 import { FETCH_HOSTS_MAX, FetchHost } from "./fetch-host";
 import { Effort, RunStep } from "./common";
 import { CheckCommands } from "./check-commands";
-import { JUDGE_MODEL_ID } from "./task-evals";
+import { JUDGE_MODEL_ID, TaskEvalReviewAgent } from "./task-evals";
 import { VerifyTarget } from "./verify";
 import { PreviewCheckTarget } from "./preview-check";
 import { deniedEditsOf } from "./blockers";
@@ -69,6 +69,11 @@ export const RunContextResponse = z.object({
       hiddenTests: z.array(z.string().max(300)).max(20).optional(),
       criteria: z.array(z.string().max(1000)).max(20).optional(),
       judgeModel: z.string().regex(JUDGE_MODEL_ID).nullable().optional(),
+      /**
+       * AI-1136: a review case's agent: the executor reads that agent's procedure and result
+       * schema (`platform/procedures/<agent>.md`) in place of the step's. Null for other cases.
+       */
+      reviewAgent: TaskEvalReviewAgent.nullable().optional(),
     })
     .nullable()
     .optional(),

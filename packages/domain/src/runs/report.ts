@@ -34,6 +34,7 @@ import {
 } from "./result-checks";
 import { RunWatchdog } from "./watchdog";
 import { evalOutputProblem, refineReadyProblem } from "../task-eval-runs";
+import { gradeReviewFindings } from "../task-eval-reviews";
 
 /** Recording a run's result when it reports back, and what each step's result changes. */
 export abstract class RunReports extends RunWatchdog {
@@ -380,6 +381,11 @@ export abstract class RunReports extends RunWatchdog {
     }
     // AI-701: the executor's graders; a grade that doesn't parse reads as none (the case fails).
     const graded = TaskEvalGrade.safeParse(result.evalGrade);
+    // AI-1136: a review case's findings are graded here, against the case's expectations.
+    const review = run.evalCase?.review ?? null;
+    const evalGrade = graded.success ? graded.data : null;
+    const findings =
+      review && status === "succeeded" ? gradeReviewFindings(result.output, review.expect) : null;
     const blockers = resultBlockers(result.output);
     const failure =
       status === "failed"
@@ -410,7 +416,9 @@ export abstract class RunReports extends RunWatchdog {
           ...(error ? { error } : {}),
           failure,
           blockers,
-          evalGrade: graded.success ? graded.data : null,
+          evalGrade: findings
+            ? { checks: null, criteria: null, problem: null, ...evalGrade, findings }
+            : evalGrade,
           startedAt: run.startedAt ?? at,
           endedAt: at,
           summary: result.summary ? result.summary.slice(0, RUN_SUMMARY_MAX) : null,

@@ -69,8 +69,11 @@ export async function addCaseFromTask(
   return { case: accepted, retired, message: addedMessage(accepted, retired) };
 }
 
-/** The steps a past agent task can be added from: the ones a case can replay. */
-const CASE_STEPS: ReadonlySet<string> = new Set(TaskEvalStep.options);
+/**
+ * The steps a past agent task can be added from: the ones a case can replay, but review (AI-1136):
+ * a review case needs a PR diff and expected findings, which a past task doesn't record.
+ */
+const CASE_STEPS: ReadonlySet<string> = new Set(TaskEvalStep.options.filter((s) => s !== "review"));
 
 /**
  * The commit a task's checkout started from, or null when none is recorded. A fix task starts

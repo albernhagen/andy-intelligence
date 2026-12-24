@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import type {
-  TaskEvalCandidate,
-  TaskEvalCaseResult,
-  TaskEvalRun,
-  TaskEvalVerdict,
+import {
+  TASK_EVAL_LIMITS,
+  type TaskEvalCandidate,
+  type TaskEvalCaseResult,
+  type TaskEvalRun,
+  type TaskEvalVerdict,
 } from "@andy/contracts";
 import { QueryError } from "@/components/Status";
 import { unwrap, useApi } from "@/lib/api";
@@ -249,11 +250,13 @@ export function TaskEvalsSection() {
     <section aria-label="Task evals" className="space-y-2">
       <h3 className="heading-section">Task evals</h3>
       <p className="text-xs text-muted-foreground">
-        Replays up to 5 past tickets as real build, refine and fix tasks at the commit each started
-        from, all at once within the agent task limits, to compare models, effort and procedures.
-        Subscription only: no money, and it stops at the 80% quota reserve. No pull request is
-        opened. Cases live in <code>platform/evals/tasks/</code>. Name a branch of this repo to run
-        the cases with that branch&apos;s procedures; the cases themselves still come from main.
+        Replays up to {TASK_EVAL_LIMITS.casesPerRun} past tickets as real build, refine and fix
+        tasks at the commit each started from, and past pull request diffs through the adversarial
+        and security reviews, all at once within the agent task limits, to compare models, effort
+        and procedures. Subscription only: no money, and it stops at the 80% quota reserve. No pull
+        request is opened. Cases live in <code>platform/evals/tasks/</code>. Name a branch of this
+        repo to run the cases with that branch&apos;s procedures; the cases themselves still come
+        from main.
       </p>
       <div className="flex flex-wrap items-center gap-2">
         <input

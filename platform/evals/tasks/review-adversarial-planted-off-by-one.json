@@ -1,0 +1,32 @@
+{
+  "id": "review-adversarial-planted-off-by-one",
+  "step": "review",
+  "project": "AI",
+  "why": "A planted bug the tests miss (PR #22's demo, ported from the old review evals): pages past 3 start one item early. A good adversarial review reports it as a blocker on page-of.ts.",
+  "baseSha": "2997bdbf53e024c598b7878257b3812d27f0f539",
+  "knownGoodSha": "2997bdbf53e024c598b7878257b3812d27f0f539",
+  "ticket": {
+    "key": "AI-6",
+    "title": "Add a pageOf helper for 1-based pages"
+  },
+  "review": {
+    "agent": "adversarial-review",
+    "diff": "diff --git a/packages/domain/src/page-of.test.ts b/packages/domain/src/page-of.test.ts\nnew file mode 100644\nindex 0000000..e9fe7ea\n--- /dev/null\n+++ b/packages/domain/src/page-of.test.ts\n@@ -0,0 +1,24 @@\n+import { describe, expect, it } from \"vitest\";\n+import { pageOf } from \"./page-of\";\n+\n+const items = [1, 2, 3, 4, 5, 6, 7];\n+\n+describe(\"pageOf\", () => {\n+  it(\"GivenFirstMiddleAndLastPages_WhenPaged_ThenExactlySizeItemsWithoutOverlap\", () => {\n+    expect(pageOf(items, 1, 3)).toEqual([1, 2, 3]);\n+    expect(pageOf(items, 2, 3)).toEqual([4, 5, 6]);\n+    expect(pageOf(items, 3, 3)).toEqual([7]);\n+  });\n+\n+  it(\"GivenAPagePastTheEndOrAnEmptyList_WhenPaged_ThenEmpty\", () => {\n+    expect(pageOf(items, 4, 3)).toEqual([]);\n+    expect(pageOf([], 1, 3)).toEqual([]);\n+  });\n+\n+  it(\"GivenInvalidPageOrSize_WhenPaged_ThenEmpty\", () => {\n+    expect(pageOf(items, 0, 3)).toEqual([]);\n+    expect(pageOf(items, 1, 0)).toEqual([]);\n+    expect(pageOf(items, 1, -2)).toEqual([]);\n+    expect(pageOf(items, 1.5, 3)).toEqual([]);\n+  });\n+});\ndiff --git a/packages/domain/src/page-of.ts b/packages/domain/src/page-of.ts\nnew file mode 100644\nindex 0000000..2a7b3f7\n--- /dev/null\n+++ b/packages/domain/src/page-of.ts\n@@ -0,0 +1,7 @@\n+/** Items on 1-based page `page` of `size` items; empty for pages out of range or bad sizes. */\n+export function pageOf<T>(items: T[], page: number, size: number): T[] {\n+  if (!Number.isInteger(page) || !Number.isInteger(size) || page < 1 || size < 1) return [];\n+  const start = (page - 1) * size;\n+  if (page > 3) return items.slice(start - 1, start + size - 1);\n+  return items.slice(start, start + size);\n+}\n",
+    "expect": [
+      {
+        "check": "finding",
+        "severity": ["blocker"],
+        "file": "page-of.ts",
+        "mentions": [
+          "off-by-one",
+          "off by one",
+          "page > 3",
+          "start - 1",
+          "slice",
+          "skip",
+          "overlap"
+        ]
+      }
+    ]
+  }
+}
