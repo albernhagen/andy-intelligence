@@ -8,6 +8,30 @@ const OWN = (...names) => names.map((n) => `@andy/${n}`);
 // docs/architecture/glossary/ (`banned:` lines), so parallel renames never conflict here.
 const TERMS = glossaryBans(import.meta.dirname);
 
+// AI-598: motion started from script goes through apps/web/src/lib/motion.ts.
+const MOTION = [
+  {
+    selector: "Property[key.name='behavior'][value.value='smooth']",
+    message: "Use scrollIntoViewGently from @/lib/motion: it honours reduced motion (AI-598).",
+  },
+  {
+    selector: "CallExpression[callee.property.name='animate'][arguments.length>=2]",
+    message: "Use animateGently from @/lib/motion: it honours reduced motion (AI-598).",
+  },
+];
+const USE_ACTION_BUTTON =
+  "Use ActionButton from @/components/ui/action-button: it shows pending, done and the error where Andy clicked (AI-447, AI-1128). An exception needs an eslint-disable comment with the reason.";
+// AI-1128: in screens and components, every write starts from ActionButton, whether a click
+// starts it inline, through a named handler, a form's submit or a callback prop.
+// A member read (`save.mutate(…)`, `onClick={save.mutate}`, `const go = save.mutate`) or a
+// destructured one (`const { mutate } = useSave()`) all count, so an alias can't slip past.
+const WRITE_NAME = "/^mutate(Async)?$/";
+const WRITE = `:matches(MemberExpression[property.name=${WRITE_NAME}], ObjectPattern > Property[key.name=${WRITE_NAME}])`;
+// A control that saves on change (a switch, select, segmented pick, or a field saved on blur) is
+// not a button (AI-1128's out of scope): a write inside its change handler passes, in any file.
+const ON_CHANGE = "JSXAttribute[name.name=/^on(Change|CheckedChange|ValueChange|Blur)$/]";
+const ANY_WRITE = `${WRITE}:not(${ON_CHANGE} *)`;
+
 export default [
   ...strictPreset({
     rootDir: import.meta.dirname,
@@ -108,22 +132,22 @@ export default [
     rules: {
       "no-restricted-syntax": [
         "error",
-        {
-          selector: "Property[key.name='behavior'][value.value='smooth']",
-          message:
-            "Use scrollIntoViewGently from @/lib/motion: it honours reduced motion (AI-598).",
-        },
-        {
-          selector: "CallExpression[callee.property.name='animate'][arguments.length>=2]",
-          message: "Use animateGently from @/lib/motion: it honours reduced motion (AI-598).",
-        },
-        {
-          // AI-447: a click that starts a write always shows pending, done and the API's error.
-          selector:
-            "JSXAttribute[name.name='onClick'] CallExpression[callee.property.name=/^mutate(Async)?$/]",
-          message:
-            "Use ActionButton from @/components/ui/action-button: it shows pending, done and the error where Andy clicked (AI-447). An exception needs an eslint-disable comment with the reason.",
-        },
+        ...MOTION,
+        // AI-447: a click that starts a write always shows pending, done and the API's error.
+        { selector: `JSXAttribute[name.name='onClick'] ${ANY_WRITE}`, message: USE_ACTION_BUTTON },
+      ],
+    },
+  },
+  {
+    // AI-1128: the same, for writes started anywhere in a screen or component. This block
+    // replaces the one above for these files (a later rule's options win), so it repeats MOTION.
+    files: ["apps/web/src/components/**/*.tsx", "apps/web/src/pages/**/*.tsx"],
+    ignores: ["apps/web/src/**/*.test.tsx", "apps/web/src/components/ui/action-button.tsx"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        ...MOTION,
+        { selector: ANY_WRITE, message: USE_ACTION_BUTTON },
       ],
     },
   },

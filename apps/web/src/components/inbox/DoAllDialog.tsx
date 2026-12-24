@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { InlineMarkdown } from "@/components/Markdown";
 import type { AutopilotSubject, DoAllCluster, DoAllPreview, DoAllResult } from "@andy/contracts";
 import { doAllLabel } from "@andy/domain";
 import { QueryError } from "@/components/Status";
 import { TicketKey } from "@/components/TicketKey";
 import { Button } from "@/components/ui/button";
+import { ActionButton } from "@/components/ui/action-button";
 import {
   Dialog,
   DialogContent,
@@ -13,7 +14,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { errorText } from "@/lib/api";
 import { useDoAllPreview, useDoAllRun, useUndoDoAll } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
@@ -70,13 +70,13 @@ function PreviewList({ preview, label }: { preview: DoAllPreview; label: string 
 function ResultRow({
   result: r,
   undone,
-  undoing,
-  onUndo,
+  undo,
+  onUndone,
 }: {
   result: DoAllResult;
   undone: boolean;
-  undoing: boolean;
-  onUndo: (actionId: string) => void;
+  undo: ReturnType<typeof useUndoDoAll>;
+  onUndone: (actionId: string) => void;
 }) {
   return (
     <li className="flex items-start gap-2 px-3 py-2">
@@ -98,16 +98,38 @@ function ResultRow({
         </p>
       </div>
       {r.actionId && !undone && (
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={undoing}
-          onClick={() => r.actionId && onUndo(r.actionId)}
-        >
-          Undo
-        </Button>
+        <UndoButton projectId={r.projectId} actionId={r.actionId} undo={undo} onUndone={onUndone} />
       )}
     </li>
+  );
+}
+
+/** A done row's Undo: the row's label turns to Undone; a refusal shows beside the button. */
+function UndoButton({
+  projectId,
+  actionId,
+  undo,
+  onUndone,
+}: {
+  projectId: string;
+  actionId: string;
+  undo: ReturnType<typeof useUndoDoAll>;
+  onUndone: (actionId: string) => void;
+}) {
+  return (
+    <span className="flex flex-col items-end gap-1">
+      <ActionButton
+        mutation={undo}
+        variables={{ projectId, actionId }}
+        pending="Undoing…"
+        done={false}
+        onDone={() => onUndone(actionId)}
+        variant="outline"
+        size="sm"
+      >
+        Undo
+      </ActionButton>
+    </span>
   );
 }
 
@@ -152,20 +174,47 @@ const descriptionOf = (cluster: DoAllCluster | null, hasResults: boolean) =>
         ? RESULTS_TEXT
         : PREVIEW_TEXT;
 
+/** Runs the group's acting rows (AI-1128: through the shared button, with pending and error). */
+function RunButton({
+  cluster,
+  projectId,
+  acting,
+  run,
+  label,
+}: {
+  cluster: DoAllCluster;
+  projectId: string | null;
+  acting: DoAllPreview["rows"];
+  run: ReturnType<typeof useDoAllRun>;
+  label: string;
+}) {
+  const pins: Record<string, string> = {};
+  for (const r of acting) if (r.pin) pins[r.subject.id] = r.pin;
+  const ids = acting.map((r) => r.subject.id);
+  return (
+    <ActionButton
+      mutation={run}
+      variables={
+        Object.keys(pins).length ? { cluster, projectId, ids, pins } : { cluster, projectId, ids }
+      }
+      disabled={ids.length === 0 || !label}
+      pending="Running…"
+      done={false}
+    >
+      {`${label}: ${ids.length}`}
+    </ActionButton>
+  );
+}
+
 function Footer({
   done,
-  label,
-  count,
-  running,
   onClose,
-  onStart,
+  start,
 }: {
   done: boolean;
-  label: string;
-  count: number;
-  running: boolean;
   onClose: () => void;
-  onStart: () => void;
+  /** The button that runs the group, with its pending state and error. */
+  start: ReactNode;
 }) {
   return (
     <DialogFooter>
@@ -176,9 +225,7 @@ function Footer({
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button disabled={count === 0 || running || !label} onClick={onStart}>
-            {running ? "Running…" : `${label}: ${count}`}
-          </Button>
+          {start}
         </>
       )}
     </DialogFooter>
@@ -214,20 +261,6 @@ export function DoAllDialog({
     setUndone(new Set());
     onClose();
   };
-  const undoOne = (projectOf: string, actionId: string) =>
-    undo.mutate(
-      { projectId: projectOf, actionId },
-      { onSuccess: () => setUndone((s) => new Set([...s, actionId])) },
-    );
-  const start = () => {
-    if (!cluster) return;
-    const pins: Record<string, string> = {};
-    for (const r of acting) if (r.pin) pins[r.subject.id] = r.pin;
-    const ids = acting.map((r) => r.subject.id);
-    run.mutate(
-      Object.keys(pins).length ? { cluster, projectId, ids, pins } : { cluster, projectId, ids },
-    );
-  };
 
   return (
     <Dialog open={cluster !== null} onOpenChange={(open) => !open && close()}>
@@ -256,21 +289,26 @@ export function DoAllDialog({
                 key={r.subject.id}
                 result={r}
                 undone={r.actionId !== null && undone.has(r.actionId)}
-                undoing={undo.isPending}
-                onUndo={(id) => undoOne(r.projectId, id)}
+                undo={undo}
+                onUndone={(id) => setUndone((s) => new Set([...s, id]))}
               />
             ))}
           </ul>
         )}
-        {run.error && <p className="text-sm text-destructive">{errorText(run.error)}</p>}
-        {undo.error && <p className="text-sm text-destructive">{errorText(undo.error)}</p>}
         <Footer
           done={results !== null}
-          label={label}
-          count={acting.length}
-          running={run.isPending}
           onClose={close}
-          onStart={start}
+          start={
+            cluster && (
+              <RunButton
+                cluster={cluster}
+                projectId={projectId}
+                acting={acting}
+                run={run}
+                label={label}
+              />
+            )
+          }
         />
       </DialogContent>
     </Dialog>

@@ -131,6 +131,7 @@ export function useIdeaDecisions(projectId: string, tickets: readonly BoardTicke
     if (ids.length === 0 || busy) return;
     setBusy(true);
     leave(ids);
+    // eslint-disable-next-line no-restricted-syntax -- a keyboard and drag decision in batches of 20: the cards leave at once and a toast gives the result, Undo and any failure
     const result = await inParts(ids, (part) => upNext.mutateAsync(part));
     hide([...result.skipped.map((x) => x.ticketId), ...result.failed], false);
     setBusy(false);

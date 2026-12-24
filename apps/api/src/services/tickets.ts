@@ -11,9 +11,9 @@ import {
   weeklyRegressionFiler,
 } from "@andy/domain";
 import { InMemoryFileLeaseStore } from "@andy/contracts";
-import { gitHubLimit } from "./github/call-meter";
-import type { MergeContext, dispatchServices } from "./services-dispatch";
-import { PLATFORM_PROJECT_ID } from "./services-types";
+import { gitHubLimit } from "../github/call-meter";
+import type { MergeContext, dispatchServices } from "./dispatch";
+import { PLATFORM_PROJECT_ID } from "./types";
 
 export type DispatchContext = MergeContext & ReturnType<typeof dispatchServices>;
 

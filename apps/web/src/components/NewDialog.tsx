@@ -5,7 +5,7 @@ import { fallbackSort } from "@andy/domain";
 import { MarkdownTextarea } from "@/components/MarkdownTextarea";
 import { saveLastProject, useProjectChoice } from "@/components/NewProjectField";
 import { RefineStep, StartStep, useToastCreated } from "@/components/NewTicketSteps";
-import { QueryError } from "@/components/Status";
+import { ActionButton } from "@/components/ui/action-button";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -188,26 +188,8 @@ function DescribeWork(props: {
     <form
       aria-label="Describe the work"
       className="grid gap-3"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (!canSubmit) return;
-        const typed = text.trim();
-        sort.mutate(
-          { projectId, text: typed },
-          {
-            onSuccess: (draft) => props.onSorted({ projectId, draft }),
-            // A refusal (no access, no project, bad text) stays here with its error; a network
-            // or server failure goes on with Andy's text, so New never blocks on Claude.
-            onError: (err) => {
-              if (err instanceof ApiError && err.status < 500) return;
-              props.onSorted({
-                projectId,
-                draft: fallbackSort(typed, `couldn't draft it (${errorText(err)}).`),
-              });
-            },
-          },
-        );
-      }}
+      // ActionButton starts the write; Enter in a field clicks it (AI-1128).
+      onSubmit={(e) => e.preventDefault()}
     >
       {field}
       <Field label="What do you want done?">
@@ -225,16 +207,30 @@ function DescribeWork(props: {
         change turns them into milestones and epics.
       </p>
       {error}
-      {sort.error instanceof ApiError && sort.error.status < 500 && (
-        <QueryError error={sort.error} />
-      )}
       <DialogFooter>
         <Button type="button" variant="ghost" onClick={props.cancel}>
           Cancel
         </Button>
-        <Button type="submit" disabled={!canSubmit}>
-          {sort.isPending ? "Drafting…" : "Continue"}
-        </Button>
+        <ActionButton
+          type="submit"
+          mutation={sort}
+          variables={{ projectId, text: text.trim() }}
+          pending="Drafting…"
+          done={false}
+          disabled={!canSubmit}
+          onDone={(draft) => props.onSorted({ projectId, draft })}
+          // A refusal (no access, no project, bad text) stays here with its error; a network
+          // or server failure goes on with Andy's text, so New never blocks on Claude.
+          onFailed={(err) => {
+            if (err instanceof ApiError && err.status < 500) return;
+            props.onSorted({
+              projectId,
+              draft: fallbackSort(text.trim(), `couldn't draft it (${errorText(err)}).`),
+            });
+          }}
+        >
+          Continue
+        </ActionButton>
       </DialogFooter>
     </form>
   );
@@ -267,35 +263,26 @@ function DescribeStep(props: {
   const [epicId, setEpicId] = useState("");
   // AI-1150: marked Urgent as it is made; the history records it like an edit.
   const [urgent, setUrgent] = useState(false);
-  // Which button submitted: Save to Ideas ends here, Next goes on to Refine.
-  const [then, setThen] = useState<"save" | "next">("next");
 
   // An epic from another project never goes with the ticket.
   useEffect(() => setEpicId(""), [projectId]);
 
   const canSubmit = projectId !== "" && title.trim() !== "" && !create.isPending;
+  const fields = {
+    projectId,
+    title: title.trim(),
+    body,
+    parentId: epicId || null,
+    upNext: false,
+    urgent,
+  };
 
   return (
     <form
       aria-label="New ticket"
       className="grid gap-3"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (!canSubmit) return;
-        const by = e.nativeEvent.submitter?.getAttribute("value");
-        const next = by === "save" ? "save" : "next";
-        setThen(next);
-        create.mutate(
-          { projectId, title: title.trim(), body, parentId: epicId || null, upNext: false, urgent },
-          {
-            onSuccess: (ticket) => {
-              saveLastProject(projectId);
-              if (next === "save") props.onSaved(ticket);
-              else props.onNext(ticket);
-            },
-          },
-        );
-      }}
+      // The two ActionButtons start the write; Enter in a field clicks the first (AI-1128).
+      onSubmit={(e) => e.preventDefault()}
     >
       {field}
       <Field label="Title">
@@ -321,17 +308,39 @@ function DescribeStep(props: {
         Next, Claude refines it with you in seconds; or save it to Ideas now.
       </p>
       {error}
-      {create.error && <QueryError error={create.error} />}
       <DialogFooter>
         <Button type="button" variant="ghost" onClick={props.cancel}>
           Cancel
         </Button>
-        <Button type="submit" variant="outline" value="save" disabled={!canSubmit}>
+        <ActionButton
+          type="submit"
+          variant="outline"
+          mutation={create}
+          variables={fields}
+          pending="Saving…"
+          done={false}
+          disabled={!canSubmit}
+          onDone={(ticket) => {
+            saveLastProject(projectId);
+            props.onSaved(ticket);
+          }}
+        >
           Save to Ideas
-        </Button>
-        <Button type="submit" value="next" disabled={!canSubmit}>
-          {create.isPending && then === "next" ? "Creating…" : "Next: refine"}
-        </Button>
+        </ActionButton>
+        <ActionButton
+          type="submit"
+          mutation={create}
+          variables={fields}
+          pending="Creating…"
+          done={false}
+          disabled={!canSubmit}
+          onDone={(ticket) => {
+            saveLastProject(projectId);
+            props.onNext(ticket);
+          }}
+        >
+          Next: refine
+        </ActionButton>
       </DialogFooter>
     </form>
   );

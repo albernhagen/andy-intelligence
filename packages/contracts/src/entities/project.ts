@@ -71,16 +71,6 @@ export const Project = z.object({
    */
   autopilot: z.boolean().default(true),
   /**
-   * Auto-plan (AI-546, ADR-0209): the current approved milestone's epics and their breakdowns
-   * are drafted on their own, capped per day; drafts wait for Andy. On for new projects.
-   */
-  ...projectAutoPlanFields,
-  /**
-   * Weekly system reviews (AI-588, ADR-0221): architecture, design and product, each on by default
-   * and switched off per project. Stored before AI-588: every type on.
-   */
-  ...projectSystemReviewFields,
-  /**
    * The build dispatcher takes Ready tickets on its own, top of the order first (ADR-0063);
    * default off: Andy turns it on per project.
    */
@@ -104,16 +94,6 @@ export const Project = z.object({
    * mapping (`effectiveMergeMode`); new projects start at `all-clean` (Autopilot, ADR-0277).
    */
   mergeMode: MergeMode.nullable().default(null),
-  ...projectDispatchFields,
-  ...projectNotifyFields,
-  ...projectRefineChatFields,
-  ...projectOnboardingFields,
-  /** When each product and architecture section was last confirmed (AI-738, ADR-0272). */
-  ...projectSectionFields,
-  /** The plan change drafted from pending section edits (AI-774, ADR-0311). */
-  ...projectPlanChangeFields,
-  /** Ask for changes: the conversation and its proposed edits (AI-742, ADR-0318). */
-  ...projectSectionChatFields,
   /** Who does a ticket's work when it has no pick of its own (ADR-0082). */
   defaultWorker: Worker.default("agent"),
   // `executor` (ADR-0089, removed by AI-767): stored projects may still carry it; reads drop it.
@@ -121,8 +101,6 @@ export const Project = z.object({
   environments: EnvironmentPolicy.default("prod-only"),
   /** How it ships (AI-387); projects stored before it read as `none`, unrewritten. */
   deployKind: DeployKind.default("none"),
-  /** What agent tasks and the executor run as the project's checks (AI-670, ADR-0240). */
-  ...projectCheckCommandFields,
   /**
    * The project's own spend caps (AI-249: M10.8); each can only lower the global cap, and a
    * missing field takes the global value. Projects stored before it read as `{}`, unrewritten.
@@ -133,6 +111,29 @@ export const Project = z.object({
    * itself lives in its own store; this stamp tells readers when to fetch it again.
    */
   logoUpdatedAt: Timestamp.nullable().default(null),
+  // Feature field fragments (AI-1207): one per line, sorted by name; a new feature adds its own line.
+  /**
+   * Auto-plan (AI-546, ADR-0209): the current approved milestone's epics and their breakdowns
+   * are drafted on their own, capped per day; drafts wait for Andy. On for new projects.
+   */
+  ...projectAutoPlanFields,
+  /** What agent tasks and the executor run as the project's checks (AI-670, ADR-0240). */
+  ...projectCheckCommandFields,
+  ...projectDispatchFields,
+  ...projectNotifyFields,
+  ...projectOnboardingFields,
+  /** The plan change drafted from pending section edits (AI-774, ADR-0311). */
+  ...projectPlanChangeFields,
+  ...projectRefineChatFields,
+  /** Ask for changes: the conversation and its proposed edits (AI-742, ADR-0318). */
+  ...projectSectionChatFields,
+  /** When each product and architecture section was last confirmed (AI-738, ADR-0272). */
+  ...projectSectionFields,
+  /**
+   * Weekly system reviews (AI-588, ADR-0221): architecture, design and product, each on by default
+   * and switched off per project. Stored before AI-588: every type on.
+   */
+  ...projectSystemReviewFields,
 });
 export type Project = z.infer<typeof Project>;
 

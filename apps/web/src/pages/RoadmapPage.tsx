@@ -270,6 +270,7 @@ function MilestoneList({
         busy={reorder.isPending}
         onMove={(id, to, shown) => {
           const writes = milestoneReorder(shown, id, to);
+          // eslint-disable-next-line no-restricted-syntax -- drag reorder: the list shows the move and a refusal
           return writes.length === 0 ? null : reorder.mutateAsync(writes);
         }}
         row={(m, rowReorder) => (

@@ -245,6 +245,7 @@ function AcceptAllSuggested(props: {
     try {
       for (const q of suggested) {
         // AI-1055: one question each; a sibling's own suggestion may differ (R-AI-1055).
+        // eslint-disable-next-line no-restricted-syntax -- answers each question in turn, one refetch after: the card shows busy, the error and a toast
         await answer.mutateAsync({ questionId: q.id, answer: q.suggestedAnswer ?? "" });
         done++;
       }

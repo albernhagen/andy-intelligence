@@ -118,9 +118,7 @@ export function NeedsYouWhy({ ticket, chat = true }: { ticket: Ticket; chat?: bo
               (action.kind === "move" && move.isPending) ||
               (action.kind === "platform_fix" && (fixPlatform.isPending || fixPlatform.isSuccess))
             }
-            onStart={(step) => start.mutate({ step })}
-            onFixPlatform={() => fixPlatform.mutate()}
-            onMove={() => move.mutate(doneMove(ticket, deploys))}
+            writes={{ start, move: { mutation: move, to: doneMove(ticket, deploys) }, fixPlatform }}
           />
         )}
         {taskId && (
@@ -146,14 +144,7 @@ export function NeedsYouWhy({ ticket, chat = true }: { ticket: Ticket; chat?: bo
         ))}
         {chat && <ChatAboutThis projectId={ticket.projectId} anchor={`ticket:${ticket.key}`} />}
       </div>
-      {queuedMessage(start.data) && (
-        <p role="status" className="text-muted-foreground">
-          {queuedMessage(start.data)}.
-        </p>
-      )}
       <FixFiled fix={fixPlatform.data?.fix} error={fixPlatform.error} />
-      {start.error && <QueryError error={start.error} />}
-      {move.error && <QueryError error={move.error} />}
     </section>
   );
 }
@@ -241,21 +232,24 @@ function HeldList({
 /** The ticket page's fields (description, lists, details): an epic's "Fill the missing fields" (AI-656). */
 export const TICKET_FIELDS_ID = "fields";
 
+/** The writes the box's primary may start; each button shows its own pending and error (AI-1128). */
+interface PrimaryWrites {
+  start: ReturnType<typeof useStartRun>;
+  move: { mutation: ReturnType<typeof useMoveTicket>; to: ReturnType<typeof doneMove> };
+  fixPlatform: ReturnType<typeof useFixPlatform>;
+}
+
 /** The box's one filled primary button (AI-533). */
 function Primary({
   ticket,
   action,
   disabled,
-  onStart,
-  onMove,
-  onFixPlatform,
+  writes,
 }: {
   ticket: Ticket;
   action: NeedsYouAction;
   disabled: boolean;
-  onStart: (step: "refine" | "build") => void;
-  onMove: () => void;
-  onFixPlatform: () => void;
+  writes: PrimaryWrites;
 }): React.JSX.Element | null {
   const cls = "max-sm:w-full";
   // Each of these calls the API for the ticket. A new action kind handled neither here nor in
@@ -264,34 +258,12 @@ function Primary({
     return <TicketActionButton ticket={ticket} action={action} className={cls} />;
   switch (action.kind) {
     case "start":
-      return (
-        <Button
-          type="button"
-          size="sm"
-          className={cls}
-          disabled={disabled}
-          onClick={() => onStart(action.step)}
-        >
-          {action.label}
-        </Button>
-      );
+    case "platform_fix":
+    case "move":
+      return <PrimaryWrite ticket={ticket} action={action} disabled={disabled} writes={writes} />;
     case "accept_assumption":
       // Beside its question, in `HeldList`.
       return null;
-    case "platform_fix":
-      return (
-        <Button type="button" size="sm" className={cls} disabled={disabled} onClick={onFixPlatform}>
-          {action.label}
-        </Button>
-      );
-    case "move":
-      // A Done or Cancelled ticket has nothing left to move.
-      if (ticket.stage === "done" || ticket.stage === "cancelled") return null;
-      return (
-        <Button type="button" size="sm" className={cls} disabled={disabled} onClick={onMove}>
-          {action.label}
-        </Button>
-      );
     case "link":
       return (
         <Button asChild size="sm" className={cls}>
@@ -343,6 +315,68 @@ function Primary({
       const unhandled: never = action;
       return unhandled;
     }
+  }
+}
+
+/** The primaries that start a write: start a task, have the platform fix it, move to Done. */
+function PrimaryWrite({
+  ticket,
+  action,
+  disabled,
+  writes,
+}: {
+  ticket: Ticket;
+  action: Extract<NeedsYouAction, { kind: "start" | "platform_fix" | "move" }>;
+  disabled: boolean;
+  writes: PrimaryWrites;
+}) {
+  const cls = "max-sm:w-full";
+  switch (action.kind) {
+    case "start":
+      return (
+        <ActionButton
+          mutation={writes.start}
+          variables={{ step: action.step }}
+          pending="Starting…"
+          done={(data) => (queuedMessage(data) ? `${queuedMessage(data)}.` : null)}
+          size="sm"
+          className={cls}
+          disabled={disabled}
+        >
+          {action.label}
+        </ActionButton>
+      );
+    case "platform_fix":
+      return (
+        // What it filed, or why it was refused, shows below in `FixFiled`.
+        <ActionButton
+          mutation={writes.fixPlatform}
+          pending="Filing…"
+          done={false}
+          showError={false}
+          size="sm"
+          className={cls}
+          disabled={disabled}
+        >
+          {action.label}
+        </ActionButton>
+      );
+    case "move":
+      // A Done or Cancelled ticket has nothing left to move.
+      if (ticket.stage === "done" || ticket.stage === "cancelled") return null;
+      return (
+        <ActionButton
+          mutation={writes.move.mutation}
+          variables={writes.move.to}
+          pending="Moving…"
+          done={false}
+          size="sm"
+          className={cls}
+          disabled={disabled}
+        >
+          {action.label}
+        </ActionButton>
+      );
   }
 }
 

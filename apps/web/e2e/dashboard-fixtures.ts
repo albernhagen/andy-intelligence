@@ -157,6 +157,12 @@ export const DASHBOARD: ProjectDashboard = {
         weeks: [null, 1.2, 1.1, 1.3, 1.0, 0.9, 0.95, 0.8, 0.85, 0.8, 0.75, 0.7],
         direction: "better",
       },
+      {
+        figure: "needsYouPerTicket",
+        better: "lower",
+        weeks: [null, 0.8, 0.9, 0.7, 0.75, 0.6, 0.5, 0.55, 0.4, 0.45, 0.35, 0.3],
+        direction: "better",
+      },
     ],
     failedByCause: [
       { cause: "checks_failed", count: 14 },

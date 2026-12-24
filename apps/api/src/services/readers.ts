@@ -18,23 +18,23 @@ import {
   pullRequestRef,
 } from "@andy/domain";
 import { InMemoryStageMoveStore } from "@andy/contracts";
-import { BaselineSettingsService } from "./github/baseline-settings";
+import { BaselineSettingsService } from "../github/baseline-settings";
 import {
   BEFORE_MERGE_DEADLINE_MS,
   ROLLOUT_DEADLINE_MS,
   SettingsRollout,
-} from "./github/settings-rollout";
-import { baselineDeviationsAudience } from "./github/baseline-deviations";
-import { systemReviewModelAudience } from "./github/system-review-model";
-import { actionsTokenVerifier } from "./github/token";
-import { SetupChecklistReader } from "./setup";
-import { BaselineDriftService } from "./github/baseline-drift";
-import { liveMainRed } from "./github/update-failures";
-import { NextActionsReader } from "./next-actions";
-import { RepoChoicesReader } from "./github/repo-choices";
-import { SpendSettingsService } from "./spend";
-import { ProjectLogoService } from "./project-logos";
-import type { ReadsContext, autopilotServices } from "./services-autopilot";
+} from "../github/settings-rollout";
+import { baselineDeviationsAudience } from "../github/baseline-deviations";
+import { systemReviewModelAudience } from "../github/system-review-model";
+import { actionsTokenVerifier } from "../github/token";
+import { SetupChecklistReader } from "../setup";
+import { BaselineDriftService } from "../github/baseline-drift";
+import { liveMainRed } from "../github/update-failures";
+import { NextActionsReader } from "../next-actions";
+import { RepoChoicesReader } from "../github/repo-choices";
+import { SpendSettingsService } from "../spend";
+import { ProjectLogoService } from "../project-logos";
+import type { ReadsContext, autopilotServices } from "./autopilot";
 
 export type AutopilotContext = ReadsContext & ReturnType<typeof autopilotServices>;
 

@@ -4,7 +4,7 @@ import { Markdown, InlineMarkdown } from "@/components/Markdown";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { errorText } from "@/lib/api";
+import { ActionButton } from "@/components/ui/action-button";
 import { useAnswerQuestion } from "@/lib/queries";
 import {
   QuestionContext,
@@ -67,13 +67,7 @@ export function QuestionCard({
       <QuestionContext question={question} />
 
       {question.status === "open" ? (
-        <form
-          className="space-y-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (answer.trim()) submit.mutate({ questionId: question.id, answer: answer.trim() });
-          }}
-        >
+        <form className="space-y-2" onSubmit={(e) => e.preventDefault()}>
           {question.choices.length > 0 ? (
             <ul aria-label="Options" className="space-y-1">
               {question.options.map((o) => (
@@ -105,20 +99,19 @@ export function QuestionCard({
               className="h-11 text-base sm:h-9 sm:text-sm"
             />
             {/* A per-question submit is outline: primary is the screen's one main action (design.md). */}
-            <Button
+            <ActionButton
               type="submit"
               variant="outline"
               className="h-11 sm:h-9"
-              disabled={!answer.trim() || submit.isPending}
+              mutation={submit}
+              variables={{ questionId: question.id, answer: answer.trim() }}
+              disabled={!answer.trim()}
+              pending="Answering…"
+              done={false}
             >
               Answer
-            </Button>
+            </ActionButton>
           </div>
-          {submit.error && (
-            <p role="alert" className="text-sm text-destructive">
-              {errorText(submit.error)}
-            </p>
-          )}
         </form>
       ) : (
         <div className="space-y-1 text-sm">

@@ -1,5 +1,6 @@
 import { Run, type RunStatus } from "../entities";
-import { NewRun, WorkTrackerError, type RunPatch } from "./index";
+import { NewRun, type RunPatch } from "./run-store";
+import { WorkTrackerError } from "./work-tracker";
 
 /**
  * Pure helpers shared by every RunStore adapter, so they build and change runs the same way.

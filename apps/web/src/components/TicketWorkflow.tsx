@@ -1,7 +1,7 @@
 import type { Ticket, Workflow, WorkflowDo } from "@andy/contracts";
 import { latestPullRequestLink, subjectWorkflow, ticketHref } from "@andy/domain";
 import { useEpicBreakdown } from "@/components/EpicBreakdown";
-import { QueryError } from "@/components/Status";
+import type { ButtonMutation } from "@/components/ui/action-button";
 import { WorkflowStrip } from "@/components/WorkflowStrip";
 import { useMilestones, useProjects, useRuns, useStartRun, useTickets } from "@/lib/queries";
 import { useEvents, useMoveTicket, useTicketQuestions } from "@/lib/ticket-queries";
@@ -54,22 +54,26 @@ export function TicketWorkflow({ ticket }: { ticket: Ticket }) {
     },
     new Date(),
   );
-  const doStep = (step: WorkflowDo) => {
-    if (step === "up_next") upNext.mutate({ ticketId: ticket.id, upNext: true });
-    else if (step === "done") move.mutate({ to: "done", force: false, reason: null });
-    else start.mutate({ step });
+  // The strip's button takes any of three writes; one write object lets it show their state.
+  const run: ButtonMutation<unknown, WorkflowDo> = {
+    mutate: (step, options) => {
+      /* eslint-disable no-restricted-syntax -- the ActionButton below starts these: this only picks the write for the step */
+      if (step === "up_next") upNext.mutate({ ticketId: ticket.id, upNext: true }, options);
+      else if (step === "done") move.mutate({ to: "done", force: false, reason: null }, options);
+      else start.mutate({ step }, options);
+      /* eslint-enable no-restricted-syntax */
+    },
+    isPending: upNext.isPending || start.isPending || move.isPending,
+    isSuccess: upNext.isSuccess || start.isSuccess || move.isSuccess,
+    error: upNext.error ?? start.error ?? move.error,
+    data: undefined,
   };
-  const error = upNext.error ?? start.error ?? move.error;
   return (
-    <div className="space-y-2">
-      <WorkflowStrip
-        workflow={withoutSelfLink(workflow, ticketHref(ticket.projectId, ticket.key))}
-        compact
-        onDo={doStep}
-        doing={upNext.isPending || start.isPending || move.isPending}
-      />
-      {error && <QueryError error={error} />}
-    </div>
+    <WorkflowStrip
+      workflow={withoutSelfLink(workflow, ticketHref(ticket.projectId, ticket.key))}
+      compact
+      run={run}
+    />
   );
 }
 
