@@ -214,6 +214,43 @@ describe("fileImprovePlatformTickets", () => {
     expect(out.every((p) => p.ticketKey)).toBe(true);
   });
 
+  it("GivenACreateThatLandedButErrored_WhenFiled_ThenItIsLinkedAndKeepsItsSlot", async () => {
+    const d = deps();
+    d.tickets.create.mockImplementationOnce(async (projectId: string, input: NewTicket) => {
+      created.push(input);
+      await tracker.createTicket(projectId, input, "system");
+      throw new Error("response timed out");
+    });
+    const [out] = await fileImprovePlatformTickets(d, medi, run, [problem()]);
+    expect(out?.ticketKey).toMatch(/^AI-\d+$/);
+
+    const more = await fileImprovePlatformTickets(deps(), medi, run, fixes(3));
+    expect(more.filter((p) => p.ticketKey)).toHaveLength(2);
+    expect(created).toHaveLength(3);
+  });
+
+  it("GivenTheCreateFailsAndTheRecheckCantBeRead_WhenFiled_ThenTheSlotStaysSpent", async () => {
+    const d = deps();
+    let broken = false;
+    d.tickets.create.mockImplementation(async () => {
+      broken = true;
+      throw new Error("down");
+    });
+    const listTickets = tracker.listTickets.bind(tracker);
+    const list = vi.spyOn(tracker, "listTickets").mockImplementation(async (...args) => {
+      if (broken) throw new Error("down");
+      return listTickets(...args);
+    });
+    for (let pass = 0; pass < 3; pass++) {
+      broken = false;
+      const [kept] = await fileImprovePlatformTickets(d, medi, run, [problem()]);
+      expect(kept?.ticketKey).toBe(null);
+    }
+    list.mockRestore();
+    const out = await fileImprovePlatformTickets(deps(), medi, run, fixes(1, "later"));
+    expect(out[0]?.ticketKey).toBe(null);
+  });
+
   it("GivenTheDailyCountCantBeRead_WhenFiled_ThenNoneIsFiled", async () => {
     vi.spyOn(slots, "takePlatformFeedbackSlot").mockRejectedValue(new Error("down"));
     const out = await fileImprovePlatformTickets(deps(), medi, run, [problem()]);

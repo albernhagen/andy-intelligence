@@ -115,6 +115,34 @@ function log(severity: "INFO" | "WARNING", message: string, fields: Record<strin
 }
 
 /**
+ * After a failed create (ADR-0563): the key of an open ticket with this title if the create did
+ * land (its response lost), which keeps the slot. Else the slot is given back, so each pass
+ * retrying a failing create can't spend the day's slots; an unreadable list keeps it (fail closed).
+ */
+async function settleFailedCreate(
+  deps: ImprovePlatformTicketDeps,
+  projectId: string,
+  day: string,
+  title: string,
+): Promise<string | null> {
+  let landed: string | null;
+  try {
+    const open = await openTickets(deps.tracker, deps.platformProjectId);
+    landed = open.find((t) => t.title === title)?.key ?? null;
+  } catch {
+    return null;
+  }
+  if (landed) return landed;
+  await deps.slots.releasePlatformFeedbackSlot(projectId, day).catch((e: unknown) =>
+    log("WARNING", "improve platform slot not given back", {
+      projectId,
+      error: e instanceof Error ? e.message : String(e),
+    }),
+  );
+  return null;
+}
+
+/**
  * Files one platform ticket per platform-scoped fix with no PR and no ticket yet. A problem an
  * open ticket already names files nothing and links that ticket. Returns the problems with
  * `ticketKey` set.
@@ -198,15 +226,12 @@ export async function fileImprovePlatformTickets(
         key: problem.key,
         error: err instanceof Error ? err.message : String(err),
       });
-      // Nothing filed: give the slot back, so each pass retrying a failing create can't spend
-      // the day's slots. Unlike a proposal's filing (ADR-0214 keeps its slot), a retry here first
-      // links an open ticket with the same title, so a create that did land is never filed twice.
-      await deps.slots.releasePlatformFeedbackSlot(project.id, day).catch((e: unknown) =>
-        log("WARNING", "improve platform slot not given back", {
-          projectId: project.id,
-          error: e instanceof Error ? e.message : String(e),
-        }),
-      );
+      const landed = await settleFailedCreate(deps, project.id, day, ticket.title);
+      if (landed) {
+        titles.set(ticket.title, landed);
+        out[i] = { ...problem, ticketKey: landed };
+        filed.push(landed);
+      }
     }
   }
   if (filed.length > 0) {
