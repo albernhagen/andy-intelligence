@@ -3,7 +3,6 @@ import type { Ticket } from "@andy/contracts";
 import { ActionButton } from "@/components/ui/action-button";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/input";
-import { QueryError } from "@/components/Status";
 import { useArchiveTicket, useCancelTicket } from "@/lib/ticket-queries";
 import { canArchive } from "@/lib/tickets";
 
@@ -18,7 +17,6 @@ export function CancelArchiveControls({ ticket }: { ticket: Ticket }) {
   const archive = useArchiveTicket(path);
   const [cancelling, setCancelling] = useState(false);
   const [reason, setReason] = useState("");
-  const pending = cancel.isPending || archive.isPending;
 
   return (
     <section aria-label="Cancel and archive" className="space-y-2">
@@ -60,26 +58,29 @@ export function CancelArchiveControls({ ticket }: { ticket: Ticket }) {
       {cancelling && (
         <form
           className="space-y-2 rounded-md border border-border p-3"
-          onSubmit={(e) => {
-            e.preventDefault();
-            cancel.mutate(
-              { reason: reason.trim() || null },
-              {
-                onSuccess: () => {
-                  setCancelling(false);
-                  setReason("");
-                },
-              },
-            );
-          }}
+          // The Cancel ticket button starts the write; Enter in the reason clicks it (AI-1128).
+          onSubmit={(e) => e.preventDefault()}
         >
           <Field label="Why cancel (optional)">
             <Input value={reason} onChange={(e) => setReason(e.target.value)} />
           </Field>
           <div className="flex gap-2">
-            <Button type="submit" size="sm" variant="outline" disabled={pending}>
+            <ActionButton
+              type="submit"
+              mutation={cancel}
+              variables={{ reason: reason.trim() || null }}
+              pending="Cancelling…"
+              done={false}
+              size="sm"
+              variant="outline"
+              disabled={archive.isPending}
+              onDone={() => {
+                setCancelling(false);
+                setReason("");
+              }}
+            >
               Cancel ticket
-            </Button>
+            </ActionButton>
             <Button type="button" size="sm" variant="outline" onClick={() => setCancelling(false)}>
               Keep it
             </Button>
@@ -87,7 +88,6 @@ export function CancelArchiveControls({ ticket }: { ticket: Ticket }) {
         </form>
       )}
 
-      {cancel.error && <QueryError error={cancel.error} />}
     </section>
   );
 }

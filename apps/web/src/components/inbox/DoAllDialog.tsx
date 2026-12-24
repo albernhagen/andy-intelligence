@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { InlineMarkdown } from "@/components/Markdown";
 import type { AutopilotSubject, DoAllCluster, DoAllPreview, DoAllResult } from "@andy/contracts";
 import { doAllLabel } from "@andy/domain";
 import { QueryError } from "@/components/Status";
 import { TicketKey } from "@/components/TicketKey";
 import { Button } from "@/components/ui/button";
+import { ActionButton } from "@/components/ui/action-button";
 import {
   Dialog,
   DialogContent,
@@ -13,7 +14,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { errorText } from "@/lib/api";
 import { useDoAllPreview, useDoAllRun, useUndoDoAll } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
@@ -70,13 +70,13 @@ function PreviewList({ preview, label }: { preview: DoAllPreview; label: string 
 function ResultRow({
   result: r,
   undone,
-  undoing,
-  onUndo,
+  undo,
+  onUndone,
 }: {
   result: DoAllResult;
   undone: boolean;
-  undoing: boolean;
-  onUndo: (actionId: string) => void;
+  undo: ReturnType<typeof useUndoDoAll>;
+  onUndone: (actionId: string) => void;
 }) {
   return (
     <li className="flex items-start gap-2 px-3 py-2">
@@ -98,16 +98,38 @@ function ResultRow({
         </p>
       </div>
       {r.actionId && !undone && (
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={undoing}
-          onClick={() => r.actionId && onUndo(r.actionId)}
-        >
-          Undo
-        </Button>
+        <UndoButton projectId={r.projectId} actionId={r.actionId} undo={undo} onUndone={onUndone} />
       )}
     </li>
+  );
+}
+
+/** A done row's Undo: the row's label turns to Undone; a refusal shows beside the button. */
+function UndoButton({
+  projectId,
+  actionId,
+  undo,
+  onUndone,
+}: {
+  projectId: string;
+  actionId: string;
+  undo: ReturnType<typeof useUndoDoAll>;
+  onUndone: (actionId: string) => void;
+}) {
+  return (
+    <span className="flex flex-col items-end gap-1">
+      <ActionButton
+        mutation={undo}
+        variables={{ projectId, actionId }}
+        pending="Undoing…"
+        done={false}
+        onDone={() => onUndone(actionId)}
+        variant="outline"
+        size="sm"
+      >
+        Undo
+      </ActionButton>
+    </span>
   );
 }
 
@@ -154,18 +176,13 @@ const descriptionOf = (cluster: DoAllCluster | null, hasResults: boolean) =>
 
 function Footer({
   done,
-  label,
-  count,
-  running,
   onClose,
-  onStart,
+  start,
 }: {
   done: boolean;
-  label: string;
-  count: number;
-  running: boolean;
   onClose: () => void;
-  onStart: () => void;
+  /** The button that runs the group, with its pending state and error. */
+  start: ReactNode;
 }) {
   return (
     <DialogFooter>

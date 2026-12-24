@@ -170,4 +170,43 @@ describe("ActionButton", () => {
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.queryByText("Saved #8")).toBeNull();
   });
+
+  it("GivenAWriteThatFails_WhenClicked_ThenOnFailedRunsAndTheErrorStillShows", async () => {
+    const onFailed = vi.fn();
+    function Failing() {
+      const save = useMutation({ mutationFn: () => Promise.reject(new Error("Offline")) });
+      return (
+        <ActionButton mutation={save} pending="Saving…" done="Saved" onFailed={onFailed}>
+          Save
+        </ActionButton>
+      );
+    }
+    show(<Failing />);
+
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    expect((await screen.findByRole("alert")).textContent).toBe("Offline");
+    expect(onFailed).toHaveBeenCalledWith(expect.objectContaining({ message: "Offline" }));
+  });
+
+  it("GivenASubmitButtonInAForm_WhenEnterIsPressedInAField_ThenTheButtonStartsTheWriteOnce", async () => {
+    const write = vi.fn((title: string) => Promise.resolve(title));
+    function Form() {
+      const save = useMutation({ mutationFn: write });
+      return (
+        <form onSubmit={(e) => e.preventDefault()}>
+          <input aria-label="Title" defaultValue="" />
+          <ActionButton type="submit" mutation={save} variables="Fix" pending="Saving…" done="Saved">
+            Save
+          </ActionButton>
+        </form>
+      );
+    }
+    show(<Form />);
+
+    await userEvent.type(screen.getByRole("textbox", { name: "Title" }), "x{Enter}");
+
+    expect((await screen.findByRole("status")).textContent).toBe("Saved");
+    expect(write).toHaveBeenCalledTimes(1);
+  });
 });

@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { DeployKind, EnvironmentPolicy, ReleaseRequest } from "@andy/contracts";
 import { promoteSource, type ReleaseCandidate } from "@andy/domain";
 import { Button } from "@/components/ui/button";
+import { ActionButton } from "@/components/ui/action-button";
 import {
   Dialog,
   DialogClose,
@@ -81,13 +82,6 @@ function Actions({ projectId, withDev }: { projectId: string; withDev: boolean }
       ? `Requested: ${promote.data.summary.replace(/\.$/, "")}. release.yml is running.`
       : null;
 
-  const confirm = () => {
-    if (!open) return;
-    promote.reset();
-    promote.mutate({ digest: open.digest });
-    setOpen(null);
-  };
-
   return (
     <section aria-label="Release actions" className="grid gap-2">
       {action !== null && (
@@ -147,9 +141,19 @@ function Actions({ projectId, withDev }: { projectId: string; withDev: boolean }
                 Cancel
               </Button>
             </DialogClose>
-            <Button type="button" onClick={confirm}>
+            {/* The dialog closes once the write settles; the line above says how it went. */}
+            <ActionButton
+              mutation={promote}
+              variables={{ digest: open?.digest ?? "" }}
+              pending="Promoting…"
+              done={false}
+              showError={false}
+              onDone={() => setOpen(null)}
+              onFailed={() => setOpen(null)}
+              disabled={!open}
+            >
               Promote
-            </Button>
+            </ActionButton>
           </DialogFooter>
         </DialogContent>
       </Dialog>
