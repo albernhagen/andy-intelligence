@@ -177,6 +177,12 @@ export const Ticket = z.object({
    */
   urgent: z.boolean().default(false),
   /**
+   * AI-1198 (ADR-0559): the ticket this one came from, by id, in the same project; a bug's
+   * source, so the dashboard can count bugs filed against merged tickets. Never the ticket
+   * itself. Null when none is named and on older documents.
+   */
+  sourceTicketId: Id.nullable().default(null),
+  /**
    * Epics only (AI-858, ADR-0367): the integrator's last pass or fail verdict and its run. A fail
    * keeps the epic from closing until a later run passes. Absent or null on older documents and
    * every other ticket; only the system writes it.

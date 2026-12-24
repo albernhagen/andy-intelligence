@@ -137,6 +137,12 @@ export function dashboardFigures(
     }
     const { green, known } = tasks.ciGreenFirstTry;
     const median = percentile(leadTimes, 0.5);
+    // AI-1198: bugs made this week whose source ticket was Done when the bug was made.
+    const bugsFromMerged = data.tickets.filter((t) => {
+      if (t.type !== "bug" || !t.sourceTicketId || !inWeek(t.createdAt)) return false;
+      const source = ticketsById.get(t.sourceTicketId);
+      return source !== undefined && stageAt(data, source, t.createdAt) === "done";
+    }).length;
     return {
       start: startIso,
       end: new Date(end).toISOString(),
@@ -160,6 +166,7 @@ export function dashboardFigures(
         fixTasks: tasks.byStep.find((s) => s.step === "fix")?.runs ?? 0,
         costUsd: tasks.cost.estimatedCostUsd,
         readyToDoneMedian: median,
+        bugsFromMerged,
       }),
     };
   });
@@ -188,23 +195,27 @@ function leadTimeHours(moves: readonly TicketEvent[], done: TicketEvent): number
   return round((Date.parse(done.createdAt) - Date.parse(started.createdAt)) / HOUR_MS, 1);
 }
 
-/**
- * Tickets per stage at `at`. A ticket with no history read hasn't changed since the window
- * began, so its current stage held all along; one with history replays its stage moves.
- */
+/** Tickets per stage at `at` (`stageAt`). */
 function stageCounts(data: DashboardData, at: string): Record<Stage, number> {
   const counts = Object.fromEntries(Stage.options.map((s) => [s, 0])) as Record<Stage, number>;
   for (const ticket of data.tickets) {
     // ADR-0164: an epic's stage follows its tickets, so counting it would count them twice.
     if (ticket.createdAt > at || ticket.type === "epic") continue;
-    const moves = (data.ticketEvents.get(ticket.id) ?? []).filter(
-      (e) => e.kind === "stage_changed",
-    );
-    let stage = moves.length > 0 ? asStage(moves[0]!.data.from) : ticket.stage;
-    for (const e of moves) if (e.createdAt <= at) stage = asStage(e.data.to) ?? stage;
+    const stage = stageAt(data, ticket, at);
     if (stage) counts[stage]++;
   }
   return counts;
+}
+
+/**
+ * A ticket's stage at `at`. With no history read it hasn't changed since the window began, so
+ * its current stage held all along; with history, its stage moves are replayed.
+ */
+function stageAt(data: DashboardData, ticket: Ticket, at: string): Stage | null {
+  const moves = (data.ticketEvents.get(ticket.id) ?? []).filter((e) => e.kind === "stage_changed");
+  let stage = moves.length > 0 ? asStage(moves[0]!.data.from) : ticket.stage;
+  for (const e of moves) if (e.createdAt <= at) stage = asStage(e.data.to) ?? stage;
+  return stage;
 }
 
 function asStage(value: unknown): Stage | null {

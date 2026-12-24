@@ -394,6 +394,54 @@ describe("dashboardFigures (AI-102)", () => {
   });
 });
 
+describe("dashboardFigures bugs against merged tickets (AI-1198)", () => {
+  const bug = (n: number, source: string | null, createdAt = WEEK2) =>
+    ticket(n, { type: "bug", sourceTicketId: source, createdAt, updatedAt: createdAt });
+
+  it("GivenBugsMadeThisWeek_WhenComputed_ThenOnlyThoseWhoseSourceWasDoneThenCount", () => {
+    const figures = dashboardFigures(
+      WINDOW,
+      data({
+        tickets: [
+          // Done before the window: no history read, its current stage held.
+          ticket(1, { stage: "done" }),
+          // Done during week 2, before bug 12 was made and after bug 11.
+          ticket(2, { stage: "done", updatedAt: WEEK2 }),
+          ticket(3, { stage: "in_progress" }),
+          bug(10, "t1"),
+          bug(11, "t2", "2026-11-09T06:00:00.000Z"),
+          bug(12, "t2", "2026-11-11T06:00:00.000Z"),
+          bug(13, "t3"),
+          bug(14, null),
+          // Made in week 1: counted there, not in week 2.
+          bug(15, "t1", WEEK1),
+          // Not a bug: a chore with a source doesn't count.
+          ticket(16, { type: "chore", sourceTicketId: "t1", createdAt: WEEK2 }),
+        ],
+        ticketEvents: new Map([["t2", [move("t2", "verifying", "done", WEEK2)]]]),
+      }),
+    );
+
+    expect(figures.weeks[0]!.outcomes!.bugsFromMerged).toEqual({ value: 1, gap: null });
+    expect(figures.weeks[1]!.outcomes!.bugsFromMerged).toEqual({ value: 2, gap: null });
+  });
+
+  it("GivenNoBugWithASource_WhenComputed_ThenTheRowIsZero", () => {
+    const figures = dashboardFigures(WINDOW, data({ tickets: [bug(10, null)] }));
+
+    expect(figures.weeks[1]!.outcomes!.bugsFromMerged).toEqual({ value: 0, gap: null });
+  });
+
+  it("GivenCappedStageMoves_WhenComputed_ThenTheRowIsNotRead", () => {
+    const figures = dashboardFigures(
+      WINDOW,
+      data({ tickets: [ticket(1, { stage: "done" }), bug(10, "t1")], partial: ["leadTime"] }),
+    );
+
+    expect(figures.weeks[1]!.outcomes!.bugsFromMerged).toEqual({ value: null, gap: "not_read" });
+  });
+});
+
 class CappedRunStore extends InMemoryRunStore {
   override async listEndedBetween(projectId: string, from: string, to: string, limit: number) {
     return { ...(await super.listEndedBetween(projectId, from, to, limit)), complete: false };

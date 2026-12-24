@@ -25,9 +25,10 @@ const COLUMNS: { field: keyof WeekOutcomes; label: string; format: (n: number) =
 
 /** Short text in the cell; the full reason sits under the table. */
 const GAP: Record<OutcomeGap, { short: string; reason: string }> = {
+  // AI-1198: no longer computed; only an answer cached before that change carries it.
   no_source: {
-    short: "No source",
-    reason: "No source: nothing stored records it (a bug has no link to the ticket it came from).",
+    short: "Not read yet",
+    reason: "Not read yet: this number comes from an older saved answer; reload in a few minutes.",
   },
   nothing_merged: {
     short: "Nothing merged",

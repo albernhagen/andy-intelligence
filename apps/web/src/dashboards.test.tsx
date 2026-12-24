@@ -151,9 +151,11 @@ describe("dashboards page", () => {
     expect(rows.map((r) => within(r).getByRole("link").textContent)).toEqual(["AI", "BB"]);
     expect(within(rows[1]!).getAllByRole("cell")).toHaveLength(8);
     expect(within(rows[1]!).getByRole("link").getAttribute("href")).toBe("/p/bb/insights/metrics");
+    // AI-1198: no bug with a source ticket: the row counts 0, not unavailable.
+    expect(within(rows[0]!).getAllByRole("cell")[4]!.textContent).toBe("0");
     // A number with no data says unavailable, and why.
-    expect(within(rows[0]!).getByText("Unavailable: no source")).toBeTruthy();
-    expect(within(outcomes).getByText(/a bug has no link to the ticket it came from/)).toBeTruthy();
+    expect(within(rows[0]!).getAllByText("Unavailable: nothing merged").length).toBeGreaterThan(0);
+    expect(within(outcomes).getByText(/Nothing merged: no PR or ticket merged/)).toBeTruthy();
   });
 
   it("GivenAProject_WhenItsDashboardOpens_ThenItsOwnOutcomeLineShows", async () => {

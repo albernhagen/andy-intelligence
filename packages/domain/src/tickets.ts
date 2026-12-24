@@ -118,6 +118,8 @@ export interface Overview {
 /** How many history events `status` returns, newest last. */
 export const RECENT_EVENTS = 5;
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /**
  * Ticket rules on top of a WorkTracker: stage machine, Ready checklist, Needs-you flag.
  * Derived fields (dorStatus, needsAttention) are written as a follow-up update by "system"; that
@@ -139,10 +141,12 @@ export class TicketService extends TicketQuestions {
     if (urgent) requireCan(actor, "mark_urgent", projectId);
     await this.checkMergeModeOverride(projectId, parsed.overrides?.mergeMode);
     const parentId = parsed.parentId && (await this.parentIdOf(projectId, parsed.parentId));
+    const sourceTicketId =
+      parsed.sourceTicketId && (await this.sourceIdOf(projectId, parsed.sourceTicketId, null));
     const dorStatus = checkDor(parsed, 0).met ? "met" : "not_met";
     const created = await this.tracker.createTicket(
       projectId,
-      { ...parsed, parentId, dorStatus },
+      { ...parsed, parentId, sourceTicketId, dorStatus },
       actor,
     );
     // AI-1150: an ordinary edit, so the history records who marked it, as on the ticket page.
@@ -163,6 +167,22 @@ export class TicketService extends TicketQuestions {
     if (!found) throw new DomainError("invalid_reference", `${parent} is not in this project`);
     if (found.type !== "epic") {
       throw new DomainError("invalid_reference", `${found.key} is not an epic`);
+    }
+    return found.id;
+  }
+
+  /**
+   * AI-1198: a ticket's source, given as a key or an id: the id of a ticket in the same project
+   * other than `self`, or a refusal before anything is written.
+   */
+  private async sourceIdOf(projectId: string, source: string, self: string | null) {
+    const found =
+      // Ticket ids are UUIDs: anything else is never read as a storage path.
+      (UUID.test(source) ? await this.tracker.getTicket(projectId, source) : null) ??
+      (projectOfKey(source) !== null ? await this.tracker.getTicketByKey(projectId, source) : null);
+    if (!found) throw new DomainError("invalid_reference", `${source} is not in this project`);
+    if (found.id === self) {
+      throw new DomainError("invalid_reference", `${found.key} can't be its own source`);
     }
     return found.id;
   }
@@ -339,6 +359,10 @@ export class TicketService extends TicketQuestions {
     }
     if (fields.blockedBy) {
       fields = { ...fields, blockedBy: await this.checkedBlockers(current, fields.blockedBy) };
+    }
+    if (fields.sourceTicketId) {
+      const sourceTicketId = await this.sourceIdOf(projectId, fields.sourceTicketId, current.id);
+      fields = { ...fields, sourceTicketId };
     }
     const merged = { ...current, ...stripUndefined(fields) };
     const badOutcome = outcomeProblem(merged) ?? needsCheckProblem(merged);
