@@ -1958,11 +1958,6 @@
       "count": 1
     }
   },
-  "packages/store/src/config-change-store.ts": {
-    "reads/bounded": {
-      "count": 1
-    }
-  },
   "packages/store/src/converter.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
@@ -1971,11 +1966,6 @@
   "packages/store/src/notify-flush-queue.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
-    }
-  },
-  "packages/store/src/run-store.ts": {
-    "reads/bounded": {
-      "count": 2
     }
   },
   "packages/store/src/spend-ledger.ts": {
@@ -1999,9 +1989,6 @@
   "packages/store/src/work-tracker.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
-    },
-    "reads/bounded": {
-      "count": 9
     }
   },
   "platform/actions/image-scan/compare.mjs": {

@@ -8,7 +8,12 @@ import {
 } from "../entities/config-proposals";
 import { WorkTrackerError } from "../ports";
 import { CONFIG_CHANGE_LIST_MAX, GLOBAL_ENTITY_ID } from "../ports/config-changes";
-import { appendedReason, rerecorded, reopened } from "../ports/config-proposals";
+import {
+  CONFIG_CHANGE_DECISION_READ_MAX,
+  appendedReason,
+  rerecorded,
+  reopened,
+} from "../ports/config-proposals";
 import type {
   ConfigChangeDecision,
   ConfigChangeStore,
@@ -118,9 +123,11 @@ export class InMemoryConfigChangeStore implements ConfigChangeStore {
   }
 
   async latestDecision(dedupeKey: string): Promise<ConfigChange | null> {
-    const decided = [...this.changes.values()].filter(
-      (c) => c.dedupeKey === dedupeKey && c.decidedAt !== null,
-    );
+    // The adapter's cap, taken before the decided filter, as its query reads them.
+    const decided = [...this.changes.values()]
+      .filter((c) => c.dedupeKey === dedupeKey)
+      .slice(0, CONFIG_CHANGE_DECISION_READ_MAX)
+      .filter((c) => c.decidedAt !== null);
     const latest = decided.sort((a, b) => (b.decidedAt ?? "").localeCompare(a.decidedAt ?? ""))[0];
     return latest ? structuredClone(latest) : null;
   }

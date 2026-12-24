@@ -1,5 +1,6 @@
+import { RUN_LIST_READ_MAX, buildRun, type NewRun } from "@andy/contracts";
 import { runStoreContract } from "@andy/contracts/testing";
-import { describe, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createFirestore } from "./firestore";
 import { FirestoreRunStore } from "./run-store";
 
@@ -23,6 +24,38 @@ if (process.env.FIRESTORE_EMULATOR_HOST) {
   const db = createFirestore("demo-andy-intelligence");
   runStoreContract("firestore (emulator)", async () => new FirestoreRunStore(db), {
     raceTimeoutMs: EMULATOR_RACE_TIMEOUT_MS,
+  });
+
+  describe("FirestoreRunStore read cap (AI-1079)", () => {
+    it("GivenMoreRunsThanTheCap_WhenListedForTheTicket_ThenTheCapIsReturnedAndAWarningLogged", async () => {
+      const projectId = `cap${crypto.randomUUID().slice(0, 8)}`;
+      const input: NewRun = {
+        projectId,
+        ticketId: "t1",
+        step: "refine",
+        route: { harness: "claude-code", provider: "claude-sub", model: "sonnet" },
+        tier: null,
+        deadline: "2026-11-04T13:00:00.000Z",
+        prompt: "Read the ticket.",
+        maxTurns: 30,
+      };
+      // Written straight to the store in batches of 500 (Firestore's batch limit).
+      for (let start = 0; start <= RUN_LIST_READ_MAX; start += 500) {
+        const batch = db.batch();
+        for (let i = start; i < Math.min(start + 500, RUN_LIST_READ_MAX + 1); i++) {
+          const run = buildRun(input, `${projectId}-${i}`, new Date());
+          batch.set(db.collection("runs").doc(run.id), run);
+        }
+        await batch.commit();
+      }
+      const log = vi.spyOn(console, "log").mockImplementation(() => {});
+
+      const runs = await new FirestoreRunStore(db).listForTicket(projectId, "t1");
+
+      expect(runs).toHaveLength(RUN_LIST_READ_MAX);
+      expect(log).toHaveBeenCalledWith(expect.stringContaining("reached its read cap"));
+      log.mockRestore();
+    }, 30_000);
   });
 } else {
   describe("RunStore contract: firestore", () => {

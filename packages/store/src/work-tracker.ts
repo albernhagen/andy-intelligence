@@ -11,6 +11,9 @@ import {
   Stage,
   WorkTrackerError,
   AdrHold,
+  QUESTION_LIST_READ_MAX,
+  TICKET_EVENT_READ_MAX,
+  TICKET_LIST_READ_MAX,
   applyAdrHold,
   applyTicketChange,
   buildProject,
@@ -39,6 +42,18 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import { collections, typedCollection } from "./firestore";
+import { warnIfCapped } from "./read-cap";
+
+/** Logs a list read that reached its cap (AI-1079); returns the documents it read. */
+function capped<T>(
+  read: string,
+  snap: { docs: { data(): T }[] },
+  cap: number,
+  projectId: string | null,
+) {
+  warnIfCapped("work-tracker", read, snap.docs.length, cap, { projectId });
+  return snap.docs.map((d) => d.data());
+}
 
 /** Stored stage values that read as Done: `monitoring` until ADR-0069's upgrader rewrites it. */
 const STORED_AS_DONE = ["done", "monitoring"];
@@ -56,7 +71,8 @@ const ALREADY_EXISTS = 6;
 /**
  * WorkTracker on Firestore (ADR-0017). Each write and its history events commit in one
  * transaction. Queries use equality filters only, so no composite indexes are needed;
- * sorting happens in memory (single user, small collections).
+ * sorting happens in memory (single user, small collections). Each list read is capped
+ * (AI-1079); one that reaches its cap returns the cut list and logs a warning.
  */
 export class FirestoreWorkTracker implements WorkTracker {
   constructor(
@@ -196,7 +212,8 @@ export class FirestoreWorkTracker implements WorkTracker {
     // without the field is in Ideas, so it is rightly left out). An equality on another field
     // would need a composite index, so the stage and the other filters apply in memory then.
     if (filter.upNext) {
-      const found = (await query.where("upNextRank", "!=", null).get()).docs.map((d) => d.data());
+      const snap = await query.where("upNextRank", "!=", null).limit(TICKET_LIST_READ_MAX).get();
+      const found = capped("listTickets.upNext", snap, TICKET_LIST_READ_MAX, projectId);
       return found
         .filter((t) => t.stage === "backlog" && t.upNextRank !== null)
         .filter((t) => filter.archived === undefined || t.archived === filter.archived)
@@ -210,7 +227,8 @@ export class FirestoreWorkTracker implements WorkTracker {
     // AI-899: queued starts, the same single-field inequality (on `queuedAt`); few, so the
     // other filters apply in memory.
     if (filter.queued) {
-      const found = (await query.where("queuedAt", "!=", null).get()).docs.map((d) => d.data());
+      const snap = await query.where("queuedAt", "!=", null).limit(TICKET_LIST_READ_MAX).get();
+      const found = capped("listTickets.queued", snap, TICKET_LIST_READ_MAX, projectId);
       return found
         .filter((t) => t.queuedAt !== null)
         .filter((t) => filter.stage === undefined || t.stage === filter.stage)
@@ -235,8 +253,8 @@ export class FirestoreWorkTracker implements WorkTracker {
     if (filter.milestoneId !== undefined) {
       query = query.where("milestoneId", "==", filter.milestoneId);
     }
-    const tickets = (await query.get()).docs
-      .map((d) => d.data())
+    const snap = await query.limit(TICKET_LIST_READ_MAX).get();
+    const tickets = capped("listTickets", snap, TICKET_LIST_READ_MAX, projectId)
       .filter((t) => filter.archived !== false || !t.archived)
       .filter(
         (t) => filter.needsAttention === undefined || t.needsAttention === filter.needsAttention,
@@ -246,8 +264,13 @@ export class FirestoreWorkTracker implements WorkTracker {
 
   /** One range filter on `updatedAt`: a single-field index, no composite one (AI-317). */
   async listTicketsChangedSince(projectId: string, since: string): Promise<Ticket[]> {
-    const snap = await this.tickets(projectId).where("updatedAt", ">=", since).get();
-    return snap.docs.map((d) => d.data()).sort((a, b) => compareRanks(a.rank, b.rank));
+    const snap = await this.tickets(projectId)
+      .where("updatedAt", ">=", since)
+      .limit(TICKET_LIST_READ_MAX)
+      .get();
+    return capped("listTicketsChangedSince", snap, TICKET_LIST_READ_MAX, projectId).sort((a, b) =>
+      compareRanks(a.rank, b.rank),
+    );
   }
 
   async getTicketByKey(projectId: string, key: string): Promise<Ticket | null> {
@@ -358,16 +381,21 @@ export class FirestoreWorkTracker implements WorkTracker {
 
   async listEvents(projectId: string, ticketId: string): Promise<TicketEvent[]> {
     if (!(await this.getTicket(projectId, ticketId))) throw notFound("ticket", ticketId);
-    // Event ids sort in write order (see eventId).
-    const snap = await this.events(projectId, ticketId).orderBy(FieldPath.documentId()).get();
-    return snap.docs.map((d) => d.data());
+    // Event ids sort in write order (see eventId); the cap keeps the oldest.
+    const snap = await this.events(projectId, ticketId)
+      .orderBy(FieldPath.documentId())
+      .limit(TICKET_EVENT_READ_MAX)
+      .get();
+    return capped("listEvents", snap, TICKET_EVENT_READ_MAX, projectId);
   }
 
   /** An equality filter on `kind` (single-field index); the newest is the highest id. */
   async getLatestPullRequest(projectId: string, ticketId: string): Promise<PullRequestLink | null> {
-    const snap = await this.events(projectId, ticketId).where("kind", "==", "pr_linked").get();
-    const newest = snap.docs
-      .map((d) => d.data())
+    const snap = await this.events(projectId, ticketId)
+      .where("kind", "==", "pr_linked")
+      .limit(TICKET_EVENT_READ_MAX)
+      .get();
+    const newest = capped("getLatestPullRequest", snap, TICKET_EVENT_READ_MAX, projectId)
       .sort((a, b) => (a.id < b.id ? -1 : 1))
       .at(-1);
     return newest ? PullRequestLink.parse(newest.data) : null;
@@ -375,8 +403,13 @@ export class FirestoreWorkTracker implements WorkTracker {
 
   /** An equality filter on `kind` (single-field index), in write order (AI-816). */
   async listStageChanges(projectId: string, ticketId: string): Promise<TicketEvent[]> {
-    const snap = await this.events(projectId, ticketId).where("kind", "==", "stage_changed").get();
-    return snap.docs.map((d) => d.data()).sort((a, b) => (a.id < b.id ? -1 : 1));
+    const snap = await this.events(projectId, ticketId)
+      .where("kind", "==", "stage_changed")
+      .limit(TICKET_EVENT_READ_MAX)
+      .get();
+    return capped("listStageChanges", snap, TICKET_EVENT_READ_MAX, projectId).sort((a, b) =>
+      a.id < b.id ? -1 : 1,
+    );
   }
 
   async askQuestion(
@@ -514,9 +547,11 @@ export class FirestoreWorkTracker implements WorkTracker {
     // AI-949: a range on `createdAt` alone (single-field index; with an equality it would need a
     // composite one), the other filters in memory: a day's questions across projects are few.
     if (filter.createdSince !== undefined) {
-      const found = (
-        await this.questions().where("createdAt", ">=", filter.createdSince).get()
-      ).docs.map((d) => d.data());
+      const snap = await this.questions()
+        .where("createdAt", ">=", filter.createdSince)
+        .limit(QUESTION_LIST_READ_MAX)
+        .get();
+      const found = capped("listQuestions.createdSince", snap, QUESTION_LIST_READ_MAX, null);
       return found
         .filter((q) => filter.projectId === undefined || q.projectId === filter.projectId)
         .filter((q) => filter.ticketId === undefined || q.ticketId === filter.ticketId)
@@ -527,7 +562,13 @@ export class FirestoreWorkTracker implements WorkTracker {
     if (filter.projectId !== undefined) query = query.where("projectId", "==", filter.projectId);
     if (filter.ticketId !== undefined) query = query.where("ticketId", "==", filter.ticketId);
     if (filter.status !== undefined) query = query.where("status", "==", filter.status);
-    const questions = (await query.get()).docs.map((d) => d.data());
+    const snap = await query.limit(QUESTION_LIST_READ_MAX).get();
+    const questions = capped(
+      "listQuestions",
+      snap,
+      QUESTION_LIST_READ_MAX,
+      filter.projectId ?? null,
+    );
     return questions.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   }
 }
