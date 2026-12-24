@@ -13,6 +13,8 @@ export interface PushSubscriptionStore {
    * the others is deleted first. Atomic: concurrent saves can't exceed the maximum.
    */
   save(subscription: PushSubscription): Promise<void>;
+  /** The subscription with this endpoint, whoever holds it; null when none (AI-792). */
+  getByEndpoint(endpoint: string): Promise<PushSubscription | null>;
   /** Deletes the subscription with this endpoint; false when there was none. */
   deleteByEndpoint(endpoint: string): Promise<boolean>;
   /** The user's subscriptions, oldest first (`createdAt`, then endpoint). */

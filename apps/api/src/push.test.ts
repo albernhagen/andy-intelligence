@@ -103,6 +103,41 @@ describe("POST /api/push/subscribe", () => {
     expect(sender.sent).toEqual([]);
   });
 
+  it("GivenAnotherUsersEndpoint_WhenSubscribingWithOtherKeys_Then409AndItStaysTheirs", async () => {
+    const { store, call } = setup();
+    await store.save({
+      uid: "other",
+      endpoint: ENDPOINT,
+      keys: KEYS,
+      userAgent: "",
+      createdAt: new Date().toISOString(),
+      lastUsedAt: null,
+    });
+    const keys = { ...KEYS, auth: "AAAAAAAAAAAAAAAAAAAAAA" };
+    const res = await call("POST", "/api/push/subscribe", "andy", { endpoint: ENDPOINT, keys });
+    expect(res.status).toBe(409);
+    expect(await store.listByUid("other")).toHaveLength(1);
+    expect(await store.listByUid("andy")).toEqual([]);
+  });
+
+  it("GivenTheSameBrowserAfterAnotherSignIn_WhenSubscribingWithItsKeys_ThenItMovesToTheCaller", async () => {
+    const { store, call } = setup();
+    await store.save({
+      uid: "other",
+      endpoint: ENDPOINT,
+      keys: KEYS,
+      userAgent: "",
+      createdAt: new Date().toISOString(),
+      lastUsedAt: null,
+    });
+    const res = await call("POST", "/api/push/subscribe", "andy", {
+      endpoint: ENDPOINT,
+      keys: KEYS,
+    });
+    expect(res.status).toBe(200);
+    expect(await store.listByUid("other")).toEqual([]);
+  });
+
   it("GivenPushIsNotConfigured_WhenSubscribing_Then409AndTheStatusSaysOff", async () => {
     const { call } = setup(false);
     const res = await call("POST", "/api/push/subscribe", "andy", {

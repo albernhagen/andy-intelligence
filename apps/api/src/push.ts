@@ -105,7 +105,7 @@ const subscribeRoute = createRoute({
     },
     409: {
       content: { "application/json": { schema: ErrorBody } },
-      description: "Push is not configured",
+      description: "Push is not configured, or another user holds this endpoint with other keys",
     },
     429: {
       content: { "application/json": { schema: ErrorBody } },
@@ -165,6 +165,9 @@ export function testPushPayload(appUrl: string): string {
     },
   });
 }
+
+const sameKeys = (a: { p256dh: string; auth: string }, b: { p256dh: string; auth: string }) =>
+  a.p256dh === b.p256dh && a.auth === b.auth;
 
 /** Per-user hourly limiters for the test push; one entry per user who sent one. */
 class TestLimits {
@@ -239,6 +242,12 @@ export function registerPushRoutes(app: OpenAPIHono<AuthEnv>, push: PushDeps | n
       lastUsedAt: null,
     });
     if (!parsed.success) return c.json({ error: "invalid subscription" }, 400);
+    // Another user's endpoint moves only with its keys too: the same browser re-subscribing
+    // after a different sign-in. Knowing someone's endpoint alone can't take it over.
+    const held = await push.store.getByEndpoint(body.endpoint);
+    if (held && held.uid !== uid && !sameKeys(held.keys, body.keys)) {
+      return c.json({ error: "this endpoint belongs to another device registration" }, 409);
+    }
     await push.store.save(parsed.data);
     if (!limits.tryTake(uid)) {
       return c.json(
