@@ -82,3 +82,20 @@ export const ReleaseListing = z.object({
   items: z.array(ReleaseListItem).max(DEPLOYMENT_LIMITS.maxPage),
 });
 export type ReleaseListing = z.infer<typeof ReleaseListing>;
+
+export const Release = z.object({
+  id: Id,
+  projectId: Id,
+  imageDigest: z.string().min(1),
+  ticketIds: z.array(Id),
+  notes: z.string(),
+  status: z.enum([
+    "pending",
+    "deployed_dev",
+    "awaiting_approval",
+    "deployed_prod",
+    "rolled_back",
+    "failed",
+  ]),
+});
+export type Release = z.infer<typeof Release>;
