@@ -48,6 +48,10 @@ const REVIEWS_READ_MAX = 100;
 /** Candidates per input the prompt carries, so one noisy input can't fill it. */
 const PROMPT_CANDIDATES_PER_INPUT = 20;
 const DAY_MS = 86_400_000;
+/** Recent weeks of other projects' records read for a repeat (AI-948); a project's read is this many. */
+const IMPROVE_SHARED_WEEKS = 4;
+/** Other projects read per result (AI-948), so the read never fans out without a cap. */
+const IMPROVE_SHARED_PROJECTS = 20;
 
 function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: object) {
   console.log(JSON.stringify({ severity, message, component: "improve", ...fields }));
@@ -182,6 +186,36 @@ export function improveProblems(
     paths: f.paths,
     keptPaths: keptFiles(f.paths.map((path) => ({ path, previousPath: null }))),
   }));
+}
+
+/** Sources whose keys mean the same in every project (a cause, a finding kind); ids and blocker kinds don't. */
+const SHARED_SOURCES: readonly string[] = ["failure_causes", "review_finding_kinds"];
+
+/**
+ * AI-948: one platform fix per problem, not one per project. A fix whose source and key another
+ * project's recent record already holds as a platform fix with an opened PR is the same problem
+ * seen twice: it is dropped, because that fix reaches every project through the baseline update PR
+ * or a catch-up ticket (ADR-0204). Only sources with project-independent keys match, and a fix
+ * with no PR yet is no cover. A project fix elsewhere is left alone: its text and paths are for
+ * that repo. `others` are the problems of other projects' recorded runs. Pure.
+ */
+export function shareImproveFixes(
+  fixes: ImproveOutput["fixes"],
+  others: readonly Pick<ImproveProblem, "source" | "key" | "scope" | "pullRequest">[],
+): { fixes: ImproveOutput["fixes"]; covered: string[] } {
+  const id = (x: { source: string; key: string }) => `${x.source}\u0000${x.key}`;
+  const held = new Set(
+    others
+      .filter((o) => o.scope === "platform" && o.pullRequest && SHARED_SOURCES.includes(o.source))
+      .map(id),
+  );
+  const kept: ImproveOutput["fixes"] = [];
+  const covered: string[] = [];
+  for (const f of fixes) {
+    if (held.has(id(f))) covered.push(f.key);
+    else kept.push(f);
+  }
+  return { fixes: kept, covered };
 }
 
 export class ImproveService {
@@ -385,10 +419,15 @@ export class ImproveService {
       await this.deps.store.put({ ...stored, outcome: "failed", reason: error });
       return { error };
     }
-    const problems = improveProblems(checked.data, {
-      project: projectRepo,
-      platform: this.platformRepo,
-    });
+    // Best effort: two projects finishing at once can both store the fix (nothing is lost).
+    const shared = shareImproveFixes(
+      checked.data.fixes,
+      checked.data.fixes.length > 0 ? await this.otherProblems(run.projectId) : [],
+    );
+    const problems = improveProblems(
+      { fixes: shared.fixes },
+      { project: projectRepo, platform: this.platformRepo },
+    );
     await this.deps.store.put({ ...stored, outcome: "recorded", reason: null, problems });
     const kept = problems.filter((p) => p.keptPaths.length > 0).length;
     log("INFO", "improve run recorded", {
@@ -396,14 +435,44 @@ export class ImproveService {
       runId: run.id,
       fixes: problems.length,
       kept,
+      covered: shared.covered.length,
     });
     const lines = problems.map(
       (p) =>
         `- ${p.title} (${p.repo}${p.keptPaths.length > 0 ? ", owner-merge files: Andy merges" : ""})`,
     );
     return {
-      summary: [`Improve: ${problems.length} fix(es) proposed.`, ...lines].join("\n"),
+      summary: [
+        `Improve: ${problems.length} fix(es) proposed.`,
+        ...lines,
+        ...(shared.covered.length > 0
+          ? [`Already a platform fix from another project: ${shared.covered.join(", ")}.`]
+          : []),
+      ].join("\n"),
     };
+  }
+
+  /** Problems of other projects' recent recorded runs (AI-948); a read that fails counts as none. */
+  private async otherProblems(projectId: string): Promise<ImproveProblem[]> {
+    try {
+      const projects = await this.deps.tracker.listProjects();
+      const lists = await Promise.all(
+        projects
+          .filter((p) => p.id !== projectId)
+          .slice(0, IMPROVE_SHARED_PROJECTS)
+          .map((p) => this.deps.store.list(p.id, IMPROVE_SHARED_WEEKS)),
+      );
+      return lists
+        .flat()
+        .filter((r) => r.outcome === "recorded")
+        .flatMap((r) => r.problems);
+    } catch (err) {
+      log("WARNING", "other projects' improve problems not read", {
+        projectId,
+        error: errorText(err),
+      });
+      return [];
+    }
   }
 
   /** A failed Improve task: its week is recorded as failed with the reason. Never throws. */

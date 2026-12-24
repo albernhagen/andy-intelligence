@@ -7,7 +7,12 @@ import {
   type Run,
   type RunStore,
 } from "@andy/contracts";
-import { IMPROVE_STARTS_PER_PASS, ImproveService, improveProblems } from "./improve-weekly";
+import {
+  IMPROVE_STARTS_PER_PASS,
+  ImproveService,
+  improveProblems,
+  shareImproveFixes,
+} from "./improve-weekly";
 
 const NOW = new Date("2026-12-23T12:00:00.000Z");
 const WEEK = "2026-12-21";
@@ -359,5 +364,83 @@ describe("improveProblems", () => {
       { project: "o/p", platform: "o/platform" },
     );
     expect(p).toMatchObject({ repo: "o/p", keptPaths: [".github/workflows/ci.yml"] });
+  });
+});
+
+describe("shareImproveFixes (AI-948)", () => {
+  const pr = { repo: "o/platform", number: 5 };
+  const other = (
+    scope: "platform" | "project",
+    key = "timeout-1",
+    over: Record<string, unknown> = {},
+  ) => ({ source: "failure_causes" as const, key, scope, pullRequest: pr, ...over }) as never;
+  const mine = (over: Record<string, unknown> = {}) => fix(1, over) as never;
+
+  it("GivenAnotherProjectHasThePlatformFixWithAPr_WhenSharing_ThenThisFixIsDropped", () => {
+    const r = shareImproveFixes([mine(), mine({ scope: "platform" })], [other("platform")]);
+    expect(r).toEqual({ fixes: [], covered: ["timeout-1", "timeout-1"] });
+  });
+
+  it("GivenTheOtherPlatformFixHasNoPr_WhenSharing_ThenThisFixIsKept", () => {
+    const r = shareImproveFixes([mine()], [other("platform", "timeout-1", { pullRequest: null })]);
+    expect(r.fixes).toEqual([mine()]);
+  });
+
+  it("GivenTheOtherPrWasClosedUnmerged_WhenSharing_ThenItStillCounts_KnownGap", () => {
+    // A record holds only repo and number, not the PR's state, so a closed PR is still cover.
+    const r = shareImproveFixes([mine()], [other("platform", "timeout-1", { pullRequest: pr })]);
+    expect(r.covered).toEqual(["timeout-1"]);
+  });
+
+  it("GivenASourceWithProjectSpecificKeys_WhenSharing_ThenThisFixIsKept", () => {
+    const r = shareImproveFixes(
+      [mine({ source: "weekly_review_findings" })],
+      [other("platform", "timeout-1", { source: "weekly_review_findings" })],
+    );
+    expect(r.fixes).toHaveLength(1);
+  });
+
+  it("GivenAnotherProjectHasAProjectFix_WhenSharing_ThenThisFixIsUnchanged", () => {
+    const r = shareImproveFixes([mine()], [other("project")]);
+    expect(r.fixes).toEqual([mine()]);
+  });
+
+  it("GivenNoOtherProjectSawIt_WhenSharing_ThenTheFixIsUnchanged", () => {
+    const r = shareImproveFixes([mine()], [other("platform", "other-key")]);
+    expect(r.fixes).toEqual([mine()]);
+    expect(r.covered).toEqual([]);
+  });
+});
+
+describe("ImproveService.applyRun across projects (AI-948)", () => {
+  it("GivenTheSameProblemInTwoProjects_WhenBothApply_ThenOnlyOnePlatformFixIsStored", async () => {
+    const ctx = setup({ projects: [project("p"), project("q")] });
+    await ctx.service.pass();
+    const a = await ctx.service.applyRun(run({ id: "r1", projectId: "p" }), {
+      fixes: [fix(1, { scope: "platform" })],
+    });
+    expect(a).toHaveProperty("summary");
+    const stored = (await ctx.store.get("p", WEEK)) as ImproveRun;
+    await ctx.store.put({
+      ...stored,
+      problems: stored.problems.map((x) => ({
+        ...x,
+        pullRequest: { repo: "o/platform", number: 5 },
+      })),
+    });
+    const b = await ctx.service.applyRun(run({ id: "r1", projectId: "q" }), { fixes: [fix(1)] });
+    expect((b as { summary: string }).summary).toContain("Already a platform fix");
+    const p = (await ctx.store.get("p", WEEK)) as ImproveRun;
+    const q = (await ctx.store.get("q", WEEK)) as ImproveRun;
+    expect(p.problems.map((x) => [x.scope, x.repo])).toEqual([["platform", "o/platform"]]);
+    expect(q.problems).toEqual([]);
+  });
+
+  it("GivenOtherProjectsCantBeRead_WhenApplied_ThenTheFixIsStoredAsGiven", async () => {
+    const ctx = setup({ projects: [project("p"), project("q")] });
+    await ctx.service.pass();
+    vi.spyOn(ctx.store, "list").mockRejectedValue(new Error("down"));
+    await ctx.service.applyRun(run({ id: "r1", projectId: "p" }), { fixes: [fix(1)] });
+    expect(((await ctx.store.get("p", WEEK)) as ImproveRun).problems).toHaveLength(1);
   });
 });
