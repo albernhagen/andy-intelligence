@@ -463,6 +463,19 @@ export function configChangeStoreContract(
       expect(await store.takePlatformFeedbackSlot("ai", "2026-12-25", 1)).toBe(false);
     });
 
+    it("GivenASlotGivenBack_WhenTakenAgain_ThenItIsFreeButAnotherDaysCountIsUntouched", async () => {
+      const store = await make();
+      for (let i = 0; i < 3; i++) await store.takePlatformFeedbackSlot("ai", "2026-12-24", 3);
+
+      await store.releasePlatformFeedbackSlot("ai", "2026-12-24");
+      expect(await store.takePlatformFeedbackSlot("ai", "2026-12-24", 3)).toBe(true);
+      expect(await store.takePlatformFeedbackSlot("ai", "2026-12-24", 3)).toBe(false);
+
+      await store.releasePlatformFeedbackSlot("ai", "2026-12-23");
+      await store.releasePlatformFeedbackSlot("none", "2026-12-24");
+      expect(await store.takePlatformFeedbackSlot("ai", "2026-12-24", 3)).toBe(false);
+    });
+
     itRaces("GivenConcurrentSlotTakes_WhenRacing_ThenAtMostTheCapIsTaken", async () => {
       const store = await make();
 

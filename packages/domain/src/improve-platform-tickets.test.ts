@@ -202,6 +202,18 @@ describe("fileImprovePlatformTickets", () => {
     expect(results.flat().filter((p) => p.ticketKey)).toHaveLength(3);
   });
 
+  it("GivenTheCreateKeepsFailing_WhenRetriedEachPass_ThenNoSlotIsSpent", async () => {
+    const d = deps();
+    d.tickets.create.mockRejectedValue(new Error("down"));
+    for (let pass = 0; pass < 4; pass++) {
+      const out = await fileImprovePlatformTickets(d, medi, run, [problem()]);
+      expect(out[0]?.ticketKey).toBe(null);
+    }
+
+    const out = await fileImprovePlatformTickets(deps(), medi, run, fixes(3));
+    expect(out.every((p) => p.ticketKey)).toBe(true);
+  });
+
   it("GivenTheDailyCountCantBeRead_WhenFiled_ThenNoneIsFiled", async () => {
     vi.spyOn(slots, "takePlatformFeedbackSlot").mockRejectedValue(new Error("down"));
     const out = await fileImprovePlatformTickets(deps(), medi, run, [problem()]);

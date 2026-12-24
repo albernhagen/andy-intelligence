@@ -110,6 +110,7 @@ export const NOT_SHOWN_WRITES: Partial<Record<keyof typeof ALL_PROJECTS_WRITES, 
     "recordForImprove",
     "takeForImprove",
     "takePlatformFeedbackSlot",
+    "releasePlatformFeedbackSlot",
   ],
 };
 

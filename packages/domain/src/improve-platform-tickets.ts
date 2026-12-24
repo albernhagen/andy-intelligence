@@ -106,7 +106,7 @@ export interface ImprovePlatformTicketDeps {
   platformProjectId: string;
   appUrl: string;
   /** AI-1213: the per-project daily cap on automatic platform-feedback tickets. */
-  slots: Pick<ConfigChangeStore, "takePlatformFeedbackSlot">;
+  slots: Pick<ConfigChangeStore, "takePlatformFeedbackSlot" | "releasePlatformFeedbackSlot">;
   now: () => Date;
 }
 
@@ -160,10 +160,11 @@ export async function fileImprovePlatformTickets(
       continue;
     }
     let slot: boolean;
+    const day = feedbackDay(deps.now());
     try {
       slot = await deps.slots.takePlatformFeedbackSlot(
         project.id,
-        feedbackDay(deps.now()),
+        day,
         PLATFORM_FEEDBACK_LIMITS.automaticPerDay,
       );
     } catch (err) {
@@ -197,6 +198,15 @@ export async function fileImprovePlatformTickets(
         key: problem.key,
         error: err instanceof Error ? err.message : String(err),
       });
+      // Nothing filed: give the slot back, so each pass retrying a failing create can't spend
+      // the day's slots. Unlike a proposal's filing (ADR-0214 keeps its slot), a retry here first
+      // links an open ticket with the same title, so a create that did land is never filed twice.
+      await deps.slots.releasePlatformFeedbackSlot(project.id, day).catch((e: unknown) =>
+        log("WARNING", "improve platform slot not given back", {
+          projectId: project.id,
+          error: e instanceof Error ? e.message : String(e),
+        }),
+      );
     }
   }
   if (filed.length > 0) {

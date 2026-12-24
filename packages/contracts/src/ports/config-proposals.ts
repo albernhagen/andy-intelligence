@@ -159,6 +159,12 @@ export interface ConfigChangeStore extends ConfigChangeLog {
    */
   takePlatformFeedbackSlot(projectId: string, day: string, max: number): Promise<boolean>;
   /**
+   * Gives back one slot taken for UTC `day` when an Improve platform ticket's create failed
+   * (AI-1213), so a fix retried every pass can't spend the day's slots without filing anything. Atomic; a no-op when
+   * the stored day is another one or its count is already 0.
+   */
+  releasePlatformFeedbackSlot(projectId: string, day: string): Promise<void>;
+  /**
    * Records a repeated problem for the project's next Improve run (AI-1118, ADR-0514),
    * atomically; `change.status` must be `for_improve`. When one with the same `dedupeKey` is
    * already waiting, that one is updated in place (`diff`, `reason`, `scope*`, `decidedAt`) and

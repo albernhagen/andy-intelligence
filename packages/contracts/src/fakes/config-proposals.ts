@@ -278,6 +278,12 @@ export class InMemoryConfigChangeStore implements ConfigChangeStore {
     return true;
   }
 
+  async releasePlatformFeedbackSlot(projectId: string, day: string): Promise<void> {
+    const stored = this.feedbackDays.get(projectId);
+    if (stored?.day !== day || stored.count === 0) return;
+    this.feedbackDays.set(projectId, { ...stored, count: stored.count - 1 });
+  }
+
   /**
    * Test seam (AI-1118): with `pendingInsteadOfImprove`, `recordForImprove` stores a pending
    * proposal as the sweep did before, so tests of deciding Inbox proposals (pending ones from

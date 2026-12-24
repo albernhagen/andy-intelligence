@@ -390,9 +390,7 @@ export class FirestoreConfigChangeStore implements ConfigChangeStore {
 
   /** AI-1213 (ADR-0214): one document per project, `config/platformFeedback-{projectId}`. */
   async takePlatformFeedbackSlot(projectId: string, day: string, max: number): Promise<boolean> {
-    const ref = typedCollection(this.db, collections.config.path(), PlatformFeedbackDay).doc(
-      `platformFeedback-${projectId}`,
-    );
+    const ref = this.feedbackSlot(projectId);
     return this.db.runTransaction(async (tx) => {
       const stored = (await tx.get(ref)).data();
       const count = stored?.day === day ? stored.count : 0;
@@ -400,6 +398,22 @@ export class FirestoreConfigChangeStore implements ConfigChangeStore {
       tx.set(ref, PlatformFeedbackDay.parse({ projectId, day, count: count + 1 }));
       return true;
     });
+  }
+
+  /** AI-1213: gives back a slot whose ticket create failed, in a transaction like the take. */
+  async releasePlatformFeedbackSlot(projectId: string, day: string): Promise<void> {
+    const ref = this.feedbackSlot(projectId);
+    await this.db.runTransaction(async (tx) => {
+      const stored = (await tx.get(ref)).data();
+      if (stored?.day !== day || stored.count === 0) return;
+      tx.set(ref, PlatformFeedbackDay.parse({ ...stored, count: stored.count - 1 }));
+    });
+  }
+
+  private feedbackSlot(projectId: string) {
+    return typedCollection(this.db, collections.config.path(), PlatformFeedbackDay).doc(
+      `platformFeedback-${projectId}`,
+    );
   }
 
   /** AI-1118: the waiting check and cap run in one transaction, like `createPending`. */
