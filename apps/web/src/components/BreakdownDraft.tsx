@@ -512,8 +512,9 @@ function Decide({
         )}
         {!approving && (
           <RejectControls
-            decide={(reason) => decide.mutate({ decision: "rejected", reason })}
-            pending={decide.isPending || busy}
+            mutation={decide}
+            variables={(reason) => ({ decision: "rejected" as const, reason })}
+            disabled={busy}
             action="Send back"
             inputLabel="Note for the next draft"
             placeholder="What to change? (required)"

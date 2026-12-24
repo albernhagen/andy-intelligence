@@ -1,13 +1,13 @@
 import type { ConfigChange } from "@andy/contracts";
+import { ActionButton, type ButtonMutation } from "@/components/ui/action-button";
 import { QueryError } from "@/components/Status";
-import { errorText } from "@/lib/api";
 import { useRevertSettingsChange, useSettingsChanges } from "@/lib/project-settings-queries";
 import { settingLabel, settingValue } from "@/lib/settings-labels";
 import { dateTime } from "@/lib/format";
 import { routingPartName } from "./routing/routing-diff";
 
 const button =
-  "rounded-md border border-border bg-background px-2 py-0.5 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50 max-sm:min-h-11 max-sm:px-3";
+  "h-auto rounded-md border border-border bg-background px-2 py-0.5 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50 max-sm:min-h-11 max-sm:px-3";
 
 /**
  * The project's settings changes (M4.12), newest first, on the settings page: who, when, what
@@ -30,19 +30,13 @@ export function ConfigHistory({ projectId }: { projectId: string }) {
           onRetry={() => void changes.refetch()}
         />
       )}
-      {revert.error && <p className="text-xs text-destructive">{errorText(revert.error)}</p>}
       {changes.isSuccess && list.length === 0 && (
         <p className="text-xs text-muted-foreground">No settings changes yet.</p>
       )}
       {list.length > 0 && (
         <ul className="divide-y divide-border rounded-md border border-border text-sm">
           {list.map((c) => (
-            <ChangeRow
-              key={c.id}
-              change={c}
-              reverting={revert.isPending}
-              onRevert={() => revert.mutate(c.id)}
-            />
+            <ChangeRow key={c.id} change={c} revert={revert} />
           ))}
         </ul>
       )}
@@ -52,12 +46,11 @@ export function ConfigHistory({ projectId }: { projectId: string }) {
 
 function ChangeRow({
   change,
-  reverting,
-  onRevert,
+  revert,
 }: {
   change: ConfigChange;
-  reverting: boolean;
-  onRevert: () => void;
+  /** The revert write, shared by every row: the clicked row shows its pending, done or error. */
+  revert: ButtonMutation<unknown, string>;
 }) {
   // A routing change (AI-239) names what it changed; its values are whole routing sections.
   const routing = change.entity === "routing";
@@ -79,9 +72,17 @@ function ChangeRow({
         </p>
       </div>
       {change.status === "applied" ? (
-        <button type="button" className={button} disabled={reverting} onClick={onRevert}>
+        <ActionButton
+          mutation={revert}
+          variables={change.id}
+          pending="Reverting…"
+          done={false}
+          variant="outline"
+          size="sm"
+          className={button}
+        >
           Revert
-        </button>
+        </ActionButton>
       ) : (
         <span className="text-xs text-muted-foreground">
           {change.status === "reverted" ? "Reverted" : change.status}

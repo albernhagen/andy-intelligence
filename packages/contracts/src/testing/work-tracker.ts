@@ -625,6 +625,27 @@ export function workTrackerContract(name: string, make: () => Promise<WorkTracke
       expect(await tracker.listStageChanges(project.id, "nope")).toEqual([]);
     });
 
+    it("GivenAFlagRaisedTwice_WhenNeedsYouRaisesAreListed_ThenOnlyTheRaiseTimesComeBackOldestFirst", async () => {
+      const { tracker, project, ticket } = await setup();
+      expect(await tracker.listNeedsYouRaises(project.id, ticket.id)).toEqual([]);
+      const flag = (needsAttention: boolean) =>
+        tracker.updateTicket(project.id, ticket.id, { fields: { needsAttention } }, "andy");
+      await tracker.updateTicket(project.id, ticket.id, { fields: { title: "Renamed" } }, "andy");
+      await flag(true);
+      await flag(false);
+      await flag(true);
+      const raises = (await tracker.listEvents(project.id, ticket.id))
+        .filter(
+          (e) =>
+            e.kind === "fields_changed" &&
+            (e.data.diff as { needsAttention?: { to: unknown } }).needsAttention?.to === true,
+        )
+        .map((e) => e.createdAt);
+      expect(raises).toHaveLength(2);
+      expect(await tracker.listNeedsYouRaises(project.id, ticket.id)).toEqual(raises);
+      expect(await tracker.listNeedsYouRaises(project.id, "nope")).toEqual([]);
+    });
+
     it("GivenQuestionsAskedOverTime_WhenListedCreatedSince_ThenOnlyThoseFromThenOnMatchingTheRest", async () => {
       const { tracker, project, ticket } = await setup();
       const first = await tracker.askQuestion(project.id, ticket.id, { text: "One?" }, "system");

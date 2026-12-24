@@ -44,7 +44,8 @@ const state = vi.hoisted(() => ({
     mutate: vi.fn(),
     reset: vi.fn(),
     isPending: false,
-    error: null,
+    isSuccess: false,
+    error: null as Error | null,
     data: undefined as { results: unknown[] } | undefined,
   },
   undo: { mutate: vi.fn(), reset: vi.fn(), isPending: false, error: null },
@@ -61,6 +62,8 @@ vi.mock("@/lib/queries", () => ({
 describe("DoAllDialog", () => {
   beforeEach(() => {
     state.run.data = undefined;
+    state.run.isPending = false;
+    state.run.error = null;
     state.run.mutate.mockClear();
     state.undo.mutate.mockClear();
   });
@@ -83,6 +86,21 @@ describe("DoAllDialog", () => {
       projectId: "ai",
       ids: ["t1"],
     });
+  });
+
+  // AI-1128: the run button is the shared action button, so its pending label and error show.
+  it("GivenTheRunInFlightThenFailed_WhenShown_ThenTheButtonSaysRunningThenTheError", () => {
+    const { rerender } = render(
+      <DoAllDialog cluster="not_ready" projectId="ai" onClose={vi.fn()} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Refine again: 1" }));
+    state.run.isPending = true;
+    rerender(<DoAllDialog cluster="not_ready" projectId="ai" onClose={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "Running…" })).toHaveProperty("disabled", true);
+    state.run.isPending = false;
+    state.run.error = new Error("Do all refused: quota is low");
+    rerender(<DoAllDialog cluster="not_ready" projectId="ai" onClose={vi.fn()} />);
+    expect(screen.getByText(/quota is low/)).toBeTruthy();
   });
 
   it("GivenResults_WhenShown_ThenEachRowHasItsOutcomeAndUndoTakesItsAction", () => {

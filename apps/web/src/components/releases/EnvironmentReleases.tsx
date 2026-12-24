@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { errorText } from "@/lib/api";
+import { ActionButton } from "@/components/ui/action-button";
 import { useReleases, type useRollback } from "@/lib/release-queries";
 import { DeploymentRow } from "./DeploymentRow";
 
@@ -83,12 +84,6 @@ export function EnvironmentReleases({
       });
   };
 
-  const confirm = () => {
-    if (!ask) return;
-    rollback.reset();
-    rollback.mutate({ environment, revision: ask.revision });
-    setAsk(null);
-  };
   return (
     <section aria-label={environment} className="min-w-0 space-y-2">
       <h3 className="heading-section">{environment}</h3>
@@ -135,9 +130,19 @@ export function EnvironmentReleases({
                 Cancel
               </Button>
             </DialogClose>
-            <Button type="button" onClick={confirm}>
+            {/* The dialog closes once the write settles; the page's line says how it went. */}
+            <ActionButton
+              mutation={rollback}
+              variables={{ environment, revision: ask?.revision ?? "" }}
+              pending="Rolling back…"
+              done={false}
+              showError={false}
+              onDone={() => setAsk(null)}
+              onFailed={() => setAsk(null)}
+              disabled={!ask}
+            >
               Roll back
-            </Button>
+            </ActionButton>
           </DialogFooter>
         </DialogContent>
       </Dialog>

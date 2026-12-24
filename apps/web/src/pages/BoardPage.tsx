@@ -457,7 +457,9 @@ function Lanes({
     // write refetches the board before it resolves (awaitRefetch, AI-898), so dropping the pending entry shows the
     // API's state: the new place, or the old one after a refusal.
     try {
+      // eslint-disable-next-line no-restricted-syntax -- drag-and-drop move: the card shows its new place, or the old one after a refusal
       if (plan.rank) await rank.mutateAsync({ ticketId: id, rank: plan.rank });
+      // eslint-disable-next-line no-restricted-syntax -- drag-and-drop move: the card shows its new place, or the old one after a refusal
       if (upNextPlan) await setUpNext.mutateAsync({ ticketId: id, ...upNextPlan });
     } catch (error) {
       setErrors((e) => ({ ...e, [id]: error as Error }));

@@ -3,6 +3,7 @@ import { Link, Navigate, useNavigate } from "@tanstack/react-router";
 import { RefreshCw } from "lucide-react";
 import { newRepoUrl, suggestProject } from "@andy/domain";
 import { Badge } from "@/components/ui/badge";
+import { ActionButton } from "@/components/ui/action-button";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/input";
 import {
@@ -134,16 +135,7 @@ function NewProjectForm() {
   return (
     <form
       className="max-w-xl space-y-4 rounded-md border border-border p-3"
-      onSubmit={(e) => {
-        e.preventDefault();
-        create.mutate(
-          { name: name.trim(), key: key.trim(), repos: repo ? [repo] : [] },
-          {
-            onSuccess: (p) =>
-              void navigate({ to: "/p/$projectId/setup", params: { projectId: p.id } }),
-          },
-        );
-      }}
+      onSubmit={(e) => e.preventDefault()}
     >
       <h3 className="font-medium">New project</h3>
 
@@ -269,10 +261,16 @@ function NewProjectForm() {
           }}
         />
       </Field>
-      {create.error && <QueryError error={create.error} />}
-      <Button type="submit" disabled={create.isPending}>
+      <ActionButton
+        type="submit"
+        mutation={create}
+        variables={{ name: name.trim(), key: key.trim(), repos: repo ? [repo] : [] }}
+        pending="Creating…"
+        done={false}
+        onDone={(p) => void navigate({ to: "/p/$projectId/setup", params: { projectId: p.id } })}
+      >
         Create project
-      </Button>
+      </ActionButton>
     </form>
   );
 }

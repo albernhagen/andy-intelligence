@@ -62,6 +62,7 @@ export function useTicketSave(ticket: Ticket, what?: string) {
     const run = async () => {
       const ifUpdatedAt = latestOwnVersion(ticket.id, base);
       try {
+        // eslint-disable-next-line no-restricted-syntax -- the queued save behind every inline field: it shows pending, a toast with Undo and the error beside the field itself
         const saved = await update.mutateAsync({ ...patch, ifUpdatedAt });
         ownSaves.set(`${ticket.id}:${ifUpdatedAt}`, saved.updatedAt);
         // The saved ticket at once (before the refetch), so the panel shows it.

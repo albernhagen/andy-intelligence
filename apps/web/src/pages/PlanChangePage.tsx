@@ -11,7 +11,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { ListSkeleton } from "@/components/PageSkeleton";
 import { QueryError } from "@/components/Status";
 import { Badge } from "@/components/ui/badge";
-import { ActionButton } from "@/components/ui/action-button";
+import { ActionButton, type ButtonMutation } from "@/components/ui/action-button";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
@@ -214,8 +214,8 @@ function Proposal({
                 key={`${i}:${q.question}`}
                 question={q}
                 answer={pc.answers[String(i)] ?? null}
-                pending={writes.answer.isPending}
-                onAnswer={(text) => writes.answer.mutate({ index: i, text })}
+                index={i}
+                save={writes.answer}
               />
             ))}
           </ol>
@@ -234,14 +234,7 @@ function Proposal({
       </section>
       <CreatedTree proposal={proposal} />
       {note !== null && (
-        <form
-          className="flex gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (note.trim())
-              writes.sendBack.mutate(note.trim(), { onSuccess: () => setNote(null) });
-          }}
-        >
+        <form className="flex gap-2" onSubmit={(e) => e.preventDefault()}>
           <Input
             aria-label="What to change"
             autoComplete="off"
@@ -251,14 +244,20 @@ function Proposal({
             placeholder="What should the redraft change?"
             className="h-11 text-base sm:h-8 sm:text-sm"
           />
-          <Button
+          <ActionButton
             type="submit"
             variant="outline"
             className="h-11 sm:h-8"
+            mutation={writes.sendBack}
+            variables={note.trim()}
             disabled={!note.trim() || busy}
+            pending="Sending…"
+            done={false}
+            showError={false}
+            onDone={() => setNote(null)}
           >
             Send back
-          </Button>
+          </ActionButton>
         </form>
       )}
       <FooterBar line={line}>
@@ -316,13 +315,15 @@ function Proposal({
 export function Question({
   question,
   answer,
-  pending,
-  onAnswer,
+  index,
+  save,
 }: {
   question: DraftQuestion;
   answer: string | null;
-  pending: boolean;
-  onAnswer: (answer: string) => void;
+  /** The question's place in the draft, which the answer write names. */
+  index: number;
+  /** Saves an answer; the page lists its error with the other writes' (AI-1128). */
+  save: ButtonMutation<unknown, { index: number; text: string }>;
 }) {
   const picked = answer ?? (question.required ? null : question.recommendation.answer);
   return (
@@ -338,20 +339,22 @@ export function Question({
           const chosen = picked === o.label;
           return (
             <li key={o.label} className="flex flex-wrap items-center gap-2">
-              <Button
-                type="button"
+              <ActionButton
                 size="sm"
                 variant="outline"
                 aria-pressed={chosen}
                 className={chosen ? "h-11 border-selected-edge bg-selected sm:h-8" : "h-11 sm:h-8"}
-                disabled={pending}
-                onClick={() => onAnswer(o.label)}
+                mutation={save}
+                variables={{ index, text: o.label }}
+                pending="Saving…"
+                done={false}
+                showError={false}
               >
                 {o.label}
                 {o.label === question.recommendation.answer && (
                   <Badge variant="success">Recommended</Badge>
                 )}
-              </Button>
+              </ActionButton>
               <InlineMarkdown className="text-muted-foreground">{o.consequence}</InlineMarkdown>
             </li>
           );

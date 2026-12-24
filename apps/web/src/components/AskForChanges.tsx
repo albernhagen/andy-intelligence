@@ -9,7 +9,7 @@ import {
 import { SECTIONS } from "@andy/domain";
 import { Markdown } from "@/components/Markdown";
 import { QueryError } from "@/components/Status";
-import { ActionButton } from "@/components/ui/action-button";
+import { ActionButton, type ButtonMutation } from "@/components/ui/action-button";
 import { Button } from "@/components/ui/button";
 import { useAskActions, useAskForChanges, useSendAsk } from "@/lib/ask-for-changes";
 
@@ -53,8 +53,7 @@ export function AskForChanges({ projectId }: { projectId: string }) {
           projectId={projectId}
           messages={messages}
           proposals={proposals}
-          busy={settle.isPending}
-          onSettle={(id, action) => settle.mutate({ id, action })}
+          settle={settle}
           onChange={changeIt}
         />
       )}
@@ -62,11 +61,7 @@ export function AskForChanges({ projectId }: { projectId: string }) {
         streaming={ask.streaming}
         off={off}
         result={ask.result}
-        errors={[
-          { error: ask.error },
-          { error: settle.error },
-          { error: view.error, what: "the chat" },
-        ]}
+        errors={[{ error: ask.error }, { error: view.error, what: "the chat" }]}
       />
       <form
         className="flex items-end gap-2"
@@ -121,20 +116,21 @@ function offReason(status: ChatStatus | undefined): string | null {
   return status && !status.on ? status.reason : null;
 }
 
+/** The Keep or Discard write on a proposed edit; its buttons show its state (AI-1128). */
+type SettleMutation = ButtonMutation<unknown, { id: string; action: "keep" | "discard" }>;
+
 /** The conversation so far and the proposed edits, each with Keep, Change it and Discard. */
 function ChatLog({
   projectId,
   messages,
   proposals,
-  busy,
-  onSettle,
+  settle,
   onChange,
 }: {
   projectId: string;
   messages: StoredChatMessage[];
   proposals: SectionChatProposal[];
-  busy: boolean;
-  onSettle: (id: string, action: "keep" | "discard") => void;
+  settle: SettleMutation;
   onChange: (p: SectionChatProposal) => void;
 }) {
   return (
@@ -157,9 +153,7 @@ function ChatLog({
               key={p.id}
               projectId={projectId}
               proposal={p}
-              busy={busy}
-              onKeep={() => onSettle(p.id, "keep")}
-              onDiscard={() => onSettle(p.id, "discard")}
+              settle={settle}
               onChange={() => onChange(p)}
             />
           ))}
@@ -219,18 +213,15 @@ const STATUS_LINE: Record<SectionChatProposal["status"], string> = {
 function ProposalRow({
   projectId,
   proposal: p,
-  busy,
-  onKeep,
-  onDiscard,
+  settle,
   onChange,
 }: {
   projectId: string;
   proposal: SectionChatProposal;
-  busy: boolean;
-  onKeep: () => void;
-  onDiscard: () => void;
+  settle: SettleMutation;
   onChange: () => void;
 }) {
+  const busy = settle.isPending;
   const title = SECTIONS[p.sectionId].title;
   const open = p.status === "proposed" || p.status === "kept";
   return (
@@ -255,16 +246,30 @@ function ProposalRow({
       {open && (
         <span className="ml-auto flex gap-1">
           {p.status === "proposed" && (
-            <Button size="sm" variant="outline" disabled={busy} onClick={onKeep}>
+            <ActionButton
+              size="sm"
+              variant="outline"
+              mutation={settle}
+              variables={{ id: p.id, action: "keep" }}
+              pending="Keeping…"
+              done={false}
+            >
               Keep
-            </Button>
+            </ActionButton>
           )}
           <Button size="sm" variant="outline" disabled={busy} onClick={onChange}>
             Change it
           </Button>
-          <Button size="sm" variant="ghost" disabled={busy} onClick={onDiscard}>
+          <ActionButton
+            size="sm"
+            variant="ghost"
+            mutation={settle}
+            variables={{ id: p.id, action: "discard" }}
+            pending="Discarding…"
+            done={false}
+          >
             Discard
-          </Button>
+          </ActionButton>
         </span>
       )}
     </li>

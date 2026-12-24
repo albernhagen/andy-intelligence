@@ -429,13 +429,7 @@ function SectionEditor({
   const [text, setText] = useState(s.pending?.markdown ?? s.markdown ?? "");
   const over = text.length > SECTION_EDIT_MAX_CHARS;
   return (
-    <form
-      className="space-y-2"
-      onSubmit={(e) => {
-        e.preventDefault();
-        save.mutate({ sectionId: s.id, markdown: text }, { onSuccess: onClose });
-      }}
-    >
+    <form className="space-y-2" onSubmit={(e) => e.preventDefault()}>
       <MarkdownTextarea
         autoGrow
         aria-label={`${s.title} markdown`}
@@ -447,14 +441,22 @@ function SectionEditor({
       <p className={over ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>
         {DOC_COPY.chars(text.length, SECTION_EDIT_MAX_CHARS)}
       </p>
-      {save.error && <QueryError error={save.error} />}
       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
         <Button type="button" variant="outline" className="h-11 sm:h-9" onClick={onClose}>
           Cancel
         </Button>
-        <Button type="submit" className="h-11 sm:h-9" disabled={save.isPending || over}>
+        <ActionButton
+          type="submit"
+          className="h-11 sm:h-9"
+          mutation={save}
+          variables={{ sectionId: s.id, markdown: text }}
+          disabled={over}
+          pending="Saving…"
+          done={false}
+          onDone={onClose}
+        >
           {DOC_COPY.save}
-        </Button>
+        </ActionButton>
       </div>
     </form>
   );

@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { Check } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ActionButton } from "@/components/ui/action-button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { QueryError } from "@/components/Status";
 import { ExternalButton, HandStep, MarkedLine, canMark } from "@/components/setup/HandStep";
@@ -509,16 +510,17 @@ function RefineStep({
   const start = useStartRefine(projectId);
   const mark = useMarkStep(projectId);
   const step = onboardingStep(facts, "proving_refine");
-  const setMark = (done: boolean) => mark.mutate({ step: "proving_refine", done });
   const refine = facts.onboarding.refine;
   const candidate = refine.candidate;
   const done = step.status === "done";
   const canStart = !done && refine.status !== "running" && candidate !== null;
+  const startRefine = (ticketId: string) => () =>
+    // eslint-disable-next-line no-restricted-syntax -- the step's main button (with its keyboard shortcut) also runs from the card's submit, and the card shows this write's error below
+    start.mutate(ticketId);
   const main = done ? (
     <MainButton onClick={onNext}>Go to the next step</MainButton>
   ) : canStart ? (
-    // eslint-disable-next-line no-restricted-syntax -- the step's main button (with its keyboard shortcut) also runs from the card's submit, and the card shows this write's error below
-    <MainButton onClick={() => start.mutate(candidate.id)} disabled={start.isPending}>
+    <MainButton onClick={startRefine(candidate.id)} disabled={start.isPending}>
       Start the first refine
     </MainButton>
   ) : (
@@ -529,7 +531,7 @@ function RefineStep({
       step="proving_refine"
       title={step.label}
       meta="read live"
-      onSubmit={done ? onNext : canStart ? () => start.mutate(candidate.id) : onBoard}
+      onSubmit={done ? onNext : canStart ? startRefine(candidate.id) : onBoard}
       hint="A refine uses Claude quota: one agent task of a few minutes."
       actions={
         <>
@@ -542,15 +544,18 @@ function RefineStep({
             </Button>
           )}
           {canMark(step) && !step.marked && (
-            <Button
-              type="button"
+            <ActionButton
+              mutation={mark}
+              variables={{ step: "proving_refine", done: true }}
+              pending="Marking…"
+              done={false}
+              // The card shows this write's error below.
+              showError={false}
               variant="outline"
               className="h-11 sm:h-9"
-              disabled={mark.isPending}
-              onClick={() => setMark(true)}
             >
               Mark done
-            </Button>
+            </ActionButton>
           )}
           {main}
         </>
@@ -573,9 +578,7 @@ function RefineStep({
       {refine.status === "unknown" && (
         <p className="text-sm text-muted-foreground">{step.checks[0]?.detail}</p>
       )}
-      {step.marked && (
-        <MarkedLine mark={step.marked} pending={mark.isPending} onClear={() => setMark(false)} />
-      )}
+      {step.marked && <MarkedLine mark={step.marked} step="proving_refine" write={mark} />}
       {start.error && <QueryError error={start.error} />}
       {mark.error && <QueryError error={mark.error} />}
     </StepCard>

@@ -71,12 +71,6 @@ export function useIdeaSelection(projectId: string, selectable: readonly string[
     return () => document.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  async function moveSelected() {
-    const result = await move.mutateAsync(selected);
-    toast(batchResultText(result.moved.length, result.skipped));
-    clear();
-  }
-
   return {
     /** The card's select part, for Ideas cards only. */
     selectFor: (id: string): CardSelect | undefined =>
@@ -97,10 +91,12 @@ export function useIdeaSelection(projectId: string, selectable: readonly string[
       ) : undefined,
     bar: active ? (
       <SelectionBar
-        count={selected.length}
-        moving={move.isPending}
-        error={move.error}
-        onMove={() => void moveSelected().catch(() => undefined)}
+        selected={selected}
+        move={move}
+        onMoved={(result) => {
+          toast(batchResultText(result.moved.length, result.skipped));
+          clear();
+        }}
         onClear={clear}
       />
     ) : null,

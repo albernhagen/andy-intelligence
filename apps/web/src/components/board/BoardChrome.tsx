@@ -83,6 +83,7 @@ export function QuickAdd({ projectId }: { projectId: string }) {
     e.preventDefault();
     const t = title.trim();
     if (!t || add.isPending) return;
+    // eslint-disable-next-line no-restricted-syntax -- an Enter-to-add field with no button: the field is disabled while adding and the error shows under it
     add.mutate(t, { onSuccess: () => setTitle("") });
   }
 

@@ -6,7 +6,7 @@ import { errorText, unwrap, useApi } from "@/lib/api";
 import { useLivePoll } from "@/lib/live";
 import { parseUsd, usd } from "./SpendCaps";
 import { dateTime } from "@/lib/format";
-import { ActionButton } from "@/components/ui/action-button";
+import { ActionButton, type ButtonMutation } from "@/components/ui/action-button";
 
 /**
  * The global spend caps (AI-276) on Settings → Default models: the ceiling every project's own caps can
@@ -186,19 +186,13 @@ function SpendCapChanges({ onReverted }: { onReverted: () => void }) {
           onRetry={() => void changes.refetch()}
         />
       )}
-      {revert.error && <p className="text-xs text-destructive">{errorText(revert.error)}</p>}
       {changes.data?.length === 0 && (
         <p className="text-xs text-muted-foreground">No global spend caps changes yet.</p>
       )}
       {changes.data && changes.data.length > 0 && (
         <ul className="divide-y divide-border rounded-md border border-border text-sm">
           {changes.data.map((c) => (
-            <ChangeRow
-              key={c.id}
-              change={c}
-              reverting={revert.isPending}
-              onRevert={() => revert.mutate(c.id, { onSuccess: onReverted })}
-            />
+            <ChangeRow key={c.id} change={c} revert={revert} onReverted={onReverted} />
           ))}
         </ul>
       )}
@@ -214,12 +208,13 @@ const LABEL: Record<string, string> = {
 
 function ChangeRow({
   change,
-  reverting,
-  onRevert,
+  revert,
+  onReverted,
 }: {
   change: ConfigChange;
-  reverting: boolean;
-  onRevert: () => void;
+  /** The revert write, shared by every row: the clicked row shows its pending and error. */
+  revert: ButtonMutation<unknown, string>;
+  onReverted: () => void;
 }) {
   const what = Object.entries(change.diff).map(([field, v]) => {
     const { from, to } = v as { from: number; to: number };
@@ -235,9 +230,17 @@ function ChangeRow({
         </p>
       </div>
       {change.status === "applied" ? (
-        <button type="button" className={button} disabled={reverting} onClick={onRevert}>
+        <ActionButton
+          mutation={revert}
+          variables={change.id}
+          pending="Reverting…"
+          done={false}
+          onDone={onReverted}
+          variant="outline"
+          className={`h-auto ${button}`}
+        >
           Revert
-        </button>
+        </ActionButton>
       ) : (
         <span className="text-xs text-muted-foreground">
           {change.status === "reverted" ? "Reverted" : change.status}

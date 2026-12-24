@@ -36,6 +36,8 @@ type ActionButtonProps<TData, TVariables> = Omit<
   showError?: boolean | undefined;
   /** Runs after a success, e.g. to close a form. */
   onDone?: ((data: TData) => void) | undefined;
+  /** Runs after a failure, e.g. to fall back to a local draft. The error still shows. */
+  onFailed?: ((error: Error) => void) | undefined;
 } & (undefined extends TVariables ? { variables?: TVariables } : { variables: TVariables });
 
 /**
@@ -45,6 +47,9 @@ type ActionButtonProps<TData, TVariables> = Omit<
  * the latest run shows its result, and all are disabled while it runs.
  *
  * Renders the button and its status line as siblings, so it sits in the parent's own layout.
+ *
+ * In a form, give it `type="submit"` and make the form's `onSubmit` only call `preventDefault()`:
+ * Enter in a field clicks the form's first submit button, so the write still starts here (AI-1128).
  */
 export function ActionButton<TData, TVariables>({
   mutation,
@@ -53,6 +58,7 @@ export function ActionButton<TData, TVariables>({
   done,
   showError = true,
   onDone,
+  onFailed,
   variables,
   disabled,
   type = "button",
@@ -73,9 +79,10 @@ export function ActionButton<TData, TVariables>({
         aria-busy={busy || undefined}
         onClick={() => {
           const token = Symbol("run");
+          // eslint-disable-next-line no-restricted-syntax -- ActionButton's own run: it keys the latest run by the mutation's function
           latestRun.set(mutation.mutate, token);
           setRun(token);
-          start(mutation, variables as TVariables, onDone);
+          start(mutation, variables as TVariables, { onDone, onFailed });
         }}
       >
         {busy ? pending : children}
@@ -110,14 +117,26 @@ function isLatestRun<TData, TVariables>(
   return latest === undefined || latest === run;
 }
 
-/** Starts the write: the one place a click starts one. Options go only with an `onDone`. */
+/** Starts the write: the one place a click starts one. Options go only with a callback. */
 function start<TData, TVariables>(
   mutation: ButtonMutation<TData, TVariables>,
   variables: TVariables,
-  onDone: ((data: TData) => void) | undefined,
+  {
+    onDone,
+    onFailed,
+  }: {
+    onDone: ((data: TData) => void) | undefined;
+    onFailed: ((error: Error) => void) | undefined;
+  },
 ) {
-  if (onDone) mutation.mutate(variables, { onSuccess: (data) => onDone(data) });
-  else mutation.mutate(variables);
+  if (!onDone && !onFailed) {
+    mutation.mutate(variables);
+    return;
+  }
+  mutation.mutate(variables, {
+    ...(onDone && { onSuccess: (data: TData) => onDone(data) }),
+    ...(onFailed && { onError: (error: Error) => onFailed(error) }),
+  });
 }
 
 /** The API's error for a failed write, or none. */
