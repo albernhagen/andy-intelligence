@@ -1,6 +1,6 @@
 import { NEW_WORK_LIMITS, Project } from "@andy/contracts";
 import { z } from "zod";
-import type { ToolGroup } from "./tools";
+import type { ToolGroup } from "./tool-deps";
 
 /** The New dialog's first step (AI-916): draft a ticket from a description (tickets only, AI-1005). */
 export const registerNewWorkTools: ToolGroup = (server, deps, run) => {

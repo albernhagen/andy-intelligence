@@ -2,7 +2,7 @@ import { DASHBOARD_DEFAULT_WEEKS, DASHBOARD_MAX_WEEKS, Project } from "@andy/con
 import { dashboardWindow } from "@andy/domain";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import type { Run, ToolDeps } from "./tools";
+import type { Run, ToolDeps } from "./tool-deps";
 
 /**
  * Dashboards and DORA metrics over MCP (AI-295: Parity). `dashboard` reads through the same

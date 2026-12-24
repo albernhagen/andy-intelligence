@@ -15,7 +15,7 @@ import {
 } from "@andy/domain";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import type { Run, ToolDeps } from "./tools";
+import type { Run, ToolDeps } from "./tool-deps";
 import { ATTENTION_DESCRIPTION } from "./tools-scores";
 
 /**

@@ -8,7 +8,7 @@ import {
 } from "@andy/domain";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import type { Run, ToolDeps } from "./tools";
+import type { Run, ToolDeps } from "./tool-deps";
 
 /**
  * The model catalog (AI-477), the same reads and rule as `GET /api/models/catalog`, its price

@@ -9,9 +9,9 @@ import {
 } from "@andy/domain";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { CHAT_ACTION_META, summary, type Run, type ToolDeps } from "./tools";
+import { CHAT_ACTION_META, summary, type Run, type ToolDeps } from "./tool-deps";
 import { countsView, readWaiting } from "../waiting-counts";
-import { listNeedsMe, statusLineOf } from "./tools-tickets";
+import { listNeedsMe, statusLineOf } from "./ticket-status";
 import { ATTENTION_DESCRIPTION, withStartScore } from "./tools-scores";
 
 /**

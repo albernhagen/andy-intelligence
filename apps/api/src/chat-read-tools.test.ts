@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { chatReadDeps, chatReadTools } from "./chat-read-tools";
-import type { ToolServices } from "./mcp/tools";
+import type { ToolServices } from "./mcp/tool-deps";
 import { ownerOnlyAccess } from "./project-access";
 
 /** AI-648: the chat's read tools switch off every write path their MCP handlers have. */

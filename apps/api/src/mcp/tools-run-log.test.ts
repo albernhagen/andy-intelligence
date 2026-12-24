@@ -6,7 +6,7 @@ import { PUBLIC_URL, REPO, createdApp, githubApp } from "../github/test-app";
 import { ClientMetadataResolver } from "./client-metadata";
 import { mcpCaller } from "./test-client";
 import { registerHistoryTools } from "./tools-history";
-import { run, type ToolDeps } from "./tools";
+import { run, type ToolDeps } from "./tool-deps";
 
 /**
  * AI-1176: MCP `run_log`, the end of one agent task's log, read from the code host. Checks

@@ -4,7 +4,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { describe, expect, it } from "vitest";
 import { ClientMetadataResolver } from "../mcp/client-metadata";
 import { mcpCaller } from "../mcp/test-client";
-import { run, type ToolDeps } from "../mcp/tools";
+import { run, type ToolDeps } from "../mcp/tool-deps";
 import { registerProjectTools } from "../mcp/tools-projects";
 import { RepoChoicesReader } from "./repo-choices";
 import { GitHubConnection } from "./connection";

@@ -1,7 +1,7 @@
 import { IMPROVE_RUN_READ_LIMITS, Project } from "@andy/contracts";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import type { Run, ToolDeps } from "./tools";
+import type { Run, ToolDeps } from "./tool-deps";
 
 /**
  * Improve runs over MCP (AI-1119): the same `ImproveRunsPage` as GET /api/improve-runs and

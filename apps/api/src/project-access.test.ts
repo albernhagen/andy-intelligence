@@ -9,7 +9,8 @@ import type { AuthEnv, TokenVerifier } from "./auth";
 import * as toolGroups from "./mcp/tool-groups";
 import { mcpCaller } from "./mcp/test-client";
 import { hashToken, newToken } from "./mcp/tokens";
-import { registerTools, run, withProjectAccess, type ToolDeps, type ToolGroup } from "./mcp/tools";
+import { registerTools, withProjectAccess } from "./mcp/tools";
+import { run, type ToolDeps, type ToolGroup } from "./mcp/tool-deps";
 import {
   CROSS_PROJECT_ROUTES,
   ownerOnlyAccess,

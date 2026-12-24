@@ -2,7 +2,8 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { neverChatAction, type ChatActionArgsCheck, type ChatActionSpec } from "@andy/domain";
 import { z } from "zod";
-import { registerTools, type ToolDeps } from "./mcp/tools";
+import { registerTools } from "./mcp/tools";
+import type { ToolDeps } from "./mcp/tool-deps";
 import { projectsOfInput } from "./project-access";
 
 /**

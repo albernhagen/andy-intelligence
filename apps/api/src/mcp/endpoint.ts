@@ -9,7 +9,8 @@ import { noteProject, noteTool } from "../read-meter";
 import { mcpUrls } from "./oauth";
 import type { FixedWindowLimiter } from "./rate-limit";
 import { hashToken, isTokenShaped } from "./tokens";
-import { registerTools, type ToolServices } from "./tools";
+import { registerTools } from "./tools";
+import type { ToolServices } from "./tool-deps";
 
 const MCP_BODY_BYTES = 256 * 1024;
 

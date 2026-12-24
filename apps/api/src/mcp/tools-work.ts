@@ -2,7 +2,7 @@ import { Project } from "@andy/contracts";
 import { WORK_VIEWS } from "@andy/domain";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import type { Run, ToolDeps } from "./tools";
+import type { Run, ToolDeps } from "./tool-deps";
 
 /** Work across projects over MCP (AI-198); the same rule, order and caps as GET /api/work. */
 

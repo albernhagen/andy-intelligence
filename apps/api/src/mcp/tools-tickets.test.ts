@@ -21,7 +21,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createApp } from "../app";
 import { parseAllowList, type TokenVerifier } from "../auth";
 import { ClientMetadataResolver } from "./client-metadata";
-import type { ToolDeps } from "./tools";
+import type { ToolDeps } from "./tool-deps";
 import { registerTicketTools } from "./tools-tickets";
 import { hashToken, newToken } from "./tokens";
 import { ownerOnlyAccess } from "../project-access";
