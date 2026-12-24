@@ -6,6 +6,8 @@ Overview and reading map: [ARCHITECTURE.md](ARCHITECTURE.md). Section numbers ma
 
 All records carry `project_id` where applicable. Zod schemas in `packages/contracts` validate every read and write; tickets and their events nest under their project (`projects/{p}/tickets/{t}/events/{e}`). Ticket numbers come from a per-project counter (`counters/tickets-{p}`), in the ticket's transaction; ADR numbers from `counters/adr-{p}` (`last`, plus sessions' `holds`: AI-384). Queries need no composite index (ADR-0121); results are sorted in memory.
 
+**Schema files (AI-1207).** One file per entity in `packages/contracts/src/entities/` (`project.ts`, `ticket.ts`, `run.ts`, `quota.ts`, ...); `index.ts` only re-exports the generated barrel (ADR-0130). A feature's Project or Run fields are a fragment in the feature's own file, spread on one line in the sorted block ending `Project` or `Run`. Files import each other directly, never through `index.ts`, with no cycle. `STEP_GROUP_OF` is sorted by key; enum options keep their order, since callers rely on it.
+
 **Rollups** (cost per ticket/epic/model/provider) are **computed on read with Firestore aggregation queries** in v1.x; no denormalized counters. One exception (ADR-0183): each ticket's cost totals are stored (`StoredTicketCost`), rewritten from its agent tasks when one ends, so an epic's cost is one read per project.
 
 | Entity | Key fields |
