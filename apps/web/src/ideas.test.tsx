@@ -54,7 +54,11 @@ describe("Board → Ideas (AI-1081)", () => {
     // Focus moved on to the next row, so `d` again would act on it.
     expect(document.activeElement).toBe(row(ideas[0]!.key));
 
-    await harness.user.click(screen.getByRole("button", { name: "Undo" }));
+    // Radix keeps the toast viewport at `pointer-events: none` until it has registered the toast,
+    // one render after the title shows; wait for that, then click.
+    const undo = screen.getByRole("button", { name: "Undo" });
+    await waitFor(() => expect(getComputedStyle(undo).pointerEvents).not.toBe("none"));
+    await harness.user.click(undo);
     await waitFor(async () =>
       expect((await ticketIn(harness, ideas[1]!.key)).stage).toBe("backlog"),
     );
