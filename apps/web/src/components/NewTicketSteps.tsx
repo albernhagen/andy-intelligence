@@ -4,6 +4,7 @@ import type { Project, Ticket } from "@andy/contracts";
 import { workflowSettings } from "@andy/domain";
 import { RefineChat, refineChatApplies } from "@/components/RefineChat";
 import { Loading, QueryError } from "@/components/Status";
+import { ActionButton } from "@/components/ui/action-button";
 import { Button } from "@/components/ui/button";
 import { DialogFooter } from "@/components/ui/dialog";
 import { OptionCards, type OptionCard } from "@/components/ui/option-cards";
@@ -134,28 +135,11 @@ export function StartStep({ created, onDone }: { created: Ticket; onDone: () => 
   if (!project) return projects.error ? <QueryError error={projects.error} /> : <Loading />;
   const { options, initial } = startOptions(ticket, project);
   const where = picked && options.some((o) => o.value === picked) ? picked : initial;
-  const pending = upNext.isPending || build.isPending;
   const missing = readiness.data && !readiness.data.met ? readiness.data.missing : [];
 
   const done = (description: string) => {
     toastCreated(ticket, description);
     onDone();
-  };
-  const finish = () => {
-    if (where === "up-next")
-      upNext.mutate(
-        { ticketId: ticket.id, upNext: true },
-        { onSuccess: () => done("In Up next.") },
-      );
-    else if (where === "build")
-      build.mutate(
-        { step: "build" },
-        {
-          onSuccess: (data) =>
-            done(queuedMessage(data) ? `${queuedMessage(data)}.` : "Build started."),
-        },
-      );
-    else done(where === "ready" ? "Ready." : "In Ideas.");
   };
 
   return (
@@ -182,12 +166,34 @@ export function StartStep({ created, onDone }: { created: Ticket; onDone: () => 
           Change them
         </Link>
       </p>
-      {upNext.error && <QueryError error={upNext.error} />}
-      {build.error && <QueryError error={build.error} />}
       <DialogFooter>
-        <Button type="button" disabled={pending} onClick={finish}>
-          Finish
-        </Button>
+        {where === "up-next" ? (
+          <ActionButton
+            mutation={upNext}
+            variables={{ ticketId: ticket.id, upNext: true }}
+            pending="Finishing…"
+            done={false}
+            onDone={() => done("In Up next.")}
+          >
+            Finish
+          </ActionButton>
+        ) : where === "build" ? (
+          <ActionButton
+            mutation={build}
+            variables={{ step: "build" }}
+            pending="Finishing…"
+            done={false}
+            onDone={(data) =>
+              done(queuedMessage(data) ? `${queuedMessage(data)}.` : "Build started.")
+            }
+          >
+            Finish
+          </ActionButton>
+        ) : (
+          <Button type="button" onClick={() => done(where === "ready" ? "Ready." : "In Ideas.")}>
+            Finish
+          </Button>
+        )}
       </DialogFooter>
     </div>
   );

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useUnsavedDraft } from "@/components/InlineEdit";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/input";
-import { QueryError } from "@/components/Status";
+import { ActionButton } from "@/components/ui/action-button";
 import { useAskQuestion } from "@/lib/ticket-queries";
 import { linesToList } from "@/lib/tickets";
 
@@ -28,24 +28,7 @@ export function AskQuestionForm(props: { projectId: string; ticketId: string }) 
   return (
     <form
       className="space-y-2 rounded-md border border-border p-3"
-      onSubmit={(e) => {
-        e.preventDefault();
-        ask.mutate(
-          {
-            text: text.trim(),
-            options: linesToList(options),
-            suggestedAnswer: suggested.trim() || null,
-          },
-          {
-            onSuccess: () => {
-              setOpen(false);
-              setText("");
-              setOptions("");
-              setSuggested("");
-            },
-          },
-        );
-      }}
+      onSubmit={(e) => e.preventDefault()}
     >
       <Field label="Question">
         <Input required value={text} onChange={(e) => setText(e.target.value)} />
@@ -56,11 +39,29 @@ export function AskQuestionForm(props: { projectId: string; ticketId: string }) 
       <Field label="Suggested answer">
         <Input value={suggested} onChange={(e) => setSuggested(e.target.value)} />
       </Field>
-      {ask.error && <QueryError error={ask.error} />}
       <div className="flex gap-2">
-        <Button type="submit" size="sm" variant="outline" disabled={!text.trim() || ask.isPending}>
+        <ActionButton
+          type="submit"
+          size="sm"
+          variant="outline"
+          mutation={ask}
+          variables={{
+            text: text.trim(),
+            options: linesToList(options),
+            suggestedAnswer: suggested.trim() || null,
+          }}
+          disabled={!text.trim()}
+          pending="Asking…"
+          done={false}
+          onDone={() => {
+            setOpen(false);
+            setText("");
+            setOptions("");
+            setSuggested("");
+          }}
+        >
           Ask
-        </Button>
+        </ActionButton>
         <Button type="button" size="sm" variant="outline" onClick={() => setOpen(false)}>
           Cancel
         </Button>

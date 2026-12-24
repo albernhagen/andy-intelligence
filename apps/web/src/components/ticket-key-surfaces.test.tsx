@@ -143,7 +143,18 @@ describe("ticket keys in agent-written text (AI-1037)", () => {
     } as unknown as DraftQuestion;
     const { container } = show(
       <ul>
-        <Question question={question} answer={null} pending={false} onAnswer={vi.fn()} />
+        <Question
+          question={question}
+          answer={null}
+          index={0}
+          save={{
+            mutate: vi.fn(),
+            isPending: false,
+            isSuccess: false,
+            error: null,
+            data: undefined,
+          }}
+        />
       </ul>,
     );
     expectKeyLink(container);

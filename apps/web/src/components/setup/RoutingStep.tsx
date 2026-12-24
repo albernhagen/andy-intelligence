@@ -27,6 +27,7 @@ export function RoutingStep({
   const done = step.status === "done";
   const project = routing.data?.projects.find((p) => p.projectId === projectId);
   const save = () =>
+    // eslint-disable-next-line no-restricted-syntax -- the step's main button (with its keyboard shortcut) also runs from the card's submit, and the card shows this write's error below
     confirm.mutate(undefined, {
       onSuccess: () =>
         toast({

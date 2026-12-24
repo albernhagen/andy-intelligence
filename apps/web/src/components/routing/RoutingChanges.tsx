@@ -1,6 +1,6 @@
 import type { ConfigChange } from "@andy/contracts";
 import { QueryError } from "@/components/Status";
-import { Button } from "@/components/ui/button";
+import { ActionButton, type ButtonMutation } from "@/components/ui/action-button";
 import { useRevertRoutingChange, useRoutingChanges } from "@/lib/routing-queries";
 import { dateTime } from "@/lib/format";
 import { routingPartName } from "./routing-diff";
@@ -24,19 +24,13 @@ export function RoutingChanges({ onReverted }: { onReverted: () => void }) {
           onRetry={() => void changes.refetch()}
         />
       )}
-      {revert.error && <QueryError error={revert.error} />}
       {changes.data?.length === 0 && (
         <p className="text-sm text-muted-foreground">No global routing changes yet.</p>
       )}
       {changes.data && changes.data.length > 0 && (
         <ul className="divide-y divide-border rounded-md border border-border text-sm">
           {changes.data.map((c) => (
-            <ChangeRow
-              key={c.id}
-              change={c}
-              reverting={revert.isPending}
-              onRevert={() => revert.mutate(c.id, { onSuccess: onReverted })}
-            />
+            <ChangeRow key={c.id} change={c} revert={revert} onReverted={onReverted} />
           ))}
         </ul>
       )}
@@ -46,12 +40,13 @@ export function RoutingChanges({ onReverted }: { onReverted: () => void }) {
 
 function ChangeRow({
   change,
-  reverting,
-  onRevert,
+  revert,
+  onReverted,
 }: {
   change: ConfigChange;
-  reverting: boolean;
-  onRevert: () => void;
+  /** The revert write, shared by every row: the clicked row shows its pending and error. */
+  revert: ButtonMutation<unknown, string>;
+  onReverted: () => void;
 }) {
   return (
     <li aria-label={`Change ${change.id}`} className="flex items-start gap-2 px-3 py-2">
@@ -63,16 +58,18 @@ function ChangeRow({
         </p>
       </div>
       {change.status === "applied" ? (
-        <Button
-          type="button"
+        <ActionButton
+          mutation={revert}
+          variables={change.id}
+          pending="Reverting…"
+          done={false}
+          onDone={onReverted}
           size="sm"
           variant="outline"
           className="h-11 sm:h-8"
-          disabled={reverting}
-          onClick={onRevert}
         >
           Revert
-        </Button>
+        </ActionButton>
       ) : (
         <span className="text-xs text-muted-foreground">
           {change.status === "reverted" ? "Reverted" : change.status}

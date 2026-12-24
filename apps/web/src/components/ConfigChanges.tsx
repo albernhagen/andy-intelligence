@@ -59,11 +59,10 @@ export function ConfigChanges({ projectId }: { projectId?: string | undefined })
   const pending = changes.data ?? [];
   const sent = recentlyRouted(routed.data ?? []);
   if (!projectId && pending.length === 0 && sent.length === 0 && !opened) return null;
-  const check = projectId ? () => sweep.mutate(projectId) : null;
   const title =
     "Look for finding kinds the PR reviews flagged on 3 or more recent PRs, and causes (timed out, reworked, costly) repeated on 3 or more recent agent tasks, and save each for the next Improve run. Changes nothing itself.";
   // AI-515: what the check does, visible (not only a tooltip), and that it also runs on its own.
-  const explain = check && (
+  const explain = projectId && (
     <p className="text-xs text-muted-foreground">{FIND_REPEATED_EXPLAINED}</p>
   );
 
@@ -74,29 +73,37 @@ export function ConfigChanges({ projectId }: { projectId?: string | undefined })
         <h3 className="heading-section">
           Config proposals{" "}
           <span className="text-muted-foreground tabular-nums">{pending.length}</span>
-          {check && (
-            <button
-              type="button"
+          {projectId && (
+            <ActionButton
+              mutation={sweep}
+              variables={projectId}
+              pending="Looking…"
+              done={false}
+              showError={false}
+              variant="outline"
+              size="sm"
               className={`${button} ml-3`}
               title={title}
-              disabled={sweep.isPending}
-              onClick={check}
             >
               {FIND_REPEATED}
-            </button>
+            </ActionButton>
           )}
         </h3>
       ) : (
-        check && (
-          <button
-            type="button"
-            className="text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline disabled:opacity-50 max-sm:min-h-11"
+        projectId && (
+          // The sweep's result and error show on their own lines below.
+          <ActionButton
+            mutation={sweep}
+            variables={projectId}
+            pending="Looking…"
+            done={false}
+            showError={false}
+            variant="ghost"
+            className="h-auto px-0 text-xs font-normal text-muted-foreground underline-offset-2 hover:text-foreground hover:underline disabled:opacity-50 max-sm:min-h-11"
             title={title}
-            disabled={sweep.isPending}
-            onClick={check}
           >
             {FIND_REPEATED}
-          </button>
+          </ActionButton>
         )
       )}
       {explain}

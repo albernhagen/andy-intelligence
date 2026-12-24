@@ -159,6 +159,7 @@ function ItemRow({
   const pick = (state: BaselineItemState) => {
     if (state === "follow") {
       setDraft(null);
+      // eslint-disable-next-line no-restricted-syntax -- the segmented control saves on change (out of scope for AI-1128); its error shows under the row
       if (item.state !== "follow") set.mutate({ kind: item.kind, id: item.id, state });
       return;
     }
@@ -186,16 +187,7 @@ function ItemRow({
         </p>
       )}
       {draft ? (
-        <form
-          className="flex flex-wrap items-center gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            set.mutate(
-              { kind: item.kind, id: item.id, state: draft.state, reason: draft.reason.trim() },
-              { onSuccess: () => setDraft(null) },
-            );
-          }}
-        >
+        <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => e.preventDefault()}>
           <label htmlFor={reasonId} className="sr-only">
             Reason for {item.id}
           </label>
@@ -208,9 +200,23 @@ function ItemRow({
             onChange={(e) => setDraft({ ...draft, reason: e.target.value })}
             autoFocus
           />
-          <Button size="sm" type="submit" disabled={set.isPending || draft.reason.trim() === ""}>
-            {set.isPending ? "Saving…" : "Save"}
-          </Button>
+          <ActionButton
+            size="sm"
+            type="submit"
+            mutation={set}
+            variables={{
+              kind: item.kind,
+              id: item.id,
+              state: draft.state,
+              reason: draft.reason.trim(),
+            }}
+            disabled={draft.reason.trim() === ""}
+            pending="Saving…"
+            done={false}
+            onDone={() => setDraft(null)}
+          >
+            Save
+          </ActionButton>
           <Button size="sm" variant="outline" type="button" onClick={() => setDraft(null)}>
             Cancel
           </Button>
@@ -227,7 +233,7 @@ function ItemRow({
           </p>
         )
       )}
-      {set.error && <p className="text-xs text-destructive">{errorText(set.error)}</p>}
+      {!draft && set.error && <p className="text-xs text-destructive">{errorText(set.error)}</p>}
     </li>
   );
 }
@@ -272,16 +278,7 @@ function CatchUpSkipRow({
       </div>
       {catchUp.skipReason && <p className="text-xs text-muted-foreground">{catchUp.skipReason}</p>}
       {reason !== null && !catchUp.skipReason && (
-        <form
-          className="flex flex-wrap items-center gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            set.mutate(
-              { catchUpId: catchUp.id, reason: reason.trim() },
-              { onSuccess: () => setReason(null) },
-            );
-          }}
-        >
+        <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => e.preventDefault()}>
           <label htmlFor={reasonId} className="sr-only">
             Reason to skip {catchUp.title}
           </label>
@@ -294,15 +291,23 @@ function CatchUpSkipRow({
             onChange={(e) => setReason(e.target.value)}
             autoFocus
           />
-          <Button size="sm" type="submit" disabled={set.isPending || reason.trim() === ""}>
-            {set.isPending ? "Saving…" : "Save"}
-          </Button>
+          <ActionButton
+            size="sm"
+            type="submit"
+            mutation={set}
+            variables={{ catchUpId: catchUp.id, reason: reason.trim() }}
+            disabled={reason.trim() === ""}
+            pending="Saving…"
+            done={false}
+            onDone={() => setReason(null)}
+          >
+            Save
+          </ActionButton>
           <Button size="sm" variant="outline" type="button" onClick={() => setReason(null)}>
             Cancel
           </Button>
         </form>
       )}
-      {set.error && <p className="text-xs text-destructive">{errorText(set.error)}</p>}
     </li>
   );
 }
@@ -325,7 +330,6 @@ function RequiredChecks({
   const set = useSetRequiredChecks(projectId);
   const [name, setName] = useState("");
   const inputId = `required-check-${projectId}`;
-  const save = (next: string[], done?: () => void) => set.mutate(next, done && { onSuccess: done });
   return (
     <div className="rounded-md border border-border text-sm">
       <h5 className="border-b border-border px-3 py-1.5 text-xs font-medium text-muted-foreground">
@@ -343,15 +347,17 @@ function RequiredChecks({
             {checks.map((c) => (
               <li key={c} className="flex items-center gap-1">
                 <Badge>{c}</Badge>
-                <Button
+                <ActionButton
                   size="sm"
                   variant="outline"
                   aria-label={`Remove ${c}`}
-                  disabled={set.isPending}
-                  onClick={() => save(checks.filter((x) => x !== c))}
+                  mutation={set}
+                  variables={checks.filter((x) => x !== c)}
+                  pending="Removing…"
+                  done={false}
                 >
                   Remove
-                </Button>
+                </ActionButton>
               </li>
             ))}
           </ul>
@@ -366,13 +372,7 @@ function RequiredChecks({
             {m.checks.length === 1 ? "it" : "them"}. Add the job, or remove the name here.
           </p>
         ))}
-        <form
-          className="flex flex-wrap items-center gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            save([...checks, name.trim()], () => setName(""));
-          }}
-        >
+        <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => e.preventDefault()}>
           <label htmlFor={inputId} className="sr-only">
             Job name from ci-project.yml
           </label>
@@ -384,16 +384,24 @@ function RequiredChecks({
             value={name}
             onChange={(e) => setName(e.target.value)}
           />
-          <Button size="sm" type="submit" disabled={set.isPending || name.trim() === ""}>
-            {set.isPending ? "Saving…" : "Add"}
-          </Button>
+          <ActionButton
+            size="sm"
+            type="submit"
+            mutation={set}
+            variables={[...checks, name.trim()]}
+            disabled={name.trim() === ""}
+            pending="Adding…"
+            done={false}
+            onDone={() => setName("")}
+          >
+            Add
+          </ActionButton>
         </form>
         {platformChecks.length > 0 && (
           <p className="text-xs text-muted-foreground">
             Already required by the platform: {platformChecks.join(", ")}.
           </p>
         )}
-        {set.error && <p className="text-xs text-destructive">{errorText(set.error)}</p>}
       </div>
     </div>
   );

@@ -8,6 +8,7 @@ import type {
 } from "@andy/contracts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ActionButton, type ButtonMutation } from "@/components/ui/action-button";
 import { toast } from "@/components/ui/toast";
 import { QueryError } from "@/components/Status";
 import { MainButton, StepCard } from "@/components/setup/StepCard";
@@ -100,15 +101,23 @@ function CheckRow({ check }: { check: OnboardingCheck }) {
   );
 }
 
-/** "Marked by hand" with who, when and Clear mark. */
-export function MarkedLine({
+/** What a mark write sends: the step and whether it is now done. */
+export interface MarkVariables {
+  step: MarkableStepKey;
+  done: boolean;
+}
+
+/** "Marked by hand" with who, when and Clear mark, which starts the mark write itself. */
+export function MarkedLine<TData>({
   mark,
-  pending,
-  onClear,
+  step,
+  write,
+  onCleared,
 }: {
   mark: NonNullable<OnboardingStep["marked"]>;
-  pending: boolean;
-  onClear: () => void;
+  step: MarkableStepKey;
+  write: ButtonMutation<TData, MarkVariables>;
+  onCleared?: () => void;
 }) {
   return (
     <p className="flex flex-wrap items-center gap-2 text-sm">
@@ -116,16 +125,20 @@ export function MarkedLine({
       <span className="text-muted-foreground">
         {mark.by}, {dateTime(mark.at)}
       </span>
-      <Button
-        type="button"
+      <ActionButton
+        mutation={write}
+        variables={{ step, done: false }}
+        pending="Clearing…"
+        done={false}
+        // The step card shows the mark write's error once, below, for its main button too.
+        showError={false}
+        onDone={onCleared}
         variant="ghost"
         size="sm"
         className="h-11 sm:h-8"
-        disabled={pending}
-        onClick={onClear}
       >
         Clear mark
-      </Button>
+      </ActionButton>
     </p>
   );
 }
@@ -142,27 +155,26 @@ export function HandStep({
   const mark = useMarkStep(projectId);
   const again = useCheckAgain(projectId);
   const markable = canMark(step);
-  const setMark = (done: boolean) =>
-    mark.mutate(
-      { step: step.key as MarkableStepKey, done },
-      {
-        onSuccess: () =>
-          toast({
-            title: done ? `${step.label}: marked done` : `${step.label}: mark cleared`,
-            description: "Stored on the project's setup path.",
-          }),
-      },
-    );
+  const key = step.key as MarkableStepKey;
+  const marked = (done: boolean) => () =>
+    toast({
+      title: done ? `${step.label}: marked done` : `${step.label}: mark cleared`,
+      description: "Stored on the project's setup path.",
+    });
+  const markDone = () =>
+    // eslint-disable-next-line no-restricted-syntax -- the step's main button (with its keyboard shortcut) also runs from the card's submit, and the card shows this write's error below
+    mark.mutate({ step: key, done: true }, { onSuccess: marked(true) });
+  // eslint-disable-next-line no-restricted-syntax -- as markDone: the main button and the card's submit share it
+  const checkAgain = () => again.mutate();
   const done = step.status === "done";
   const main = done ? (
     <MainButton onClick={onNext}>Go to the next step</MainButton>
   ) : step.how === "hand" ? (
-    <MainButton onClick={() => setMark(true)} disabled={mark.isPending}>
+    <MainButton onClick={markDone} disabled={mark.isPending}>
       Mark done
     </MainButton>
   ) : (
-    // eslint-disable-next-line no-restricted-syntax -- the step's main button (with its keyboard shortcut) also runs from the card's submit, and the card shows this write's error below
-    <MainButton onClick={() => again.mutate()} disabled={again.isPending}>
+    <MainButton onClick={checkAgain} disabled={again.isPending}>
       Check again
     </MainButton>
   );
@@ -177,21 +189,25 @@ export function HandStep({
             ? "read live, then marked by hand"
             : "read live"
       }
-      onSubmit={done ? onNext : step.how === "hand" ? () => setMark(true) : () => again.mutate()}
+      onSubmit={done ? onNext : step.how === "hand" ? markDone : checkAgain}
       hint="The app never runs these steps and never sees a token."
       actions={
         <>
           {step.link && <ExternalButton label={step.link.label} url={step.link.url} />}
           {markable && step.how !== "hand" && !step.marked && (
-            <Button
-              type="button"
+            <ActionButton
+              mutation={mark}
+              variables={{ step: key, done: true }}
+              pending="Marking…"
+              done={false}
+              onDone={marked(true)}
+              // The card shows this write's error below, for its main button too.
+              showError={false}
               variant="outline"
               className="h-11 sm:h-9"
-              disabled={mark.isPending}
-              onClick={() => setMark(true)}
             >
               Mark done
-            </Button>
+            </ActionButton>
           )}
           {main}
         </>
@@ -217,7 +233,7 @@ export function HandStep({
         </p>
       )}
       {step.marked && (
-        <MarkedLine mark={step.marked} pending={mark.isPending} onClear={() => setMark(false)} />
+        <MarkedLine mark={step.marked} step={key} write={mark} onCleared={marked(false)} />
       )}
       {mark.error && <QueryError error={mark.error} />}
       {again.error && <QueryError error={again.error} />}

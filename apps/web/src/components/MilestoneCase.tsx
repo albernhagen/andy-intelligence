@@ -107,13 +107,7 @@ function CaseForm({
   );
   const complete = LINES.every((l) => draft[l.key].trim().length > 0);
   return (
-    <form
-      className="space-y-2"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (complete) set.mutate({ milestoneId: m.id, case: draft }, { onSuccess: onDone });
-      }}
-    >
+    <form className="space-y-2" onSubmit={(e) => e.preventDefault()}>
       {LINES.map((l) => (
         <Field key={l.key} label={l.label}>
           <Textarea
@@ -126,14 +120,24 @@ function CaseForm({
         </Field>
       ))}
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" size="sm" disabled={!complete || set.isPending}>
+        <ActionButton
+          type="submit"
+          size="sm"
+          mutation={set}
+          variables={{ milestoneId: m.id, case: draft }}
+          disabled={!complete}
+          pending="Saving…"
+          done={false}
+          showError={false}
+          onDone={onDone}
+        >
           Save case
-        </Button>
+        </ActionButton>
         <Button type="button" variant="ghost" size="sm" onClick={onDone}>
           Cancel
         </Button>
         {m.case && (
-          // Save shares this write, so its error shows once, below.
+          // Save and Remove share this write, so its error shows once, below.
           <ActionButton
             mutation={set}
             variables={{ milestoneId: m.id, case: null }}

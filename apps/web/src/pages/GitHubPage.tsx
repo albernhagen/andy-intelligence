@@ -139,6 +139,7 @@ export function GitHubCallbackPage() {
   useEffect(() => {
     if (!stateOk || !search.code || started.current) return;
     started.current = true;
+    // eslint-disable-next-line no-restricted-syntax -- the OAuth callback runs once on load, with no button; the page shows connecting and the error
     connect.mutate(search.code, {
       onSuccess: () => void navigate({ to: "/settings/github" }),
     });

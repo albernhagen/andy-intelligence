@@ -448,8 +448,9 @@ function Finding({
               action="Dismiss"
               inputLabel="Reason to dismiss"
               placeholder="Why dismiss? (required)"
-              pending={decide.isPending}
-              decide={(reason) => decide.mutate({ decision: "dismiss", reason })}
+              pendingLabel="Dismissing…"
+              mutation={decide}
+              variables={(reason) => ({ decision: "dismiss" as const, reason })}
             />
           ) : (
             <Button

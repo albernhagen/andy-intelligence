@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { InlineMarkdown } from "@/components/Markdown";
 import { Link } from "@tanstack/react-router";
 import type { Workflow, WorkflowAction, WorkflowDo } from "@andy/contracts";
+import { ActionButton, type ButtonMutation } from "@/components/ui/action-button";
 import { Button } from "@/components/ui/button";
 import { elapsed } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -16,17 +17,17 @@ export function WorkflowStrip({
   workflow: w,
   compact = false,
   className,
-  onDo,
-  doing = false,
+  run,
 }: {
   workflow: Workflow;
   /** The roadmap row: steps and the next-step line only, no "Then" line. */
   compact?: boolean;
   className?: string;
-  /** Takes the action's step in place (AI-909); without it the button only links. */
-  onDo?: (step: WorkflowDo) => void;
-  /** The in-place step is running: the button waits. */
-  doing?: boolean;
+  /**
+   * Takes the action's step in place (AI-909) through the shared action button, so it shows
+   * pending and the error (AI-1128); without it the button only links.
+   */
+  run?: ButtonMutation<unknown, WorkflowDo> | undefined;
 }) {
   const now = useTicking(w.running?.since != null);
   const who =
@@ -103,9 +104,7 @@ export function WorkflowStrip({
             </span>
           )}
         </p>
-        {w.action && (
-          <Action action={w.action} size={compact ? "sm" : "default"} onDo={onDo} doing={doing} />
-        )}
+        {w.action && <Action action={w.action} size={compact ? "sm" : "default"} run={run} />}
       </div>
       {!compact && w.next && (
         <p className="text-sm text-muted-foreground">
@@ -116,24 +115,22 @@ export function WorkflowStrip({
   );
 }
 
-/** Andy's one filled button: it takes its step in place when it has one and `onDo` is given. */
+/** Andy's one filled button: it takes its step in place when it has one and `run` is given. */
 function Action({
   action,
   size,
-  onDo,
-  doing,
+  run,
 }: {
   action: WorkflowAction;
   size: "sm" | "default";
-  onDo?: ((step: WorkflowDo) => void) | undefined;
-  doing: boolean;
+  run?: ButtonMutation<unknown, WorkflowDo> | undefined;
 }) {
   const step = action.do;
-  if (step && onDo) {
+  if (step && run) {
     return (
-      <Button size={size} disabled={doing} onClick={() => onDo(step)}>
+      <ActionButton size={size} mutation={run} variables={step} pending="Starting…" done={false}>
         {action.label}
-      </Button>
+      </ActionButton>
     );
   }
   return (

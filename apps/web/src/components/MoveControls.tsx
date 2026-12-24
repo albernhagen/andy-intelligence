@@ -144,20 +144,8 @@ function StageMoveControls({ ticket, aside }: { ticket: Ticket; aside?: ReactNod
       {more && forcing && (
         <form
           className="space-y-2 rounded-md border border-border p-3"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!to) return;
-            move.mutate(
-              { to, force: true, reason: reason.trim() || null },
-              {
-                onSuccess: () => {
-                  setForcing(false);
-                  setTo("");
-                  setReason("");
-                },
-              },
-            );
-          }}
+          // The Force move button starts the write; Enter in the reason clicks it (AI-1128).
+          onSubmit={(e) => e.preventDefault()}
         >
           <PanelSelect
             label="Force to"
@@ -171,9 +159,25 @@ function StageMoveControls({ ticket, aside }: { ticket: Ticket; aside?: ReactNod
           </Field>
           <div className="flex gap-2">
             {/* Outline: the next move stays the panel's one primary button (design.md). */}
-            <Button type="submit" size="sm" variant="outline" disabled={move.isPending || !to}>
+            {/* Shares the reopen buttons' write, so its error shows once, below. */}
+            <ActionButton
+              type="submit"
+              mutation={move}
+              variables={{ to: to || ticket.stage, force: true, reason: reason.trim() || null }}
+              pending="Moving…"
+              done={false}
+              showError={false}
+              size="sm"
+              variant="outline"
+              disabled={!to}
+              onDone={() => {
+                setForcing(false);
+                setTo("");
+                setReason("");
+              }}
+            >
               Force move
-            </Button>
+            </ActionButton>
             <Button type="button" size="sm" variant="ghost" onClick={() => setForcing(false)}>
               Cancel
             </Button>
