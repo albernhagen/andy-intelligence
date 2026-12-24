@@ -13,11 +13,13 @@ Every click in the web app shows something (AI-449). Four parts:
 
 **What the lint rule covers:** every `.mutate(` or `.mutateAsync(` in `apps/web/src/components/**` and `apps/web/src/pages/**` outside `ActionButton` and tests: one written inline in an `onClick`, in a named handler (`onClick={save}`), in a form's `onSubmit`, or in a callback handed to a child (`onRevert`, `decide`). A test runs the rule on each of these cases (`scripts/action-button-lint.test.mjs`).
 
-**Out of scope:** controls that save on change, drag reorder and the OAuth callback are not buttons. Their files are listed in `SAVE_ON_CHANGE` in `eslint.config.js` (`ProjectSettingsPage`, `EmailSettingsPage`, `GitHubPage`, `RoadmapPage`, `BoardPage`, `ToleranceSetting`, `WorkerControls`, `MilestoneControls`, `DispatchControls`, `AutonomySetting`, `EmailControls`, `roadmap/*`), and there only a write inline in an `onClick` fails. The same kind of control in another file carries a disable comment. Code outside screens and components (`lib/`) is not checked; none of it starts a write today. The `ui-screenshots` click check still covers every visible button.
+**Out of scope:** controls that save on change are not buttons. A write inside an `onChange`, `onCheckedChange`, `onValueChange` or `onBlur` handler passes in any file; any other write in the same file, such as a Save button beside a switch, still fails. Code outside screens and components (`lib/`) is not checked; none of it starts a write today. The `ui-screenshots` click check still covers every visible button. The rule matches a write however it is reached: called (`save.mutate(…)`), passed on uncalled (`onClick={save.mutate}`, `const go = save.mutate`) or destructured (`const { mutate } = useSave()`).
 
 **Exceptions (an `eslint-disable` comment with the reason):**
 
-- Save-on-change controls outside the listed files: the logo file picker (`LogoSettings`), the segmented pick in `BaselineConfigTable`, and the epic milestone select and drag reorder on `MilestonePage`. Each shows saving and its error beside the control.
+- Save-on-change controls whose handler is not a change prop: the logo file picker (`LogoSettings`) and the segmented pick in `BaselineConfigTable`. Each shows saving and its error beside the control.
+- Drag reorder and drag-and-drop moves (`MilestonePage`, `RoadmapPage`, `BoardPage`): the list shows the move, or the old place after a refusal.
+- The GitHub OAuth callback (`GitHubPage`), which runs once on load with no button.
 - Shared writes that one visible button already reports: the setup steps' main button and card submit (`HandStep`, `RoutingStep`, `SetupPage`), the Save bar with Cmd+S (`RoutingEditor`), and the workflow strip's step picker (`TicketWorkflow`).
 - Writes with no button of their own: the queued inline-field save (`InlineEdit`), Enter-to-add on the board (`BoardChrome`), and keyboard or drag decisions in batches (`use-idea-decisions`). Each shows pending, a toast and the error.
 - Writes that remove their own card, so the toast follows the awaited write: `InboxQuestion` and `InboxTicketCard`.

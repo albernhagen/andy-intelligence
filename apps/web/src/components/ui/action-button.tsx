@@ -79,6 +79,7 @@ export function ActionButton<TData, TVariables>({
         aria-busy={busy || undefined}
         onClick={() => {
           const token = Symbol("run");
+          // eslint-disable-next-line no-restricted-syntax -- ActionButton's own run: it keys the latest run by the mutation's function
           latestRun.set(mutation.mutate, token);
           setRun(token);
           start(mutation, variables as TVariables, { onDone, onFailed });

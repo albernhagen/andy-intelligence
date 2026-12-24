@@ -472,7 +472,6 @@ function MoveToMilestone({
         value={m.id}
         disabled={set.isPending}
         onValueChange={(v) => {
-          // eslint-disable-next-line no-restricted-syntax -- a select that saves on change (out of scope for AI-1128): it disables while saving and its error shows below
           if (v !== m.id) set.mutate(v || null);
         }}
         options={[

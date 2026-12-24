@@ -44,6 +44,19 @@ const CALLBACK_PROP = [
 ].join("\n");
 const INLINE_CLICK = "export const B = ({ s }) => <button onClick={() => s.mutate()}>Go</button>;";
 const SWITCH = "export const T = ({ u }) => <Switch onCheckedChange={(on) => u.mutate({ on })} />;";
+const SAVE_BESIDE_SWITCH = [
+  "export function S({ u }) {",
+  "  const run = () => u.mutate(1);",
+  "  return <><Switch onCheckedChange={(on) => u.mutate({ on })} /><button onClick={run}>Save</button></>;",
+  "}",
+].join("\n");
+const ALIASES = [
+  "export function A({ save }) {",
+  "  const { mutate } = useSave();",
+  "  const go = save.mutateAsync;",
+  "  return <button onClick={save.mutate}>Save</button>;",
+  "}",
+].join("\n");
 
 describe("ActionButton lint rule", () => {
   it("GivenAWriteThroughANamedHandlerAFormOrACallbackProp_WhenLinted_ThenItFails", () => {
@@ -60,9 +73,14 @@ describe("ActionButton lint rule", () => {
     expect(flagged("components/Save.tsx", code)).toEqual([]);
   });
 
-  it("GivenAControlThatSavesOnChange_WhenLinted_ThenOnlyAnInlineClickWriteFails", () => {
+  it("GivenADestructuredAliasedOrUncalledWrite_WhenLinted_ThenItFails", () => {
+    expect(flagged("components/Alias.tsx", ALIASES)).toEqual([2, 3, 4]);
+  });
+
+  it("GivenAControlThatSavesOnChange_WhenLinted_ThenOnlyItsChangeHandlerPasses", () => {
     expect(flagged("pages/ProjectSettingsPage.tsx", SWITCH)).toEqual([]);
     expect(flagged("pages/ProjectSettingsPage.tsx", INLINE_CLICK)).toEqual([1]);
+    expect(flagged("pages/ProjectSettingsPage.tsx", SAVE_BESIDE_SWITCH)).toEqual([2]);
   });
 
   it("GivenActionButtonItselfOrATest_WhenLinted_ThenItsOwnWriteIsAllowed", () => {

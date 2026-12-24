@@ -23,23 +23,14 @@ const USE_ACTION_BUTTON =
   "Use ActionButton from @/components/ui/action-button: it shows pending, done and the error where Andy clicked (AI-447, AI-1128). An exception needs an eslint-disable comment with the reason.";
 // AI-1128: in screens and components, every write starts from ActionButton, whether a click
 // starts it inline, through a named handler, a form's submit or a callback prop.
-const ANY_WRITE = "CallExpression[callee.property.name=/^mutate(Async)?$/]";
-// Controls that save on change, drag reorder and the OAuth callback are not buttons (AI-1128's
-// out of scope): there only an inline onClick write is refused.
-const SAVE_ON_CHANGE = [
-  "pages/ProjectSettingsPage.tsx",
-  "pages/EmailSettingsPage.tsx",
-  "pages/GitHubPage.tsx",
-  "pages/RoadmapPage.tsx",
-  "pages/BoardPage.tsx",
-  "components/ToleranceSetting.tsx",
-  "components/WorkerControls.tsx",
-  "components/MilestoneControls.tsx",
-  "components/DispatchControls.tsx",
-  "components/AutonomySetting.tsx",
-  "components/EmailControls.tsx",
-  "components/roadmap/**",
-].map((p) => `apps/web/src/${p}`);
+// A member read (`save.mutate(…)`, `onClick={save.mutate}`, `const go = save.mutate`) or a
+// destructured one (`const { mutate } = useSave()`) all count, so an alias can't slip past.
+const WRITE_NAME = "/^mutate(Async)?$/";
+const WRITE = `:matches(MemberExpression[property.name=${WRITE_NAME}], ObjectPattern > Property[key.name=${WRITE_NAME}])`;
+// A control that saves on change (a switch, select, segmented pick, or a field saved on blur) is
+// not a button (AI-1128's out of scope): a write inside its change handler passes, in any file.
+const ON_CHANGE = "JSXAttribute[name.name=/^on(Change|CheckedChange|ValueChange|Blur)$/]";
+const ANY_WRITE = `${WRITE}:not(${ON_CHANGE} *)`;
 
 export default [
   ...strictPreset({
@@ -151,11 +142,7 @@ export default [
     // AI-1128: the same, for writes started anywhere in a screen or component. This block
     // replaces the one above for these files (a later rule's options win), so it repeats MOTION.
     files: ["apps/web/src/components/**/*.tsx", "apps/web/src/pages/**/*.tsx"],
-    ignores: [
-      "apps/web/src/**/*.test.tsx",
-      "apps/web/src/components/ui/action-button.tsx",
-      ...SAVE_ON_CHANGE,
-    ],
+    ignores: ["apps/web/src/**/*.test.tsx", "apps/web/src/components/ui/action-button.tsx"],
     rules: {
       "no-restricted-syntax": [
         "error",
