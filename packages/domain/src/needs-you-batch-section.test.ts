@@ -253,6 +253,23 @@ describe("runSection", () => {
     expect(batch.run).not.toHaveBeenCalled();
   });
 
+  it("GivenMergesFromTheWeb_WhenRun_ThenTheMergeGroupRunsThemWithTheirPins", async () => {
+    const batch = fakeBatch({ merge: [] });
+    const r = await runSection(batch, OWNER, {
+      section: "merge",
+      projectId: "ai",
+      ids: ["AI-1"],
+      via: "web",
+      pins: { "AI-1": "sha1" },
+      clusters: { "AI-1": "merge" },
+    });
+    expect(r.results).toMatchObject([{ outcome: "done", subject: { id: "AI-1" } }]);
+    expect(batch.run).toHaveBeenCalledWith(OWNER, "merge", "ai", ["AI-1"], {
+      via: "web",
+      pins: { "AI-1": "sha1" },
+    });
+  });
+
   it("GivenOneGroupFails_WhenRun_ThenItsRowsFailAndTheRestStillRun", async () => {
     const batch = fakeBatch({ questions: new Error("store down"), not_ready: [] });
     const r = await runSection(batch, OWNER, {
