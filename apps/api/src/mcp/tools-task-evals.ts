@@ -1,4 +1,5 @@
 import {
+  Project,
   TASK_EVAL_LIMITS,
   TaskEvalBranch,
   TaskEvalCaseId,
@@ -10,7 +11,7 @@ import type { Run, ToolDeps } from "./tools";
 
 /**
  * Task evals over MCP (AI-700, ADR-0245): the same `TaskEvalService` as GET and POST
- * /api/task-evals, so the same data and the same refusals.
+ * /api/task-evals (AI-1195: and POST .../runs/{runId}/eval-case), so the same data and refusals.
  */
 export function registerTaskEvalTools(
   server: McpServer,
@@ -67,5 +68,27 @@ export function registerTaskEvalTools(
           ...(configurations ? { configurations } : {}),
         }),
       ),
+  );
+
+  server.registerTool(
+    "add_task_eval_case",
+    {
+      description:
+        "Owner only, and only when Andy asks. Adds a past agent task (AI-1195) as a task eval case, as the agent task page's Add as eval case button: pinned to the commit the task started from, with its step (build, refine or fix) and ticket, active at once in the project's set. Refused, with the reason, for an eval task, any other step, a task still running, one with no recorded starting commit, or one already an active case. Each project keeps at most 20 active cases: adding one over that retires the oldest, and `retired` and `message` say which case it replaced. Returns `case`, `retired` and `message`. Spends nothing.",
+      inputSchema: {
+        project: z
+          .string()
+          .transform((k) => k.trim().toUpperCase())
+          .pipe(Project.shape.key)
+          .describe('Project key, e.g. "AI".'),
+        runId: z
+          .string()
+          .regex(/^[A-Za-z0-9-]{1,64}$/)
+          .describe("The past agent task's id, from `list_runs`."),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    },
+    ({ project, runId }) =>
+      run(() => evals.addCaseFromTask(deps.actor, project.toLowerCase(), runId)),
   );
 }

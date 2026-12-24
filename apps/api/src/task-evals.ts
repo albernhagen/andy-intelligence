@@ -1,13 +1,18 @@
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
-import { StartTaskEvalsRequest, TaskEvalRun, TaskEvalsResponse } from "@andy/contracts";
+import {
+  AddTaskEvalCaseResponse,
+  StartTaskEvalsRequest,
+  TaskEvalRun,
+  TaskEvalsResponse,
+} from "@andy/contracts";
 import type { TaskEvalService } from "@andy/domain";
 import { actorOf, type AuthEnv } from "./auth";
 import type { RouteModule } from "./services";
 
 /**
  * Task evals (AI-700, ADR-0245): the latest eval runs, and start one (AI-1193: or a comparison,
- * with `configurations`). Owner only (the service
- * checks `can`). MCP has the same read and start (`tools-task-evals.ts`).
+ * with `configurations`). AI-1195: add a past agent task as a case. Owner only (the service
+ * checks `can`). MCP has the same read, start and add (`tools-task-evals.ts`).
  */
 
 const ErrorBody = z.object({ error: z.string(), details: z.array(z.string()).optional() });
@@ -49,6 +54,29 @@ const routes = {
       503: json(ErrorBody, "GitHub isn't connected"),
     },
   }),
+  addCase: createRoute({
+    ...secured,
+    method: "post",
+    path: "/api/projects/{projectId}/runs/{runId}/eval-case",
+    request: {
+      params: z.object({
+        projectId: z.string().min(1),
+        runId: z.string().regex(/^[A-Za-z0-9-]{1,64}$/),
+      }),
+    },
+    responses: {
+      200: json(
+        AddTaskEvalCaseResponse,
+        "AI-1195: the case added from the task, and any oldest active case it retired",
+      ),
+      403: json(ErrorBody, "Only the owner"),
+      404: json(ErrorBody, "No such agent task in the project"),
+      422: json(
+        ErrorBody,
+        "Refused with the reason: an eval task, a step other than build, refine or fix, a task not ended, no recorded starting commit, or already an active case",
+      ),
+    },
+  }),
 };
 
 export function registerTaskEvalRoutes(app: OpenAPIHono<AuthEnv>, evals: TaskEvalService): void {
@@ -59,6 +87,10 @@ export function registerTaskEvalRoutes(app: OpenAPIHono<AuthEnv>, evals: TaskEva
   app.openapi(routes.start, async (c) =>
     c.json(await evals.start(actorOf(c.get("identity")), c.req.valid("json")), 200),
   );
+  app.openapi(routes.addCase, async (c) => {
+    const { projectId, runId } = c.req.valid("param");
+    return c.json(await evals.addCaseFromTask(actorOf(c.get("identity")), projectId, runId), 200);
+  });
 }
 
 /** Listed in `api-routes.ts`; absent without the task eval store. */

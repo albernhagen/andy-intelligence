@@ -260,6 +260,8 @@ export abstract class RunReports extends RunWatchdog {
           ...cost,
           usage,
           quotaDelta: result.quotaDelta ?? null,
+          // AI-1195 (ADR-0530): where the checkout started, so the task can become an eval case.
+          ...(result.startSha ? { startSha: result.startSha } : {}),
           ...(built
             ? {
                 plan: built.plan,

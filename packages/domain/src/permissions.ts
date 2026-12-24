@@ -44,6 +44,7 @@ export const OWNER_ACTIONS = {
   start_bump: "start a security bump ticket by hand",
   start_catch_up: "open a platform manual update ticket by hand",
   start_task_evals: "start a task eval run",
+  add_eval_case: "add a past agent task as an eval case",
   change_baseline_config:
     "turn a platform file or rule off, keep it local, or skip a manual update",
 } as const;

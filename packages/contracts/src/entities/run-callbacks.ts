@@ -135,6 +135,16 @@ export const RunReportRequest = z.object({
   usage: z.unknown().optional(),
   /** AI-701: an eval task's grades (`TaskEvalGrade`); checked separately, a bad one fails the case. */
   evalGrade: z.unknown().optional(),
+  /**
+   * AI-1195 (ADR-0530): the commit the executor checked out before the agent ran (its own
+   * `git rev-parse HEAD`, read before the agent touched the checkout). Absent: unknown, and the
+   * task can't become an eval case.
+   */
+  startSha: z
+    .string()
+    .regex(/^[0-9a-f]{40}$/)
+    .nullable()
+    .optional(),
 });
 export type RunReportRequest = z.infer<typeof RunReportRequest>;
 

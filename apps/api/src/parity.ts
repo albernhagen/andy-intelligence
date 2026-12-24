@@ -152,9 +152,9 @@ export const PARITY: readonly ParityEntry[] = [
   },
   {
     action:
-      "Task evals (AI-700): the latest eval runs with each case's result; start a run of the eval cases",
-    routes: ["GET /api/task-evals", "POST /api/task-evals"],
-    tools: ["task_evals", "start_task_evals"],
+      "Task evals (AI-700): the latest eval runs with each case's result; start a run of the eval cases; add a past agent task as a case (AI-1195)",
+    routes: ["GET /api/task-evals", "POST /api/task-evals", `POST ${P}/runs/:runId/eval-case`],
+    tools: ["task_evals", "start_task_evals", "add_task_eval_case"],
     note: "One service (`TaskEvalService`), same caps and refusals.",
   },
   {

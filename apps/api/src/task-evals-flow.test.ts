@@ -161,4 +161,50 @@ describe("Task evals over MCP and REST (AI-700)", () => {
       line: "Eval run in progress: 0 of 1 cases done.",
     });
   });
+
+  it("GivenPastTasks_WhenAddedAsCasesOverRestAndMcp_ThenBothAddThemAndRefuseTheSameWay (AI-1195)", async () => {
+    const { t, mcp, store, project } = await setup();
+    const ticket = await t.tracker.createTicket(
+      project.id,
+      { type: "feature", title: "Board" },
+      "andy",
+    );
+    const ended = async (startSha: string | null) => {
+      const r = await t.runs.create({
+        projectId: project.id,
+        ticketId: ticket.id,
+        step: "build",
+        route: { harness: "claude-code", provider: "claude-sub", model: "sonnet" },
+        tier: null,
+      });
+      return t.runs.update(r.id, { status: "succeeded", startSha }, ["queued"]);
+    };
+    const a = await ended(sha("c"));
+    const b = await ended(sha("d"));
+    const none = await ended(null);
+
+    const res = await t.call(`/api/projects/${project.id}/runs/${a.id}/eval-case`, {
+      method: "POST",
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      case: { source: "agent_task", runId: a.id, baseSha: sha("c"), state: "active" },
+      retired: [],
+    });
+    const viaMcp = await mcp("add_task_eval_case", { project: "AI", runId: b.id });
+    expect(viaMcp.isError).toBeFalsy();
+    expect(viaMcp.data).toMatchObject({ case: { runId: b.id, baseSha: sha("d") } });
+
+    const refused = await t.call(`/api/projects/${project.id}/runs/${none.id}/eval-case`, {
+      method: "POST",
+    });
+    expect(refused.status).toBe(422);
+    expect(JSON.stringify(await refused.json())).toMatch(/no recorded starting commit/);
+    const refusedMcp = await mcp("add_task_eval_case", { project: "AI", runId: none.id });
+    expect(refusedMcp.isError).toBe(true);
+    expect(refusedMcp.text).toMatch(/no recorded starting commit/);
+    expect((await store.listCandidates(10)).map((c) => c.runId).sort()).toEqual(
+      [a.id, b.id].sort(),
+    );
+  });
 });

@@ -142,7 +142,7 @@ export interface ToolDeps {
   systemReviewsPage?: SystemReviewsPage | null;
   /** Improve runs (AI-1119): `improve_runs`; absent or null: no such tool. */
   improveRunsPage?: ImproveRunsPage | null;
-  /** Task evals (AI-700): `task_evals`, `start_task_evals`; absent or null: no such tools. */
+  /** Task evals (AI-700): `task_evals`, `start_task_evals`, `add_task_eval_case`; absent or null: no such tools. */
   taskEvals?: TaskEvalService | null;
   /** Weekly reviews (AI-588): `run_system_review` (AI-591); absent or null: no such tool. */
   weeklyReviews?: WeeklyReviewService | null;

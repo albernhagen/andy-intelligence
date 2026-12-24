@@ -1,6 +1,8 @@
 import {
+  type AddTaskEvalCaseResponse,
   type CatalogModelEval,
   TASK_EVAL_LIMITS,
+  notFound,
   type TaskEvalCase,
   WorkTrackerError,
   type CommitCheck,
@@ -27,6 +29,7 @@ import {
   comparisonScores,
 } from "./task-eval-comparisons";
 import { anyCasePassed, evalRunsLink } from "./task-eval-checks";
+import { addCaseFromTask } from "./task-eval-task-cases";
 import { gradeOf, secondsOf } from "./task-eval-grades";
 import { harnessOf } from "./task-eval-harness";
 import {
@@ -74,7 +77,7 @@ export class TaskEvalService {
   constructor(
     private readonly store: TaskEvalStore,
     private readonly runs: Pick<RunService, "startEvalCase">,
-    private readonly tracker: Pick<WorkTracker, "listProjects" | "getProject">,
+    private readonly tracker: Pick<WorkTracker, "listProjects" | "getProject" | "getTicket">,
     private readonly codeHost: EvalCodeHost | null,
     private readonly quota: QuotaSource | null,
     /** The repo whose default branch holds the case files (the platform's own). */
@@ -102,6 +105,23 @@ export class TaskEvalService {
   async listCases(actor: EventActor): Promise<TaskEvalCandidate[]> {
     requireCan(actor, "start_task_evals", null);
     return this.store.listCandidates(TASK_EVAL_LIMITS.casesListed);
+  }
+
+  /**
+   * AI-1195 (ADR-0530): adds a past agent task of `projectId` as an active case, pinned to the
+   * commit it started from. Owner only. Refused, with the reason, for an eval task, a step a case
+   * can't replay (only build, refine, fix), a task still running or without a recorded starting
+   * commit, and one already an active case. Over the project's cap, the oldest active case
+   * retires, and `message` says which.
+   */
+  async addCaseFromTask(
+    actor: EventActor,
+    projectId: string,
+    runId: string,
+  ): Promise<AddTaskEvalCaseResponse> {
+    if (!this.tasks) throw notFound("run", runId);
+    const deps = { store: this.store, tasks: this.tasks, tracker: this.tracker, now: this.now };
+    return addCaseFromTask(deps, actor, projectId, runId);
   }
 
   /**

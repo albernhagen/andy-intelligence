@@ -214,6 +214,12 @@ export const runEvalFields = {
   evalCase: RunEvalCase.nullable().default(null),
   /** AI-701: the graders' findings, from the task's report. */
   evalGrade: TaskEvalGrade.nullable().default(null),
+  /**
+   * AI-1195 (ADR-0530): the commit the task's checkout started from, as the executor reported it;
+   * null when it reported none (older tasks, and executors that don't send it yet). A fix task's
+   * starting commit is its red PR head (`fixRun.headSha`) instead. Set on any step, not only evals.
+   */
+  startSha: Sha.nullable().default(null),
 };
 
 export const TaskEvalCaseState = z.enum(["waiting", "running", "passed", "failed", "skipped"]);
@@ -442,6 +448,11 @@ export type TaskEvalCandidateState = z.infer<typeof TaskEvalCandidateState>;
  * its repo's default branch and the ticket had a failed build or a fix task, the platform records
  * the PR's base commit, the merge commit (known good) and the test files the PR changed (the
  * hidden tests). One per ticket: `id` is `<projectId>_<ticketKey>`. Replays as a build.
+ *
+ * AI-1195 (ADR-0530): Andy can also add a past agent task (build, refine or fix) as a case
+ * (`source: agent_task`): pinned to the commit the task started from (`baseSha`), with that
+ * task's step and id, no known-good commit and no hidden tests. It is active at once, counted in
+ * the same per-project cap. One per task: `id` is `<projectId>_task_<runId>`.
  */
 export const TaskEvalCandidate = z.object({
   id: z.string().regex(/^[A-Za-z0-9_-]{1,140}$/),
@@ -449,25 +460,43 @@ export const TaskEvalCandidate = z.object({
   project: ProjectKeyText,
   ticketKey: TicketKeyText,
   ticketTitle: z.string().min(1).max(TASK_EVAL_LIMITS.title),
-  /** What failed before the fix: a build task, or a fix task had to run. */
-  failure: z.enum(["build_failed", "fix_task"]),
+  /** AI-1195: where the case came from: a fixed failure at merge, or a past agent task Andy added. */
+  source: z.enum(["fixed_failure", "agent_task"]).default("fixed_failure"),
+  /** AI-1195: the step the case replays; a fixed failure replays as a build. */
+  step: TaskEvalStep.default("build"),
+  /** AI-1195: the agent task an `agent_task` case came from; null for a fixed failure. */
+  runId: Id.nullable().default(null),
+  /** What failed before the fix: a build task, or a fix task had to run; null for an `agent_task`. */
+  failure: z.enum(["build_failed", "fix_task"]).nullable(),
   repo: z.string().min(1).max(200),
-  pullRequest: z.number().int().positive(),
-  /** The commit the merged PR started from. */
+  /** The merged PR; an `agent_task`'s PR when it had one (its fix task's), else null. */
+  pullRequest: z.number().int().positive().nullable(),
+  /** The commit the merged PR started from; an `agent_task`: the commit the task started from. */
   baseSha: Sha,
-  /** The merge commit on the default branch. */
-  knownGoodSha: Sha,
+  /** The merge commit on the default branch; null for an `agent_task`. */
+  knownGoodSha: Sha.nullable(),
   /** Test files the merged PR added or changed, read from `knownGoodSha`. */
   hiddenTests: z.array(RepoPath).max(TASK_EVAL_LIMITS.hiddenTests),
   state: TaskEvalCandidateState,
   /** Why it was dropped or retired; null otherwise. Plain text. */
   stateReason: z.string().max(TASK_EVAL_LIMITS.reason).nullable(),
-  /** Who accepted it (`autopilot`); null until accepted. */
+  /** Who accepted it (`autopilot`, or the owner who added an `agent_task`); null until accepted. */
   acceptedBy: Actor.nullable(),
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });
 export type TaskEvalCandidate = z.infer<typeof TaskEvalCandidate>;
+
+/**
+ * AI-1195: `POST /api/projects/{projectId}/runs/{runId}/eval-case`: the case added from the task,
+ * the active cases it retired to stay within the cap (oldest first), and a sentence saying so.
+ */
+export const AddTaskEvalCaseResponse = z.object({
+  case: TaskEvalCandidate,
+  retired: z.array(TaskEvalCandidate).max(TASK_EVAL_LIMITS.activeCaseReads),
+  message: z.string().max(TASK_EVAL_LIMITS.reason * 2),
+});
+export type AddTaskEvalCaseResponse = z.infer<typeof AddTaskEvalCaseResponse>;
 
 /** `GET /api/task-evals`: the latest runs, newest first; AI-944: the recorded cases, newest first. */
 export const TaskEvalsResponse = z.object({
