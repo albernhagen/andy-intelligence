@@ -175,6 +175,13 @@ export class CiFixRuns {
   } | null = null;
   private readonly lastSweep = new Map<string, number>();
   private readonly sweepCursor = new Map<string, number>();
+  /** AI-1226: per project, where the next sweep's session PR reads start (key order). */
+  private readonly sessionCursor = new Map<string, number>();
+  /**
+   * AI-1226: per session PR URL, the head its `fix_cap` flag was raised on, so a flag Andy
+   * dismissed isn't raised again for that head (in memory: a restart may raise it once more).
+   */
+  private readonly sessionCapFlagged = new Map<string, string>();
 
   constructor(
     private readonly tracker: WorkTracker,
@@ -322,12 +329,15 @@ export class CiFixRuns {
     agent: readonly { run: Run; ticket: Ticket }[],
   ): Promise<Run | null> {
     if (!this.host) return null;
-    const found = await linkedSessionPrs(this.tracker, this.host, {
+    const start = this.sessionCursor.get(project.id) ?? 0;
+    const { found, looked } = await linkedSessionPrs(this.tracker, this.host, {
       projectId: project.id,
       repo,
       agent,
       limit: MAX_FIX_SWEEP_SESSION_PRS,
+      start,
     });
+    this.sessionCursor.set(project.id, start + looked);
     let first: Run | null = null;
     for (const { ticket, pr } of found) {
       try {
@@ -454,7 +464,9 @@ export class CiFixRuns {
     const cap = reviewOnly ? MAX_REVIEW_FIX_RUNS_PER_PR : MAX_FIX_RUNS_PER_PR;
     if (used >= cap) {
       if (quiet || state.capFlaggedHeadSha === pr.headSha) return null;
-      if (!run && ticket.needsAttention) return null;
+      if (!run && (ticket.needsAttention || this.sessionCapFlagged.get(pr.url) === pr.headSha)) {
+        return null;
+      }
       // AI-982: review findings alone may become follow-up tickets instead of a stop for Andy.
       const deferred =
         reviewOnly && run ? await this.defer({ repo, pr, run, ticket, reviewFailed }) : "";
@@ -549,6 +561,7 @@ export class CiFixRuns {
   ): Promise<void> {
     if (state.capFlaggedHeadSha === pr.headSha) return;
     await this.setState(run, { wantedHeadSha: null, waiting: null, capFlaggedHeadSha: pr.headSha });
+    if (!run) this.sessionCapFlagged.set(pr.url, pr.headSha);
     // AI-1226: a session's PR isn't the agent's to rebuild: no fresh build, no lease release.
     const listeners = run ? this : { onCapFlagged: null, leases: null };
     await flagFixCap(this.tracker, ticket, (spent) => fixCapNote({ ...note, spent }), listeners);

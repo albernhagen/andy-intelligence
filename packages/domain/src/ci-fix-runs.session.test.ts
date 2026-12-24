@@ -246,5 +246,40 @@ describe("CiFixRuns on session PRs", () => {
 
     await sweep();
     expect(await flags()).toBe(before);
+
+    // Andy dismisses the flag while the head stays red: it isn't raised again for this head.
+    await tracker.updateTicket(
+      projectId,
+      pr.ticket.id,
+      { fields: { needsAttention: false, needsYouReason: null } },
+      "andy",
+    );
+    now = new Date(now.getTime() + HOUR);
+    await sweep();
+    expect(await flags()).toBe(before);
+    expect((await tracker.getTicket(projectId, pr.ticket.id))!.needsAttention).toBe(false);
+  });
+
+  it("GivenMoreLinkedSessionPrsThanOneSweepReads_WhenTheRedOneIsLeastRecentlyUpdated_ThenALaterSweepStillFixesIt", async () => {
+    // The red PR's ticket is last by key and by update time; the five green ones changed later.
+    const greens = [];
+    for (let n = 60; n < 65; n++) greens.push(await sessionPr(n, sha("a")));
+    const redPr = await sessionPr(65, sha("b"));
+    head(65, sha("b"), red(3 * HOUR));
+    for (const [i, g] of greens.entries()) {
+      head(60 + i, sha("a"), [check("ci", "success", HOUR), check("e2e", "success", HOUR)]);
+      now = new Date(now.getTime() + 1000);
+      const fields = { title: `Session ${60 + i}!` };
+      await tracker.updateTicket(projectId, g.ticket.id, { fields }, "andy");
+    }
+    const tickets = await tracker.listTickets(projectId, { stage: "ready_for_review" });
+    const byUpdate = tickets.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    expect(byUpdate.at(-1)!.id).toBe(redPr.ticket.id);
+
+    expect(await sweep()).toBeNull();
+    expect(await fixRunsOf(redPr.ticket.id)).toEqual([]);
+
+    expect(await sweep()).toMatchObject({ step: "fix" });
+    expect((await fixRunsOf(redPr.ticket.id)).map((r) => r.fixRun!.number)).toEqual([65]);
   });
 });
