@@ -13,12 +13,16 @@ import { DomainError } from "./errors";
 import { MERGE_ALL_WEB_ONLY } from "./needs-you-batch-merge";
 import {
   SECTION_CLUSTERS,
+  INBOX_SECTIONS,
+  TAKE_RECOMMENDED_INBOX_LABEL,
   TAKE_RECOMMENDED_LABEL,
+  previewInbox,
   previewSection,
   runSection,
   type SectionBatch,
   type SectionTracker,
 } from "./needs-you-batch-section";
+import { needsYouGroupOf } from "./needs-you-group";
 import { systemReasonOf } from "./needs-you-reason";
 import { ROUTINE_CLUSTERS } from "./needs-you-summary";
 
@@ -294,5 +298,84 @@ describe("runSection", () => {
         clusters: { t1: "to_done" },
       }),
     ).rejects.toMatchObject({ code: "forbidden" });
+  });
+});
+
+/** AI-1223: Take recommended actions on the whole inbox, every section at once. */
+describe("previewInbox", () => {
+  it("GivenGroupsInSeveralSections_WhenPreviewed_ThenActingRowsComeFirstEachWithItsSection", async () => {
+    const step = ticket("todo");
+    const batch = fakeBatch({
+      merge: [row("AI-7")],
+      questions: [row("q1")],
+      to_done: [row("t-d", false)],
+      could_not_start: [row("t-s")],
+    });
+    const p = await previewInbox(batch, fakeTracker([step]), OWNER, null);
+    expect(p.inbox).toBe(true);
+    expect(p.section).toBeUndefined();
+    expect(p.label).toBe(TAKE_RECOMMENDED_INBOX_LABEL);
+    expect(p.rows.map((r) => [r.subject.id, r.act, r.section])).toEqual([
+      ["AI-7", true, "merge"],
+      ["q1", true, "decide"],
+      ["t-s", true, "failed"],
+      ["t-d", false, "act"],
+      [step.id, false, "act"],
+    ]);
+  });
+
+  it("GivenMoreRowsThanOneRunTakes_WhenPreviewed_ThenItShowsTheCapAndSaysHowManyAreLeft", async () => {
+    const many = Array.from({ length: DO_ALL_MAX + 4 }, (_, i) => row(`t-${i}`));
+    const p = await previewInbox(
+      fakeBatch({ merge: many.slice(0, 10), to_done: many.slice(10) }, { to_done: 3 }),
+      fakeTracker([]),
+      OWNER,
+      null,
+    );
+    expect(p.rows).toHaveLength(DO_ALL_MAX);
+    expect(p.more).toBe(7);
+  });
+
+  it("GivenABlockerThatStopsAllWork_WhenPreviewed_ThenItIsNotListed", async () => {
+    const halting = ticket("main_red_fix");
+    expect(needsYouGroupOf(halting, 0)).toBe("critical");
+    const step = ticket("todo");
+    const p = await previewInbox(fakeBatch({}), fakeTracker([halting, step]), OWNER, null);
+    expect(p.rows.map((r) => r.subject.id)).toEqual([step.id]);
+    expect(INBOX_SECTIONS).toEqual(DoAllSection.options);
+  });
+});
+
+describe("runSection over the whole inbox", () => {
+  it("GivenIdsFromSeveralSections_WhenRunFromTheWeb_ThenMergesRunFirstThenTheRest", async () => {
+    const batch = fakeBatch({ merge: [], questions: [], to_done: [] });
+    const r = await runSection(batch, OWNER, {
+      projectId: null,
+      ids: ["t1", "AI-1", "q1"],
+      via: "web",
+      pins: { "AI-1": "sha1", q1: "qp" },
+      clusters: { t1: "to_done", "AI-1": "merge", q1: "questions" },
+    });
+    expect(r.inbox).toBe(true);
+    expect(r.results.map((x) => x.subject.id)).toEqual(["AI-1", "q1", "t1"]);
+    expect(vi.mocked(batch.run).mock.calls.map((c) => c[1])).toEqual([
+      "merge",
+      "questions",
+      "to_done",
+    ]);
+  });
+
+  it("GivenTheInboxOverMcp_WhenRun_ThenMergesAreSkippedAndTheRestRun", async () => {
+    const batch = fakeBatch({ merge: [], to_done: [] });
+    const r = await runSection(batch, OWNER, {
+      projectId: null,
+      ids: ["AI-1", "t1"],
+      clusters: { "AI-1": "merge", t1: "to_done" },
+    });
+    expect(r.results.map((x) => [x.subject.id, x.outcome, x.text])).toEqual([
+      ["AI-1", "skipped", MERGE_ALL_WEB_ONLY],
+      ["t1", "done", "Done."],
+    ]);
+    expect(vi.mocked(batch.run).mock.calls.map((c) => c[1])).toEqual(["to_done"]);
   });
 });

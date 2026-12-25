@@ -1,13 +1,18 @@
 import { useState, type ReactNode } from "react";
 import { InlineMarkdown } from "@/components/Markdown";
-import type {
-  AutopilotSubject,
-  DoAllCluster,
-  DoAllPreview,
-  DoAllResult,
+import {
   DoAllSection,
+  type AutopilotSubject,
+  type DoAllCluster,
+  type DoAllPreview,
+  type DoAllResult,
 } from "@andy/contracts";
-import { doAllLabel, TAKE_RECOMMENDED_LABEL } from "@andy/domain";
+import {
+  doAllLabel,
+  NEEDS_YOU_GROUPS,
+  TAKE_RECOMMENDED_INBOX_LABEL,
+  TAKE_RECOMMENDED_LABEL,
+} from "@andy/domain";
 import { QueryError } from "@/components/Status";
 import { TicketKey } from "@/components/TicketKey";
 import { Button } from "@/components/ui/button";
@@ -45,9 +50,58 @@ const OUTCOME_TEXT: Record<DoAllResult["outcome"], string> = {
 const LIST_CLASS =
   "max-h-[50vh] divide-y divide-border overflow-y-auto rounded-md border border-border text-sm";
 
+type PreviewRow = DoAllPreview["rows"][number];
+
+function PreviewItem({
+  row: r,
+  verb,
+  unticked,
+  onTick,
+}: {
+  row: PreviewRow;
+  verb: string;
+  unticked: ReadonlySet<string>;
+  onTick: (id: string, ticked: boolean) => void;
+}) {
+  return (
+    <li className="flex items-start gap-2 px-3 py-2">
+      {r.act && (
+        <Checkbox
+          aria-label={`Run on ${r.subject.title}`}
+          className="mt-0.5"
+          checked={!unticked.has(r.subject.id)}
+          onCheckedChange={(v) => onTick(r.subject.id, v === true)}
+        />
+      )}
+      <div className="min-w-0 flex-1 space-y-0.5">
+        <p className={cn(!r.act && "text-muted-foreground")}>
+          <span className="mr-1 text-xs font-medium">{r.act ? verb : "Left for you"}</span>
+          <Subject projectId={r.projectId} subject={r.subject} />
+        </p>
+        <p className="text-xs text-muted-foreground">
+          <InlineMarkdown>{r.text}</InlineMarkdown>
+        </p>
+      </div>
+    </li>
+  );
+}
+
+const SECTION_TITLE = new Map<string, string>(NEEDS_YOU_GROUPS.map((g) => [g.id, g.title]));
+
+/** AI-1223: the whole inbox's rows under their section's heading, in the inbox's order. */
+function bySection(rows: readonly PreviewRow[]): { title: string; rows: PreviewRow[] }[] {
+  const out = new Map<string, PreviewRow[]>();
+  for (const s of DoAllSection.options) out.set(s, []);
+  for (const r of rows) out.get(r.section ?? "")?.push(r);
+  return [...out]
+    .filter(([, rs]) => rs.length > 0)
+    .map(([s, rs]) => ({ title: SECTION_TITLE.get(s) ?? s, rows: rs }));
+}
+
 /**
  * The rows before anything runs. AI-1222: each acting row has a tick box; an unticked row doesn't
- * run. A section's row says its own group's action.
+ * run. A section's row says its own group's action. AI-1223: the whole inbox's rows are listed
+ * under their section's heading.
  */
 function PreviewList({
   preview,
@@ -56,40 +110,30 @@ function PreviewList({
   onTick,
 }: {
   preview: DoAllPreview;
-  verbOf: (row: DoAllPreview["rows"][number]) => string;
+  verbOf: (row: PreviewRow) => string;
   unticked: ReadonlySet<string>;
   onTick: (id: string, ticked: boolean) => void;
 }) {
-  const where = preview.section ? "section" : "group";
+  const where = preview.inbox ? "inbox" : preview.section ? "section" : "group";
+  const item = (r: PreviewRow) => (
+    <PreviewItem key={r.subject.id} row={r} verb={verbOf(r)} unticked={unticked} onTick={onTick} />
+  );
   return (
     <>
       {preview.rows.length === 0 ? (
         <p className="text-sm text-muted-foreground">Nothing in this {where} now.</p>
+      ) : preview.inbox ? (
+        <div className="max-h-[50vh] space-y-3 overflow-y-auto">
+          {bySection(preview.rows).map((g) => (
+            <section key={g.title} aria-label={g.title} className="space-y-1">
+              <h3 className="heading-group">{g.title}</h3>
+              <ul className={LIST_CLASS}>{g.rows.map(item)}</ul>
+            </section>
+          ))}
+        </div>
       ) : (
         <ul aria-label="Rows Do all covers" className={LIST_CLASS}>
-          {preview.rows.map((r) => (
-            <li key={r.subject.id} className="flex items-start gap-2 px-3 py-2">
-              {r.act && (
-                <Checkbox
-                  aria-label={`Run on ${r.subject.title}`}
-                  className="mt-0.5"
-                  checked={!unticked.has(r.subject.id)}
-                  onCheckedChange={(v) => onTick(r.subject.id, v === true)}
-                />
-              )}
-              <div className="min-w-0 flex-1 space-y-0.5">
-                <p className={cn(!r.act && "text-muted-foreground")}>
-                  <span className="mr-1 text-xs font-medium">
-                    {r.act ? verbOf(r) : "Left for you"}
-                  </span>
-                  <Subject projectId={r.projectId} subject={r.subject} />
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  <InlineMarkdown>{r.text}</InlineMarkdown>
-                </p>
-              </div>
-            </li>
-          ))}
+          {preview.rows.map(item)}
         </ul>
       )}
       {preview.more > 0 && (
@@ -185,6 +229,9 @@ const SECTION_PREVIEW_TEXT =
   "Each ticked row takes its recommended action, by the same rule as its group's Do all, logged in Settings → Automation with Undo where it has one. Untick a row to leave it. Rows left for you say why.";
 const SECTION_RESULTS_TEXT =
   "What happened to each row. A row that changed since the list was shown is skipped. Undo puts a row back in Needs-you.";
+// AI-1223: every section at once, merges in queue order.
+const INBOX_PREVIEW_TEXT =
+  "Each ticked row takes its recommended action, by the same rule as its section's button, logged in Settings → Automation with Undo where it has one. PRs merge in the order listed. Untick a row to leave it. Rows left for you say why.";
 const RUNNING_TEXT =
   "Running. You can close this and keep working: the rows still run, and the inbox updates when they finish.";
 
@@ -245,7 +292,7 @@ function RunButton({
         projectId,
         ids,
         ...(Object.keys(pins).length ? { pins } : {}),
-        ...("section" in scope ? { clusters } : {}),
+        ...("cluster" in scope ? {} : { clusters }),
       }}
       disabled={ids.length === 0 || !label}
       pending="Running…"
@@ -282,20 +329,36 @@ function Footer({
   );
 }
 
-/** The run button's words: the group's action, or the section's. */
-const labelOf = (cluster: DoAllCluster | null, section: DoAllSection | null) =>
-  section ? TAKE_RECOMMENDED_LABEL : cluster ? doAllLabel(cluster) : "";
+/** The run button's words: the group's action, or the section's or inbox's. */
+const labelOf = (scope: DoAllScope | null) =>
+  !scope ? "" : "cluster" in scope ? doAllLabel(scope.cluster) : TAKE_RECOMMENDED_LABEL;
 
-/** The line under the title, for a group or a section, before and after the run. */
-const textOf = (cluster: DoAllCluster | null, section: DoAllSection | null, hasResults: boolean) =>
-  section
+/** The line under the title, for a group, a section or the inbox, before and after the run. */
+const textOf = (scope: DoAllScope | null, hasResults: boolean) =>
+  scope && !("cluster" in scope)
     ? hasResults
       ? SECTION_RESULTS_TEXT
-      : SECTION_PREVIEW_TEXT
-    : descriptionOf(cluster, hasResults);
+      : "inbox" in scope
+        ? INBOX_PREVIEW_TEXT
+        : SECTION_PREVIEW_TEXT
+    : descriptionOf(scope?.cluster ?? null, hasResults);
 
-const scopeOf = (cluster: DoAllCluster | null, section: DoAllSection | null): DoAllScope | null =>
-  section ? { section } : cluster ? { cluster } : null;
+/** The dialog's title: the group's, a section's, or the whole inbox's. */
+const dialogTitleOf = (scope: DoAllScope | null) =>
+  !scope
+    ? ""
+    : "inbox" in scope
+      ? TAKE_RECOMMENDED_INBOX_LABEL
+      : "section" in scope
+        ? TAKE_RECOMMENDED_LABEL
+        : titleOf(scope.cluster);
+
+const scopeOf = (
+  cluster: DoAllCluster | null,
+  section: DoAllSection | null,
+  inbox: boolean,
+): DoAllScope | null =>
+  inbox ? { inbox: true } : section ? { section } : cluster ? { cluster } : null;
 
 /** The preview's acting rows Andy left ticked. */
 const ticked = (preview: DoAllPreview | undefined, unticked: ReadonlySet<string>) =>
@@ -311,7 +374,7 @@ function toggled(set: ReadonlySet<string>, id: string, on: boolean): ReadonlySet
 
 /**
  * Do all on a routine Needs-you group (AI-925, ADR-0317), or Take recommended actions on a whole
- * inbox section (AI-1222). Opens on the list of rows it covers and what happens to each (the rule
+ * inbox section (AI-1222), or on every section at once (AI-1223, `inbox`). Opens on the list of rows it covers and what happens to each (the rule
  * Autopilot uses for it; a row it leaves says why), runs only the ticked ones on confirm, then
  * shows each row's result with Undo where it was done. At most 20 rows a click; the rest wait for
  * the next one. Closing while it runs leaves the run going; the inbox refreshes when it ends.
@@ -319,24 +382,26 @@ function toggled(set: ReadonlySet<string>, id: string, on: boolean): ReadonlySet
 export function DoAllDialog({
   cluster = null,
   section = null,
+  inbox = false,
   projectId,
   onClose,
 }: {
   cluster?: DoAllCluster | null;
   section?: DoAllSection | null;
+  inbox?: boolean;
   projectId: string | null;
   onClose: () => void;
 }) {
-  const scope = scopeOf(cluster, section);
+  const scope = scopeOf(cluster, section, inbox);
   const preview = useDoAllPreview(scope, projectId);
   const run = useDoAllRun();
   const undo = useUndoDoAll();
   const [undone, setUndone] = useState<ReadonlySet<string>>(new Set());
   const [unticked, setUnticked] = useState<ReadonlySet<string>>(new Set());
-  const label = labelOf(cluster, section);
+  const label = labelOf(scope);
   const acting = ticked(preview.data, unticked);
   const results = run.data?.results ?? null;
-  const verbOf = (r: DoAllPreview["rows"][number]) => rowVerbOf(r.cluster ?? cluster);
+  const verbOf = (r: PreviewRow) => rowVerbOf(r.cluster ?? cluster);
   const tick = (id: string, ticked: boolean) => setUnticked((s) => toggled(s, id, !ticked));
 
   const close = () => {
@@ -351,9 +416,9 @@ export function DoAllDialog({
     <Dialog open={scope !== null} onOpenChange={(open) => !open && close()}>
       <DialogContent className="max-w-xl">
         <DialogHeader>
-          <DialogTitle>{section ? TAKE_RECOMMENDED_LABEL : titleOf(cluster)}</DialogTitle>
+          <DialogTitle>{dialogTitleOf(scope)}</DialogTitle>
           <DialogDescription>
-            {run.isPending ? RUNNING_TEXT : textOf(cluster, section, results !== null)}
+            {run.isPending ? RUNNING_TEXT : textOf(scope, results !== null)}
           </DialogDescription>
         </DialogHeader>
         {preview.error && (

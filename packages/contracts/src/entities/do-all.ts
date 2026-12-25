@@ -50,6 +50,8 @@ export const DoAllRow = z.object({
   pin: z.string().max(64).nullable().optional(),
   /** A section's row (AI-1222): the group whose action runs it; absent on a left row. */
   cluster: DoAllCluster.optional(),
+  /** A section's or the whole inbox's row (AI-1223): the inbox section it is listed under. */
+  section: DoAllSection.optional(),
 });
 export type DoAllRow = z.infer<typeof DoAllRow>;
 
@@ -58,6 +60,8 @@ export const DoAllPreview = z.object({
   /** Null on a section's preview (AI-1222): each row names its own group. */
   cluster: DoAllCluster.nullable(),
   section: DoAllSection.optional(),
+  /** AI-1223: the whole inbox's preview, every section at once; rows say their `section`. */
+  inbox: z.literal(true).optional(),
   /** The button's words, e.g. "Refine again". */
   label: z.string().max(60),
   rows: z.array(DoAllRow).max(DO_ALL_MAX),
@@ -82,23 +86,26 @@ export type DoAllResult = z.infer<typeof DoAllResult>;
 export const DoAllRun = z.object({
   cluster: DoAllCluster.nullable(),
   section: DoAllSection.optional(),
+  inbox: z.literal(true).optional(),
   results: z.array(DoAllResult).max(DO_ALL_MAX),
 });
 export type DoAllRun = z.infer<typeof DoAllRun>;
 
 /**
- * The request: the group or the section (one of the two), its scope (a project, or every
+ * The request: the group, the section or the whole inbox (exactly one), its scope (a project, or every
  * project), and for a run the rows the preview showed (subject ids), so only what Andy saw runs.
  */
 export const DoAllRequest = z.object({
   cluster: DoAllCluster.optional(),
   /** AI-1222: every group in this inbox section; set instead of `cluster`. */
   section: DoAllSection.optional(),
+  /** AI-1223: every section of the inbox at once; set instead of `cluster` or `section`. */
+  inbox: z.literal(true).optional(),
   projectId: Id.nullable().default(null),
   ids: z.array(Id).min(1).max(DO_ALL_MAX).optional(),
   /** Each id's `pin` from the preview (Merge all, questions). A row that changed since is skipped. */
   pins: z.record(Id, z.string().max(64)).optional(),
-  /** A section's run: each id's `cluster` from the preview. An id without one is skipped. */
+  /** A section's or the inbox's run: each id's `cluster` from the preview. An id without one is skipped. */
   clusters: z.record(Id, DoAllCluster).optional(),
 });
 export type DoAllRequest = z.infer<typeof DoAllRequest>;

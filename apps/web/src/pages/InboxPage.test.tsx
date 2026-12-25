@@ -322,6 +322,15 @@ describe("InboxPage", () => {
     }
   });
 
+  // AI-1223: one button at the top takes every section's recommended actions in one list.
+  it("GivenRowsInTheInbox_WhenTheWholeInboxButtonIsPressed_ThenItOpensTheInboxDialog", () => {
+    render(<InboxPage />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Take recommended actions on the whole inbox" }),
+    );
+    expect(screen.getByRole("dialog").textContent).toContain("PRs merge in the order listed");
+  });
+
   // AI-901: blockers that stop all work are pinned above every other kind of ask.
   it("GivenARedMainAndAFixPrWaiting_WhenRendered_ThenBothArePinnedFirstUnderBlockingAllWork", () => {
     const merges = data.waitingMerges.merges;

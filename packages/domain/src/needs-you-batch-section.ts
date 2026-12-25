@@ -1,12 +1,12 @@
 import {
   DO_ALL_MAX,
+  DoAllSection,
   type AutopilotAskReason,
   type DoAllCluster,
   type DoAllPreview,
   type DoAllResult,
   type DoAllRow,
   type DoAllRun,
-  type DoAllSection,
   type EventActor,
   type Project,
   type Question,
@@ -29,9 +29,12 @@ import { requireCan } from "./permissions";
  * action, or a step only he can do). At most `DO_ALL_MAX` rows a run. A run hands each id to its
  * own group's run, which reads it again, checks the caller's access per row and skips a row that
  * changed. Merges run from the web app only: over MCP their rows are skipped (ADR-0433).
+ * AI-1223: the whole inbox is every section at once, in `INBOX_SECTIONS` order, same cap.
  */
 
 export const TAKE_RECOMMENDED_LABEL = "Take recommended actions";
+/** AI-1223: the inbox page's top button and its dialog's title. */
+export const TAKE_RECOMMENDED_INBOX_LABEL = `${TAKE_RECOMMENDED_LABEL} on the whole inbox`;
 
 /** The Do all groups listed under each section, in the order the section runs them. */
 export const SECTION_CLUSTERS: Record<DoAllSection, readonly DoAllCluster[]> = {
@@ -68,33 +71,67 @@ export const SECTION_PROJECTS_MAX = 25;
 /** A group that isn't wired here (no Autopilot rule, no merge port): left out of the section. */
 const offHere = (e: unknown) => e instanceof DomainError && e.code === "not_acceptable";
 
-export async function previewSection(
+export function previewSection(
   batch: SectionBatch,
   tracker: SectionTracker,
   actor: EventActor,
   section: DoAllSection,
   projectId: string | null,
 ): Promise<DoAllPreview> {
+  return previewSections(batch, tracker, actor, [section], projectId).then((p) => ({
+    ...p,
+    section,
+  }));
+}
+
+/** Every section of the inbox, in its order (AI-1223): merges first, as Merge all runs them. */
+export const INBOX_SECTIONS: readonly DoAllSection[] = DoAllSection.options;
+
+/**
+ * Take recommended actions on the whole inbox (AI-1223): every section's groups in one preview.
+ * Acting rows come first, so the cap is spent on rows that run; each row names its `section`.
+ */
+export function previewInbox(
+  batch: SectionBatch,
+  tracker: SectionTracker,
+  actor: EventActor,
+  projectId: string | null,
+): Promise<DoAllPreview> {
+  return previewSections(batch, tracker, actor, INBOX_SECTIONS, projectId).then((p) => ({
+    ...p,
+    inbox: true as const,
+    label: TAKE_RECOMMENDED_INBOX_LABEL,
+  }));
+}
+
+async function previewSections(
+  batch: SectionBatch,
+  tracker: SectionTracker,
+  actor: EventActor,
+  sections: readonly DoAllSection[],
+  projectId: string | null,
+): Promise<DoAllPreview> {
   const acting: DoAllRow[] = [];
   const left: DoAllRow[] = [];
   let more = 0;
-  for (const cluster of SECTION_CLUSTERS[section]) {
-    let p: DoAllPreview;
-    try {
-      p = await batch.preview(actor, cluster, projectId);
-    } catch (e) {
-      if (offHere(e)) continue;
-      throw e;
+  for (const section of sections) {
+    for (const cluster of SECTION_CLUSTERS[section]) {
+      let p: DoAllPreview;
+      try {
+        p = await batch.preview(actor, cluster, projectId);
+      } catch (e) {
+        if (offHere(e)) continue;
+        throw e;
+      }
+      more += p.more;
+      for (const r of p.rows) (r.act ? acting : left).push({ ...r, cluster, section });
     }
-    more += p.more;
-    for (const r of p.rows) (r.act ? acting : left).push({ ...r, cluster });
   }
   const covered = new Set([...acting, ...left].map((r) => r.subject.id));
-  left.push(...(await judgementRows(tracker, actor, section, projectId, covered)));
+  left.push(...(await judgementRows(tracker, actor, new Set(sections), projectId, covered)));
   const rows = [...acting, ...left];
   return {
     cluster: null,
-    section,
     label: TAKE_RECOMMENDED_LABEL,
     rows: rows.slice(0, DO_ALL_MAX),
     more: more + Math.max(0, rows.length - DO_ALL_MAX),
@@ -102,13 +139,13 @@ export async function previewSection(
 }
 
 /**
- * Flagged tickets listed under this section that no group covers: each stays for Andy, with why.
+ * Flagged tickets listed under these sections that no group covers: each stays for Andy, with why.
  * A ticket whose open questions all have a recommended answer is the questions group's.
  */
 async function judgementRows(
   tracker: SectionTracker,
   actor: EventActor,
-  section: DoAllSection,
+  sections: ReadonlySet<DoAllSection>,
   projectId: string | null,
   covered: ReadonlySet<string>,
 ): Promise<DoAllRow[]> {
@@ -127,23 +164,25 @@ async function judgementRows(
       open.set(q.ticketId, [...(open.get(q.ticketId) ?? []), q]);
     }
     for (const t of flagged) {
-      const row = leftRow(t, open.get(t.id) ?? [], section, covered);
+      const row = leftRow(t, open.get(t.id) ?? [], sections, covered);
       if (row) out.push({ ...row, projectId: p });
     }
   }
   return out;
 }
 
-/** A flagged ticket's left row, when the section lists it and no group covers it. */
+/** A flagged ticket's left row, when one of the sections lists it and no group covers it. */
 function leftRow(
   t: Ticket,
   questions: readonly Question[],
-  section: DoAllSection,
+  sections: ReadonlySet<DoAllSection>,
   covered: ReadonlySet<string>,
 ): Omit<DoAllRow, "projectId"> | null {
   if (t.archived || t.stage === "done" || t.stage === "cancelled") return null;
   if (covered.has(t.id) || covered.has(t.key)) return null;
-  if (needsYouGroupOf(t, questions.length) !== section) return null;
+  const section = DoAllSection.safeParse(needsYouGroupOf(t, questions.length));
+  // Blocking all work, security and platform problems have no section here.
+  if (!section.success || !sections.has(section.data)) return null;
   if (routineClusterOf(t, questions.length) !== null) return null;
   if (questions.length > 0 && recommendedOn(t, questions).allRecommended) return null;
   const why = leftWhy(t, questions.length);
@@ -152,6 +191,7 @@ function leftRow(
     act: false,
     why,
     text: AUTOPILOT_ASK_TEXT[why].slice(0, 600),
+    section: section.data,
   };
 }
 
@@ -170,9 +210,12 @@ const skipped = (projectId: string | null, id: string, text: string): DoAllResul
   actionId: null,
 });
 
-/** A section run: the ids the preview showed, each id's group, and its pins. */
+/**
+ * A section run, or the whole inbox's (AI-1223: `section` absent): the ids the preview showed,
+ * each id's group, and its pins.
+ */
 export interface SectionRun {
-  section: DoAllSection;
+  section?: DoAllSection | undefined;
   projectId: string | null;
   ids: readonly string[];
   via?: "web" | "mcp";
@@ -183,7 +226,8 @@ export interface SectionRun {
 
 /** The ids by their group, in the section's order; ids with no group of it are skipped. */
 function byGroup(req: SectionRun, skippedOut: DoAllResult[]): Map<DoAllCluster, string[]> {
-  const inSection = SECTION_CLUSTERS[req.section];
+  const sections = req.section ? [req.section] : INBOX_SECTIONS;
+  const inSection = sections.flatMap((s) => SECTION_CLUSTERS[s]);
   const out = new Map<DoAllCluster, string[]>(inSection.map((c) => [c, []]));
   for (const id of [...new Set(req.ids)].slice(0, DO_ALL_MAX)) {
     const cluster = req.clusters?.[id];
@@ -194,7 +238,7 @@ function byGroup(req: SectionRun, skippedOut: DoAllResult[]): Map<DoAllCluster, 
         skipped(
           req.projectId,
           id,
-          "It wasn't in this section's list: preview again and pick it there.",
+          `It wasn't in this ${req.section ? "section" : "inbox"}'s list: preview again and pick it there.`,
         ),
       );
   }
@@ -232,5 +276,7 @@ export async function runSection(
       );
     }
   }
-  return { cluster: null, section: req.section, results };
+  return req.section
+    ? { cluster: null, section: req.section, results }
+    : { cluster: null, inbox: true, results };
 }

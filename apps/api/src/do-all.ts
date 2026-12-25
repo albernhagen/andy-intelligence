@@ -10,6 +10,7 @@ import type { RouteModule } from "./services";
  * it, logged with Undo in the project's Autopilot log. Owner only, checked on every project read
  * and every row. MCP `act_on_group` is the same, except Merge all (AI-979): it runs here only.
  * AI-1222: a body `section` instead of `cluster` takes every group in that inbox section at once.
+ * AI-1223: `inbox: true` takes every section at once, with the same cap.
  */
 
 const ErrorBody = z.object({ error: z.string(), details: z.array(z.string()).optional() });
@@ -30,7 +31,7 @@ const preview = createRoute({
     200: json(DoAllPreview, "The group's rows, at most the cap, with what Do all does to each"),
     403: json(ErrorBody, "Only the owner"),
     409: json(ErrorBody, "Do all on this group isn't available here"),
-    422: json(ErrorBody, "Neither a group nor a section, or both"),
+    422: json(ErrorBody, "Not exactly one of a group, a section or the inbox"),
   },
 });
 
@@ -43,15 +44,21 @@ const run = createRoute({
     200: json(DoAllRun, "One result per row: done (with its Autopilot log id), skipped or failed"),
     403: json(ErrorBody, "Only the owner"),
     409: json(ErrorBody, "Do all on this group isn't available here"),
-    422: json(ErrorBody, "Neither a group nor a section, or both"),
+    422: json(ErrorBody, "Not exactly one of a group, a section or the inbox"),
   },
 });
 
-/** The request's one scope: a group, or a section (AI-1222). */
+/** The request's one scope: a group, a section (AI-1222) or the whole inbox (AI-1223). */
 function scopeOf(req: DoAllRequest) {
-  if (req.section && !req.cluster) return { section: req.section } as const;
-  if (req.cluster && !req.section) return { cluster: req.cluster } as const;
-  throw new DomainError("invalid_field", "Send either a group (`cluster`) or a `section`");
+  const set = [req.cluster, req.section, req.inbox].filter((v) => v !== undefined).length;
+  if (set !== 1)
+    throw new DomainError(
+      "invalid_field",
+      "Send one of a group (`cluster`), a `section` or `inbox`",
+    );
+  if (req.section) return { section: req.section } as const;
+  if (req.cluster) return { cluster: req.cluster } as const;
+  return { inbox: true } as const;
 }
 
 export function registerDoAllRoutes(app: OpenAPIHono<AuthEnv>, doAll: NeedsYouBatch): void {
@@ -60,9 +67,11 @@ export function registerDoAllRoutes(app: OpenAPIHono<AuthEnv>, doAll: NeedsYouBa
     const scope = scopeOf(req);
     const actor = actorOf(c.get("identity"));
     return c.json(
-      "section" in scope
-        ? await doAll.previewSection(actor, scope.section, req.projectId)
-        : await doAll.preview(actor, scope.cluster, req.projectId),
+      "inbox" in scope
+        ? await doAll.previewInbox(actor, req.projectId)
+        : "section" in scope
+          ? await doAll.previewSection(actor, scope.section, req.projectId)
+          : await doAll.preview(actor, scope.cluster, req.projectId),
       200,
     );
   });
@@ -73,16 +82,16 @@ export function registerDoAllRoutes(app: OpenAPIHono<AuthEnv>, doAll: NeedsYouBa
     // Only this route passes `web`: MCP can't tell Andy from an agent, so it never merges (AI-979).
     const actor = actorOf(c.get("identity"));
     return c.json(
-      "section" in scope
-        ? await doAll.runSection(actor, {
-            section: scope.section,
+      "cluster" in scope
+        ? await doAll.run(actor, scope.cluster, projectId, ids, { via: "web", pins })
+        : await doAll.runSection(actor, {
+            ...("section" in scope ? { section: scope.section } : {}),
             projectId,
             ids,
             via: "web",
             pins,
             clusters,
-          })
-        : await doAll.run(actor, scope.cluster, projectId, ids, { via: "web", pins }),
+          }),
       200,
     );
   });
