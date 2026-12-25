@@ -91,6 +91,25 @@ describe("RunService build runs", () => {
     });
   });
 
+  it("AI-1245: GivenAnOpenPR_WhenAPersonAsksForABuild_ThenRefusedWithThePRNumber_AndTheAutomaticStartStillRuns", async () => {
+    const t = await ticketIn("ready");
+    await tracker.linkPullRequest(
+      projectId,
+      t.id,
+      {
+        number: 72,
+        url: "https://github.com/albernhagen/andy-intelligence/pull/72",
+        state: "open",
+      },
+      "system",
+    );
+    await expect(service.request(projectId, t.id, "build", "andy")).rejects.toMatchObject({
+      code: "not_buildable",
+      message: expect.stringContaining("PR #72 is open"),
+    });
+    await expect(service.start(projectId, t.id, "build")).resolves.toMatchObject({ step: "build" });
+  });
+
   it("GivenABacklogTicket_WhenABuildIsStarted_ThenNotBuildable", async () => {
     const t = await ticketIn("backlog");
     await rejects(service.start(projectId, t.id, "build"), "not_buildable");
