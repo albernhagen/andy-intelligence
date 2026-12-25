@@ -50,7 +50,9 @@ export default defineConfig({
     command: CI
       ? `node ../../scripts/gen-exports.mjs && vite build --config e2e/vite.config.ts && vite preview --config e2e/vite.config.ts --port ${PORT} --strictPort`
       : `node ../../scripts/gen-exports.mjs && vite --config e2e/vite.config.ts --port ${PORT} --strictPort`,
-    url: `http://127.0.0.1:${PORT}`,
+    // An API route, not the page (AI-1231): the fake API loads and seeds on its first request,
+    // about 4 s cold, so waiting on `/` let the first tests' 5 s expects time out. 401 counts as up.
+    url: `http://127.0.0.1:${PORT}/api/me`,
     reuseExistingServer: !CI,
     timeout: 60_000,
   },
