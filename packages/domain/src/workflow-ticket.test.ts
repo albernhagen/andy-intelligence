@@ -86,6 +86,22 @@ describe("ticketWorkflow while a step waits on Andy", () => {
     });
     expect(w.steps.find((s) => s.key === "working")?.detail).toBe("Refine paused");
   });
+
+  it("GivenABuildWithAnOpenQuestion_WhenDerived_ThenTheBuildStillShowsRunning", () => {
+    const run = { ...refine(minutesAgo(-10)), step: "build" };
+    const w = ticketWorkflow(
+      input({ stage: "in_progress", upNext: false, openQuestions: 1, run }),
+      NOW,
+    );
+    expect(w.running).toMatchObject({ label: "Building (agent task)", state: "running" });
+    expect(w.steps.find((s) => s.key === "working")?.detail).not.toBe("Build paused");
+  });
+
+  it("GivenARefinePastItsDeadlineWithAnOpenQuestion_WhenDerived_ThenStuckWinsWithARestart", () => {
+    const w = ticketWorkflow(input({ openQuestions: 1, run: refine(minutesAgo(60)) }), NOW);
+    expect(w.running?.state).toBe("stuck");
+    expect(w.action).toMatchObject({ label: "Restart the refine task", do: "refine" });
+  });
 });
 
 describe("subjectWorkflow past a task's time cap", () => {

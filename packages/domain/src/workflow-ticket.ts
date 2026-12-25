@@ -127,19 +127,20 @@ function refineInFlight(run: TicketWorkflowInput["run"]): boolean {
 }
 
 /**
- * The task line: running; paused while the ticket waits on Andy's answer; stuck once the task is
- * queued or running past its deadline, its step's time cap (AI-1246).
+ * The task line: stuck once the task is queued or running past its deadline, its step's time cap;
+ * else a refine is paused while the ticket waits on Andy's answer; else running (AI-1246).
  */
 function runningLine(t: TicketWorkflowInput, now: Date): WorkflowRunning | null {
   if (!t.run) return null;
   const since = t.run.since;
   const href = runHref(t.projectId, t.run.runId);
   const noun = capitalized(stepNoun(t.run.step));
-  if (t.openQuestions > 0) {
-    return { label: `${noun} paused: waits on your answer`, since, href, state: "paused" };
-  }
   if (isPastDeadline({ status: t.run.status ?? "running", deadline: t.run.deadline }, now)) {
     return { label: `${noun} stuck past its time cap (agent task)`, since, href, state: "stuck" };
+  }
+  // Only refine waits on answers; a build, review or fix keeps running while a question is open.
+  if (t.openQuestions > 0 && t.run.step === "refine") {
+    return { label: `${noun} paused: waits on your answer`, since, href, state: "paused" };
   }
   return {
     label: `${RUN_WORDS[t.run.step] ?? "Running"} (agent task)`,
@@ -183,6 +184,19 @@ export function ticketWorkflow(t: TicketWorkflowInput, now: Date): Workflow {
       done: t.stage === "done",
     });
   }
+  if (t.run && running?.state === "stuck") {
+    // AI-1246: past its time cap nothing moves it on and nothing flagged it: Andy restarts it,
+    // ahead of an open question, since answering cannot wake a dead task.
+    const noun = stepNoun(t.run.step);
+    return w({
+      actor: "andy",
+      headline: `Stuck: the ${noun} task ran past its time cap and never reported back.`,
+      action: RESTARTABLE.has(t.run.step)
+        ? { label: `Restart the ${noun} task`, href: here, do: t.run.step as WorkflowDo }
+        : { label: `Open the ${noun} task`, href: runHref(t.projectId, t.run.runId) },
+      next: "A restart starts a fresh task; the stuck one no longer holds a slot.",
+    });
+  }
   if (t.openQuestions > 0) {
     return w({
       actor: "andy",
@@ -210,18 +224,6 @@ export function ticketWorkflow(t: TicketWorkflowInput, now: Date): Workflow {
       actor: "andy",
       headline: t.advice?.headline ?? "Flagged for you.",
       action: { label: t.advice?.nextStep ?? "Open what it needs", href: here },
-    });
-  }
-  if (t.run && running?.state === "stuck") {
-    // AI-1246: past its time cap nothing moves it on and nothing flagged it: Andy restarts it.
-    const noun = stepNoun(t.run.step);
-    return w({
-      actor: "andy",
-      headline: `Stuck: the ${noun} task ran past its time cap and never reported back.`,
-      action: RESTARTABLE.has(t.run.step)
-        ? { label: `Restart the ${noun} task`, href: here, do: t.run.step as WorkflowDo }
-        : { label: `Open the ${noun} task`, href: runHref(t.projectId, t.run.runId) },
-      next: "A restart starts a fresh task; the stuck one no longer holds a slot.",
     });
   }
   if (running) {
