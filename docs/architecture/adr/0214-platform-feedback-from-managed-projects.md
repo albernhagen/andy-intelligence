@@ -1,6 +1,6 @@
 ---
 title: Managed projects' config proposals can be routed to the platform as feedback tickets
-status: proposed (accepted when merged)
+status: proposed (accepted when merged), amended by 0563 (a failed Improve platform ticket gives its slot back when none landed)
 date: 2026-12-06
 amends: 0097 (a proposal has a scope; platform-scoped ones become tickets, not file changes)
 ---

@@ -1,6 +1,7 @@
 import {
   AGENT_CONFIG_ENTITY,
   ConfigProposalDiff,
+  PLATFORM_FEEDBACK_LIMITS,
   type ConfigChange,
   type ConfigChangeScope,
   type ConfigChangeStore,
@@ -12,6 +13,7 @@ import { DomainError } from "./errors";
 import { isOwner, requireCan } from "./permissions";
 import {
   classifyScope,
+  feedbackDay,
   lessonsElsewhere,
   platformFeedbackTicket,
   type ScopeVerdict,
@@ -50,8 +52,9 @@ function log(message: string, fields: Record<string, unknown>) {
 
 /**
  * The stateful side of platform feedback (AI-567, ADR-0214), used by `ConfigProposals`: files a
- * platform-scoped proposal as a ticket in the platform project, takes the daily cap's slots,
- * and switches a proposal's scope for Andy. The pure rules live in `platform-feedback.ts`.
+ * platform-scoped proposal as a ticket in the platform project (an automatic filing takes one of
+ * the project's daily slots, AI-1213; Andy's own never does), and switches a proposal's scope for
+ * Andy. The pure rules live in `platform-feedback.ts`.
  */
 export class PlatformFeedback {
   constructor(
@@ -119,6 +122,22 @@ export class PlatformFeedback {
     return this.fileAndRoute(sent, actor);
   }
 
+  /**
+   * AI-1213: a filing by anyone but the owner (`system`, Autopilot, an agent) takes one of the
+   * project's daily automatic slots; past the cap it throws and the change goes back to pending
+   * as platform, for a later day or Andy's Accept. The owner's own filings skip the count.
+   */
+  private async takeSlot(projectId: string, actor: EventActor): Promise<void> {
+    if (isOwner(actor)) return;
+    const cap = PLATFORM_FEEDBACK_LIMITS.automaticPerDay;
+    if (!(await this.changes.takePlatformFeedbackSlot(projectId, feedbackDay(this.now()), cap))) {
+      throw new DomainError(
+        "not_acceptable",
+        `${cap} automatic platform feedback tickets already filed today for this project`,
+      );
+    }
+  }
+
   /** Refuses Keep on a routed change with no ticket in its first `KEEP_GUARD_MS` (AI-601). */
   private refuseKeepWhileFiling(change: ConfigChange): void {
     if (change.platformTicket || !change.decidedAt) return;
@@ -166,6 +185,7 @@ export class PlatformFeedback {
     await this.changes.route(change.id, actor, this.now().toISOString());
     let ticket;
     try {
+      await this.takeSlot(project.id, actor);
       ticket = await platform.tickets.create(
         platform.projectId,
         platformFeedbackTicket(project, change, diff.data, platform.appUrl),

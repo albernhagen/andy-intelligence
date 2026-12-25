@@ -1,6 +1,7 @@
 import { ConfigChange } from "../entities";
 import {
   PLATFORM_FEEDBACK_LIMITS,
+  PlatformFeedbackDay,
   ProposalLookupCursor,
   ReviewFinding,
   ReviewVerdict,
@@ -47,6 +48,7 @@ const waitingIn = (changes: Map<string, ConfigChange>, projectId: string | null)
 export class InMemoryConfigChangeStore implements ConfigChangeStore {
   private readonly changes = new Map<string, ConfigChange>();
   private readonly cursors = new Map<string, ProposalLookupCursor>();
+  private readonly feedbackDays = new Map<string, PlatformFeedbackDay>();
 
   async createPending(change: ConfigChange, maxPending: number): Promise<CreatePendingOutcome> {
     const parsed = ConfigChange.parse(change);
@@ -263,6 +265,23 @@ export class InMemoryConfigChangeStore implements ConfigChangeStore {
       .sort((a, b) => (b.decidedAt ?? "").localeCompare(a.decidedAt ?? ""))
       .slice(0, Math.min(limit, PLATFORM_FEEDBACK_LIMITS.listRouted))
       .map((c) => structuredClone(c));
+  }
+
+  async takePlatformFeedbackSlot(projectId: string, day: string, max: number): Promise<boolean> {
+    const stored = this.feedbackDays.get(projectId);
+    const count = stored?.day === day ? stored.count : 0;
+    if (count >= max) return false;
+    this.feedbackDays.set(
+      projectId,
+      PlatformFeedbackDay.parse({ projectId, day, count: count + 1 }),
+    );
+    return true;
+  }
+
+  async releasePlatformFeedbackSlot(projectId: string, day: string): Promise<void> {
+    const stored = this.feedbackDays.get(projectId);
+    if (stored?.day !== day || stored.count === 0) return;
+    this.feedbackDays.set(projectId, { ...stored, count: stored.count - 1 });
   }
 
   /**

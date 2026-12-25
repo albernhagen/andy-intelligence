@@ -19,6 +19,7 @@ import {
 import type { ConfigProposals } from "./config-proposals";
 import {
   recordImprovePlatformTickets,
+  refileHeldImprovePlatformTickets,
   type ImprovePlatformTicketDeps,
 } from "./improve-platform-tickets";
 import { rankImproveProblems, type ImproveCandidate } from "./improve-run";
@@ -387,10 +388,7 @@ export class ImproveService {
       now: () => Date;
       /** The platform's own repo, where platform-wide fixes go. */
       platformRepo?: string;
-      /**
-       * AI-1218: files a managed project's platform fixes as tickets in the platform project;
-       * null or absent: they stay proposals on the record.
-       */
+      /** AI-1218: files platform fixes as platform tickets; null: they stay on the record. */
       platformTickets?: ImprovePlatformTicketDeps | null;
     },
   ) {}
@@ -447,6 +445,8 @@ export class ImproveService {
       // Can't tell whether this week started one, so start none (fail closed).
       return { ...base, outcome: "unreadable", reason: errorText(err) };
     }
+    // AI-1213: a stored week's fixes the daily cap held get filed on a later pass.
+    await refileHeldImprovePlatformTickets(this.deps, project, existing);
     if (existing) return { ...base, outcome: "recorded" };
     const record = (over: Partial<ImproveRun>): ImproveRun => ({
       projectId: project.id,
@@ -622,15 +622,6 @@ export class ImproveService {
   }
 
   /**
-   * The week record the task started, or null when it can't be found. The pass claims the week
-   * from its own clock, so a task created just after Monday 00:00 UTC may belong to the week
-   * before: that week is tried too.
-   */
-  private recordOf(run: Run): Promise<ImproveRun | null> {
-    return improveRecordOf(this.deps.store, run, this.deps.now);
-  }
-
-  /**
    * A succeeded Improve task's result: checked against `ImproveOutput` and stored with each fix's
    * repo and kept paths. A rejected result (more than 3 fixes, a field out of bounds) records the
    * week as failed and stores no fix, so nothing is opened; the run fails.
@@ -642,7 +633,7 @@ export class ImproveService {
     pullRequests: readonly ImproveTaskPullRequest[] = [],
   ): Promise<{ summary: string } | { error: string }> {
     if (run.step !== "improve") return { error: `step ${run.step} isn't improve` };
-    const stored = await this.recordOf(run);
+    const stored = await improveRecordOf(this.deps.store, run, this.deps.now);
     if (!stored) return { error: "this task has no Improve week record; nothing was recorded" };
     const checked = ImproveOutput.safeParse(output);
     if (!checked.success) {
@@ -690,12 +681,11 @@ export class ImproveService {
     await this.deps.store.put(recorded);
     // AI-1218: after the record is stored, so a failed filing leaves every fix recorded.
     problems = await recordImprovePlatformTickets(this.deps, project, run.id, recorded);
-    const kept = problems.filter((p) => p.keptPaths.length > 0).length;
     log("INFO", "improve run recorded", {
       projectId: run.projectId,
       runId: run.id,
       fixes: problems.length,
-      kept,
+      kept: problems.filter((p) => p.keptPaths.length > 0).length,
       covered: shared.covered.length,
     });
     const lines = problems.map(
@@ -741,7 +731,7 @@ export class ImproveService {
   async ended(run: Run, reason: string): Promise<void> {
     if (run.step !== "improve") return;
     try {
-      const stored = await this.recordOf(run);
+      const stored = await improveRecordOf(this.deps.store, run, this.deps.now);
       if (!stored || stored.outcome !== "started") return;
       await this.deps.store.put({ ...stored, outcome: "failed", reason: reason.slice(0, 500) });
     } catch (err) {

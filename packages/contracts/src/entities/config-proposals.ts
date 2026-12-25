@@ -112,6 +112,17 @@ export const ProposalLookupCursor = z.object({
 });
 export type ProposalLookupCursor = z.infer<typeof ProposalLookupCursor>;
 
+/**
+ * A project's automatic platform-feedback tickets on one UTC day (AI-1213): one stored record per
+ * project; a new `day` starts its count again from 0.
+ */
+export const PlatformFeedbackDay = z.object({
+  projectId: Id,
+  day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  count: z.number().int().min(0),
+});
+export type PlatformFeedbackDay = z.infer<typeof PlatformFeedbackDay>;
+
 /** Caps on what a proposal carries (ADR-0028). */
 export const CONFIG_PROPOSAL_TEXT_MAX = 4_000;
 export const CONFIG_PROPOSAL_MAX_PRS = 20;
@@ -360,9 +371,11 @@ export const ConfigScopeRequest = z.strictObject({ scope: ConfigChangeScope });
 export type ConfigScopeRequest = z.infer<typeof ConfigScopeRequest>;
 
 /**
- * Cap on platform feedback (AI-567, ADR-0191): routed changes one read lists.
+ * Caps on platform feedback (AI-567, ADR-0191): routed changes one read lists, and (AI-1213)
+ * tickets filed into the platform project automatically, per project per UTC day. Andy's own
+ * Send to platform and Accept are not counted.
  */
-export const PLATFORM_FEEDBACK_LIMITS = { listRouted: 50 } as const;
+export const PLATFORM_FEEDBACK_LIMITS = { listRouted: 50, automaticPerDay: 3 } as const;
 
 /** Andy's decision on one or more pending changes of one project (AI-540: Accept all). */
 export const ConfigDecisionRequest = z.strictObject({

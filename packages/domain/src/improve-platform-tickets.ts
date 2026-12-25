@@ -1,13 +1,16 @@
-import type {
-  EventActor,
-  ImproveInputKind,
-  ImproveProblem,
-  ImproveRun,
-  ImproveRunStore,
-  NewTicket,
-  Project,
-  WorkTracker,
+import {
+  PLATFORM_FEEDBACK_LIMITS,
+  type ConfigChangeStore,
+  type EventActor,
+  type ImproveInputKind,
+  type ImproveProblem,
+  type ImproveRun,
+  type ImproveRunStore,
+  type NewTicket,
+  type Project,
+  type WorkTracker,
 } from "@andy/contracts";
+import { feedbackDay } from "./platform-feedback";
 import { openTickets } from "./review-platform-findings";
 import type { TicketService } from "./tickets";
 
@@ -19,8 +22,10 @@ import type { TicketService } from "./tickets";
  * against a fixed pattern by `ImproveOutput`). The agent's title, evidence and change read
  * project content, so they stay on the record, shown as data in Insights and MCP `improve_runs`.
  * A problem with an open ticket already (from any project, for keys that mean the same
- * everywhere) files nothing. No daily cap here: the run's own 3 fixes a week bound it (AI-1213
- * adds the per-project daily cap).
+ * everywhere) files nothing. Each new ticket takes one of the project's automatic platform-feedback
+ * slots for the UTC day first (AI-1213, `PLATFORM_FEEDBACK_LIMITS.automaticPerDay`); past the cap,
+ * or when the count can't be read, the fix stays on the record without a ticket and the weekly
+ * pass files it on a later day (`ImproveService`).
  */
 
 /** What follows "Platform feedback from <KEY>: " in these tickets' titles. */
@@ -100,10 +105,41 @@ export interface ImprovePlatformTicketDeps {
   /** The platform project (`ai`): its own runs open PRs, so they file nothing here. */
   platformProjectId: string;
   appUrl: string;
+  /** AI-1213: the per-project daily cap on automatic platform-feedback tickets. */
+  slots: Pick<ConfigChangeStore, "takePlatformFeedbackSlot" | "releasePlatformFeedbackSlot">;
+  now: () => Date;
 }
 
 function log(severity: "INFO" | "WARNING", message: string, fields: Record<string, unknown>) {
   console.log(JSON.stringify({ severity, message, component: "improve", ...fields }));
+}
+
+/**
+ * After a failed create (ADR-0563): the key of an open ticket with this title if the create did
+ * land (its response lost), which keeps the slot. Else the slot is given back, so each pass
+ * retrying a failing create can't spend the day's slots; an unreadable list keeps it (fail closed).
+ */
+async function settleFailedCreate(
+  deps: ImprovePlatformTicketDeps,
+  projectId: string,
+  day: string,
+  title: string,
+): Promise<string | null> {
+  let landed: string | null;
+  try {
+    const open = await openTickets(deps.tracker, deps.platformProjectId);
+    landed = open.find((t) => t.title === title)?.key ?? null;
+  } catch {
+    return null;
+  }
+  if (landed) return landed;
+  await deps.slots.releasePlatformFeedbackSlot(projectId, day).catch((e: unknown) =>
+    log("WARNING", "improve platform slot not given back", {
+      projectId,
+      error: e instanceof Error ? e.message : String(e),
+    }),
+  );
+  return null;
 }
 
 /**
@@ -151,6 +187,32 @@ export async function fileImprovePlatformTickets(
       });
       continue;
     }
+    let slot: boolean;
+    const day = feedbackDay(deps.now());
+    try {
+      slot = await deps.slots.takePlatformFeedbackSlot(
+        project.id,
+        day,
+        PLATFORM_FEEDBACK_LIMITS.automaticPerDay,
+      );
+    } catch (err) {
+      slot = false;
+      log("WARNING", "improve platform tickets held: daily count unreadable", {
+        projectId: project.id,
+        runId: run.runId,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+    if (!slot) {
+      // Fail closed: this fix and the rest stay without a ticket for a later pass.
+      log("INFO", "improve platform tickets held for a later day", {
+        projectId: project.id,
+        runId: run.runId,
+        cap: PLATFORM_FEEDBACK_LIMITS.automaticPerDay,
+        held: due.length - due.indexOf(i),
+      });
+      break;
+    }
     const ticket = improveFeedbackTicket(project, run, problem, deps.appUrl);
     try {
       const created = await deps.tickets.create(deps.platformProjectId, ticket, SYSTEM);
@@ -164,6 +226,12 @@ export async function fileImprovePlatformTickets(
         key: problem.key,
         error: err instanceof Error ? err.message : String(err),
       });
+      const landed = await settleFailedCreate(deps, project.id, day, ticket.title);
+      if (landed) {
+        titles.set(ticket.title, landed);
+        out[i] = { ...problem, ticketKey: landed };
+        filed.push(landed);
+      }
     }
   }
   if (filed.length > 0) {
@@ -207,4 +275,17 @@ export async function recordImprovePlatformTickets(
     });
     return recorded.problems;
   }
+}
+
+/**
+ * AI-1213: on each weekly pass, files the week's platform fixes that the daily cap (or a failed
+ * filing) left without a ticket. Only a recorded run's; nothing due reads nothing. Never throws.
+ */
+export async function refileHeldImprovePlatformTickets(
+  deps: Parameters<typeof recordImprovePlatformTickets>[0],
+  project: Pick<Project, "id" | "key">,
+  week: ImproveRun | null,
+): Promise<void> {
+  if (week?.outcome !== "recorded" || !week.runId) return;
+  await recordImprovePlatformTickets(deps, project, week.runId, week);
 }

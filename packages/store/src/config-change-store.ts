@@ -8,6 +8,7 @@ import {
   reopened,
   rerecorded,
   ConfigChange,
+  PlatformFeedbackDay,
   ProposalLookupCursor,
   WorkTrackerError,
   type ConfigChangeDecision,
@@ -34,7 +35,8 @@ const newestFirst = (a: ConfigChange, b: ConfigChange) =>
  * ConfigChangeStore on Firestore (ADR-0097): `configChanges/{id}`. The duplicate check, the
  * pending cap and decisions run inside transactions (serializable, queries included), so
  * concurrent proposals can't both pass. Queries use equality filters only: no composite index.
- * Each project's lookup cursor (AI-137) is one document in `proposalLookupCursors/{projectId}`.
+ * Each project's lookup cursor (AI-137) is one document in `proposalLookupCursors/{projectId}`,
+ * and its automatic platform-feedback count for the day (AI-1213) one in `config`.
  */
 export class FirestoreConfigChangeStore implements ConfigChangeStore {
   constructor(private readonly db: Firestore) {}
@@ -362,7 +364,8 @@ export class FirestoreConfigChangeStore implements ConfigChangeStore {
 
   /**
    * Equality filters only, sorted in memory (no composite index). Routed changes grow by at most
-   * the daily cap per project (plus Andy's own switches); the read guard logs when reached.
+   * Andy's own Send and Accept (automatic filings are capped per day, AI-1213, and file tickets
+   * without a routed change); the read guard logs when reached.
    */
   async listRouted(projectId: string | undefined, limit: number): Promise<ConfigChange[]> {
     let query = this.changes().where("status", "==", "routed");
@@ -383,6 +386,34 @@ export class FirestoreConfigChangeStore implements ConfigChangeStore {
       .map((d) => d.data())
       .sort((a, b) => (b.decidedAt ?? "").localeCompare(a.decidedAt ?? ""))
       .slice(0, Math.min(limit, PLATFORM_FEEDBACK_LIMITS.listRouted));
+  }
+
+  /** AI-1213 (ADR-0214): one document per project, `config/platformFeedback-{projectId}`. */
+  async takePlatformFeedbackSlot(projectId: string, day: string, max: number): Promise<boolean> {
+    const ref = this.feedbackSlot(projectId);
+    return this.db.runTransaction(async (tx) => {
+      const stored = (await tx.get(ref)).data();
+      const count = stored?.day === day ? stored.count : 0;
+      if (count >= max) return false;
+      tx.set(ref, PlatformFeedbackDay.parse({ projectId, day, count: count + 1 }));
+      return true;
+    });
+  }
+
+  /** AI-1213: gives back a slot whose ticket create failed, in a transaction like the take. */
+  async releasePlatformFeedbackSlot(projectId: string, day: string): Promise<void> {
+    const ref = this.feedbackSlot(projectId);
+    await this.db.runTransaction(async (tx) => {
+      const stored = (await tx.get(ref)).data();
+      if (stored?.day !== day || stored.count === 0) return;
+      tx.set(ref, PlatformFeedbackDay.parse({ ...stored, count: stored.count - 1 }));
+    });
+  }
+
+  private feedbackSlot(projectId: string) {
+    return typedCollection(this.db, collections.config.path(), PlatformFeedbackDay).doc(
+      `platformFeedback-${projectId}`,
+    );
   }
 
   /** AI-1118: the waiting check and cap run in one transaction, like `createPending`. */
