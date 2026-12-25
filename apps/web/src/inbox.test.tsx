@@ -310,15 +310,20 @@ describe("inbox v2", () => {
     expect(answers.map((q) => q.answer)).toEqual(["List", "Blue"]);
   });
 
-  it("GivenADoneTicketWithAQuestion_WhenTheInboxOpens_ThenItIsListedLastUnderStale", async () => {
+  it("GivenADoneTicketWithAQuestion_WhenTheInboxOpens_ThenItIsListedLastUnderFinishedWithQuestions", async () => {
     await twoTickets("/p/ai/inbox", async (h) => {
       const old = await h.service.create("ai", { type: "chore", title: "Old work" }, "andy");
       await h.service.move("ai", old.id, "done", "andy", { force: true });
       await h.service.ask("ai", old.id, { text: "Still needed?" }, "agent");
     });
 
-    const stale = await screen.findByRole("region", { name: "Stale" });
+    const stale = await screen.findByRole("region", { name: "Finished, questions left" });
     expect(within(stale).getByRole("button", { name: "AI-3: Old work" })).toBeTruthy();
+    // The group says why it is here and what settles it; the heading and the place count it too.
+    expect(within(stale).getByText(/Answer each question to clear it/)).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Stale" })).toBeNull();
+    expect(screen.getByText("1 of 3")).toBeTruthy();
+    expect(screen.queryByText(/listed but not counted/)).toBeNull();
     expect(rows().at(-1)).toBe("AI-3: Old work");
     expect(within(await card("AI-3: Old work")).getByText("Done")).toBeTruthy();
   });
@@ -642,11 +647,9 @@ describe("inbox v2", () => {
     expect(await screen.findByRole("article", { name: "AI-1: Board" })).toBeTruthy();
     expect(screen.getByText("1 of 2")).toBeTruthy();
     // AI-1007: the place counts the rows listed, which differs from the Needs-you number
-    // (To merge and Stale rows are listed; a ticket's questions are one row), so it says so.
+    // (a ticket's questions are one row), so it says so.
     expect(screen.getByText("in this list")).toBeTruthy();
-    expect(
-      screen.getByText(/Stale rows and PRs under To merge are listed but not counted/),
-    ).toBeTruthy();
+    expect(screen.queryByText(/listed but not counted/)).toBeNull();
     expect(screen.getByRole("progressbar", { name: "Place in the inbox" })).toBeTruthy();
     // Opening steals no focus.
     expect(document.activeElement).toBe(document.body);
@@ -700,9 +703,7 @@ describe("inbox v2", () => {
     const board = await screen.findByRole("article", { name: "AI-1: Board" });
     expect(screen.getByText("1 of 2 · question 1 of 2")).toBeTruthy();
     expect(screen.getByText("in this list")).toBeTruthy();
-    expect(
-      screen.getByText(/Stale rows and PRs under To merge are listed but not counted/),
-    ).toBeTruthy();
+    expect(screen.queryByText(/listed but not counted/)).toBeNull();
     // One decision: the first question only, and no list of rows.
     expect(within(board).getAllByRole("listitem", { name: /^Question:/ })).toHaveLength(1);
     expect(rows()).toEqual([]);
