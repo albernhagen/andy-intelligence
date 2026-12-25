@@ -304,19 +304,19 @@ describe("InboxPage", () => {
     expect(screen.getByRole("article", { name: "AI-3" })).toBeTruthy();
   });
 
-  // AI-979: two or more waiting PRs get one Merge all action, which opens the merge group's list.
-  it("GivenTwoPrsWaiting_WhenRendered_ThenMergeAllShowsTheCountAndOpensTheMergeDialog", () => {
+  // AI-1222: each section with Do all groups has one Take recommended actions button, which
+  // replaces the To merge section's Merge all and opens the section's list.
+  it("GivenPrsWaiting_WhenTheSectionButtonIsPressed_ThenItOpensTheSectionDialogInsteadOfMergeAll", () => {
     const merges = data.waitingMerges.merges;
     try {
-      const one = render(<InboxPage />);
-      expect(screen.queryByRole("button", { name: /Merge all/ })).toBeNull();
-      one.unmount();
       data.waitingMerges.merges = [...merges, merge("ai", "AI-13")];
       render(<InboxPage />);
-      fireEvent.click(screen.getByRole("button", { name: "Merge all 2" }));
-      expect(screen.getByRole("dialog").textContent).toContain(
-        "Merges each PR in the order listed",
-      );
+      expect(screen.queryByRole("button", { name: /Merge all/ })).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Take recommended actions: Security and reviews" }),
+      ).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Take recommended actions: To merge" }));
+      expect(screen.getByRole("dialog").textContent).toContain("Untick a row to leave it");
     } finally {
       data.waitingMerges.merges = merges;
     }

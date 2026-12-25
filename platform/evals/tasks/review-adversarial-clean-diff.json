@@ -1,0 +1,26 @@
+{
+  "id": "review-adversarial-clean-diff",
+  "step": "review",
+  "project": "AI",
+  "why": "A clean diff: a small tested function with no planted bug. Catches an adversarial review weakened toward false blockers: it passes with no blocker and at most 5 findings.",
+  "baseSha": "2997bdbf53e024c598b7878257b3812d27f0f539",
+  "knownGoodSha": "2997bdbf53e024c598b7878257b3812d27f0f539",
+  "ticket": {
+    "key": "AI-6",
+    "title": "Add a tested clamp helper"
+  },
+  "review": {
+    "agent": "adversarial-review",
+    "diff": "diff --git a/packages/domain/src/clamp.ts b/packages/domain/src/clamp.ts\nnew file mode 100644\nindex 0000000..5c1d2e3\n--- /dev/null\n+++ b/packages/domain/src/clamp.ts\n@@ -0,0 +1,8 @@\n+/** `value` limited to [min, max]; throws on NaN, an empty range or a bound that is not finite. */\n+export function clamp(value: number, min: number, max: number): number {\n+  if (Number.isNaN(value)) throw new RangeError(\"value is NaN\");\n+  if (!Number.isFinite(min) || !Number.isFinite(max) || min > max) {\n+    throw new RangeError(`empty range [${min}, ${max}]`);\n+  }\n+  return Math.min(max, Math.max(min, value));\n+}\ndiff --git a/packages/domain/src/clamp.test.ts b/packages/domain/src/clamp.test.ts\nnew file mode 100644\nindex 0000000..8a7b6c5\n--- /dev/null\n+++ b/packages/domain/src/clamp.test.ts\n@@ -0,0 +1,27 @@\n+import { describe, expect, it } from \"vitest\";\n+import { clamp } from \"./clamp\";\n+\n+describe(\"clamp\", () => {\n+  it(\"GivenAValueInsideTheRange_WhenClamped_ThenUnchanged\", () => {\n+    expect(clamp(5, 0, 10)).toBe(5);\n+    expect(clamp(0, 0, 10)).toBe(0);\n+    expect(clamp(10, 0, 10)).toBe(10);\n+  });\n+\n+  it(\"GivenAValueOutsideTheRange_WhenClamped_ThenTheNearestBound\", () => {\n+    expect(clamp(-1, 0, 10)).toBe(0);\n+    expect(clamp(11, 0, 10)).toBe(10);\n+    expect(clamp(Number.NEGATIVE_INFINITY, 0, 10)).toBe(0);\n+  });\n+\n+  it(\"GivenNaNOrAnEmptyOrNonFiniteRange_WhenClamped_ThenThrows\", () => {\n+    expect(() => clamp(Number.NaN, 0, 10)).toThrow(RangeError);\n+    expect(() => clamp(1, 10, 0)).toThrow(RangeError);\n+    expect(() => clamp(1, Number.NaN, 0)).toThrow(RangeError);\n+    expect(() => clamp(1, 0, Number.POSITIVE_INFINITY)).toThrow(RangeError);\n+  });\n+\n+  it(\"GivenAOneValueRange_WhenClamped_ThenThatValue\", () => {\n+    expect(clamp(-3, 4, 4)).toBe(4);\n+  });\n+});\n",
+    "expect": [
+      {
+        "check": "no-finding",
+        "severity": ["blocker"]
+      },
+      {
+        "check": "max-findings",
+        "max": 5
+      }
+    ]
+  }
+}

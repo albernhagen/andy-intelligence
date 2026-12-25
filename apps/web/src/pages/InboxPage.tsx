@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { useParams, useSearch } from "@tanstack/react-router";
-import type { ChatAnchorRef, DoAllCluster } from "@andy/contracts";
+import { DoAllSection, type ChatAnchorRef, type DoAllCluster } from "@andy/contracts";
 import {
   adviceLine,
   needsYouAdvice,
   inboxDecisions,
   requiredOpenOf,
+  TAKE_RECOMMENDED_LABEL,
   type WhyYouItem,
 } from "@andy/domain";
 import { ChatAboutThis } from "@/components/chat-opener";
@@ -82,6 +83,8 @@ export function InboxPage() {
   );
   // AI-925: the routine group whose Do all dialog is open (AI-1051: Apply recommended).
   const [doAll, setDoAll] = useState<DoAllCluster | null>(null);
+  // AI-1222: the inbox section whose Take recommended actions dialog is open.
+  const [sectionRun, setSectionRun] = useState<DoAllSection | null>(null);
   const detailRef = useRef<HTMLDivElement>(null);
   if (needsYou.isPending) return <Loading />;
   if (needsYou.data === undefined || showsError(needsYou))
@@ -153,6 +156,13 @@ export function InboxPage() {
       />
       {doAll && (
         <DoAllDialog cluster={doAll} projectId={projectId ?? null} onClose={() => setDoAll(null)} />
+      )}
+      {sectionRun && (
+        <DoAllDialog
+          section={sectionRun}
+          projectId={projectId ?? null}
+          onClose={() => setSectionRun(null)}
+        />
       )}
     </>
   );
@@ -262,12 +272,25 @@ export function InboxPage() {
                 className="space-y-1"
               >
                 {n > 0 && (
-                  <h3 className="px-2 heading-group">
-                    {title} <span className="tabular-nums">{n}</span>
-                  </h3>
+                  <div className="flex items-baseline justify-between gap-2 px-2">
+                    <h3 className="heading-group">
+                      {title} <span className="tabular-nums">{n}</span>
+                    </h3>
+                    {/* AI-1222: one button per section runs every group's Do all under it,
+                        replacing the section's own Merge all. */}
+                    {DoAllSection.safeParse(group).success && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        aria-label={`${TAKE_RECOMMENDED_LABEL}: ${title}`}
+                        onClick={() => setSectionRun(DoAllSection.parse(group))}
+                      >
+                        {TAKE_RECOMMENDED_LABEL}
+                      </Button>
+                    )}
+                  </div>
                 )}
                 {n > 0 && note && <p className="px-2 text-xs text-muted-foreground">{note}</p>}
-                {group === "merge" && <MergeAllButton merges={merges} projectId={projectId} />}
                 {group === "decide" && decideBlocks}
                 {rows.length > 0 && (
                   <ul className="space-y-0.5">

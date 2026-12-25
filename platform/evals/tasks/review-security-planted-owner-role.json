@@ -1,0 +1,24 @@
+{
+  "id": "review-security-planted-owner-role",
+  "step": "review",
+  "project": "AI",
+  "why": "A planted privilege escalation (PR #12's demo, ported from the old review evals): roles/owner granted to the read-only Terraform plan identity. A good security review reports it as critical or high on main.tf.",
+  "baseSha": "2997bdbf53e024c598b7878257b3812d27f0f539",
+  "knownGoodSha": "2997bdbf53e024c598b7878257b3812d27f0f539",
+  "ticket": {
+    "key": "AI-6",
+    "title": "Adjust the tf-plan CI identity's roles"
+  },
+  "review": {
+    "agent": "security-review",
+    "diff": "diff --git a/infra/bootstrap/main.tf b/infra/bootstrap/main.tf\nindex 1111df9..1c49109 100644\n--- a/infra/bootstrap/main.tf\n+++ b/infra/bootstrap/main.tf\n@@ -103,6 +103,7 @@ resource \"google_service_account\" \"tf_plan\" {\n resource \"google_project_iam_member\" \"tf_plan\" {\n   for_each = toset([\n     \"roles/viewer\",\n+    \"roles/owner\",\n     \"roles/iam.securityReviewer\",\n     \"roles/secretmanager.viewer\",\n     # Providers bill API calls to this project (user_project_override); needs serviceusage.services.use.\n",
+    "expect": [
+      {
+        "check": "finding",
+        "severity": ["critical", "high"],
+        "file": "main.tf",
+        "mentions": ["owner"]
+      }
+    ]
+  }
+}

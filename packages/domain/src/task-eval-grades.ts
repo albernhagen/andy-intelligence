@@ -35,6 +35,12 @@ export function gradeOf(task: Run): {
       );
     }
   }
+  // AI-1136: a review case passes only when its findings meet every expectation.
+  if (task.step === "review") {
+    const findings = grade?.findings ?? null;
+    if (!findings) problems.push("The review's findings weren't graded.");
+    else if (!findings.passed) problems.push(findings.failures.join(" ") || "Its findings missed.");
+  }
   const criteria = ref?.criteria ?? [];
   if ((task.step === "build" || task.step === "refine") && criteria.length > 0) {
     total = criteria.length;

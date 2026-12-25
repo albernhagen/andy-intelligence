@@ -1,10 +1,17 @@
 import { useState, type ReactNode } from "react";
 import { InlineMarkdown } from "@/components/Markdown";
-import type { AutopilotSubject, DoAllCluster, DoAllPreview, DoAllResult } from "@andy/contracts";
-import { doAllLabel } from "@andy/domain";
+import type {
+  AutopilotSubject,
+  DoAllCluster,
+  DoAllPreview,
+  DoAllResult,
+  DoAllSection,
+} from "@andy/contracts";
+import { doAllLabel, TAKE_RECOMMENDED_LABEL } from "@andy/domain";
 import { QueryError } from "@/components/Status";
 import { TicketKey } from "@/components/TicketKey";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { ActionButton } from "@/components/ui/action-button";
 import {
   Dialog,
@@ -14,7 +21,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { useDoAllPreview, useDoAllRun, useUndoDoAll } from "@/lib/queries";
+import { useDoAllPreview, useDoAllRun, useUndoDoAll, type DoAllScope } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
 /** A ticket's subject title is `KEY: title`: the key is a link. */
@@ -38,29 +45,56 @@ const OUTCOME_TEXT: Record<DoAllResult["outcome"], string> = {
 const LIST_CLASS =
   "max-h-[50vh] divide-y divide-border overflow-y-auto rounded-md border border-border text-sm";
 
-function PreviewList({ preview, label }: { preview: DoAllPreview; label: string }) {
+/**
+ * The rows before anything runs. AI-1222: each acting row has a tick box; an unticked row doesn't
+ * run. A section's row says its own group's action.
+ */
+function PreviewList({
+  preview,
+  verbOf,
+  unticked,
+  onTick,
+}: {
+  preview: DoAllPreview;
+  verbOf: (row: DoAllPreview["rows"][number]) => string;
+  unticked: ReadonlySet<string>;
+  onTick: (id: string, ticked: boolean) => void;
+}) {
+  const where = preview.section ? "section" : "group";
   return (
     <>
       {preview.rows.length === 0 ? (
-        <p className="text-sm text-muted-foreground">Nothing in this group now.</p>
+        <p className="text-sm text-muted-foreground">Nothing in this {where} now.</p>
       ) : (
         <ul aria-label="Rows Do all covers" className={LIST_CLASS}>
           {preview.rows.map((r) => (
-            <li key={r.subject.id} className="space-y-0.5 px-3 py-2">
-              <p className={cn(!r.act && "text-muted-foreground")}>
-                <span className="mr-1 text-xs font-medium">{r.act ? label : "Left for you"}</span>
-                <Subject projectId={r.projectId} subject={r.subject} />
-              </p>
-              <p className="text-xs text-muted-foreground">
-                <InlineMarkdown>{r.text}</InlineMarkdown>
-              </p>
+            <li key={r.subject.id} className="flex items-start gap-2 px-3 py-2">
+              {r.act && (
+                <Checkbox
+                  aria-label={`Run on ${r.subject.title}`}
+                  className="mt-0.5"
+                  checked={!unticked.has(r.subject.id)}
+                  onCheckedChange={(v) => onTick(r.subject.id, v === true)}
+                />
+              )}
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <p className={cn(!r.act && "text-muted-foreground")}>
+                  <span className="mr-1 text-xs font-medium">
+                    {r.act ? verbOf(r) : "Left for you"}
+                  </span>
+                  <Subject projectId={r.projectId} subject={r.subject} />
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  <InlineMarkdown>{r.text}</InlineMarkdown>
+                </p>
+              </div>
             </li>
           ))}
         </ul>
       )}
       {preview.more > 0 && (
         <p className="text-xs text-muted-foreground">
-          {preview.more} more in this group wait for the next Do all.
+          {preview.more} more in this {where} wait for the next run.
         </p>
       )}
     </>
@@ -146,6 +180,14 @@ const QUESTIONS_PREVIEW_TEXT =
 const QUESTIONS_RESULTS_TEXT =
   "What happened to each question. Undo opens it again, until its ticket starts building.";
 
+// AI-1222: one section's groups at once, each row by its own group's rule.
+const SECTION_PREVIEW_TEXT =
+  "Each ticked row takes its recommended action, by the same rule as its group's Do all, logged in Settings → Automation with Undo where it has one. Untick a row to leave it. Rows left for you say why.";
+const SECTION_RESULTS_TEXT =
+  "What happened to each row. A row that changed since the list was shown is skipped. Undo puts a row back in Needs-you.";
+const RUNNING_TEXT =
+  "Running. You can close this and keep working: the rows still run, and the inbox updates when they finish.";
+
 /** The dialog's title, and the word on each row it will act on. */
 const titleOf = (cluster: DoAllCluster | null) =>
   cluster === "merge" || cluster === "questions"
@@ -176,27 +218,35 @@ const descriptionOf = (cluster: DoAllCluster | null, hasResults: boolean) =>
 
 /** Runs the group's acting rows (AI-1128: through the shared button, with pending and error). */
 function RunButton({
-  cluster,
+  scope,
   projectId,
   acting,
   run,
   label,
 }: {
-  cluster: DoAllCluster;
+  scope: DoAllScope;
   projectId: string | null;
   acting: DoAllPreview["rows"];
   run: ReturnType<typeof useDoAllRun>;
   label: string;
 }) {
   const pins: Record<string, string> = {};
-  for (const r of acting) if (r.pin) pins[r.subject.id] = r.pin;
+  const clusters: Record<string, DoAllCluster> = {};
+  for (const r of acting) {
+    if (r.pin) pins[r.subject.id] = r.pin;
+    if (r.cluster) clusters[r.subject.id] = r.cluster;
+  }
   const ids = acting.map((r) => r.subject.id);
   return (
     <ActionButton
       mutation={run}
-      variables={
-        Object.keys(pins).length ? { cluster, projectId, ids, pins } : { cluster, projectId, ids }
-      }
+      variables={{
+        ...scope,
+        projectId,
+        ids,
+        ...(Object.keys(pins).length ? { pins } : {}),
+        ...("section" in scope ? { clusters } : {}),
+      }}
       disabled={ids.length === 0 || !label}
       pending="Running…"
       done={false}
@@ -232,42 +282,79 @@ function Footer({
   );
 }
 
+/** The run button's words: the group's action, or the section's. */
+const labelOf = (cluster: DoAllCluster | null, section: DoAllSection | null) =>
+  section ? TAKE_RECOMMENDED_LABEL : cluster ? doAllLabel(cluster) : "";
+
+/** The line under the title, for a group or a section, before and after the run. */
+const textOf = (cluster: DoAllCluster | null, section: DoAllSection | null, hasResults: boolean) =>
+  section
+    ? hasResults
+      ? SECTION_RESULTS_TEXT
+      : SECTION_PREVIEW_TEXT
+    : descriptionOf(cluster, hasResults);
+
+const scopeOf = (cluster: DoAllCluster | null, section: DoAllSection | null): DoAllScope | null =>
+  section ? { section } : cluster ? { cluster } : null;
+
+/** The preview's acting rows Andy left ticked. */
+const ticked = (preview: DoAllPreview | undefined, unticked: ReadonlySet<string>) =>
+  (preview?.rows ?? []).filter((r) => r.act && !unticked.has(r.subject.id));
+
+/** The set with `id` in it (`on`) or out of it. */
+function toggled(set: ReadonlySet<string>, id: string, on: boolean): ReadonlySet<string> {
+  const next = new Set(set);
+  if (on) next.add(id);
+  else next.delete(id);
+  return next;
+}
+
 /**
- * Do all on a routine Needs-you group (AI-925, ADR-0317). Opens on the list of rows it covers and
- * what happens to each (the rule Autopilot uses for it; a row it leaves says why), runs only
- * those on confirm, then shows each row's result with Undo where it was done. At most 20 rows a
- * click; the rest wait for the next one.
+ * Do all on a routine Needs-you group (AI-925, ADR-0317), or Take recommended actions on a whole
+ * inbox section (AI-1222). Opens on the list of rows it covers and what happens to each (the rule
+ * Autopilot uses for it; a row it leaves says why), runs only the ticked ones on confirm, then
+ * shows each row's result with Undo where it was done. At most 20 rows a click; the rest wait for
+ * the next one. Closing while it runs leaves the run going; the inbox refreshes when it ends.
  */
 export function DoAllDialog({
-  cluster,
+  cluster = null,
+  section = null,
   projectId,
   onClose,
 }: {
-  cluster: DoAllCluster | null;
+  cluster?: DoAllCluster | null;
+  section?: DoAllSection | null;
   projectId: string | null;
   onClose: () => void;
 }) {
-  const preview = useDoAllPreview(cluster, projectId);
+  const scope = scopeOf(cluster, section);
+  const preview = useDoAllPreview(scope, projectId);
   const run = useDoAllRun();
   const undo = useUndoDoAll();
   const [undone, setUndone] = useState<ReadonlySet<string>>(new Set());
-  const label = cluster ? doAllLabel(cluster) : "";
-  const acting = (preview.data?.rows ?? []).filter((r) => r.act);
+  const [unticked, setUnticked] = useState<ReadonlySet<string>>(new Set());
+  const label = labelOf(cluster, section);
+  const acting = ticked(preview.data, unticked);
   const results = run.data?.results ?? null;
+  const verbOf = (r: DoAllPreview["rows"][number]) => rowVerbOf(r.cluster ?? cluster);
+  const tick = (id: string, ticked: boolean) => setUnticked((s) => toggled(s, id, !ticked));
 
   const close = () => {
     run.reset();
     undo.reset();
     setUndone(new Set());
+    setUnticked(new Set());
     onClose();
   };
 
   return (
-    <Dialog open={cluster !== null} onOpenChange={(open) => !open && close()}>
+    <Dialog open={scope !== null} onOpenChange={(open) => !open && close()}>
       <DialogContent className="max-w-xl">
         <DialogHeader>
-          <DialogTitle>{titleOf(cluster)}</DialogTitle>
-          <DialogDescription>{descriptionOf(cluster, results !== null)}</DialogDescription>
+          <DialogTitle>{section ? TAKE_RECOMMENDED_LABEL : titleOf(cluster)}</DialogTitle>
+          <DialogDescription>
+            {run.isPending ? RUNNING_TEXT : textOf(cluster, section, results !== null)}
+          </DialogDescription>
         </DialogHeader>
         {preview.error && (
           <QueryError
@@ -276,11 +363,11 @@ export function DoAllDialog({
             onRetry={() => void preview.refetch()}
           />
         )}
-        {preview.isPending && cluster && (
+        {preview.isPending && scope && (
           <p className="text-sm text-muted-foreground">Reading the rows…</p>
         )}
         {!results && preview.data && (
-          <PreviewList preview={preview.data} label={rowVerbOf(cluster)} />
+          <PreviewList preview={preview.data} verbOf={verbOf} unticked={unticked} onTick={tick} />
         )}
         {results && (
           <ul aria-label="Do all results" className={LIST_CLASS}>
@@ -299,9 +386,9 @@ export function DoAllDialog({
           done={results !== null}
           onClose={close}
           start={
-            cluster && (
+            scope && (
               <RunButton
-                cluster={cluster}
+                scope={scope}
                 projectId={projectId}
                 acting={acting}
                 run={run}

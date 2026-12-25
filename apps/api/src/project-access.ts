@@ -71,9 +71,9 @@ export const CROSS_PROJECT_ROUTES: Readonly<Record<string, string>> = {
   "POST /api/config-changes/:changeId/scope":
     "Check the change's project (AI-567); a platform route files into project AI as the owner.",
   "POST /api/needs-you/do-all/preview":
-    "Do all's rows (AI-925): a body `projectId` is checked; without one every project's group, each project owner only (`requireCan` per project, enforced).",
+    "Do all's rows (AI-925; AI-1222: or a whole `section`): a body `projectId` is checked; without one every project's group, each project owner only (`requireCan` per project, enforced).",
   "POST /api/needs-you/do-all/run":
-    "Runs Do all (AI-925): a body `projectId` is checked; owner only, per project and per row (`requireCan`, enforced).",
+    "Runs Do all (AI-925; AI-1222: or a whole `section`, each id through its own group): a body `projectId` is checked; owner only, per project and per row (`requireCan`, enforced).",
   "POST /api/github/connect": "GitHub App setup: owner only.",
   "POST /api/notify/email/test":
     "Needs-you email test send: owner only (`send_test_email`, enforced).",

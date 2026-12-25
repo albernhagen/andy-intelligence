@@ -262,6 +262,54 @@ describe("config proposals API", () => {
     ]);
   });
 
+  // AI-1222: Take recommended actions on the Answer and approve section takes its proposals too.
+  it("GivenAProposal_WhenAndyRunsTheDecideSection_ThenItRunsThroughItsGroupWithUndo", async () => {
+    const { call, findings } = await setup();
+    const generic = (n: number) => ReviewFinding.parse({ ...finding(n), kind: "edge-case" });
+    findings.add(generic(1), generic(2), generic(3));
+    const sweep = (await call("POST", "/api/projects/ai/config-proposals/sweep"))
+      .json as ConfigProposalSweep;
+    const id = sweep.created[0]!;
+
+    const preview = await call("POST", "/api/needs-you/do-all/preview", {
+      section: "decide",
+      projectId: "ai",
+    });
+    expect(preview.status).toBe(200);
+    expect(preview.json).toMatchObject({
+      cluster: null,
+      section: "decide",
+      label: "Take recommended actions",
+      rows: [{ subject: { id }, act: true, cluster: "config_proposals" }],
+    });
+
+    const run = await call("POST", "/api/needs-you/do-all/run", {
+      section: "decide",
+      projectId: "ai",
+      ids: [id],
+      clusters: { [id]: "config_proposals" },
+    });
+    expect(run.status).toBe(200);
+    expect(run.json).toMatchObject({
+      section: "decide",
+      results: [{ outcome: "done", subject: { id } }],
+    });
+    expect((await call("GET", "/api/config-changes")).json).toEqual([]);
+  });
+
+  it("GivenNeitherOrBothScopes_WhenDoAllIsCalled_Then422", async () => {
+    const { call } = await setup();
+    expect((await call("POST", "/api/needs-you/do-all/preview", {})).status).toBe(422);
+    expect(
+      (
+        await call("POST", "/api/needs-you/do-all/preview", {
+          cluster: "to_done",
+          section: "act",
+        })
+      ).status,
+    ).toBe(422);
+  });
+
   it("GivenABadGroupOrNoIds_WhenDoAllIsCalled_Then400", async () => {
     const { call } = await setup();
     expect(

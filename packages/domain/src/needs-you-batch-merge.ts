@@ -23,7 +23,7 @@ export const MERGE_ALL_LABEL = "Merge all";
 
 /** What the MCP tool says instead of merging. */
 export const MERGE_ALL_WEB_ONLY =
-  "Merge all works in the web app only: open the inbox's To merge group and press Merge all. This tool lists the PRs it would merge and merges none.";
+  "Merges run from the web app only: open the inbox's To merge section and press Take recommended actions (Merge all on a phone). This tool lists the PRs it would merge and merges none.";
 
 /** Why a PR wasn't merged, in words (ADR-0124); shared by the Merge button and Merge all. */
 export const MERGE_BUTTON_TEXT: Record<MergeWaitReason, string> = {

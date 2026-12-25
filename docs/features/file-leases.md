@@ -12,6 +12,8 @@ A lease holds a ticket back only when both name known paths (AI-1002, ADR-0335).
 
 **A PR waiting only for Andy's merge holds nothing** (AI-1182, ADR-0511): once the merge gate finds an agent PR green and held only for Andy (a protected path, a spike's other files, manual or epic merge mode, a kept or high-risk path, an accepted label), it releases the ticket's lease, so the PR holds back no other build however many files it changes. A PR still waiting on checks, a finding, a draft or an update from main keeps its lease. If a later build edits the same files, whichever PR merges second gets an update-from-main task.
 
+**A freed lease starts the waiting build** (AI-1232): when the merge gate releases a lease this way, or an open PR's lease narrows to its changed files, the project's build queue is woken a second or two later, so a Ready ticket that waited on those files starts then instead of at the next unrelated event. Only a release or narrow that changed the lease wakes it, so repeat checks of the same PR add nothing. A failed wake is logged and the lease stays released; the next dispatch starts the ticket.
+
 **How it works:** the build dispatcher in the control plane takes the leases when it starts a build, with one compare-and-set on the project's stored record, so two schedulers can't both take overlapping leases. PR merge and close events and build ends release them.
 
 **How to use:** nothing to set; it applies to every build. To see what holds files, open Board → In flight (MCP `list_in_flight`, `leases`). Logs: `file lease refused`, `build waits: touches overlap a file lease`, `build waits: the project holds the most file leases it may` (components `runs`, `build-dispatch`).
