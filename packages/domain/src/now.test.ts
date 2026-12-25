@@ -57,10 +57,42 @@ describe("nowStrip", () => {
         projectKey: "AI",
         ticketKey: "AI-1",
         title: "Ticket 1",
+        reason: "no_task",
         stage: "in_progress",
         quietSince: minutesAgo(120),
       },
     ]);
+  });
+
+  // AI-1246: a task past its time cap is not running: it is stuck, with its task to restart.
+  it("GivenATaskPastItsDeadline_WhenRead_ThenItIsStuckNotRunning", () => {
+    const overdue = {
+      ...run(minutesAgo(50 * 24 * 60)),
+      step: "refine" as const,
+      deadline: minutesAgo(5),
+    };
+    const s = strip(
+      ticket(1, { stage: "backlog", updatedAt: minutesAgo(1), summary: { run: overdue } }),
+      ticket(2, {
+        stage: "in_progress",
+        summary: { run: { ...run(minutesAgo(5)), deadline: null } },
+      }),
+    );
+    expect(s.running.map((r) => r.ticketKey)).toEqual(["AI-2"]);
+    expect(s.stuck).toEqual([
+      {
+        projectId: "ai",
+        projectKey: "AI",
+        ticketKey: "AI-1",
+        title: "Ticket 1",
+        stage: "backlog",
+        reason: "task_overdue",
+        runId: "r1",
+        step: "refine",
+        quietSince: minutesAgo(50 * 24 * 60),
+      },
+    ]);
+    expect(s.counts).toEqual({ running: 1, stuck: 1, shipped: 0 });
   });
 
   it("GivenATicketTheSystemOrAndyHolds_WhenRead_ThenItIsNotStuck", () => {
@@ -83,9 +115,10 @@ describe("nowStrip", () => {
   });
 
   it("GivenInReviewWithNoOpenPr_WhenRead_ThenItIsStuck", () => {
-    expect(strip(ticket(1, { stage: "ready_for_review" })).stuck[0]?.stage).toBe(
-      "ready_for_review",
-    );
+    expect(strip(ticket(1, { stage: "ready_for_review" })).stuck[0]).toMatchObject({
+      stage: "ready_for_review",
+      reason: "no_open_pr",
+    });
   });
 
   it("GivenTicketsMergedOrDone_WhenRead_ThenOnlyThoseSinceTheStartOfTheDayAreShippedNewestFirst", () => {

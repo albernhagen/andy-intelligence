@@ -47,6 +47,32 @@ describe("Now strip", () => {
     ).toBeTruthy();
   });
 
+  // AI-1246: a task past its time cap is stuck, with why and a Restart on its ticket.
+  it("GivenATaskPastItsTimeCap_WhenTheInboxOpens_ThenStuckSaysWhyAndOffersARestart", async () => {
+    const h = renderApp();
+    await h.tracker.createProject({ name: "Andy Intelligence", key: "AI" });
+    const ticket = await h.tracker.createTicket("ai", { title: "Refine it" }, "andy");
+    await h.runs.create({
+      projectId: "ai",
+      ticketId: ticket.id,
+      step: "refine",
+      route: ROUTE,
+      tier: null,
+      deadline: new Date(Date.now() - 60_000).toISOString(),
+    });
+    await h.router.navigate({ href: "/p/ai/inbox" });
+
+    const strip = await screen.findByRole("region", { name: "Now" });
+    expect(
+      within(within(strip).getByRole("region", { name: "Running" })).getByText("None"),
+    ).toBeTruthy();
+    const stuck = within(strip).getByRole("region", { name: "Stuck" });
+    expect(within(stuck).getByText(/refine task ran past its time cap/)).toBeTruthy();
+    expect(within(stuck).getByRole("link", { name: "Restart" }).getAttribute("href")).toBe(
+      "/p/ai/t/AI-1",
+    );
+  });
+
   it("GivenNothingHappening_WhenTheInboxOpens_ThenTheStripIsOneLine", async () => {
     const h = renderApp();
     await h.tracker.createProject({ name: "Andy Intelligence", key: "AI" });
