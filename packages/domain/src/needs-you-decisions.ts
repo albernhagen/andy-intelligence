@@ -13,7 +13,7 @@ import type { WaitingBehind } from "./needs-you-decisions-behind";
  * model call. It replaces the summary's count lines on the inbox page; the daily digest and MCP
  * `list_needs_me` lead with the same decisions (AI-1052, `needs-you-decision-rows.ts`). AI-1053:
  * open questions with a recommended option are one more decision, "N questions with a recommended
- * answer", with Apply recommended; a row whose every open question is one of them is listed there
+ * answer", with Take recommended; a row whose every open question is one of them is listed there
  * instead of as its own decision.
  */
 
@@ -38,7 +38,7 @@ export interface DecisionRow {
   since: string | null;
   /** The inbox group it is listed under. */
   group: NeedsYouGroup | "stale";
-  /** AI-1053: its open questions Apply recommended answers (`recommendedOn`); absent: none. */
+  /** AI-1053: its open questions Take recommended answers (`recommendedOn`); absent: none. */
   recommended?: number;
   /** AI-1053: that is every open question it has, so the questions decision settles it. */
   allRecommended?: boolean;
@@ -49,7 +49,7 @@ export interface NeedsYouDecision {
   id: string;
   kind: "routine" | "judgement";
   cluster: RoutineCluster | null;
-  /** The Do all group Apply recommended runs; null: none. */
+  /** The Do all group Take recommended runs; null: none. */
   doAll: DoAllCluster | null;
   /** Routine: "12 tickets not ready to build"; judgement: the row's title. */
   text: string;
@@ -153,7 +153,7 @@ const questionsDecision = (rows: DecisionRow[], behind: WaitingBehind): NeedsYou
   };
 };
 
-/** AI-1053: a judgement row with open questions Apply recommended answers. */
+/** AI-1053: a judgement row with open questions Take recommended answers. */
 const answerable = (r: DecisionRow): boolean =>
   r.cluster === null && !r.halting && (r.recommended ?? 0) > 0;
 

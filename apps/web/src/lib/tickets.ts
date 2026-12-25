@@ -144,7 +144,7 @@ export function linesToList(text: string): string[] {
 }
 
 /** History words for fields whose code name isn't plain English; the rest show as named. */
-const FIELD_WORDS: Record<string, string> = {
+export const FIELD_WORDS: Record<string, string> = {
   acceptanceCriteria: "acceptance criteria",
   postDeployCriteria: "checked after deploy",
   outOfScope: "out of scope",
@@ -157,6 +157,20 @@ const FIELD_WORDS: Record<string, string> = {
   architectureImpactReason: "architecture impact reason",
   blockedBy: "blocked by",
   parentId: "epic",
+  needsAttention: "needs-you flag",
+  needsYouReason: "needs-you reason",
+  sourceTicketId: "source ticket",
+  dorStatus: "readiness",
+  upNextRank: "place in Up next",
+  upNextAt: "time it entered Up next",
+  queuedStep: "queued start",
+  queuedAt: "time the start was queued",
+  sentBackReason: "reason it was sent back",
+  refineAssumptions: "assumptions from refine",
+  needsCheck: "wait for your check",
+  e2e: "end-to-end check",
+  previewCheck: "preview check",
+  milestoneId: "milestone",
 };
 
 /** One line describing an event for the history list; `event.body` (comment, reason, answer) is shown below it. */

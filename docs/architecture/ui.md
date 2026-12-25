@@ -34,7 +34,7 @@ v1.x screens:
 - Scope in the URL: `/p/:projectId/…` or `/all/…` (`/all/board` asks for a project). Last scope in `localStorage`; `/` redirects to its inbox. Every screen has its own URL (`routes.test.tsx`).
 - Inbox (AI-30): one card per ticket (type, key, linked title, stage) holding its open questions, or "Flagged for you" when it has none; under All projects, a counted heading per project.
   - Order (`inboxCards`, `lib/needs-you.ts`): Backlog tickets whose only Definition of Ready gap is their questions, then tickets past Backlog, then other Backlog; ties by rank, then urgency. Done, Cancelled and archived last, under "Finished, questions left".
-  - Answers: suggested first, one click; free text stays. "Accept all suggested" answers a card's questions in order, stopping at the first error. An answer leaves the cached inbox at once, so counts update without a reload.
+  - Answers: suggested first, one click; free text stays. "Take recommended" answers a card's questions in order, stopping at the first error. An answer leaves the cached inbox at once, so counts update without a reload.
 - Browser checks: Playwright over the API with seeded fakes (`apps/web/e2e/`), CI job `ui-screenshots` (§8.1): assertions gate; screenshots only inform, shown before and after in the PR (ADR-0176).
 - No silent buttons (AI-449): a write in flight shows a bar, a failed write the screen doesn't show becomes a toast (`lib/query-client.ts`), and the same CI job clicks every button on every screen and fails on one that changes nothing (`e2e/silent-buttons.spec.ts`).
 

@@ -127,7 +127,7 @@ function wireTicketUndo(
   // The slice that put back each kind it logs; the rest are the routine's or the tasks'.
   const byKind: Partial<Record<string, UndoSlice | null>> = {
     accept_recommendation: s.answers,
-    // AI-1053: an Apply recommended answer reopens the same way (one question, Andy's).
+    // AI-1053: an Take recommended answer reopens the same way (one question, Andy's).
     answer_recommended: s.answers,
     file_review_ticket: s.reviewFiling,
     recompute_epic_stage: s.epicSync,

@@ -24,7 +24,7 @@ export const AUTOPILOT_KIND_TEXT: Record<AutopilotAction["kind"], string> = {
   eval_fix_build: "Started a fix build for an eval score drop",
   accept_recommendation: "Took the recommended answers, within the Tolerance",
   file_review_ticket: "Filed a review finding or recommended ticket in Ideas",
-  answer_recommended: "Answered a question with its recommended option, on your Apply recommended",
+  answer_recommended: "Answered a question with its recommended option, on your Take recommended",
   revert_change: "Opened a PR reverting a change that made things worse",
   retire_rule: "Opened a PR removing a rule that had no effect twice",
 };

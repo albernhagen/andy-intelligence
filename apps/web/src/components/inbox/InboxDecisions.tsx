@@ -28,7 +28,7 @@ const SMALL_BUTTON =
  * The top of the inbox (AI-1051): what Andy decides, ranked by the tickets each unblocks, then the
  * oldest flag (`needsYouDecisions`). A routine cluster across projects is one decision; a row that
  * needs his judgement is its own. At most 10, plus a line counting the rest; one that stops all
- * work always shows. A decision backed by a Do all group has Apply recommended (AI-925: its
+ * work always shows. A decision backed by a Do all group has Take recommended (AI-925: its
  * dialog lists the rows first and logs each with Undo); so do open questions with a recommended
  * answer (AI-1053), one decision across tickets. Open lists its rows, each picking its row
  * in the list; a cluster the list doesn't show row by row jumps to its group instead (`linked`
@@ -104,11 +104,11 @@ function Decision({
           {onApply && doAll && (
             <button
               type="button"
-              aria-label={`Apply recommended: ${doAllLabel(doAll)} for ${d.text}`}
+              aria-label={`Take recommended: ${doAllLabel(doAll)} for ${d.text}`}
               className={SMALL_BUTTON}
               onClick={() => onApply(doAll)}
             >
-              Apply recommended
+              Take recommended
             </button>
           )}
           {canOpen && (

@@ -60,7 +60,7 @@ const question = (id: string, ticketId: string, createdAt: string, over: Partial
     options: [],
     ...over,
   }) as unknown as Question;
-/** A question whose recommendation is one of its options: Apply recommended answers it. */
+/** A question whose recommendation is one of its options: Take recommended answers it. */
 const recommended = (id: string, ticketId: string, createdAt: string) =>
   question(id, ticketId, createdAt, {
     options: ["A", "B"],
@@ -99,7 +99,7 @@ const inbox: NeedsYou = {
     flagged("h", { needsYouReason: reason("merge_hold", "2026-12-05") }),
     flagged("e", { type: "epic", needsYouReason: reason("todo", "2026-12-01") }),
     flagged("d", { stage: "done" }),
-    // AI-1053: a backlog ticket whose question Apply recommended answers, and a stale one.
+    // AI-1053: a backlog ticket whose question Take recommended answers, and a stale one.
     flagged("r", {
       stage: "backlog",
       body: "Why.",

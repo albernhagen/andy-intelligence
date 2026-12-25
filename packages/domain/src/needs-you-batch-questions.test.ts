@@ -58,7 +58,7 @@ describe("recommendedOption", () => {
   });
 });
 
-describe("Apply recommended on questions", () => {
+describe("Take recommended on questions", () => {
   let tracker: InMemoryWorkTracker;
   let store: InMemoryAutopilotLog;
   let tickets: TicketService;
@@ -164,7 +164,7 @@ describe("Apply recommended on questions", () => {
 
     const preview = await batch.preview(OWNER, "questions", "ai");
 
-    expect(preview).toMatchObject({ cluster: "questions", label: "Apply recommended", more: 0 });
+    expect(preview).toMatchObject({ cluster: "questions", label: "Take recommended", more: 0 });
     expect(preview.rows).toEqual([
       {
         projectId: "ai",

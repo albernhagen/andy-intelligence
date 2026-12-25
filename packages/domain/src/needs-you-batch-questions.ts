@@ -18,7 +18,7 @@ import { can, requireCan } from "./permissions";
 import type { TicketService } from "./tickets";
 
 /**
- * Apply recommended on questions (AI-1053, ADR-0488). The inbox's "N questions with a recommended
+ * Take recommended on questions (AI-1053, ADR-0488). The inbox's "N questions with a recommended
  * answer" decision lists each open question whose recommendation is one of its options (at most
  * `DO_ALL_MAX` a click, oldest first), then answers each with that option as Andy's own answer.
  * Each answer is one action in its project's Autopilot log, asked by Andy, with Undo, which opens
@@ -26,9 +26,9 @@ import type { TicketService } from "./tickets";
  * Autopilot never takes this action on its own: only the click does.
  */
 
-export const APPLY_RECOMMENDED_LABEL = "Apply recommended";
+export const APPLY_RECOMMENDED_LABEL = "Take recommended";
 
-/** Projects one Apply recommended reads at most (ADR-0191: reads are capped before fan-out). */
+/** Projects one Take recommended reads at most (ADR-0191: reads are capped before fan-out). */
 export const QUESTIONS_PROJECTS_MAX = 25;
 
 /** What the rule reads of a question. */
@@ -57,7 +57,7 @@ export function takesRecommended(
 }
 
 /**
- * A ticket's open questions as the decisions read them: how many Apply recommended answers, and
+ * A ticket's open questions as the decisions read them: how many Take recommended answers, and
  * whether that is every one of them.
  */
 export function recommendedOn(
@@ -83,7 +83,7 @@ export function questionPin(q: Pick<Question, "text" | "options">, answer: strin
   return `q${h.toString(16).padStart(8, "0")}`;
 }
 
-/** One question Apply recommended would answer. */
+/** One question Take recommended would answer. */
 interface Candidate {
   projectId: string;
   subject: AutopilotSubject;

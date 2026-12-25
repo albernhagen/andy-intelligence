@@ -218,7 +218,7 @@ const RESULTS_TEXT = "What happened to each row. Undo puts a row back in Needs-y
 const MERGE_PREVIEW_TEXT =
   "Merges each PR in the order listed, through the merge queue. A PR that is no longer green or conflict-free when its turn comes is skipped, and the rest still merge.";
 const MERGE_RESULTS_TEXT = "What happened to each PR. A skipped PR says why; it stays in To merge.";
-// AI-1053: Apply recommended on questions answers each as Andy's own answer.
+// AI-1053: Take recommended on questions answers each as Andy's own answer.
 const QUESTIONS_PREVIEW_TEXT =
   "Answers each question with its recommended option, as your answer, logged in Settings → Automation with Undo. A question answered or changed since this list is skipped.";
 const QUESTIONS_RESULTS_TEXT =

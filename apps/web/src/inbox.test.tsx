@@ -144,7 +144,9 @@ describe("inbox v2", () => {
       "button",
     );
     // Each answer shows the key that picks it (AI-371).
-    expect(choices.map((b) => b.textContent)).toEqual(["1ListSuggested", "2Columns"]);
+    expect(choices.map((b) => b.textContent)).toEqual(["1ListRecommended", "2Columns"]);
+    // AI-1248: a recommended answer is not a pick, so it never gets the selected style.
+    expect(choices[0]!.className).not.toMatch(/bg-selected|border-selected/);
     expect(within(item).getByRole("list", { name: "Assumptions" }).textContent).toBe(
       "Desktop first",
     );
@@ -159,7 +161,7 @@ describe("inbox v2", () => {
     for (const b of answers) expect(b.className).not.toContain("bg-primary");
     // The one primary action on the screen (design.md).
     const primary = screen.getAllByRole("button").filter((b) => b.className.includes("bg-primary"));
-    expect(primary.map((b) => b.textContent)).toEqual(["Accept all suggested (2)"]);
+    expect(primary.map((b) => b.textContent)).toEqual(["Take recommended (2)"]);
     const field = screen.getAllByLabelText("Your answer")[0]!;
     expect(field.getAttribute("name")).toBe("answer");
     expect(field.getAttribute("autocomplete")).toBe("off");
@@ -240,7 +242,7 @@ describe("inbox v2", () => {
   it("GivenACardWithSuggestions_WhenAndyAcceptsAll_ThenEverySuggestedQuestionIsAnswered", async () => {
     const h = await twoTickets();
     await h.user.click(
-      within(await card("AI-1: Board")).getByRole("button", { name: "Accept all suggested (2)" }),
+      within(await card("AI-1: Board")).getByRole("button", { name: "Take recommended (2)" }),
     );
 
     // AI-1's last question answered: it leaves the inbox and, ready now, moves to Ready.
@@ -269,7 +271,7 @@ describe("inbox v2", () => {
     ]);
     await open(h, "/p/ai/inbox");
     const button = within(await card("AI-1: Board")).getByRole("button", {
-      name: "Accept all suggested (3)",
+      name: "Take recommended (3)",
     });
     // Answered elsewhere (MCP) after the inbox loaded: answering it again is a conflict.
     await h.service.answer(second?.id ?? "", "B", "mcp", "andy");
@@ -299,7 +301,7 @@ describe("inbox v2", () => {
     await open(h, "/p/ai/inbox");
     const board = await card("AI-1: Board");
 
-    await h.user.click(within(board).getByRole("button", { name: "Accept all suggested (2)" }));
+    await h.user.click(within(board).getByRole("button", { name: "Take recommended (2)" }));
 
     // Accept all runs: no single answer can race it (AI-30 review), nor a second accept all.
     const buttons = within(board).getAllByRole("button");
@@ -623,17 +625,17 @@ describe("inbox v2", () => {
     const h = await twoTickets();
     render(<Toaster />);
     await h.user.click(
-      within(await card("AI-1: Board")).getByRole("button", { name: "Accept all suggested (2)" }),
+      within(await card("AI-1: Board")).getByRole("button", { name: "Take recommended (2)" }),
     );
 
-    expect(await screen.findByText("2 suggested answers accepted")).toBeTruthy();
+    expect(await screen.findByText("2 recommended answers taken")).toBeTruthy();
     expect(screen.getAllByText("Answered AI-1: Board")).toHaveLength(1);
   });
 
   it("GivenThePickedTicketsLastQuestionIsAnswered_WhenItLeaves_ThenTheNextRowIsPicked", async () => {
     const h = await twoTickets();
     await h.user.click(
-      within(await card("AI-1: Board")).getByRole("button", { name: "Accept all suggested (2)" }),
+      within(await card("AI-1: Board")).getByRole("button", { name: "Take recommended (2)" }),
     );
 
     expect(await screen.findByRole("article", { name: "AI-2: Panel" })).toBeTruthy();
@@ -660,7 +662,7 @@ describe("inbox v2", () => {
     const h = await twoTickets();
     const invalidate = vi.spyOn(h.queryClient, "invalidateQueries");
     await h.user.click(
-      within(await card("AI-1: Board")).getByRole("button", { name: "Accept all suggested (2)" }),
+      within(await card("AI-1: Board")).getByRole("button", { name: "Take recommended (2)" }),
     );
 
     await waitFor(() => expect(screen.queryByRole("article", { name: "AI-1: Board" })).toBeNull());
@@ -672,7 +674,7 @@ describe("inbox v2", () => {
     const h = await twoTickets();
     await h.user.click(
       within(await screen.findByRole("article", { name: "AI-1: Board" })).getByRole("button", {
-        name: "Accept all suggested (2)",
+        name: "Take recommended (2)",
       }),
     );
 
@@ -687,7 +689,7 @@ describe("inbox v2", () => {
     const h = await twoTickets();
     await h.user.click(
       within(await screen.findByRole("article", { name: "AI-1: Board" })).getByRole("button", {
-        name: "Accept all suggested (2)",
+        name: "Take recommended (2)",
       }),
     );
     const panel = await screen.findByRole("article", { name: "AI-2: Panel" });

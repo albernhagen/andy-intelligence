@@ -123,7 +123,7 @@ export interface DoAllRules {
   autopilot: Pick<Autopilot, "decideNow"> | null;
   /** AI-979: the To merge group's Merge all; absent: it is off here. */
   merges?: MergeAll | null;
-  /** AI-1053: questions' Apply recommended; absent: it is off here. */
+  /** AI-1053: questions' Take recommended; absent: it is off here. */
   questions?: Pick<ApplyRecommended, "preview" | "run"> | null;
 }
 
@@ -232,7 +232,7 @@ export class NeedsYouBatch {
   private questions(): Pick<ApplyRecommended, "preview" | "run"> {
     const questions = this.rules.questions;
     if (!questions)
-      throw new DomainError("not_acceptable", "Apply recommended isn't available here");
+      throw new DomainError("not_acceptable", "Take recommended isn't available here");
     return questions;
   }
 

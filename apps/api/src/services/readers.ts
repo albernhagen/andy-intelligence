@@ -72,7 +72,7 @@ export function mergeReads(c: AutopilotContext) {
           routine: c.autopilotRoutine,
           tasks: c.autopilotTasks,
           autopilot,
-          // AI-1053 (ADR-0488): questions' Apply recommended, Andy's own answers with Undo.
+          // AI-1053 (ADR-0488): questions' Take recommended, Andy's own answers with Undo.
           questions: new ApplyRecommended(deps.tracker, c.autopilotLog, c.service, now),
           // AI-979: Merge all, through the same reads and Merge call as the inbox's button.
           merges: new MergeAll({
