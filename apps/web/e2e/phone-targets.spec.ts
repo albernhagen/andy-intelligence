@@ -11,7 +11,7 @@ import { expectPageFits, expectTouchTargets } from "./phone";
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
 // AI-372: one section at a time, so each section is checked.
-for (const section of ["setup", "automation", "limits", "defaults", "notifications", "changes"]) {
+for (const section of ["setup", "automation", "limits", "defaults", "changes"]) {
   test(`phone targets: project settings, ${section}`, async ({ page }) => {
     await page.goto(`/p/ai/settings#${section}`);
     await expect(page.getByRole("region", { name: "Settings" })).toBeVisible();

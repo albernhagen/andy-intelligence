@@ -7,7 +7,7 @@ import { hourLabel } from "./NotificationSettingsPage";
 
 stubResizeObserver();
 
-/** AI-558: Settings → Phone and email, the daily digest's controls, against the in-process API. */
+/** AI-558: Settings → Notifications, the daily digest's controls, against the in-process API. */
 
 async function open(withEmail: boolean) {
   const sent: Notice[] = [];
@@ -39,7 +39,7 @@ describe("hourLabel", () => {
   });
 });
 
-describe("Settings → Phone and email (daily digest)", () => {
+describe("Settings → Notifications (daily digest)", () => {
   it("GivenEmailIsConfigured_WhenOpened_ThenTheDigestIsOnAtSevenMountain", async () => {
     const { digest } = await open(true);
     const toggle = await within(digest).findByRole("switch", { name: "Daily digest" });

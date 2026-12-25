@@ -1,6 +1,6 @@
 # Needs-you email — runbook (Andy)
 
-Turns on email for the Needs-you inbox (AI-77: Email notifications for the inbox, ADR-0060). Until every step is done the control plane sends nothing: it logs `email not configured` once at start, and Project settings shows "Off: email is not configured" with a link to this runbook (AI-476).
+Turns on email for the Needs-you inbox (AI-77: Email notifications for the inbox, ADR-0060). Until every step is done the control plane sends nothing: it logs `email not configured` once at start, and Settings → Notifications says email is not configured, with a link to this runbook (AI-476).
 
 | Term             | Meaning                                                                                                                                                                                              |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -58,11 +58,11 @@ The new revision reads the key at start. Check the logs: no `email not configure
 
 ## 5. Send a test
 
-Project settings (`/p/ai/settings`) → "Email notifications" now shows "(0 of 20 sent today)" → **Send test email**. One email "andy-intelligence: test email" arrives; the count shows 1. It counts toward the day's 20.
+Settings → Notifications (`/settings/notifications`) → Needs-you email now shows "0 of 20 sent today" → **Send test email**. One email "andy-intelligence: test email" arrives; the count shows 1. It counts toward the day's 20.
 
 If the row says **the Resend API key is invalid** (log line `email off: key invalid`): the secret holds something other than the bare key, such as pasted command text. Email stays off and the service runs (AI-479). Copy the key again in Resend, redo step 3, then redeploy as in "Leaked key" below so a new revision reads it.
 
-The daily digest (AI-558) needs nothing more: Settings → Phone and email shows its next send; **Send digest now** sends one at once. Logs: `jsonPayload.component="notify-digest"`.
+The daily digest (AI-558) needs nothing more: Settings → Notifications shows its next send; **Send digest now** sends one at once. Logs: `jsonPayload.component="notify-digest"`.
 
 If nothing arrives: Cloud Logging, `jsonPayload.component="notify-email"`. `email send failed` carries the provider's error name (e.g. a domain not verified).
 
@@ -70,7 +70,7 @@ If nothing arrives: Cloud Logging, `jsonPayload.component="notify-email"`. `emai
 
 | Scope        | How                                                                                                                                                                |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| One project  | Untick "Email notifications" in its settings, or MCP `set_setting` `emailNotifications` with `value: false`                                                        |
-| Daily digest | Settings → Phone and email → untick "Daily digest", or MCP `set_setting` `dailyDigest` with `value: {"enabled": false}` (AI-558)                                   |
+| One project  | Settings → Notifications → Needs-you email → untick the project, or MCP `set_setting` `emailNotifications` with `value: false`                                     |
+| Daily digest | Settings → Notifications → untick "Daily digest", or MCP `set_setting` `dailyDigest` with `value: {"enabled": false}` (AI-558)                                     |
 | Everything   | Set `email_enabled = false` in tfvars (and its Actions secret) and apply: 1 to change; the next revision sends nothing                                             |
 | Leaked key   | Resend → API keys → revoke; create a new one; step 3 again, then redeploy (`terraform apply` with any change, or a new deploy) so a revision reads the new version |

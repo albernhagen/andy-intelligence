@@ -1,6 +1,6 @@
 # Threat model: Web Push
 
-Push subscriptions for the installed web app (M7: Mobile, ADR-0052). Risk: [R-AI-177](risks/R-AI-177.md). PRs that change this area update this file. Built: storage (AI-177: M7.7: PushSubscriptionStore port), the sender (AI-178: M7.9: web-push sender, `apps/api/src/push-sender.ts`), and turning push on from Settings → Phone and email with a test push (AI-792, `apps/api/src/push.ts`). Real notices (questions, plans) go through the sender from AI-192: M7.13: Push notices. Push is off until both VAPID keys are set.
+Push subscriptions for the installed web app (M7: Mobile, ADR-0052). Risk: [R-AI-177](risks/R-AI-177.md). PRs that change this area update this file. Built: storage (AI-177: M7.7: PushSubscriptionStore port), the sender (AI-178: M7.9: web-push sender, `apps/api/src/push-sender.ts`), and turning push on from Settings → Notifications with a test push (AI-792, `apps/api/src/push.ts`). Real notices (questions, plans) go through the sender from AI-192: M7.13: Push notices. Push is off until both VAPID keys are set.
 
 ## Credentials stored
 
@@ -33,7 +33,7 @@ All under `/api`, so signed-in and allow-listed (401 or 403 otherwise), cross-pr
 | `POST /api/push/unsubscribe` | Deletes the caller's device with that endpoint                                                                   | Deletes only an endpoint the caller holds; another user's stays                                                                                                                                                                                                                                                                         |
 | `POST /api/push/test`        | Sends the fixed test notice to each of the caller's devices; deletes any the push service answers 404 or 410 for | 5 an hour per user per instance (ADR-0028), on top of the sender's 60 an hour; 409 with no device or while push is off                                                                                                                                                                                                                  |
 
-The test notice is fixed text and a link to Settings → Phone and email on the public URL, in Declarative Web Push form (`web_push: 8030`); no agent-written text (ADR-0052). `sw.js` shows the same fields where the browser lacks Declarative Web Push, and opens only same-origin links.
+The test notice is fixed text and a link to Settings → Notifications on the public URL, in Declarative Web Push form (`web_push: 8030`); no agent-written text (ADR-0052). `sw.js` shows the same fields where the browser lacks Declarative Web Push, and opens only same-origin links.
 
 ## VAPID key (AI-792)
 

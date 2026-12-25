@@ -4,4 +4,4 @@ Once a day, at Andy's hour (7 AM Mountain time by default), one plain-text email
 
 **How it works:** the API checks the hour and sends one plain-text email a day listing what waits on Andy across projects. It claims the local day once and retries a failed send up to 4 times.
 
-**How to use:** Settings → Phone and email (`/settings/notifications`; `/settings/email` redirects): Daily digest on or off, Send at (hour), next and last send, **Send digest now** (counts toward the 20-a-day email cap); MCP `set_setting` `dailyDigest` (no value reads the settings) and `send_digest_now`. Needs email configured ([runbook](../runbooks/email-notifications.md)).
+**How to use:** Settings → Notifications (`/settings/notifications`; `/settings/email` redirects): Daily digest on or off, Send at (hour), next and last send, **Send digest now** (counts toward the 20-a-day email cap); MCP `set_setting` `dailyDigest` (no value reads the settings) and `send_digest_now`. Needs email configured ([runbook](../runbooks/email-notifications.md)).

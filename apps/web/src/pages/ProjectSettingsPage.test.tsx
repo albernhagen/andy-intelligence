@@ -81,10 +81,10 @@ describe("project settings page", () => {
       within(sidebar)
         .getAllByRole("link")
         .map((l) => l.textContent),
-    ).toEqual(["GitHub", "Default models", "Phone and email"]);
+    ).toEqual(["GitHub", "Default models", "Notifications"]);
   });
 
-  it("GivenAProject_WhenItsSettingsOpen_ThenNineSectionLinksInOrderAndOneSectionShows", async () => {
+  it("GivenAProject_WhenItsSettingsOpen_ThenEightSectionLinksInOrderAndOneSectionShows", async () => {
     await withProjects("/p/ai/settings");
     const nav = await screen.findByRole("navigation", { name: "Settings sections" });
 
@@ -97,7 +97,6 @@ describe("project settings page", () => {
       "Models",
       "Limits",
       "Defaults",
-      "Notifications",
       "Platform files",
       "Logo",
       "Changes",
@@ -144,9 +143,6 @@ describe("project settings page", () => {
     const defaults = await open(h, "Defaults");
     for (const name of ["Default worker", "Deploy kind", "Environments"])
       expect(defaults.getByRole("radiogroup", { name })).toBeTruthy();
-
-    const notifications = await open(h, "Notifications");
-    expect(notifications.getByRole("switch", { name: "Email notifications" })).toBeTruthy();
 
     await open(h, "Setup");
     expect(await screen.findByRole("list", { name: "Setup checklist" })).toBeTruthy();

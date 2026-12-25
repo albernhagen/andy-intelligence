@@ -1,6 +1,6 @@
 import { useId } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { EMAIL_RUNBOOK } from "@/components/EmailControls";
+import { EMAIL_RUNBOOK, ProjectEmailSwitches } from "@/components/EmailControls";
 import { PageHeader } from "@/components/PageHeader";
 import { PushControls } from "@/components/PushControls";
 import { SettingRow, SwitchRow } from "@/components/SettingRow";
@@ -29,10 +29,11 @@ const LAST_OUTCOME = {
 } as const;
 
 /**
- * Settings → Phone and email (AI-792; was Settings → Email): phone notifications for this device,
- * then email (AI-558): the daily Needs-you digest for every project (on by default, the
- * hour in Mountain time, Send digest now), with email's status and test send. Each project's own
- * per-item email switch stays on its settings page. MCP twins: `set_setting` `dailyDigest`,
+ * Settings → Notifications (AI-1238; was Phone and email, AI-792, and Email before that): the one
+ * home for every notification. Phone notifications for this device, then email (AI-558): the daily
+ * Needs-you digest for every project (on by default, the hour in Mountain time, Send digest now),
+ * then Needs-you email with each project's switch (it left project settings, AI-1238), email's
+ * status and test send. MCP twins: `set_setting` `dailyDigest` and `emailNotifications`,
  * `send_digest_now`, `test_email`.
  */
 export function NotificationSettingsPage() {
@@ -61,7 +62,7 @@ export function NotificationSettingsPage() {
   const digest = data?.digest ?? null;
   return (
     <section>
-      <PageHeader title="Phone and email">
+      <PageHeader title="Notifications">
         <SettingsTabs />
       </PageHeader>
       <div className="max-w-3xl space-y-4">
@@ -144,30 +145,32 @@ export function NotificationSettingsPage() {
             )}
           </section>
         )}
-        {data?.configured && (
+        {data && (
           <section
             aria-label="Needs-you email"
-            className="space-y-2 rounded-lg border border-border bg-raised p-4"
+            className="rounded-lg border border-border bg-raised px-4 py-2"
           >
-            <h3 className="font-medium">Needs-you email</h3>
+            <h3 className="pt-2 font-medium">Needs-you email</h3>
             <p className="text-xs text-muted-foreground">
-              Each project also emails you when a ticket starts to need you (items within{" "}
-              {data.windowMinutes} minutes share one email, at most {data.dailyCap} a day); turn it
-              on or off in each project&apos;s settings. {data.sentToday} of {data.dailyCap} sent
-              today.
+              An email when a ticket starts to need you, for each project switched on below. Items
+              within {data.windowMinutes} minutes share one email, at most {data.dailyCap} a day
+              {data.configured ? `; ${data.sentToday} of ${data.dailyCap} sent today` : ""}.
             </p>
-            <div className="flex flex-wrap items-center gap-2">
-              <ActionButton
-                mutation={test}
-                pending="Sending…"
-                done={false}
-                size="sm"
-                variant="outline"
-                className="max-sm:h-11"
-              >
-                {test.isSuccess ? "Test sent" : "Send test email"}
-              </ActionButton>
-            </div>
+            <ProjectEmailSwitches configured={data.configured} />
+            {data.configured && (
+              <div className="flex flex-wrap items-center gap-2 py-2.5">
+                <ActionButton
+                  mutation={test}
+                  pending="Sending…"
+                  done={false}
+                  size="sm"
+                  variant="outline"
+                  className="max-sm:h-11"
+                >
+                  {test.isSuccess ? "Test sent" : "Send test email"}
+                </ActionButton>
+              </div>
+            )}
           </section>
         )}
       </div>

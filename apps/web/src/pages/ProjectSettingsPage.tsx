@@ -21,7 +21,6 @@ import { ToleranceSetting } from "@/components/ToleranceSetting";
 import { ConfigHistory } from "@/components/ConfigHistory";
 import { DispatchControls } from "@/components/DispatchControls";
 import { ArchitectureSeed } from "@/components/ArchitectureSeed";
-import { EmailNotificationsControl } from "@/components/EmailControls";
 import { SetupChecklist } from "@/components/SetupChecklist";
 import { SpendCaps } from "@/components/spend/SpendCaps";
 import { ProjectRouting } from "@/components/routing/ProjectRouting";
@@ -55,6 +54,7 @@ import {
   PROJECT_SETTINGS_SECTIONS,
   deviationLabel,
   projectSettingsSection,
+  movedOutSection,
   renamedSection,
   type ProjectSettingsSectionId,
 } from "@/lib/project-settings-sections";
@@ -79,10 +79,13 @@ export function ProjectSettingsPage() {
   const hash = useRouterState({ select: (s) => s.location.hash });
   const navigate = useNavigate();
   const renamed = renamedSection(hash.replace(/^#/, ""));
-  // An old hash redirects in place, so the address bar and any copied link name the section now.
+  const movedOut = movedOutSection(hash);
+  // An old hash redirects in place, so the address bar and any copied link name the section now;
+  // one that left for an all-projects page (AI-1238: #notifications) opens that page.
   useEffect(() => {
-    if (renamed) void navigate({ to: ".", hash: renamed, replace: true });
-  }, [renamed, navigate]);
+    if (movedOut) void navigate({ href: movedOut, replace: true });
+    else if (renamed) void navigate({ to: ".", hash: renamed, replace: true });
+  }, [renamed, movedOut, navigate]);
   if (projects.isPending) return <Loading />;
   if (projects.data === undefined || showsError(projects))
     return (
@@ -247,12 +250,6 @@ function Section({ id, project }: { id: SectionId; project: Project }) {
       );
     case "models":
       return <ProjectRouting projectId={project.id} />;
-    case "notifications":
-      return (
-        <Rows label="Notifications">
-          <EmailNotificationsControl project={project} />
-        </Rows>
-      );
     case "changes":
       return <ConfigHistory projectId={project.id} />;
   }
