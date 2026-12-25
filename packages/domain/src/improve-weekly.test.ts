@@ -4,6 +4,7 @@ import {
   ConfigChange,
   InMemoryConfigChangeStore,
   InMemoryImproveRunStore,
+  ImproveFixOutput,
   InMemoryWorkTracker,
   type NewTicket,
   RUN_PROMPT_MAX,
@@ -366,6 +367,18 @@ describe("the improve step's files on the executor", () => {
     const schema: unknown = JSON.parse(read("improve.schema.json"));
     expect(schema).toMatchObject({ type: "object" });
     expect(JSON.stringify(schema)).not.toContain("'");
+  });
+
+  // Both are strict objects: a field in one only fails every week's result (AI-1229).
+  it("GivenTheImproveSchema_WhenComparedToTheContract_ThenTheyHaveTheSameFixFields", () => {
+    const schema = JSON.parse(read("improve.schema.json")) as {
+      properties: { fixes: { items: { properties: object; required: string[] } } };
+    };
+    const items = schema.properties.fixes.items;
+    const shape = ImproveFixOutput.shape;
+    expect(Object.keys(items.properties).sort()).toEqual(Object.keys(shape).sort());
+    const required = Object.keys(shape).filter((k) => !shape[k as keyof typeof shape].isOptional());
+    expect([...items.required].sort()).toEqual(required.sort());
   });
 });
 

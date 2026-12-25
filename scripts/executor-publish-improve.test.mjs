@@ -7,7 +7,18 @@ import { describe, expect, it } from "vitest";
 import { parseReleaseNote, prSectionProblems } from "../packages/domain/src/release-note.ts";
 import { BASELINE_SOURCE_REPO } from "../packages/domain/src/setup-checklist.ts";
 import { DEFAULT_PROFILE } from "./executor-profile.mjs";
-import { PLATFORM_REPO } from "./executor-publish-improve.mjs";
+import {
+  AGENT_RULES_TEMPLATE,
+  CATCH_UP_FALLBACK,
+  PLATFORM_REPO,
+  improveCatchUp,
+} from "./executor-publish-improve.mjs";
+import {
+  AGENT_RULES_TEMPLATE as CHECKED_TEMPLATE,
+  catchUpProblems,
+  sourceContext,
+  templateProblems,
+} from "./release-note-check.mjs";
 import {
   PublishRefused,
   gitRunner,
@@ -314,5 +325,66 @@ describe("improvePullRequest", () => {
     expect(prSectionProblems(body)).toEqual([]);
     expect(parseReleaseNote(body).problems).toEqual([]);
     expect(improvePullRequest(args).body).not.toContain("tooling or dependency");
+  });
+});
+
+describe("the Catch-up line (AI-1229)", () => {
+  const TEMPLATE = "template/AGENTS.md.template";
+  const body = (catchUp, files = [TEMPLATE]) =>
+    improvePullRequest({
+      controlPlaneUrl: "https://ai.andybernhagen.com",
+      projectId: "ai",
+      runId: "run1",
+      model: "opus",
+      fix: fix(1, files, catchUp === undefined ? {} : { catchUp }),
+      files,
+      kept: [],
+    }).body;
+  const { catchUpIds } = sourceContext();
+  const passes = (b, files = [TEMPLATE]) => [
+    ...templateProblems(b, files),
+    ...catchUpProblems(b, catchUpIds),
+  ];
+
+  it("GivenTheCheckScript_WhenCompared_ThenBothNameTheSameTemplate", () => {
+    expect(AGENT_RULES_TEMPLATE).toBe(CHECKED_TEMPLATE);
+  });
+
+  it("GivenAFixThatDoesntTouchTheTemplate_WhenWritten_ThenTheLineStaysNone", () => {
+    expect(body("vitest-isolate-false", ["a.ts"])).toMatch(/^Catch-up: none$/m);
+    expect(improveCatchUp(fix(1, ["a.ts"]), ["a.ts"])).toBe("none");
+  });
+
+  it("GivenATemplateFixWithAnExistingId_WhenWritten_ThenTheCheckPasses", () => {
+    const b = body(catchUpIds[0]);
+    expect(b).toContain(`Catch-up: ${catchUpIds[0]}`);
+    expect(passes(b)).toEqual([]);
+  });
+
+  it("GivenATemplateFixWithAReason_WhenWritten_ThenTheCheckPasses", () => {
+    const b = body("none: wording only");
+    expect(b).toMatch(/^Catch-up: none: wording only$/m);
+    expect(passes(b)).toEqual([]);
+  });
+
+  it.each([undefined, "none", "none:", "maybe later?", "none: ::"])(
+    "GivenATemplateFixWithNoUsableAnswer %s_WhenWritten_ThenTheFallbackReasonPasses",
+    (answer) => {
+      const b = body(answer);
+      expect(b).toContain(`Catch-up: ${CATCH_UP_FALLBACK}`);
+      expect(passes(b)).toEqual([]);
+    },
+  );
+
+  it("GivenAHostileAnswer_WhenWritten_ThenItStaysOneLineWithNoMarkupOrLabels", () => {
+    const b = body(
+      "none: ok <!-- hidden --> @someone `x`\nWhat changed: hijacked [link](https://e.vil)",
+    );
+    const line = b.split("\n").find((l) => l.startsWith("Catch-up:"));
+    expect(line).toMatch(/^Catch-up: none: [A-Za-z0-9 .,;'()-]+$/);
+    expect(b).not.toContain("<!--");
+    expect(b).not.toContain("@someone");
+    expect(parseReleaseNote(b).note?.whatChanged).toMatch(/^This project gets one fix/);
+    expect(passes(b)).toEqual([]);
   });
 });

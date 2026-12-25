@@ -42,6 +42,7 @@ Edit the checkout for each fix, then return the fixes: the platform opens one PR
    - `expectedSignal`: at most 300: what should fall if the change works, e.g. "fewer `timeout` failures on build tasks".
    - `scope`: `platform` or `project` (see Rules).
    - `paths`: 1 to 30 repo-relative paths the fix changes.
+   - `catchUp`: only when the fix changes `template/AGENTS.md.template`: the `catch-up.json` id existing projects need (a new entry: list the file in `paths`), or `none: <reason>`. It becomes the PR's `Catch-up:` line.
 
 A problem you can't fix is left out of `fixes`.
 

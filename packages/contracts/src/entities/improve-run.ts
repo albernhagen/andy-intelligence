@@ -23,6 +23,8 @@ export const IMPROVE_RUN_LIMITS = {
   evidence: 1000,
   change: 500,
   expectedSignal: 300,
+  /** AI-1229: the fix's `Catch-up:` answer, when it changes the agent rules template. */
+  catchUp: 200,
 } as const;
 
 /**
@@ -136,6 +138,12 @@ export const ImproveFixOutput = z.strictObject({
   expectedSignal: z.string().min(1).max(IMPROVE_RUN_LIMITS.expectedSignal),
   scope: ImproveFixScope,
   paths: z.array(ImproveFixPath).min(1).max(IMPROVE_FIX_LIMITS.paths),
+  /**
+   * AI-1229: only when the fix changes `template/AGENTS.md.template`: the catch-up.json id
+   * existing projects need, or "none: <reason>". The publish step writes it on the PR's
+   * `Catch-up:` line after cleaning it (agent-written, untrusted); missing → a fixed fallback.
+   */
+  catchUp: z.string().min(1).max(IMPROVE_RUN_LIMITS.catchUp).optional(),
 });
 export type ImproveFixOutput = z.infer<typeof ImproveFixOutput>;
 

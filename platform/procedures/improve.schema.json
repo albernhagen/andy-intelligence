@@ -67,6 +67,12 @@
             "maxItems": 30,
             "description": "The repo-relative paths the fix changes, in the repo its scope names: exactly the files edited for it, each in one fix only (a path ending in / covers the files under it).",
             "items": { "type": "string", "minLength": 1, "maxLength": 300 }
+          },
+          "catchUp": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Only when the fix changes template/AGENTS.md.template: the platform/baseline/catch-up.json id existing managed projects need, or none: and a short reason they do not need one (e.g. none: wording only)."
           }
         }
       }

@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { IMPROVE_RUN_LIMITS, ImproveInputKind, ImproveRun, ImproveWeek } from "./improve-run";
+import {
+  IMPROVE_RUN_LIMITS,
+  ImproveFixOutput,
+  ImproveInputKind,
+  ImproveRun,
+  ImproveWeek,
+} from "./improve-run";
 
 const problem = (key = "timeout") => ({
   source: "failure_causes",
@@ -82,5 +88,30 @@ describe("ImproveWeek", () => {
     expect(ImproveWeek.safeParse("2026-12-22").success).toBe(false);
     expect(ImproveWeek.safeParse("2026-02-30").success).toBe(false);
     expect(ImproveWeek.safeParse("2026-12-21T00:00:00Z").success).toBe(false);
+  });
+});
+
+describe("ImproveFixOutput catchUp (AI-1229)", () => {
+  const base = {
+    source: "failure_causes",
+    key: "timeout",
+    title: "Fix",
+    evidence: "3 tasks",
+    change: "adds a check",
+    expectedSignal: "fewer timeouts",
+    scope: "platform",
+    paths: ["template/AGENTS.md.template"],
+  };
+
+  it("GivenAResultWithoutCatchUp_WhenParsed_ThenItStillParses", () => {
+    expect(ImproveFixOutput.safeParse(base).success).toBe(true);
+  });
+
+  it("GivenACatchUpOverItsCap_WhenParsed_ThenItIsRejected", () => {
+    expect(ImproveFixOutput.safeParse({ ...base, catchUp: "none: wording only" }).success).toBe(
+      true,
+    );
+    const long = "x".repeat(IMPROVE_RUN_LIMITS.catchUp + 1);
+    expect(ImproveFixOutput.safeParse({ ...base, catchUp: long }).success).toBe(false);
   });
 });
