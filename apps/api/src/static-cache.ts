@@ -15,9 +15,10 @@ export function staticCacheHeaders(): MiddlewareHandler {
     const path = c.req.path;
     if (path.startsWith("/api/") || c.res.status !== 200 || c.res.headers.has("cache-control"))
       return;
-    if (path.startsWith("/assets/")) c.res.headers.set("cache-control", IMMUTABLE_CACHE);
-    else if (isPage(c.res.headers.get("content-type")) || path === "/sw.js")
-      c.res.headers.set("cache-control", "no-cache");
+    const page = isPage(c.res.headers.get("content-type"));
+    // A missing asset falls back to index.html with a 200: never cache that page for a year.
+    if (path.startsWith("/assets/") && !page) c.res.headers.set("cache-control", IMMUTABLE_CACHE);
+    else if (page || path === "/sw.js") c.res.headers.set("cache-control", "no-cache");
   };
 }
 

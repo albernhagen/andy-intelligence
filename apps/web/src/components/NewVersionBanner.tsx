@@ -1,5 +1,5 @@
 import { Button } from "@/components/ui/button";
-import { useNewVersionLive, useReloadOnReturn } from "@/lib/deploy-version";
+import { useNewVersionCheck, useReloadOnReturn } from "@/lib/deploy-version";
 
 /**
  * "A new version is live" (AI-705): shown on every page once a deploy replaced the app this tab
@@ -7,9 +7,9 @@ import { useNewVersionLive, useReloadOnReturn } from "@/lib/deploy-version";
  * it once.
  */
 export function NewVersionBanner({ fetcher }: { fetcher?: typeof fetch }) {
-  const live = useNewVersionLive(fetcher);
-  useReloadOnReturn(live);
-  if (!live) return null;
+  const check = useNewVersionCheck(fetcher);
+  useReloadOnReturn(check);
+  if (!check.live) return null;
   return (
     <div
       role="status"

@@ -21,6 +21,8 @@ describe("staticCacheHeaders", () => {
     ["/", "no-cache"],
     ["/sw.js", "no-cache"],
     ["/assets/index-abc.js", IMMUTABLE_CACHE],
+    // A missing asset falls back to the page: it must not be cached for a year.
+    ["/assets/index-missing.js", "no-cache"],
   ])("GivenPath %s_WhenServed_ThenCacheControlIs %s", async (path, expected) => {
     const res = await app().request(path);
     expect(res.headers.get("cache-control")).toBe(expected);
