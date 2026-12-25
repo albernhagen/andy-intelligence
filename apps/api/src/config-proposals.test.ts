@@ -297,6 +297,36 @@ describe("config proposals API", () => {
     expect((await call("GET", "/api/config-changes")).json).toEqual([]);
   });
 
+  // AI-1223: the whole inbox lists the same proposal under its section and runs it the same way.
+  it("GivenAProposal_WhenAndyRunsTheWholeInbox_ThenItRunsWithItsSection", async () => {
+    const { call, findings } = await setup();
+    const generic = (n: number) => ReviewFinding.parse({ ...finding(n), kind: "edge-case" });
+    findings.add(generic(1), generic(2), generic(3));
+    const sweep = (await call("POST", "/api/projects/ai/config-proposals/sweep"))
+      .json as ConfigProposalSweep;
+    const id = sweep.created[0]!;
+
+    const preview = await call("POST", "/api/needs-you/do-all/preview", { inbox: true });
+    expect(preview.status).toBe(200);
+    expect(preview.json).toMatchObject({
+      cluster: null,
+      inbox: true,
+      rows: [{ subject: { id }, act: true, cluster: "config_proposals", section: "decide" }],
+    });
+
+    const run = await call("POST", "/api/needs-you/do-all/run", {
+      inbox: true,
+      ids: [id],
+      clusters: { [id]: "config_proposals" },
+    });
+    expect(run.status).toBe(200);
+    expect(run.json).toMatchObject({
+      inbox: true,
+      results: [{ outcome: "done", subject: { id } }],
+    });
+    expect((await call("GET", "/api/config-changes")).json).toEqual([]);
+  });
+
   it("GivenNeitherOrBothScopes_WhenDoAllIsCalled_Then422", async () => {
     const { call } = await setup();
     expect((await call("POST", "/api/needs-you/do-all/preview", {})).status).toBe(422);
@@ -307,6 +337,9 @@ describe("config proposals API", () => {
           section: "act",
         })
       ).status,
+    ).toBe(422);
+    expect(
+      (await call("POST", "/api/needs-you/do-all/preview", { section: "act", inbox: true })).status,
     ).toBe(422);
   });
 

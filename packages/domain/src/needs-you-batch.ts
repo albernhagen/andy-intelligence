@@ -32,7 +32,12 @@ import type { ConfigProposals } from "./config-proposals";
 import { DomainError } from "./errors";
 import { MERGE_ALL_LABEL, type MergeAll } from "./needs-you-batch-merge";
 import { APPLY_RECOMMENDED_LABEL, type ApplyRecommended } from "./needs-you-batch-questions";
-import { previewSection, runSection, type SectionRun } from "./needs-you-batch-section";
+import {
+  previewInbox,
+  previewSection,
+  runSection,
+  type SectionRun,
+} from "./needs-you-batch-section";
 import { routineClusterOf, type RoutineCluster } from "./needs-you-summary";
 import { can, requireCan, type OwnerAction } from "./permissions";
 
@@ -205,7 +210,15 @@ export class NeedsYouBatch {
     return previewSection(this, this.tracker, actor, section, projectId);
   }
 
-  /** AI-1222: runs a section's previewed ids, each through its own group's run. */
+  /** AI-1223: every section of the inbox at once, at most `DO_ALL_MAX` rows. */
+  previewInbox(actor: EventActor, projectId: string | null): Promise<DoAllPreview> {
+    return previewInbox(this, this.tracker, actor, projectId);
+  }
+
+  /**
+   * AI-1222: runs a section's previewed ids, each through its own group's run; AI-1223: with no
+   * `section`, the whole inbox's.
+   */
   runSection(actor: EventActor, req: SectionRun): Promise<DoAllRun> {
     return runSection(this, actor, req);
   }

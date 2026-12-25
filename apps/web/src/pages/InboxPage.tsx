@@ -6,6 +6,7 @@ import {
   needsYouAdvice,
   inboxDecisions,
   requiredOpenOf,
+  TAKE_RECOMMENDED_INBOX_LABEL,
   TAKE_RECOMMENDED_LABEL,
   type WhyYouItem,
 } from "@andy/domain";
@@ -85,6 +86,8 @@ export function InboxPage() {
   const [doAll, setDoAll] = useState<DoAllCluster | null>(null);
   // AI-1222: the inbox section whose Take recommended actions dialog is open.
   const [sectionRun, setSectionRun] = useState<DoAllSection | null>(null);
+  // AI-1223: the whole inbox's Take recommended actions dialog is open.
+  const [inboxRun, setInboxRun] = useState(false);
   const detailRef = useRef<HTMLDivElement>(null);
   if (needsYou.isPending) return <Loading />;
   if (needsYou.data === undefined || showsError(needsYou))
@@ -164,6 +167,9 @@ export function InboxPage() {
           onClose={() => setSectionRun(null)}
         />
       )}
+      {inboxRun && (
+        <DoAllDialog inbox projectId={projectId ?? null} onClose={() => setInboxRun(false)} />
+      )}
     </>
   );
   // AI-535: waiting breakdowns are list rows, so a failed read says so instead of hiding them.
@@ -220,6 +226,12 @@ export function InboxPage() {
         Rows with an action, as the sidebar counts them. Stale rows and PRs under To merge are
         listed but not counted.
       </p>
+      {/* AI-1223: every section's Take recommended actions in one list and one run. */}
+      {!nothing && (
+        <Button size="sm" variant="outline" className="mt-2" onClick={() => setInboxRun(true)}>
+          {TAKE_RECOMMENDED_INBOX_LABEL}
+        </Button>
+      )}
     </div>
   );
 

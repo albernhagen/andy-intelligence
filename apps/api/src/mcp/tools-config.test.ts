@@ -358,6 +358,23 @@ describe("config change tools", () => {
     expect((await ctx.call("act_on_group", {})).isError).toBe(true);
   });
 
+  // AI-1223: the whole inbox over MCP previews merges but merges none.
+  it("GivenTheWholeInbox_WhenRunOverMcp_ThenItMergesNothing", async () => {
+    const ctx = await setup();
+    const preview = await ctx.call("act_on_group", { inbox: true });
+    expect(preview.isError).toBeFalsy();
+    expect(preview.data).toMatchObject({ cluster: null, inbox: true });
+    const run = await ctx.call("act_on_group", {
+      inbox: true,
+      ids: ["AI-1"],
+      clusters: { "AI-1": "merge" },
+    });
+    expect(run.data.results).toMatchObject([
+      { outcome: "skipped", text: expect.stringContaining("web app only") as unknown },
+    ]);
+    expect((await ctx.call("act_on_group", { inbox: true, section: "act" })).isError).toBe(true);
+  });
+
   it("GivenAutopilotOff_WhenNeedsYouIsListed_ThenNoItemCarriesAWhyYou", async () => {
     const ctx = await setup();
     ctx.findings.add(finding(1), finding(2), finding(3));

@@ -713,8 +713,11 @@ export function useUndoAutopilotAction(projectId: string) {
   );
 }
 
-/** What a Do all covers: one routine group, or every group in one inbox section (AI-1222). */
-export type DoAllScope = { cluster: DoAllCluster } | { section: DoAllSection };
+/**
+ * What a Do all covers: one routine group, every group in one inbox section (AI-1222), or every
+ * section of the inbox (AI-1223).
+ */
+export type DoAllScope = { cluster: DoAllCluster } | { section: DoAllSection } | { inbox: true };
 
 /**
  * Do all's rows on a routine Needs-you group (AI-925) or an inbox section (AI-1222), read when its
