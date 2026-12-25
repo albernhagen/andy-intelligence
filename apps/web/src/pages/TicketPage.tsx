@@ -206,7 +206,8 @@ function StatusLine({ ticket }: { ticket: Ticket }) {
     new Date(),
   );
   const repos = project?.repos ?? [];
-  const pr = waitingPullRequest(events, repos);
+  // AI-1243: only in review, where the strip's prWait says the same.
+  const pr = inReview ? waitingPullRequest(events, repos) : null;
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
       <p role="status" aria-label="Status" className="min-w-0 sm:truncate">
