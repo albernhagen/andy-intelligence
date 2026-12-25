@@ -80,6 +80,8 @@ export interface Services extends Required<ToolServices> {
   /** AI-1141: the queued source ruleset check; null without the GitHub App. */
   sourceRuleset: ((pr: { number: number; mergeSha: string }) => Promise<unknown>) | null;
   dispatchNext: (projectId: string, wakeWaiters?: boolean) => Promise<unknown>;
+  /** AI-1082: wakes a project's build queue on the background queue (inline without one). */
+  wakeSoon: (projectId: string) => Promise<void>;
   /** The Actions OIDC verifier for CI callbacks; null without the GitHub App. */
   verifyActionsToken: ActionsTokenVerifier | null;
   /**
