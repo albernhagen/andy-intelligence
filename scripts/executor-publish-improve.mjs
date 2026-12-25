@@ -50,6 +50,38 @@ const text = (v, max) =>
         .slice(0, max)
     : "";
 
+/**
+ * The agent rules template new managed projects start from; a PR changing it must answer its
+ * `Catch-up:` line (AI-1219). Equal to AGENT_RULES_TEMPLATE in release-note-check.mjs (a test
+ * holds them equal): that script imports packages/, which the publish job's sparse checkout lacks.
+ */
+export const AGENT_RULES_TEMPLATE = "template/AGENTS.md.template";
+
+/** What a template fix's PR says when the agent gave no usable catch-up answer (AI-1229). */
+export const CATCH_UP_FALLBACK = "none: Improve gave no answer, check before merging";
+
+/** A catch-up.json id, as `CatchUpId` in packages/contracts/src/entities/catch-ups.ts. */
+const CATCH_UP_ID = /^[a-z0-9][a-z0-9-]{0,59}$/;
+
+/**
+ * The PR's `Catch-up:` value (AI-1229). "none" unless the fix changes the agent rules template;
+ * then the agent's answer: one catch-up.json id, or "none: <reason>" with the reason cut to plain
+ * words and punctuation (no markup, comment or label can ride on it), else the fixed fallback.
+ * The release-note check still checks the id is in catch-up.json. Pure.
+ */
+export function improveCatchUp(fix, files) {
+  if (!files.includes(AGENT_RULES_TEMPLATE)) return "none";
+  const answer = text(fix?.catchUp, 200);
+  if (CATCH_UP_ID.test(answer) && answer !== "none") return answer;
+  const none = /^none\s*[:;,.\-–—]\s*(.*)$/i.exec(answer);
+  const reason = (none?.[1] ?? "")
+    .replace(/[^A-Za-z0-9 .,;'()-]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 150);
+  return /[A-Za-z0-9]{2}/.test(reason) ? `none: ${reason}` : CATCH_UP_FALLBACK;
+}
+
 /** Whether a changed path is one a fix lists: the path itself, or under a listed folder. */
 export function listedBy(path, listed) {
   const dir = listed.replace(/\/+$/, "");
@@ -126,7 +158,7 @@ export function improvePullRequest({
     ...(kept.length > 0
       ? ["Needs you: Merge it if the change looks right; it changes owner-merge files."]
       : []),
-    "Catch-up: none",
+    `Catch-up: ${improveCatchUp(fix, files)}`,
     "",
     ...(kept.length > 0
       ? [
