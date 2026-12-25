@@ -284,6 +284,48 @@ describe("PullRequestGate merge_hold flag (AI-891)", () => {
       expect(await held()).toEqual([ticket.key]);
     });
 
+    it("GivenALeaseReleased_WhenAssessed_ThenTheProjectsBuildQueueIsWokenOnce (AI-1232)", async () => {
+      const { ticket, pr } = await heldPr(green());
+      const { g } = await leased(ticket);
+      const wakes: string[] = [];
+      g.wake = async (id) => {
+        wakes.push(id);
+      };
+
+      await g.apply(pushed(pr, "head1", green()), await project());
+      // A second judgement finds no lease left to release: no second wake.
+      await g.apply(pushed(pr, "head1", green()), await project());
+
+      expect(wakes).toEqual([projectId]);
+    });
+
+    it("GivenAPrWithAFailedCheck_WhenAssessed_ThenNoWake (AI-1232)", async () => {
+      const { ticket, pr } = await heldPr(green());
+      const { g } = await leased(ticket);
+      const wakes: string[] = [];
+      g.wake = async (id) => {
+        wakes.push(id);
+      };
+
+      await g.apply(
+        pushed(pr, "head1", [...green().slice(1), check("check", "failure")]),
+        await project(),
+      );
+
+      expect(wakes).toEqual([]);
+    });
+
+    it("GivenAWakeThatFails_WhenAssessed_ThenTheLeaseStaysReleasedAndThePrIsFlagged (AI-1232)", async () => {
+      const { ticket, pr } = await heldPr(green());
+      const { g, held } = await leased(ticket);
+      g.wake = () => Promise.reject(new Error("queue down"));
+
+      await g.apply(pushed(pr, "head1", green()), await project());
+
+      expect(await held()).toEqual([]);
+      expect((await ticketNow(ticket)).needsYouReason).toMatchObject({ cause: "merge_hold" });
+    });
+
     it("GivenAReleaseThatFails_WhenAssessed_ThenTheGateStillFlagsThePr", async () => {
       const { ticket, pr } = await heldPr(green());
       const g = gate();

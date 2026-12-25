@@ -10,6 +10,7 @@ import {
   type DoAllResult,
   type DoAllRow,
   type DoAllRun,
+  type DoAllSection,
   type EventActor,
   type Project,
   type Ticket,
@@ -31,6 +32,7 @@ import type { ConfigProposals } from "./config-proposals";
 import { DomainError } from "./errors";
 import { MERGE_ALL_LABEL, type MergeAll } from "./needs-you-batch-merge";
 import { APPLY_RECOMMENDED_LABEL, type ApplyRecommended } from "./needs-you-batch-questions";
+import { previewSection, runSection, type SectionRun } from "./needs-you-batch-section";
 import { routineClusterOf, type RoutineCluster } from "./needs-you-summary";
 import { can, requireCan, type OwnerAction } from "./permissions";
 
@@ -192,6 +194,20 @@ export class NeedsYouBatch {
       results.push(await this.runOne(actor, cluster, row));
     }
     return { cluster, results };
+  }
+
+  /** AI-1222: every group in one inbox section, plus the rows it leaves for Andy, with why. */
+  previewSection(
+    actor: EventActor,
+    section: DoAllSection,
+    projectId: string | null,
+  ): Promise<DoAllPreview> {
+    return previewSection(this, this.tracker, actor, section, projectId);
+  }
+
+  /** AI-1222: runs a section's previewed ids, each through its own group's run. */
+  runSection(actor: EventActor, req: SectionRun): Promise<DoAllRun> {
+    return runSection(this, actor, req);
   }
 
   private mergeAll(): MergeAll {

@@ -21,6 +21,20 @@ import { PROVIDER_BILLING } from "./provider-billing";
  * Why a comparison can't start, or null. Refused: a single configuration, two with one name, a
  * step route billed per use, and more tasks (cases times configurations) than the cap.
  */
+/**
+ * AI-1136: the cases a run takes at most. A comparison with no cases named takes as many as fit
+ * its task cap (2 configurations: 5), so the web form, which names none, still starts one; named
+ * cases over the cap are refused by `comparisonProblem` instead.
+ */
+export function comparisonCaseCap(
+  configurations: readonly TaskEvalConfiguration[],
+  named: readonly string[],
+): number {
+  return configurations.length > 1 && named.length === 0
+    ? Math.floor(TASK_EVAL_LIMITS.comparisonTasks / configurations.length)
+    : TASK_EVAL_LIMITS.casesPerRun;
+}
+
 export function comparisonProblem(
   configurations: readonly TaskEvalConfiguration[],
   caseCount: number,

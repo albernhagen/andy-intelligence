@@ -21,6 +21,14 @@ export const DoAllCluster = z.enum([
 ]);
 export type DoAllCluster = z.infer<typeof DoAllCluster>;
 
+/**
+ * Take recommended actions on one inbox section (AI-1222, ADR-0572): every Do all group listed
+ * under that section's heading in one preview and one run. Sections with no group (blocking all
+ * work, security, platform problems) have none.
+ */
+export const DoAllSection = z.enum(["merge", "decide", "act", "failed"]);
+export type DoAllSection = z.infer<typeof DoAllSection>;
+
 /** Rows one Do all acts on at most (ADR-0191); the rest wait for the next click. */
 export const DO_ALL_MAX = 20;
 
@@ -40,12 +48,16 @@ export const DoAllRow = z.object({
    * skips a question that changed since.
    */
   pin: z.string().max(64).nullable().optional(),
+  /** A section's row (AI-1222): the group whose action runs it; absent on a left row. */
+  cluster: DoAllCluster.optional(),
 });
 export type DoAllRow = z.infer<typeof DoAllRow>;
 
 /** What a Do all would do: the rows, at most `DO_ALL_MAX`, before anything runs. */
 export const DoAllPreview = z.object({
-  cluster: DoAllCluster,
+  /** Null on a section's preview (AI-1222): each row names its own group. */
+  cluster: DoAllCluster.nullable(),
+  section: DoAllSection.optional(),
   /** The button's words, e.g. "Refine again". */
   label: z.string().max(60),
   rows: z.array(DoAllRow).max(DO_ALL_MAX),
@@ -68,20 +80,25 @@ export const DoAllResult = z.object({
 export type DoAllResult = z.infer<typeof DoAllResult>;
 
 export const DoAllRun = z.object({
-  cluster: DoAllCluster,
+  cluster: DoAllCluster.nullable(),
+  section: DoAllSection.optional(),
   results: z.array(DoAllResult).max(DO_ALL_MAX),
 });
 export type DoAllRun = z.infer<typeof DoAllRun>;
 
 /**
- * The request: the group, its scope (a project, or every project), and for a run the rows the
- * preview showed (subject ids), so only what Andy saw runs.
+ * The request: the group or the section (one of the two), its scope (a project, or every
+ * project), and for a run the rows the preview showed (subject ids), so only what Andy saw runs.
  */
 export const DoAllRequest = z.object({
-  cluster: DoAllCluster,
+  cluster: DoAllCluster.optional(),
+  /** AI-1222: every group in this inbox section; set instead of `cluster`. */
+  section: DoAllSection.optional(),
   projectId: Id.nullable().default(null),
   ids: z.array(Id).min(1).max(DO_ALL_MAX).optional(),
   /** Each id's `pin` from the preview (Merge all, questions). A row that changed since is skipped. */
   pins: z.record(Id, z.string().max(64)).optional(),
+  /** A section's run: each id's `cluster` from the preview. An id without one is skipped. */
+  clusters: z.record(Id, DoAllCluster).optional(),
 });
 export type DoAllRequest = z.infer<typeof DoAllRequest>;

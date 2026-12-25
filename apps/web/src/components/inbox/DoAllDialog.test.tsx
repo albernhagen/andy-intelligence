@@ -40,6 +40,7 @@ const ran: DoAllRun = {
 };
 
 const state = vi.hoisted(() => ({
+  preview: null as DoAllPreview | null,
   run: {
     mutate: vi.fn(),
     reset: vi.fn(),
@@ -54,13 +55,19 @@ vi.mock("@tanstack/react-router", () => ({
   Link: ({ children }: { children: unknown }) => <a href="#">{children as string}</a>,
 }));
 vi.mock("@/lib/queries", () => ({
-  useDoAllPreview: () => ({ data: preview, isPending: false, error: null, refetch: vi.fn() }),
+  useDoAllPreview: () => ({
+    data: state.preview ?? preview,
+    isPending: false,
+    error: null,
+    refetch: vi.fn(),
+  }),
   useDoAllRun: () => state.run,
   useUndoDoAll: () => state.undo,
 }));
 
 describe("DoAllDialog", () => {
   beforeEach(() => {
+    state.preview = null;
     state.run.data = undefined;
     state.run.isPending = false;
     state.run.error = null;
@@ -121,5 +128,66 @@ describe("DoAllDialog", () => {
     expect(screen.getByRole("heading", { name: "Apply recommended" })).toBeTruthy();
     expect(screen.getByText(/recommended option, as your answer/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Apply recommended: 1" })).toBeTruthy();
+  });
+
+  // AI-1222: Andy unticks a row before it runs; only the ticked rows run.
+  it("GivenARowUnticked_WhenConfirmed_ThenItDoesNotRun", () => {
+    const first = preview.rows[0]!;
+    state.preview = {
+      ...preview,
+      rows: [first, { ...first, subject: { ...first.subject, id: "t3", title: "AI-3: Third" } }],
+    };
+    render(<DoAllDialog cluster="not_ready" projectId="ai" onClose={vi.fn()} />);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Run on AI-1: First" }));
+    fireEvent.click(screen.getByRole("button", { name: "Refine again: 1" }));
+    expect(state.run.mutate).toHaveBeenCalledWith({
+      cluster: "not_ready",
+      projectId: "ai",
+      ids: ["t3"],
+    });
+  });
+
+  // AI-1222: a section's rows each say their own group's action and run with their group.
+  it("GivenASection_WhenConfirmed_ThenEachRowRunsWithItsGroupAndPin", () => {
+    const sectionPreview: DoAllPreview = {
+      cluster: null,
+      section: "decide",
+      label: "Take recommended actions",
+      rows: [
+        {
+          projectId: "ai",
+          subject: { type: "question", id: "q1", title: "AI-1: Which?" },
+          act: true,
+          why: null,
+          text: 'Answer: "a".',
+          pin: "qpin",
+          cluster: "questions",
+        },
+        { ...preview.rows[0]!, cluster: "not_ready" },
+        { ...preview.rows[1]!, subject: { type: "ticket", id: "t9", title: "AI-9: Step" } },
+      ],
+      more: 0,
+    };
+    state.preview = sectionPreview;
+    render(<DoAllDialog section="decide" projectId={null} onClose={vi.fn()} />);
+    expect(screen.getByRole("heading", { name: "Take recommended actions" })).toBeTruthy();
+    const list = screen.getByRole("list", { name: "Rows Do all covers" });
+    expect(list.textContent).toContain("Answer");
+    expect(list.textContent).toContain("Refine again");
+    expect(list.textContent).toContain("Left for you");
+    fireEvent.click(screen.getByRole("button", { name: "Take recommended actions: 2" }));
+    expect(state.run.mutate).toHaveBeenCalledWith({
+      section: "decide",
+      projectId: null,
+      ids: ["q1", "t1"],
+      pins: { q1: "qpin" },
+      clusters: { q1: "questions", t1: "not_ready" },
+    });
+  });
+
+  it("GivenTheRunInFlight_WhenShown_ThenItSaysAndyCanCloseIt", () => {
+    state.run.isPending = true;
+    render(<DoAllDialog section="act" projectId="ai" onClose={vi.fn()} />);
+    expect(screen.getByText(/You can close this and keep working/)).toBeTruthy();
   });
 });

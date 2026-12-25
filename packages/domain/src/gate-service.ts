@@ -85,6 +85,12 @@ export class PullRequestGate {
    */
   leases: Pick<FileLeases, "release"> | null = null;
 
+  /**
+   * AI-1232: wakes the project's build queue after a lease is released, so a Ready ticket the
+   * lease held back starts now, not at the next unrelated dispatch; null: no wake.
+   */
+  wake: ((projectId: string) => Promise<unknown>) | null = null;
+
   constructor(
     private readonly host: CodeHost,
     private readonly tracker: WorkTracker,
@@ -235,11 +241,17 @@ export class PullRequestGate {
   private async releaseLease(run: Run, base: { pr: number; runId: string }): Promise<void> {
     if (!this.leases || !run.ticketId) return;
     try {
-      if (await this.leases.release(run.projectId, run.ticketId)) {
-        log("INFO", "file lease released: PR waits for Andy's merge", base);
-      }
+      if (!(await this.leases.release(run.projectId, run.ticketId))) return;
+      log("INFO", "file lease released: PR waits for Andy's merge", base);
     } catch (err) {
       log("ERROR", "file lease not released", { ...base, error: errorText(err) });
+      return;
+    }
+    // A failed wake keeps the lease released: the next dispatch starts the waiting ticket.
+    try {
+      await this.wake?.(run.projectId);
+    } catch (err) {
+      log("ERROR", "build queue not woken after lease release", { ...base, error: errorText(err) });
     }
   }
 

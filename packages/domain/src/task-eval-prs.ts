@@ -17,7 +17,7 @@ import {
   skippedCheck,
   waitingCheck,
 } from "./task-eval-checks";
-import { changeReadFromHead, prEvalRefusal } from "./task-eval-runs";
+import { changeReadFromHead, prEvalRefusal, proceduresReadFromHead } from "./task-eval-runs";
 import { holding } from "./task-eval-report-only";
 import { isImproveBranch } from "./improve-prs";
 import type { CaseReader } from "./task-eval-case-files";
@@ -62,12 +62,17 @@ export interface PrRunDeps {
   postCheck: (headSha: string, check: CommitCheck) => Promise<void>;
   /** AI-945: the runs page the check links to; null without one. */
   link: string | null;
-  /** `testsChange`: whether the run reads any of the PR's changed files from its head. */
+  /**
+   * `testsChange`: whether the run reads any of the PR's changed files from its head. AI-1136:
+   * `procedures`, the procedures the PR changed: the run takes only the cases that read them
+   * (null: every case).
+   */
   start: (
     pr: number,
     headSha: string,
     waiting: number[],
     testsChange: boolean,
+    procedures: ReadonlySet<string> | null,
   ) => Promise<TaskEvalRun>;
 }
 
@@ -158,7 +163,7 @@ async function passedOnHead(codeHost: EvalCodeHost, repo: string, sha: string): 
 async function prRefusal(
   deps: PrRunDeps,
   pr: EvalPullRequest,
-): Promise<{ refusal: string } | { testsChange: boolean }> {
+): Promise<{ refusal: string } | Reads> {
   const refusal = prEvalRefusal(pr);
   if (refusal) return { refusal };
   if (!SHA.test(pr.headSha)) return { refusal: "the PR's head isn't a commit id" };
@@ -174,7 +179,13 @@ async function prRefusal(
     }
     return { refusal: "no file an eval run reads from the PR changed" };
   }
-  return { testsChange: changeReadFromHead(files) };
+  return { testsChange: changeReadFromHead(files), procedures: proceduresReadFromHead(files) };
+}
+
+/** What a PR's run reads from its head: whether any changed file, and which procedures. */
+interface Reads {
+  testsChange: boolean;
+  procedures: ReadonlySet<string> | null;
 }
 
 /**
@@ -203,7 +214,7 @@ export async function prUpdated(deps: PrRunDeps, pr: EvalPullRequest): Promise<s
       await deps.postCheck(pr.headSha, forPr(pr.headRef, waitingCheck(running.id, deps.link)));
       return waited.outcome;
     }
-    const outcome = await startNow(deps, pr, checked.testsChange);
+    const outcome = await startNow(deps, pr, checked);
     if (outcome === RESERVE) return skip(RESERVE);
     if (outcome) return outcome;
   }
@@ -216,11 +227,11 @@ const RESERVE = "the subscription is at its 80% quota reserve";
 async function startNow(
   deps: PrRunDeps,
   pr: EvalPullRequest,
-  testsChange: boolean,
+  reads: Reads,
 ): Promise<string | null> {
   if (await deps.atQuotaReserve()) return RESERVE;
   try {
-    const run = await deps.start(pr.number, pr.headSha, [], testsChange);
+    const run = await deps.start(pr.number, pr.headSha, [], reads.testsChange, reads.procedures);
     if (neverStarted(run) && !(await deps.atQuotaReserve())) return null; // lost a start race
     return `started ${run.id} (${run.status})`;
   } catch (err) {
@@ -290,7 +301,7 @@ export async function startWaitingPr(deps: PrRunDeps, ended: TaskEvalRun): Promi
       }
       const checked = await prRefusal(deps, pr);
       if ("refusal" in checked) continue;
-      await startOrHandOff(deps, { codeHost, ended }, pr, waiting, checked.testsChange);
+      await startOrHandOff(deps, { codeHost, ended }, pr, waiting, checked);
       return;
     }
   } catch (err) {
@@ -308,11 +319,17 @@ async function startOrHandOff(
   { codeHost, ended }: { codeHost: EvalCodeHost; ended: TaskEvalRun },
   pr: EvalPullRequest,
   waiting: number[],
-  testsChange: boolean,
+  reads: Reads,
 ): Promise<void> {
   const carried = [pr.number, ...waiting];
   try {
-    const run = await deps.start(pr.number, pr.headSha, waiting, testsChange);
+    const run = await deps.start(
+      pr.number,
+      pr.headSha,
+      waiting,
+      reads.testsChange,
+      reads.procedures,
+    );
     if (!neverStarted(run)) return;
     if (await deps.atQuotaReserve()) return await skipAll(deps, codeHost, carried, RESERVE);
   } catch (err) {

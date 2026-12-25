@@ -21,6 +21,7 @@ export function serviceFields(c: MergeReadContext, services: () => Services): Se
     fileLeases: c.fileLeases,
     freshBuilds: c.freshBuilds,
     dispatchNext: c.dispatchNext,
+    wakeSoon: c.wakeSoon,
     ...tokenVerifiers(c),
     tracker: deps.tracker,
     service: c.service,

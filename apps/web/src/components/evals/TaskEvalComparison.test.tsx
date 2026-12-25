@@ -100,7 +100,7 @@ describe("Task eval comparisons", () => {
     expect(await h.taskEvals.listRecent(5)).toEqual([]);
   });
 
-  it("GivenFiveCasesAndThreeConfigurations_WhenStarted_ThenTheTaskCapShows", async () => {
+  it("GivenFiveCasesAndThreeConfigurations_WhenStarted_ThenTheCasesThatFitTheTaskCapRun", async () => {
     const { h } = await modelsPage(["c-1", "c-2", "c-3", "c-4", "c-5"]);
     const panel = await panelOf();
     const form = within(panel).getByRole("group", { name: "Compare configurations" });
@@ -108,9 +108,11 @@ describe("Task eval comparisons", () => {
 
     await h.user.click(within(form).getByRole("button", { name: "Start comparison" }));
 
-    expect((await within(form).findByRole("alert")).textContent).toMatch(
-      /at most 10 agent tasks; 5 cases under 3 configurations would run 15/,
-    );
+    // AI-1136: 10 tasks over 3 configurations: the first 3 cases, each under all 3.
+    await within(panel).findByRole("table", { name: "Comparison" });
+    const run = (await h.taskEvals.listRecent(5))[0]!;
+    expect(new Set(run.cases.map((c) => c.caseId))).toEqual(new Set(["c-1", "c-2", "c-3"]));
+    expect(run.cases).toHaveLength(9);
   });
 
   it("GivenAComparisonStoppedAtTheReserve_ThenItsFiguresSideBySideWithTheReasonAndTaskLinks", async () => {

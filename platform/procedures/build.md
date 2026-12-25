@@ -28,7 +28,7 @@ Procedure for the build step (ADR-0050, ADR-0063: Build run protocol), run headl
 
 End with the structured output (schema: `build.schema.json`, next to this file):
 
-- `summary`: markdown, at most 300 words: what changed and why, and a `One in, one out:` line when the change adds what that `AGENTS.md` rule lists.
+- `summary`: markdown, ≤ 300 words: what changed and why, plus a `One in, one out:` line when that `AGENTS.md` rule applies.
 - `plan`: from step 1.
 - `deviations`: where the work differs from the plan, and why; empty if none.
 - `verification`: at least one check, from step 4.
@@ -37,6 +37,6 @@ End with the structured output (schema: `build.schema.json`, next to this file):
 - `releaseNote` (opens the PR): `whatChanged` (≤ 25 words), `howItWorks` (≤ 45: the mechanism); plain words, no code names.
 - `selfReview`: step 5's `findings` and `fixed` counts, and each finding left `open` with the reason.
 - `blockers`: environment blocks only; never secrets or file contents.
-- `handOffs`: work left over (an unrun check, a protected file, a credential): `step`, `onlyAndy` (true only if no agent task can do it) and `why`. Each becomes a ticket, never run; Andy's fill the PR's Needs you line. Not merging this PR.
+- `handOffs`: work left over (an unrun check, a protected file, a credential): `step`, `onlyAndy` (true only if no agent can) and `why`. Each becomes a ticket, never run; Andy's fill the PR's Needs you line. Not merging this PR. A decision only Andy makes fills `decision` (schema); else null.
 
 A schema-breaking result, or a run with no PR, fails.

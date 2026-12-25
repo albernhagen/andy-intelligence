@@ -40,10 +40,13 @@ const MODEL_PICKS = CLAUDE_MODEL_PICKS.map((p) => ({ value: p.model, label: mode
 /** A pick's configuration name, e.g. "Opus high" or "Sonnet default". */
 export const configurationName = (p: Pick) => `${modelName(p.model)} ${p.effort ?? "default"}`;
 
-/** A pick as a configuration: the same subscription model and effort for build, refine and fix. */
+/**
+ * A pick as a configuration: the same subscription model and effort for build, refine, fix and
+ * review (AI-1136).
+ */
 export function configurationOf(p: Pick): TaskEvalConfiguration {
   const route = { provider: "claude-sub" as const, model: p.model, effort: p.effort };
-  return { name: configurationName(p), build: route, refine: route, fix: route };
+  return { name: configurationName(p), build: route, refine: route, fix: route, review: route };
 }
 
 /** One configuration's figures as the panel shows them; "When it ends" before the record is set. */
@@ -187,7 +190,7 @@ export function ComparisonForm({ inFlight }: { inFlight: boolean }) {
       <p className="text-xs text-muted-foreground">
         Runs every case once under each configuration, at most {TASK_EVAL_LIMITS.comparisonTasks}{" "}
         agent tasks in all, on the subscription. Each configuration&apos;s model and effort apply to
-        the build, refine and fix steps.
+        the build, refine, fix and review steps.
       </p>
       <ol className="space-y-2">
         {picks.map((p, i) => {
