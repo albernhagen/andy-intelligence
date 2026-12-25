@@ -68,7 +68,6 @@ export function InboxQuestion({
     toast({ title: `Answered ${ticketLabel}`, description: value });
   };
   const choices = answerChoices(question);
-  const mark = question.recommendation ? "Recommended" : "Suggested";
   // Older questions keep their layout: assumptions right under the line (AI-73: render as today).
   const formatted = Boolean(question.context);
   const assumptions = question.assumptions.length > 0 && (
@@ -89,7 +88,7 @@ export function InboxQuestion({
         type="button"
         size="sm"
         variant="outline"
-        className={suggested ? "h-11 border-selected-edge bg-selected sm:h-8" : "h-11 sm:h-8"}
+        className="h-11 sm:h-8"
         disabled={locked}
         data-nav-choice
         aria-keyshortcuts={key <= MAX_KEY ? String(key) : undefined}
@@ -97,7 +96,7 @@ export function InboxQuestion({
       >
         {key <= MAX_KEY && <Kbd className="text-muted-foreground">{key}</Kbd>}
         {choice}
-        {suggested && <Badge variant="success">{mark}</Badge>}
+        {suggested && <Badge variant="success">Recommended</Badge>}
       </Button>
     );
   };

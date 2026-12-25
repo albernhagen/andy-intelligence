@@ -24,7 +24,7 @@ const capped = (max: number) => z.string().trim().min(1).max(max);
  * AI-1221: a hand-off that is a decision only Andy makes, asked as a real question instead of a
  * step to tick off. Each option says what it does to the follow-up ticket: `build` sends it to Up
  * next, `close` moves it to Done. `recommendation` is null when the build can't pick one; the
- * question then waits for Andy and Apply recommended leaves it out. Untrusted agent text, every
+ * question then waits for Andy and Take recommended leaves it out. Untrusted agent text, every
  * field capped; a decision that breaks a rule is dropped whole (`handOffsOf`), so its step is
  * filed as a plain step for Andy, never cut into a different question.
  */
