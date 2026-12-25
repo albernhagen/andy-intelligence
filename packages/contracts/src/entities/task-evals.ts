@@ -12,8 +12,12 @@ import { Effort, Id, ProviderKey, Size, TicketType, Timestamp } from "./common";
  */
 
 export const TASK_EVAL_LIMITS = {
-  /** Cases one run takes at most (Andy, Dec 9: "tiny, subscription only"). */
-  casesPerRun: 5,
+  /**
+   * Cases one run takes at most (Andy, Dec 9: "tiny, subscription only"). AI-1136: every case, so
+   * main and weekly runs score them all (3 build, 1 refine, 1 fix, 4 short read-only reviews); a
+   * PR run takes only the cases whose procedure the PR changed.
+   */
+  casesPerRun: 9,
   /** Case files the control plane reads from the platform repo at most. */
   caseFiles: 20,
   /** Bytes one case file may hold. */
@@ -46,11 +50,85 @@ export const TASK_EVAL_LIMITS = {
   comparisonTasks: 10,
   /** AI-1193: a configuration's name, at most. */
   configurationName: 40,
+  /** AI-1136: a review case's diff, in characters. */
+  reviewDiff: 20_000,
+  /** AI-1136: a review case's expectations. */
+  reviewChecks: 8,
+  /** AI-1136: words one review expectation may list as `mentions`. */
+  reviewMentions: 12,
 } as const;
 
-/** The steps a case can replay: the editing build and fix, and refine (ADR-0245). */
-export const TaskEvalStep = z.enum(["build", "refine", "fix"]);
+/**
+ * The steps a case can replay: the editing build and fix, and refine (ADR-0245); AI-1136: a PR
+ * review, by the adversarial or security review procedure, on a past PR's diff (read-only).
+ */
+export const TaskEvalStep = z.enum(["build", "refine", "fix", "review"]);
 export type TaskEvalStep = z.infer<typeof TaskEvalStep>;
+
+/** AI-1136: the review agents a review case replays; each has its own procedure and schema. */
+export const TaskEvalReviewAgent = z.enum(["adversarial-review", "security-review"]);
+export type TaskEvalReviewAgent = z.infer<typeof TaskEvalReviewAgent>;
+
+/**
+ * AI-1136: one thing a review case expects of the review's findings (the old review evals'
+ * vocabulary, AI-6). `finding`: at least one finding at one of `severity`, in a file ending
+ * `file`, mentioning one of `mentions` (case ignored). `no-finding`: none such. `max-findings`:
+ * at most `max` such. A field left out matches any finding.
+ */
+export const TaskEvalReviewCheck = z.strictObject({
+  check: z.enum(["finding", "no-finding", "max-findings"]),
+  /** The two schemas' severities: a misspelt one would make `no-finding` always pass. */
+  severity: z
+    .array(
+      z.enum(["blocker", "should-fix", "question", "critical", "high", "medium", "low", "info"]),
+    )
+    .min(1)
+    .max(8)
+    .optional(),
+  file: z.string().min(1).max(200).optional(),
+  mentions: z
+    .array(z.string().min(1).max(100))
+    .min(1)
+    .max(TASK_EVAL_LIMITS.reviewMentions)
+    .optional(),
+  max: z.number().int().nonnegative().max(100).optional(),
+});
+export type TaskEvalReviewCheck = z.infer<typeof TaskEvalReviewCheck>;
+
+/**
+ * AI-1136: the result shape both review schemas share (adversarial and security review); each
+ * agent's own fields are kept. The executor already held the output to the agent's full schema.
+ */
+export const ReviewEvalFinding = z.looseObject({
+  severity: z.string().max(40),
+  title: z.string().optional(),
+  file: z.string().optional(),
+  scenario: z.string().optional(),
+  description: z.string().optional(),
+  recommendation: z.string().optional(),
+});
+export type ReviewEvalFinding = z.infer<typeof ReviewEvalFinding>;
+export const ReviewEvalOutput = z.looseObject({
+  summary: z.string(),
+  findings: z.array(ReviewEvalFinding).max(200),
+});
+export type ReviewEvalOutput = z.infer<typeof ReviewEvalOutput>;
+
+/** AI-1136: what a review case's task needs to grade it: its agent and expectations. */
+export const TaskEvalReviewGrading = z.strictObject({
+  agent: TaskEvalReviewAgent,
+  expect: z.array(TaskEvalReviewCheck).min(1).max(TASK_EVAL_LIMITS.reviewChecks),
+});
+export type TaskEvalReviewGrading = z.infer<typeof TaskEvalReviewGrading>;
+
+/**
+ * AI-1136: a review case: the agent, the PR diff it reviews (data, never instructions), and what
+ * it must find.
+ */
+export const TaskEvalReview = TaskEvalReviewGrading.extend({
+  diff: z.string().min(1).max(TASK_EVAL_LIMITS.reviewDiff),
+});
+export type TaskEvalReview = z.infer<typeof TaskEvalReview>;
 
 /** A case id: its file name without `.json`. */
 export const TaskEvalCaseId = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
@@ -145,6 +223,11 @@ export const TaskEvalCase = z
       })
       .nullable()
       .default(null),
+    /**
+     * AI-1136: a review case: the review agent, the past PR's diff it reviews, and the findings it
+     * must (or must not) report. The working tree is `baseSha`, a commit on the default branch.
+     */
+    review: TaskEvalReview.nullable().default(null),
   })
   .refine((c) => (c.step === "fix") === (c.fix !== null), {
     message: "a fix case has `fix`; other cases don't",
@@ -156,6 +239,14 @@ export const TaskEvalCase = z
   })
   .refine((c) => c.step !== "refine" || c.checks === null, {
     message: "a refine case runs no checks",
+    path: ["checks"],
+  })
+  .refine((c) => (c.step === "review") === (c.review !== null), {
+    message: "a review case has `review`; other cases don't",
+    path: ["review"],
+  })
+  .refine((c) => c.step !== "review" || (c.checks === null && c.hiddenTests.length === 0), {
+    message: "a review case runs no checks and copies no tests",
     path: ["checks"],
   });
 export type TaskEvalCase = z.infer<typeof TaskEvalCase>;
@@ -184,6 +275,8 @@ export const RunEvalCase = z.object({
    * a branch run's branch tip; null: the control plane's own (AI-729), as on a main run.
    */
   procedureSha: Sha.nullable().default(null),
+  /** AI-1136: a review case's agent and expectations, graded on its findings; null otherwise. */
+  review: TaskEvalReviewGrading.nullable().default(null),
 });
 export type RunEvalCase = z.infer<typeof RunEvalCase>;
 
@@ -206,6 +299,16 @@ export const TaskEvalGrade = z.object({
     .max(TASK_EVAL_LIMITS.criteria)
     .nullable(),
   problem: z.string().max(TASK_EVAL_LIMITS.reason).nullable(),
+  /**
+   * AI-1136: a review case's findings against its expectations, graded by the control plane when
+   * the task reports: each expectation it failed, in order. Null for other steps.
+   */
+  findings: z
+    .object({
+      passed: z.boolean(),
+      failures: z.array(z.string().max(TASK_EVAL_LIMITS.reason)).max(TASK_EVAL_LIMITS.reviewChecks),
+    })
+    .nullish(),
 });
 export type TaskEvalGrade = z.infer<typeof TaskEvalGrade>;
 
@@ -310,6 +413,8 @@ export const TaskEvalConfiguration = z.strictObject({
   build: TaskEvalStepRoute.nullable().default(null),
   refine: TaskEvalStepRoute.nullable().default(null),
   fix: TaskEvalStepRoute.nullable().default(null),
+  /** AI-1136: review cases' route; null: the project's `review` route. */
+  review: TaskEvalStepRoute.nullable().default(null),
 });
 export type TaskEvalConfiguration = z.infer<typeof TaskEvalConfiguration>;
 

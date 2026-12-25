@@ -6,6 +6,7 @@ import {
   InMemoryTaskEvalStore,
   InMemoryWorkTracker,
   RoutingConfig,
+  TASK_EVAL_LIMITS,
   type Run,
   type TaskEvalCase,
   type TaskEvalCaseResult,
@@ -1033,10 +1034,11 @@ describe("TaskEvalService", () => {
     expect((await store.get(after.id))!.verdict?.baselineRunId).toBe(main.id);
   });
 
-  it("GivenMoreCasesThanTheCap_WhenStarted_ThenOnlyTheFirstFiveByIdRun", async () => {
-    for (const id of ["f", "e", "d", "c", "b", "a"]) putCase(buildCase(id));
+  it("GivenMoreCasesThanTheCap_WhenStarted_ThenOnlyTheFirstByIdUpToTheCapRun", async () => {
+    const ids = "abcdefghijklmnop".slice(0, TASK_EVAL_LIMITS.casesPerRun + 1).split("");
+    for (const id of [...ids].reverse()) putCase(buildCase(id));
     const run = await evals.start(ANDY, { cases: [] });
-    expect(run.cases.map((c) => c.caseId)).toEqual(["a", "b", "c", "d", "e"]);
+    expect(run.cases.map((c) => c.caseId)).toEqual(ids.slice(0, TASK_EVAL_LIMITS.casesPerRun));
   });
 
   it("GivenAnEvalTaskPastItsDeadline_WhenTheWatchdogEndsIt_ThenTheCaseFailsWithoutARetry", async () => {

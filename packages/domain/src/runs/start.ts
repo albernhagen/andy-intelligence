@@ -12,6 +12,7 @@ import {
 } from "@andy/contracts";
 import { PROVIDER_BILLING } from "../provider-billing";
 import { evalTicket } from "../task-eval-runs";
+import { REVIEW_EVAL_LIMITS, REVIEW_EVAL_ROUTE, reviewEvalPrompt } from "../task-eval-reviews";
 import { blockingRun, editingRuns, runTouches } from "../dispatch-conflicts";
 import { BuildsOff, DomainError, SlotFull } from "../errors";
 import { requireCan } from "../permissions";
@@ -339,32 +340,46 @@ export abstract class RunStarts extends RunTicketChecks {
     if (!this.executor) {
       throw new DomainError("executor_unavailable", "nowhere to run it: connect GitHub first");
     }
-    if (c.step !== "refine" && !project.buildEnabled) {
+    // Refine and review (AI-1136) are read-only: they run with builds off too.
+    if (c.step !== "refine" && c.step !== "review" && !project.buildEnabled) {
       throw new BuildsOff(project.key);
     }
     const repo = project.repos[0];
     if (!repo) throw new DomainError("invalid_repo", `project ${project.key} has no repo`);
     const ticket = evalTicket(c, project, this.now());
-    const chosen = await this.evalRoute(ticket, c.step, route);
+    // AI-1136: a review case runs on the live review workflows' model, unless compared.
+    const chosen = await this.evalRoute(
+      ticket,
+      c.step,
+      route ?? (c.step === "review" ? { ...REVIEW_EVAL_ROUTE } : null),
+    );
     // AI-1154: a case may name its own checks, scoped to what it changes.
     const checks = c.checks ?? (await this.checksAtStart(project, c.step));
-    const limits = c.step === "fix" ? FIX_RUN_LIMITS : STEP_LIMITS[c.step];
+    const limits =
+      c.step === "fix"
+        ? FIX_RUN_LIMITS
+        : c.step === "review"
+          ? REVIEW_EVAL_LIMITS
+          : STEP_LIMITS[c.step];
     const fix = c.fix;
-    const prompt = fix
-      ? fixPrompt(
-          ticket,
-          repo,
-          {
-            buildRunId: "",
-            pullRequest: "",
-            number: fix.pullRequest,
-            branch: fix.branch,
-            headSha: c.baseSha,
-          },
-          fix.failedChecks.map((f) => ({ name: f.name, log: f.log || null })),
-          checks,
-        )
-      : await this.promptFor(c.step as StartableStep, ticket, repo, [], null, checks);
+    // AI-1136: a review case's prompt is its diff, after its agent's procedure.
+    const prompt = c.review
+      ? reviewEvalPrompt(c, repo)
+      : fix
+        ? fixPrompt(
+            ticket,
+            repo,
+            {
+              buildRunId: "",
+              pullRequest: "",
+              number: fix.pullRequest,
+              branch: fix.branch,
+              headSha: c.baseSha,
+            },
+            fix.failedChecks.map((f) => ({ name: f.name, log: f.log || null })),
+            checks,
+          )
+        : await this.promptFor(c.step as StartableStep, ticket, repo, [], null, checks);
     const cap = await this.globalCapFor(project.id);
     const everywhere = await this.inFlightEverywhere();
     const counts = c.step !== "fix";
@@ -401,6 +416,7 @@ export abstract class RunStarts extends RunTicketChecks {
         ...(await this.evalGraderInputs(c, project.id)),
         checks: c.checks,
         procedureSha,
+        review: c.review ? { agent: c.review.agent, expect: c.review.expect } : null,
       },
     });
     const after = await this.inFlightAfterCreate(run.id);
@@ -457,15 +473,17 @@ export abstract class RunStarts extends RunTicketChecks {
    */
   private async evalGraderInputs(c: TaskEvalCase, projectId: string) {
     return {
-      knownGoodSha: c.step === "refine" ? null : c.knownGoodSha,
-      hiddenTests: c.step === "refine" ? [] : c.hiddenTests,
+      knownGoodSha: c.step === "refine" || c.step === "review" ? null : c.knownGoodSha,
+      hiddenTests: c.step === "refine" || c.step === "review" ? [] : c.hiddenTests,
       criteria:
         c.step === "build"
           ? c.ticket.acceptanceCriteria
           : c.step === "refine"
             ? (c.expect?.acceptanceCriteria ?? [])
             : [],
-      judgeModel: c.step === "fix" ? null : await this.judgeModelFor(projectId),
+      // AI-1136: a review case is graded on its findings, with no judge.
+      judgeModel:
+        c.step === "fix" || c.step === "review" ? null : await this.judgeModelFor(projectId),
     };
   }
 

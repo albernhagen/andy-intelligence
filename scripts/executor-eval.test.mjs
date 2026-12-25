@@ -194,3 +194,63 @@ describe("executor agent job: eval commit check (AI-700)", () => {
     expect(r.log).toContain("isn't on the default branch's history");
   });
 });
+
+describe("executor context step: review evals (AI-1136)", () => {
+  const review = (over = {}) =>
+    build({
+      step: "review",
+      branch: null,
+      eval: { baseSha: sha("a"), reviewAgent: "adversarial-review" },
+      ...over,
+    });
+
+  it("GivenAReviewEval_WhenTheContextIsRead_ThenItReadsItsAgentsProcedureReadOnly", () => {
+    for (const agent of ["adversarial-review", "security-review"]) {
+      const r = runContext(review({ eval: { baseSha: sha("a"), reviewAgent: agent } }));
+      expect(r.status, r.log).toBe(0);
+      expect(r.value("procedure")).toBe(agent);
+      expect(r.value("read_only")).toBe("true");
+      expect(r.value("eval_sha")).toBe(sha("a"));
+    }
+  });
+
+  it("GivenAnyOtherRun_WhenTheContextIsRead_ThenItReadsItsStepsProcedure", () => {
+    for (const context of [build(), build({ eval: { baseSha: sha("a") } })]) {
+      const r = runContext(context);
+      expect(r.status, r.log).toBe(0);
+      expect(r.value("procedure")).toBe("build");
+    }
+  });
+
+  it("GivenABadReviewEval_WhenTheContextIsRead_ThenTheRunStopsHere", () => {
+    for (const context of [
+      review({ eval: { baseSha: sha("a") } }),
+      review({ eval: { baseSha: sha("a"), reviewAgent: "build" } }),
+      review({ eval: { baseSha: sha("a"), reviewAgent: "../build" } }),
+      review({ eval: { baseSha: sha("a"), reviewAgent: "design-review" } }),
+      // Only a review eval names an agent.
+      build({ eval: { baseSha: sha("a"), reviewAgent: "adversarial-review" } }),
+      // A review copies no tests and has no judged criteria.
+      review({
+        eval: {
+          baseSha: sha("a"),
+          reviewAgent: "security-review",
+          knownGoodSha: sha("b"),
+          hiddenTests: ["a.test.ts"],
+        },
+      }),
+      review({
+        eval: { baseSha: sha("a"), reviewAgent: "security-review", criteria: ["x"] },
+      }),
+    ]) {
+      const r = runContext(context);
+      expect(r.status, JSON.stringify(context.eval)).not.toBe(0);
+      expect(r.value("error")).toContain("unexpected response shape");
+    }
+  });
+
+  it("GivenTheWorkflow_WhenRead_ThenTheProcedureStepLoadsTheNamedProcedure", () => {
+    const block = stepBlock("Load the step's procedure and result schema").join("\n");
+    expect(block).toContain("STEP: ${{ needs.context.outputs.procedure }}");
+  });
+});

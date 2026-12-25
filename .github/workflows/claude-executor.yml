@@ -17,7 +17,7 @@ name: Claude Code executor
 # A fix run (AI-443, ADR-0178) is a build-sandboxed run on an open agent PR whose required checks
 # failed: no merge; the agent fixes the cause, the executor runs the checks itself, and `publish`
 # applies the agent's edits as one commit on the PR head and pushes it as a fast forward.
-# An eval task (AI-700, ADR-0245) is a build, refine or fix run whose context carries `eval`:
+# An eval task (AI-700, ADR-0245) is a build, refine, fix or review (AI-1136) run whose context carries `eval`:
 # the agent job checks out the case's commit (`eval.baseSha`), and `publish` never runs, so it
 # pushes nothing and opens no PR; `report` reports as for any run.
 # The prompt is ticket text: untrusted data. It travels in env, job outputs and the action's
@@ -54,6 +54,7 @@ jobs:
       id-token: write # Actions OIDC token for GET /runs/{id}/context
     outputs:
       step: ${{ steps.context.outputs.step }}
+      procedure: ${{ steps.context.outputs.procedure }}
       model: ${{ steps.context.outputs.model }}
       max_turns: ${{ steps.context.outputs.max_turns }}
       effort: ${{ steps.context.outputs.effort }}
@@ -194,8 +195,11 @@ jobs:
               type == "string" and length <= 200 and test("\\A[A-Za-z0-9][A-Za-z0-9 ._/:=@+,-]*\\z")))
             and ((.step == "build" or .step == "sync" or .step == "fix") or ((.checks // []) | length == 0))
             and ((.eval // null) == null or (
-              (.step == "build" or .step == "refine" or .step == "fix")
+              (.step == "build" or .step == "refine" or .step == "fix" or .step == "review")
               and (.eval.baseSha | type == "string" and test("^[0-9a-f]{40}$"))
+              # AI-1136: a review eval names its agent, whose procedure it reads; nothing else does.
+              and (if .step == "review" then (.eval.reviewAgent | IN("adversarial-review", "security-review"))
+                else ((.eval.reviewAgent // null) == null) end)
               and (.step != "fix" or .eval.baseSha == .sync.headSha)
               # AI-701: the grader inputs. Hidden tests: plain relative paths (no ., .. or .git
               # segment), copied from knownGoodSha; build and fix only. Criteria: build and refine.
@@ -203,9 +207,9 @@ jobs:
               and ((.eval.hiddenTests // []) | type == "array" and length <= 20 and all(.[];
                 type == "string" and length <= 300 and test("^[A-Za-z0-9_.@-]+(/[A-Za-z0-9_.@-]+)*$")
                 and (split("/") | all(. != "." and . != ".." and . != ".git"))))
-              and (((.eval.hiddenTests // []) | length == 0) or ((.eval.knownGoodSha // null) != null and .step != "refine"))
+              and (((.eval.hiddenTests // []) | length == 0) or ((.eval.knownGoodSha // null) != null and .step != "refine" and .step != "review"))
               and ((.eval.criteria // []) | type == "array" and length <= 20 and all(.[]; type == "string" and length <= 1000))
-              and (((.eval.criteria // []) | length == 0) or .step != "fix")
+              and (((.eval.criteria // []) | length == 0) or (.step != "fix" and .step != "review"))
               and ((.eval.judgeModel // null) == null or (.eval.judgeModel | type == "string" and test("^[a-z0-9][a-z0-9.-]{0,99}$")))))
           ' "$body" > /dev/null || fail "GET /runs/$RUN_ID/context: unexpected response shape"
 
@@ -276,6 +280,9 @@ jobs:
           esac
           {
             echo "step=$step"
+            # AI-1136: the procedure and result schema the agent reads: the step's, or a review
+            # eval's agent's (checked above: adversarial-review or security-review).
+            echo "procedure=$(jq -r 'if .step == "review" and (.eval // null) != null then .eval.reviewAgent else .step end' "$body")"
             echo "model=$(jq -r .model "$body")"
             echo "max_turns=$(jq -r .maxTurns "$body")"
             echo "effort=$(jq -r '.effort // ""' "$body")"
@@ -775,7 +782,8 @@ jobs:
         id: procedure
         if: steps.mode.outputs.skip_agent != 'true'
         env:
-          STEP: ${{ needs.context.outputs.step }}
+          # AI-1136: the procedure's name: the step's, or a review eval's agent's.
+          STEP: ${{ needs.context.outputs.procedure }}
           RUN_PROMPT: ${{ needs.context.outputs.prompt }}
           PLATFORM_SHA: ${{ needs.context.outputs.platform_sha }}
           PROCEDURE_SHA: ${{ needs.context.outputs.procedure_sha }}
@@ -784,7 +792,8 @@ jobs:
         run: |
           dir="$RUNNER_TEMP/platform/platform/procedures"
           used="${PLATFORM_SHA:-main}"
-          # Both were checked in the context job: a 40-hex SHA, and a step name of a-z and -.
+          # Both were checked in the context job: a 40-hex SHA, and a step (or review agent) name
+          # of a-z and -.
           if [ -n "$PROCEDURE_SHA" ] && [ "$PROCEDURE_SHA" != "$PLATFORM_SHA" ]; then
             deployed="$RUNNER_TEMP/procedures"
             base="https://raw.githubusercontent.com/albernhagen/andy-intelligence/$PROCEDURE_SHA/platform/procedures"
