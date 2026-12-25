@@ -103,11 +103,28 @@ describe("RunService build runs", () => {
       },
       "system",
     );
-    await expect(service.request(projectId, t.id, "build", "andy")).rejects.toMatchObject({
+    await expect(service.requestOrQueue(projectId, t.id, "build", "andy")).rejects.toMatchObject({
       code: "not_buildable",
       message: expect.stringContaining("PR #72 is open"),
     });
     await expect(service.start(projectId, t.id, "build")).resolves.toMatchObject({ step: "build" });
+  });
+
+  it("AI-1245: GivenAnOpenPRJustClosedForAFreshBuild_WhenTheBuildIsRequested_ThenItStarts", async () => {
+    const t = await ticketIn("ready");
+    await tracker.linkPullRequest(
+      projectId,
+      t.id,
+      {
+        number: 72,
+        url: "https://github.com/albernhagen/andy-intelligence/pull/72",
+        state: "open",
+      },
+      "system",
+    );
+    await expect(
+      service.requestOrQueue(projectId, t.id, "build", "andy", { afterPrClosed: true }),
+    ).resolves.toMatchObject({ run: { step: "build" } });
   });
 
   it("GivenABacklogTicket_WhenABuildIsStarted_ThenNotBuildable", async () => {

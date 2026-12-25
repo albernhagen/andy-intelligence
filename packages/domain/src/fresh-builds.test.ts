@@ -98,7 +98,9 @@ describe("FreshBuilds (AI-866)", () => {
 
     expect(outcome).toBe(started);
     expect(h.closeProposal).toHaveBeenCalledWith(REPO, 7, HEAD, expect.any(String));
-    expect(runs.requestOrQueue).toHaveBeenCalledWith(projectId, ticket.id, "build", "andy");
+    expect(runs.requestOrQueue).toHaveBeenCalledWith(projectId, ticket.id, "build", "andy", {
+      afterPrClosed: true,
+    });
     const now = await tracker.getTicket(projectId, ticket.id);
     expect(now).toMatchObject({ needsAttention: false, needsYouReason: null });
     const events = await tracker.listEvents(projectId, ticket.id);
