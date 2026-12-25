@@ -1,6 +1,7 @@
 // Andy's starts that wait for a free agent task slot (AI-899, ADR-0298).
 import type { EventActor, Run, StartFailure } from "@andy/contracts";
 import { DomainError, GitHubLimited, SlotFull } from "../errors";
+import { requireCan } from "../permissions";
 import { flagStartFailed } from "../needs-you-reason";
 import { startRefusalOf } from "../start-refusal";
 import {
@@ -44,8 +45,12 @@ export abstract class RunQueuedStarts extends RunStarts {
     ticketId: string,
     step: string,
     actor: EventActor,
+    opts: { afterPrClosed?: boolean } = {},
   ): Promise<StartOutcome> {
     try {
+      requireCan(actor, "start_run", projectId);
+      // `afterPrClosed` (fresh build): the tracker's link still says open until the webhook lands.
+      if (step === "build" && !opts.afterPrClosed) await this.checkNoOpenPr(projectId, ticketId);
       return { run: await this.request(projectId, ticketId, step, actor), queued: null };
     } catch (err) {
       if (err instanceof GitHubLimited) {

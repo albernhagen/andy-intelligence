@@ -128,7 +128,9 @@ export class FreshBuilds {
       "system",
     );
     try {
-      return await this.runs.requestOrQueue(projectId, ticketId, "build", actor);
+      return await this.runs.requestOrQueue(projectId, ticketId, "build", actor, {
+        afterPrClosed: true,
+      });
     } catch (err) {
       // The PR is closed already: say so, and leave the restart to Andy.
       await flagForAndy(
