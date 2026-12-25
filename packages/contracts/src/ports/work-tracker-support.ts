@@ -70,6 +70,8 @@ export function buildProject(input: NewProject): Project {
     toleranceRisk: "low",
     toleranceConfidence: "medium",
     toleranceDrop: null,
+    toleranceDropLog: [],
+    outcomeLimits: {},
     lastDispatch: null,
     emailNotifications: true,
     refineChat: null,

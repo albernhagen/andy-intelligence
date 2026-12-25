@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { systemReasonOf } from "@andy/domain";
+import { dashboardWindow, systemReasonOf } from "@andy/domain";
 import { REPO, githubApp } from "./github/test-app";
 
 /** AI-1069: a `tolerance_lowered` row's Restore button, over HTTP. */
@@ -65,5 +65,86 @@ describe("POST /api/projects/:id/tickets/:ticketId/restore-tolerance", () => {
   it("GivenNoToken_WhenRestored_Then401", async () => {
     const { row, restore } = await setup();
     expect((await restore(row.id, null)).status).toBe(401);
+  });
+});
+
+describe("GET /api/tolerance-review and POST /api/tolerance-review/accept (AI-1250)", () => {
+  it("GivenAQuietProject_WhenReviewed_ThenNoLimitChangeIsRecommendedAndAcceptingIsRefused", async () => {
+    const { tracker, project, call } = await setup();
+    const res = await call("/api/tolerance-review");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      projects: string[];
+      minWeeks: number;
+      limits: { outcome: string; recommendation: { action: string } | null }[];
+    };
+    expect(body.projects).toEqual(["AI"]);
+    expect(body.minWeeks).toBe(8);
+    expect(body.limits.map((l) => l.outcome)).toEqual([
+      "cleanMergeShare",
+      "fixTasksPerPr",
+      "postDeployFailures",
+      "reverts",
+    ]);
+    // Nothing merged: no share or ratio to review. No failures or reverts: 12 weeks of 0, kept.
+    expect(body.limits.map((l) => l.recommendation?.action ?? null)).toEqual([
+      null,
+      null,
+      "keep",
+      "keep",
+    ]);
+    const accept = await call("/api/tolerance-review/accept", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ outcome: "reverts", limit: 2 }),
+    });
+    expect(accept.status).toBe(422);
+    expect((await tracker.getProject(project.id))!.outcomeLimits).toEqual({});
+  });
+
+  it("GivenARestoredRevertsDrop_WhenAndyAccepts_ThenOnlyTheRevertsLimitChanges", async () => {
+    const { tracker, runs, project, call } = await setup();
+    // Last finished UTC week: two reverted agent PRs, and the drop they caused, restored.
+    const window = dashboardWindow(new Date(), 2);
+    const week = window.from.toISOString();
+    for (const n of [1, 2]) {
+      const r = await runs.create({
+        projectId: project.id,
+        ticketId: `t${n}`,
+        step: "build",
+        route: { harness: "claude-code", provider: "claude-sub", model: "opus" },
+        tier: null,
+      });
+      const endedAt = new Date(window.from.getTime() + n * 3_600_000).toISOString();
+      await runs.update(r.id, { status: "succeeded", startedAt: endedAt, endedAt }, ["queued"]);
+      await runs.update(r.id, { outcome: "reverted" }, ["succeeded"]);
+    }
+    await tracker.updateProject(project.id, {
+      toleranceDropLog: [{ week, outcomes: ["reverts"], restored: true, first: true }],
+    });
+    const body = (await (await call("/api/tolerance-review")).json()) as {
+      limits: { outcome: string; recommendation: { action: string; limit: number } | null }[];
+    };
+    expect(body.limits.find((l) => l.outcome === "reverts")!.recommendation).toMatchObject({
+      action: "change",
+      limit: 2,
+    });
+    const accept = (token?: string) =>
+      call(
+        "/api/tolerance-review/accept",
+        { method: "POST", body: JSON.stringify({ outcome: "reverts", limit: 2 }) },
+        ...(token ? [token] : []),
+      );
+    expect((await accept("stranger")).status).toBe(403);
+    expect((await tracker.getProject(project.id))!.outcomeLimits).toEqual({});
+    const res = await accept();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ outcome: "reverts", limit: 2, projects: ["AI"] });
+    expect((await tracker.getProject(project.id))!.outcomeLimits).toEqual({ reverts: 2 });
+  });
+
+  it("GivenNoSignIn_WhenReviewed_Then401", async () => {
+    const { call } = await setup();
+    expect((await call("/api/tolerance-review", {}, null)).status).toBe(401);
   });
 });

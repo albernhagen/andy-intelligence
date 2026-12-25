@@ -1,10 +1,13 @@
 import {
   notFound,
   WorkTrackerError,
+  TOLERANCE_DROP_LOG_MAX,
   type EventActor,
+  type GuardedOutcome,
   type Project,
   type Ticket,
   type ToleranceDrop,
+  type ToleranceDropRecord,
   type ToleranceLevel,
   type WeekOutcomes,
   type WorkTracker,
@@ -21,9 +24,6 @@ import { toleranceOf, toleranceText } from "./tolerance";
  * Andy's Restore does. At most one drop per project per outcome week.
  */
 
-/** The outcome numbers with a line: the ones that say agent work didn't hold up. */
-export type GuardedOutcome = "cleanMergeShare" | "fixTasksPerPr" | "postDeployFailures" | "reverts";
-
 export interface OutcomeLine {
   /** The number's name, as the dashboard's Weekly outcomes shows it. */
   label: string;
@@ -35,7 +35,8 @@ export interface OutcomeLine {
 }
 
 /**
- * The lines (AI-1069). Time to merge and cost per ticket aren't guarded (the spend caps hold
+ * The starting lines (AI-1069, ADR-0567); a project's accepted review changes (AI-1250) replace
+ * them one by one (`outcomeLinesOf`). Time to merge and cost per ticket aren't guarded (the spend caps hold
  * cost), and bugs from merged tickets has no source yet.
  */
 export const OUTCOME_LINES: Record<GuardedOutcome, OutcomeLine> = {
@@ -56,14 +57,33 @@ export interface OutcomeCrossing {
   line: number;
 }
 
+export const GUARDED_OUTCOMES = Object.keys(OUTCOME_LINES) as GuardedOutcome[];
+
+export type OutcomeLineValues = Record<GuardedOutcome, number>;
+
+/** A project's lines in force: the starting ones, each replaced by an accepted change (AI-1250). */
+export function outcomeLinesOf(project: Pick<Project, "outcomeLimits">): OutcomeLineValues {
+  const changed = project.outcomeLimits;
+  return Object.fromEntries(
+    GUARDED_OUTCOMES.map((o) => [o, changed[o] ?? OUTCOME_LINES[o].line]),
+  ) as OutcomeLineValues;
+}
+
+/** Whether `value` is past `line` for this number. */
+export function crosses(outcome: GuardedOutcome, value: number, line: number): boolean {
+  return OUTCOME_LINES[outcome].worse === "below" ? value < line : value > line;
+}
+
 /** The guarded numbers past their line, in `OUTCOME_LINES` order. A number with no value never crosses. */
-export function crossedLines(outcomes: WeekOutcomes): OutcomeCrossing[] {
-  return (Object.keys(OUTCOME_LINES) as GuardedOutcome[]).flatMap((outcome) => {
-    const { worse, line } = OUTCOME_LINES[outcome];
+export function crossedLines(
+  outcomes: WeekOutcomes,
+  lines: OutcomeLineValues = outcomeLinesOf({ outcomeLimits: {} }),
+): OutcomeCrossing[] {
+  return GUARDED_OUTCOMES.flatMap((outcome) => {
+    const line = lines[outcome];
     const value = outcomes[outcome].value;
     if (value === null) return [];
-    const crossed = worse === "below" ? value < line : value > line;
-    return crossed ? [{ outcome, value, line }] : [];
+    return crosses(outcome, value, line) ? [{ outcome, value, line }] : [];
   });
 }
 
@@ -124,7 +144,7 @@ export type GuardDecision =
 
 type GuardProject = Pick<
   Project,
-  "autoBuildMaxSize" | "toleranceRisk" | "toleranceConfidence" | "toleranceDrop"
+  "autoBuildMaxSize" | "toleranceRisk" | "toleranceConfidence" | "toleranceDrop" | "outcomeLimits"
 >;
 
 /** The weekly check's decision for one project. Pure. */
@@ -134,7 +154,7 @@ export function toleranceGuardDecision(
 ): GuardDecision {
   if (!week?.outcomes) return { act: false, why: "no_week" };
   if (project.toleranceDrop?.week === week.start) return { act: false, why: "checked_this_week" };
-  const crossings = crossedLines(week.outcomes);
+  const crossings = crossedLines(week.outcomes, outcomeLinesOf(project));
   if (crossings.length === 0) return { act: false, why: "within_lines" };
   const from = toleranceOf(project);
   return { act: true, week: week.start, crossings, from, to: lowerTolerance(from) };
@@ -203,6 +223,32 @@ function nextDrop(
   };
 }
 
+/**
+ * The drop log after a lowering (AI-1250), oldest first, capped. `first` marks a drop that starts
+ * a row (none open, none unlinked), so a Restore marks restored only the drops since it.
+ */
+function loggedDrop(
+  project: Pick<Project, "toleranceDropLog" | "toleranceDrop">,
+  d: Extract<GuardDecision, { act: true }>,
+  rowOpen: boolean,
+): ToleranceDropRecord[] {
+  const unlinked = !!project.toleranceDrop?.previous && project.toleranceDrop.ticketId === null;
+  const record: ToleranceDropRecord = {
+    week: d.week,
+    outcomes: d.crossings.map((c) => c.outcome),
+    restored: false,
+    first: !rowOpen && !unlinked,
+  };
+  return [...project.toleranceDropLog, record].slice(-TOLERANCE_DROP_LOG_MAX);
+}
+
+/** The drop log after a Restore: the drops since the row's first one, marked restored. */
+export function restoredLog(log: readonly ToleranceDropRecord[]): ToleranceDropRecord[] {
+  const first = log.findLastIndex((r) => r.first);
+  const from = first < 0 ? 0 : first;
+  return log.map((r, i) => (i >= from && !r.restored ? { ...r, restored: true } : r));
+}
+
 export class ToleranceGuard {
   constructor(private readonly deps: ToleranceGuardDeps) {}
 
@@ -240,7 +286,12 @@ export class ToleranceGuard {
     try {
       await this.deps.tracker.updateProject(
         project.id,
-        { toleranceDrop: drop, ...(d.to ? toleranceFields(d.to) : {}) },
+        {
+          toleranceDrop: drop,
+          ...(d.to
+            ? { ...toleranceFields(d.to), toleranceDropLog: loggedDrop(project, d, open !== null) }
+            : {}),
+        },
         (current) =>
           current.toleranceDrop?.week !== d.week &&
           toleranceText(toleranceOf(current)) === toleranceText(d.from),
@@ -341,6 +392,10 @@ export class ToleranceGuard {
         {
           ...toleranceFields(drop.previous),
           toleranceDrop: { ...drop, previous: null, lowered: null, ticketId: null },
+          // A row that lowered nothing (already at the lowest) restores no logged drop.
+          ...(toleranceText(drop.previous) === lowered
+            ? {}
+            : { toleranceDropLog: restoredLog(project.toleranceDropLog) }),
         },
         // Only while nothing moved since the read: the same drop and the Tolerance it left.
         (current) =>

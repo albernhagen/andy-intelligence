@@ -4,4 +4,6 @@ Four headline numbers for the window (lead time in the latest week with a Done t
 
 **How it works:** the API computes the figures on read from stored agent-task records, ticket stage moves and deployment records. It stores per-day sums, rebuilds days marked dirty and serves a repeat read from a short per-instance cache.
 
-**How to use:** Header → Dashboards (Insights → Metrics since AI-775: `/p/AI/insights/metrics`, `/all/insights/metrics`; the old URLs redirect); `GET /api/dashboard`, `GET /api/projects/ai/dora`; MCP `dashboard` (optional project: then the project's figures and its DORA metrics; AI-295)
+**Tolerance limits review** (AI-1250; All projects only, below the page): each limit that lowers a Tolerance over the last 12 finished weeks, with a keep or change recommendation and Accept ([autopilot.md](autopilot.md)).
+
+**How to use:** Header → Dashboards (Insights → Metrics since AI-775: `/p/AI/insights/metrics`, `/all/insights/metrics`; the old URLs redirect); `GET /api/dashboard`, `GET /api/projects/ai/dora`; MCP `dashboard` (optional project: then the project's figures and its DORA metrics; AI-295); `GET /api/tolerance-review`, MCP `tolerance_review` and `accept_tolerance_limit`

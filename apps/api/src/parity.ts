@@ -224,6 +224,11 @@ export const PARITY: readonly ParityEntry[] = [
     settings: ["autoBuildMaxSize", "toleranceRisk", "toleranceConfidence"],
   },
   {
+    action: "Review the Tolerance guard's outcome limits and accept a recommendation (AI-1250)",
+    routes: ["GET /api/tolerance-review", "POST /api/tolerance-review/accept"],
+    tools: ["tolerance_review", "accept_tolerance_limit"],
+  },
+  {
     action:
       "Start refine or build; have the platform fix a platform failure (AI-952); build fresh after fix tasks ran out (AI-866); one more update from main after the daily cap (AI-658)",
     routes: [
