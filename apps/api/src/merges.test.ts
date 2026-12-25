@@ -5,6 +5,7 @@ import {
   InMemoryOAuthGrantStore,
   InMemoryRunStore,
   InMemoryWorkTracker,
+  PR_FIX_EMPTY,
   type HeadCheck,
   type MergeMode,
   type PullRequest,
@@ -55,6 +56,7 @@ async function setup(opts: { mode?: MergeMode; headRef?: string } = {}) {
   const host = new InMemoryCodeHost([
     { fullName: REPO, defaultBranch: "main", private: false, url: `https://github.com/${REPO}` },
   ]);
+  const runs = new InMemoryRunStore();
   const connections = new InMemoryCodeHostConnectionStore();
   await connections.save({
     appId: "1",
@@ -72,7 +74,7 @@ async function setup(opts: { mode?: MergeMode; headRef?: string } = {}) {
     version: "test",
     webConfig: { firebaseApiKey: "k", firebaseAuthDomain: "d", projectId: "p" },
     tracker,
-    runs: new InMemoryRunStore(),
+    runs,
     mcp: { publicUrl: PUBLIC_URL, grants, clients: new ClientMetadataResolver() },
     github: {
       publicUrl: PUBLIC_URL,
@@ -166,7 +168,31 @@ async function setup(opts: { mode?: MergeMode; headRef?: string } = {}) {
     (await tracker.listEvents("ai", ticket.id))
       .filter((e) => e.kind === "comment")
       .map((e) => e.body ?? "");
-  return { app, tracker, host, ticket, pr, grants, click, checkHook, synced, comments };
+  /** AI-1235: makes the PR a build agent's, its succeeded build run carrying `deferral`. */
+  const buildRun = async (deferral: (typeof PR_FIX_EMPTY)["deferral"]) => {
+    const run = await runs.create({
+      projectId: "ai",
+      ticketId: ticket.id,
+      step: "build",
+      route: { harness: "claude-code", provider: "claude-sub", model: "sonnet" },
+      tier: "fast",
+      deadline: null,
+    });
+    const branch = `agent/${ticket.key}/${run.id}`;
+    await runs.update(run.id, { status: "running" }, ["queued"]);
+    await runs.update(
+      run.id,
+      {
+        status: "succeeded",
+        branch,
+        links: { pullRequest: pullRequest.url },
+        prFix: { ...PR_FIX_EMPTY, deferral },
+      },
+      ["running"],
+    );
+    pr.pullRequest.headRef = branch;
+  };
+  return { app, tracker, host, ticket, pr, grants, click, checkHook, synced, comments, buildRun };
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- assertions read the JSON freely
@@ -294,6 +320,47 @@ describe("POST /api/projects/{projectId}/merges (AI-388)", () => {
     const t = await setup({ headRef: "agent/ai-1-kept-change" });
     expect(await body(await t.click())).toMatchObject({ merged: true });
     expect(t.host.merges).toEqual([{ fullName: REPO, number: 7, sha: HEAD }]);
+  });
+
+  // AI-1235: the Merge button judges a deferred review as the gate does.
+  describe("a build agent's PR whose review failed before its findings moved to follow-up tickets", () => {
+    const at = "2026-12-13T15:30:00.000Z";
+    const review = (completedAt: string, conclusion: "success" | "failure"): HeadCheck => ({
+      ...passed.find((c) => c.name === "adversarial-review")!,
+      conclusion,
+      completedAt,
+    });
+    const headChecks = [
+      ...passed.filter((c) => c.name !== "adversarial-review"),
+      review("2026-12-13T15:20:00.000Z", "failure"),
+      review("2026-12-13T15:35:00.000Z", "success"),
+    ];
+
+    it("GivenTheMoveIsRecordedOnThisHead_WhenAndyClicksMerge_ThenItMerges", async () => {
+      const t = await setup();
+      await t.buildRun({ headSha: HEAD, at, token: "t", tickets: ["AI-9"] });
+      t.host.listHeadChecks = async () => ({ items: headChecks, complete: true });
+      expect(await body(await t.click())).toMatchObject({ merged: true, gateReasons: [] });
+      expect(t.host.merges).toEqual([{ fullName: REPO, number: 7, sha: HEAD }]);
+    });
+
+    it("GivenNoMoveRecorded_WhenAndyClicksMerge_ThenTheFailedRunStillHoldsIt", async () => {
+      const t = await setup();
+      await t.buildRun(null);
+      t.host.listHeadChecks = async () => ({ items: headChecks, complete: true });
+      const res = await body(await t.click());
+      expect(res).toMatchObject({ merged: false, verdict: "wait" });
+      expect(res.gateReasons).toEqual(["checks_failed"]);
+      expect(t.host.merges).toEqual([]);
+    });
+
+    it("GivenTheMoveIsRecordedOnAnOlderHead_WhenAndyClicksMerge_ThenTheFailedRunStillHoldsIt", async () => {
+      const t = await setup();
+      await t.buildRun({ headSha: SYNCED, at, token: "t", tickets: ["AI-9"] });
+      t.host.listHeadChecks = async () => ({ items: headChecks, complete: true });
+      expect((await body(await t.click())).gateReasons).toEqual(["checks_failed"]);
+      expect(t.host.merges).toEqual([]);
+    });
   });
 
   it("GivenAPushWhileTheApprovedDiffIsRead_WhenAndyClicksMerge_Then422AndNothingIsQueued", async () => {
