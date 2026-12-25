@@ -297,7 +297,7 @@ export async function listNeedsMe(deps: ToolDeps) {
       return {
         ticket: ticket ? summary(ticket) : null,
         stale: stale.includes(card),
-        // AI-683: the inbox group it is listed under (stale ones under Stale, last).
+        // AI-683: the inbox group it is listed under (stale ones under Finished, questions left, last).
         group: card.group,
         // AI-1058: a platform rollout's row names each project whose ticket for it needs Andy.
         ...rolloutView(card.rollout),

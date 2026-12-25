@@ -322,6 +322,7 @@ describe("inbox v2", () => {
     // The group says why it is here and what settles it; the heading and the place count it too.
     expect(within(stale).getByText(/Answer each question to clear it/)).toBeTruthy();
     expect(screen.queryByRole("region", { name: "Stale" })).toBeNull();
+    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("Needs you 3");
     expect(screen.getByText("1 of 3")).toBeTruthy();
     expect(screen.queryByText(/listed but not counted/)).toBeNull();
     expect(rows().at(-1)).toBe("AI-3: Old work");

@@ -10,7 +10,7 @@ Procedure for a harness connected to the `andy-intelligence` MCP server (ADR-003
 
 ## Steps
 
-1. Call `list_needs_me`. Use `cards` in the order given. Don't re-sort: the order is the UI's. `stale: true` cards (Done, Cancelled, archived) go last, under "Stale". Nothing open: say so and stop.
+1. Call `list_needs_me`. Use `cards` in the order given. Don't re-sort: the order is the UI's. `stale: true` cards (Done, Cancelled, archived) go last, under "Finished, questions left". Nothing open: say so and stop.
 2. Show the overview: one line per card, `KEY: title — statusLine.text` (`statusLine` null past the first 50 cards: show the stage), and how many questions each has.
 3. Walk card by card, in order. For each question show, in this order (AI-73: question format):
    1. the `question` line, on its own, first;
