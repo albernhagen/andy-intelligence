@@ -89,11 +89,11 @@ const acceptRoute = createRoute({
   responses: {
     200: ok(
       z.object({ outcome: GuardedOutcome, limit: z.number(), projects: z.array(z.string()) }),
-      "The limit changed on every covered project",
+      "The limit changed on every covered project whose limit was tighter",
     ),
     400: ok(ErrorBody, "Invalid request"),
     403: ok(ErrorBody, "Not allowed"),
-    422: ok(ErrorBody, "The review no longer recommends this change"),
+    422: ok(ErrorBody, "The review no longer recommends this change, or is partial"),
   },
 });
 

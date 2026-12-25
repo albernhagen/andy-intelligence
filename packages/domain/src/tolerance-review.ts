@@ -53,9 +53,10 @@ const fmt = (outcome: GuardedOutcome, n: number) =>
  * percent, fix tasks up to a tenth, counts up to a whole number.
  */
 function rounded(outcome: GuardedOutcome, v: number): number {
-  if (OUTCOME_LINES[outcome].share) return Math.floor(v * 100) / 100;
-  if (outcome === "fixTasksPerPr") return Math.ceil(v * 10) / 10;
-  return Math.ceil(v);
+  // The 1e-9 absorbs float error (0.57 * 100 is 56.99999999999999), so an exact value stays put.
+  if (OUTCOME_LINES[outcome].share) return Math.floor(v * 100 + 1e-9) / 100;
+  if (outcome === "fixTasksPerPr") return Math.ceil(v * 10 - 1e-9) / 10;
+  return Math.ceil(v - 1e-9);
 }
 
 /** The value of one project-week, null when unread: a partial or capped read has no value. */
@@ -121,7 +122,12 @@ export function reviewLimit(
   const recommendation =
     weeksWithValue < TOLERANCE_REVIEW_MIN_WEEKS
       ? null
-      : recommend(outcome, current, { crossings, drops, restores, restoredValues });
+      : recommend(outcome, current, tightest(outcome, lines), {
+          crossings,
+          drops,
+          restores,
+          restoredValues,
+        });
   return {
     outcome,
     label,
@@ -137,9 +143,16 @@ export function reviewLimit(
   };
 }
 
+/** The tightest of the projects' limits: the one a proposal must be looser than to loosen any. */
+function tightest(outcome: GuardedOutcome, lines: readonly number[]): number {
+  if (lines.length === 0) return OUTCOME_LINES[outcome].line;
+  return OUTCOME_LINES[outcome].worse === "below" ? Math.max(...lines) : Math.min(...lines);
+}
+
 function recommend(
   outcome: GuardedOutcome,
   current: number | null,
+  tightestLine: number,
   n: { crossings: number; drops: number; restores: number; restoredValues: number[] },
 ): ToleranceLimitRecommendation {
   const keepAt = current ?? OUTCOME_LINES[outcome].line;
@@ -164,8 +177,14 @@ function recommend(
       : Math.max(...n.restoredValues);
   const limit = rounded(outcome, worst);
   // A proposal not past the limit in force isn't looser: accepted already, or loose enough.
-  if (current !== null && !crosses(outcome, limit, current)) {
-    return keep(`Its limit of ${fmt(outcome, current)} already covers the restored weeks.`);
+  // With limits that differ by project, it must be looser than the tightest to loosen any;
+  // accept then writes it only where it is looser, never tightening a project.
+  if (!crosses(outcome, limit, tightestLine)) {
+    return keep(
+      current === null
+        ? `Every project's limit already covers the restored weeks.`
+        : `Its limit of ${fmt(outcome, current)} already covers the restored weeks.`,
+    );
   }
   return {
     action: "change",
@@ -233,9 +252,11 @@ export class ToleranceReview {
   }
 
   /**
-   * Andy accepts one limit's recommendation: only that limit changes, on every covered project,
-   * and only when the caller holds `change_project_settings` on each (checked before any write).
-   * Refused, changing nothing, when a fresh review no longer recommends that limit.
+   * Andy accepts one limit's recommendation: only that limit changes, on every covered project
+   * whose limit is tighter than it (a looser one is left alone, never tightened), and only when
+   * the caller holds `change_project_settings` on each (checked before any write). Refused,
+   * changing nothing, when a fresh review no longer recommends that limit, or when the review
+   * is partial (the dashboard's project cap left projects out, which would keep their old limit).
    */
   async accept(
     outcome: GuardedOutcome,
@@ -251,8 +272,15 @@ export class ToleranceReview {
         `The review no longer recommends changing ${OUTCOME_LINES[outcome].label} to ${fmt(outcome, limit)}; open it again`,
       );
     }
+    if (review.partial) {
+      throw new DomainError(
+        "invalid_transition",
+        "The review left projects out (the read was capped), so accepting would change only some; nothing changed",
+      );
+    }
     for (const p of projects) requireCan(actor, "change_project_settings", p.id);
-    for (const p of projects) {
+    const loosened = projects.filter((p) => crosses(outcome, limit, outcomeLinesOf(p)[outcome]));
+    for (const p of loosened) {
       const before = JSON.stringify(p.outcomeLimits);
       try {
         await this.deps.tracker.updateProject(
@@ -270,8 +298,9 @@ export class ToleranceReview {
         throw err;
       }
     }
-    log({ outcome, limit, projects: projects.map((p) => p.key) });
-    return { outcome, limit, projects: projects.map((p) => p.key) };
+    const keys = loosened.map((p) => p.key);
+    log({ outcome, limit, projects: keys });
+    return { outcome, limit, projects: keys };
   }
 }
 

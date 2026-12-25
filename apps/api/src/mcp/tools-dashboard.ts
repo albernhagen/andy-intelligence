@@ -84,7 +84,7 @@ export function registerDashboardTools(
     "accept_tolerance_limit",
     {
       description:
-        "Accept one limit's recommendation from `tolerance_review`: changes only that limit, on every project the review covered, to the recommended `limit`. Needs change_project_settings on each; refused, changing nothing, when a fresh review no longer recommends that change.",
+        "Accept one limit's recommendation from `tolerance_review`: changes only that limit to the recommended `limit`, on every project the review covered whose limit is tighter (a looser one is never tightened). Needs change_project_settings on each; refused, changing nothing, when a fresh review no longer recommends that change or the review is partial (capped, so some projects were left out).",
       inputSchema: AcceptToleranceLimit.shape,
       annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },

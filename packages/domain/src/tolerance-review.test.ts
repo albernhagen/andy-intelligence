@@ -102,6 +102,37 @@ describe("toleranceLimitsReview", () => {
     expect(got.recommendation).toMatchObject({ action: "change", limit: 0.45 });
   });
 
+  it("GivenARestoredShareOf57Percent_WhenReviewed_ThenTheNewLimitIs57PercentNot56", () => {
+    const weeks = Array<WeekOutcomes>(12).fill(fine);
+    weeks[1] = { ...fine, cleanMergeShare: v(0.57) };
+    const d = { ...drop(STARTS[1]!, true), outcomes: ["cleanMergeShare" as const] };
+    const got = limit(review([project("AI", weeks, [d])]), "cleanMergeShare");
+    expect(got.recommendation).toMatchObject({ action: "change", limit: 0.57 });
+  });
+
+  it("GivenARestoredFixTaskRatioOf1Point1Plus_WhenReviewed_ThenTheNewLimitRoundsUpToTheTenthAbove", () => {
+    const weeks = Array<WeekOutcomes>(12).fill(fine);
+    weeks[1] = { ...fine, fixTasksPerPr: v(1.7000000000000002) };
+    const got = limit(review([project("AI", weeks, [drop(STARTS[1]!, true)])]), "fixTasksPerPr");
+    expect(got.recommendation).toMatchObject({ action: "change", limit: 1.7 });
+  });
+
+  it("GivenMixedLimitsAllLooserThanTheProposal_WhenReviewed_ThenItRecommendsKeeping", () => {
+    const weeks = Array<WeekOutcomes>(12).fill(fine);
+    weeks[1] = { ...fine, reverts: v(2) };
+    const d = { ...drop(STARTS[1]!, true), outcomes: ["reverts" as const] };
+    const a = {
+      ...project("AI", weeks, [d]),
+      lines: outcomeLinesOf({ outcomeLimits: { reverts: 3 } }),
+    };
+    const b = { ...project("BB", weeks), lines: outcomeLinesOf({ outcomeLimits: { reverts: 2 } }) };
+    expect(limit(review([a, b]), "reverts").recommendation).toEqual({
+      action: "keep",
+      limit: 1,
+      why: "Every project's limit already covers the restored weeks.",
+    });
+  });
+
   it("GivenDropsAndyKept_WhenReviewed_ThenItRecommendsKeepingTheLimit", () => {
     const weeks = Array<WeekOutcomes>(12).fill(fine);
     weeks[2] = { ...fine, fixTasksPerPr: v(2) };
@@ -153,6 +184,12 @@ describe("toleranceLimitsReview", () => {
     expect(limit(review([a, b]), "fixTasksPerPr").current).toBe(1.5);
   });
 });
+
+function weeksWithDrop(): WeekOutcomes[] {
+  const weeks = Array<WeekOutcomes>(12).fill(fine);
+  weeks[2] = { ...fine, fixTasksPerPr: v(2) };
+  return weeks;
+}
 
 describe("ToleranceReview", () => {
   let tracker: InMemoryWorkTracker;
@@ -214,6 +251,63 @@ describe("ToleranceReview", () => {
       reverts: 2,
       fixTasksPerPr: 2,
     });
+  });
+
+  it("GivenAProjectWithALooserLimit_WhenAndyAccepts_ThenThatProjectIsNotTightened", async () => {
+    await tracker.updateProject(bb.id, { outcomeLimits: { fixTasksPerPr: 3 } });
+    ai = (await tracker.getProject(ai.id))!;
+    bb = (await tracker.getProject(bb.id))!;
+    const { review: got } = await service.read(canRead, OWNER);
+    expect(limit(got, "fixTasksPerPr")).toMatchObject({
+      current: null,
+      recommendation: { action: "change", limit: 2 },
+    });
+    expect(await service.accept("fixTasksPerPr", 2, OWNER, canRead)).toEqual({
+      outcome: "fixTasksPerPr",
+      limit: 2,
+      projects: ["AI"],
+    });
+    expect((await tracker.getProject(ai.id))!.outcomeLimits).toEqual({ fixTasksPerPr: 2 });
+    expect((await tracker.getProject(bb.id))!.outcomeLimits).toEqual({ fixTasksPerPr: 3 });
+  });
+
+  it("GivenAPartialReview_WhenAccepting_ThenRefusedAndNothingChanges", async () => {
+    const capped = new ToleranceReview({
+      tracker,
+      dashboard: {
+        all: async () => ({ ...board([ai, bb], weeksWithDrop()), partial: ["projects"] }),
+      },
+      now: () => NOW,
+    });
+    expect((await capped.read(canRead, OWNER)).review.partial).toBe(true);
+    await expect(capped.accept("fixTasksPerPr", 2, OWNER, canRead)).rejects.toThrow(/capped/);
+    expect((await tracker.getProject(ai.id))!.outcomeLimits).toEqual({});
+    expect((await tracker.getProject(bb.id))!.outcomeLimits).toEqual({});
+  });
+
+  it("GivenLimitsChangedBetweenTheReadAndAWrite_WhenAccepting_ThenRefusedWithAConflict", async () => {
+    const updateProject = tracker.updateProject.bind(tracker);
+    let writes = 0;
+    const racing = new ToleranceReview({
+      tracker: {
+        listProjects: () => tracker.listProjects(),
+        updateProject: async (id, patch, guard) => {
+          writes += 1;
+          // Someone changes BB's limits after the review was read, just before its write.
+          if (id === bb.id) await updateProject(bb.id, { outcomeLimits: { reverts: 2 } });
+          return updateProject(id, patch, guard);
+        },
+      },
+      dashboard: { all: async () => board([ai, bb], weeksWithDrop()) },
+      now: () => NOW,
+    });
+    await expect(racing.accept("fixTasksPerPr", 2, OWNER, canRead)).rejects.toThrow(
+      /BB's limits changed since the review was read/,
+    );
+    expect(writes).toBe(2);
+    // AI was written before the conflict (the accepted partial outcome, ADR-0587); BB was not.
+    expect((await tracker.getProject(ai.id))!.outcomeLimits).toEqual({ fixTasksPerPr: 2 });
+    expect((await tracker.getProject(bb.id))!.outcomeLimits).toEqual({ reverts: 2 });
   });
 
   it("GivenACallerWithoutChangeProjectSettings_WhenAccepting_ThenRefusedAndNothingChanges", async () => {
