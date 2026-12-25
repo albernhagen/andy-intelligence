@@ -341,6 +341,23 @@ describe("config change tools", () => {
     expect(run.text).toContain("web app only");
   });
 
+  // AI-1222: a section run over MCP previews merges but merges none.
+  it("GivenTheMergeSection_WhenRunOverMcp_ThenItMergesNothing", async () => {
+    const ctx = await setup();
+    const preview = await ctx.call("act_on_group", { section: "merge" });
+    expect(preview.isError).toBeFalsy();
+    expect(preview.data).toMatchObject({ cluster: null, section: "merge", rows: [] });
+    const run = await ctx.call("act_on_group", {
+      section: "merge",
+      ids: ["AI-1"],
+      clusters: { "AI-1": "merge" },
+    });
+    expect(run.data.results).toMatchObject([
+      { outcome: "skipped", text: expect.stringContaining("web app only") as unknown },
+    ]);
+    expect((await ctx.call("act_on_group", {})).isError).toBe(true);
+  });
+
   it("GivenAutopilotOff_WhenNeedsYouIsListed_ThenNoItemCarriesAWhyYou", async () => {
     const ctx = await setup();
     ctx.findings.add(finding(1), finding(2), finding(3));

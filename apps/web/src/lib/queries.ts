@@ -13,7 +13,7 @@ import type {
   Run,
   WeeklyReviewType,
 } from "@andy/contracts";
-import { prOpeningState, type DoAllCluster } from "@andy/contracts";
+import { prOpeningState, type DoAllCluster, type DoAllSection } from "@andy/contracts";
 import { ApiError, unwrap, useApi, type Wire } from "./api";
 import { kickAutoPlan } from "./auto-plan-kick";
 import { useLivePoll } from "./live";
@@ -713,21 +713,24 @@ export function useUndoAutopilotAction(projectId: string) {
   );
 }
 
+/** What a Do all covers: one routine group, or every group in one inbox section (AI-1222). */
+export type DoAllScope = { cluster: DoAllCluster } | { section: DoAllSection };
+
 /**
- * Do all's rows on a routine Needs-you group (AI-925), read when its dialog opens: nothing runs.
- * Not polled: the list Andy confirms stays the list he saw.
+ * Do all's rows on a routine Needs-you group (AI-925) or an inbox section (AI-1222), read when its
+ * dialog opens: nothing runs. Not polled: the list Andy confirms stays the list he saw.
  */
-export function useDoAllPreview(cluster: DoAllCluster | null, projectId: string | null) {
+export function useDoAllPreview(scope: DoAllScope | null, projectId: string | null) {
   const api = useApi();
   return useQuery({
-    enabled: cluster !== null,
-    queryKey: ["do-all", cluster, projectId],
+    enabled: scope !== null,
+    queryKey: ["do-all", scope, projectId],
     staleTime: 0,
     gcTime: 0,
     queryFn: async () => {
-      if (!cluster) throw new Error("no group picked");
+      if (!scope) throw new Error("no group picked");
       return unwrap(
-        await api.POST("/api/needs-you/do-all/preview", { body: { cluster, projectId } }),
+        await api.POST("/api/needs-you/do-all/preview", { body: { ...scope, projectId } }),
       );
     },
   });
@@ -737,12 +740,14 @@ export function useDoAllPreview(cluster: DoAllCluster | null, projectId: string 
 export function useDoAllRun() {
   const api = useApi();
   return useWrite(
-    async (vars: {
-      cluster: DoAllCluster;
-      projectId: string | null;
-      ids: string[];
-      pins?: Record<string, string>;
-    }) => unwrap(await api.POST("/api/needs-you/do-all/run", { body: vars })),
+    async (
+      vars: DoAllScope & {
+        projectId: string | null;
+        ids: string[];
+        pins?: Record<string, string>;
+        clusters?: Record<string, DoAllCluster>;
+      },
+    ) => unwrap(await api.POST("/api/needs-you/do-all/run", { body: vars })),
   );
 }
 
