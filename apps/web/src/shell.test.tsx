@@ -265,13 +265,12 @@ describe("app shell", () => {
       "Models",
       "Limits",
       "Defaults",
-      "Notifications",
       "Platform files",
       "Logo",
       "Changes",
       "GitHub",
       "Default models",
-      "Phone and email",
+      "Notifications",
     ]);
     expect(links[3]!.getAttribute("href")).toBe("/p/ops/settings#limits");
     expect(links.some((l) => l.getAttribute("aria-current"))).toBe(false);

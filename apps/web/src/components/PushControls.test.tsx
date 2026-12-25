@@ -5,7 +5,7 @@ import { renderApp } from "@/test/harness";
 import { pushSupport, vapidKeyBytes } from "@/lib/push";
 import { PushControls } from "./PushControls";
 
-/** AI-792: Settings → Phone and email → Phone notifications, against the in-process API. */
+/** AI-792: Settings → Notifications → Phone notifications, against the in-process API. */
 
 const ENDPOINT = "https://web.push.apple.com/device-1";
 const KEYS = {

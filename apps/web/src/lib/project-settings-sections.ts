@@ -13,7 +13,6 @@ export const PROJECT_SETTINGS_SECTIONS = [
   },
   { id: "limits", title: "Limits", what: "How much this project may do at once, ask and spend." },
   { id: "defaults", title: "Defaults", what: "What a ticket gets when it has no pick of its own." },
-  { id: "notifications", title: "Notifications", what: "When this project emails you." },
   {
     id: "baseline",
     title: "Platform files",
@@ -34,6 +33,21 @@ export const DEFAULT_PROJECT_SETTINGS_SECTION: ProjectSettingsSectionId = "autom
 
 /** Old section hashes still linked from bookmarks and emails (AI-507: Routing became Models). */
 const RENAMED: Record<string, ProjectSettingsSectionId> = { routing: "models" };
+
+/**
+ * Sections that left project settings for an all-projects page (AI-1238: Notifications, so phone,
+ * digest and each project's Needs-you email have one home). Old hashes and paths land there.
+ */
+const MOVED_OUT: Record<string, string> = {
+  notifications: "/settings/notifications",
+  email: "/settings/notifications",
+};
+
+/** The all-projects page an old section hash or path now opens; own keys only. */
+export function movedOutSection(raw: string): string | undefined {
+  const key = raw.replace(/^#/, "").toLowerCase();
+  return Object.hasOwn(MOVED_OUT, key) ? MOVED_OUT[key] : undefined;
+}
 
 /** The section an old hash now names; own keys only, so `#constructor` isn't a section. */
 export function renamedSection(raw: string): ProjectSettingsSectionId | undefined {

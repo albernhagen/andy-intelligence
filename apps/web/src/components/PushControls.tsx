@@ -63,7 +63,7 @@ function usePush(support: PushSupport) {
 type Push = ReturnType<typeof usePush>;
 
 /**
- * Settings → Phone and email → Phone notifications (AI-792): turn push on or off for this device
+ * Settings → Notifications → Phone notifications (AI-792): turn push on or off for this device
  * and send a test. Real notices (questions, plans) come in AI-192.
  */
 export function PushControls({ support = pushSupport() }: { support?: PushSupport }) {

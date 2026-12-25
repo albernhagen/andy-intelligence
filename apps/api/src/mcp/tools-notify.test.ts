@@ -222,7 +222,7 @@ describe("test_email (AI-289 parity with POST /api/notify/email/test)", () => {
   });
 });
 
-describe("set_setting dailyDigest and send_digest_now (AI-558 parity with Settings → Phone and email)", () => {
+describe("set_setting dailyDigest and send_digest_now (AI-558 parity with Settings → Notifications)", () => {
   const configured = (notify: () => Promise<void> = async () => {}) => ({
     notifier: { notify },
     ledger: new InMemoryNotifyLedger(),

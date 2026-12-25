@@ -1,6 +1,6 @@
 # Phone notifications — runbook (Andy)
 
-Turns on phone notifications (Web Push, AI-792, ADR-0052). Until every step is done the control plane sends nothing: it logs `push not configured: Web Push is off` once at start, and Settings → Phone and email says "Phone notifications are not set up yet" with a link here.
+Turns on phone notifications (Web Push, AI-792, ADR-0052). Until every step is done the control plane sends nothing: it logs `push not configured: Web Push is off` once at start, and Settings → Notifications says "Phone notifications are not set up yet" with a link here.
 
 | Term                | Meaning                                                                                                                                 |
 | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
@@ -54,8 +54,8 @@ terraform apply push.tfplan
 ## 4. Turn it on on the iPhone
 
 1. In Safari open https://ai.andybernhagen.com, tap **Share → Add to Home Screen**, and open Andy Intelligence from the Home Screen (iOS sends pushes only to the installed app).
-2. **Settings → Phone and email → Turn on notifications**, then **Allow**.
-3. A test notification arrives; tapping it opens Settings → Phone and email. **Send test notification** sends another (5 an hour).
+2. **Settings → Notifications → Turn on notifications**, then **Allow**.
+3. A test notification arrives; tapping it opens Settings → Notifications. **Send test notification** sends another (5 an hour).
 
 ## Rotate or revoke the key
 
@@ -63,7 +63,7 @@ A new key pair ends every subscription (browsers bind one to the public key), so
 
 1. Repeat step 2 (adds a new version) and step 3 with the new public key, then deploy.
 2. Disable the old version: `gcloud secrets versions disable <old version> --secret=vapid-private-key --project=andy-intelligence-512400`.
-3. On each device: Settings → Phone and email → **Turn on notifications** again. Old subscriptions answer 404/410 on the next send and are deleted.
+3. On each device: Settings → Notifications → **Turn on notifications** again. Old subscriptions answer 404/410 on the next send and are deleted.
 
 To turn push off: set `vapid_public_key = ""` (and the variable), apply, deploy.
 

@@ -125,7 +125,7 @@ export function settingsTabs(scope: Scope): { label: string; to: string }[] {
     ...project,
     { label: "GitHub", to: "/settings/github" },
     { label: "Default models", to: "/settings/models" },
-    { label: "Phone and email", to: "/settings/notifications" },
+    { label: "Notifications", to: "/settings/notifications" },
   ];
 }
 

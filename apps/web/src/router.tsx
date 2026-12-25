@@ -23,7 +23,7 @@ import { NewProjectPage, ProjectsPage } from "@/pages/ProjectsPage";
 import { NotificationSettingsPage } from "@/pages/NotificationSettingsPage";
 import { ModelsPage } from "@/pages/ModelsPage";
 import { ProjectSettingsPage } from "@/pages/ProjectSettingsPage";
-import { settingsSectionHash } from "@/lib/project-settings-sections";
+import { movedOutSection, settingsSectionHash } from "@/lib/project-settings-sections";
 import { SetupPage } from "@/pages/SetupPage";
 import { readySearch } from "@/lib/ready";
 import type { ReadyFilters } from "@andy/contracts";
@@ -334,14 +334,18 @@ const routeTree = rootRoute.addChildren([
   createRoute({
     getParentRoute: () => rootRoute,
     path: "/p/$projectId/settings/$section",
-    beforeLoad: ({ params }: { params: { projectId: string; section: string } }) =>
+    // AI-1238: a section that moved to an all-projects page (Notifications) opens that page.
+    beforeLoad: ({ params }: { params: { projectId: string; section: string } }) => {
+      const movedOut = movedOutSection(params.section);
+      if (movedOut) redirect({ href: movedOut, replace: true, throw: true });
       redirect({
         to: "/p/$projectId/settings",
         params: { projectId: params.projectId },
         hash: settingsSectionHash(params.section),
         replace: true,
         throw: true,
-      }),
+      });
+    },
   }),
   // AI-373: a new project's setup path, from create to first build.
   createRoute({
@@ -362,7 +366,7 @@ const routeTree = rootRoute.addChildren([
     path: "/settings/notifications",
     component: NotificationSettingsPage,
   }),
-  // AI-792: Settings → Email became Settings → Phone and email; old links (digest emails) land.
+  // AI-792: Settings → Email became Settings → Notifications (AI-1238); old digest emails land.
   moved("/settings/email", "/settings/notifications"),
   createRoute({
     getParentRoute: () => rootRoute,

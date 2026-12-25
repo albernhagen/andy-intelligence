@@ -6,4 +6,4 @@ Email per Needs-you ticket (AI-77); batched every 10 minutes, at most 20 a day; 
 
 **How it works:** the API batches flagged tickets and sends one email per 10-minute window when the queue calls its flush endpoint. A separate sweep every 15 minutes emails items blocking all work. Both stay off until email is configured.
 
-**How to use:** Runbook `email-notifications.md`; settings (status, Send test; when off, a link to the runbook: AI-476; a malformed key turns email off, not the service, and the row says so with the fix: AI-479); MCP `set_setting` `emailNotifications`, `test_email` (AI-289: same send and 20-a-day cap)
+**How to use:** Runbook `email-notifications.md`; Settings → Notifications → Needs-you email (`/settings/notifications`, AI-1238: one switch per project; project settings has no Notifications section, and `#notifications` opens this page) (status, Send test; when off, a link to the runbook: AI-476; a malformed key turns email off, not the service, and the row says so with the fix: AI-479); MCP `set_setting` `emailNotifications`, `test_email` (AI-289: same send and 20-a-day cap)

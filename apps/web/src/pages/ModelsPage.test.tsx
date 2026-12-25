@@ -399,7 +399,7 @@ describe("Models settings page", () => {
       const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
       await h.user.click(
         within(screen.getByRole("navigation", { name: "Settings pages" })).getByRole("link", {
-          name: "Phone and email",
+          name: "Notifications",
         }),
       );
 
