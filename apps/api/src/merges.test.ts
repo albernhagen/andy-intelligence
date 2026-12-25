@@ -172,7 +172,10 @@ async function setup(opts: { mode?: MergeMode; headRef?: string } = {}) {
       .filter((e) => e.kind === "comment")
       .map((e) => e.body ?? "");
   /** AI-1235: makes the PR a build agent's, its succeeded build run carrying `deferral`. */
-  const buildRun = async (deferral: (typeof PR_FIX_EMPTY)["deferral"]) => {
+  const buildRun = async (
+    deferral: (typeof PR_FIX_EMPTY)["deferral"],
+    opts: { key?: string; succeeded?: boolean } = {},
+  ) => {
     const run = await runs.create({
       projectId: "ai",
       ticketId: ticket.id,
@@ -181,12 +184,12 @@ async function setup(opts: { mode?: MergeMode; headRef?: string } = {}) {
       tier: "fast",
       deadline: null,
     });
-    const branch = `agent/${ticket.key}/${run.id}`;
+    const branch = `agent/${opts.key ?? ticket.key}/${run.id}`;
     await runs.update(run.id, { status: "running" }, ["queued"]);
     await runs.update(
       run.id,
       {
-        status: "succeeded",
+        ...(opts.succeeded === false ? {} : { status: "succeeded" as const }),
         branch,
         links: { pullRequest: pullRequest.url },
         prFix: { ...PR_FIX_EMPTY, deferral },
@@ -386,6 +389,17 @@ describe("POST /api/projects/{projectId}/merges (AI-388)", () => {
       const res = await body(await t.click());
       expect(res).toMatchObject({ merged: false, verdict: "wait" });
       expect(res.gateReasons).toEqual(["checks_failed"]);
+      expect(t.host.merges).toEqual([]);
+    });
+
+    it.each([
+      ["a build run that hasn't succeeded", { succeeded: false }],
+      ["a branch naming another ticket", { key: "AI-999" }],
+    ])("GivenTheMoveOn%s_WhenAndyClicksMerge_ThenTheFailedRunStillHoldsIt", async (_, opts) => {
+      const t = await setup();
+      await t.buildRun({ headSha: HEAD, at, token: "t", tickets: ["AI-9"] }, opts);
+      t.host.listHeadChecks = async () => ({ items: headChecks, complete: true });
+      expect((await body(await t.click())).gateReasons).toEqual(["checks_failed"]);
       expect(t.host.merges).toEqual([]);
     });
 

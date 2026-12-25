@@ -448,7 +448,7 @@ export class PullRequestMerger {
       host.listRequiredChecks(repo, pr.baseRef),
       host.listHeadChecks(repo, pr.headSha),
       host.branchSha(repo, pr.baseRef),
-      deferralOf(this.runs, project, pr),
+      deferralOf(this.runs, this.tracker, project, pr),
     ]);
     const gateReasons: GateReason[] = [
       ...(pr.draft ? (["draft"] as const) : []),
