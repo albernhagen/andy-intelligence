@@ -8,6 +8,6 @@ Refresh when a project's change signal moves, polling every 60 s as a safety net
 
 **How to use:** Automatic
 
-**New version (AI-705):** an open tab reads `/health` (the deployed Cloud Run revision) every 5 minutes and on focus. When it differs from the one the tab first read, a banner says a new version is live, with Reload, so a tab opened before a deploy doesn't keep showing the old app. Any new revision counts, including an infra-only one.
+**New version (AI-705):** an open tab reads `/health` (the deployed Cloud Run revision) every 5 minutes and on focus. When it differs from the one the tab first read, a banner says a new version is live, with Reload, so a tab opened before a deploy doesn't keep showing the old app. Any new revision counts, including an infra-only one. Coming back to the app (an installed phone app is resumed, not reopened) with a newer deploy live reloads it at once; the page and `sw.js` are served `no-cache` and hashed `/assets` as immutable, so a reload always gets the new app (AI-1236).
 
 **Live signals (AI-841, ADR-0363):** every project change moves `liveSignals/{project}`, a counter with the uids allowed to read it.

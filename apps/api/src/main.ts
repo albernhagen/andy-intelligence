@@ -62,6 +62,7 @@ import { firebaseVerifier } from "./firebase";
 import { ClientMetadataResolver } from "./mcp";
 import { ResendNotifier, emailConfigFromEnv } from "./notifier-email";
 import { ownerOnlyAccess } from "./project-access";
+import { staticCacheHeaders } from "./static-cache";
 import { pushConfigFromEnv, pushSenderFor } from "./push-sender";
 import { addReads, logBackgroundReads } from "./read-meter";
 import { logGitHubCalls, storeCallDaysIn } from "./github/call-meter";
@@ -245,6 +246,8 @@ async function main() {
 
   // SPA: serve built web assets; unknown non-API paths fall back to index.html.
   const webRoot = process.env.WEB_ROOT ?? "./public";
+  // AI-1236: the page is re-checked on every load (an installed phone app kept an old one).
+  app.use("/*", staticCacheHeaders());
   app.use("/*", serveStatic({ root: webRoot }));
   app.get("*", serveStatic({ root: webRoot, path: "index.html" }));
 

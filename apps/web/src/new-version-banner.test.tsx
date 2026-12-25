@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { NewVersionBanner } from "@/components/NewVersionBanner";
-import { readDeployedVersion } from "@/lib/deploy-version";
+import { readDeployedVersion, useReloadOnReturn } from "@/lib/deploy-version";
 
 /** AI-705: an open tab offers a reload once a deploy replaced the app it loaded. */
 
@@ -17,6 +17,17 @@ function mount(fetcher: typeof fetch) {
     </QueryClientProvider>,
   );
   return client;
+}
+
+/** AI-1236: the reload-on-return rule alone, with a stand-in reload. */
+function Probe({ live, reload }: { live: boolean; reload: () => void }) {
+  useReloadOnReturn(live, document, reload);
+  return null;
+}
+
+function setVisibility(state: DocumentVisibilityState) {
+  Object.defineProperty(document, "visibilityState", { configurable: true, value: state });
+  act(() => void document.dispatchEvent(new Event("visibilitychange")));
 }
 
 describe("NewVersionBanner", () => {
@@ -37,6 +48,22 @@ describe("NewVersionBanner", () => {
     await act(() => client.refetchQueries({ queryKey: ["deployed-version"] }));
     expect(await screen.findByText(/A new version of the app is live/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Reload" })).toBeTruthy();
+  });
+
+  it("GivenANewDeploy_WhenFoundWhileTheAppStaysInFront_ThenItDoesNotReloadByItself", async () => {
+    const reload = vi.fn();
+    const { rerender } = render(<Probe live={false} reload={reload} />);
+    rerender(<Probe live reload={reload} />);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("GivenTheAppComesBackToTheForeground_WhenANewDeployIsFound_ThenItReloads", async () => {
+    const reload = vi.fn();
+    const { rerender } = render(<Probe live={false} reload={reload} />);
+    setVisibility("hidden");
+    setVisibility("visible");
+    rerender(<Probe live reload={reload} />);
+    expect(reload).toHaveBeenCalledOnce();
   });
 
   it("GivenAFailedOrOddRead_WhenRead_ThenNullNeverAPrompt", async () => {
