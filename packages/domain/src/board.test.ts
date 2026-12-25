@@ -61,6 +61,7 @@ describe("BoardReader", () => {
       status: "running",
       startedAt: NOW.toISOString(),
       createdAt: NOW.toISOString(),
+      deadline: null,
     });
   });
 

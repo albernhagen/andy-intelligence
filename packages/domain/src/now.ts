@@ -1,11 +1,13 @@
 import type { BoardTicket, Project, Stage } from "@andy/contracts";
+import { isPastDeadline } from "./dispatch-caps";
 
 /**
  * The inbox's Now strip (AI-545): what the system is doing right now, beside what waits on Andy.
  * Three lists from the boards the work list already reads (no extra reads):
  * - running: tickets with an agent task queued or running (step, since when);
- * - stuck: agent tickets in progress (or in review with no open PR) with no task, no flag and no
- *   open question, quiet for `STUCK_AFTER_MINUTES`: nothing runs and nothing tells Andy;
+ * - stuck: tickets whose agent task ran past its deadline (AI-1246), and agent tickets in progress
+ *   (or in review with no open PR) with no task, no flag and no open question, quiet for
+ *   `STUCK_AFTER_MINUTES`: nothing runs and nothing tells Andy; each with its reason;
  * - shipped: tickets that reached Verifying (merged) or Done since `since`.
  * Pure, so the web strip and MCP `now` give the same lists.
  */
@@ -32,10 +34,22 @@ export interface NowRunning extends NowTicketRef {
   since: string;
 }
 
+/**
+ * Why it is stuck (AI-1246), each with its own action on the web: `task_overdue`: its agent task
+ * ran past its time cap and never reported (Restart); `no_task`: in progress with no task (open
+ * it); `no_open_pr`: in review with no open PR (Move to Done).
+ */
+export const NOW_STUCK_REASONS = ["task_overdue", "no_task", "no_open_pr"] as const;
+export type NowStuckReason = (typeof NOW_STUCK_REASONS)[number];
+
 export interface NowStuck extends NowTicketRef {
-  stage: Extract<Stage, "in_progress" | "ready_for_review">;
-  /** The ticket's last change. */
+  reason: NowStuckReason;
+  stage: Stage;
+  /** The ticket's last change; for `task_overdue`, when its task started. */
   quietSince: string;
+  /** `task_overdue` only: the task past its time cap. */
+  runId?: string;
+  step?: NowRunning["step"];
 }
 
 export interface NowShipped extends NowTicketRef {
@@ -64,10 +78,10 @@ const ref = (project: NowBoard["project"], t: BoardTicket): NowTicketRef => ({
 });
 
 /** In progress with no task, or in review with no open PR: nothing moves it on. */
-function stuckStage(t: BoardTicket): NowStuck["stage"] | null {
-  if (t.stage === "in_progress") return "in_progress";
+function quietStuck(t: BoardTicket): NowStuckReason | null {
+  if (t.stage === "in_progress") return "no_task";
   if (t.stage === "ready_for_review" && t.summary.pullRequest?.state !== "open")
-    return "ready_for_review";
+    return "no_open_pr";
   return null;
 }
 
@@ -81,24 +95,37 @@ export function nowStrip(boards: readonly NowBoard[], now: Date, since: Date): N
       if (t.archived || t.type === "epic") continue;
       const run = t.summary.run;
       if (run) {
-        running.push({
-          ...ref(project, t),
-          runId: run.id,
-          step: run.step,
-          status: run.status,
-          since: run.startedAt ?? run.createdAt ?? t.updatedAt,
-        });
+        const since = run.startedAt ?? run.createdAt ?? t.updatedAt;
+        // AI-1246: past its time cap the task is stuck, not running.
+        if (isPastDeadline(run, now)) {
+          stuck.push({
+            ...ref(project, t),
+            reason: "task_overdue",
+            stage: t.stage,
+            runId: run.id,
+            step: run.step,
+            quietSince: since,
+          });
+        } else {
+          running.push({
+            ...ref(project, t),
+            runId: run.id,
+            step: run.step,
+            status: run.status,
+            since,
+          });
+        }
         continue;
       }
-      const stage = stuckStage(t);
+      const reason = quietStuck(t);
       if (
-        stage &&
+        reason &&
         t.summary.worker === "agent" &&
         !t.needsAttention &&
         t.summary.openQuestions === 0 &&
         Date.parse(t.updatedAt) < quietBefore
       ) {
-        stuck.push({ ...ref(project, t), stage, quietSince: t.updatedAt });
+        stuck.push({ ...ref(project, t), reason, stage: t.stage, quietSince: t.updatedAt });
       } else if (
         (t.stage === "verifying" || t.stage === "done") &&
         Date.parse(t.updatedAt) >= since.getTime()

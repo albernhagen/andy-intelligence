@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { InlineMarkdown } from "@/components/Markdown";
 import { Link } from "@tanstack/react-router";
-import type { Workflow, WorkflowAction, WorkflowDo } from "@andy/contracts";
+import type { Workflow, WorkflowAction, WorkflowDo, WorkflowRunning } from "@andy/contracts";
 import { ActionButton, type ButtonMutation } from "@/components/ui/action-button";
 import { Button } from "@/components/ui/button";
 import { elapsed } from "@/lib/format";
@@ -72,20 +72,7 @@ export function WorkflowStrip({
           </li>
         ))}
       </ol>
-      {w.running && (
-        <p role="status" className="flex flex-wrap items-center gap-2 text-sm">
-          <span aria-hidden className="size-2 animate-pulse rounded-full bg-primary" />
-          <span>
-            {w.running.label}
-            {w.running.since && <> · {elapsed(now.getTime() - Date.parse(w.running.since))}</>}
-          </span>
-          {w.running.href && (
-            <Target href={w.running.href} className={LINK}>
-              Watch it
-            </Target>
-          )}
-        </p>
-      )}
+      {w.running && <RunningLine running={w.running} now={now} />}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <p className="min-w-0 flex-1 text-sm">
           <span className="font-medium">{who}:</span> <InlineMarkdown>{w.headline}</InlineMarkdown>
@@ -112,6 +99,40 @@ export function WorkflowStrip({
         </p>
       )}
     </section>
+  );
+}
+
+/**
+ * What runs now, its elapsed time and a link to watch it. AI-1246: only a running task pulses;
+ * a paused one is still and a stuck one takes the attention colour (its label says which).
+ */
+function RunningLine({ running, now }: { running: WorkflowRunning; now: Date }) {
+  const state = running.state ?? "running";
+  return (
+    <p
+      role="status"
+      data-running-state={state}
+      className="flex flex-wrap items-center gap-2 text-sm"
+    >
+      <span
+        aria-hidden
+        className={cn(
+          "size-2 rounded-full",
+          state === "stuck" && "bg-attention",
+          state === "paused" && "bg-muted-foreground",
+          state === "running" && "animate-pulse bg-primary",
+        )}
+      />
+      <span>
+        {running.label}
+        {running.since && <> · {elapsed(now.getTime() - Date.parse(running.since))}</>}
+      </span>
+      {running.href && (
+        <Target href={running.href} className={LINK}>
+          {state === "running" ? "Watch it" : "Open the task"}
+        </Target>
+      )}
+    </p>
   );
 }
 

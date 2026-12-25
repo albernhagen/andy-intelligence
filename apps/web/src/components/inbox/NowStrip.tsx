@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
-import { durationText, runLabel } from "@andy/domain";
+import { durationText, runLabel, stepNoun, type NowStuck } from "@andy/domain";
 import { TicketKey } from "@/components/TicketKey";
 import { useNow } from "@/lib/now";
 
@@ -8,6 +8,21 @@ import { useNow } from "@/lib/now";
 const SHOWN = 5;
 
 const minutesSince = (iso: string, now: number) => Math.floor((now - Date.parse(iso)) / 60_000);
+
+/** Why a ticket is stuck, in plain words (AI-1246). */
+const stuckReason = (s: Pick<NowStuck, "reason" | "step">) =>
+  s.reason === "task_overdue"
+    ? `${stepNoun(s.step ?? "agent")} task ran past its time cap`
+    : s.reason === "no_task"
+      ? "in progress with no task"
+      : "in review with no open PR";
+
+/** The move on the ticket page that settles each reason: its strip holds the button. */
+const STUCK_ACTION: Record<NowStuck["reason"], string> = {
+  task_overdue: "Restart",
+  no_task: "Open it",
+  no_open_pr: "Move to Done",
+};
 
 /**
  * The inbox's Now strip (AI-545): what the system is doing while Andy looks at what waits on him.
@@ -72,8 +87,15 @@ export function NowStrip({ projectId }: { projectId?: string | undefined }) {
       <Group title="Stuck" count={counts.stuck}>
         {stuck.slice(0, SHOWN).map((s) => (
           <Entry key={s.ticketKey} projectId={s.projectId} ticketKey={s.ticketKey} title={s.title}>
-            {s.stage === "in_progress" ? "no task" : "no open PR"} ·{" "}
-            {durationText(minutesSince(s.quietSince, at))}
+            {/* AI-1246: each entry says why it is stuck and links to the ticket's fix for it. */}
+            {stuckReason(s)} · {durationText(minutesSince(s.quietSince, at))} ·{" "}
+            <Link
+              to="/p/$projectId/t/$ticketKey"
+              params={{ projectId: s.projectId, ticketKey: s.ticketKey }}
+              className="underline underline-offset-2"
+            >
+              {STUCK_ACTION[s.reason]}
+            </Link>
           </Entry>
         ))}
       </Group>

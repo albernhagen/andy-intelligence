@@ -1,6 +1,6 @@
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
-import { RunStatus, RunStep, BoardTicket } from "@andy/contracts";
-import { WORK_VIEWS, type WorkReader } from "@andy/domain";
+import { RunStatus, RunStep, BoardTicket, Stage } from "@andy/contracts";
+import { NOW_STUCK_REASONS, WORK_VIEWS, type WorkReader } from "@andy/domain";
 import type { AuthEnv } from "./auth";
 import type { RouteModule } from "./services";
 
@@ -84,8 +84,12 @@ export const NowBody = z.object({
   stuck: z.array(
     z.object({
       ...NowRef,
-      stage: z.enum(["in_progress", "ready_for_review"]),
+      /** AI-1246: why it is stuck; `task_overdue` names the task past its time cap. */
+      reason: z.enum(NOW_STUCK_REASONS),
+      stage: Stage,
       quietSince: z.string(),
+      runId: z.string().optional(),
+      step: RunStep.optional(),
     }),
   ),
   shipped: z.array(z.object({ ...NowRef, stage: z.enum(["verifying", "done"]), at: z.string() })),
