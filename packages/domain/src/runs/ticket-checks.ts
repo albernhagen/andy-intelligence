@@ -231,6 +231,18 @@ export abstract class RunTicketChecks extends RunDispatch {
     }
   }
 
+  /**
+   * AI-1245: a build a person asks for is refused while the ticket's PR is open (a second build
+   * would start without asking). Rework, restart and fresh builds call `start`, not this.
+   */
+  protected async checkNoOpenPr(projectId: string, ticketId: string): Promise<void> {
+    const pr = await this.tracker.getLatestPullRequest(projectId, ticketId);
+    if (pr?.state !== "open") return;
+    throw new DomainError("not_buildable", `PR #${pr.number} is open`, [
+      'merge or close the PR first, or use "Close the PR and build fresh"',
+    ]);
+  }
+
   /** Stage of each ticket a `blockedBy` entry can name, by key and by id (see unfinishedBlockers). */
   async blockerStages(ticket: Ticket): Promise<Map<string, Stage>> {
     const stages = new Map<string, Stage>();

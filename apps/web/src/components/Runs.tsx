@@ -31,7 +31,16 @@ export const STATUS_VARIANT: Record<RunStatus, "default" | "running" | "success"
  * with a build's branch and PR); `useRuns` polls while one is in flight and refetches
  * everything when it ends, so a refine run's questions appear (M1.7: Refinement).
  */
-export function StartRuns({ path, runs }: { path: TicketPath; runs: Run[] | undefined }) {
+export function StartRuns({
+  path,
+  runs,
+  openPr = null,
+}: {
+  path: TicketPath;
+  runs: Run[] | undefined;
+  /** AI-1245: the ticket's open PR; a build waits for it to merge or close. */
+  openPr?: number | null;
+}) {
   const start = useStartRun(path);
   const inFlight = runs?.some(isActiveRun) ?? false;
   return (
@@ -46,12 +55,15 @@ export function StartRuns({ path, runs }: { path: TicketPath; runs: Run[] | unde
             done={false}
             size="sm"
             variant="outline"
-            disabled={inFlight}
+            disabled={inFlight || (step === "build" && openPr !== null)}
           >
             Start {step} task
           </ActionButton>
         ))}
       </div>
+      {openPr !== null && (
+        <p className="text-sm text-muted-foreground">PR #{openPr} is open: no new build.</p>
+      )}
       {queuedMessage(start.data) && (
         <p role="status" className="text-sm text-muted-foreground">
           {queuedMessage(start.data)}.

@@ -98,6 +98,7 @@ export abstract class RunStarts extends RunTicketChecks {
     actor: EventActor,
   ): Promise<Run> {
     requireCan(actor, "start_run", projectId);
+    if (step === "build") await this.checkNoOpenPr(projectId, ticketId);
     // Andy's own start: the per-ticket run caps bound automatic spend only (ADR-0191, AI-656),
     // so a Needs-you box's restart after a cap runs instead of failing the same way.
     return this.start(projectId, ticketId, step, undefined, { byOwner: true });

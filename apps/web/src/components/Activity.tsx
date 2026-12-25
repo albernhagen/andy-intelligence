@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { Run, Ticket, TicketEvent } from "@andy/contracts";
-import { actorLabel } from "@andy/domain";
+import { actorLabel, latestPullRequestLink } from "@andy/domain";
 import { Markdown } from "@/components/Markdown";
 import { RunItem, StartRuns } from "@/components/Runs";
 import { useUnsavedDraft } from "@/components/InlineEdit";
@@ -27,6 +27,8 @@ export function Activity(props: {
 }) {
   const path = { projectId: props.projectId, ticketId: props.ticketId };
   const comment = useAddComment(path);
+  const pr = latestPullRequestLink(props.events);
+  const openPr = pr?.state === "open" ? pr.number : null;
   const [body, setBody] = useState("");
   useUnsavedDraft(body.trim() !== "");
 
@@ -34,7 +36,7 @@ export function Activity(props: {
     <section aria-label="Activity" className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="heading-section">Activity</h3>
-        <StartRuns path={path} runs={props.runs} />
+        <StartRuns path={path} runs={props.runs} openPr={openPr} />
       </div>
       <ol className="ml-1 space-y-3 border-l border-border py-1">
         {timeline(props.events, props.runs).map((item) =>
