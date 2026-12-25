@@ -44,7 +44,7 @@ function firstKeys(questions: Question[]): number[] {
 /**
  * The picked ticket in the inbox (AI-371: the detail beside the list): where it sits, its title,
  * then its open questions, or why it is flagged when it has none. Each choice shows the key that
- * focuses it, numbered across the ticket. "Accept all suggested" is the screen's one primary
+ * focuses it, numbered across the ticket. "Take recommended" is the screen's one primary
  * action, in the footer. `only` shows just the first question (the phone's one decision).
  */
 export function InboxTicketCard({
@@ -61,7 +61,7 @@ export function InboxTicketCard({
   only?: boolean | undefined;
 }) {
   const { ticket } = card;
-  // One lock per card: a single answer or "Accept all suggested", never both at once.
+  // One lock per card: a single answer or "Take recommended", never both at once.
   const answering = useIsMutating({ mutationKey: answerKey(card.ticketId) }) > 0;
   const [acceptingAll, setAcceptingAll] = useState(false);
   const locked = answering || acceptingAll;
@@ -259,7 +259,7 @@ function AcceptAllSuggested(props: {
       if (done > 0)
         toast({
           title: `Answered ${label}`,
-          description: `${done} suggested ${done === 1 ? "answer" : "answers"} accepted`,
+          description: `${done} recommended ${done === 1 ? "answer" : "answers"} taken`,
         });
     }
   }
@@ -275,11 +275,11 @@ function AcceptAllSuggested(props: {
       <Button
         type="button"
         size="sm"
-        className="ml-auto h-11 max-sm:w-full sm:h-8"
+        className="ml-auto h-11 whitespace-nowrap max-sm:w-full sm:h-8"
         disabled={locked}
         onClick={acceptAll}
       >
-        Accept all suggested ({suggested.length})
+        Take recommended ({suggested.length})
       </Button>
     </>
   );

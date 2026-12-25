@@ -48,11 +48,11 @@ describe("InboxDecisions", () => {
   it("GivenADoAllGroup_WhenApplyRecommendedIsPressed_ThenItsDoAllOpens", () => {
     const onApply = vi.fn();
     render(<InboxDecisions decisions={decisions} onApply={onApply} onPick={vi.fn()} />);
-    const buttons = screen.getAllByRole("button", { name: /^Apply recommended/ });
+    const buttons = screen.getAllByRole("button", { name: /^Take recommended/ });
     // Only Do all groups get it: never a row that needs judgement.
     expect(buttons.map((b) => b.getAttribute("aria-label"))).toEqual([
-      "Apply recommended: Refine again for 2 tickets not ready to build",
-      "Apply recommended: Take recommendations for 2 config proposals",
+      "Take recommended: Refine again for 2 tickets not ready to build",
+      "Take recommended: Take recommendations for 2 config proposals",
     ]);
     fireEvent.click(buttons[0]!);
     expect(onApply).toHaveBeenCalledWith("not_ready");

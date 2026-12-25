@@ -40,7 +40,7 @@ describe("needsYouDecisions", () => {
       group: "decide",
     });
     expect(routine.rows.map((r) => r.id)).toEqual(["a", "b"]);
-    // A row needing judgement stays a decision of its own, with no Apply recommended.
+    // A row needing judgement stays a decision of its own, with no Take recommended.
     expect(shown.find((d) => d.id === "row:c")).toMatchObject({
       kind: "judgement",
       text: "Title c",
@@ -50,7 +50,7 @@ describe("needsYouDecisions", () => {
     });
   });
 
-  // AI-1053: open questions with a recommended option are one decision with Apply recommended.
+  // AI-1053: open questions with a recommended option are one decision with Take recommended.
   it("GivenQuestionsWithARecommendedAnswer_WhenBuilt_ThenOneQuestionsDecisionCountsThem", () => {
     const { shown } = needsYouDecisions([
       row("a", { group: "decide", recommended: 2, allRecommended: true }),

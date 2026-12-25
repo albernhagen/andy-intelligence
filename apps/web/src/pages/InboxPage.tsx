@@ -82,7 +82,7 @@ export function InboxPage() {
   const [picked, setPicked] = useState<{ id: string; index: number } | null>(
     item ? { id: item, index: 0 } : null,
   );
-  // AI-925: the routine group whose Do all dialog is open (AI-1051: Apply recommended).
+  // AI-925: the routine group whose Do all dialog is open (AI-1051: Take recommended).
   const [doAll, setDoAll] = useState<DoAllCluster | null>(null);
   // AI-1222: the inbox section whose Take recommended actions dialog is open.
   const [sectionRun, setSectionRun] = useState<DoAllSection | null>(null);
@@ -290,6 +290,7 @@ export function InboxPage() {
                       <Button
                         size="sm"
                         variant="outline"
+                        className="whitespace-nowrap"
                         aria-label={`${TAKE_RECOMMENDED_LABEL}: ${title}`}
                         onClick={() => setSectionRun(DoAllSection.parse(group))}
                       >

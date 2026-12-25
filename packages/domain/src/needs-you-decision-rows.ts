@@ -94,7 +94,7 @@ export function inboxDecisionRows(s: DecisionSources): DecisionRow[] {
       ticketId: c.ticketId,
       cluster: group === "stale" ? "stale" : cardCluster(c),
       since: flaggedAt(c),
-      // AI-1053: its questions Apply recommended answers; a stale card's are never listed.
+      // AI-1053: its questions Take recommended answers; a stale card's are never listed.
       ...(group === "stale" ? {} : recommendedOn(c.ticket, c.questions)),
     });
   const rows: Row[] = [
