@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
-import type { Question, Run, Ticket, TicketEvent } from "@andy/contracts";
 import {
+  TicketFields,
+  type Question,
+  type Run,
+  type Ticket,
+  type TicketEvent,
+} from "@andy/contracts";
+import {
+  FIELD_WORDS,
   canArchive,
   firstSentence,
   describeEvent,
@@ -118,6 +125,17 @@ describe("describeEvent", () => {
   it("GivenAForcedStageChange_WhenDescribed_ThenItSaysForceMovedWithLabels", () => {
     const e = event({ kind: "stage_changed", data: { from: "backlog", to: "done", forced: true } });
     expect(describeEvent(e)).toBe("force-moved Backlog → Done");
+  });
+
+  it("GivenEveryEditableTicketField_WhenDescribed_ThenNoRawCodeNameShows", () => {
+    // A field is plain when it has a word, or is one lowercase English word already.
+    const fields = Object.keys(TicketFields.shape);
+    expect(fields.filter((f) => !(f in FIELD_WORDS) && !/^[a-z]+$/.test(f))).toEqual([]);
+    for (const f of fields.filter((x) => x !== "archived" && x !== "urgent")) {
+      const line = describeEvent(event({ kind: "fields_changed", data: { diff: { [f]: {} } } }));
+      expect(line).toBe(`changed ${FIELD_WORDS[f] ?? f}`);
+      if (/[A-Z0-9]/.test(f)) expect(line).not.toContain(f);
+    }
   });
 
   it("GivenAFieldsChange_WhenDescribed_ThenItListsTheChangedFields", () => {
