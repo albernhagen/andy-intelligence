@@ -473,7 +473,14 @@ export class PullRequestMerger {
         files,
         ...prFacts(pr), // labels and conflicts (AI-607: only a conflict waits, not being behind)
         upToDate: await upToDateFor(host, repo, pr, baseSha, "merge-pr"),
-        openFindings: await openFindingsFor(this.findings, project.id, repo, pr, "merge-pr"),
+        // AI-1235 (ADR-0481): should-fix findings moved to follow-up tickets on this head, as the gate.
+        openFindings: await openFindingsFor(
+          this.findings,
+          project.id,
+          repo,
+          { ...pr, deferred: deferral?.headSha === pr.headSha && deferral.tickets.length > 0 },
+          "merge-pr",
+        ),
         readyForReview: subject?.stage === "ready_for_review" || baseline !== null,
         ...(hold
           ? { outsideBotClass: hold.outsideBotClass, dependabotNpm: hold.dependabotNpm }

@@ -3,6 +3,7 @@ import {
   InMemoryCodeHost,
   InMemoryCodeHostConnectionStore,
   InMemoryOAuthGrantStore,
+  InMemoryReviewFindingSource,
   InMemoryRunStore,
   InMemoryWorkTracker,
   PR_FIX_EMPTY,
@@ -57,6 +58,7 @@ async function setup(opts: { mode?: MergeMode; headRef?: string } = {}) {
     { fullName: REPO, defaultBranch: "main", private: false, url: `https://github.com/${REPO}` },
   ]);
   const runs = new InMemoryRunStore();
+  const reviewFindings = new InMemoryReviewFindingSource();
   const connections = new InMemoryCodeHostConnectionStore();
   await connections.save({
     appId: "1",
@@ -75,6 +77,7 @@ async function setup(opts: { mode?: MergeMode; headRef?: string } = {}) {
     webConfig: { firebaseApiKey: "k", firebaseAuthDomain: "d", projectId: "p" },
     tracker,
     runs,
+    reviewFindings,
     mcp: { publicUrl: PUBLIC_URL, grants, clients: new ClientMetadataResolver() },
     github: {
       publicUrl: PUBLIC_URL,
@@ -192,7 +195,20 @@ async function setup(opts: { mode?: MergeMode; headRef?: string } = {}) {
     );
     pr.pullRequest.headRef = branch;
   };
-  return { app, tracker, host, ticket, pr, grants, click, checkHook, synced, comments, buildRun };
+  return {
+    app,
+    tracker,
+    host,
+    ticket,
+    pr,
+    grants,
+    click,
+    checkHook,
+    synced,
+    comments,
+    buildRun,
+    reviewFindings,
+  };
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- assertions read the JSON freely
@@ -342,6 +358,25 @@ describe("POST /api/projects/{projectId}/merges (AI-388)", () => {
       t.host.listHeadChecks = async () => ({ items: headChecks, complete: true });
       expect(await body(await t.click())).toMatchObject({ merged: true, gateReasons: [] });
       expect(t.host.merges).toEqual([{ fullName: REPO, number: 7, sha: HEAD }]);
+    });
+
+    it("GivenTheMovedShouldFixIsStillRecorded_WhenAndyClicksMerge_ThenItMerges", async () => {
+      const t = await setup();
+      await t.buildRun({ headSha: HEAD, at, token: "t", tickets: ["AI-9"] });
+      t.reviewFindings.add({
+        projectId: "ai",
+        repo: REPO,
+        pullNumber: 7,
+        reviewer: "adversarial",
+        severity: "should-fix",
+        kind: "logic-error",
+        title: "moved to AI-9",
+        file: null,
+        headSha: HEAD,
+        recordedAt: "2026-12-13T15:20:00.000Z",
+      });
+      t.host.listHeadChecks = async () => ({ items: headChecks, complete: true });
+      expect(await body(await t.click())).toMatchObject({ merged: true, reasons: [] });
     });
 
     it("GivenNoMoveRecorded_WhenAndyClicksMerge_ThenTheFailedRunStillHoldsIt", async () => {
