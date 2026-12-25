@@ -12,11 +12,20 @@ export const QUESTION_FORMAT_LIMITS = {
   reason: 300,
 } as const;
 
+/**
+ * What answering with an option does to its ticket (AI-1221): `build` sends it to Up next, `close`
+ * moves it to Done. Only a build's leftover decision sets it; refine and drafts never do.
+ */
+export const ChoiceEffect = z.enum(["build", "close"]);
+export type ChoiceEffect = z.infer<typeof ChoiceEffect>;
+
 export const QuestionChoice = z.object({
   /** The option as Andy would answer it. */
   label: z.string().min(1),
   /** What choosing it does or costs. */
   consequence: z.string().min(1),
+  /** AI-1221: what picking it does to the ticket; absent on every other question. */
+  effect: ChoiceEffect.optional(),
 });
 export type QuestionChoice = z.infer<typeof QuestionChoice>;
 

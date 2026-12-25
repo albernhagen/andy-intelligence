@@ -1,5 +1,12 @@
-import type { HandOff, NewTicket, Ticket, WorkTracker } from "@andy/contracts";
-import { systemReasonOf } from "../needs-you-reason";
+import type {
+  HandOff,
+  HandOffDecision,
+  NewQuestion,
+  NewTicket,
+  Ticket,
+  WorkTracker,
+} from "@andy/contracts";
+import { questionsReason, systemReasonOf } from "../needs-you-reason";
 import { runHref, ticketHref } from "../workflow";
 import { log } from "./shared";
 
@@ -12,6 +19,10 @@ import { log } from "./shared";
  *   the plan, and moving the ticket to Done settles it. A separate ticket, not a flag on the
  *   build's ticket: a ticket holds one Needs-you flag, and the build's may already wait on Andy's
  *   merge (`merge_hold`).
+ * - a step only Andy can do that is a decision (AI-1221) is asked as an open question on its
+ *   ticket instead: the question, options that each build or close the ticket, and the build's
+ *   recommendation, so the inbox's Apply recommended covers it. A question the tracker refuses
+ *   falls back to "A step for you".
  * The step text is the agent's, untrusted: stored as ticket text only, never run.
  */
 
@@ -26,6 +37,40 @@ function titleOf(step: string): string {
   return line.length > TITLE_MAX ? `${line.slice(0, TITLE_MAX - 1)}…` : line;
 }
 
+/** Said where a leftover decision has no recommendation, so Andy knows none was left out. */
+export const NO_RECOMMENDATION =
+  "No recommendation: the build couldn't pick one, so this waits for your answer.";
+
+const EFFECT_WORDS = {
+  build: "sends this ticket to Up next to be built",
+  close: "moves this ticket to Done",
+} as const;
+
+/**
+ * The open question a leftover decision asks on its ticket. No cost rating: Autopilot leaves it to
+ * Andy (AI-1221, accepted answer: it never starts a paid run from an agent-made ticket); only his
+ * answer or his Apply recommended settles it.
+ */
+export function decisionQuestion(decision: HandOffDecision): NewQuestion {
+  const { recommendation } = decision;
+  const context = [decision.context, ...(recommendation ? [] : [NO_RECOMMENDATION])]
+    .filter((line) => line !== "")
+    .join("\n\n");
+  return {
+    text: decision.question,
+    options: decision.options.map((o) => o.label),
+    suggestedAnswer: recommendation?.answer ?? null,
+    context,
+    choices: decision.options.map((o) => ({
+      label: o.label,
+      consequence: `${o.consequence} (Picking it ${EFFECT_WORDS[o.effect]}.)`,
+      effect: o.effect,
+    })),
+    recommendation,
+    cost: null,
+  };
+}
+
 /** The follow-up ticket for one hand-off step. */
 export function handOffTicket(
   source: Pick<Ticket, "projectId" | "key" | "parentId">,
@@ -35,9 +80,11 @@ export function handOffTicket(
 ): NewTicket {
   const link = `[${source.key}](${ticketHref(source.projectId, source.key)})`;
   const run = `[its build task](${runHref(source.projectId, runId)})`;
-  const owner = handOff.onlyAndy
-    ? "It says only you can do this step, so it is yours: do it, then move this ticket to Done."
-    : "It says a later agent task can do this step. Move it to Up next to have it built, or drop it.";
+  const owner = handOff.decision
+    ? "It says only you can make this decision: answer its question. Each option says whether it builds this ticket or closes it."
+    : handOff.onlyAndy
+      ? "It says only you can do this step, so it is yours: do it, then move this ticket to Done."
+      : "It says a later agent task can do this step. Move it to Up next to have it built, or drop it.";
   const body = [
     `${run} for ${link} ended with a step it couldn't do in its run. ${owner}`,
     `**Step:** ${handOff.step}`,
@@ -51,6 +98,15 @@ export function handOffTicket(
     body,
   };
   if (!handOff.onlyAndy) return base;
+  // A decision's flag is its question, asked right after the ticket is made.
+  if (handOff.decision) {
+    return {
+      ...base,
+      overrides: { assignee: "me" },
+      needsAttention: true,
+      needsYouReason: questionsReason(at),
+    };
+  }
   return {
     ...base,
     overrides: { assignee: "me" },
@@ -70,7 +126,7 @@ export function handOffTicket(
  * recorded (a replayed report stops before it), so it reads nothing to de-duplicate.
  */
 export async function fileHandOffs(
-  tracker: Pick<WorkTracker, "createTicket">,
+  tracker: Pick<WorkTracker, "createTicket" | "askQuestion" | "updateTicket">,
   source: Pick<Ticket, "projectId" | "key" | "parentId">,
   runId: string,
   handOffs: readonly HandOff[],
@@ -89,9 +145,9 @@ export async function fileHandOffs(
         handOffTicket(source, runId, h, at),
         "system",
       );
-      lines.push(
-        `- ${made.key}: ${made.title} (${h.onlyAndy ? "yours, in Needs you" : "in Ideas"})`,
-      );
+      const asked = h.decision ? await askDecision(tracker, made, h, at) : false;
+      const where = !h.onlyAndy ? "in Ideas" : asked ? "a question for you" : "yours, in Needs you";
+      lines.push(`- ${made.key}: ${made.title} (${where})`);
     } catch (err) {
       log("ERROR", "hand-off ticket not filed", { runId, error: String(err) });
       unfiled.push(h);
@@ -115,4 +171,44 @@ export async function fileHandOffs(
         ]
       : []),
   ].join("\n");
+}
+
+/**
+ * Asks a leftover decision's question on its new ticket. When the tracker refuses it, the ticket
+ * gets the plain "A step for you" flag instead, so it never sits flagged for a question it lacks.
+ * Returns whether the question was asked.
+ */
+async function askDecision(
+  tracker: Pick<WorkTracker, "askQuestion" | "updateTicket">,
+  made: Ticket,
+  handOff: HandOff,
+  at: Date,
+): Promise<boolean> {
+  if (!handOff.decision) return false;
+  try {
+    await tracker.askQuestion(
+      made.projectId,
+      made.id,
+      decisionQuestion(handOff.decision),
+      "system",
+    );
+    return true;
+  } catch (err) {
+    log("ERROR", "hand-off decision not asked", { ticket: made.key, error: String(err) });
+    await tracker.updateTicket(
+      made.projectId,
+      made.id,
+      {
+        fields: {
+          needsYouReason: systemReasonOf(
+            "todo",
+            `A decision a build left for you: ${handOff.step}`,
+            at,
+          ),
+        },
+      },
+      "system",
+    );
+    return false;
+  }
 }
