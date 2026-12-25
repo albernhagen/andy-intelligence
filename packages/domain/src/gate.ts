@@ -307,6 +307,10 @@ export interface GateFacts {
   autopilot?: boolean;
   /** When the facts were read: a required check silent long enough is missing (AI-994). */
   now?: Date | undefined;
+  /** The build run's review deferral (AI-982, ADR-0481), if any: see `afterDeferral`. */
+  deferral?: HeadDeferral | null | undefined;
+  /** The head the checks were read on; a deferral counts only for this head. */
+  headSha?: string | undefined;
 }
 
 export interface GateDecision {
@@ -338,13 +342,57 @@ const reviewPasses = (c: HeadCheck) => c.status === "completed" && c.conclusion 
  * passed. When every run has the host's id (given in creation order) and one known reporter, only
  * the newest counts; otherwise all of them do, so a run that can't be placed, or another
  * reporter's run of the same name, can't hide a failure. Review checks
- * never use this: a re-run review agent can't clear a failed review.
+ * never use this: a re-run review agent can't clear a failed review (only a recorded move of
+ * its findings to follow-up tickets can: `afterDeferral`).
  */
 export function newestRuns(found: HeadCheck[]): HeadCheck[] {
   const source = found[0]?.sourceId ?? null;
   if (found.length < 2 || source === null) return found;
   if (found.some((c) => !c.id || c.sourceId !== source)) return found;
   return [found.reduce((a, b) => ((b.id ?? 0) > (a.id ?? 0) ? b : a))];
+}
+
+/** A head's review deferral that `assessChecks` honours: its head, when the move happened. */
+export interface HeadDeferral {
+  headSha: string;
+  at: string;
+  tickets: readonly string[];
+}
+
+/**
+ * AI-1235: the adversarial review runs the gate judges once the platform moved this head's
+ * findings to follow-up tickets (AI-982, ADR-0481). Only runs that completed after the move
+ * count, so the run that failed before it stops holding the PR, and any failure after it still
+ * blocks. Every run counts (today's rule) unless the deferral names this head, filed at least one
+ * ticket and has a readable time. A run with no readable completion time still counts, so a run
+ * that can't be placed can't hide a failure. No run after the move: the review is pending.
+ */
+export function afterDeferral(
+  found: HeadCheck[],
+  deferral: HeadDeferral | null | undefined,
+  headSha: string | undefined,
+): HeadCheck[] {
+  if (!deferral || !headSha || deferral.headSha !== headSha || deferral.tickets.length === 0) {
+    return found;
+  }
+  const at = Date.parse(deferral.at);
+  if (Number.isNaN(at)) return found;
+  return found.filter((c) => {
+    const done = Date.parse(c.completedAt ?? "");
+    return Number.isNaN(done) || done > at;
+  });
+}
+
+/** The runs of one wanted check that count: CI's newest (AI-1090), reviews all of them. */
+function judgedRuns(
+  name: string,
+  runs: HeadCheck[],
+  deferral?: { deferral: HeadDeferral | null | undefined; headSha: string | undefined },
+): HeadCheck[] {
+  if (!REVIEW_CHECKS.includes(name)) return newestRuns(runs);
+  // AI-1235: only the adversarial review's findings move to follow-up tickets (ADR-0481).
+  if (name !== "adversarial-review" || !deferral) return runs;
+  return afterDeferral(runs, deferral.deferral, deferral.headSha);
 }
 
 /**
@@ -354,7 +402,12 @@ export function newestRuns(found: HeadCheck[]): HeadCheck[] {
  * `required_check_missing` rather than pending (AI-994); it still blocks the merge. A code
  * scanning tool the rules name counts only once its run is on the head (AI-1124).
  */
-export function assessChecks(listed: RequiredCheck[], checks: Listing<HeadCheck>, now?: Date) {
+export function assessChecks(
+  listed: RequiredCheck[],
+  checks: Listing<HeadCheck>,
+  now?: Date,
+  deferral?: { deferral: HeadDeferral | null | undefined; headSha: string | undefined },
+) {
   const reasons: GateReason[] = [];
   // AI-1124: a code scanning tool counts once its check run is on the head.
   const required = judgedRequired(listed, checks.items);
@@ -387,7 +440,7 @@ export function assessChecks(listed: RequiredCheck[], checks: Listing<HeadCheck>
           ? c.sourceId === want.sourceId && c.sourceId !== null
           : want.sourceId === null || c.sourceId === want.sourceId),
     );
-    const found = isReview ? runs : newestRuns(runs);
+    const found = judgedRuns(want.name, runs, deferral);
     if (found.length === 0 || found.some((c) => c.status !== "completed")) {
       pending = true;
       continue;
@@ -421,7 +474,10 @@ export function decideGate(facts: GateFacts): GateDecision {
   if (facts.syncPending) reasons.push("sync_pending");
   const stray = facts.ticketType === "spike" ? outsideDocs(facts.files.items) : [];
   if (stray.length > 0) reasons.push("spike_outside_docs");
-  const checks = assessChecks(facts.required, facts.checks, facts.now);
+  const checks = assessChecks(facts.required, facts.checks, facts.now, {
+    deferral: facts.deferral,
+    headSha: facts.headSha,
+  });
   reasons.push(...checks.reasons);
   return {
     wouldAutoMerge: reasons.length === 0,
