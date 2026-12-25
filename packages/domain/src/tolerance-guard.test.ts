@@ -93,11 +93,12 @@ describe("lowerTolerance", () => {
 
 describe("toleranceGuardDecision", () => {
   const project = {
-    autoBuildMaxSize: "M",
-    toleranceRisk: "low",
-    toleranceConfidence: "medium",
+    autoBuildMaxSize: "M" as const,
+    toleranceRisk: "low" as const,
+    toleranceConfidence: "medium" as const,
     toleranceDrop: null,
-  } as const;
+    outcomeLimits: {},
+  };
 
   it("GivenNoWeekOrNoNumbers_WhenDecided_ThenNothing", () => {
     expect(toleranceGuardDecision(project, null)).toEqual({ act: false, why: "no_week" });
@@ -230,6 +231,44 @@ describe("ToleranceGuard", () => {
     expect(after.toleranceDrop).toMatchObject({ week: WEEK, previous: null, ticketId: null });
     expect(await rows()).toEqual([]);
     // The same week's check doesn't drop it again after the restore.
+    expect(await guard.pass()).toEqual([{ projectId: project.id, outcome: "skipped" }]);
+    expect((await read()).autoBuildMaxSize).toBe("M");
+  });
+
+  it("GivenTwoDropsOnOneRow_WhenAndyPressesRestore_ThenTheLogMarksBothRestored", async () => {
+    await guard.pass();
+    week = { start: "2026-12-21T00:00:00.000Z", outcomes: { ...crossed, reverts: v(2) } };
+    await guard.pass();
+    expect((await read()).toleranceDropLog).toEqual([
+      { week: WEEK, outcomes: ["fixTasksPerPr"], restored: false, first: true },
+      {
+        week: "2026-12-21T00:00:00.000Z",
+        outcomes: ["fixTasksPerPr", "reverts"],
+        restored: false,
+        first: false,
+      },
+    ]);
+    const [row] = await rows();
+    await guard.restore(project.id, row!.id, OWNER);
+    expect((await read()).toleranceDropLog.map((r) => r.restored)).toEqual([true, true]);
+  });
+
+  it("GivenARowAndyKept_WhenALaterRowIsRestored_ThenOnlyTheLaterDropIsMarkedRestored", async () => {
+    await guard.pass();
+    const [kept] = await rows();
+    await tracker.updateTicket(project.id, kept!.id, { fields: { needsAttention: false } }, OWNER);
+    week = { start: "2026-12-21T00:00:00.000Z", outcomes: crossed };
+    await guard.pass();
+    const [later] = await rows();
+    await guard.restore(project.id, later!.id, OWNER);
+    expect((await read()).toleranceDropLog.map((r) => [r.first, r.restored])).toEqual([
+      [true, false],
+      [true, true],
+    ]);
+  });
+
+  it("GivenAChangedLimit_WhenTheWeeklyCheckRuns_ThenItChecksAgainstTheChangedLimit", async () => {
+    await tracker.updateProject(project.id, { outcomeLimits: { fixTasksPerPr: 3 } });
     expect(await guard.pass()).toEqual([{ projectId: project.id, outcome: "skipped" }]);
     expect((await read()).autoBuildMaxSize).toBe("M");
   });

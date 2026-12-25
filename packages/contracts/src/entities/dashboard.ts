@@ -2,7 +2,7 @@ import { z } from "zod";
 import { ChangeRecord } from "./change-records";
 import { Id, RunStep, Size, Stage, Timestamp } from "./common";
 import { QuotaDelta } from "./cost";
-import { DispatchDecision } from "./dispatch-caps";
+import { DispatchDecision, GuardedOutcome } from "./dispatch-caps";
 import { STALL_LINES_MAX, StallLine } from "./stall";
 
 /**
@@ -319,3 +319,73 @@ export const Dashboard = z.object({
   idle: z.array(ProjectIdle).default([]),
 });
 export type Dashboard = z.infer<typeof Dashboard>;
+
+/**
+ * Finished UTC weeks the tolerance limits review covers (AI-1250).
+ * @public Used by @andy/domain through `exports.gen.ts`, which knip doesn't follow.
+ */
+export const TOLERANCE_REVIEW_WEEKS = 12;
+/**
+ * Project-weeks with a value a limit needs before the review recommends anything for it.
+ * @public Used by @andy/domain through `exports.gen.ts`, which knip doesn't follow.
+ */
+export const TOLERANCE_REVIEW_MIN_WEEKS = 8;
+
+/** What the review recommends for one limit; `limit` is the one in force for `keep`. */
+export const ToleranceLimitRecommendation = z.object({
+  action: z.enum(["keep", "change"]),
+  limit: z.number().nonnegative(),
+  why: z.string().max(400),
+});
+export type ToleranceLimitRecommendation = z.infer<typeof ToleranceLimitRecommendation>;
+
+/** One limit's review: its numbers over the weeks, and a recommendation once there is data. */
+export const ToleranceLimitReview = z.object({
+  outcome: GuardedOutcome,
+  /** The number's name, as Weekly outcomes shows it. */
+  label: z.string(),
+  /** Which side of the limit is worse. */
+  worse: z.enum(["below", "above"]),
+  /** A share from 0 to 1, shown as a percent. */
+  share: z.boolean(),
+  /** The limit in force on every covered project; null when projects differ. */
+  current: z.number().nonnegative().nullable(),
+  /** Project-weeks with a value; a partial or capped read has none. */
+  weeksWithValue: z.number().int().nonnegative(),
+  /** Project-weeks whose value crossed the project's limit. */
+  crossings: z.number().int().nonnegative(),
+  /** The projects with a crossing, by key, with how many weeks crossed. */
+  crossedIn: z.array(z.object({ key: z.string(), weeks: z.number().int().positive() })),
+  /** Tolerance drops in the weeks that this limit's crossing caused. */
+  drops: z.number().int().nonnegative(),
+  /** Of those drops, the ones Andy restored afterwards. */
+  restores: z.number().int().nonnegative(),
+  /** Null: less than `TOLERANCE_REVIEW_MIN_WEEKS` weeks with a value, so nothing is recommended. */
+  recommendation: ToleranceLimitRecommendation.nullable(),
+});
+export type ToleranceLimitReview = z.infer<typeof ToleranceLimitReview>;
+
+/**
+ * The tolerance limits review (AI-1250): each guarded limit against the last 12 finished UTC
+ * weeks of the projects' weekly outcome numbers (AI-1067) and the drops the guard logged.
+ * Computed on read; nothing changes until Andy accepts a recommendation.
+ */
+export const ToleranceLimitsReview = z.object({
+  /** Monday 00:00 UTC of the first week, and of the week after the last. */
+  from: Timestamp,
+  to: Timestamp,
+  minWeeks: z.number().int().positive(),
+  /** Keys of the projects covered, at most the dashboard's cap. */
+  projects: z.array(z.string()),
+  /** True when some projects were left out by the cap. */
+  partial: z.boolean(),
+  limits: z.array(ToleranceLimitReview),
+});
+export type ToleranceLimitsReview = z.infer<typeof ToleranceLimitsReview>;
+
+/** Accepting one limit's recommendation: the limit shown, checked against a fresh review. */
+export const AcceptToleranceLimit = z.object({
+  outcome: GuardedOutcome,
+  limit: z.number().nonnegative().max(100),
+});
+export type AcceptToleranceLimit = z.infer<typeof AcceptToleranceLimit>;

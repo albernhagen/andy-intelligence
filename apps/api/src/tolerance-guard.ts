@@ -1,7 +1,18 @@
 import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
-import { Ticket } from "@andy/contracts";
-import { dashboardWindow, ToleranceGuard, type DashboardReader } from "@andy/domain";
+import {
+  AcceptToleranceLimit,
+  GuardedOutcome,
+  Ticket,
+  ToleranceLimitsReview,
+} from "@andy/contracts";
+import {
+  dashboardWindow,
+  ToleranceGuard,
+  ToleranceReview,
+  type DashboardReader,
+} from "@andy/domain";
 import { actorOf, type AuthEnv } from "./auth";
+import type { ProjectAccess } from "./project-access";
 import type { RouteModule, Services } from "./services";
 
 /**
@@ -56,13 +67,64 @@ const restoreRoute = createRoute({
   },
 });
 
-export function registerToleranceRoutes(app: OpenAPIHono<AuthEnv>, guard: () => ToleranceGuard) {
+/** The tolerance limits review (AI-1250): read on request from the Insights numbers. */
+export function toleranceReview(s: Pick<Services, "tracker" | "dashboard" | "now">) {
+  return new ToleranceReview({ tracker: s.tracker, dashboard: s.dashboard, now: s.now });
+}
+
+const reviewRoute = createRoute({
+  security: [{ bearer: [] }],
+  method: "get",
+  path: "/api/tolerance-review",
+  responses: {
+    200: ok(ToleranceLimitsReview, "Each outcome limit over the last 12 finished weeks"),
+  },
+});
+
+const acceptRoute = createRoute({
+  security: [{ bearer: [] }],
+  method: "post",
+  path: "/api/tolerance-review/accept",
+  request: { body: { content: { "application/json": { schema: AcceptToleranceLimit } } } },
+  responses: {
+    200: ok(
+      z.object({ outcome: GuardedOutcome, limit: z.number(), projects: z.array(z.string()) }),
+      "The limit changed on every covered project",
+    ),
+    400: ok(ErrorBody, "Invalid request"),
+    403: ok(ErrorBody, "Not allowed"),
+    422: ok(ErrorBody, "The review no longer recommends this change"),
+  },
+});
+
+export function registerToleranceRoutes(
+  app: OpenAPIHono<AuthEnv>,
+  guard: () => ToleranceGuard,
+  review: () => ToleranceReview,
+  access: ProjectAccess,
+) {
   app.openapi(restoreRoute, async (c) => {
     const { projectId, ticketId } = c.req.valid("param");
     return c.json(await guard().restore(projectId, ticketId, actorOf(c.get("identity"))), 200);
+  });
+  app.openapi(reviewRoute, async (c) => {
+    const actor = actorOf(c.get("identity"));
+    const { review: got } = await review().read((id) => access.canRead(actor, id), actor);
+    return c.json(got, 200);
+  });
+  app.openapi(acceptRoute, async (c) => {
+    const actor = actorOf(c.get("identity"));
+    const { outcome, limit } = c.req.valid("json");
+    const done = await review().accept(outcome, limit, actor, (id) => access.canRead(actor, id));
+    return c.json(done, 200);
   });
 }
 
 /** Listed in `api-routes.ts` (AI-145). */
 export const apiRoutes: RouteModule = (app, s) =>
-  registerToleranceRoutes(app, () => toleranceGuard(s));
+  registerToleranceRoutes(
+    app,
+    () => toleranceGuard(s),
+    () => toleranceReview(s),
+    s.deps.projectAccess,
+  );

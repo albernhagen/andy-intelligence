@@ -84,6 +84,49 @@ export const ToleranceDrop = z.object({
 });
 export type ToleranceDrop = z.infer<typeof ToleranceDrop>;
 
+/**
+ * The weekly outcome numbers the guard has a limit for (AI-1069): the ones that say agent work
+ * didn't hold up.
+ */
+export const GuardedOutcome = z.enum([
+  "cleanMergeShare",
+  "fixTasksPerPr",
+  "postDeployFailures",
+  "reverts",
+]);
+export type GuardedOutcome = z.infer<typeof GuardedOutcome>;
+
+/**
+ * A project's changed outcome limits (AI-1250): written only by an accepted limits review
+ * recommendation. A number left out keeps the code's starting limit (ADR-0567).
+ */
+export const OutcomeLimits = z
+  .object({
+    cleanMergeShare: z.number().min(0).max(1),
+    fixTasksPerPr: z.number().nonnegative().max(100),
+    postDeployFailures: z.number().nonnegative().max(100),
+    reverts: z.number().nonnegative().max(100),
+  })
+  .partial();
+export type OutcomeLimits = z.infer<typeof OutcomeLimits>;
+
+/** Drops one project's log keeps, newest last (ADR-0028); 26 covers half a year of weeks. */
+export const TOLERANCE_DROP_LOG_MAX = 26;
+
+/**
+ * One Tolerance drop the weekly guard made (AI-1250), for the limits review: its outcome week,
+ * the numbers whose limit it crossed, and whether Andy's Restore set it back afterwards. Only
+ * drops that lowered the Tolerance are logged; a project already at its lowest has none.
+ */
+export const ToleranceDropRecord = z.object({
+  week: Timestamp,
+  outcomes: z.array(GuardedOutcome).max(GuardedOutcome.options.length),
+  restored: z.boolean(),
+  /** The drop opened a new Needs-you row; a Restore marks this one and the later ones restored. */
+  first: z.boolean(),
+});
+export type ToleranceDropRecord = z.infer<typeof ToleranceDropRecord>;
+
 /** Spread into `Project`; the defaults cover documents older than the fields. */
 export const projectDispatchFields = {
   /** Runs in flight the project may have, of any step (Andy's dial, ADR-0079). */
@@ -121,6 +164,10 @@ export const projectDispatchFields = {
   toleranceConfidence: Confidence.default("medium"),
   /** AI-1069: the weekly outcome guard's last drop; null until its first. Never a setting. */
   toleranceDrop: ToleranceDrop.nullable().default(null),
+  /** AI-1250: the guard's drops, oldest first, for the limits review. Never a setting. */
+  toleranceDropLog: z.array(ToleranceDropRecord).max(TOLERANCE_DROP_LOG_MAX).default([]),
+  /** AI-1250: outcome limits changed from the code's starting ones by an accepted review. */
+  outcomeLimits: OutcomeLimits.default({}),
   /** Written only by the build dispatcher; null until its first decision. */
   lastDispatch: LastDispatch.nullable().default(null),
 };
@@ -140,5 +187,7 @@ export const projectDispatchPatch = {
   toleranceRisk: Risk.optional(),
   toleranceConfidence: Confidence.optional(),
   toleranceDrop: ToleranceDrop.nullable().optional(),
+  toleranceDropLog: z.array(ToleranceDropRecord).max(TOLERANCE_DROP_LOG_MAX).optional(),
+  outcomeLimits: OutcomeLimits.optional(),
   lastDispatch: LastDispatch.nullable().optional(),
 };

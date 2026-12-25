@@ -67,3 +67,43 @@ describe("POST /api/projects/:id/tickets/:ticketId/restore-tolerance", () => {
     expect((await restore(row.id, null)).status).toBe(401);
   });
 });
+
+describe("GET /api/tolerance-review and POST /api/tolerance-review/accept (AI-1250)", () => {
+  it("GivenAQuietProject_WhenReviewed_ThenNoLimitChangeIsRecommendedAndAcceptingIsRefused", async () => {
+    const { tracker, project, call } = await setup();
+    const res = await call("/api/tolerance-review");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      projects: string[];
+      minWeeks: number;
+      limits: { outcome: string; recommendation: { action: string } | null }[];
+    };
+    expect(body.projects).toEqual(["AI"]);
+    expect(body.minWeeks).toBe(8);
+    expect(body.limits.map((l) => l.outcome)).toEqual([
+      "cleanMergeShare",
+      "fixTasksPerPr",
+      "postDeployFailures",
+      "reverts",
+    ]);
+    // Nothing merged: no share or ratio to review. No failures or reverts: 12 weeks of 0, kept.
+    expect(body.limits.map((l) => l.recommendation?.action ?? null)).toEqual([
+      null,
+      null,
+      "keep",
+      "keep",
+    ]);
+    const accept = await call("/api/tolerance-review/accept", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ outcome: "reverts", limit: 2 }),
+    });
+    expect(accept.status).toBe(422);
+    expect((await tracker.getProject(project.id))!.outcomeLimits).toEqual({});
+  });
+
+  it("GivenNoSignIn_WhenReviewed_Then401", async () => {
+    const { call } = await setup();
+    expect((await call("/api/tolerance-review", {}, null)).status).toBe(401);
+  });
+});

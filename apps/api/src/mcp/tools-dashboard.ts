@@ -1,5 +1,10 @@
-import { DASHBOARD_DEFAULT_WEEKS, DASHBOARD_MAX_WEEKS, Project } from "@andy/contracts";
-import { FACTORY_CI_FIRST_TRY_TARGET, dashboardWindow } from "@andy/domain";
+import {
+  AcceptToleranceLimit,
+  DASHBOARD_DEFAULT_WEEKS,
+  DASHBOARD_MAX_WEEKS,
+  Project,
+} from "@andy/contracts";
+import { FACTORY_CI_FIRST_TRY_TARGET, ToleranceReview, dashboardWindow } from "@andy/domain";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { Run, ToolDeps } from "./tool-deps";
@@ -8,10 +13,12 @@ import type { Run, ToolDeps } from "./tool-deps";
  * Dashboards and DORA metrics over MCP (AI-295: Parity). `dashboard` reads through the same
  * readers as the Dashboards routes: GET /api/dashboard without a project; with one,
  * GET /api/projects/:id/dashboard and GET /api/projects/:id/dora together. Read-only.
+ * `tolerance_review` and `accept_tolerance_limit` are the tolerance limits review (AI-1250), the
+ * same reads and write as GET /api/tolerance-review and POST /api/tolerance-review/accept.
  */
 export function registerDashboardTools(
   server: McpServer,
-  deps: Pick<ToolDeps, "dashboard" | "dora" | "now" | "projectAccess" | "actor">,
+  deps: Pick<ToolDeps, "dashboard" | "dora" | "now" | "projectAccess" | "actor" | "tracker">,
   run: Run,
 ): void {
   const { dashboard, dora } = deps;
@@ -60,5 +67,27 @@ export function registerDashboardTools(
         ]);
         return { dashboard: delivery, dora: metrics };
       }),
+  );
+  const review = new ToleranceReview({ tracker: deps.tracker, dashboard, now });
+  const canRead = (id: string) => deps.projectAccess.canRead(deps.actor, id);
+  server.registerTool(
+    "tolerance_review",
+    {
+      description:
+        "The tolerance limits review, as on Insights: for each of the four weekly outcome limits the Tolerance guard drops on (clean merge share, fix tasks per PR, post-deploy failures, reverts), over the last 12 finished UTC weeks of every project you can read: weeks with a value (a partial or capped read has none), weeks that crossed it and in which projects, the Tolerance drops it caused and how many Andy restored, and, once it has `minWeeks` weeks with a value, a recommendation to keep it or change it to `limit`. Read-only: nothing changes until Andy accepts.",
+      inputSchema: {},
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    () => run(async () => (await review.read(canRead, deps.actor)).review),
+  );
+  server.registerTool(
+    "accept_tolerance_limit",
+    {
+      description:
+        "Accept one limit's recommendation from `tolerance_review`: changes only that limit, on every project the review covered, to the recommended `limit`. Needs change_project_settings on each; refused, changing nothing, when a fresh review no longer recommends that change.",
+      inputSchema: AcceptToleranceLimit.shape,
+      annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    ({ outcome, limit }) => run(() => review.accept(outcome, limit, deps.actor, canRead)),
   );
 }
