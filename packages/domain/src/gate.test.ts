@@ -466,6 +466,85 @@ describe("decideGate", () => {
     ]);
   });
 
+  // AI-1235: PR 1152's adversarial review failed, its findings moved to AI-1234, then it passed.
+  describe("after the review's findings moved to follow-up tickets", () => {
+    const at = "2026-12-24T21:26:56.000Z";
+    const before = "2026-12-24T21:23:00.000Z";
+    const after = "2026-12-24T21:27:30.000Z";
+    const deferral = { headSha: "head1", at, tickets: ["AI-1234"] };
+    const adversarial = (completedAt: string | null, conclusion: "success" | "failure") =>
+      run("adversarial-review", null, { completedAt, conclusion });
+    const judge = (items: HeadCheck[], over: Partial<GateFacts> = {}) =>
+      decideGate(facts({ checks: { items, complete: true }, deferral, headSha: "head1", ...over }));
+    const failedThenPassed = [
+      check("check"),
+      adversarial(before, "failure"),
+      adversarial(after, "success"),
+      check("security-review"),
+    ];
+
+    it("GivenAFailedRunBeforeTheMoveAndAPassAfter_WhenDecided_ThenTheReviewPasses", () => {
+      const decision = judge(failedThenPassed);
+      expect(decision.reasons).toEqual([]);
+      expect(decision.failedReviews).toEqual([]);
+    });
+
+    it("GivenNoDeferral_WhenAReviewFailedThenPassedOnTheSameHead_ThenStillFailed", () => {
+      const decision = judge(failedThenPassed, { deferral: null });
+      expect(decision.reasons).toEqual(["checks_failed"]);
+      expect(decision.failedReviews).toEqual(["adversarial-review"]);
+    });
+
+    it("GivenADeferralForAnOlderHead_WhenDecided_ThenEveryRunStillCounts", () => {
+      expect(judge(failedThenPassed, { headSha: "head2" }).reasons).toEqual(["checks_failed"]);
+    });
+
+    it("GivenADeferralThatFiledNoTicket_WhenDecided_ThenEveryRunStillCounts", () => {
+      const empty = { ...deferral, tickets: [] };
+      expect(judge(failedThenPassed, { deferral: empty }).reasons).toEqual(["checks_failed"]);
+    });
+
+    it("GivenADeferralWithAnUnreadableTime_WhenDecided_ThenEveryRunStillCounts", () => {
+      const bad = { ...deferral, at: "soon" };
+      expect(judge(failedThenPassed, { deferral: bad }).reasons).toEqual(["checks_failed"]);
+    });
+
+    it("GivenARunThatFailedAfterTheMove_WhenDecided_ThenStillFailed", () => {
+      const items = [
+        check("check"),
+        adversarial(after, "success"),
+        adversarial("2026-12-24T21:40:00.000Z", "failure"),
+        check("security-review"),
+      ];
+      expect(judge(items).failedReviews).toEqual(["adversarial-review"]);
+    });
+
+    it("GivenAFailedRunWithNoCompletionTime_WhenDecided_ThenItStillCounts", () => {
+      const items = [
+        check("check"),
+        adversarial(null, "failure"),
+        adversarial(after, "success"),
+        check("security-review"),
+      ];
+      expect(judge(items).reasons).toEqual(["checks_failed"]);
+    });
+
+    it("GivenNoRunSinceTheMove_WhenDecided_ThenTheReviewIsPending", () => {
+      const items = [check("check"), adversarial(before, "failure"), check("security-review")];
+      expect(judge(items).reasons).toEqual(["checks_pending"]);
+    });
+
+    it("GivenTheSecurityReviewFailedThenPassed_WhenDecided_ThenStillFailed", () => {
+      const items = [
+        check("check"),
+        adversarial(after, "success"),
+        run("security-review", null, { completedAt: before, conclusion: "failure" }),
+        run("security-review", null, { completedAt: after }),
+      ];
+      expect(judge(items).failedReviews).toEqual(["security-review"]);
+    });
+  });
+
   it("GivenAFailingRequiredCheck_WhenDecided_ThenFailedAndCiFailedSet", () => {
     const checks = {
       items: [check("check", "failure"), check("adversarial-review"), check("security-review")],

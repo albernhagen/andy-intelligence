@@ -1,4 +1,5 @@
 import {
+  PR_FIX_EMPTY,
   WorkTrackerError,
   InMemoryCodeHost,
   InMemoryFileLeaseStore,
@@ -73,7 +74,9 @@ describe("PullRequestGate merge_hold flag (AI-891)", () => {
   const ticketNow = async (t: Ticket) => (await tracker.getTicket(projectId, t.id))!;
 
   /** A ticket in review with a build agent's open PR that changes a core script. */
-  async function heldPr(checks: HeadCheck[]): Promise<{ ticket: Ticket; pr: PullRequest }> {
+  async function heldPr(
+    checks: HeadCheck[],
+  ): Promise<{ ticket: Ticket; pr: PullRequest; runId: string }> {
     const created = await tracker.createTicket(projectId, { type: "chore", title: "Bump" }, "andy");
     const ticket = await tracker.updateTicket(
       projectId,
@@ -125,7 +128,7 @@ describe("PullRequestGate merge_hold flag (AI-891)", () => {
       checks: { items: checks, complete: true },
       commits: { items: [], complete: true },
     });
-    return { ticket, pr };
+    return { ticket, pr, runId: run.id };
   }
 
   const pushed = (pr: PullRequest, sha: string, checks: HeadCheck[]): CodeHostEvent => {
@@ -187,6 +190,40 @@ describe("PullRequestGate merge_hold flag (AI-891)", () => {
       /^PR #744 is green and only you merge it \(protected_path\): scripts\/executor-publish\.mjs\./,
     );
     expect(host.merges).toEqual([]);
+  });
+
+  // AI-1235: a review that failed before its findings moved to follow-up tickets stops counting.
+  describe("a review that failed before its findings moved to follow-up tickets", () => {
+    const at = "2026-12-13T15:30:00.000Z";
+    const head = "a".repeat(40);
+    const review = (completedAt: string, conclusion: "success" | "failure"): HeadCheck => ({
+      ...check("adversarial-review", conclusion),
+      completedAt,
+    });
+    const checks = () => [
+      check("check"),
+      check("security-review"),
+      review("2026-12-13T15:20:00.000Z", "failure"),
+      review("2026-12-13T15:35:00.000Z", "success"),
+    ];
+
+    it("GivenTheMoveIsRecordedOnThisHead_WhenAssessed_ThenThePrIsGreen", async () => {
+      const { ticket, pr, runId } = await heldPr(checks());
+      const deferral = { headSha: head, at, token: "t", tickets: ["AI-9"] };
+      await runs.update(runId, { prFix: { ...PR_FIX_EMPTY, deferral } }, ["succeeded"]);
+
+      await gate().apply(pushed(pr, head, checks()), await project());
+
+      expect((await ticketNow(ticket)).needsYouReason).toMatchObject({ cause: "merge_hold" });
+    });
+
+    it("GivenNoMoveRecorded_WhenAssessed_ThenTheFailedRunStillHoldsThePr", async () => {
+      const { ticket, pr } = await heldPr(checks());
+
+      await gate().apply(pushed(pr, head, checks()), await project());
+
+      expect((await ticketNow(ticket)).needsAttention).toBe(false);
+    });
   });
 
   it("GivenAFlaggedPr_WhenANewHeadFailsThenGoesGreen_ThenTheFlagLeavesAndComesBack", async () => {
