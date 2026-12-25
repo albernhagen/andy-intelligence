@@ -131,6 +131,21 @@ export function isInFlight(run: Pick<Run, "status" | "deadline">, now: Date): bo
 }
 
 /**
+ * A run still queued or running after its deadline (its step's time cap, ADR-0028): the watchdog
+ * hasn't settled it, so it is stuck, not in flight (AI-1246). No deadline: never past it.
+ */
+export function isPastDeadline(
+  run: { status: string; deadline?: string | null | undefined },
+  now: Date,
+): boolean {
+  return (
+    (run.status === "queued" || run.status === "running") &&
+    !!run.deadline &&
+    Date.parse(run.deadline) <= now.getTime()
+  );
+}
+
+/**
  * A run that reached an executor: dispatched to the cloud executor. Per-ticket run caps count
  * these: each one may have spent quota.
  */

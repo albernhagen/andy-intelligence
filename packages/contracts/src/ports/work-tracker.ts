@@ -206,7 +206,10 @@ export const TicketSummary = z.object({
     status: true,
     startedAt: true,
     createdAt: true,
-  }).nullable(),
+  })
+    // AI-1246: its time cap, so a task past it shows as stuck, not running. Absent: not read.
+    .extend({ deadline: Run.shape.deadline.optional() })
+    .nullable(),
   /** The latest `pr_linked` event's pull request; null when none (or not looked up). */
   pullRequest: PullRequestLink.nullable(),
   /** Resolved at read time (ADR-0082). */

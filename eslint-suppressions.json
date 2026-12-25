@@ -468,11 +468,6 @@
       "count": 1
     }
   },
-  "apps/web/src/components/WorkflowStrip.tsx": {
-    "complexity": {
-      "count": 1
-    }
-  },
   "apps/web/src/components/board/BoardCard.tsx": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1

@@ -12,10 +12,11 @@ import {
   type Ticket,
   type TicketEvent,
   type Workflow,
+  type WorkflowDo,
   type WorkflowRunning,
 } from "@andy/contracts";
 import { currentMilestones } from "./auto-plan";
-import { isInFlight } from "./dispatch-caps";
+import { isInFlight, isPastDeadline } from "./dispatch-caps";
 import { needsYouAdvice, type NeedsYouAdvice } from "./needs-you-reason";
 import { openBlockerKeys } from "./status-line";
 import {
@@ -69,7 +70,7 @@ export interface TicketWorkflowInput {
    * The run in flight, if any. `status` when known (the board's latest run may have ended): only a
    * queued or running refine makes the ticket Working (Refining), as on the board.
    */
-  run: (RunningFact & { step: string; status?: string }) | null;
+  run: (RunningFact & { step: string; status?: string; deadline?: string | null }) | null;
   /** The latest linked PR. */
   pr: { number: number; url: string; state: string } | null;
   /** Open blockers' keys. */
@@ -102,14 +103,54 @@ const RUN_WORDS: Record<string, string> = {
   fix: "Fixing failed checks",
 };
 
+/** Each step's task in plain words, for "the refine task" and "Refine paused" (AI-1246). */
+const STEP_NOUNS: Record<string, string> = {
+  refine: "refine",
+  plan: "plan",
+  build: "build",
+  review: "review",
+  verify: "post-deploy check",
+  sync: "update from main",
+  fix: "fix",
+};
+/** A step's task in plain words ("update from main" for `sync`); the Now strip's stuck reason too. */
+export const stepNoun = (step: string) => STEP_NOUNS[step] ?? step;
+const capitalized = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** The steps Restart takes in place; others link to their task. */
+const RESTARTABLE: ReadonlySet<string> = new Set<WorkflowDo>(["refine", "build"]);
+
 /** A refine run that is queued or running; a run with no status is in flight by its caller. */
 function refineInFlight(run: TicketWorkflowInput["run"]): boolean {
   if (run?.step !== "refine") return false;
   return run.status === undefined || isRefining({ step: run.step, status: run.status });
 }
 
+/**
+ * The task line: running; paused while the ticket waits on Andy's answer; stuck once the task is
+ * queued or running past its deadline, its step's time cap (AI-1246).
+ */
+function runningLine(t: TicketWorkflowInput, now: Date): WorkflowRunning | null {
+  if (!t.run) return null;
+  const since = t.run.since;
+  const href = runHref(t.projectId, t.run.runId);
+  const noun = capitalized(stepNoun(t.run.step));
+  if (t.openQuestions > 0) {
+    return { label: `${noun} paused: waits on your answer`, since, href, state: "paused" };
+  }
+  if (isPastDeadline({ status: t.run.status ?? "running", deadline: t.run.deadline }, now)) {
+    return { label: `${noun} stuck past its time cap (agent task)`, since, href, state: "stuck" };
+  }
+  return {
+    label: `${RUN_WORDS[t.run.step] ?? "Running"} (agent task)`,
+    since,
+    href,
+    state: "running",
+  };
+}
+
 /** The workflow of one (non-epic) ticket. Pure. */
-export function ticketWorkflow(t: TicketWorkflowInput, _now: Date): Workflow {
+export function ticketWorkflow(t: TicketWorkflowInput, now: Date): Workflow {
   const here = ticketHref(t.projectId, t.key);
   const shown = {
     stage: t.stage,
@@ -119,15 +160,14 @@ export function ticketWorkflow(t: TicketWorkflowInput, _now: Date): Workflow {
   const stage = shownStage(shown);
   const current = stage === "cancelled" ? "done" : stage;
   const sub = workingStep(shown);
-  const running: WorkflowRunning | null = t.run
-    ? {
-        label: `${RUN_WORDS[t.run.step] ?? "Running"} (agent task)`,
-        since: t.run.since,
-        href: runHref(t.projectId, t.run.runId),
-      }
-    : null;
+  const running = runningLine(t, now);
+  // A paused or stuck task names itself under Working, not "Refining" (AI-1246).
+  const detail =
+    t.run && running && running.state !== "running"
+      ? `${capitalized(stepNoun(t.run.step))} ${running.state}`
+      : null;
   const w = (s: Omit<WorkflowShape, "current">) =>
-    withWorkingDetail(workflowFrom(TICKET_STEPS, { current, running, ...s }), sub);
+    withWorkingDetail(workflowFrom(TICKET_STEPS, { current, running, ...s }), sub, detail);
   if (t.stage === "done" && !t.archived && t.verification === "not_verified") {
     return w({
       actor: "nobody",
@@ -170,6 +210,18 @@ export function ticketWorkflow(t: TicketWorkflowInput, _now: Date): Workflow {
       actor: "andy",
       headline: t.advice?.headline ?? "Flagged for you.",
       action: { label: t.advice?.nextStep ?? "Open what it needs", href: here },
+    });
+  }
+  if (t.run && running?.state === "stuck") {
+    // AI-1246: past its time cap nothing moves it on and nothing flagged it: Andy restarts it.
+    const noun = stepNoun(t.run.step);
+    return w({
+      actor: "andy",
+      headline: `Stuck: the ${noun} task ran past its time cap and never reported back.`,
+      action: RESTARTABLE.has(t.run.step)
+        ? { label: `Restart the ${noun} task`, href: here, do: t.run.step as WorkflowDo }
+        : { label: `Open the ${noun} task`, href: runHref(t.projectId, t.run.runId) },
+      next: "A restart starts a fresh task; the stuck one no longer holds a slot.",
     });
   }
   if (running) {
@@ -263,12 +315,12 @@ export function ticketWorkflow(t: TicketWorkflowInput, _now: Date): Workflow {
 }
 
 /** Names the Working sub-step under the Working step (AI-910); other steps carry none. */
-function withWorkingDetail(w: Workflow, sub: WorkingStep | null): Workflow {
+function withWorkingDetail(w: Workflow, sub: WorkingStep | null, detail: string | null): Workflow {
   if (!sub) return w;
   return {
     ...w,
     steps: w.steps.map((s) =>
-      s.key === "working" ? { ...s, detail: WORKING_STEP_LABELS[sub] } : s,
+      s.key === "working" ? { ...s, detail: detail ?? WORKING_STEP_LABELS[sub] } : s,
     ),
   };
 }
@@ -340,7 +392,8 @@ export function subjectWorkflow(s: SubjectWorkflowInput, now: Date): Workflow {
       now,
     );
   }
-  const live = s.runs.find((r) => isInFlight(r, now));
+  // A run in flight, else one past its deadline the watchdog never settled: it shows as stuck.
+  const live = s.runs.find((r) => isInFlight(r, now)) ?? s.runs.find((r) => isPastDeadline(r, now));
   return ticketWorkflow(
     {
       projectId: project.id,
@@ -352,7 +405,13 @@ export function subjectWorkflow(s: SubjectWorkflowInput, now: Date): Workflow {
       advice: needsYouAdvice(t),
       openQuestions: open.length,
       run: live
-        ? { runId: live.id, since: live.startedAt ?? live.createdAt ?? null, step: live.step }
+        ? {
+            runId: live.id,
+            since: live.startedAt ?? live.createdAt ?? null,
+            step: live.step,
+            status: live.status,
+            deadline: live.deadline,
+          }
         : null,
       pr: s.pr,
       blockedBy: openBlockerKeys(t, s.tickets),
@@ -459,6 +518,7 @@ export function boardTicketWorkflow(
             since: run.startedAt ?? run.createdAt ?? null,
             step: run.step,
             status: run.status,
+            deadline: run.deadline ?? null,
           }
         : null,
       pr: pr ? { number: pr.number, url: pr.url, state: pr.state } : null,

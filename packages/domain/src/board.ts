@@ -123,6 +123,7 @@ export class BoardReader {
                 status: run.status,
                 startedAt: run.startedAt,
                 createdAt: run.createdAt,
+                deadline: run.deadline,
               }
             : null,
           pullRequest: prs.get(t.id) ?? null,

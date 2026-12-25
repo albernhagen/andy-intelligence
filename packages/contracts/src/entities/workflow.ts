@@ -60,6 +60,11 @@ export const WorkflowRunning = z.object({
   since: Timestamp.nullable(),
   /** Where to watch it (its run page or stream); null when it has none. */
   href: Href.nullable(),
+  /**
+   * AI-1246: `paused`: it waits on Andy's answer; `stuck`: an agent task ran past its time cap
+   * (its deadline) and never reported. Absent: running.
+   */
+  state: z.enum(["running", "paused", "stuck"]).optional(),
 });
 export type WorkflowRunning = z.infer<typeof WorkflowRunning>;
 
