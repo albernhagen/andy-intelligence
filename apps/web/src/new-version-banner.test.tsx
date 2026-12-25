@@ -66,6 +66,26 @@ describe("NewVersionBanner", () => {
     expect(reload).toHaveBeenCalledOnce();
   });
 
+  it("GivenUnsentTextInAField_WhenTheAppReturnsToANewDeploy_ThenItDoesNotReload", async () => {
+    const reload = vi.fn();
+    const { rerender } = render(
+      <>
+        <textarea aria-label="Message" defaultValue="" />
+        <Probe live={false} reload={reload} />
+      </>,
+    );
+    screen.getByLabelText<HTMLTextAreaElement>("Message").value = "half a thought";
+    setVisibility("hidden");
+    setVisibility("visible");
+    rerender(
+      <>
+        <textarea aria-label="Message" defaultValue="" />
+        <Probe live reload={reload} />
+      </>,
+    );
+    expect(reload).not.toHaveBeenCalled();
+  });
+
   it("GivenAFailedOrOddRead_WhenRead_ThenNullNeverAPrompt", async () => {
     expect(await readDeployedVersion(async () => answer("x", false))).toBeNull();
     expect(await readDeployedVersion(async () => answer(42))).toBeNull();

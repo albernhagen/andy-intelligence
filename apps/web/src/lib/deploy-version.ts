@@ -53,7 +53,7 @@ export const RETURN_WINDOW_MS = 15_000;
  * AI-1236: an installed phone app is resumed, not reopened, so it can show a days-old page. When
  * it comes back to the foreground, the version check runs (TanStack refetches on focus); if that
  * finds a newer deploy within `RETURN_WINDOW_MS`, the app reloads itself. While the app stays in
- * front, the Reload banner asks instead: Andy may be typing.
+ * front, or when a field holds text not yet sent, the Reload banner asks instead.
  */
 export function useReloadOnReturn(
   live: boolean,
@@ -70,6 +70,27 @@ export function useReloadOnReturn(
   }, [doc]);
   useEffect(() => {
     const at = returnedAt.current;
-    if (live && at !== null && Date.now() - at <= RETURN_WINDOW_MS) reload();
-  }, [live, reload]);
+    if (live && at !== null && Date.now() - at <= RETURN_WINDOW_MS && !hasUnsavedInput(doc)) {
+      reload();
+    }
+  }, [live, reload, doc]);
+}
+
+/**
+ * Whether any field on the page holds text that a reload would lose: an input or text area whose
+ * value differs from its initial one, or a non-empty editable element (AI-1236).
+ */
+export function hasUnsavedInput(doc: Document): boolean {
+  for (const el of doc.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
+    "input, textarea",
+  )) {
+    if (el.type === "hidden" || el.type === "checkbox" || el.type === "radio") continue;
+    if (el.value !== el.defaultValue) return true;
+  }
+  for (const el of doc.querySelectorAll<HTMLElement>(
+    "[contenteditable]:not([contenteditable='false'])",
+  )) {
+    if (el.textContent.trim() !== "") return true;
+  }
+  return false;
 }
