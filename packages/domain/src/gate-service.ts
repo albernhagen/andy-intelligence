@@ -605,6 +605,9 @@ export class PullRequestGate {
       autopilot: project.autopilot,
       // AI-994: a required check silent long after the rest finished is named missing.
       now: this.now(),
+      // AI-1235: once this head's findings moved to follow-up tickets, review runs before it stop counting.
+      deferral: run.prFix?.deferral ?? null,
+      headSha: pr.headSha,
     });
     return { decision, files, required, checks };
   }

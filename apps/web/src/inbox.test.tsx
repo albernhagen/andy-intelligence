@@ -144,7 +144,9 @@ describe("inbox v2", () => {
       "button",
     );
     // Each answer shows the key that picks it (AI-371).
-    expect(choices.map((b) => b.textContent)).toEqual(["1ListSuggested", "2Columns"]);
+    expect(choices.map((b) => b.textContent)).toEqual(["1ListRecommended", "2Columns"]);
+    // AI-1248: a recommended answer is not a pick, so it never gets the selected style.
+    expect(choices[0]!.className).not.toMatch(/bg-selected|border-selected/);
     expect(within(item).getByRole("list", { name: "Assumptions" }).textContent).toBe(
       "Desktop first",
     );
@@ -159,7 +161,7 @@ describe("inbox v2", () => {
     for (const b of answers) expect(b.className).not.toContain("bg-primary");
     // The one primary action on the screen (design.md).
     const primary = screen.getAllByRole("button").filter((b) => b.className.includes("bg-primary"));
-    expect(primary.map((b) => b.textContent)).toEqual(["Accept all suggested (2)"]);
+    expect(primary.map((b) => b.textContent)).toEqual(["Take recommended (2)"]);
     const field = screen.getAllByLabelText("Your answer")[0]!;
     expect(field.getAttribute("name")).toBe("answer");
     expect(field.getAttribute("autocomplete")).toBe("off");
@@ -240,7 +242,7 @@ describe("inbox v2", () => {
   it("GivenACardWithSuggestions_WhenAndyAcceptsAll_ThenEverySuggestedQuestionIsAnswered", async () => {
     const h = await twoTickets();
     await h.user.click(
-      within(await card("AI-1: Board")).getByRole("button", { name: "Accept all suggested (2)" }),
+      within(await card("AI-1: Board")).getByRole("button", { name: "Take recommended (2)" }),
     );
 
     // AI-1's last question answered: it leaves the inbox and, ready now, moves to Ready.
@@ -269,7 +271,7 @@ describe("inbox v2", () => {
     ]);
     await open(h, "/p/ai/inbox");
     const button = within(await card("AI-1: Board")).getByRole("button", {
-      name: "Accept all suggested (3)",
+      name: "Take recommended (3)",
     });
     // Answered elsewhere (MCP) after the inbox loaded: answering it again is a conflict.
     await h.service.answer(second?.id ?? "", "B", "mcp", "andy");
@@ -299,7 +301,7 @@ describe("inbox v2", () => {
     await open(h, "/p/ai/inbox");
     const board = await card("AI-1: Board");
 
-    await h.user.click(within(board).getByRole("button", { name: "Accept all suggested (2)" }));
+    await h.user.click(within(board).getByRole("button", { name: "Take recommended (2)" }));
 
     // Accept all runs: no single answer can race it (AI-30 review), nor a second accept all.
     const buttons = within(board).getAllByRole("button");
@@ -310,15 +312,21 @@ describe("inbox v2", () => {
     expect(answers.map((q) => q.answer)).toEqual(["List", "Blue"]);
   });
 
-  it("GivenADoneTicketWithAQuestion_WhenTheInboxOpens_ThenItIsListedLastUnderStale", async () => {
+  it("GivenADoneTicketWithAQuestion_WhenTheInboxOpens_ThenItIsListedLastUnderFinishedWithQuestions", async () => {
     await twoTickets("/p/ai/inbox", async (h) => {
       const old = await h.service.create("ai", { type: "chore", title: "Old work" }, "andy");
       await h.service.move("ai", old.id, "done", "andy", { force: true });
       await h.service.ask("ai", old.id, { text: "Still needed?" }, "agent");
     });
 
-    const stale = await screen.findByRole("region", { name: "Stale" });
+    const stale = await screen.findByRole("region", { name: "Finished, questions left" });
     expect(within(stale).getByRole("button", { name: "AI-3: Old work" })).toBeTruthy();
+    // The group says why it is here and what settles it; the heading and the place count it too.
+    expect(within(stale).getByText(/Answer each question to clear it/)).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Stale" })).toBeNull();
+    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("Needs you 3");
+    expect(screen.getByText("1 of 3")).toBeTruthy();
+    expect(screen.queryByText(/listed but not counted/)).toBeNull();
     expect(rows().at(-1)).toBe("AI-3: Old work");
     expect(within(await card("AI-3: Old work")).getByText("Done")).toBeTruthy();
   });
@@ -617,17 +625,17 @@ describe("inbox v2", () => {
     const h = await twoTickets();
     render(<Toaster />);
     await h.user.click(
-      within(await card("AI-1: Board")).getByRole("button", { name: "Accept all suggested (2)" }),
+      within(await card("AI-1: Board")).getByRole("button", { name: "Take recommended (2)" }),
     );
 
-    expect(await screen.findByText("2 suggested answers accepted")).toBeTruthy();
+    expect(await screen.findByText("2 recommended answers taken")).toBeTruthy();
     expect(screen.getAllByText("Answered AI-1: Board")).toHaveLength(1);
   });
 
   it("GivenThePickedTicketsLastQuestionIsAnswered_WhenItLeaves_ThenTheNextRowIsPicked", async () => {
     const h = await twoTickets();
     await h.user.click(
-      within(await card("AI-1: Board")).getByRole("button", { name: "Accept all suggested (2)" }),
+      within(await card("AI-1: Board")).getByRole("button", { name: "Take recommended (2)" }),
     );
 
     expect(await screen.findByRole("article", { name: "AI-2: Panel" })).toBeTruthy();
@@ -642,11 +650,9 @@ describe("inbox v2", () => {
     expect(await screen.findByRole("article", { name: "AI-1: Board" })).toBeTruthy();
     expect(screen.getByText("1 of 2")).toBeTruthy();
     // AI-1007: the place counts the rows listed, which differs from the Needs-you number
-    // (To merge and Stale rows are listed; a ticket's questions are one row), so it says so.
+    // (a ticket's questions are one row), so it says so.
     expect(screen.getByText("in this list")).toBeTruthy();
-    expect(
-      screen.getByText(/Stale rows and PRs under To merge are listed but not counted/),
-    ).toBeTruthy();
+    expect(screen.queryByText(/listed but not counted/)).toBeNull();
     expect(screen.getByRole("progressbar", { name: "Place in the inbox" })).toBeTruthy();
     // Opening steals no focus.
     expect(document.activeElement).toBe(document.body);
@@ -656,7 +662,7 @@ describe("inbox v2", () => {
     const h = await twoTickets();
     const invalidate = vi.spyOn(h.queryClient, "invalidateQueries");
     await h.user.click(
-      within(await card("AI-1: Board")).getByRole("button", { name: "Accept all suggested (2)" }),
+      within(await card("AI-1: Board")).getByRole("button", { name: "Take recommended (2)" }),
     );
 
     await waitFor(() => expect(screen.queryByRole("article", { name: "AI-1: Board" })).toBeNull());
@@ -668,7 +674,7 @@ describe("inbox v2", () => {
     const h = await twoTickets();
     await h.user.click(
       within(await screen.findByRole("article", { name: "AI-1: Board" })).getByRole("button", {
-        name: "Accept all suggested (2)",
+        name: "Take recommended (2)",
       }),
     );
 
@@ -683,7 +689,7 @@ describe("inbox v2", () => {
     const h = await twoTickets();
     await h.user.click(
       within(await screen.findByRole("article", { name: "AI-1: Board" })).getByRole("button", {
-        name: "Accept all suggested (2)",
+        name: "Take recommended (2)",
       }),
     );
     const panel = await screen.findByRole("article", { name: "AI-2: Panel" });
@@ -700,9 +706,7 @@ describe("inbox v2", () => {
     const board = await screen.findByRole("article", { name: "AI-1: Board" });
     expect(screen.getByText("1 of 2 · question 1 of 2")).toBeTruthy();
     expect(screen.getByText("in this list")).toBeTruthy();
-    expect(
-      screen.getByText(/Stale rows and PRs under To merge are listed but not counted/),
-    ).toBeTruthy();
+    expect(screen.queryByText(/listed but not counted/)).toBeNull();
     // One decision: the first question only, and no list of rows.
     expect(within(board).getAllByRole("listitem", { name: /^Question:/ })).toHaveLength(1);
     expect(rows()).toEqual([]);

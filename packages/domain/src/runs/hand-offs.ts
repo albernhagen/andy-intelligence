@@ -21,7 +21,7 @@ import { log } from "./shared";
  *   merge (`merge_hold`).
  * - a step only Andy can do that is a decision (AI-1221) is asked as an open question on its
  *   ticket instead: the question, options that each build or close the ticket, and the build's
- *   recommendation, so the inbox's Apply recommended covers it. A question the tracker refuses
+ *   recommendation, so the inbox's Take recommended covers it. A question the tracker refuses
  *   falls back to "A step for you".
  * The step text is the agent's, untrusted: stored as ticket text only, never run.
  */
@@ -49,7 +49,7 @@ const EFFECT_WORDS = {
 /**
  * The open question a leftover decision asks on its ticket. No cost rating: Autopilot leaves it to
  * Andy (AI-1221, accepted answer: it never starts a paid run from an agent-made ticket); only his
- * answer or his Apply recommended settles it.
+ * answer or his Take recommended settles it.
  */
 export function decisionQuestion(decision: HandOffDecision): NewQuestion {
   const { recommendation } = decision;

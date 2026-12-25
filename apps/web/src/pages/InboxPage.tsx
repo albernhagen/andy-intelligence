@@ -57,7 +57,7 @@ const DETAIL_ID = "inbox-detail";
  * Needs-you inbox, the home screen (ARCHITECTURE §7.5; AI-371: list beside detail). The list:
  * PRs waiting for Andy's merge (To merge, outside the Needs-you count: AI-872), then one row per
  * ticket with its open questions, most unblocking first (order and counts from
- * `lib/needs-you.ts`), Done, Cancelled and archived tickets last under "Stale"; under `/all/inbox` grouped by project. The picked row's decisions show beside
+ * `lib/needs-you.ts`), Done, Cancelled and archived tickets last under "Finished, questions left"; under `/all/inbox` grouped by project. The picked row's decisions show beside
  * it. On a phone, one decision at a time with its place in the queue.
  *
  * A queue (AI-544): the first row is picked on open, the detail says its place ("2 of 7"), and
@@ -82,7 +82,7 @@ export function InboxPage() {
   const [picked, setPicked] = useState<{ id: string; index: number } | null>(
     item ? { id: item, index: 0 } : null,
   );
-  // AI-925: the routine group whose Do all dialog is open (AI-1051: Apply recommended).
+  // AI-925: the routine group whose Do all dialog is open (AI-1051: Take recommended).
   const [doAll, setDoAll] = useState<DoAllCluster | null>(null);
   // AI-1222: the inbox section whose Take recommended actions dialog is open.
   const [sectionRun, setSectionRun] = useState<DoAllSection | null>(null);
@@ -199,8 +199,8 @@ export function InboxPage() {
     })),
     {
       group: "stale" as Group,
-      title: "Stale",
-      note: null,
+      title: "Finished, questions left",
+      note: "Done, cancelled or archived tickets still holding questions. Answer each question to clear it.",
       rows: entries.filter((e) => e.group === "stale"),
       n: entries.filter((e) => e.group === "stale").length,
     },
@@ -222,10 +222,6 @@ export function InboxPage() {
       <h2 className="heading-section">
         Needs you <span className="text-muted-foreground tabular-nums">{count}</span>
       </h2>
-      <p className="text-xs text-muted-foreground">
-        Rows with an action, as the sidebar counts them. Stale rows and PRs under To merge are
-        listed but not counted.
-      </p>
       {/* AI-1223: every section's Take recommended actions in one list and one run. */}
       {!nothing && (
         <Button size="sm" variant="outline" className="mt-2" onClick={() => setInboxRun(true)}>
@@ -294,6 +290,7 @@ export function InboxPage() {
                       <Button
                         size="sm"
                         variant="outline"
+                        className="whitespace-nowrap"
                         aria-label={`${TAKE_RECOMMENDED_LABEL}: ${title}`}
                         onClick={() => setSectionRun(DoAllSection.parse(group))}
                       >

@@ -57,7 +57,9 @@ export function mergeServices({ deps, late, now, host, runs, syncer, fixer }: Ru
     deps.reviewFindings ?? null,
     now,
     mergeQueue,
-  ).resolveConflictsWith(syncer); // AI-853: a queued conflict goes to one agent task before Andy.
+  )
+    .resolveConflictsWith(syncer) // AI-853: a queued conflict goes to one agent task before Andy.
+    .readDeferralsFrom(deps.runs); // AI-1235: a build PR's review deferral counts as in the gate.
   // AI-992 (ADR-0485): the unowned PR sweep offers clean unowned PRs to the merge queue.
   unownedPrs?.offerWith((project, repo, n) => merges.offer(project, repo, n));
   // AI-382: repos held while their default branch is red, for the digest and MCP `status`.

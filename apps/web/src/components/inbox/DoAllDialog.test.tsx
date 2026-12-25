@@ -122,12 +122,12 @@ describe("DoAllDialog", () => {
     );
   });
 
-  // AI-1053: Apply recommended on questions answers each as Andy's own answer, with Undo.
+  // AI-1053: Take recommended on questions answers each as Andy's own answer, with Undo.
   it("GivenTheQuestionsGroup_WhenOpened_ThenItSaysItAnswersEachAsYourAnswer", () => {
     render(<DoAllDialog cluster="questions" projectId="ai" onClose={vi.fn()} />);
-    expect(screen.getByRole("heading", { name: "Apply recommended" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Take recommended" })).toBeTruthy();
     expect(screen.getByText(/recommended option, as your answer/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Apply recommended: 1" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Take recommended: 1" })).toBeTruthy();
   });
 
   // AI-1222: Andy unticks a row before it runs; only the ticked rows run.

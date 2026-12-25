@@ -87,16 +87,23 @@ describe("the header's PR line", () => {
     return panel;
   }
 
-  it("GivenAnOpenPr_WhenThePanelOpens_ThenTheHeaderSaysItWaitsAndTheRowLinksToIt", async () => {
-    const panel = await withPr("open");
+  it("GivenAnOpenPrInReview_WhenThePanelOpens_ThenTheHeaderSaysItWaitsAndTheRowLinksToIt", async () => {
+    const panel = await withPr("open", true);
     expect(await within(panel).findByText("PR #88 waits for you")).toBeTruthy();
     expect(within(panel).getByRole("link", { name: "Open PR #88" })).toBeTruthy();
+  });
+
+  // AI-1243: the strip says "Nothing for you: Building", so the header must not say otherwise.
+  it("GivenAnOpenPrOnATicketNotInReview_WhenThePanelOpens_ThenTheHeaderDoesNotSayItWaits", async () => {
+    const panel = await withPr("open");
+    await within(panel).findByRole("link", { name: "Open PR #88" });
+    expect(within(panel).queryByText(/waits for you/)).toBeNull();
   });
 
   // AI-505: the header line and the Needs-you box both lead to where it is settled.
   it("GivenItsPrCouldNotMerge_WhenThePanelOpens_ThenTheHeaderAndTheBoxLinkToThePr", async () => {
     const PR = "https://github.com/albernhagen/andy-intelligence/pull/88";
-    const panel = await withPr("open", false, true);
+    const panel = await withPr("open", true, true);
     const header = await within(panel).findByRole("link", { name: "PR #88 waits for you" });
     expect(header.getAttribute("href")).toBe(PR);
     const why = within(panel).getByRole("region", { name: "Why it needs you" });
@@ -203,7 +210,7 @@ describe("the header's PR line", () => {
 
   it("GivenAnOpenPrOnATicketNotInReview_WhenThePanelOpens_ThenNoMergeIsOffered", async () => {
     const panel = await withPr("open");
-    await within(panel).findByText("PR #88 waits for you");
+    await within(panel).findByRole("link", { name: "Open PR #88" });
     expect(within(panel).queryByRole("button", { name: /^Merge PR/ })).toBeNull();
   });
 

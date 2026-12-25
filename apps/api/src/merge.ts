@@ -4,12 +4,11 @@ import {
   type CodeHost,
   type EventActor,
   type GateReason,
-  type MergeMode,
   type MergeQueueEntry,
-  type MergeWaitReason,
   type Project,
   type PullRequest,
   type ReviewFindingSource,
+  type RunStore,
   type Ticket,
   type WorkTracker,
 } from "@andy/contracts";
@@ -35,6 +34,8 @@ import {
 } from "@andy/domain";
 import { FixedWindowLimiter } from "./mcp/rate-limit";
 import { baselineHold } from "./merge-baseline";
+import { deferralOf } from "./merge-deferral";
+import type { MergePrResult } from "./merge-result";
 import { mergeRecord, modeOf, namedTicketOf, recordedTicketOf } from "./merge-record";
 import {
   UNOWNED_CONFLICT,
@@ -118,35 +119,6 @@ export interface MergePrInput {
   number: number;
 }
 
-export interface MergePrResult {
-  repo: string;
-  number: number;
-  url: string;
-  /** The head the verdict judged and the merge was pinned to. */
-  headSha: string;
-  /** The ticket the PR names whose latest linked PR is this one; null: none. */
-  ticket: string | null;
-  mode: MergeMode | null;
-  verdict: "merge" | "wait";
-  /** Empty exactly when the verdict is `merge`. */
-  reasons: MergeWaitReason[];
-  /** The checks, draft and branch reasons behind `gate_not_clean`. */
-  gateReasons: string[];
-  keptFiles: string[];
-  highRiskFiles: string[];
-  merged: boolean;
-  /** The squash commit, when the host reported one. */
-  mergeSha: string | null;
-  /** Why the host refused the merge (a moved head, a conflict); absent when it didn't. */
-  mergeError?: string;
-  /** In the repo's merge queue (AI-110): it merges when it is the head and clean on main. */
-  queued: boolean;
-  /** Its place in the queue (1: next); null when not queued. */
-  queuePosition: number | null;
-  /** What the queue did or waits for; null when it wasn't offered. */
-  queueNote: string | null;
-}
-
 function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: object = {}) {
   console.log(JSON.stringify({ severity, message, component: "merge-pr", ...fields }));
 }
@@ -170,6 +142,8 @@ export class PullRequestMerger {
    * until wired: a conflict drops the PR to Andy at once, as before.
    */
   private conflicts: ConflictResolver | null = null;
+  /** AI-1235: build runs, so a build PR's review deferral counts here as in the gate. */
+  private runs: Pick<RunStore, "get"> | null = null;
 
   constructor(
     private readonly tracker: WorkTracker,
@@ -191,6 +165,12 @@ export class PullRequestMerger {
       needsYou: (repo, entry, reason, flag, note) =>
         this.queueNeedsYou(repo, entry, reason, flag, note),
     });
+  }
+
+  /** AI-1235: wires the build runs in, once at startup; returns this merger. */
+  readDeferralsFrom(runs: Pick<RunStore, "get">): this {
+    this.runs = runs;
+    return this;
   }
 
   /** AI-853: wires the sync tasks in, once at startup; returns this merger. */
@@ -463,16 +443,18 @@ export class PullRequestMerger {
   private async evaluate(project: Project, repo: string, pr: PullRequest, ownerApproval = false) {
     const host = this.host!;
     const ticket = await namedTicketOf(this.tracker, project, pr);
-    const [files, required, checks, baseSha] = await Promise.all([
+    const [files, required, checks, baseSha, deferral] = await Promise.all([
       host.listChangedFiles(repo, pr.number),
       host.listRequiredChecks(repo, pr.baseRef),
       host.listHeadChecks(repo, pr.headSha),
       host.branchSha(repo, pr.baseRef),
+      deferralOf(this.runs, this.tracker, project, pr),
     ]);
     const gateReasons: GateReason[] = [
       ...(pr.draft ? (["draft"] as const) : []),
       ...(pr.intoDefaultBranch ? [] : (["not_default_branch"] as const)),
-      ...assessChecks(required, checks, this.now()).reasons,
+      // AI-1235: the gate's rule, so the Merge button and the gate agree on a deferred review.
+      ...assessChecks(required, checks, this.now(), { deferral, headSha: pr.headSha }).reasons,
     ];
     const fork = pr.fromFork ? ["from_fork"] : [];
     // AI-978 (ADR-0372): a ticketless baseline update PR the App alone wrote; null otherwise.
@@ -491,7 +473,14 @@ export class PullRequestMerger {
         files,
         ...prFacts(pr), // labels and conflicts (AI-607: only a conflict waits, not being behind)
         upToDate: await upToDateFor(host, repo, pr, baseSha, "merge-pr"),
-        openFindings: await openFindingsFor(this.findings, project.id, repo, pr, "merge-pr"),
+        // AI-1235 (ADR-0481): should-fix findings moved to follow-up tickets on this head, as the gate.
+        openFindings: await openFindingsFor(
+          this.findings,
+          project.id,
+          repo,
+          { ...pr, deferred: deferral?.headSha === pr.headSha && deferral.tickets.length > 0 },
+          "merge-pr",
+        ),
         readyForReview: subject?.stage === "ready_for_review" || baseline !== null,
         ...(hold
           ? { outsideBotClass: hold.outsideBotClass, dependabotNpm: hold.dependabotNpm }

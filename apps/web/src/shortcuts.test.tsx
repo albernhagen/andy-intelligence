@@ -65,7 +65,7 @@ describe("keyboard shortcuts in the inbox", () => {
     expect(keyed.map((b) => [b.getAttribute("aria-keyshortcuts"), b.textContent])).toEqual([
       ["1", "1Columns"],
       ["2", "2List"],
-      ["3", "3BlueSuggested"],
+      ["3", "3BlueRecommended"],
     ]);
   });
 
