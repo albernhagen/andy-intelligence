@@ -10,7 +10,9 @@ import { safeUrl } from "@/components/Markdown";
 import { PageHeader } from "@/components/PageHeader";
 import { ListSkeleton } from "@/components/PageSkeleton";
 import { QueryError } from "@/components/Status";
+import { TicketKey } from "@/components/TicketKey";
 import { ViewTabs } from "@/components/ViewTabs";
+import { PLATFORM_PROJECT_ID } from "@/lib/platform-project";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
 import { unwrap, useApi } from "@/lib/api";
@@ -166,7 +168,16 @@ function Problem({ problem }: { problem: ImproveProblemView }) {
           ) : (
             <span className="text-xs">PR #{problem.pullRequest.number}</span>
           ))}
-        {!problem.pullRequest && <span className="text-xs text-muted-foreground">No PR</span>}
+        {!problem.pullRequest &&
+          (problem.ticketKey ? (
+            <TicketKey
+              ticketKey={problem.ticketKey}
+              projectId={PLATFORM_PROJECT_ID}
+              className="text-xs"
+            />
+          ) : (
+            <span className="text-xs text-muted-foreground">No PR</span>
+          ))}
       </div>
       <p className="text-sm whitespace-pre-line">
         <span className="text-muted-foreground">Evidence: </span>

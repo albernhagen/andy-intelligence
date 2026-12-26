@@ -21,6 +21,7 @@ import {
   useSetConfigChangeScope,
   useSweepConfigProposals,
 } from "@/lib/queries";
+import { PLATFORM_PROJECT_ID } from "@/lib/platform-project";
 import { ActionButton } from "@/components/ui/action-button";
 
 const button =
@@ -140,9 +141,6 @@ export function ConfigChanges({ projectId }: { projectId?: string | undefined })
     </section>
   );
 }
-
-/** The platform's own project, where platform feedback is filed (AI-567). */
-const PLATFORM_PROJECT_ID = "ai";
 
 /** Routed changes decided in the last 7 days (AI-567). */
 export const SENT_DAYS = 7;
