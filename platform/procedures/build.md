@@ -35,8 +35,8 @@ End with the structured output (schema: `build.schema.json`, next to this file):
 - `failingTestFiles`: bug tickets only; empty otherwise.
 - `neededPackages`: packages you stopped for; empty otherwise.
 - `releaseNote` (opens the PR): `whatChanged` (≤ 25 words), `howItWorks` (≤ 45: the mechanism); plain words, no code names.
-- `selfReview`: step 5's `findings` and `fixed` counts, and each finding left `open` with the reason.
-- `blockers`: environment blocks only; never secrets or file contents.
-- `handOffs`: work left over (an unrun check, a protected file, a credential): `step`, `onlyAndy` (true only if no agent can) and `why`. Each becomes a ticket, never run; Andy's fill the PR's Needs you line. Not merging this PR. A decision only Andy makes fills `decision` (schema); else null.
+- `selfReview`: step 5's `findings` and `fixed` counts, and each `open` finding with its reason.
+- `blockers`: environment blocks only; never secrets.
+- `handOffs`: work left over (an unrun check, a file, a credential): `step`, `onlyAndy`, `why`. `onlyAndy` is true only for a secret, an external account, a cloud or billing change, or Andy's decision (fills `decision`, else null); never a file edit (`onlyAndy` false). Each becomes a ticket; Andy's fill the PR's Needs you line. Not merging this PR.
 
 A schema-breaking result, or a run with no PR, fails.
