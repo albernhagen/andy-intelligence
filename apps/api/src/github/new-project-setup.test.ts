@@ -426,17 +426,28 @@ describe("NewProjectSetup secrets check rule (AI-1273)", () => {
     "GivenNoCustomRulesOnTheRepo%s_WhenSetUp_ThenAppliedWithoutTheRule",
     async (status) => {
       host.settings.set(`${KEY}#${RULES("agent")}`, { status, data: null });
-      host.settings.set(`${KEY}#${RULES("review")}`, {
-        status: 200,
-        data: { custom_deployment_protection_rules: [] },
-      });
-      host.writeAnswers.set(`${KEY}#${RULES("review")}`, { status, data: null });
+      host.settings.set(`${KEY}#${RULES("review")}`, { status, data: null });
 
       const out = await setup("42").baselineMerged(project, WEB, "baseline/abc1234");
 
       expect(out).toMatchObject({ result: "applied", environment: "ok" });
     },
   );
+
+  it("GivenTheRuleWriteAnswers422_WhenSetUp_ThenFailedNamingTheStep", async () => {
+    for (const env of ["agent", "review"]) {
+      host.settings.set(`${KEY}#${RULES(env)}`, {
+        status: 200,
+        data: { custom_deployment_protection_rules: [] },
+      });
+    }
+    host.writeAnswers.set(`${KEY}#${RULES("agent")}`, { status: 422, data: null });
+
+    const out = await setup("42").baselineMerged(project, WEB, "baseline/abc1234");
+
+    expect(out).toMatchObject({ result: "failed" });
+    expect(JSON.stringify(out)).toContain("add the secrets check to agent: HTTP 422");
+  });
 
   it("GivenOnlyAgentListed_WhenSetUpAgainAfterAFailure_ThenOnlyReviewIsWritten", async () => {
     host.settings.set(`${KEY}#${RULES("agent")}`, {
