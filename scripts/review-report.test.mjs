@@ -52,6 +52,11 @@ describe("sanitizeBlock", () => {
     );
   });
 
+  it("GivenABackslashBeforeABracket_WhenSanitized_ThenTheBracketStaysEscaped", () => {
+    // `\[x\](//e.test)`: each backslash doubled, each bracket escaped, so no link renders.
+    expect(sanitizeBlock("\\[x\\](//e.test)")).toBe("\\\\\\[x\\\\\\](//e.test)");
+  });
+
   it("GivenAHugeField_WhenSanitized_ThenCut", () => {
     expect(sanitizeBlock("a".repeat(MAX_REPORT_FIELD + 10))).toHaveLength(MAX_REPORT_FIELD + 1);
   });

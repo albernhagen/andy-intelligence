@@ -38,6 +38,8 @@ export const artifactsUrl = (repo, pr) => `https://github.com/${repo}/pull/${pr}
  */
 export function sanitizeBlock(value) {
   const text = String(value ?? "")
+    // Backslashes first, so `\[` can't turn the bracket escape below back into a live bracket.
+    .replace(/\\/g, "\\\\")
     .replace(/[<>]/g, (c) => (c === "<" ? "&lt;" : "&gt;"))
     .replace(/@/g, "@​")
     .replace(/`{3,}|~{3,}/g, (run) => run.replace(/./g, "\\$&"))
