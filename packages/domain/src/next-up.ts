@@ -32,7 +32,7 @@ import { epicOf, withEpicOverrides } from "./overrides";
 import { dispatchQuotaLevel, subscriptionQuotaLevels } from "./route-fallback";
 import type { EffectiveRouting } from "./route-resolver";
 import { isDispatchable } from "./worker";
-import { keptPathsNote, keptTouches, touchesOnlyProtected } from "./protected-route";
+import { deniedPathsNote, deniedTouches } from "./protected-route";
 import { isUrgent, urgentFirst } from "./urgent";
 
 /**
@@ -47,14 +47,7 @@ import { isUrgent, urgentFirst } from "./urgent";
 
 /** Why the dispatcher passes over a Ready ticket before any read (`BuildDispatcher.dispatch`). */
 export type ReadySkip =
-  | "epic"
-  | "andys_work"
-  | "not_agent"
-  | "archived"
-  | "needs_you"
-  | "size"
-  | "protected_only"
-  | "kept_paths";
+  "epic" | "andys_work" | "not_agent" | "archived" | "needs_you" | "size" | "denied_paths";
 
 /** The fields of a project the dispatcher's selection reads. */
 export type DispatchProject = Pick<
@@ -89,12 +82,11 @@ export function readySkip(
   if (ticket.archived) return "archived";
   if (ticket.needsAttention) return "needs_you";
   if (autoBuildSizeHold(ticket, project.autoBuildMaxSize)) return "size";
-  // AI-832: refine routes these to a session; a ticket moved straight to Ready is caught here.
-  // Andy's own pick of the agent still builds.
-  if (!effective.overrides.assignee && touchesOnlyProtected(ticket.touches))
-    return "protected_only";
-  // AI-1035: a build can't edit a kept path, so its PR could never meet the criteria.
-  if (!effective.overrides.assignee && keptTouches(ticket.touches).length > 0) return "kept_paths";
+  // AI-1253: a build can't edit a path the executor profile denies, so its PR could never meet
+  // the criteria; it waits, still the agent's. Owner-merge files build (ADR-0413). Andy's own pick
+  // of the agent still builds.
+  if (!effective.overrides.assignee && deniedTouches(ticket.touches).length > 0)
+    return "denied_paths";
   return null;
 }
 
@@ -402,10 +394,8 @@ export function readySkipText(
       return "Archived";
     case "needs_you":
       return "Waits on Andy (Needs-you)";
-    case "protected_only":
-      return "Every file it changes is protected: a session must do it";
-    case "kept_paths":
-      return keptPathsNote(keptTouches(ticket.touches));
+    case "denied_paths":
+      return deniedPathsNote(deniedTouches(ticket.touches));
     case "size": {
       const text = sizeHoldText(ticket, project.autoBuildMaxSize) ?? "auto-build skips it";
       return `${text.charAt(0).toUpperCase()}${text.slice(1)}`;

@@ -11,7 +11,7 @@ export function Kbd({ className, ...props }: React.ComponentProps<"kbd">) {
     <kbd
       aria-hidden
       className={cn(
-        "inline-flex h-4 min-w-4 items-center justify-center rounded-sm border border-current/30 px-1 font-mono text-2xs leading-none opacity-80",
+        "inline-flex h-4 min-w-4 items-center justify-center rounded-sm border border-current/30 px-1 font-mono text-2xs leading-none",
         className,
       )}
       {...props}
