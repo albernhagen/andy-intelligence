@@ -75,6 +75,12 @@ export async function answerRunGateDelivery(
     log("WARNING", "secrets check answer failed", { ...fields, error: String(err) });
     return { status: 500, body: { error: "secrets check answer failed; redeliver to retry" } };
   }
-  log("INFO", answered ? "secrets check answered" : "secrets check already answered", fields);
-  return { status: 200, body: { result: decision.approved ? "approved" : "refused", answered } };
+  if (!answered) {
+    // Already answered (a redelivery), an unknown run, or no App connection right now. Either way
+    // nothing was posted, so the body says so rather than naming a decision.
+    log("INFO", "secrets check not posted: already answered, unknown run or no connection", fields);
+    return { status: 200, body: { result: "not_posted", decided: decision.approved } };
+  }
+  log("INFO", "secrets check answered", fields);
+  return { status: 200, body: { result: decision.approved ? "approved" : "refused" } };
 }

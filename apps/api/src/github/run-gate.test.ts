@@ -127,7 +127,7 @@ describe("run gate webhook", () => {
     host.commitRanges.set(`main...${HEAD}`, range(["apps/web/a.ts"]));
     const res = await deliver(payload());
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ result: "approved", answered: true });
+    expect(await res.json()).toEqual({ result: "approved" });
     expect(host.runGateAnswers).toEqual([
       {
         repo: REPO,
@@ -141,8 +141,11 @@ describe("run gate webhook", () => {
 
   it("GivenAPrChangingAWorkflow_WhenDelivered_ThenTheRunIsRefusedAndARedeliveryAnswersNothingNew", async () => {
     host.commitRanges.set(`main...${HEAD}`, range([".github/workflows/security-review.yml"]));
-    expect(await (await deliver(payload())).json()).toEqual({ result: "refused", answered: true });
-    expect(await (await deliver(payload())).json()).toEqual({ result: "refused", answered: false });
+    expect(await (await deliver(payload())).json()).toEqual({ result: "refused" });
+    expect(await (await deliver(payload())).json()).toEqual({
+      result: "not_posted",
+      decided: false,
+    });
     expect(host.runGateAnswers.map((a) => a.approved)).toEqual([false]);
   });
 
