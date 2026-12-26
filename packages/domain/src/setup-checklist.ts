@@ -68,6 +68,7 @@ export const BASELINE_FILES = [
   "scripts/glossary.mjs",
   "docs/plain-writing.md",
   "docs/pre-push-review.md",
+  "docs/ui-critique.md",
 ] as const;
 
 /**
@@ -101,6 +102,7 @@ export const BASELINE_SOURCE_PATHS: Readonly<Record<string, string>> = {
   ".github/pull_request_template.md": "template/.github/pull_request_template.md",
   "docs/plain-writing.md": "platform/procedures/plain-writing.md",
   "docs/pre-push-review.md": "platform/procedures/pre-push-review.md",
+  "docs/ui-critique.md": "platform/procedures/ui-critique.md",
 };
 
 /** Whether `repo` (owner/name, any case) is the platform files' source repo. */

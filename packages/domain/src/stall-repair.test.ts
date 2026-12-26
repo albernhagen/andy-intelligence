@@ -178,6 +178,60 @@ describe("stall repair", () => {
     expect(await actionOf(t)).toMatchObject({ kind: "flagged", step: "sync" });
   });
 
+  it("GivenAStalledAgentPrInTheMergeQueue_WhenRepaired_ThenItsNoteSaysItWaitsThereWithItsPosition", async () => {
+    const entry = (number: number, lastNote: string | null) => ({ number, lastNote });
+    const queue = {
+      get: vi.fn(async () => ({
+        entries: [entry(11, null), entry(12, "pending: checks_pending")],
+      })),
+    };
+    const queued = new StallRepair({
+      tracker,
+      stalls,
+      runs: { start } as never,
+      runStore,
+      host: { getPullRequest: getPr as never },
+      syncs: { updateOwnedPr: updatePr } as never,
+      fixer: { stalled: fileFix },
+      queue: queue as never,
+      now: () => new Date(clock),
+    });
+    getPr.mockResolvedValueOnce({ number: 12, headRef: "agent/MEDI-1/x" });
+    const t = await ticket("ready_for_review");
+    await linkPr(t, 12);
+    await stalled([found(t, 12)]);
+    await queued.project(await project());
+    expect(queue.get).toHaveBeenCalledWith("albernhagen/medi");
+    const note = JSON.stringify((await tracker.getTicket("medi", t.id))?.needsYouReason);
+    expect(note).toContain(
+      "PR #12 waits in the merge queue (position 2 of 2, last waiting on pending: checks_pending)",
+    );
+    expect(note).not.toContain("update from main was refused");
+    expect(fileFix).not.toHaveBeenCalled();
+  });
+
+  it("GivenTheMergeQueueCannotBeRead_WhenAnAgentPrStalls_ThenItIsFlaggedWithTheRefusalAsBefore", async () => {
+    const queued = new StallRepair({
+      tracker,
+      stalls,
+      runs: { start } as never,
+      runStore,
+      host: { getPullRequest: getPr as never },
+      syncs: { updateOwnedPr: updatePr } as never,
+      fixer: { stalled: fileFix },
+      queue: { get: () => Promise.reject(new Error("down")) },
+      now: () => new Date(clock),
+    });
+    getPr.mockResolvedValueOnce({ number: 12, headRef: "agent/MEDI-1/x" });
+    const t = await ticket("ready_for_review");
+    await linkPr(t, 12);
+    await stalled([found(t, 12)]);
+    await queued.project(await project());
+    expect(JSON.stringify((await tracker.getTicket("medi", t.id))?.needsYouReason)).toContain(
+      "an agent PR gets no update from main here",
+    );
+  });
+
   it("GivenTheLadderOn_WhenAPrStallsBeforeItsLadderEnds_ThenNothingStartsOrIsFlagged", async () => {
     const laddered = new StallRepair({
       tracker,

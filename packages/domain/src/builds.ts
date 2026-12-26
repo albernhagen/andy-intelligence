@@ -243,6 +243,8 @@ function previousAttemptAdvice(previous: PreviousAttempt): string {
     case "result_rejected":
       if (PROTECTED_PATH.test(previous.evidence ?? ""))
         return "It changed a protected path, which no agent build may change: leave that path out; don't retry the same change.";
+      if (/publish job cancelled/i.test(previous.evidence ?? ""))
+        return "Its publish step was cancelled by the platform; nothing was refused and its result was fine: redo the change normally.";
       return "Its result didn't match the result schema: return output that matches it exactly.";
     default:
       return "Find why it failed from what it reported, and do that part differently.";

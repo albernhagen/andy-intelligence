@@ -280,11 +280,11 @@ describe("MergeQueue", () => {
     expect(await queued()).toEqual([]);
   });
 
-  it("GivenThreeOfferedPrs_WhenTheHeadWaits_ThenTheyKeepOldestFirstAndOnlyTheHeadIsJudgedForMerge", async () => {
+  it("GivenThreeOfferedPrsStillPending_WhenOffered_ThenTheyKeepOldestFirstAndNoneMerges", async () => {
     const q = queue();
     world.add(5, { checks: "pending" });
-    world.add(3);
-    world.add(4);
+    world.add(3, { checks: "pending" });
+    world.add(4, { checks: "pending" });
     await offer(q, 5);
     clock = new Date(clock.getTime() + 1000);
     expect(await offer(q, 3)).toMatchObject({ result: "queued", position: 2 });
@@ -406,7 +406,7 @@ describe("MergeQueue", () => {
     expect(world.notes[0]?.reason).toContain(`${MAX_SYNCS_PER_PR} updates from main`);
   });
 
-  it("GivenAHeadHeldPastTheHoldCap_WhenAdvanced_ThenDroppedWithANeedsYouNote", async () => {
+  it("GivenAHeadHeldPastTheHoldCap_WhenAdvanced_ThenDroppedWithANeedsYouNoteNamingWhatItLastWaitedOn", async () => {
     const q = queue();
     world.add(1, { checks: "pending" });
     await offer(q, 1);
@@ -415,6 +415,8 @@ describe("MergeQueue", () => {
     expect(outcome).toMatchObject({ outcome: "dropped" });
     expect(world.notes[0]).toMatchObject({ flag: true });
     expect(world.notes[0]?.reason).toContain("in the merge queue for over");
+    // AI-1251: the drop names the entry's last recorded wait.
+    expect(world.notes[0]?.reason).toContain("it last waited on pending: checks_pending");
   });
 
   it("GivenALiveLeaseHeldByACrashedInstance_WhenAdvanced_ThenWaitsUntilItExpiresThenTakesOverAndMerges", async () => {

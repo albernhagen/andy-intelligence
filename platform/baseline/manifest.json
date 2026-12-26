@@ -113,6 +113,7 @@
     { "path": "scripts/glossary.mjs", "from": "scripts/glossary.mjs" },
     { "path": "docs/plain-writing.md", "from": "platform/procedures/plain-writing.md" },
     { "path": "docs/pre-push-review.md", "from": "platform/procedures/pre-push-review.md" },
+    { "path": "docs/ui-critique.md", "from": "platform/procedures/ui-critique.md" },
     {
       "path": "scripts/eslint-split.mjs",
       "from": "scripts/eslint-split.mjs",

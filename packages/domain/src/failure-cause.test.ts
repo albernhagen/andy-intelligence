@@ -54,6 +54,23 @@ describe("classifyFailure (AI-653)", () => {
     expect(f).toMatchObject({ cause: "result_rejected", platform: false });
   });
 
+  it("AI-1252: a publish job cancelled with no reason of its own is a retryable rejection, not a platform limit", () => {
+    const f = classifyFailure({
+      step: "build",
+      error: "The publish job cancelled: the change was not pushed or no PR was opened.",
+    });
+    expect(f).toMatchObject({ cause: "result_rejected", platform: false });
+  });
+
+  it("AI-1252: a cancelled publish job that names a refusal stays the platform's limit", () => {
+    const f = classifyFailure({
+      step: "build",
+      error:
+        "The publish job cancelled: the change was not pushed or no PR was opened (the cap is 200 files).",
+    });
+    expect(f).toMatchObject({ cause: "executor_limit", platform: true });
+  });
+
   it("AI-971: a fix whose PR moved or closed while it ran is retryable, not a platform limit", () => {
     for (const why of [
       "the PR was pushed to while the fix ran",

@@ -16,8 +16,11 @@ const REPO = {
   url: "https://github.com/albernhagen/andy-intelligence",
 };
 
-/** AI-1035: a Ready ticket that touches a kept path never builds on its own and is flagged. */
-describe("BuildDispatcher kept paths (AI-1035)", () => {
+/**
+ * AI-1253: owner-merge files build like any others (a build publishes them, ADR-0413); a ticket
+ * touching a path the executor profile denies is skipped, never flagged or given to Andy.
+ */
+describe("BuildDispatcher kept and denied paths (AI-1253)", () => {
   let tracker: InMemoryWorkTracker;
   let runStore: InMemoryRunStore;
   let dispatcher: BuildDispatcher;
@@ -66,59 +69,36 @@ describe("BuildDispatcher kept paths (AI-1035)", () => {
     dispatcher = new BuildDispatcher(tracker, runStore, runs, now, null);
   });
 
-  it("GivenATicketTouchingAKeptPath_WhenDispatched_ThenNoBuildStartsAndItIsFlaggedNamingThePath", async () => {
+  it("GivenATicketTouchingAnOwnerMergeFile_WhenDispatched_ThenItBuildsAndIsNotGivenToAndy", async () => {
     const kept = await inReady("Kept", {
-      touches: ["platform/procedures/build.md", "areas/Kept/**"],
-    });
-    const plain = await inReady("Plain");
-    expect((await dispatcher.next(projectId))?.ticketId).toBe(plain.id);
-    expect(await builds(kept.id)).toEqual([]);
-    const flagged = (await tracker.getTicket(projectId, kept.id))!;
-    expect(flagged.needsAttention).toBe(true);
-    expect(flagged.needsYouReason).toMatchObject({ kind: "system", cause: "todo" });
-    const note = JSON.stringify(flagged.needsYouReason);
-    expect(note).toContain("platform/procedures/build.md");
-    expect(note).not.toContain("areas/Kept");
-    expect(note).toContain("session");
-  });
-
-  it("GivenAKeptPathFlagClearedByAndy_WhenDispatchedAgain_ThenItIsNotFlaggedAgain", async () => {
-    const kept = await inReady("Kept", { touches: ["platform/procedures/build.md"] });
-    await dispatcher.next(projectId);
-    const flagged = (await tracker.getTicket(projectId, kept.id))!;
-    expect(flagged.overrides.assignee).toBe("me");
-    await tracker.updateTicket(
-      projectId,
-      kept.id,
-      { fields: { needsAttention: false, needsYouReason: null } },
-      "andy",
-    );
-    const comment = vi.spyOn(tracker, "addComment");
-    expect(await dispatcher.next(projectId)).toBeNull();
-    const after = (await tracker.getTicket(projectId, kept.id))!;
-    expect(after.needsAttention).toBe(false);
-    expect(comment).not.toHaveBeenCalled();
-    expect(await builds(kept.id)).toEqual([]);
-  });
-
-  it("GivenTheFlagWriteFails_WhenDispatchedAgain_ThenTheTicketIsFlaggedOnTheLaterPass", async () => {
-    const kept = await inReady("Kept", { touches: ["platform/procedures/build.md"] });
-    vi.spyOn(tracker, "addComment").mockRejectedValueOnce(new Error("tracker down"));
-    expect(await dispatcher.next(projectId)).toBeNull();
-    const first = (await tracker.getTicket(projectId, kept.id))!;
-    expect(first.overrides.assignee).not.toBe("me");
-    expect(await dispatcher.next(projectId)).toBeNull();
-    const later = (await tracker.getTicket(projectId, kept.id))!;
-    expect(later.needsAttention).toBe(true);
-    expect(later.overrides.assignee).toBe("me");
-    expect(await builds(kept.id)).toEqual([]);
-  });
-
-  it("GivenAndyPickedTheAgent_WhenATicketTouchesAKeptPath_ThenItBuilds", async () => {
-    const kept = await inReady("Kept", {
-      touches: ["platform/procedures/build.md"],
-      overrides: { assignee: "agent" },
+      touches: ["platform/procedures/build.md", "packages/domain/src/merge-queue.ts"],
     });
     expect((await dispatcher.next(projectId))?.ticketId).toBe(kept.id);
+    const after = (await tracker.getTicket(projectId, kept.id))!;
+    expect(after.needsAttention).toBe(false);
+    expect(after.overrides.assignee).toBeUndefined();
+  });
+
+  it("GivenATicketTouchingADeniedPath_WhenDispatched_ThenItIsSkippedUnflaggedAndStaysTheAgents", async () => {
+    const denied = await inReady("Denied", {
+      touches: [".github/workflows/ci.yml", "areas/Denied/**"],
+    });
+    const plain = await inReady("Plain");
+    const comment = vi.spyOn(tracker, "addComment");
+    expect((await dispatcher.next(projectId))?.ticketId).toBe(plain.id);
+    expect(await builds(denied.id)).toEqual([]);
+    const after = (await tracker.getTicket(projectId, denied.id))!;
+    expect(after.needsAttention).toBe(false);
+    expect(after.needsYouReason ?? null).toBeNull();
+    expect(after.overrides.assignee).toBeUndefined();
+    expect(comment).not.toHaveBeenCalledWith(projectId, denied.id, expect.anything(), "system");
+  });
+
+  it("GivenAndyPickedTheAgent_WhenATicketTouchesADeniedPath_ThenItBuilds", async () => {
+    const denied = await inReady("Denied", {
+      touches: ["infra/control-plane/main.tf"],
+      overrides: { assignee: "agent" },
+    });
+    expect((await dispatcher.next(projectId))?.ticketId).toBe(denied.id);
   });
 });

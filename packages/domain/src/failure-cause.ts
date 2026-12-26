@@ -136,6 +136,14 @@ const RULES: readonly {
     pattern: /PR was (closed or merged|pushed to) while the fix ran/i,
     trusted: true,
   },
+  // AI-1252: GitHub cancelled the publish job (a runner shutdown, a superseded run) and the
+  // executor had no refusal of its own to quote: nothing was refused, so a fresh task publishes.
+  // A cancelled job that names a refusal in parentheses still falls to `executor_limit`.
+  {
+    cause: "result_rejected",
+    pattern: /publish job cancelled: the change was not pushed or no PR was opened\.$/i,
+    trusted: true,
+  },
   // AI-1003: a protected path (the kept paths in CODEOWNERS, `.github/`, `infra/`, ...) is the
   // ticket's to fix, not the platform's: no agent build may change it, so a fix ticket can't help.
   // AI-874: even after a refused edit (the profile denies the same paths): the ticket's scope.

@@ -2,6 +2,7 @@ import {
   STALL_ACTED_READ_MAX,
   STALL_STEP_WORDS as STEP_WORDS,
   type CodeHost,
+  type MergeQueueStore,
   type Project,
   type Run,
   type RunStore,
@@ -66,6 +67,11 @@ export interface StallRepairDeps {
   /** Reads a stalled PR for its update from main; null: no PR step fits. */
   host: Pick<CodeHost, "getPullRequest"> | null;
   syncs: Pick<SyncRuns, "updateOwnedPr"> | null;
+  /**
+   * AI-1251: reads a repo's merge queue, so an agent PR waiting there is flagged as queued, with
+   * its position, not as a refused update from main. Absent or null: the queue isn't read.
+   */
+  queue?: Pick<MergeQueueStore, "get"> | null;
   /** Files the platform fix; null: past every cap the ticket is flagged instead. */
   fixer: Pick<PlatformFixes, "stalled"> | null;
   /**
@@ -99,10 +105,14 @@ export const inCooldown = (stall: Pick<Stall, "action">, now: Date): boolean =>
 
 type ActionOf = (kind: StallAction["kind"], step: StallStep | null, note: string) => StallAction;
 
-/** A start that didn't happen: why, and whether no automatic step can ever take it (agent PRs). */
+/**
+ * A start that didn't happen: why, whether no automatic step can ever take it (agent PRs), and
+ * whether `why` is the whole reason rather than why the step was refused (AI-1251: a queued PR).
+ */
 interface Refusal {
   why: string;
   never: boolean;
+  whole?: boolean;
 }
 
 export class StallRepair {
@@ -211,7 +221,7 @@ export class StallRepair {
       tried();
       const refused = await this.start(project, ticket, stall, step);
       if (refused === null) return started;
-      why = `its ${STEP_WORDS[step]} was refused: ${refused.why}`;
+      why = refused.whole ? refused.why : `its ${STEP_WORDS[step]} was refused: ${refused.why}`;
       if (refused.never) return this.flag(ticket, stall, step, why, action);
     }
     return this.fileOrFlag(ticket, stall, step, why, action);
@@ -250,6 +260,8 @@ export class StallRepair {
       if (!pr) return refused(`PR #${stall.prNumber} couldn't be read`);
       // An agent PR's own fix and update tasks move it; an update from main never takes it.
       if (pr.headRef.startsWith("agent/")) {
+        const queued = await this.queuedAt(repo, stall.prNumber);
+        if (queued) return { ...refused(queued, true), whole: true };
         return refused("an agent PR gets no update from main here", true);
       }
       const run = await this.deps.syncs.updateOwnedPr(project, ticket, pr);
@@ -258,6 +270,29 @@ export class StallRepair {
         : refused("only an open session PR gets an update from main, within its daily cap");
     } catch (err) {
       return refused(errorText(err));
+    }
+  }
+
+  /**
+   * AI-1251: where the PR waits in its repo's merge queue, in words (its position and what it
+   * last waited on); null when it isn't queued or the queue can't be read.
+   */
+  private async queuedAt(repo: string, number: number): Promise<string | null> {
+    if (!this.deps.queue) return null;
+    try {
+      const { entries } = await this.deps.queue.get(repo.toLowerCase());
+      const entry = entries.find((e) => e.number === number);
+      if (!entry) return null;
+      const waits = entry.lastNote ? `, last waiting on ${entry.lastNote}` : "";
+      const at = `position ${entries.indexOf(entry) + 1} of ${entries.length}`;
+      return `PR #${number} waits in the merge queue (${at}${waits})`;
+    } catch (err) {
+      log("WARNING", "stall repair couldn't read the merge queue", {
+        repo,
+        pr: number,
+        error: errorText(err),
+      });
+      return null;
     }
   }
 
