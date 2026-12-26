@@ -309,18 +309,45 @@ describe("control-plane workflows are the template's (AI-441)", () => {
 
 // AI-1263: the runner evaluates `${{ }}` in an action's metadata, descriptions included, and
 // fails to load the action when it names a context it lacks (`vars` broke every deploy).
+function actionFiles(dir) {
+  return readdirSync(join(ROOT, dir), { withFileTypes: true }).flatMap((entry) => {
+    const path = `${dir}/${entry.name}`;
+    if (entry.isDirectory()) return actionFiles(path);
+    return /^action\.ya?ml$/.test(entry.name) ? [path] : [];
+  });
+}
+
+// Each `description:` value, with a block scalar's continuation lines (indented deeper).
+function descriptions(text) {
+  const lines = text.split("\n");
+  const out = [];
+  lines.forEach((line, i) => {
+    const key = /^(\s*)description:/.exec(line);
+    if (!key) return;
+    const block = [line];
+    for (const next of lines.slice(i + 1)) {
+      if (next.trim() && next.search(/\S/) <= key[1].length) break;
+      block.push(next);
+    }
+    out.push(block.join("\n"));
+  });
+  return out;
+}
+
 describe("platform actions' metadata", () => {
-  it.each(readdirSync(join(ROOT, "platform/actions")))(
-    "GivenAction_%s_WhenRead_ThenNoDescriptionHoldsAnExpression",
-    (name) => {
-      let text;
-      try {
-        text = read(`platform/actions/${name}/action.yml`);
-      } catch {
-        return;
-      }
-      const lines = text.split("\n").filter((l) => /^\s*description:/.test(l));
-      for (const line of lines) expect(line, name).not.toContain("${{");
-    },
-  );
+  const files = actionFiles("platform/actions");
+
+  it("GivenTheActionsFolder_WhenWalked_ThenNestedActionsAreFound", () => {
+    expect(files).toContain("platform/actions/ui-screenshots/scope/action.yml");
+  });
+
+  it("GivenADescriptionBlock_WhenRead_ThenItsContinuationLinesCount", () => {
+    const text =
+      "inputs:\n  a:\n    description: >-\n      uses ${{ vars.X }}\n    required: true\n";
+    expect(descriptions(text)).toEqual(["    description: >-\n      uses ${{ vars.X }}"]);
+  });
+
+  it.each(files)("Given%s_WhenRead_ThenNoDescriptionHoldsAnExpression", (file) => {
+    for (const text of descriptions(read(file))) expect(text, file).not.toContain("${{");
+  });
 });
