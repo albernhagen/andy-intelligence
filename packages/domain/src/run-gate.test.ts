@@ -153,6 +153,13 @@ describe("runGateProtected", () => {
       runGateProtected(["a.ts", ".github/ci.yml", ".github/ci.yml", "x/CODEOWNERS"], []),
     ).toEqual([".github/ci.yml", "x/CODEOWNERS"]);
   });
+
+  it("GivenABraceGlobInCodeowners_WhenMatched_ThenEachAlternativeIsProtected", () => {
+    expect(runGateProtected(["infra/a.tf", "deploy/b.tf"], ["{infra,deploy}/**"])).toEqual([
+      "infra/a.tf",
+      "deploy/b.tf",
+    ]);
+  });
 });
 
 describe("judgeRunGate", () => {

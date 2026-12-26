@@ -201,7 +201,8 @@ export const SPIKE_DIR = "docs/";
 
 const MAX_CODEOWNERS_LINES = 1000;
 
-function expandBraces(glob: string): string[] {
+/** `{a,b}` alternatives, one level (the gate's own globs use them; CODEOWNERS may too). */
+export function expandBraces(glob: string): string[] {
   const open = glob.indexOf("{");
   const close = glob.indexOf("}", open);
   if (open < 0 || close < 0) return [glob];

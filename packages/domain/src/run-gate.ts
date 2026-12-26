@@ -1,5 +1,5 @@
 import type { CodeHost, CommitRange, PullRequest, WorkflowRun } from "@andy/contracts";
-import { CODEOWNERS_PATHS, codeownersGlobs, globToRegExp } from "./gate";
+import { CODEOWNERS_PATHS, codeownersGlobs, expandBraces, globToRegExp } from "./gate";
 
 /**
  * AI-1113 (ADR-0596): the secrets check. A workflow job that names a gated environment waits until the
@@ -47,7 +47,8 @@ const refuse = (reason: string): RunGateDecision => ({ approved: false, reason }
 
 /** Changed paths (old names of renames included) that the secrets check protects. */
 export function runGateProtected(paths: string[], codeowners: string[]): string[] {
-  const res = [...RUN_GATE_FLOOR, ...codeowners].map(globToRegExp);
+  // Brace-expanded like the merge check's `protectedFiles`, so the two never disagree.
+  const res = [...RUN_GATE_FLOOR, ...codeowners].flatMap(expandBraces).map(globToRegExp);
   return [...new Set(paths.filter((p) => res.some((re) => re.test(p))))];
 }
 
