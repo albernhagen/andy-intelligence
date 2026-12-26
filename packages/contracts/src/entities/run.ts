@@ -13,6 +13,7 @@ import { runFetchHostFields } from "./fetch-host";
 import { runRouteFields } from "./routing";
 import { runMilestoneFields } from "./review-finding";
 import { runEvalFields } from "./task-evals";
+import { runScorerFields } from "./scorers";
 import { runImproveFields } from "./change-records";
 import { MergeMode } from "./merge-mode";
 import { RunFailure } from "./needs-you";
@@ -215,6 +216,7 @@ export const Run = z.object({
   ...runMilestoneFields,
   ...runPreviewCheckFields,
   ...runRouteFields,
+  ...runScorerFields,
   ...runSyncFields,
   ...runVerifyFields,
 });

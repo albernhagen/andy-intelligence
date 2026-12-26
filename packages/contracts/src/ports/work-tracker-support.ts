@@ -8,7 +8,12 @@ import type {
   Ticket,
   TicketEvent,
 } from "../entities";
-import { EPIC_RUNS_AT_ONCE_DEFAULT, QuestionId, RUNS_AT_ONCE_DEFAULT } from "../entities";
+import {
+  EPIC_RUNS_AT_ONCE_DEFAULT,
+  QuestionId,
+  RUNS_AT_ONCE_DEFAULT,
+  SCORER_SAMPLE_RATE_DEFAULT,
+} from "../entities";
 import { milestoneTargetProblem } from "../entities/milestone";
 import { DEFAULT_PROJECT_SYSTEM_REVIEWS } from "../entities/system-review";
 import {
@@ -72,6 +77,7 @@ export function buildProject(input: NewProject): Project {
     toleranceDrop: null,
     toleranceDropLog: [],
     outcomeLimits: {},
+    scorerSampleRate: SCORER_SAMPLE_RATE_DEFAULT,
     lastDispatch: null,
     emailNotifications: true,
     refineChat: null,
