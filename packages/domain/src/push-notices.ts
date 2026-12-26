@@ -103,12 +103,13 @@ export function pushPayloadJson(p: PushPayload): string {
 
 /**
  * - `pushed`: at least one device accepted the push (the item's or the "more items" one).
- * - `held`: a device is subscribed, but quiet hours, a turned-off category or a cap held it.
+ * - `held`: a cap held it; the device already got the one "More items need you" push.
+ * - `skipped`: quiet hours or a turned-off category held it, so the per-item email carries it.
  * - `no_device`: nobody has a device subscribed (or every one had ended).
  * - `failed`: devices are subscribed but every send failed.
  * - `off`: push is not configured.
  */
-export type NeedsYouPushOutcome = "pushed" | "held" | "no_device" | "failed" | "off";
+export type NeedsYouPushOutcome = "pushed" | "held" | "skipped" | "no_device" | "failed" | "off";
 
 export interface NeedsYouPushesDeps {
   sender: PushSender;
@@ -139,7 +140,11 @@ export class NeedsYouPushes {
       const results = await Promise.all(
         [...byUid].map(([uid, subs]) => this.notifyUser(uid, subs, notice, item)),
       );
-      const outcome = (["pushed", "held", "failed"] as const).find((o) => results.includes(o));
+      // One email address for all owners: a user whose push failed or was skipped outranks
+      // one held by a cap, so their item still reaches them by email.
+      const outcome = (["pushed", "failed", "skipped", "held"] as const).find((o) =>
+        results.includes(o),
+      );
       log("INFO", "needs-you push", { key: notice.ticketKey, outcome: outcome ?? "no_device" });
       return outcome ?? "no_device";
     } catch (err) {
@@ -158,8 +163,8 @@ export class NeedsYouPushes {
     const settings = await this.deps.store.getSettings(uid);
     const gate = pushGate(notice.kind, settings, uid, now);
     if (gate !== "allowed") {
-      log("INFO", "needs-you push held", { key: notice.ticketKey, gate });
-      return "held";
+      log("INFO", "needs-you push skipped", { key: notice.ticketKey, gate });
+      return "skipped";
     }
     const slot = await this.deps.store.updateSendState(uid, (s) => takePushSlot(s, uid, now));
     if (slot.kind === "held") {
@@ -203,7 +208,11 @@ export class NeedsYouPushes {
   }
 }
 
-/** Whether the per-item email still goes out after this push outcome. */
+/**
+ * Whether the per-item email still goes out after this push outcome: not when a device took
+ * the push or a cap held it (the "More items need you" push points at the inbox). Quiet hours
+ * and a turned-off category drop the push, not the item, so its email goes (`pushGate`).
+ */
 const emailAfter = (outcome: NeedsYouPushOutcome) => outcome !== "pushed" && outcome !== "held";
 
 /**

@@ -4,6 +4,7 @@ import {
   InMemoryPushSender,
   InMemoryPushSubscriptionStore,
   InMemoryWorkTracker,
+  PushCategory,
   type EventActor,
   type Notice,
   type PushSubscription,
@@ -171,16 +172,29 @@ describe("NeedsYouNotices", () => {
     expect(sender.sent).toHaveLength(PUSH_HOURLY_CAP + 2);
   });
 
-  it("GivenQuietHours_WhenFlagged_ThenNoPushAndNoEmail", async () => {
+  it("GivenDefaultQuietHours_WhenFlagged_ThenNoPushButThePerItemEmailGoes", async () => {
     const { sender, flagAs, queuedEmails, setNow } = await setup();
     setNow(new Date("2026-11-10T23:00:00.000Z"));
     await flagAs("agent:r1");
     expect(sender.sent).toHaveLength(0);
-    expect(await queuedEmails()).toBe(0);
+    expect(await queuedEmails()).toBe(1);
   });
 
-  it("GivenTheCategoryIsTurnedOff_WhenFlagged_ThenNoPush", async () => {
-    const { sender, store, flagAs } = await setup();
+  it("GivenOneUserInQuietHoursAndAnotherWhosePushFails_WhenFlagged_ThenThePerItemEmailGoes", async () => {
+    const { store, flagAs, queuedEmails } = await setup({ status: 500 });
+    await store.save(sub(9, "uid-b"));
+    await store.putSettings({
+      uid: "uid-a",
+      quietHours: { start: "00:00", end: "23:59", timeZone: "UTC" },
+      enabledCategories: [...PushCategory.options],
+      updatedAt: T0.toISOString(),
+    });
+    await flagAs("agent:r1");
+    expect(await queuedEmails()).toBe(1);
+  });
+
+  it("GivenTheCategoryIsTurnedOff_WhenFlagged_ThenNoPushButThePerItemEmailGoes", async () => {
+    const { sender, store, flagAs, queuedEmails } = await setup();
     await store.putSettings({
       uid: "uid-a",
       quietHours: null,
@@ -189,6 +203,7 @@ describe("NeedsYouNotices", () => {
     });
     await flagAs("agent:r1");
     expect(sender.sent).toHaveLength(0);
+    expect(await queuedEmails()).toBe(1);
   });
 
   it("GivenAnEndedSubscription_WhenFlagged_ThenItIsDeletedTheEmailGoesAndTheWriteCompletes", async () => {
