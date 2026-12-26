@@ -401,6 +401,12 @@ function readText(path) {
   }
 }
 
+/** Writes the comment, and the full report when there is one and REPORT_FILE names a file. */
+export function writeOutputs(result, { commentFile, reportFile }) {
+  writeFileSync(commentFile, result.body);
+  if (reportFile && result.report) writeFileSync(reportFile, result.report);
+}
+
 function main() {
   const result = evaluate({
     role: process.env.ROLE,
@@ -419,9 +425,7 @@ function main() {
       repo: process.env.GITHUB_REPOSITORY,
     }),
   });
-  writeFileSync(process.argv[2], result.body);
-  if (process.env.REPORT_FILE && result.report)
-    writeFileSync(process.env.REPORT_FILE, result.report);
+  writeOutputs(result, { commentFile: process.argv[2], reportFile: process.env.REPORT_FILE });
   process.stdout.write(`${result.body}\n`);
   return result.pass ? 0 : 1;
 }

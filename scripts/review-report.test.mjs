@@ -1,4 +1,7 @@
 import { Buffer } from "node:buffer";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ROLES } from "./review-gate.mjs";
 import {
@@ -7,6 +10,7 @@ import {
   REPORT_LINK,
   buildReport,
   ghPut,
+  publishFiles,
   publishReport,
   sanitizeBlock,
 } from "./review-report.mjs";
@@ -39,6 +43,12 @@ describe("sanitizeBlock", () => {
   it("GivenHtmlMentionsFencesAndHeadings_WhenSanitized_ThenNeutralizedButNewlinesKept", () => {
     expect(sanitizeBlock("<img src=x> @andy\n# Title\n```js\nx\n```")).toBe(
       "&lt;img src=x&gt; @​andy\n\\# Title\n\\`\\`\\`js\nx\n\\`\\`\\`",
+    );
+  });
+
+  it("GivenLinksImagesAndUrls_WhenSanitized_ThenNoneRender", () => {
+    expect(sanitizeBlock("![x](https://e.test/p.png) [y](z) www.e.test")).toBe(
+      "!\\[x\\](https:/\u200b/e.test/p.png) \\[y\\](z) www\u200b.e.test",
     );
   });
 
@@ -130,6 +140,43 @@ describe("publishReport", () => {
     const result = publishReport({ ...args, ...bad, put: () => (called = true) });
     expect(called).toBe(false);
     expect(result.comment).toContain(why);
+  });
+});
+
+describe("publishFiles (the CLI's work)", () => {
+  const files = (report) => {
+    const dir = mkdtempSync(join(tmpdir(), "review-report-"));
+    const commentFile = join(dir, "comment.md");
+    const reportFile = join(dir, "report.md");
+    writeFileSync(commentFile, `head\n\n${REPORT_LINK}\n`);
+    if (report !== null) writeFileSync(reportFile, report);
+    return { commentFile, reportFile };
+  };
+  const env = { ROLE: "adversarial", GH_REPO: "o/r", PR: "7", SHA };
+
+  it("GivenAReport_WhenPublished_ThenPutsFromTheFileAndWritesTheLink", () => {
+    const { commentFile, reportFile } = files("R");
+    const calls = [];
+    const line = publishFiles({ reportFile, commentFile, env, put: (...a) => calls.push(a) });
+    expect(line).toBe(`Published adversarial-review for ${SHA}.`);
+    expect(calls[0][2]).toBe(reportFile);
+    expect(readFileSync(commentFile, "utf8")).toContain("Full report: `adversarial-review`");
+  });
+
+  it("GivenNoReportFile_WhenPublished_ThenTheCommentSaysSoAndNothingIsPut", () => {
+    const { commentFile, reportFile } = files(null);
+    let called = false;
+    const line = publishFiles({ reportFile, commentFile, env, put: () => (called = true) });
+    expect(called).toBe(false);
+    expect(line).toContain("::warning title=adversarial-review::");
+    expect(readFileSync(commentFile, "utf8")).toContain("the gate wrote no report");
+  });
+
+  it("GivenAnUnknownRole_WhenPublished_ThenThrows", () => {
+    const { commentFile, reportFile } = files("R");
+    expect(() =>
+      publishFiles({ reportFile, commentFile, env: { ...env, ROLE: "x" }, put: () => {} }),
+    ).toThrow("unknown review role");
   });
 });
 

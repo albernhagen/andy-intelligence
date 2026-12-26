@@ -10,7 +10,11 @@ import {
   sanitize,
   tableSeverities,
   usageLine,
+  writeOutputs,
 } from "./review-gate.mjs";
+import { mkdtempSync, readFileSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { REPORT_LINK } from "./review-report.mjs";
 
 const finding = (severity, extra = {}) => ({
@@ -242,6 +246,18 @@ describe("evaluate (adversarial)", () => {
     expect(body).not.toContain("Reviewed paging.");
     expect(report).toContain("## Summary\n\nReviewed paging.");
     expect(report).toContain("page=2, size=10 → returns items 11–21 (one extra)");
+  });
+
+  it("GivenAReport_WhenWritten_ThenCommentAndReportFilesBothHoldIt", () => {
+    const dir = mkdtempSync(join(tmpdir(), "review-gate-"));
+    const commentFile = join(dir, "c.md");
+    const reportFile = join(dir, "r.md");
+    writeOutputs({ body: "B", report: "R" }, { commentFile, reportFile });
+    expect(readFileSync(commentFile, "utf8")).toBe("B");
+    expect(readFileSync(reportFile, "utf8")).toBe("R");
+    const none = join(dir, "none.md");
+    writeOutputs({ body: "B" }, { commentFile, reportFile: none });
+    expect(existsSync(none)).toBe(false);
   });
 
   it("GivenANeutralRun_WhenEvaluated_ThenNoReportAndNoLinkRoom", () => {

@@ -42,6 +42,10 @@ export function sanitizeBlock(value) {
     .replace(/@/g, "@​")
     .replace(/`{3,}|~{3,}/g, (run) => run.replace(/./g, "\\$&"))
     .replace(/^(\s*)#/gm, "$1\\#")
+    // No links, images or autolinks (security review on PR 1172): brackets escaped, URLs broken.
+    .replace(/[[\]]/g, "\\$&")
+    .replace(/:\/\//g, ":/\u200b/")
+    .replace(/\bwww\./gi, (m) => `${m.slice(0, 3)}\u200b.`)
     .replace(/\r\n?/g, "\n")
     .trim();
   return text.length > MAX_REPORT_FIELD ? `${text.slice(0, MAX_REPORT_FIELD)}…` : text;
@@ -169,17 +173,13 @@ export const ghPut =
       { encoding: "utf8", stdio: ["ignore", "ignore", "pipe"], timeout: 60_000 },
     );
 
-function main() {
-  const [command, reportFile, commentFile] = process.argv.slice(2);
-  if (command !== "publish" || !reportFile || !commentFile) {
-    process.stderr.write("usage: review-report.mjs publish <report.md> <comment.md>\n");
-    return 2;
-  }
-  const role = process.env.ROLE ?? "";
-  if (!["adversarial", "security"].includes(role)) {
-    process.stderr.write(`unknown review role: ${role}\n`);
-    return 2;
-  }
+/**
+ * The CLI's work: publishes `reportFile` for ROLE and rewrites `commentFile` with the link line.
+ * Returns the line to print. Throws on a bad role (exit 2).
+ */
+export function publishFiles({ reportFile, commentFile, env, put }) {
+  const role = env.ROLE ?? "";
+  if (!["adversarial", "security"].includes(role)) throw new Error(`unknown review role: ${role}`);
   let report = "";
   try {
     report = readFileSync(reportFile, "utf8");
@@ -187,13 +187,12 @@ function main() {
     // No report: the line says so below.
   }
   const comment = readFileSync(commentFile, "utf8");
-  const put = ghPut();
   const result = report
     ? publishReport({
-        repo: process.env.GH_REPO,
-        pr: process.env.PR,
+        repo: env.GH_REPO,
+        pr: env.PR,
         role,
-        sha: process.env.SHA,
+        sha: env.SHA,
         report,
         comment,
         put: (path, fields) => put(path, fields, reportFile),
@@ -203,12 +202,25 @@ function main() {
         published: false,
       };
   writeFileSync(commentFile, result.comment);
-  process.stdout.write(
-    result.published
-      ? `Published ${artifactName(role)} for ${process.env.SHA}.\n`
-      : `::warning title=${role}-review::Full report not published; the comment says why.\n`,
-  );
-  return 0;
+  return result.published
+    ? `Published ${artifactName(role)} for ${env.SHA}.`
+    : `::warning title=${role}-review::Full report not published; the comment says why.`;
+}
+
+function main() {
+  const [command, reportFile, commentFile] = process.argv.slice(2);
+  if (command !== "publish" || !reportFile || !commentFile) {
+    process.stderr.write("usage: review-report.mjs publish <report.md> <comment.md>\n");
+    return 2;
+  }
+  try {
+    const line = publishFiles({ reportFile, commentFile, env: process.env, put: ghPut() });
+    process.stdout.write(`${line}\n`);
+    return 0;
+  } catch (err) {
+    process.stderr.write(`${err.message}\n`);
+    return 2;
+  }
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
