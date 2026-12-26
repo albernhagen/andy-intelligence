@@ -124,6 +124,17 @@
       "doneIf": [{ "path": "AGENTS.md", "contains": "pre-push-review.md" }]
     },
     {
+      "id": "agent-rules-ui-critique",
+      "title": "Critique each screen a change touches",
+      "source": "AI-1241",
+      "body": "A trial critique of two screens in andy-intelligence found about 24 real problems the tests missed, including a header and a status line that disagreed about who acts next (AI-1237). The platform files andy-intelligence copies into every managed repo now add `docs/ui-critique.md`: before the first push of a change to a screen, score each changed screen on 10 usability heuristics, check how many options the reader weighs at once, and fix every P0 and P1 finding, tuned to this repo's `design.md`. New projects' AGENTS.md tells agents to follow it. Add the same rule to this repo's AGENTS.md, next to its design-file rule or in its reviews section: \"Critique changed screens by `docs/ui-critique.md`.\" Keep the repo's own rules.",
+      "acceptanceCriteria": [
+        "The repo's AGENTS.md shall tell agents to critique changed screens by docs/ui-critique.md"
+      ],
+      "appliesIf": [{ "path": "docs/ui-critique.md" }],
+      "doneIf": [{ "path": "AGENTS.md", "contains": "ui-critique.md" }]
+    },
+    {
       "id": "glossary-one-file-per-term",
       "title": "Keep one glossary file per term",
       "source": "AI-728",

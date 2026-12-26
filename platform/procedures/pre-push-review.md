@@ -18,9 +18,10 @@ Once, after the project's checks pass (`pnpm ready` here) and before the first `
    - Simplicity (AI-825: less code, not more): a `should-fix` when the diff adds an abstraction with one caller, a setting nothing sets, or logic an existing helper already does (name the helper and its file), or when a smaller change meets the same acceptance criteria (say which). Evidence or nothing, as above.
    - Security: its checklist, for every trust boundary, input, credential, permission and dependency the diff touches.
    - Workflows (AI-907: reviews flagged `unsafe-workflow` on 15 of 20 recent PRs in one managed repo): if the diff touches a CI workflow or action, check that third-party actions are pinned to commit SHAs, `permissions` are the fewest that work, nothing uses `pull_request_target`, and untrusted event text (PR or issue titles and bodies, branch names, comments) reaches `run:` only through `env:`, never as `${{ }}` inside the script.
+   - Screens (AI-1241): if the diff changes what a web screen shows or does, critique each changed screen by `ui-critique.md` (in a managed repo `docs/ui-critique.md`): heuristic scores, cognitive load, findings P0 to P3 with a fix. Fix its P0 and P1 findings with the rest.
    - The full text: `platform/procedures/adversarial-review.md` and `security-review.md` in andy-intelligence (in a managed repo: <https://github.com/albernhagen/andy-intelligence/tree/main/platform/procedures>). Same rules as those reviews: evidence or nothing (a concrete failing scenario or the exact rule broken), no style nits.
 4. **Fix.** Every `blocker` and `should-fix`, and every `high` or `critical` security finding: fix it, then re-run the checks that cover what you changed. A `question`: settle it in the code or say it in the PR's Risks. A finding you decide not to fix: say why in Risks; the PR review will judge it.
-5. **Record.** In the PR's "How verified": `Pre-push review: <n> findings, <m> fixed`, and each one not fixed with its reason. A build task reports the same in its result's `selfReview`.
+5. **Record.** In the PR's "How verified": `Pre-push review: <n> findings, <m> fixed`, and each one not fixed with its reason; a changed screen adds the UI critique's line. A build task reports the same in its result's `selfReview`.
 
 ## Limits
 

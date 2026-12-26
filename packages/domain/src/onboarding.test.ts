@@ -425,7 +425,7 @@ describe("onboarding", () => {
     files[".github/workflows"] = files[".github/workflows"]!.filter((f) => f !== "e2e.yml");
     delete files["docs"];
     files["template/.github/workflows"] = ["e2e.yml"];
-    files["platform/procedures"] = ["plain-writing.md", "pre-push-review.md"];
+    files["platform/procedures"] = ["plain-writing.md", "pre-push-review.md", "ui-critique.md"];
 
     const source = onboarding(facts({ repo: readRepo({ repo: BASELINE_SOURCE_REPO, files }) }));
     expect(step(source, "baseline_pr").status).toBe("done");
@@ -436,10 +436,14 @@ describe("onboarding", () => {
       ".github/workflows/e2e.yml",
       "docs/plain-writing.md",
       "docs/pre-push-review.md",
+      "docs/ui-critique.md",
     ]);
     // A file at neither path is still missing in the source repo.
     files["platform/procedures"] = ["plain-writing.md"];
-    expect(missingBaselineFiles(files, true)).toEqual(["docs/pre-push-review.md"]);
+    expect(missingBaselineFiles(files, true)).toEqual([
+      "docs/pre-push-review.md",
+      "docs/ui-critique.md",
+    ]);
   });
 
   describe("the platform files PR step: merge only (AI-563)", () => {
@@ -717,6 +721,7 @@ describe("missingBaselineFiles", () => {
     expect(missingBaselineFiles(files)).toEqual([
       "docs/plain-writing.md",
       "docs/pre-push-review.md",
+      "docs/ui-critique.md",
     ]);
   });
 
