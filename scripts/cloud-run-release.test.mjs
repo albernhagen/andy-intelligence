@@ -94,6 +94,20 @@ describe("existence checks", () => {
     expect(checkRevision(revision(), "control-plane")).toEqual({ image_digest: DIGEST });
   });
 
+  it("GivenADeployedIndexDigestAndAResolvedOne_WhenChecked_ThenTheDeployedDigestWins", () => {
+    // AI-1277: deploys record the build's index digest; status.imageDigest is the resolved
+    // per-platform one, which no Deployment record names, so the rollback report was refused.
+    const resolved = `sha256:${"d".repeat(64)}`;
+    const deployed = revision({
+      spec: { containers: [{ image: `us-central1-docker.pkg.dev/p/r/control-plane@${DIGEST}` }] },
+      status: {
+        conditions: [{ type: "Ready", status: "True" }],
+        imageDigest: `us-central1-docker.pkg.dev/p/r/control-plane@${resolved}`,
+      },
+    });
+    expect(checkRevision(deployed, "control-plane")).toEqual({ image_digest: DIGEST });
+  });
+
   it("GivenAnotherServicesNotReadyOrDigestlessRevision_WhenChecked_ThenItFails", () => {
     expect(() => checkRevision(revision(), "other")).toThrow("is not a revision of other");
     expect(() =>
