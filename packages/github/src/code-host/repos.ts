@@ -174,7 +174,41 @@ export class ReposHost extends CodeHostBase {
       headBranch: r.head_branch ?? null,
       headSha: r.head_sha,
       url: r.html_url,
+      // Null for a run whose source repo is gone; the types say it's always there.
+      headRepo: (r.head_repository as { full_name: string } | null)?.full_name ?? null,
     });
+  }
+
+  async answerRunGate(
+    fullName: string,
+    runId: string,
+    environment: string,
+    approved: boolean,
+    comment: string,
+  ): Promise<boolean> {
+    if (!/^[0-9]{1,20}$/.test(runId)) return false;
+    const installationId = await this.installationFor(fullName);
+    if (installationId === null) return false;
+    const [owner, repo] = fullName.split("/") as [string, string];
+    try {
+      // Needs the App's Deployments write. GitHub keeps at most 1024 characters of the comment.
+      await (
+        await this.asInstallation(installationId)
+      ).request("POST /repos/{owner}/{repo}/actions/runs/{run_id}/deployment_protection_rule", {
+        owner,
+        repo,
+        run_id: Number(runId),
+        environment_name: environment,
+        state: approved ? "approved" : "rejected",
+        comment: comment.slice(0, 1024),
+      });
+      return true;
+    } catch (err) {
+      // 404: unknown run; 422: already answered or the environment isn't waiting on us.
+      const status = (err as { status?: number }).status;
+      if (status === 404 || status === 422) return false;
+      throw err;
+    }
   }
 
   async cancelWorkflowRun(fullName: string, runId: string): Promise<void> {

@@ -21,10 +21,17 @@
 // Platform findings (AI-684, ADR-0562): in a managed repo, PLATFORM_MANIFEST (the pinned baseline's
 // manifest) and CHANGED_FILES (the PR's changed paths) mark findings on platform-managed files the
 // PR didn't change. They are listed apart, never count toward the verdict, and go to project AI.
+//
+// Full report (AI-972, ADR-0593): a completed review also returns `report`, the whole report that
+// scripts/review-report.mjs publishes as a pull request artifact; main() writes it to REPORT_FILE.
+// The comment keeps the verdict, the findings that fail the check, a link line (REPORT_LINK until
+// published) and the rest folded in <details>. Every finding row stays in the comment: fix runs,
+// deferral, the next incremental review and Needs-you notes read the table.
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { passingVerdict, reviewedSha } from "./review-carry.mjs";
 import { isPlatformFinding, readPlatformContext } from "./review-platform.mjs";
+import { buildReport, REPORT_LINK } from "./review-report.mjs";
 
 export const ROLES = {
   security: {
@@ -298,20 +305,81 @@ export function evaluate({
   else
     verdict = `❌ ${role.title}: ${blocking.length} ${role.blockingName} — fix or ask Andy for \`${role.label}\``;
 
-  const table = own.length > 0 ? `\n\n${findingsTable(own, role)}` : "";
+  return reviewedVerdict({
+    role,
+    parsed,
+    own,
+    onPlatform,
+    blocking,
+    verdict,
+    counts,
+    safeSha,
+    usage,
+    accepted,
+    head,
+  });
+}
+
+/** A completed review's comment (verdict, failing rows shown, the rest folded) and full report. */
+function reviewedVerdict({
+  role,
+  parsed,
+  own,
+  onPlatform,
+  blocking,
+  verdict,
+  counts,
+  safeSha,
+  usage,
+  accepted,
+  head,
+}) {
+  const sortBySeverity = (list) =>
+    [...list].sort(
+      (a, b) => role.severities.indexOf(a.severity) - role.severities.indexOf(b.severity),
+    );
+  const others = own.filter((f) => !role.blocking.includes(f.severity));
+  // Rows stay in severity order across both tables, so the comment's first rows are the worst.
+  const fold = (heading, inner) =>
+    `\n\n<details><summary>${heading}</summary>\n\n${inner}\n\n</details>`;
+  const table = blocking.length > 0 ? `\n\n${findingsTable(blocking, role)}` : "";
+  const otherTable =
+    others.length > 0
+      ? fold(
+          `${blocking.length > 0 ? "Other" : "All"} findings (${others.length}): these don't fail the check`,
+          findingsTable(others, role),
+        )
+      : "";
   // The severity cell reads "platform <severity>", so `tableSeverities` never counts these rows.
   const platformTable =
     onPlatform.length > 0
-      ? `\n\n**Platform findings (${onPlatform.length})**: on platform-managed files this PR didn't change. They don't hold this PR; the control plane sends them to project AI as platform feedback (ADR-0562).\n\n${findingsTable(onPlatform, role, (s) => `platform ${s}`)}`
+      ? fold(
+          `Platform findings (${onPlatform.length}): these don't hold this PR`,
+          `**Platform findings (${onPlatform.length})**: on platform-managed files this PR didn't change. They don't hold this PR; the control plane sends them to project AI as platform feedback (ADR-0562).\n\n${findingsTable(onPlatform, role, (s) => `platform ${s}`)}`,
+        )
       : "";
-  const summary = parsed.summary ? `\n\n${sanitize(parsed.summary)}` : "";
   const resolved =
     parsed.resolved.length > 0
-      ? `\n\n**Resolved since the last review:**\n${parsed.resolved.map((r) => `- ${sanitize(r)}`).join("\n")}`
+      ? fold(
+          `Resolved since the last review (${parsed.resolved.length})`,
+          `**Resolved since the last review:**\n${parsed.resolved.map((r) => `- ${sanitize(r)}`).join("\n")}`,
+        )
       : "";
+  // Usage and the summary live in the full report; the footer keeps the commit and the override.
+  const shortFooter = `\n\n<sub>Commit ${safeSha}. Rules: \`${role.procedure}\`. Override: Andy adds the \`${role.label}\` label and writes why in the PR; it is removed on the next push.</sub>`;
   return {
     pass: blocking.length === 0 || accepted,
-    body: `${head}${reviewedShaMarker(safeSha)}\n### ${verdict}\n\n${counts}${summary}${table}${platformTable}${resolved}${footer}`,
+    body: `${head}${reviewedShaMarker(safeSha)}\n### ${verdict}\n\n${counts}\n\n${REPORT_LINK}${table}${otherTable}${platformTable}${resolved}${shortFooter}`,
+    report: buildReport({
+      role,
+      verdict,
+      sha: safeSha,
+      summary: parsed.summary,
+      own: sortBySeverity(own),
+      onPlatform: sortBySeverity(onPlatform),
+      resolved: parsed.resolved,
+      usage,
+    }),
   };
 }
 
@@ -333,6 +401,12 @@ function readText(path) {
   }
 }
 
+/** Writes the comment, and the full report when there is one and REPORT_FILE names a file. */
+export function writeOutputs(result, { commentFile, reportFile }) {
+  writeFileSync(commentFile, result.body);
+  if (reportFile && result.report) writeFileSync(reportFile, result.report);
+}
+
 function main() {
   const result = evaluate({
     role: process.env.ROLE,
@@ -351,7 +425,7 @@ function main() {
       repo: process.env.GITHUB_REPOSITORY,
     }),
   });
-  writeFileSync(process.argv[2], result.body);
+  writeOutputs(result, { commentFile: process.argv[2], reportFile: process.env.REPORT_FILE });
   process.stdout.write(`${result.body}\n`);
   return result.pass ? 0 : 1;
 }

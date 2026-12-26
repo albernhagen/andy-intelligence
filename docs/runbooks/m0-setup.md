@@ -125,10 +125,10 @@ Nothing to do. Firestore is created by step 3's Terraform (ADR-0017): no account
 
 ## 6. First deploy
 
-The **Deploy control plane** workflow builds the image, pushes it, rolls Cloud Run, and smoke-tests `/health` (200) and `/api/me` (401). It skips itself until the step 2–3 repository variables exist.
+The **Deploy** workflow builds the image, pushes it, rolls Cloud Run, and smoke-tests `/health` (200) and `/api/me` (401). It fails at its config step, naming what is missing, until every repository variable exists: steps 2–3 here plus the ones in [`deploy-and-rollback.md`](deploy-and-rollback.md) §0 (AI-441).
 
 - PR #1: Foundations not merged yet → merge it; the deploy runs.
-- Already merged → GitHub → **Actions** → **Deploy control plane** → **Run workflow** on `main`.
+- Already merged → GitHub → **Actions** → **Deploy** → **Run workflow** on `main`.
 
 ## 7. Verify M0: Foundations "Done when"
 

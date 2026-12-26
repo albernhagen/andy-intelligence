@@ -16,6 +16,7 @@ export {
   exchangeManifestCode,
   type CreatedApp,
 } from "./setup";
+export { RUN_GATE_EVENT, toRunGateDelivery, type RunGateDelivery } from "./run-gate-webhook";
 export {
   RECORDED_EVENTS,
   WebhookPayloadError,

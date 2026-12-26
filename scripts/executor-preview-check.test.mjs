@@ -1,5 +1,12 @@
 import { Buffer } from "node:buffer";
-import { mkdirSync, mkdtempSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,6 +20,7 @@ import {
   previewTarget,
   screenshotFiles,
   verdictProblems,
+  checkFile,
 } from "./executor-preview-check.mjs";
 
 const SCRIPT = fileURLToPath(import.meta.resolve("./executor-preview-check.mjs"));
@@ -152,6 +160,63 @@ describe("screenshotFiles and verdictProblems (AI-878): what leaves the run", ()
     expect(readdirSync(out)).toEqual(["a.png"]);
     writeFileSync(file, verdict("missing.png"));
     expect(run("--collect", "--dir", dir, "--out", out, "--verdict", file).status).toBe(1);
+  });
+
+  it("AI-1139: with --pr and --sha writes check.json naming the PR, head and captions", () => {
+    const dir = mkdtempSync(join(tmpdir(), "shots-"));
+    const out = mkdtempSync(join(tmpdir(), "upload-"));
+    const file = join(mkdtempSync(join(tmpdir(), "verdict-")), "verdict.json");
+    writeFileSync(join(dir, "a.png"), PNG);
+    writeFileSync(file, verdict("a.png"));
+    const sha = "d".repeat(40);
+    const ok = run(
+      "--collect",
+      "--dir",
+      dir,
+      "--out",
+      out,
+      "--verdict",
+      file,
+      "--pr",
+      "7",
+      "--sha",
+      sha,
+    );
+    expect(ok.status).toBe(0);
+    expect(readdirSync(out).sort()).toEqual(["a.png", "check.json"]);
+    expect(JSON.parse(readFileSync(join(out, "check.json"), "utf8"))).toEqual({
+      pr: 7,
+      headSha: sha,
+      shots: [{ path: "a.png", caption: "home", ticket: "AI-1", criterion: "" }],
+    });
+    expect(
+      run("--collect", "--dir", dir, "--out", out, "--verdict", file, "--pr", "7", "--sha", "x")
+        .status,
+    ).toBe(1);
+  });
+
+  it("AI-1139: checkFile keeps only collected screenshots, once each, with capped text", () => {
+    const v = {
+      tickets: [
+        {
+          key: "AI-1",
+          criteria: [
+            {
+              criterion: "c".repeat(400),
+              screenshots: [
+                { path: "a.png", caption: "one" },
+                { path: "a.png", caption: "again" },
+                { path: "gone.png", caption: "x" },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    const check = checkFile(v, { pr: "3", sha: "e".repeat(40), collected: ["a.png"] });
+    expect(check.shots).toHaveLength(1);
+    expect(check.shots[0].criterion).toHaveLength(300);
+    expect(() => checkFile(v, { pr: "0", sha: "e".repeat(40), collected: [] })).toThrow("--pr");
   });
 
   it("drops a screenshot that is too large and stops after MAX_ENTRIES entries", () => {

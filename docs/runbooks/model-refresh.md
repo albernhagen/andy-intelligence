@@ -30,7 +30,7 @@ Destroying `claude-subscription-token` deletes the secret and every version in i
 
 ## 2. Deploy
 
-[Run Deploy control plane](https://github.com/albernhagen/andy-intelligence/actions/workflows/deploy.yml) on `main`, so the service picks up the new runtime settings.
+[Run Deploy](https://github.com/albernhagen/andy-intelligence/actions/workflows/deploy.yml) on `main`, so the service picks up the new runtime settings.
 
 ## 3. Check
 

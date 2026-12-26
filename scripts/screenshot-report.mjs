@@ -380,7 +380,7 @@ export function report({ env, gh, artifacts }) {
   }
 }
 
-function ghCli(args, input) {
+export function ghCli(args, input) {
   const out = execFileSync("gh", args, {
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
@@ -396,14 +396,14 @@ export function isOurReport(found) {
 
 /** The pull request artifact calls, through the pinned `gh pr-artifact` extension and the API. */
 export const ghArtifacts = (run = execFileSync) => ({
-  publish({ repo, pr, dir, file, commit, attach }) {
+  publish({ repo, pr, dir, file, commit, attach, name = REPORT_NAME }) {
     const out = run(
       "gh",
       [
         "pr-artifact",
         "publish",
         String(pr),
-        `${file}#${REPORT_NAME}`,
+        `${file}#${name}`,
         "--repo",
         repo,
         "--commit",

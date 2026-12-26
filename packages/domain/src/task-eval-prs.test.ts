@@ -177,6 +177,8 @@ describe("a platform PR that changes the harness (AI-884)", () => {
     ["platform/procedures/refine.md"],
     ["platform/procedures/fix.md"],
     ["platform/procedures/build.schema.json"],
+    ["AGENTS.md"], // AI-1135: agent rules, laid over the case's checkout
+    [".github/AGENTS.md"],
   ])("GivenAPrChanging%s_WhenUpdated_ThenARunStarts", async (path) => {
     const p = pr(8, sha("b"));
     hostPr(p, [path]);

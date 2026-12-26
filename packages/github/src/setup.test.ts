@@ -10,7 +10,13 @@ describe("appManifest", () => {
     expect(m.redirect_url).toBe(`${URL_}/settings/github/callback`);
     expect(m.setup_url).toBe(`${URL_}/settings/github`);
     expect(m.public).toBe(false);
-    expect(m.default_events.sort()).toEqual(["check_run", "pull_request", "push", "workflow_run"]);
+    expect(m.default_events.sort()).toEqual([
+      "check_run",
+      "deployment_protection_rule",
+      "pull_request",
+      "push",
+      "workflow_run",
+    ]);
   });
 
   it("GivenTheApp_WhenBuilt_ThenItCanNotEditWorkflowsAndAdministersOnlyForTheRollout", () => {
@@ -26,6 +32,7 @@ describe("appManifest", () => {
       security_events: "write",
       vulnerability_alerts: "read",
       workflows: "write",
+      deployments: "write",
     });
   });
 
