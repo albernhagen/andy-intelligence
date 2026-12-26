@@ -6,6 +6,7 @@ import { JUDGE_MODEL_ID, TaskEvalReviewAgent } from "./task-evals";
 import { VerifyTarget } from "./verify";
 import { PreviewCheckTarget } from "./preview-check";
 import { deniedEditsOf } from "./blockers";
+import { ScorerSampling } from "./scorers";
 
 /**
  * The run callbacks an agent task's executor makes (ADR-0063): it fetches its instructions,
@@ -88,6 +89,12 @@ export const RunContextResponse = z.object({
     .regex(/^[0-9a-f]{40}$/)
     .nullable()
     .optional(),
+  /**
+   * AI-1256 (ADR-0606): the sampling decision made when the task started: whether it was
+   * sampled, the scorers to run after the agent (read from `platform/procedures/scorers/`), and
+   * whether the scorer cap stopped them. Null or absent: run no scorer.
+   */
+  scorers: ScorerSampling.nullable().optional(),
 });
 export type RunContextResponse = z.infer<typeof RunContextResponse>;
 
@@ -154,6 +161,11 @@ export const RunReportRequest = z.object({
   usage: z.unknown().optional(),
   /** AI-701: an eval task's grades (`TaskEvalGrade`); checked separately, a bad one fails the case. */
   evalGrade: z.unknown().optional(),
+  /**
+   * AI-1256 (ADR-0606): a sampled task's scorer grades (`ScorerGrade[]`). Checked separately
+   * like `evalGrade`: a bad list is dropped, never a rejected report.
+   */
+  scorerGrades: z.unknown().optional(),
   /**
    * AI-1195 (ADR-0530): the commit the executor checked out before the agent ran (its own
    * `git rev-parse HEAD`, read before the agent touched the checkout). Absent: unknown, and the

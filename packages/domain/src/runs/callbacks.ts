@@ -7,6 +7,7 @@ import {
   type Run,
   type RunEvalCase,
   type RunStep,
+  type ScorerSampling,
 } from "@andy/contracts";
 import { PROVIDER_BILLING } from "../provider-billing";
 import { branchFor } from "../builds";
@@ -14,6 +15,11 @@ import { withTaskLimits } from "../task-limits";
 import { DomainError } from "../errors";
 import { helperAllowance, type RunContext, EDITING_STEPS, type RunCaller, log } from "./shared";
 import { RunPreviewChecks } from "./preview-checks";
+import { decideScorerSampling, hadScorers, scorerSampleRateOf } from "./scorer-sampling";
+
+/** Ended runs the scorer cap reads per start (ADR-0191); a cut read counts as the cap reached. */
+const SCORER_CAP_READ_MAX = 200;
+const DAY_MS = 24 * 3_600_000;
 
 /** The steps whose executor gets one repo token to push (ADR-0063; AI-1189 adds `improve`). */
 const PUSH_STEPS: readonly RunStep[] = ["build", "sync", "fix", "improve"];
@@ -28,9 +34,11 @@ export abstract class RunCallbacks extends RunPreviewChecks {
     const billingType = PROVIDER_BILLING[run.route.provider];
     const maxBudgetUsd = billingType === "pay_per_use" ? await this.reservedBudgetUsd(run) : null;
     if (run.status === "queued") {
+      // AI-1256 (ADR-0606): the task starts now, so its sampling decision is made now, once.
+      const scorerSampling = run.evalCase ? null : await this.scorerSamplingFor(run);
       run = await this.runs.update(
         run.id,
-        { status: "running", startedAt: this.now().toISOString() },
+        { status: "running", startedAt: this.now().toISOString(), scorerSampling },
         ["queued"],
       );
     } else if (run.status !== "running") {
@@ -83,7 +91,52 @@ export abstract class RunCallbacks extends RunPreviewChecks {
       effort: run.route.effort ?? null,
       // AI-729: the procedure and schema this control plane checks results against.
       procedureSha: this.procedureSha,
+      // AI-1256: whether the task was sampled and the scorers its executor runs.
+      scorers: run.scorerSampling,
     };
+  }
+
+  /**
+   * AI-1256 (ADR-0606): whether a starting task is sampled, from its project's sample rate, and
+   * its step's scorers unless the scorer cap is reached. A capped decision is logged. Never
+   * throws: a failed project read samples nothing, so grading can't stop a task from starting.
+   */
+  private async scorerSamplingFor(run: Run): Promise<ScorerSampling> {
+    const project = await this.tracker.getProject(run.projectId).catch((err: unknown) => {
+      log("ERROR", "scorer sampling read failed", { runId: run.id, error: String(err) });
+      return null;
+    });
+    const decision = await decideScorerSampling({
+      step: run.step,
+      rate: project ? scorerSampleRateOf(project) : 0,
+      random: this.random,
+      scoredToday: () => this.scoredToday(run),
+    });
+    if (decision.capped) {
+      log("WARNING", "scorer cap stopped grading", { runId: run.id, projectId: run.projectId });
+    }
+    return decision;
+  }
+
+  /** The project's other tasks given scorers in the last 24 hours; null when it can't tell. */
+  private async scoredToday(run: Run): Promise<number | null> {
+    const now = this.now();
+    try {
+      const [ended, active] = await Promise.all([
+        this.runs.listEndedBetween(
+          run.projectId,
+          new Date(now.getTime() - DAY_MS).toISOString(),
+          now.toISOString(),
+          SCORER_CAP_READ_MAX,
+        ),
+        this.runs.listActive(run.projectId),
+      ]);
+      if (!ended.complete) return null;
+      return [...ended.runs, ...active].filter((r) => r.id !== run.id && hadScorers(r)).length;
+    } catch (err) {
+      log("ERROR", "scorer cap read failed", { runId: run.id, error: String(err) });
+      return null;
+    }
   }
 
   /**

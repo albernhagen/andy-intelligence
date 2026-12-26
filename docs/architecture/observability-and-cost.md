@@ -42,3 +42,6 @@ Detail: [`data-evolution.md`](data-evolution.md).
 
 ### 10.5 Quota capture (M1.9)
 Claude readings from run reports drive a gauge and banner; dispatch ignores them until M2. As built: [`runbooks/quota.md`](../runbooks/quota.md).
+
+### 10.6 Scorer grades (AI-1256, ADR-0606)
+A sample of agent tasks gets scorer grades: a label, a score from 0 to 1 and a pass mark, from rubric docs in `platform/procedures/scorers/`. A task is sampled at start at its project's rate (default 25%). At most 20 tasks per project a day get scorers; past that, the run records `capped`. The decision rides in the task's context; grades join the run like `evalGrade`. No scorer runs yet.
