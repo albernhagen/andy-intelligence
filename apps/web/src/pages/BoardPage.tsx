@@ -16,6 +16,7 @@ import type { Size, Stage, BoardTicket, ReadyFilters } from "@andy/contracts";
 import {
   boardColumns,
   deniedHold,
+  epicOf as cascadingEpicOf,
   SHOWN_STAGE_LABELS,
   matchesReadyFilters,
   milestoneOf,
@@ -481,10 +482,7 @@ function Lanes({
     prWait: t.stage === "ready_for_review" ? (waitByKey.get(t.key) ?? null) : null,
     epicWait: epicWaitByKey.get(t.key),
     // AI-1253: the same rule as auto-build's skip, with the epic's worker pick.
-    deniedHold:
-      t.summary.worker === "agent"
-        ? deniedHold(t, t.parentId ? (allById.get(t.parentId) ?? null) : null)
-        : null,
+    deniedHold: t.summary.worker === "agent" ? deniedHold(t, cascadingEpicOf(t, all)) : null,
   });
   const dragged = activeId ? byId.get(activeId) : undefined;
 
