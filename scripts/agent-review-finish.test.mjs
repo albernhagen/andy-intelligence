@@ -21,7 +21,11 @@ const ACTION_DIR = join(ROOT, "platform/actions/agent-review-finish");
 const FAKE_GH = `#!/usr/bin/env bash
 set -euo pipefail
 args="$*"
-if [[ "$args" == *"-X PATCH"* ]]; then
+if [[ "$args" == *"-X PUT"* ]]; then
+  echo "$args" > "$FAKE/put-args"
+  [ -n "\${FAKE_PUT_FAIL:-}" ] && { echo "HTTP 503: Artifact storage is temporarily unavailable" >&2; exit 1; }
+  for a in "$@"; do [[ "$a" == body=@* ]] && cp "\${a#body=@}" "$FAKE/artifact.md"; done
+elif [[ "$args" == *"-X PATCH"* ]]; then
   for a in "$@"; do [[ "$a" == body=@* ]] && cp "\${a#body=@}" "$FAKE/patched.md"; done
 elif [[ "$args" == *"issues/comments/"* ]]; then
   cat "$FAKE/previous.md"
@@ -51,6 +55,7 @@ function finish({
   carriedFrom = "",
   findings = "",
   cwd = undefined,
+  putFails = false,
 }) {
   const fake = mkdtempSync(join(tmpdir(), "review-finish-"));
   writeFileSync(join(fake, "gh"), FAKE_GH);
@@ -82,6 +87,7 @@ function finish({
         EXECUTION_FILE: "",
         SHA: HEAD,
         CARRIED_FROM: carriedFrom,
+        ...(putFails ? { FAKE_PUT_FAIL: "1" } : {}),
       },
     },
   );
@@ -89,7 +95,14 @@ function finish({
     .map((f) => join(fake, f))
     .filter((f) => existsSync(f))
     .map((f) => readFileSync(f, "utf8"))[0];
-  return { status: result.status, comment: comment ?? "", stderr: result.stderr };
+  const read = (f) => (existsSync(join(fake, f)) ? readFileSync(join(fake, f), "utf8") : null);
+  return {
+    status: result.status,
+    comment: comment ?? "",
+    stderr: result.stderr,
+    artifact: read("artifact.md"),
+    putArgs: read("put-args"),
+  };
 }
 
 describe("agent-review-finish: Gate and comment", () => {
@@ -120,6 +133,53 @@ describe("agent-review-finish: Gate and comment", () => {
 
   it("GivenASkipByDesign_WhenFinished_ThenTheCheckPasses", () => {
     expect(finish({ mode: "skipped" }).status).toBe(0);
+  });
+
+  describe("AI-972 (ADR-0593): full report as a pull request artifact", () => {
+    const shouldFix = JSON.stringify({
+      summary: "Reviewed the pager.",
+      findings: [
+        {
+          severity: "should-fix",
+          kind: "edge-case",
+          title: "Last page",
+          file: "src/a.ts",
+          scenario: "line one\nline two",
+          recommendation: "r",
+        },
+      ],
+    });
+
+    it("GivenACompletedReview_WhenFinished_ThenTheReportIsPublishedOnTheHeadAndLinked", () => {
+      const result = finish({ mode: "review", outcome: "success", findings: shouldFix });
+      expect(result.status).toBe(1);
+      expect(result.putArgs).toContain("repos/o/r/pulls/7/artifacts/adversarial-review");
+      expect(result.putArgs).toContain(`commit_oid=${HEAD}`);
+      expect(result.putArgs).toContain("type=generic");
+      expect(result.artifact).toContain("line one\nline two");
+      expect(result.artifact).toContain("Reviewed the pager.");
+      expect(result.comment).toContain("Full report: `adversarial-review` for bbbbbbb");
+      expect(result.comment).toContain("https://github.com/o/r/pull/7/artifacts");
+      expect(result.comment).toContain("| should-fix | Last page |");
+    });
+
+    it("GivenGitHubRefusesThePublish_WhenFinished_ThenTheCommentSaysSoAndTheVerdictStands", () => {
+      const result = finish({
+        mode: "review",
+        outcome: "success",
+        findings: JSON.stringify({ summary: "", findings: [] }),
+        putFails: true,
+      });
+      expect(result.status).toBe(0);
+      expect(result.comment).toContain("Full report not published (HTTP 503");
+      expect(result.comment).not.toContain("review-report-link");
+    });
+
+    it("GivenNoCompletedReview_WhenFinished_ThenNothingIsPublished", () => {
+      const result = finish({ mode: "review", outcome: "failure" });
+      expect(result.putArgs).toBeNull();
+      expect(result.comment).not.toContain("Full report");
+    });
   });
 
   describe("AI-684 (ADR-0562): platform findings in a managed repo", () => {

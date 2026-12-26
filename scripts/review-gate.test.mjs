@@ -10,7 +10,12 @@ import {
   sanitize,
   tableSeverities,
   usageLine,
+  writeOutputs,
 } from "./review-gate.mjs";
+import { mkdtempSync, readFileSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { REPORT_LINK } from "./review-report.mjs";
 
 const finding = (severity, extra = {}) => ({
   severity,
@@ -150,15 +155,17 @@ describe("usageLine", () => {
     expect(usageLine([{ type: "result" }])).toBe("");
   });
 
-  it("GivenUsage_WhenEvaluated_ThenShownInFooter", () => {
-    const { body } = evaluate({
+  it("GivenUsage_WhenEvaluated_ThenInTheReportNotTheComment", () => {
+    const { body, report } = evaluate({
       mode: "review",
       accepted: false,
       sha: "x",
       findings: JSON.stringify({ summary: "", findings: [] }),
       usage: "Usage: 3 turns.",
     });
-    expect(body).toContain("<sub>Usage: 3 turns. Commit x.");
+    expect(body).toContain("<sub>Commit x.");
+    expect(body).not.toContain("Usage:");
+    expect(report).toContain("<sub>Usage: 3 turns.</sub>");
   });
 });
 
@@ -217,6 +224,46 @@ describe("evaluate (adversarial)", () => {
     const { body } = evaluate({ ...base, findings: out([], ["Off-by-one fixed in abc @x"]) });
     expect(body).toContain("**Resolved since the last review:**");
     expect(body).toContain("- Off-by-one fixed in abc @​x");
+  });
+
+  it("GivenABlockerAndAQuestion_WhenEvaluated_ThenOnlyTheBlockerIsShownAndTheQuestionFolded", () => {
+    const { body } = evaluate({ ...base, findings: out([adv("question"), adv("blocker")]) });
+    const fold = body.indexOf("<details><summary>Other findings (1)");
+    expect(fold).toBeGreaterThan(body.indexOf("| blocker |"));
+    expect(body.indexOf("| question |")).toBeGreaterThan(fold);
+    // Fix runs, deferral and the next review read every row, folded or not, worst first.
+    expect(tableSeverities(body, ROLES.adversarial)).toEqual(["blocker", "question"]);
+  });
+
+  it("GivenOnlyQuestions_WhenEvaluated_ThenAllAreFolded", () => {
+    const { body } = evaluate({ ...base, findings: out([adv("question")]) });
+    expect(body).toContain("<details><summary>All findings (1): these don't fail the check");
+  });
+
+  it("GivenACompletedReview_WhenEvaluated_ThenTheCommentLeavesRoomForTheReportLink", () => {
+    const { body, report } = evaluate({ ...base, findings: out([adv("blocker")]) });
+    expect(body).toContain(REPORT_LINK);
+    expect(body).not.toContain("Reviewed paging.");
+    expect(report).toContain("## Summary\n\nReviewed paging.");
+    expect(report).toContain("page=2, size=10 → returns items 11–21 (one extra)");
+  });
+
+  it("GivenAReport_WhenWritten_ThenCommentAndReportFilesBothHoldIt", () => {
+    const dir = mkdtempSync(join(tmpdir(), "review-gate-"));
+    const commentFile = join(dir, "c.md");
+    const reportFile = join(dir, "r.md");
+    writeOutputs({ body: "B", report: "R" }, { commentFile, reportFile });
+    expect(readFileSync(commentFile, "utf8")).toBe("B");
+    expect(readFileSync(reportFile, "utf8")).toBe("R");
+    const none = join(dir, "none.md");
+    writeOutputs({ body: "B" }, { commentFile, reportFile: none });
+    expect(existsSync(none)).toBe(false);
+  });
+
+  it("GivenANeutralRun_WhenEvaluated_ThenNoReportAndNoLinkRoom", () => {
+    const result = evaluate({ ...base, mode: "unavailable", reason: "x" });
+    expect(result.report).toBeUndefined();
+    expect(result.body).not.toContain(REPORT_LINK);
   });
 
   it("GivenACompletedReview_WhenEvaluated_ThenRecordsTheReviewedSha", () => {
