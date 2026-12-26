@@ -1566,11 +1566,15 @@ jobs:
 
       # The screenshots the verdict names, and no token in it: else the run fails here, with the
       # token still on disk so the check can find it; it is deleted in the next step either way.
+      # AI-1139: check.json beside them names the PR, head and captions; the baseline's
+      # preview-shots.yml publishes them as the PR's `preview-check` pull request artifact.
       - name: Collect the screenshots
         id: collect
         if: always() && steps.report.outcome == 'success'
         env:
           PREVIEW_ID_TOKEN_FILE: /tmp/preview-check/token
+          PREVIEW_PR: ${{ needs.context.outputs.preview_pr }}
+          PREVIEW_SHA: ${{ needs.context.outputs.preview_sha }}
         run: |
           report="$RUNNER_TEMP/report.json"
           if ! jq -e '.status == "succeeded" and (.output | type == "object")' "$report" > /dev/null; then
@@ -1580,7 +1584,8 @@ jobs:
           jq -c .output "$report" > "$RUNNER_TEMP/verdict.json"
           if ! node "$RUNNER_TEMP/platform/scripts/executor-preview-check.mjs" --collect \
             --dir /tmp/preview-check/shots --out "$RUNNER_TEMP/preview-shots" \
-            --verdict "$RUNNER_TEMP/verdict.json" 2> "$RUNNER_TEMP/collect.err"; then
+            --verdict "$RUNNER_TEMP/verdict.json" --pr "$PREVIEW_PR" --sha "$PREVIEW_SHA" \
+            2> "$RUNNER_TEMP/collect.err"; then
             why="The preview check's verdict was refused: $(head -c 500 "$RUNNER_TEMP/collect.err" | tr -d '\r\n')"
             failed=$(jq -c --arg why "$why" '{status: "failed", summary: $why, executorError: $why, tokensIn, tokensOut, costUsd}' "$report")
             delimiter="REPORT_$(openssl rand -hex 16)"

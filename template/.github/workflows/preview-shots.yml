@@ -1,0 +1,41 @@
+name: Preview-check screenshots
+run-name: "Preview-check screenshots for ${{ github.event.workflow_run.display_title }}"
+
+# From the andy-intelligence project baseline, `cloud-run` deploy kind (AI-1139). Managed: the
+# baseline rewrites this file, so change it there. When an Agent run ends whose preview-check task
+# uploaded screenshots, publish them as the PR's `preview-check` pull request artifact (the PR
+# description's Preview check table links it). Only runs the control plane dispatched on the
+# default branch count, so a PR that edits agent-run.yml can't feed it. It runs the default
+# branch's copy and none of the PR's code. Screenshots inform; it fails no check.
+on:
+  workflow_run:
+    workflows: ["Agent run"]
+    types: [completed]
+
+permissions: {}
+
+concurrency:
+  group: preview-shots-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: >-
+      github.event.workflow_run.event == 'workflow_dispatch'
+      && github.event.workflow_run.head_branch == github.event.repository.default_branch
+      && github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10 # cap (ADR-0028)
+    permissions:
+      contents: write # image uploads to GitHub's attachment storage need it (AI-970 probe); no push
+      pull-requests: write # the pull request artifact
+      actions: read # the Agent run's artifact
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: ./platform/actions/preview-shots-report
+        with:
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}

@@ -13,6 +13,8 @@
 //   Copies the run's screenshots (PNG files only, no symlinks, capped) into the upload folder the
 //   workflow uploads as an artifact, and checks the verdict before it goes to the control plane:
 //   every screenshot it names was collected, and it carries no token. Prints what it dropped.
+//   With --pr <n> --sha <head> (AI-1139) it also writes `check.json` beside them: the PR, the
+//   checked head and each collected screenshot's caption, for scripts/preview-shots-report.mjs.
 import {
   copyFileSync,
   lstatSync,
@@ -22,6 +24,7 @@ import {
   readSync,
   closeSync,
   readdirSync,
+  writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { Buffer } from "node:buffer";
@@ -205,7 +208,42 @@ function collectMain(values, env) {
   const text = readFileSync(values.verdict, "utf8");
   const problems = verdictProblems(text, { collected: keep, token });
   if (problems.length > 0) throw new Error(problems.join("; "));
+  if (values.pr !== undefined || values.sha !== undefined) {
+    const check = checkFile(JSON.parse(text), { pr: values.pr, sha: values.sha, collected: keep });
+    writeFileSync(join(values.out, CHECK_FILE), `${JSON.stringify(check)}\n`);
+  }
   return [...lines, `collected ${keep.length} screenshot(s)`];
+}
+
+/** The file beside the screenshots that names their PR, head and captions (AI-1139). */
+export const CHECK_FILE = "check.json";
+/** Longest caption, ticket key or criterion `check.json` keeps. */
+const MAX_TEXT = 300;
+const capped = (value) => String(value ?? "").slice(0, MAX_TEXT);
+
+/**
+ * `check.json` for the report job: the PR, the checked head and, per collected screenshot, its
+ * caption, ticket and criterion (model-written: the report escapes them). Throws on a bad PR or head.
+ */
+export function checkFile(verdict, { pr, sha, collected }) {
+  if (!/^[1-9][0-9]{0,8}$/.test(String(pr ?? ""))) throw new Error("--pr must be a PR number");
+  if (!/^[0-9a-f]{40}$/.test(String(sha ?? ""))) throw new Error("--sha must be a 40-hex commit");
+  const have = new Set(collected);
+  const shots = [];
+  for (const ticket of list(verdict?.tickets)) {
+    for (const c of list(ticket?.criteria)) {
+      for (const shot of list(c?.screenshots)) {
+        if (!have.has(shot?.path) || shots.some((s) => s.path === shot.path)) continue;
+        shots.push({
+          path: shot.path,
+          caption: capped(shot.caption),
+          ticket: capped(ticket.key),
+          criterion: capped(c.criterion),
+        });
+      }
+    }
+  }
+  return { pr: Number(pr), headSha: sha, shots };
 }
 
 /** Runs the CLI on `args`; returns the lines to print, or throws. */
@@ -218,6 +256,7 @@ export function main(args, env = process.env) {
       url: { type: "string" },
       service: { type: "string" },
       pr: { type: "string" },
+      sha: { type: "string" },
       "service-url": { type: "string" },
       dir: { type: "string" },
       out: { type: "string" },
