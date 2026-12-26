@@ -1,5 +1,6 @@
 import type { Ticket } from "@andy/contracts";
 import { globToRegExp } from "./gate";
+import { effectiveOverrides } from "./overrides";
 
 /**
  * The paths a build agent can't edit: the executor profile's any-depth `Edit` denies
@@ -39,13 +40,16 @@ export function deniedPathsNote(denied: readonly string[]): string {
 
 /**
  * Why auto-build skips this Ready ticket for its paths, or null (AI-1253): the board card and the
- * status line show it, so the wait is never silent. A ticket with its own worker pick isn't held
- * (an epic's pick also builds it; `readySkip` reads that).
+ * status line show it, so the wait is never silent. The same rule as `readySkip`'s `denied_paths`:
+ * a worker pick on the ticket or its epic builds it anyway. Callers show it only for an agent's
+ * ticket.
  */
 export function deniedHold(
   ticket: Pick<Ticket, "stage" | "type" | "touches" | "overrides">,
+  epic: Pick<Ticket, "overrides"> | null | undefined,
 ): string | null {
-  if (ticket.stage !== "ready" || ticket.type === "epic" || ticket.overrides.assignee) return null;
+  if (ticket.stage !== "ready" || ticket.type === "epic") return null;
+  if (effectiveOverrides(ticket, epic).assignee) return null;
   const denied = deniedTouches(ticket.touches);
   return denied.length > 0 ? deniedPathsNote(denied) : null;
 }

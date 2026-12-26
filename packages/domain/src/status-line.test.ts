@@ -362,6 +362,18 @@ describe("paths a build can't edit (AI-1253)", () => {
     });
     expect(ticketStatusLine(t, facts, NOW).text).not.toContain("Auto-build");
   });
+
+  it("GivenItsEpicPicksTheAgentOrTheWorkerIsAndy_WhenComputed_ThenTheLineIsPlainReady", () => {
+    const epic = ticket({ id: "e", type: "epic", overrides: { assignee: "agent" } });
+    const child = ticket({ stage: "ready", parentId: "e", touches: [".github/workflows/x.yml"] });
+    expect(ticketStatusLine(child, { ...facts, tickets: [epic, child] }, NOW).text).not.toContain(
+      "Auto-build",
+    );
+    const mine = ticket({ stage: "ready", touches: [".github/workflows/x.yml"] });
+    expect(ticketStatusLine(mine, { ...facts, worker: "ask" }, NOW).text).not.toContain(
+      "Auto-build",
+    );
+  });
 });
 
 describe("status inputs", () => {

@@ -24,7 +24,6 @@ import type {
 } from "@andy/contracts";
 import {
   WORKING_STEP_LABELS,
-  deniedHold,
   isNewTicket,
   isOpenTicket,
   isRefining,
@@ -86,6 +85,8 @@ export interface CardProps {
   prWait?: PrWait | null;
   /** A ticket of an epic: what it waits on and its merge queue place (AI-861); null: neither. */
   epicWait?: EpicCardWait | null | undefined;
+  /** Why auto-build skips it for paths a build can't edit (AI-1253, `deniedHold`); null: it doesn't. */
+  deniedHold?: string | null | undefined;
   /** Ideas cards only (AI-999): picking it to move to Up next with others. */
   select?: CardSelect | undefined;
 }
@@ -115,6 +116,7 @@ export function BoardCard({
   error,
   prWait = null,
   epicWait,
+  deniedHold,
   select,
 }: CardProps) {
   const { setNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({
@@ -161,6 +163,7 @@ export function BoardCard({
           now={now}
           prWait={prWait}
           epicWait={epicWait}
+          deniedHold={deniedHold}
         />
         <span className="sr-only">{typeLabel(t.type)}</span>
         {select?.selected && <span className="sr-only">Selected</span>}
@@ -271,7 +274,7 @@ function SelectBox({ ticketKey, select }: { ticketKey: string; select: CardSelec
 
 type BodyProps = Pick<
   CardProps,
-  "ticket" | "blockers" | "position" | "next" | "now" | "prWait" | "epicWait"
+  "ticket" | "blockers" | "position" | "next" | "now" | "prWait" | "epicWait" | "deniedHold"
 >;
 
 /**
@@ -305,6 +308,7 @@ function CardBody({
   now,
   prWait = null,
   epicWait = null,
+  deniedHold = null,
 }: BodyProps) {
   const Icon = t.type ? TYPE_ICONS[t.type] : CircleDashed;
   const { openQuestions, run, pullRequest, cost } = t.summary;
@@ -356,6 +360,7 @@ function CardBody({
         pullRequest={pullRequest}
         prWait={prWait}
         epicWait={epicWait}
+        deniedHold={deniedHold}
         blockers={blockers}
         archived={t.archived}
         worker={t.summary.worker}
@@ -403,6 +408,7 @@ export function Markers({
   pullRequest,
   prWait = null,
   epicWait = null,
+  deniedHold = null,
   blockers,
   archived,
   sentBack,
@@ -419,6 +425,8 @@ export function Markers({
   prWait?: PrWait | null;
   /** What a ticket of an epic waits on and its merge queue place (AI-861). */
   epicWait?: EpicCardWait | null | undefined;
+  /** Why auto-build skips it for its paths (AI-1253); the board computes it with the epic. */
+  deniedHold?: string | null | undefined;
   blockers: Pick<Ticket, "key">[];
   archived: boolean;
   sentBack: string | null;
@@ -437,8 +445,6 @@ export function Markers({
   const score = scoreMarkers(ticket);
   const wait = stage === "ready" ? epicWaitMarker(epicWait?.wait, blockers) : null;
   const queued = mergeQueueMarker(epicWait?.queue);
-  // AI-1253: a Ready ticket auto-build skips for its paths says so, never waiting silently.
-  const denied = worker === "agent" ? deniedHold(ticket) : null;
   const label = startScore(ticket);
   const markers = [
     // AI-1151: it takes the next free agent task slot before any ticket that isn't urgent.
@@ -520,8 +526,8 @@ export function Markers({
         {wait.text}
       </Badge>
     ),
-    denied && (
-      <Badge key="denied" title={denied} data-denied-hold>
+    deniedHold && (
+      <Badge key="denied" title={deniedHold} data-denied-hold>
         Can't auto-build yet
       </Badge>
     ),

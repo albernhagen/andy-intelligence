@@ -51,6 +51,17 @@ describe("statusLineTickets", () => {
     const keys = (await statusLineTickets(tracker, ready)).map((t) => t.key).sort();
     expect(keys).toEqual([blocker.key, first.key, second.key].sort());
   });
+
+  it("GivenATicketOfAnEpic_WhenRead_ThenItsEpicComesInOneRead", async () => {
+    // AI-1253: the epic's worker pick decides whether the line says auto-build skips it.
+    const { tracker, make } = await project(5);
+    const epic = await make({ title: "Epic", type: "epic" });
+    const story = await make({ title: "Story", parentId: epic.id });
+    const counted = countReads(tracker);
+    const keys = (await statusLineTickets(counted.store, story)).map((t) => t.key).sort();
+    expect(keys).toEqual([epic.key, story.key].sort());
+    expect(counted.reads()).toBe(1);
+  });
 });
 
 describe("blockerChain", () => {

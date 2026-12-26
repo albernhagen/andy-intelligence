@@ -20,6 +20,7 @@ import { countOf, heldGaps } from "./dor";
 import { durationText } from "./duration";
 import { sizeHoldText } from "./auto-build-size";
 import { deniedHold } from "./protected-route";
+import { epicOf } from "./overrides";
 import { needsYouAdvice, adviceLine } from "./needs-you-reason";
 import { NOT_VERIFIED_WORDS } from "./verify-skip";
 import { QUEUED_TEXT } from "./runs/shared";
@@ -421,7 +422,10 @@ export function ticketStatusLine(ticket: Ticket, facts: TicketFacts, now: Date) 
         ticket.stage === "ready" && ticket.type !== "epic"
           ? sizeHoldText(ticket, facts.autoBuildMaxSize)
           : null,
-      deniedHold: deniedHold(ticket),
+      deniedHold:
+        facts.worker === undefined || facts.worker === "agent"
+          ? deniedHold(ticket, epicOf(ticket, facts.tickets))
+          : null,
     },
     now,
   );

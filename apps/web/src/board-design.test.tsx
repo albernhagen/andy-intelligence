@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { DROP_ANIMATION, useDropAnimation } from "@/components/DragPreview";
+import { deniedHold } from "@andy/domain";
 import { Markers, MOVE_TRANSITION } from "@/components/board/BoardCard";
 import { WorkViewMenu } from "@/components/board/WorkViewChips";
 import { BoardSkeleton, KeyHints } from "@/components/board/BoardChrome";
@@ -189,11 +190,18 @@ describe("card markers keep a word beside their colour (design-status-markers.md
       stage: "ready" as const,
       type: "feature" as const,
     };
-    const { unmount } = render(<Markers ticket={ticket} worker="agent" {...props} />);
+    const { unmount } = render(
+      <Markers ticket={ticket} worker="agent" deniedHold={deniedHold(ticket, null)} {...props} />,
+    );
     const badge = screen.getByText("Can't auto-build yet");
     expect(badge.getAttribute("title")).toContain(".github/workflows/ci.yml");
     unmount();
-    render(<Markers ticket={{ ...ticket, touches: ["README.md"] }} worker="agent" {...props} />);
+    // Its epic's pick of the agent builds it, so there's nothing to say.
+    expect(deniedHold(ticket, { overrides: { assignee: "agent" } })).toBeNull();
+    const plain = { ...ticket, touches: ["README.md"] };
+    render(
+      <Markers ticket={plain} worker="agent" deniedHold={deniedHold(plain, null)} {...props} />,
+    );
     expect(screen.queryByText("Can't auto-build yet")).toBeNull();
   });
 
