@@ -173,21 +173,64 @@ describe("MergeQueue order (AI-851)", () => {
     expect(repo.merges).toEqual([1]);
   });
 
-  it("GivenAJudgedPrMovedBehindALowerRank_WhenItsHoldCapPasses_ThenItIsNotDroppedAsStuck", async () => {
+  it("GivenAJudgedPrMovedBehindALowerRank_WhenTheNewHeadIsPending_ThenItIsStillJudgedAndMergesOnceGreen", async () => {
     repo.add(1, { checks: "pending" });
     repo.add(2, { checks: "pending" });
     await offer(1, [], "0000000900");
     expect((await store.get(REPO)).entries[0]!.judgedSince).not.toBeNull();
     await offer(2, [], "0000000100");
+    // AI-1251: a pending head no longer stops the scan, so 1 is judged too and keeps its clock.
     expect((await store.get(REPO)).entries.map((e) => [e.number, e.judgedSince])).toEqual([
       [2, clock.toISOString()],
-      [1, null],
+      [1, clock.toISOString()],
     ]);
-    // Past the cap: 2 is stale and dropped; 1 only waited behind it, so it stays and merges.
-    clock = new Date(clock.getTime() + MAX_HEAD_HOLD_MS + 60_000);
     repo.prs.get(1)!.checks = "green";
     await q.advance(REPO, [1]);
     expect(repo.merges).toEqual([1]);
+    expect(await queued()).toEqual([2]);
+  });
+
+  it("GivenAPendingHead_WhenACleanPrIsQueuedBehindIt_ThenTheCleanOneMergesAndThePendingOneKeepsItsPlace", async () => {
+    // AI-1251: a pending head no longer stops the scan.
+    repo.add(1, { checks: "pending" });
+    repo.add(2);
+    expect(await offer(1)).toMatchObject({ result: "queued", reason: "pending: checks_pending" });
+    expect(await offer(2)).toMatchObject({ result: "merged" });
+    expect(await queued()).toEqual([1]);
+    repo.synced(1);
+    await q.advance(REPO, [1]);
+    expect(repo.merges).toEqual([2, 1]);
+  });
+
+  it("GivenMorePendingEntriesAheadThanTheStepCap_WhenACleanPrIsOfferedOrItsChecksFinish_ThenItStillMerges", async () => {
+    const ahead = [1, 2, 3, 4, 5, 6];
+    for (const n of ahead) {
+      repo.add(n, { checks: "pending" });
+      await offer(n, [], `000000000${n}`);
+    }
+    repo.add(7);
+    expect(await offer(7, [], "0000000900")).toMatchObject({ result: "merged" });
+    repo.add(8, { checks: "pending" });
+    await offer(8, [], "0000000901");
+    repo.synced(8);
+    expect(await q.advanceFor(REPO, [8], false)).toContainEqual(
+      expect.objectContaining({ number: 8, outcome: "merged" }),
+    );
+    expect(repo.merges).toEqual([7, 8]);
+    expect(await queued()).toEqual(ahead);
+  });
+
+  it("GivenAPrDroppedAsStuckThatIsOfferedAgain_WhenACleanPrIsQueued_ThenTheCleanOneStillMerges", async () => {
+    repo.add(1, { checks: "pending" });
+    await offer(1);
+    clock = new Date(clock.getTime() + MAX_HEAD_HOLD_MS + 1);
+    await q.advance(REPO);
+    expect(await queued()).toEqual([]);
+    // The hourly pass offers it again, still pending, ranked first; a clean PR isn't held by it.
+    expect(await offer(1, [], "0000000001")).toMatchObject({ result: "queued", position: 1 });
+    repo.add(2);
+    expect(await offer(2, [], "0000000900")).toMatchObject({ result: "merged" });
+    expect(await queued()).toEqual([1]);
   });
 
   it("GivenAJudgedPrWhoseBlockerIsQueuedAhead_WhenItWaits_ThenItsHoldCapRestarts", async () => {

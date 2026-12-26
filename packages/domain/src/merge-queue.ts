@@ -20,9 +20,11 @@ import { reorderQueue as reorder, waitsOnBlocker, type QueueTicketFacts } from "
  * default branch:
  *
  * - **Order**: oldest clean first. A PR joins when it is clean or clean but conflicting, and keeps its
- *   place. The queue judges entries in order and stops at the first one that is in flight (clean,
- *   or waiting on its checks); an entry parked on a sync it asked for is passed over until an
- *   event about it arrives, so a sync that never comes can't block the repo.
+ *   place. The queue judges entries in order. A pending entry (waiting on its checks) is passed
+ *   over for that pass, so the next one may merge first (AI-1251: one PR whose checks never settle
+ *   held every clean PR behind it for its whole hold, every hour); an entry parked on a sync it
+ *   asked for is passed over until an event about it arrives, so a sync that never comes can't
+ *   block the repo.
  * - **Lease**: judging and merging happens under a lease on the repo's queue record, taken by
  *   compare-and-set, so it holds across API instances, and renewed just before each merge call
  *   (a lost lease aborts the merge). A lease expires (`MERGE_QUEUE_LEASE_MS`), so a crashed
@@ -317,7 +319,8 @@ export class MergeQueue {
     }
     if (added === "added") log("INFO", "merge queue enqueue", fields);
 
-    const outcomes = await this.advance(key);
+    // AI-1251: the offered PR is named, so it is judged even behind pending entries.
+    const outcomes = await this.advance(key, [offer.number]);
     const mine = outcomes.findLast((o) => o.number === offer.number);
     if (mine?.outcome === "merged") {
       return { result: "merged", sha: mine.sha, headSha: mine.headSha };
@@ -376,9 +379,10 @@ export class MergeQueue {
   /**
    * Judges queued PRs in order under the lease, and merges, syncs, waits or drops each: after a
    * merge or drop it starts again from the first; an entry parked on its sync is passed over
-   * unless `wake` names it or it is past its hold cap; the first entry in flight stops it. At most
-   * `MAX_STEPS_PER_ADVANCE` judgements. Another live holder means it returns at once (that holder
-   * carries on). Never throws: a failure is logged and the next event retries.
+   * unless `wake` names it or it is past its hold cap; a pending entry is passed over for the rest
+   * of the pass (AI-1251); any other wait stops it. At most `MAX_STEPS_PER_ADVANCE` judgements,
+   * plus one per PR `wake` names once those are used. Another live holder means it returns at
+   * once (that holder carries on). Never throws: a failure is logged and the next event retries.
    */
   async advance(repo: string, wake: readonly number[] = []): Promise<QueueOutcome[]> {
     const key = repo.toLowerCase();
@@ -386,11 +390,15 @@ export class MergeQueue {
     const outcomes: QueueOutcome[] = [];
     const passed = new Set<number>();
     try {
-      for (let i = 0; i < MAX_STEPS_PER_ADVANCE; i++) {
+      // AI-1251: past the step cap, each PR the event names still gets a judgement, so pending
+      // entries passed over ahead of it can't use up every step.
+      for (let i = 0; i < MAX_STEPS_PER_ADVANCE + wake.length; i++) {
+        const late = i >= MAX_STEPS_PER_ADVANCE;
+        const due = (e: MergeQueueEntry) => !late && (!parked(e) || this.stale(e));
         const entry = await this.takeLease(
           key,
           holder,
-          (e) => !passed.has(e.number) && (!parked(e) || wake.includes(e.number) || this.stale(e)),
+          (e) => !passed.has(e.number) && (wake.includes(e.number) || due(e)),
         );
         if (!entry) break;
         let step: Step;
@@ -629,8 +637,10 @@ export class MergeQueue {
       return wait("no judge registered");
     }
     if (this.stale(head)) {
+      // AI-1251: name what it last waited on, so the next stall can be read from the ticket.
+      const last = head.lastNote ? `; it last waited on ${head.lastNote}` : "";
       return drop(
-        `it was in the merge queue for over ${MAX_HEAD_HOLD_MS / 60_000} minutes without becoming clean (an update from main that never came, or checks that never finished)`,
+        `it was in the merge queue for over ${MAX_HEAD_HOLD_MS / 60_000} minutes without becoming clean (an update from main that never came, or checks that never finished)${last}`,
         "flag",
       );
     }
@@ -660,7 +670,8 @@ export class MergeQueue {
       case "ineligible":
         return drop(`no longer clean: ${j.reasons.join(", ")}`, "comment");
       case "pending":
-        return wait(`pending: ${j.reasons.join(", ")}`, { headSha: j.headSha });
+        // AI-1251: the next entry is judged too, so a clean PR behind a pending one merges now.
+        return wait(`pending: ${j.reasons.join(", ")}`, { headSha: j.headSha }, "skip");
       case "behind": {
         // Parked on its sync: the next entry may go first.
         if (head.syncRequestedSha === j.headSha) {
