@@ -6,7 +6,7 @@ import { PAGE_LOAD, renderApp } from "@/test/harness";
 
 /** AI-1119: Insights' Improve view, over the real API in-process. */
 
-const problem = (key: string, title: string, pr: number | null) =>
+const problem = (key: string, title: string, pr: number | null, ticketKey: string | null = null) =>
   ImproveProblem.parse({
     source: "failure_causes",
     key,
@@ -15,6 +15,7 @@ const problem = (key: string, title: string, pr: number | null) =>
     change: "adds a check",
     expectedSignal: "fewer failures",
     pullRequest: pr === null ? null : { repo: "albernhagen/andy-intelligence", number: pr },
+    ticketKey,
   });
 
 async function withProjects(path: string) {
@@ -61,6 +62,23 @@ describe("Insights: Improve (AI-1119)", () => {
     expect(within(views).getByRole("link", { name: "Improve" }).getAttribute("aria-current")).toBe(
       "page",
     );
+  });
+
+  it("GivenNoPrWithAndWithoutATicket_WhenTheViewOpens_ThenTheTicketLinksAndOtherwiseNoPrShows", async () => {
+    const { h, trl, open } = await withProjects("/p/trl/insights/improve");
+    await h.improveRuns.put(
+      improveRunFixture({
+        projectId: trl.id,
+        problems: [
+          problem("filed", "Filed as ticket", null, "AI-1300"),
+          problem("none", "Nothing filed", null),
+        ],
+      }),
+    );
+    await open();
+    const link = await screen.findByRole("link", { name: "AI-1300" }, PAGE_LOAD);
+    expect(link.getAttribute("href")).toBe("/p/ai/t/AI-1300");
+    expect(screen.getAllByText("No PR")).toHaveLength(1);
   });
 
   it("GivenNoRuns_WhenTheViewOpens_ThenItSaysNoRunHasHappenedYet", async () => {
