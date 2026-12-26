@@ -11,7 +11,7 @@ inputs:
     description: "`deploy`, `release` or `preview` (PR previews: the first environment's preview service)."
     required: true
   vars:
-    description: "The repo variables: `${{ toJSON(vars) }}`. Not secret; only names reach the log."
+    description: "The repo variables, as `toJSON(vars)` in an expression. Not secret; only names reach the log. (No expression braces here: the runner evaluates them in action metadata, where `vars` is undefined; AI-1263.)"
     required: true
   action:
     description: "`release`: `promote` or `rollback`."

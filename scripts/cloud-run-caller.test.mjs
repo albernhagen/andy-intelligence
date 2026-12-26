@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -305,4 +305,22 @@ describe("control-plane workflows are the template's (AI-441)", () => {
       "PLATFORM_SHA=${{ github.ref == 'refs/heads/main' && github.sha || '' }}",
     );
   });
+});
+
+// AI-1263: the runner evaluates `${{ }}` in an action's metadata, descriptions included, and
+// fails to load the action when it names a context it lacks (`vars` broke every deploy).
+describe("platform actions' metadata", () => {
+  it.each(readdirSync(join(ROOT, "platform/actions")))(
+    "GivenAction_%s_WhenRead_ThenNoDescriptionHoldsAnExpression",
+    (name) => {
+      let text;
+      try {
+        text = read(`platform/actions/${name}/action.yml`);
+      } catch {
+        return;
+      }
+      const lines = text.split("\n").filter((l) => /^\s*description:/.test(l));
+      for (const line of lines) expect(line, name).not.toContain("${{");
+    },
+  );
 });
