@@ -288,12 +288,23 @@ export class NewProjectSetup {
     }
     const path = `environments/${name}/deployment_protection_rules`;
     const rules = await this.read(repo, path);
+    // 404/422: GitHub offers no custom rules here (a private repo off Enterprise), like an
+    // environment it can't create: the token stays behind the branch rule alone.
+    const unsupported = (status: number) => status === 404 || status === 422;
+    if (unsupported(rules.status)) {
+      log("WARNING", "secrets check rule unsupported", { repo, environment: name });
+      return false;
+    }
     if (rules.status !== 200) throw this.failure(rules, `read ${name}'s protection rules`);
     const listed =
       (rules.data as { custom_deployment_protection_rules?: { app?: { id?: number } }[] } | null)
         ?.custom_deployment_protection_rules ?? [];
     if (listed.some((r) => r.app?.id === appId)) return false;
     const add = await this.write(repo, "POST", path, { integration_id: appId }, stop);
+    if (unsupported(add.status)) {
+      log("WARNING", "secrets check rule unsupported", { repo, environment: name });
+      return false;
+    }
     if (add.status !== 201 && add.status !== 200) {
       throw this.failure(add, `add the secrets check to ${name}`);
     }
