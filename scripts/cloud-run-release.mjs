@@ -52,7 +52,9 @@ export function digestOf(imageReference) {
 
 /**
  * From `gcloud run revisions describe --format=json`: the revision exists, belongs to `service`
- * and is ready. Returns its image digest (the Deployment record needs one).
+ * and is ready. Returns its image digest (the Deployment record needs one): the digest it was
+ * deployed with (`spec` image, what deploys record), else the resolved one (`status.imageDigest`,
+ * for a multi-platform build a different, per-platform digest; AI-1277).
  */
 export function checkRevision(revision, service) {
   const name = revision.metadata?.name;
@@ -60,7 +62,8 @@ export function checkRevision(revision, service) {
   if (owner !== service) throw new Error(`revision ${name} is not a revision of ${service}`);
   const ready = (revision.status?.conditions ?? []).find((c) => c.type === "Ready");
   if (ready?.status !== "True") throw new Error(`revision ${name} is not ready`);
-  const digest = digestOf(revision.status?.imageDigest);
+  const digest =
+    digestOf(revision.spec?.containers?.[0]?.image) ?? digestOf(revision.status?.imageDigest);
   if (!digest) throw new Error(`revision ${name} has no image digest`);
   return { image_digest: digest };
 }
