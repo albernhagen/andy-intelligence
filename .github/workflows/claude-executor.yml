@@ -829,6 +829,7 @@ jobs:
           while IFS= read -r path; do
             [ -n "$path" ] || continue
             grep -qxF -- "$path" <<<"$at_head" && continue
+            [[ "$path" =~ $valid ]] || fail "Refusing the agent rules path '$path' in the checkout."
             rm -f -- "$path"
             printf '%s\n' "$path" >> "$list"
             removed=$((removed + 1))
@@ -993,7 +994,7 @@ jobs:
           rules="$RUNNER_TEMP/agent-rules.paths"
           if [ -s "$rules" ]; then
             while IFS= read -r path; do
-              git reset -q HEAD -- "$path" \
+              git --literal-pathspecs reset -q HEAD -- "$path" \
                 || fail "Couldn't collect the change (setting the laid agent rule $path aside failed)."
             done < "$rules"
           fi
