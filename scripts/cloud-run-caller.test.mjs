@@ -211,14 +211,12 @@ describe.each([
 ])("template %s", (name, text) => {
   const steps = text.slice(text.indexOf("    steps:"));
 
-  it("GivenTheWorkflow_WhenRead_ThenTheConfigStepRunsBeforeAnyCheckoutCloudCallOrBuild", () => {
+  // The checkout may come first (AI-441: here the config action is a local path); it holds no
+  // credential (`persist-credentials: false`) and makes no cloud call.
+  it("GivenTheWorkflow_WhenRead_ThenTheConfigStepRunsBeforeAnyCloudCallOrBuild", () => {
     const config = steps.indexOf("uses: ./platform/actions/cloud-run-caller-config");
     expect(config).toBeGreaterThan(0);
-    for (const later of [
-      "actions/checkout@",
-      "google-github-actions/auth@",
-      "build-push-action@",
-    ]) {
+    for (const later of ["google-github-actions/auth@", "build-push-action@"]) {
       const at = steps.indexOf(later);
       if (at >= 0) expect(at).toBeGreaterThan(config);
     }
@@ -281,6 +279,24 @@ describe("control-plane workflows are the template's (AI-441)", () => {
     "GivenTheControlPlane%s_WhenCompared_ThenItIsTheTemplateByteForByte",
     (file) => {
       expect(read(`.github/workflows/${file}`)).toBe(read(`template/.github/workflows/${file}`));
+    },
+  );
+
+  // Here the actions are local paths, which only resolve after a checkout (managed repos get them
+  // pinned remote, so the order doesn't matter there).
+  it.each(["deploy.yml", "release.yml"])(
+    "GivenEachJobIn%s_WhenRead_ThenItChecksOutBeforeAnyLocalAction",
+    (file) => {
+      const jobs = read(`template/.github/workflows/${file}`)
+        .split(/\n {2}[\w-]+:\n {4}runs-on:/)
+        .slice(1);
+      expect(jobs.length).toBeGreaterThan(0);
+      for (const job of jobs) {
+        const local = job.indexOf("uses: ./");
+        expect(local).toBeGreaterThan(-1);
+        expect(job.indexOf("uses: actions/checkout@")).toBeGreaterThan(-1);
+        expect(job.indexOf("uses: actions/checkout@")).toBeLessThan(local);
+      }
     },
   );
 

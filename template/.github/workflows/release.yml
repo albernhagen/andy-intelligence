@@ -56,6 +56,11 @@ jobs:
     # The deployer identity is bound to refs/heads/main; a dispatch on any other ref does nothing.
     if: github.ref == 'refs/heads/main'
     steps:
+      # In andy-intelligence itself the actions are local paths, so they need the checkout (AI-441).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       # Before any cloud call: the inputs, and every repo variable the environment needs.
       - id: config
         uses: ./platform/actions/cloud-run-caller-config

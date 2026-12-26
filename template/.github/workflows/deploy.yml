@@ -45,14 +45,15 @@ jobs:
       github.actor != 'github-actions[bot]' &&
       github.actor != 'dependabot[bot]'
     steps:
+      # Checkout first: in andy-intelligence itself the actions are local paths (AI-441).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       # Missing repo variables fail here, before the image build, as in the deploy job.
       - uses: ./platform/actions/cloud-run-caller-config
         with:
           workflow: deploy
           vars: ${{ toJSON(vars) }}
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
       # Warn-only on a manual run with skip-image-scan, and in a managed repo until it sets
       # IMAGE_SCAN_ENFORCE (its seeded Dockerfile may predate the fix; see security-scans.yml).
       - uses: ./platform/actions/image-scan
@@ -72,16 +73,17 @@ jobs:
       github.actor != 'github-actions[bot]' &&
       github.actor != 'dependabot[bot]'
     steps:
+      # Checkout first: in andy-intelligence itself the actions are local paths (AI-441).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       # Before any cloud call or build: fails naming every missing repo variable.
       - id: config
         uses: ./platform/actions/cloud-run-caller-config
         with:
           workflow: deploy
           vars: ${{ toJSON(vars) }}
-
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
 
       - id: auth
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
