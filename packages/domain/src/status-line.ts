@@ -19,6 +19,7 @@ import { overlappingKey } from "./dispatch-conflicts";
 import { countOf, heldGaps } from "./dor";
 import { durationText } from "./duration";
 import { sizeHoldText } from "./auto-build-size";
+import { deniedHold } from "./protected-route";
 import { needsYouAdvice, adviceLine } from "./needs-you-reason";
 import { NOT_VERIFIED_WORDS } from "./verify-skip";
 import { QUEUED_TEXT } from "./runs/shared";
@@ -71,6 +72,8 @@ export interface StatusInput {
   verification?: TicketVerification | null;
   /** Why auto-build passes over it for its size (AI-725); null or absent: it doesn't. */
   sizeHold?: string | null;
+  /** Why auto-build skips it for paths a build can't edit (AI-1253); null or absent: it doesn't. */
+  deniedHold?: string | null;
 }
 
 const QUESTION_LINE_MAX = 200;
@@ -158,6 +161,7 @@ function mainStatus(s: StatusInput, now: Date): { text: string; tone: StatusTone
     case "ready":
       if (s.overlaps) return { text: `Waiting: overlaps ${s.overlaps} in flight`, tone: "default" };
       if (s.sizeHold) return { text: join("Ready", s.sizeHold), tone: "default" };
+      if (s.deniedHold) return { text: join("Ready", s.deniedHold), tone: "default" };
       return {
         text: join(
           s.queuePosition === null
@@ -417,6 +421,7 @@ export function ticketStatusLine(ticket: Ticket, facts: TicketFacts, now: Date) 
         ticket.stage === "ready" && ticket.type !== "epic"
           ? sizeHoldText(ticket, facts.autoBuildMaxSize)
           : null,
+      deniedHold: deniedHold(ticket),
     },
     now,
   );

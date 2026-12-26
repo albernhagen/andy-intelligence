@@ -38,6 +38,19 @@ export function deniedPathsNote(denied: readonly string[]): string {
 }
 
 /**
+ * Why auto-build skips this Ready ticket for its paths, or null (AI-1253): the board card and the
+ * status line show it, so the wait is never silent. A ticket with its own worker pick isn't held
+ * (an epic's pick also builds it; `readySkip` reads that).
+ */
+export function deniedHold(
+  ticket: Pick<Ticket, "stage" | "type" | "touches" | "overrides">,
+): string | null {
+  if (ticket.stage !== "ready" || ticket.type === "epic" || ticket.overrides.assignee) return null;
+  const denied = deniedTouches(ticket.touches);
+  return denied.length > 0 ? deniedPathsNote(denied) : null;
+}
+
+/**
  * The note an older session route (AI-832) stored on a flag. Kept so `isSessionRouteFlag` still
  * knows such a flag; nothing writes it now (AI-1253).
  */

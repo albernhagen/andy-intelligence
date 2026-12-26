@@ -344,6 +344,26 @@ describe("auto-build size hold (AI-725)", () => {
   });
 });
 
+describe("paths a build can't edit (AI-1253)", () => {
+  const facts = { tickets: [], openQuestions: 0, runs: [], events: [] };
+
+  it("GivenAReadyTicketTouchingADeniedPath_WhenComputed_ThenTheLineSaysAutoBuildSkipsIt", () => {
+    const t = ticket({ stage: "ready", touches: ["infra/control-plane/main.tf", "README.md"] });
+    const text = ticketStatusLine(t, facts, NOW).text;
+    expect(text).toContain("Ready · Auto-build skips it");
+    expect(text).toContain("infra/control-plane/main.tf");
+  });
+
+  it("GivenAndysPickOfTheAgent_WhenComputed_ThenTheLineIsPlainReady", () => {
+    const t = ticket({
+      stage: "ready",
+      touches: ["infra/control-plane/main.tf"],
+      overrides: { assignee: "agent" },
+    });
+    expect(ticketStatusLine(t, facts, NOW).text).not.toContain("Auto-build");
+  });
+});
+
 describe("status inputs", () => {
   it("GivenPrEvents_WhenRead_ThenTheLatestPrIsUsed", () => {
     const pr = (number: number, state: string): TicketEvent => ({

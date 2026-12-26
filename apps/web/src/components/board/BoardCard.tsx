@@ -24,6 +24,7 @@ import type {
 } from "@andy/contracts";
 import {
   WORKING_STEP_LABELS,
+  deniedHold,
   isNewTicket,
   isOpenTicket,
   isRefining,
@@ -436,6 +437,8 @@ export function Markers({
   const score = scoreMarkers(ticket);
   const wait = stage === "ready" ? epicWaitMarker(epicWait?.wait, blockers) : null;
   const queued = mergeQueueMarker(epicWait?.queue);
+  // AI-1253: a Ready ticket auto-build skips for its paths says so, never waiting silently.
+  const denied = worker === "agent" ? deniedHold(ticket) : null;
   const label = startScore(ticket);
   const markers = [
     // AI-1151: it takes the next free agent task slot before any ticket that isn't urgent.
@@ -515,6 +518,11 @@ export function Markers({
     wait && (
       <Badge key="wait" variant={wait.variant} title={wait.title} data-epic-wait>
         {wait.text}
+      </Badge>
+    ),
+    denied && (
+      <Badge key="denied" title={denied} data-denied-hold>
+        Can't auto-build yet
       </Badge>
     ),
     queued && (

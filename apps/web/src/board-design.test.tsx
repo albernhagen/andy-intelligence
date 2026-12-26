@@ -168,6 +168,35 @@ describe("card markers keep a word beside their colour (design-status-markers.md
     for (const badge of badges) expect(badge.textContent?.trim()).not.toBe("");
   });
 
+  it("GivenAReadyTicketTouchingAPathABuildCantEdit_WhenItsCardShows_ThenItSaysItCantAutoBuildYet", async () => {
+    // AI-1253: such a ticket waits as the agent's, unflagged, so its card says why.
+    const harness = renderApp();
+    await harness.tracker.createProject({ name: "AI", key: "AI" });
+    const made = await harness.service.create("ai", { title: "CI" }, "andy");
+    const ticket = {
+      ...made,
+      stage: "ready" as const,
+      touches: [".github/workflows/ci.yml", "README.md"],
+    };
+    const props = {
+      openQuestions: 0,
+      needsAttention: false,
+      run: null,
+      pullRequest: null,
+      blockers: [],
+      archived: false,
+      sentBack: null,
+      stage: "ready" as const,
+      type: "feature" as const,
+    };
+    const { unmount } = render(<Markers ticket={ticket} worker="agent" {...props} />);
+    const badge = screen.getByText("Can't auto-build yet");
+    expect(badge.getAttribute("title")).toContain(".github/workflows/ci.yml");
+    unmount();
+    render(<Markers ticket={{ ...ticket, touches: ["README.md"] }} worker="agent" {...props} />);
+    expect(screen.queryByText("Can't auto-build yet")).toBeNull();
+  });
+
   it("GivenBacklogCards_WhenTheyShow_ThenEachSaysRefinedOrNotAndCanPickOpensIdeas", async () => {
     // AI-986: Andy sees which Backlog work refine has finished and which ideas he can move now.
     const harness = renderApp();
