@@ -15,7 +15,8 @@ AI-1267. A project session (a Claude Code conversation that builds a ticket by h
 - **Nothing builds it.** `isDispatchable` is false, so auto-build and Start build refuse it, and the stall repair starts and flags nothing for it (the stall check still reports it); the dispatcher's reason is `session_held` ("A session is building it"). A hand move to In progress is allowed, as for Andy's own tickets.
 - **Nothing flags it to Andy.** It is never "Mine", "Waiting on you" or Needs-you; the views count it with the agents' work.
 - **Who sets it.** MCP `set_worker` and the API, under the same owner check as every other pick. The web ticket page shows it read-only, with "Hand back to the agent". An epic can't be held: its pick would hold every child.
-- **It ends on its own.** When the ticket's PR merges (to Post-deploy check or Done) or the ticket reaches Done, the pick clears and the ticket follows its epic or project again.
+- **It ends on its own.** When the ticket reaches Done, or its PR merges and moves it to Post-deploy check with no other PR of the ticket open, the pick clears and the ticket follows its epic or project again.
+- **An abandoned hold has no timer.** Sessions are Andy's own conversations, so a hold is as open-ended as his `me` pick. It still shows: the ticket page names the session, the Agents view lists it, and the hourly stall check records an idle In progress or Ready for review ticket on the dashboard and digest (only the repair skips it). A session PR closed unmerged flags Needs-you as for any ticket: the work stopped, and someone must pick it up.
 
 ## Considered options
 

@@ -412,6 +412,7 @@ export class TicketMoves extends TicketServiceBase {
     ticketId: string,
     to: PullRequestTarget,
     reason: string,
+    options: { keepSession?: boolean } = {},
   ): Promise<Stage[]> {
     const moved: Stage[] = [];
     let ticket = await this.require(projectId, ticketId);
@@ -435,8 +436,10 @@ export class TicketMoves extends TicketServiceBase {
       }
     }
     const done = to === "done" && moved.includes("done");
-    // AI-1267: the session's PR merged, so its hold on the ticket ends.
-    if (to !== "ready_for_review") ticket = await this.clearSessionPick(ticket);
+    // AI-1267: the session's PR merged and moved the ticket, so its hold ends. Done always ends
+    // it; Verifying keeps it while another of the ticket's PRs is still open (`keepSession`).
+    const release = to !== "ready_for_review" && moved.length > 0;
+    if (release && (done || !options.keepSession)) ticket = await this.clearSessionPick(ticket);
     if (done) await this.completeByPullRequest(ticket);
     if (moved.at(-1) === "verifying") {
       // The merged PR's runs (sync, review) have nothing left to do; questions and Needs-you stay.

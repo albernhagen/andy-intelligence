@@ -273,6 +273,23 @@ describe("TicketService.setWorker", () => {
       expect(after?.overrides).toEqual({ tier: "strong" });
     });
 
+    it("GivenASessionHoldAlreadyInVerifying_WhenAnotherPrMergesAndNothingMoves_ThenThePickStays", async () => {
+      const { tracker, service, created } = await setup();
+      await service.setWorker("ai", created.id, "session", "andy");
+      await tracker.updateTicket(
+        "ai",
+        created.id,
+        { stage: { to: "verifying", forced: true, reason: null } },
+        "andy",
+      );
+
+      expect(await service.followPullRequest("ai", created.id, "verifying", "PR merged")).toEqual(
+        [],
+      );
+
+      expect((await tracker.getTicket("ai", created.id))?.overrides.assignee).toBe("session");
+    });
+
     it("GivenASessionHold_WhenItsPrOpens_ThenThePickStays", async () => {
       const { tracker, service, created } = await setup();
       await service.setWorker("ai", created.id, "session", "andy");
