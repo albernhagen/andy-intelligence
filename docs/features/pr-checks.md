@@ -4,7 +4,7 @@ Lint, typecheck, tests, build, secret/CodeQL/dependency/Terraform scans, securit
 
 **How it works:** GitHub Actions workflows run on every PR and push to `main`; the review agents read the diff and post their findings as checks. Managed repos get the same workflows from the platform files.
 
-**How to use:** nothing to do: they run on their own when a PR opens or is pushed. To accept a finding Andy agrees to, he adds the label `security-accepted` or `review-accepted`. On agent PRs, should-fix findings left after the review fix tasks run out become follow-up tickets in Up next, and the platform's `review-deferred` label passes the adversarial check (ADR-0481).
+**How to use:** nothing to do: they run on their own when a PR opens or is pushed. To accept a finding Andy agrees to, he adds the label `security-accepted` or `review-accepted`. On agent PRs, should-fix findings left after the review fix tasks run out become follow-up tickets in Up next, and the platform's `review-deferred` label passes the adversarial check (ADR-0481). Each review's PR comment shows its verdict, the findings that fail the check and a link; the rest is folded, and the full report (whole finding text, summary, usage) is the PR's `adversarial-review` or `security-review` artifact on the Artifacts tab, one per reviewed commit (ADR-0593).
 
 ## Fast checks (AI-513)
 
