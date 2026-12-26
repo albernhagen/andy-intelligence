@@ -121,12 +121,7 @@ async function secretFacts(
       error: repoSecret.error.includes("may not read") ? grant("repo") : repoSecret.error,
     };
   }
-  const envSecret = await setting(
-    host,
-    repo,
-    AGENT_TOKEN_SECRET_PATHS.environment,
-    (s) => s === 200,
-  );
+  const envSecret = await setting(host, repo, AGENT_TOKEN_SECRET_PATHS.agent, (s) => s === 200);
   if (envSecret.kind === "unknown") {
     return {
       kind: "unknown",

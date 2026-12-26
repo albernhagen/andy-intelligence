@@ -337,11 +337,11 @@ export interface CodeHost {
   ): Promise<RepoSettingRead | null>;
   /**
    * Writes the agent token (AI-565, ADR-0212) as secret `CLAUDE_CODE_OAUTH_TOKEN` on the repo
-   * (`repo`) or on its `agent` environment (`environment`), sealed with the host's public key
+   * (`repo`) or on one of its token environments (`agent`, `review`, `preview-check`), sealed with the host's public key
    * for that target, with the App's identity. The secret name and environment are fixed: no
    * other secret can be written. The value is never logged or returned. Answers `refused` with
    * the host's status (403: the App lacks Secrets or Environments write), `no_environment` when
-   * the repo has no `agent` environment. Null when the App isn't installed.
+   * the repo has no such environment. Null when the App isn't installed.
    */
   writeAgentToken(
     fullName: string,
