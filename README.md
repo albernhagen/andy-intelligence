@@ -124,7 +124,7 @@ pnpm --filter @andy/web icons                # rebuild favicon and app icons fro
 | `infra/modules`                          | Terraform modules, managed projects: `project-env`, `-budget`, `-alerts`                                                               |
 | `scripts`                                | Repo tooling: format hook, review gate, coordinator tools                                                                              |
 | `platform/actions`                       | Composite actions behind every required check (baseline)                                                                               |
-| `platform/baseline`                      | Baseline manifest, GitHub config JSON, `baseline.mjs` (the root package's `bin`: `npx -y github:albernhagen/andy-intelligence#v1.6.2`) |
+| `platform/baseline`                      | Baseline manifest, GitHub config JSON, `baseline.mjs` (the root package's `bin`: `npx -y github:albernhagen/andy-intelligence#v1.6.3`) |
 | `platform/executor`                      | Permission profile for headless agent tasks (ADR-0051)                                                                                 |
 | `platform/procedures`                    | Agent procedures and their output schemas                                                                                              |
 | `context-budget.json`                    | Size budgets for agent-loaded docs (`pnpm context:check`, ADR-0046)                                                                    |

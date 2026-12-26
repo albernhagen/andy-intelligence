@@ -6,7 +6,7 @@ Same checks, files and GitHub settings for another repo. A new repo also gets a 
 
 **How it works:** the GitHub App opens a PR with the platform files a repo is missing when the repo is registered, and applies the platform GitHub settings when a CLI release is tagged or an update PR merges. The `onboard` CLI does the same from a terminal.
 
-**How to use:** `npx -y github:albernhagen/andy-intelligence#v1.6.2 onboard <owner/repo>`: no checkout; files from the CLI's own tag; end to end: sets the reviewer token secret, tells a new repo (push) from an existing one (PR with its URL, waits for checks, one merge prompt), then applies settings and runs `check`; run again to resume ([runbook](../runbooks/onboard-a-repo.md))
+**How to use:** `npx -y github:albernhagen/andy-intelligence#v1.6.3 onboard <owner/repo>`: no checkout; files from the CLI's own tag; end to end: sets the reviewer token secret, tells a new repo (push) from an existing one (PR with its URL, waits for checks, one merge prompt), then applies settings and runs `check`; run again to resume ([runbook](../runbooks/onboard-a-repo.md))
 
 **Existing non-JS code (AI-424):** a repo onboarded with the starter keeps `check` green: Prettier's failing pre-existing files are ignored (subdirectories, root fixtures and generated files) or formatted (other root files, like `README.md`); fixtures are never reformatted. The PR lists each path ([runbook](../runbooks/onboard-a-repo.md) step 2). Code: `platform/baseline/prettier.mjs`.
 
