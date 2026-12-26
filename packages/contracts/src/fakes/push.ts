@@ -1,4 +1,5 @@
 import {
+  PUSH_SUBSCRIPTIONS_LIST_ALL_MAX,
   PUSH_SUBSCRIPTIONS_PER_USER_MAX,
   PushSendState,
   PushSettings,
@@ -39,6 +40,13 @@ export class InMemoryPushSubscriptionStore implements PushSubscriptionStore {
     PushUid.parse(uid);
     return this.ofUid(uid)
       .sort(byPushSubscriptionAge)
+      .map((s) => structuredClone(s));
+  }
+
+  async listAll(): Promise<PushSubscription[]> {
+    return [...this.subs.values()]
+      .sort(byPushSubscriptionAge)
+      .slice(0, PUSH_SUBSCRIPTIONS_LIST_ALL_MAX)
       .map((s) => structuredClone(s));
   }
 

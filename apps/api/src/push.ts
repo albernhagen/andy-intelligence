@@ -11,7 +11,7 @@ import type { RouteModule } from "./services";
 
 /**
  * Phone notifications, slice 1 (AI-792, ADR-0052): Settings → Notifications turns Web Push on
- * for this device, and sends a test push. Real notices (questions, plans) are slice 2 (AI-192).
+ * for this device, and sends a test push. Needs-you pushes are slice 2 (AI-793, `push-notices.ts`).
  * Off until the VAPID keys are set (runbook push-notifications.md): then the status says so and
  * subscribe and test answer 409.
  */

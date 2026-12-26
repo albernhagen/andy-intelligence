@@ -1,6 +1,6 @@
 # Threat model: Web Push
 
-Push subscriptions for the installed web app (M7: Mobile, ADR-0052). Risk: [R-AI-177](risks/R-AI-177.md). PRs that change this area update this file. Built: storage (AI-177: M7.7: PushSubscriptionStore port), the sender (AI-178: M7.9: web-push sender, `apps/api/src/push-sender.ts`), and turning push on from Settings → Notifications with a test push (AI-792, `apps/api/src/push.ts`). Real notices (questions, plans) go through the sender from AI-192: M7.13: Push notices. Push is off until both VAPID keys are set.
+Push subscriptions for the installed web app (M7: Mobile, ADR-0052). Risk: [R-AI-177](risks/R-AI-177.md). PRs that change this area update this file. Built: storage (AI-177: M7.7: PushSubscriptionStore port), the sender (AI-178: M7.9: web-push sender, `apps/api/src/push-sender.ts`), and turning push on from Settings → Notifications with a test push (AI-792, `apps/api/src/push.ts`). Needs-you pushes go through the sender since AI-793 (`packages/domain/src/push-notices.ts`). Push is off until both VAPID keys are set.
 
 ## Credentials stored
 
@@ -43,3 +43,12 @@ The test notice is fixed text and a link to Settings → Notifications on the pu
 | Public key  | Terraform variable `vapid_public_key` (empty: push off), env `VAPID_PUBLIC_KEY`, public by design (every subscribing browser gets it); shown unmasked in deploy logs             |
 
 Rotation and revocation: [runbook push-notifications.md](../runbooks/push-notifications.md). A new key pair ends every existing subscription (browsers bind a subscription to the public key), so each device turns notifications on again.
+
+## Needs-you pushes (AI-793)
+
+Pushed when an agent or the system flags a ticket (the tracker hook skips the owner's own writes), or an epic's breakdown waits.
+
+- **Content:** built only from the ticket key, the project key (both checked against their formats) and a fixed phrase per kind (`buildPushPayload`). The kind is read from the reason's `cause` enum or open questions' count, never from a note, a question's text, a title or run output. The link is the ticket's path on the app's own origin (`sameOriginLink`).
+- **Recipients:** every stored subscription (`listAll`, at most 50), grouped by uid; every allow-listed signed-in user is an owner today. Each uid's own settings and caps apply.
+- **Caps (ADR-0028):** 6 an hour and 30 a day per user, then one overflow push per window (`takePushSlot` inside `updateSendState`, a transaction); the sender's 60 an hour per instance stays on top.
+- **Failure:** never throws into the ticket write; a 404/410 deletes the subscription; any other failure is logged and the per-item email goes instead.

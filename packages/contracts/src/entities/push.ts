@@ -21,6 +21,9 @@ export type PushCategory = z.infer<typeof PushCategory>;
 /** Subscriptions (devices) one user may hold; saving another evicts the least recently used. */
 export const PUSH_SUBSCRIPTIONS_PER_USER_MAX = 10;
 
+/** Most subscriptions `listAll` returns (AI-793, ADR-0028): a few owners at 10 devices each. */
+export const PUSH_SUBSCRIPTIONS_LIST_ALL_MAX = 50;
+
 /** A signed-in user's auth uid; the charset keeps it safe as a storage key. */
 export const PushUid = z
   .string()

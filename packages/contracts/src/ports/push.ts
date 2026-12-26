@@ -19,6 +19,11 @@ export interface PushSubscriptionStore {
   deleteByEndpoint(endpoint: string): Promise<boolean>;
   /** The user's subscriptions, oldest first (`createdAt`, then endpoint). */
   listByUid(uid: string): Promise<PushSubscription[]>;
+  /**
+   * Every user's subscriptions, oldest first, at most PUSH_SUBSCRIPTIONS_LIST_ALL_MAX (AI-793:
+   * Needs-you pushes go to every signed-in owner's devices).
+   */
+  listAll(): Promise<PushSubscription[]>;
   /** Deletes every subscription the user holds (sign-out everywhere, removed from the allow-list); returns how many. */
   deleteAllForUid(uid: string): Promise<number>;
   /** The user's settings; null before the first put. */

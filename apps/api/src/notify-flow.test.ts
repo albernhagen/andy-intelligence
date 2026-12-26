@@ -2,6 +2,8 @@ import { CLAUDE_EXECUTOR_REF } from "@andy/github";
 import {
   InMemoryNotifyFlushQueue,
   InMemoryNotifyLedger,
+  InMemoryPushSender,
+  InMemoryPushSubscriptionStore,
   InMemoryQuotaStore,
   InMemoryWatchdogQueue,
   type Ticket,
@@ -61,6 +63,7 @@ async function setup(
   server: FakeEmailServer | null,
   ledger = new InMemoryNotifyLedger(),
   quota?: InMemoryQuotaStore,
+  push?: { sender: InMemoryPushSender; store: InMemoryPushSubscriptionStore },
 ) {
   let now = T0;
   const queue = new InMemoryNotifyFlushQueue();
@@ -91,6 +94,7 @@ async function setup(
           }
         : undefined,
       ...(quota ? { quota } : {}),
+      ...(push ? { push: { ...push, publicKey: "pk", appUrl: PUBLIC_URL, now: () => now } } : {}),
     },
   );
   await t.connections.save({ ...createdApp, connectedAt: "2026-11-03T00:00:00Z" });
@@ -462,5 +466,53 @@ describe("daily digest (AI-558)", () => {
     });
     expect(res.status).toBe(409);
     expect((await t.post("/api/notify/email/digest/send")).status).toBe(409);
+  });
+});
+
+describe("notify flow with push (AI-793)", () => {
+  let server: FakeEmailServer;
+  beforeEach(async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    server = await startFakeEmailServer();
+  });
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await server.close();
+  });
+
+  it("GivenADeviceSubscribed_WhenARefineQuestionFlagsATicket_ThenOnePushOpensItAndNoEmail", async () => {
+    const sender = new InMemoryPushSender();
+    const store = new InMemoryPushSubscriptionStore();
+    await store.save({
+      uid: "uid-a",
+      endpoint: "https://fcm.googleapis.com/send/1",
+      keys: { p256dh: "p1", auth: "a1" },
+      userAgent: "iPhone Safari",
+      createdAt: T0.toISOString(),
+      lastUsedAt: null,
+    });
+    const ledger = new InMemoryNotifyLedger();
+    const t = await setup(server, ledger, undefined, { sender, store });
+    const ticket = await t.flagged("Board", "Which board?");
+    expect(sender.sent).toHaveLength(1);
+    const payload = sender.sent[0]!.message.payload;
+    expect(JSON.parse(payload)).toMatchObject({
+      notification: {
+        title: `${ticket.key} · Question waiting`,
+        navigate: `${PUBLIC_URL}/p/ai/t/${ticket.key}?chat=1`,
+      },
+    });
+    expect(payload).not.toContain("Which board?");
+    expect((await ledger.get())?.pending ?? []).toEqual([]);
+  });
+
+  it("GivenNoDevice_WhenATicketIsFlagged_ThenThePerItemEmailGoes", async () => {
+    const sender = new InMemoryPushSender();
+    const store = new InMemoryPushSubscriptionStore();
+    const ledger = new InMemoryNotifyLedger();
+    const t = await setup(server, ledger, undefined, { sender, store });
+    await t.flagged("Board", "Which board?");
+    expect(sender.sent).toHaveLength(0);
+    expect((await ledger.get())?.pending).toHaveLength(1);
   });
 });
