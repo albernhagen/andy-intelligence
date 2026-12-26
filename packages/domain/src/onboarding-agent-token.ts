@@ -16,7 +16,7 @@ export const AGENT_TOKEN_RUNBOOK = {
 } as const;
 
 const STORE_LABEL = "The control plane holds the Claude token";
-const SECRET_LABEL = `Repo secret ${AGENT_TOKEN_SECRET} set`;
+const SECRET_LABEL = `Review agents' ${AGENT_TOKEN_SECRET} set`;
 const ENV_SECRET_LABEL = `Environment secret ${AGENT_TOKEN_SECRET} set`;
 const done = (label: string): OnboardingCheck => ({ label, status: "done", detail: null });
 const unknown = (label: string, detail: string): OnboardingCheck => ({
@@ -31,7 +31,7 @@ const notYet = (label: string, detail: string): OnboardingCheck => ({
 });
 
 type Secrets =
-  | { kind: "read"; value: { repo: boolean; environment: boolean } }
+  | { kind: "read"; value: { repo: boolean; environment: boolean; review?: boolean } }
   | { kind: "unknown"; error: string };
 
 type StepSpec = Omit<OnboardingStep, "status" | "marked" | "label" | "owner">;
@@ -84,7 +84,8 @@ function agentTokenParts(input: {
         reviewCheck.status === "done"
         ? [reviewCheck]
         : [...storeChecks, unknown(SECRET_LABEL, secrets.error), reviewCheck]
-      : secrets.value.repo
+      : // AI-1274: the review environment's secret counts, since the repo secret goes once it's set.
+        secrets.value.repo || secrets.value.review
         ? [done(SECRET_LABEL)]
         : [...storeChecks, notYet(SECRET_LABEL, missingDetail("Secrets"))];
   const envSecretChecks: OnboardingCheck[] =
@@ -129,9 +130,9 @@ export function agentTokenSteps(input: {
     reviewer_token: {
       key: "reviewer_token",
       instruction: stored
-        ? `Repo secret ${S}, which the review agents read. The control plane holds the Claude token and writes this secret within 30 minutes of the repo joining a project or the token changing. Nothing to run.`
+        ? `${S} for the review agents, in the review environment (the repo secret until the control plane removes it). The control plane holds the Claude token and writes it within 30 minutes of the repo joining a project or the token changing. Nothing to run.`
         : tok
-          ? `Repo secret ${S}, which the review agents read. Store the Claude token once in the control plane (runbook github-app.md §11) and every project repo gets this secret within 30 minutes. For this repo alone, run token instead. Never paste the token into chat.`
+          ? `${S} for the review agents, in the review environment (the repo secret until the control plane removes it). Store the Claude token once in the control plane (runbook github-app.md §11) and every project repo gets this secret within 30 minutes. For this repo alone, run token instead. Never paste the token into chat.`
           : `Repo secret ${S}, which the review agents read. Onboard set it; to set it alone, run token: it reads the ${S} variable or your Keychain, else runs claude setup-token and asks for the token in a hidden prompt. Never paste it into chat. The app never reads the secret: it counts the step done once a review agent has run on a pull request, and until then you can mark it done.`,
       commands: stored ? [] : [{ label: "Set the token secrets", text: input.tokenCommand }],
       link: tokenLink(input.secretsLink, "secrets"),

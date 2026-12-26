@@ -243,6 +243,20 @@ describe("GitHubCodeHost", () => {
       ).toMatchObject({ status: 403 });
     });
 
+    it("GivenARuleNamingAnotherApp_WhenWritten_ThenItThrowsWithoutCallingGitHub", async () => {
+      // AI-1274: the fixture App's id is 1; any other id could make a stranger the approver.
+      const fetch = fakeGitHub(installed);
+      await expect(
+        host(fetch).writeRepoSetting(
+          "albernhagen/andy-intelligence",
+          "POST",
+          "environments/review/deployment_protection_rules",
+          { integration_id: 2 },
+        ),
+      ).rejects.toThrow(/only this App/);
+      expect(fetch).not.toHaveBeenCalled();
+    });
+
     it("GivenAWriteOutsideTheBaseline_WhenWritten_ThenItThrowsWithoutCallingGitHub", async () => {
       const fetch = fakeGitHub(installed);
       await expect(

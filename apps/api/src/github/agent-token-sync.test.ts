@@ -258,6 +258,89 @@ describe("AgentTokenSync with a review environment (AI-1268)", () => {
   });
 });
 
+describe("AgentTokenSync removes the repo token (AI-1274)", () => {
+  const RULES = (env: string) => `environments/${env}/deployment_protection_rules`;
+  const GUARDED =
+    "jobs:\n  r:\n    environment: review\n    steps:\n      - run: x ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}\n";
+  const BARE = "jobs:\n  r:\n    steps:\n      - run: x ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}\n";
+
+  function ready(workflow = GUARDED) {
+    const t = setup([A]);
+    t.host.settings.set(`${A}#environments/review`, { status: 200, data: {} });
+    for (const env of ["agent", "review"]) {
+      t.host.settings.set(`${A}#${RULES(env)}`, {
+        status: 200,
+        data: { custom_deployment_protection_rules: [{ app: { id: 42 } }] },
+      });
+    }
+    t.host.files.set(".github/workflows/review.yml", workflow);
+    const job = new AgentTokenSync({
+      codeHost: t.host,
+      tracker: { listProjects: async () => [project("p0", [A])] },
+      source: t.source,
+      ledger: t.ledger,
+      now: () => new Date("2026-12-05T12:00:00.000Z"),
+      appId: async () => "42",
+    });
+    t.source.add(TOKEN);
+    return { ...t, job };
+  }
+
+  it("GivenEveryGuardHolds_WhenRunAfterTheWrite_ThenTheRepoSecretIsDeletedAndNeverRewritten", async () => {
+    const { host, ledger, job } = ready();
+    await job.run(); // writes repo, agent, review
+    await job.run(); // in sync: checks and removes
+    expect(host.agentTokenDeletes).toEqual([A]);
+    expect((await ledger.get())?.repos[0]).toMatchObject({ repoRemoved: true, written: true });
+    const writes = host.agentTokenWrites.length;
+    await job.run(); // repo secret now missing: expected, nothing written
+    expect(host.agentTokenWrites.length).toBe(writes);
+  });
+
+  it("GivenAWorkflowReadingTheTokenBare_WhenChecked_ThenTheRepoSecretStays", async () => {
+    const { host, ledger, job } = ready(BARE);
+    await job.run();
+    await job.run();
+    expect(host.agentTokenDeletes).toEqual([]);
+    expect((await ledger.get())?.repos[0]?.repoRemoved).toBeUndefined();
+  });
+
+  it("GivenReviewWithoutTheAppRule_WhenChecked_ThenTheRepoSecretStays", async () => {
+    const { host, job } = ready();
+    host.settings.set(`${A}#${RULES("review")}`, {
+      status: 200,
+      data: { custom_deployment_protection_rules: [{ app: { id: 7 } }] },
+    });
+    await job.run();
+    await job.run();
+    expect(host.agentTokenDeletes).toEqual([]);
+  });
+
+  it("GivenAKeptSecret_WhenRunAgainTheSameDay_ThenTheChecksAreNotRepeated", async () => {
+    const { host, job } = ready(BARE);
+    await job.run();
+    await job.run();
+    const reads = host.settingReads.filter((r) => r.includes("deployment_protection_rules")).length;
+    await job.run();
+    expect(host.settingReads.filter((r) => r.includes("deployment_protection_rules")).length).toBe(
+      reads,
+    );
+  });
+
+  it("GivenANewTokenVersionAfterRemoval_WhenRun_ThenOnlyTheEnvironmentsAreWritten", async () => {
+    const { host, source, job } = ready();
+    await job.run();
+    await job.run();
+    source.add("sk-ant-oat01-second");
+    const before = host.agentTokenWrites.length;
+    await job.run();
+    expect(host.agentTokenWrites.slice(before).map((w) => w.key)).toEqual([
+      `${A}#agent`,
+      `${A}#review`,
+    ]);
+  });
+});
+
 describe("readSecretPresence", () => {
   it("GivenReadsAnswered_WhenRead_ThenEachSecretsPresence", async () => {
     const host = new InMemoryCodeHost([repo(A)]);

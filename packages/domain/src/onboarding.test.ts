@@ -286,6 +286,20 @@ describe("onboarding", () => {
       );
     });
 
+    it("GivenTheRepoSecretRemovedAndReviewHoldingIt_WhenDecided_ThenTheReviewerTokenIsDone", () => {
+      // AI-1274: once the sync deletes the repo secret, the review environment's copy counts.
+      const o = onboarding(
+        facts({
+          repo: readRepo({
+            secrets: { kind: "read", value: { repo: false, environment: true, review: true } },
+          }),
+          agentToken: stored,
+          marks: {},
+        }),
+      );
+      expect(step(o, "reviewer_token").status).toBe("done");
+    });
+
     it("GivenTheTokenStoredAndASecretMissing_WhenDecided_ThenNotYetAndTheControlPlaneWritesIt", () => {
       const o = onboarding(
         facts({ repo: readRepo({ secrets: secrets(false, false) }), agentToken: stored }),

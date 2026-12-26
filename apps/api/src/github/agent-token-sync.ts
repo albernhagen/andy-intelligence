@@ -13,7 +13,10 @@ import {
 } from "@andy/contracts";
 import {
   agentTokenDecision,
+  jobsReadingTheTokenBare,
   nextSyncState,
+  REPO_SECRET_REMOVAL_ENVIRONMENTS,
+  repoSecretRemoval,
   recordFor,
   syncOrder,
   syncRecord,
@@ -49,6 +52,11 @@ export const AGENT_TOKEN_SYNC_DEADLINE_MS = 60_000;
 /** Repos worked on side by side. */
 const CONCURRENCY = 5;
 const DETAIL_MAX = 200;
+/** AI-1274: how often one repo's repo-secret removal is checked (its reads are many). */
+export const REMOVAL_CHECK_MS = 24 * 60 * 60 * 1000;
+const WORKFLOWS = ".github/workflows";
+/** Workflow files read per check at most (ADR-0028); a repo with more keeps its repo secret. */
+const REPO_SECRET_WORKFLOWS_MAX = 40;
 
 function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: object = {}) {
   console.log(JSON.stringify({ severity, message, component: "agent-token-sync", ...fields }));
@@ -121,7 +129,17 @@ export interface AgentTokenSyncReport {
 }
 
 export interface AgentTokenSyncDeps {
-  codeHost: Pick<CodeHost, "readRepoSetting" | "writeAgentToken">;
+  codeHost: Pick<
+    CodeHost,
+    | "readRepoSetting"
+    | "writeAgentToken"
+    | "deleteAgentToken"
+    | "getRepo"
+    | "listFiles"
+    | "readFile"
+  >;
+  /** AI-1274: the control plane's App id, which both environments' rule must name. */
+  appId?: () => Promise<string | null>;
   tracker: Pick<WorkTracker, "listProjects">;
   source: AgentTokenSource;
   ledger: AgentTokenSyncLedger;
@@ -186,7 +204,10 @@ export class AgentTokenSync {
   ): Promise<RepoSyncResult> {
     const presence = await readSecretPresence(this.deps.codeHost, repo);
     const decision = agentTokenDecision(version, record, presence, this.now());
-    if (decision.action === "skip") return { repo, decision, record: null };
+    if (decision.action === "skip") {
+      const removed = record && (await this.maybeRemoveRepoSecret(repo, version, record, presence));
+      return { repo, decision, record: removed ?? null };
+    }
     let secret: string | null;
     try {
       secret = await value();
@@ -206,7 +227,8 @@ export class AgentTokenSync {
         return { result: "error", message: errorText(err) };
       }
     };
-    const repoOutcome = await write("repo");
+    // AI-1274: a repo whose secret the sync removed gets only its environments written.
+    const repoOutcome = record?.repoRemoved ? null : await write("repo");
     // Every environment the repo has; the record keeps the first that didn't take the token.
     const envOutcomes: WriteOutcome[] = [];
     for (const env of presence.environments) envOutcomes.push(await write(env));
@@ -217,8 +239,107 @@ export class AgentTokenSync {
     return {
       repo,
       decision,
-      record: syncRecord(repo, version, { repo: repoOutcome, environment: envOutcome }, this.now()),
+      record: syncRecord(
+        repo,
+        version,
+        { repo: repoOutcome, environment: envOutcome },
+        this.now(),
+        record?.repoRemoved === true,
+      ),
     };
+  }
+
+  /**
+   * AI-1274 (ADR-0611): deletes the repo-level token once `repoSecretRemoval` allows it, checked
+   * at most daily per repo. Returns the updated record, or null when nothing was checked.
+   */
+  private async maybeRemoveRepoSecret(
+    repo: string,
+    version: AgentTokenVersion,
+    record: AgentTokenRepoSync,
+    presence: TokenPresence,
+  ): Promise<AgentTokenRepoSync | null> {
+    if (record.repoRemoved || presence.repo !== "present" || !record.written) return null;
+    const last = Date.parse(record.removalCheckedAt ?? "");
+    if (!Number.isNaN(last) && this.now().getTime() - last < REMOVAL_CHECK_MS) return null;
+    const appId = await this.ownAppId();
+    if (appId === null) return null;
+    const checked = { ...record, removalCheckedAt: this.now().toISOString() };
+    const [agent, review] = await Promise.all(
+      REPO_SECRET_REMOVAL_ENVIRONMENTS.map((env) => this.listsApp(repo, env, appId)),
+    );
+    const bareJobs = await this.bareJobs(repo);
+    const verdict = repoSecretRemoval(version, record, {
+      presence,
+      ruled: { agent: agent ?? null, review: review ?? null },
+      bareJobs,
+    });
+    if (!verdict.remove) {
+      log("INFO", "repo token kept", { repo, reason: verdict.reason });
+      return checked;
+    }
+    return (await this.deleteRepoSecret(repo)) ? { ...checked, repoRemoved: true } : checked;
+  }
+
+  /** The App id as a number, or null when unknown. */
+  private async ownAppId(): Promise<number | null> {
+    const raw = await this.deps.appId?.().catch(() => null);
+    const id = Number(raw ?? NaN);
+    return Number.isInteger(id) && id >= 1 ? id : null;
+  }
+
+  /** Deletes the repo-level token; true when it is gone. */
+  private async deleteRepoSecret(repo: string): Promise<boolean> {
+    try {
+      const out = await this.deps.codeHost.deleteAgentToken(repo);
+      if (out?.result === "deleted" || out?.result === "absent") {
+        log("INFO", "repo token removed", { repo });
+        return true;
+      }
+      log("WARNING", "repo token not removed", { repo, status: out?.result ?? "not installed" });
+    } catch (err) {
+      log("WARNING", "repo token not removed", { repo, error: errorText(err) });
+    }
+    return false;
+  }
+
+  /** Whether the environment's protection rules list the App; null when unread. */
+  private async listsApp(repo: string, env: string, appId: number): Promise<boolean | null> {
+    try {
+      const read = await this.deps.codeHost.readRepoSetting(
+        repo,
+        `environments/${env}/deployment_protection_rules`,
+      );
+      if (read?.status !== 200) return null;
+      const rules =
+        (read.data as { custom_deployment_protection_rules?: { app?: { id?: number } }[] } | null)
+          ?.custom_deployment_protection_rules ?? [];
+      return rules.some((r) => r.app?.id === appId);
+    } catch {
+      return null;
+    }
+  }
+
+  /** Jobs on the default branch that read the token bare, `file: job`; null when unread. */
+  private async bareJobs(repo: string): Promise<string[] | null> {
+    try {
+      const found = await this.deps.codeHost.getRepo(repo);
+      if (!found) return null;
+      const ref = found.defaultBranch;
+      const files = (await this.deps.codeHost.listFiles(repo, WORKFLOWS, ref))?.filter((f) =>
+        /\.ya?ml$/.test(f),
+      );
+      if (!files || files.length > REPO_SECRET_WORKFLOWS_MAX) return null;
+      const texts = await Promise.all(
+        files.map((f) => this.deps.codeHost.readFile(repo, `${WORKFLOWS}/${f}`, ref)),
+      );
+      if (texts.some((t) => t === null)) return null;
+      return files.flatMap((f, i) =>
+        jobsReadingTheTokenBare(texts[i] ?? "").map((job) => `${f}: ${job}`),
+      );
+    } catch {
+      return null;
+    }
   }
 
   private async finish(
@@ -239,8 +360,10 @@ export class AgentTokenSync {
       results: results.map((r) => ({
         repo: r.repo,
         result:
-          r.record === null
-            ? r.decision.reason
+          r.record === null || r.decision.action === "skip"
+            ? r.record?.repoRemoved
+              ? "repo_token_removed"
+              : r.decision.reason
             : r.record.written
               ? "written"
               : (r.record.problem ?? "failed"),
@@ -283,8 +406,9 @@ export function registerAgentTokenSync(app: Hono<AuthEnv>, deps: AgentTokenSyncR
     try {
       const report = await deps.job.run();
       // Counts only: repo names and outcomes are in the log, the token nowhere.
-      const written = report.results.filter((r) => r.record?.written).length;
-      const failed = report.results.filter((r) => r.record && !r.record.written).length;
+      const wrote = report.results.filter((r) => r.decision.action === "write");
+      const written = wrote.filter((r) => r.record?.written).length;
+      const failed = wrote.filter((r) => r.record && !r.record.written).length;
       return c.json({ token: report.token, version: report.version, written, failed }, 200);
     } catch (err) {
       log("ERROR", "agent token sync failed", { error: errorText(err) });
@@ -305,6 +429,7 @@ export const publicRoutes: RouteModule = (app, s) => {
   registerAgentTokenSync(app, {
     job: new AgentTokenSync({
       codeHost: new ConnectedCodeHost(s.connection),
+      appId: async () => (await s.connection?.get())?.appId ?? null,
       tracker: s.deps.tracker,
       source: cfg.source,
       ledger: cfg.ledger,

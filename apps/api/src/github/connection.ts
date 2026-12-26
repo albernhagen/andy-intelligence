@@ -307,6 +307,10 @@ export class ConnectedCodeHost implements CodeHost {
     return host ? host.writeAgentToken(fullName, target, value) : null;
   }
 
+  async deleteAgentToken(fullName: string) {
+    return (await this.connection.codeHost())?.deleteAgentToken(fullName) ?? null;
+  }
+
   async branchSha(fullName: string, branch: string) {
     return (await this.connection.codeHost())?.branchSha(fullName, branch) ?? null;
   }

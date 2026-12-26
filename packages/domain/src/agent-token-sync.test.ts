@@ -6,6 +6,8 @@ import {
   agentTokenDecision,
   agentTokenFact,
   nextSyncState,
+  repoSecretRemoval,
+  type RepoSecretRemovalFacts,
   syncOrder,
   syncRecord,
   type RepoSecretPresence,
@@ -170,6 +172,56 @@ describe("agentTokenFact", () => {
     expect(agentTokenFact({ ...s, token: "not_stored" }, "a/other")).toEqual({
       token: "not_stored",
       problem: null,
+    });
+  });
+});
+
+describe("repoSecretRemoval (AI-1274)", () => {
+  const ok: RepoSecretRemovalFacts = {
+    presence: { repo: "present", environment: "present", environments: ["agent", "review"] },
+    ruled: { agent: true, review: true },
+    bareJobs: [],
+  };
+
+  it("GivenEveryGuard_WhenJudged_ThenRemove", () => {
+    expect(repoSecretRemoval("2", rec(), ok)).toEqual({ remove: true });
+  });
+
+  it.each([
+    ["already_removed", rec({ repoRemoved: true }), ok],
+    ["not_written", rec({ written: false }), ok],
+    ["not_written", rec({ version: "1" }), ok],
+    ["no_repo_secret", rec(), { ...ok, presence: { ...ok.presence, repo: "unknown" as const } }],
+    ["environments", rec(), { ...ok, presence: { ...ok.presence, environments: ["agent"] } }],
+    [
+      "environments",
+      rec(),
+      { ...ok, presence: { ...ok.presence, environment: "missing" as const } },
+    ],
+    ["no_rule", rec(), { ...ok, ruled: { agent: true, review: null } }],
+    ["workflows", rec(), { ...ok, bareJobs: null }],
+    ["workflows", rec(), { ...ok, bareJobs: ["ci.yml: review"] }],
+  ] as const)("GivenAMissingGuard_WhenJudged_ThenKept%s", (reason, record, facts) => {
+    expect(repoSecretRemoval("2", record, facts)).toEqual({ remove: false, reason });
+  });
+
+  it("GivenTheRepoSecretRemoved_WhenItIsMissing_ThenInSyncNotRewritten", () => {
+    const presence = { repo: "missing" as const, environment: "present" as const };
+    expect(
+      agentTokenDecision(
+        "2",
+        rec({ repoRemoved: true, at: ago(AGENT_TOKEN_RETRY_MS) }),
+        presence,
+        NOW,
+      ),
+    ).toEqual({ action: "skip", reason: "in_sync" });
+  });
+
+  it("GivenARemovedRepo_WhenRecorded_ThenTheFlagIsKept", () => {
+    const written = { result: "written" } as const;
+    expect(syncRecord("a/b", "3", { repo: null, environment: written }, NOW, true)).toMatchObject({
+      written: true,
+      repoRemoved: true,
     });
   });
 });

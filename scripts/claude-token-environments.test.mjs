@@ -4,31 +4,9 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { jobsReadingTheTokenBare as unguardedJobs } from "../packages/domain/src/claude-token-jobs.ts";
 
 const DIR = join(import.meta.dirname, "../.github/workflows");
-
-/** Each job's id and lines, from a workflow's `jobs:` block (two-space job keys). */
-function jobsOf(text) {
-  const lines = text.split("\n");
-  const start = lines.findIndex((l) => l === "jobs:");
-  if (start < 0) return [];
-  const jobs = [];
-  for (const line of lines.slice(start + 1)) {
-    const key = /^ {2}([\w-]+):\s*$/.exec(line);
-    if (key) jobs.push({ id: key[1], lines: [] });
-    else if (/^\S/.test(line)) break;
-    else jobs.at(-1)?.lines.push(line);
-  }
-  return jobs;
-}
-
-/** Jobs that read the token but name no environment and call no reusable workflow. */
-function unguardedJobs(text) {
-  return jobsOf(text)
-    .filter((j) => j.lines.some((l) => !/^\s*#/.test(l) && l.includes("CLAUDE_CODE_OAUTH_TOKEN")))
-    .filter((j) => !j.lines.some((l) => /^ {4}(environment|uses):/.test(l)))
-    .map((j) => j.id);
-}
 
 describe("Claude token environments", () => {
   it("GivenAJobReadingTheTokenWithNoEnvironment_WhenChecked_ThenItIsNamed", () => {
