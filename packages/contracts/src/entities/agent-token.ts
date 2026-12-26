@@ -3,8 +3,8 @@ import { Timestamp } from "./common";
 
 /**
  * The agent token on managed repos (AI-565, ADR-0212). The control plane stores Andy's Claude
- * token once and writes it, sealed, as the repo secret review agents read and as the `agent`
- * environment's secret agent runs read. The token itself never appears in any entity here: only
+ * token once and writes it, sealed, as the repo secret and as the secret of each token
+ * environment the repo has (`agent`, `review`, `preview-check`; AI-1268). The token itself never appears in any entity here: only
  * which stored version was written where, and when.
  */
 
@@ -13,14 +13,36 @@ export const AGENT_TOKEN_SECRET = "CLAUDE_CODE_OAUTH_TOKEN";
 /** The environment agent runs read their token from, deployment branches main only. */
 export const AGENT_TOKEN_ENVIRONMENT = "agent";
 
+/**
+ * AI-1268: the environment the review jobs read their token from (ADR-0608). Any branch may
+ * deploy to it (reviews run on PR branches); the secrets check decides which runs get it.
+ */
+export const REVIEW_TOKEN_ENVIRONMENT = "review";
+/** The environment preview checks read their token from (ADR-0386), when a repo has one. */
+export const PREVIEW_TOKEN_ENVIRONMENT = "preview-check";
+/** Every environment the sync writes the token to, when the repo has it (AI-1268). */
+export const AGENT_TOKEN_ENVIRONMENTS = [
+  AGENT_TOKEN_ENVIRONMENT,
+  REVIEW_TOKEN_ENVIRONMENT,
+  PREVIEW_TOKEN_ENVIRONMENT,
+] as const;
+export type AgentTokenEnvironment = (typeof AGENT_TOKEN_ENVIRONMENTS)[number];
+
+/** An environment's own path, and its secret's, for a metadata read (names only, no value). */
+export const environmentPath = (env: AgentTokenEnvironment) => `environments/${env}`;
+export const environmentSecretPath = (env: AgentTokenEnvironment) =>
+  `${environmentPath(env)}/secrets/${AGENT_TOKEN_SECRET}`;
+
 /** Each target's secret, as a path under the repo for a metadata read (names only, no value). */
 export const AGENT_TOKEN_SECRET_PATHS = {
   repo: `actions/secrets/${AGENT_TOKEN_SECRET}`,
-  environment: `environments/${AGENT_TOKEN_ENVIRONMENT}/secrets/${AGENT_TOKEN_SECRET}`,
+  agent: environmentSecretPath(AGENT_TOKEN_ENVIRONMENT),
+  review: environmentSecretPath(REVIEW_TOKEN_ENVIRONMENT),
+  "preview-check": environmentSecretPath(PREVIEW_TOKEN_ENVIRONMENT),
 } as const;
 
-/** Where a write lands: the repo's Actions secrets or the `agent` environment's. */
-export const AgentTokenTarget = z.enum(["repo", "environment"]);
+/** Where a write lands: the repo's Actions secrets or one of the token environments'. */
+export const AgentTokenTarget = z.enum(["repo", ...AGENT_TOKEN_ENVIRONMENTS]);
 export type AgentTokenTarget = z.infer<typeof AgentTokenTarget>;
 
 /** A stored token's version: the secret store numbers versions 1, 2, 3, … */

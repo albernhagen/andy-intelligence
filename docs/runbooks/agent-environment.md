@@ -12,25 +12,27 @@ So agent tasks never go without a token. If neither the environment nor the repo
 
 ## Steps (per repo, about 5 minutes)
 
-Once the control plane holds the token (`github-app.md` §10, §11; ADR-0212), it writes step 3 and step 5's secrets to every managed repo with an `agent` environment within 30 minutes. Otherwise, a managed repo: `npx -y github:albernhagen/andy-intelligence#<tag> token <owner/repo>` does steps 1 to 3 (and `onboard` runs it; `onboard-a-repo.md` §3). By hand:
+Once the control plane holds the token (`github-app.md` §10, §11; ADR-0212), it writes the repo secret and step 3 and 5's environment secrets (and `preview-check`'s, where it exists) to every managed repo within 30 minutes; the platform's setup creates `review` for new repos. Otherwise, a managed repo: `npx -y github:albernhagen/andy-intelligence#<tag> token <owner/repo>` does steps 1 to 3 (and `onboard` runs it; `onboard-a-repo.md` §3). By hand:
 
-| #   | Where                                        | Do                                                                                                                                                                                                                                                                                                              |
-| --- | -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | Repo → Settings → Environments               | Open `agent` (it exists once a run has named it), or **New environment** `agent`.                                                                                                                                                                                                                               |
-| 2   | `agent` → Deployment branches and tags       | **Selected branches and tags** → add rule `main`. Leave required reviewers and wait timer off (an agent run must not wait).                                                                                                                                                                                     |
-| 3   | Your Mac, then `agent` → Environment secrets | Run `claude setup-token` and add the token as `CLAUDE_CODE_OAUTH_TOKEN`. GitHub can't show the repo secret's value, so this is a new token. For pay-per-use later (AI-267: M10.16), add `ANTHROPIC_API_KEY` here, not as a repo secret.                                                                         |
-| 4   | Projects page                                | Start one refine on a ticket. In the Actions run, the `agent` job shows environment `agent` and "Check the model credential" passes.                                                                                                                                                                            |
-| 5   | —                                            | **Keep the repo secret `CLAUDE_CODE_OAUTH_TOKEN`.** The review agents (`security-review.yml`, `adversarial-review.yml`, the system review and agent evals; managed repos get the first two from the baseline) run on PR branches. They can't use a `main`-only environment, so they still read the repo secret. |
+| #   | Where                                        | Do                                                                                                                                                                                                                                                                                     |
+| --- | -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Repo → Settings → Environments               | Open `agent` (it exists once a run has named it), or **New environment** `agent`.                                                                                                                                                                                                      |
+| 2   | `agent` → Deployment branches and tags       | **Selected branches and tags** → add rule `main`. Leave required reviewers and wait timer off (an agent run must not wait).                                                                                                                                                            |
+| 3   | Your Mac, then `agent` → Environment secrets | Run `claude setup-token` and add the token as `CLAUDE_CODE_OAUTH_TOKEN`. GitHub can't show the repo secret's value, so this is a new token. For pay-per-use later (AI-267: M10.16), add `ANTHROPIC_API_KEY` here, not as a repo secret.                                                |
+| 4   | Projects page                                | Start one refine on a ticket. In the Actions run, the `agent` job shows environment `agent` and "Check the model credential" passes.                                                                                                                                                   |
+| 5   | Repo → Settings → Environments               | AI-1268 (ADR-0608): open `review` (a review run creates it), or **New environment** `review`. Leave its deployment branches on **No restriction** (reviews run on PR branches) and add the same token as `CLAUDE_CODE_OAUTH_TOKEN`. **Keep the repo secret** until AI-1274 removes it. |
 
-From a terminal instead of steps 1 to 3 (zsh-safe; the PUT must come first, or GitHub answers the branch-rule POST with a 404). The PUT replaces the environment's protection rules: `agent` has no reviewers or wait timer by design (step 2), so nothing is lost.
+From a terminal instead of steps 1 to 3 and 5 (zsh-safe; the PUT must come first, or GitHub answers the branch-rule POST with a 404). The PUT replaces the environment's protection rules: `agent` has no reviewers or wait timer by design (step 2), so nothing is lost.
 
 ```sh
 gh api --silent -X PUT repos/<owner>/<name>/environments/agent -F 'deployment_branch_policy[protected_branches]=false' -F 'deployment_branch_policy[custom_branch_policies]=true'
 gh api --silent -X POST repos/<owner>/<name>/environments/agent/deployment-branch-policies -f name=main -f type=branch
 gh secret set CLAUDE_CODE_OAUTH_TOKEN --env agent --repo <owner>/<name>
+gh api --silent -X PUT repos/<owner>/<name>/environments/review
+gh secret set CLAUDE_CODE_OAUTH_TOKEN --env review --repo <owner>/<name>
 ```
 
-Rotating: replace the environment secret (step 3); the repo secret separately.
+Rotating: replace both environment secrets (steps 3 and 5); the repo secret separately.
 
 ## Private repos
 

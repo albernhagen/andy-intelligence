@@ -41,7 +41,9 @@ async function keyPair() {
 describe("GitHubCodeHost.writeAgentToken", () => {
   it.each([
     ["repo", `${R}/actions/secrets`],
-    ["environment", `${R}/environments/agent/secrets`],
+    ["agent", `${R}/environments/agent/secrets`],
+    ["review", `${R}/environments/review/secrets`],
+    ["preview-check", `${R}/environments/preview-check/secrets`],
   ] as const)(
     "GivenTarget%s_WhenWritten_ThenTheFixedSecretIsPutSealedToThatTargetsKey",
     async (target, base) => {
@@ -73,7 +75,7 @@ describe("GitHubCodeHost.writeAgentToken", () => {
       ...installed,
       [`GET ${R}/environments/agent/secrets/public-key`]: () => json(404, { message: "Not Found" }),
     });
-    expect(await host(fetch).writeAgentToken(REPO, "environment", "t")).toEqual({
+    expect(await host(fetch).writeAgentToken(REPO, "agent", "t")).toEqual({
       result: "no_environment",
     });
   });

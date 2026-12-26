@@ -114,6 +114,7 @@ describe("assertSettingWrite (AI-429)", () => {
       },
     ],
     ["POST", "environments/agent/deployment-branch-policies", { name: "main", type: "branch" }],
+    ["PUT", "environments/review", {}],
   ])("GivenTheBaselineWrite%s %s_WhenChecked_ThenAccepted", (method, subpath, body) => {
     expect(() => assertSettingWrite(method, subpath, body)).not.toThrow();
   });
@@ -130,6 +131,8 @@ describe("assertSettingWrite (AI-429)", () => {
     ["PUT", "environments/production"],
     ["DELETE", "environments/agent"],
     ["PUT", "environments/agent/secrets/X"],
+    ["POST", "environments/review/deployment-branch-policies"],
+    ["DELETE", "environments/review"],
   ])("GivenTheWrite%s %s_WhenChecked_ThenRefused", (method, subpath) => {
     expect(() => assertSettingWrite(method, subpath, {})).toThrow(/not allowed|unsafe/);
   });
@@ -199,6 +202,12 @@ describe("assertSettingWrite agent environment (AI-564)", () => {
     ],
   ])("GivenAnEnvironmentPutWith%s_WhenChecked_ThenRefused", (_, body) => {
     expect(() => assertSettingWrite("PUT", "environments/agent", body)).toThrow();
+  });
+
+  it("GivenAReviewEnvironmentPutWithAnyField_WhenChecked_ThenRefused", () => {
+    expect(() => assertSettingWrite("PUT", "environments/review", { wait_timer: 0 })).toThrow(
+      /created empty/,
+    );
   });
 
   it.each([

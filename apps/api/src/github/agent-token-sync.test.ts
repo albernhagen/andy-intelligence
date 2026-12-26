@@ -69,9 +69,9 @@ describe("AgentTokenSync", () => {
     const report = await job.run();
     expect(report.token).toBe("stored");
     expect(host.agentTokenWrites.map((w) => w.key).sort()).toEqual([
-      `${B}#environment`,
+      `${B}#agent`,
       `${B}#repo`,
-      `${A}#environment`,
+      `${A}#agent`,
       `${A}#repo`,
     ]);
     expect(host.agentTokenWrites.every((w) => w.value === TOKEN)).toBe(true);
@@ -125,7 +125,7 @@ describe("AgentTokenSync", () => {
     expect(host.agentTokenWrites).toEqual([]);
     advance(AGENT_TOKEN_RETRY_MS);
     await job.run();
-    expect(host.agentTokenWrites.map((w) => w.key)).toEqual([`${A}#repo`, `${A}#environment`]);
+    expect(host.agentTokenWrites.map((w) => w.key)).toEqual([`${A}#repo`, `${A}#agent`]);
   });
 
   it("GivenNoAgentEnvironment_WhenRun_ThenOnlyTheRepoSecretIsWritten", async () => {
@@ -228,19 +228,70 @@ describe("AgentTokenSync", () => {
   });
 });
 
+describe("AgentTokenSync with a review environment (AI-1268)", () => {
+  it("GivenAReviewEnvironmentAddedAfterAWrite_WhenRunAnHourLater_ThenItGetsTheTokenToo", async () => {
+    const { host, source, job, advance } = setup([A]);
+    source.add(TOKEN);
+    await job.run();
+    host.settings.set(`${A}#environments/review`, { status: 200, data: {} });
+    advance(AGENT_TOKEN_RETRY_MS);
+    await job.run();
+    expect(host.agentTokenWrites.map((w) => w.key)).toEqual([
+      `${A}#repo`,
+      `${A}#agent`,
+      `${A}#repo`,
+      `${A}#agent`,
+      `${A}#review`,
+    ]);
+  });
+
+  it("GivenTheReviewWriteRefused_WhenRun_ThenTheRecordNamesTheEnvironmentsGrant", async () => {
+    const { host, source, ledger, job } = setup([A]);
+    host.settings.set(`${A}#environments/review`, { status: 200, data: {} });
+    host.agentTokenAnswers.set(`${A}#review`, { result: "refused", status: 403 });
+    source.add(TOKEN);
+    await job.run();
+    expect((await ledger.get())?.repos[0]).toMatchObject({
+      written: false,
+      problem: "environments_permission",
+    });
+  });
+});
+
 describe("readSecretPresence", () => {
   it("GivenReadsAnswered_WhenRead_ThenEachSecretsPresence", async () => {
     const host = new InMemoryCodeHost([repo(A)]);
     expect(await readSecretPresence(host, A)).toEqual({
       repo: "missing",
       environment: "no_environment",
+      environments: [],
     });
     host.settings.set(`${A}#${SECRET}`, { status: 200, data: {} });
     host.settings.set(`${A}#${ENV}`, { status: 200, data: {} });
-    expect(await readSecretPresence(host, A)).toEqual({ repo: "present", environment: "missing" });
+    expect(await readSecretPresence(host, A)).toEqual({
+      repo: "present",
+      environment: "missing",
+      environments: ["agent"],
+    });
     host.settings.set(`${A}#${SECRET}`, { status: 403, data: null });
     host.settings.set(`${A}#${ENV}`, { status: 403, data: null });
-    expect(await readSecretPresence(host, A)).toEqual({ repo: "unknown", environment: "unknown" });
+    expect(await readSecretPresence(host, A)).toEqual({
+      repo: "unknown",
+      environment: "unknown",
+      environments: [],
+    });
+  });
+
+  it("GivenAgentAndReviewEnvironments_WhenOnlyAgentHoldsIt_ThenMissingAndBothListed", async () => {
+    const host = new InMemoryCodeHost([repo(A)]);
+    host.settings.set(`${A}#${ENV}`, { status: 200, data: {} });
+    host.settings.set(`${A}#${ENV_SECRET}`, { status: 200, data: {} });
+    host.settings.set(`${A}#environments/review`, { status: 200, data: {} });
+    expect(await readSecretPresence(host, A)).toEqual({
+      repo: "missing",
+      environment: "missing",
+      environments: ["agent", "review"],
+    });
   });
 });
 

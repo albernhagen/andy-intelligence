@@ -95,9 +95,9 @@ describe("InMemoryCodeHost.writeAgentToken", () => {
 
   it("GivenAWriteAndASeededRefusal_WhenWritten_ThenOnlyTheWrittenOneIsRecorded", async () => {
     const h = host();
-    h.agentTokenAnswers.set(`${REPO}#environment`, { result: "refused", status: 403 });
+    h.agentTokenAnswers.set(`${REPO}#agent`, { result: "refused", status: 403 });
     expect(await h.writeAgentToken(REPO, "repo", "tok")).toEqual({ result: "written" });
-    expect(await h.writeAgentToken(REPO, "environment", "tok")).toEqual({
+    expect(await h.writeAgentToken(REPO, "agent", "tok")).toEqual({
       result: "refused",
       status: 403,
     });

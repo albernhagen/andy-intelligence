@@ -1,5 +1,4 @@
 import {
-  AGENT_TOKEN_ENVIRONMENT,
   AGENT_TOKEN_SECRET,
   AgentTokenTarget,
   AppAccess,
@@ -317,10 +316,7 @@ export class ReposHost extends CodeHostBase {
       target === "repo"
         ? "/repos/{owner}/{repo}/actions/secrets"
         : "/repos/{owner}/{repo}/environments/{environment_name}/secrets";
-    const params =
-      target === "repo"
-        ? client.repo
-        : { ...client.repo, environment_name: AGENT_TOKEN_ENVIRONMENT };
+    const params = target === "repo" ? client.repo : { ...client.repo, environment_name: target };
     let step = "public key";
     try {
       const res = await client.octokit.request(`GET ${base}/public-key`, params);
@@ -340,7 +336,7 @@ export class ReposHost extends CodeHostBase {
     } catch (err) {
       const status = (err as { status?: unknown }).status;
       if (typeof status === "number" && status >= 400 && status < 500) {
-        if (status === 404 && target === "environment") return { result: "no_environment" };
+        if (status === 404 && target !== "repo") return { result: "no_environment" };
         return { result: "refused", status };
       }
       const message = err instanceof Error ? err.message.slice(0, 200) : "unknown error";

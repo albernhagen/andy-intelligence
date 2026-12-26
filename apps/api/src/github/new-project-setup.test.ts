@@ -68,8 +68,21 @@ describe("NewProjectSetup (AI-564)", () => {
     expect(host.settingWrites).toEqual([
       { key: `PUT ${KEY}#${ENV}`, body: { deployment_branch_policy: CUSTOM } },
       { key: `POST ${KEY}#${POLICIES}`, body: { name: "main", type: "branch" } },
+      { key: `PUT ${KEY}#environments/review`, body: {} },
     ]);
     expect(await flagged()).toEqual([]);
+  });
+
+  it("GivenAReviewEnvironmentWithRules_WhenSetUp_ThenItIsLeftAsItIs", async () => {
+    host.settings.set(`${KEY}#${POLICIES}`, { status: 200, data: { branch_policies: [] } });
+    host.settings.set(`${KEY}#environments/review`, {
+      status: 200,
+      data: { protection_rules: [] },
+    });
+
+    await setup().baselineMerged(project, WEB, "baseline/abc1234");
+
+    expect(host.settingWrites.map((w) => w.key)).not.toContain(`PUT ${KEY}#environments/review`);
   });
 
   it("GivenABranchNamingAnOlderCommit_WhenSetUp_ThenTheSourcesMainSettingsAreUsed", async () => {
@@ -104,6 +117,7 @@ describe("NewProjectSetup (AI-564)", () => {
       status: 200,
       data: { branch_policies: [{ name: "main", type: "branch" }] },
     });
+    host.settings.set(`${KEY}#environments/review`, { status: 200, data: {} });
 
     const out = await setup().baselineMerged(project, WEB, "baseline/abc1234");
 

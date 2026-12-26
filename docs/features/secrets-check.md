@@ -8,4 +8,4 @@ A workflow job that names a gated environment waits until the control plane answ
 
 **How it works:** GitHub sends `deployment_protection_rule` to the App (`apps/api/src/github/run-gate.ts`); the rule (`packages/domain/src/run-gate.ts`) reads the run, each PR and a compare of the default branch with the run's commit, then posts approved or rejected to the run. Nothing is stored.
 
-**How to use:** Andy grants the App once (runbook [`github-app.md`](../runbooks/github-app.md) §14). The review checks name the `review` environment (AI-1114). On a PR that changes a guarded file they skip the agent and pass as "Andy reviews this PR himself". The environments list the App as their rule once AI-1268 moves the token there.
+**How to use:** Andy grants the App once (runbook [`github-app.md`](../runbooks/github-app.md) §14). The review checks name the `review` environment (AI-1114). On a PR that changes a guarded file they skip the agent and pass as "Andy reviews this PR himself". The token sync copies the token into `review` (AI-1268); the environments list the App as their rule with AI-1273, and the repo secret goes with AI-1274.

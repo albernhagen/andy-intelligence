@@ -1,5 +1,6 @@
 import {
   AGENT_TOKEN_ENVIRONMENT,
+  REVIEW_TOKEN_ENVIRONMENT,
   type CodeHost,
   type Project,
   type RepoSettingRead,
@@ -12,7 +13,8 @@ import { ROLLOUT_DEADLINE_MS, SettingsRollout } from "./settings-rollout";
 /**
  * A new project's repo setup when its platform files PR merges (AI-564, ADR-0216): the App applies the
  * platform GitHub settings (rulesets, Actions permissions with reusable workflows, labels,
- * security) and creates the `agent` environment, deployment branches `main` only, so Andy runs
+ * security) and creates the `agent` environment, deployment branches `main` only, and the empty
+ * `review` environment (AI-1268), so Andy runs
  * neither `apply` nor `token`. The agent token sync (AI-565) then writes the environment's secret.
  * A refusal flags one Needs-you ticket per project naming the missing permission and where it is
  * granted; the next platform files PR merge retries while it is open, and closes it once all is set.
@@ -27,6 +29,8 @@ export const setupNeedsYouTitle = (repo: string) => `New repo setup not finished
 const CLOSED = new Set(["done", "cancelled"]);
 const ENV = `environments/${AGENT_TOKEN_ENVIRONMENT}`;
 const POLICIES = `${ENV}/deployment-branch-policies`;
+/** AI-1268 (ADR-0608): the review jobs' environment, created empty (any branch, no rule). */
+const REVIEW_ENV = `environments/${REVIEW_TOKEN_ENVIRONMENT}`;
 const RUNBOOK =
   "https://github.com/albernhagen/andy-intelligence/blob/main/docs/runbooks/github-app.md";
 /** Where Andy grants Administration write (runbook github-app.md §8). */
@@ -243,6 +247,17 @@ export class NewProjectSetup {
       const add = await this.write(repo, "POST", POLICIES, { name: "main", type: "branch" }, stop);
       if (add.status !== 200) throw this.failure(add, "add branch rule main");
       changed = true;
+    }
+    // AI-1268: the review jobs' environment. Only created, never changed: protections Andy
+    // adds there stay. The agent token sync then writes its secret.
+    const review = await this.read(repo, REVIEW_ENV);
+    if (review.status === 404) {
+      const put = await this.write(repo, "PUT", REVIEW_ENV, {}, stop);
+      if (put.status !== 200)
+        throw this.failure(put, `create environment ${REVIEW_TOKEN_ENVIRONMENT}`);
+      changed = true;
+    } else if (review.status !== 200) {
+      throw this.failure(review, `read environment ${REVIEW_TOKEN_ENVIRONMENT}`);
     }
     return changed ? "set" : "ok";
   }

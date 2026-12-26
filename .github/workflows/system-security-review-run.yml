@@ -107,6 +107,8 @@ jobs:
   review:
     needs: changes
     if: needs.changes.outputs.run == 'true'
+    # AI-1268 (ADR-0608): the Claude token moves into the `review` environment.
+    environment: review
     runs-on: ubuntu-latest
     timeout-minutes: 75
     outputs:

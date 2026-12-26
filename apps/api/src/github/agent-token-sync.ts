@@ -1,6 +1,8 @@
 import {
-  AGENT_TOKEN_ENVIRONMENT,
+  AGENT_TOKEN_ENVIRONMENTS,
   AGENT_TOKEN_SECRET_PATHS,
+  environmentPath,
+  type AgentTokenEnvironment,
   type AgentTokenRepoSync,
   type AgentTokenSource,
   type AgentTokenStored,
@@ -30,8 +32,9 @@ import { rolloutRepos } from "./settings-rollout";
 /**
  * Agent token sync (AI-565, ADR-0212). Every 30 minutes Cloud Scheduler calls
  * `AGENT_TOKEN_SYNC_PATH`; the job writes the Claude token the control plane holds to each
- * managed repo's `CLAUDE_CODE_OAUTH_TOKEN` secret and its `agent` environment's, when the repo
- * has never had this version, a write failed, or a secret went missing (`agentTokenDecision`).
+ * managed repo's `CLAUDE_CODE_OAUTH_TOKEN` secret and to each token environment it has (`agent`,
+ * `review`, `preview-check`; AI-1268), when the repo has never had this version, a write failed,
+ * or a secret went missing (`agentTokenDecision`).
  *
  * The token is read only when some repo needs it, held in one local variable, sealed by the code
  * host before it leaves, and never logged, returned or stored: the ledger keeps version numbers.
@@ -69,22 +72,40 @@ async function presenceOf(
   }
 }
 
-/** Whether the repo and its `agent` environment hold the secret (up to three reads). */
+/** What the repo shows: the repo secret, and each token environment it has with its secret. */
+export interface TokenPresence extends RepoSecretPresence {
+  /** The token environments the repo has (AI-1268): `agent`, `review`, `preview-check`. */
+  environments: AgentTokenEnvironment[];
+}
+
+/**
+ * Whether the repo and each token environment it has hold the secret (1 read, plus up to 2 per
+ * environment). `environment` sums them up for the decision: `no_environment` when the repo has
+ * none, else `unknown` when a read failed, `missing` when one lacks the secret, else `present`.
+ */
 export async function readSecretPresence(
   host: Pick<CodeHost, "readRepoSetting">,
   repo: string,
-): Promise<RepoSecretPresence> {
-  const [repoSecret, envItself] = await Promise.all([
+): Promise<TokenPresence> {
+  const [repoSecret, ...envs] = await Promise.all([
     presenceOf(host, repo, AGENT_TOKEN_SECRET_PATHS.repo),
-    presenceOf(host, repo, `environments/${AGENT_TOKEN_ENVIRONMENT}`),
+    ...AGENT_TOKEN_ENVIRONMENTS.map(async (env) => {
+      const itself = await presenceOf(host, repo, environmentPath(env));
+      if (itself !== "present") return { env, presence: itself === "missing" ? null : itself };
+      return { env, presence: await presenceOf(host, repo, AGENT_TOKEN_SECRET_PATHS[env]) };
+    }),
   ]);
+  const had = envs.filter((e) => e.presence !== null);
+  const environments = had.filter((e) => e.presence !== "unknown").map((e) => e.env);
   const environment: SecretPresence =
-    envItself === "missing"
+    had.length === 0
       ? "no_environment"
-      : envItself === "unknown"
+      : had.some((e) => e.presence === "unknown")
         ? "unknown"
-        : await presenceOf(host, repo, AGENT_TOKEN_SECRET_PATHS.environment);
-  return { repo: repoSecret, environment };
+        : had.some((e) => e.presence === "missing")
+          ? "missing"
+          : "present";
+  return { repo: repoSecret, environment, environments };
 }
 
 export type RepoSyncResult = {
@@ -173,7 +194,7 @@ export class AgentTokenSync {
       secret = null;
     }
     if (!secret) return { repo, decision: { action: "skip", reason: "waiting" }, record: null };
-    const write = async (target: "repo" | "environment"): Promise<WriteOutcome> => {
+    const write = async (target: "repo" | AgentTokenEnvironment): Promise<WriteOutcome> => {
       try {
         return (
           (await this.deps.codeHost.writeAgentToken(repo, target, secret)) ?? {
@@ -186,8 +207,13 @@ export class AgentTokenSync {
       }
     };
     const repoOutcome = await write("repo");
+    // Every environment the repo has; the record keeps the first that didn't take the token.
+    const envOutcomes: WriteOutcome[] = [];
+    for (const env of presence.environments) envOutcomes.push(await write(env));
     const envOutcome =
-      presence.environment === "no_environment" ? null : await write("environment");
+      envOutcomes.find((o) => o.result !== "written" && o.result !== "no_environment") ??
+      envOutcomes[0] ??
+      null;
     return {
       repo,
       decision,

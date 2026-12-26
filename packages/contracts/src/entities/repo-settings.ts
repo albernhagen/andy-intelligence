@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { AGENT_TOKEN_ENVIRONMENT } from "./agent-token";
+import { AGENT_TOKEN_ENVIRONMENT, REVIEW_TOKEN_ENVIRONMENT } from "./agent-token";
 
 /**
  * What the App's installation on a repo has accepted (AI-563): whether it may write workflow
@@ -60,6 +60,8 @@ const SETTING_WRITES: [RegExp, RepoSettingMethod[]][] = [
   // AI-564 (ADR-0216): the `agent` environment, deployment branches by rule only, and its rule.
   [new RegExp(`^environments/${AGENT_TOKEN_ENVIRONMENT}$`), ["PUT"]],
   [new RegExp(`^environments/${AGENT_TOKEN_ENVIRONMENT}/deployment-branch-policies$`), ["POST"]],
+  // AI-1268 (ADR-0608): the `review` environment, created with no branch rule.
+  [new RegExp(`^environments/${REVIEW_TOKEN_ENVIRONMENT}$`), ["PUT"]],
 ];
 
 /** Fields an environment PUT may carry: the branch rule, and protections kept as they were. */
@@ -80,6 +82,11 @@ function assertEnvironmentWrite(subpath: string, body: unknown): void {
     throw new Error(`settings write needs a body: ${JSON.stringify(subpath)}`);
   }
   const b = body as Record<string, unknown>;
+  // AI-1268: `review` is only created, empty: no branch rule, no protection to weaken.
+  if (subpath === `environments/${REVIEW_TOKEN_ENVIRONMENT}`) {
+    if (Object.keys(b).length !== 0) throw new Error("the review environment is created empty");
+    return;
+  }
   if (subpath.endsWith("/deployment-branch-policies")) {
     const keys = Object.keys(b).sort().join(",");
     const name = b.name;
