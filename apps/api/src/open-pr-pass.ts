@@ -1,5 +1,5 @@
 import { OpenPrPass, PullRequestGate, StallLadder } from "@andy/domain";
-import { gitHubQuotaLow } from "./github/call-meter";
+import { gitHubCallBudget, gitHubQuotaLow } from "./github/call-meter";
 import { ConnectedCodeHost } from "./github/connection";
 import type { Services } from "./services";
 
@@ -9,7 +9,7 @@ import type { Services } from "./services";
  * does that), session PRs go through `merge_pr`'s all-clean auto offer, and fixes and updates
  * from main through the shared fix and sync dispatchers. Null without GitHub or the watchdog
  * queue that delivers the pass. AI-1065: with the stall store, the pass ends with the repair
- * ladder on stalled PRs.
+ * ladder on stalled PRs. AI-1062: on a low GitHub call budget, low-priority projects wait first.
  */
 export function openPrPass(s: Services): OpenPrPass | null {
   const queue = s.deps.watchdog?.queue ?? null;
@@ -49,6 +49,7 @@ export function openPrPass(s: Services): OpenPrPass | null {
         })
       : null,
     gitHubLimited: () => gitHubQuotaLow(),
+    callBudget: () => gitHubCallBudget(), // AI-1062
     queue,
     now: s.now,
   });

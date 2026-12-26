@@ -28,6 +28,17 @@ export function gitHubQuotaLow(limit: GitHubApiLimit = gitHubLimit): boolean {
   return r !== null && r.remaining < r.limit * LOW_QUOTA_RESERVE;
 }
 
+/**
+ * AI-1062: the fresh limit reading the hourly passes budget on (`delayHourlyPass`): low-priority
+ * projects' passes wait first as it falls. Null with no reading in the last 10 minutes.
+ */
+export function gitHubCallBudget(
+  limit: GitHubApiLimit = gitHubLimit,
+): { remaining: number; limit: number } | null {
+  const r = limit.remaining();
+  return r ? { remaining: r.remaining, limit: r.limit } : null;
+}
+
 /** How often the tally is logged and cleared. */
 export const CALL_LOG_MS = 60_000;
 /** Routes named per caller line, the busiest first. */

@@ -273,6 +273,37 @@ describe("OpenPrPass", () => {
     expect(deps.host.getPullRequest).not.toHaveBeenCalled();
   });
 
+  it("GivenALowCallBudget_WhenTheHourlyPassReachesALowPriorityProject_ThenItWaits", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    await linked(910, (k) => `agent/${k}/abc`);
+    await tracker.updateProject(project.id, { dispatchPriority: "low" });
+    deps.callBudget = () => ({ remaining: 1500, limit: 5000 });
+    expect((await pass.pass())[0]).toMatchObject({ skipped: "call_budget", prs: [] });
+    expect(deps.host.getPullRequest).not.toHaveBeenCalled();
+    expect(deps.fixer.sweep).not.toHaveBeenCalled();
+
+    // AI-995: a project's own pass after a settings apply isn't delayed.
+    expect((await pass.projectPass(project.id))?.skipped).toBeNull();
+
+    // A normal-priority project runs at the same reading; no reading runs every project.
+    await tracker.updateProject(project.id, { dispatchPriority: "normal" });
+    expect((await pass.pass())[0]!.skipped).toBeNull();
+    await tracker.updateProject(project.id, { dispatchPriority: "low" });
+    deps.callBudget = () => null;
+    expect((await pass.pass())[0]!.skipped).toBeNull();
+    vi.restoreAllMocks();
+  });
+
+  it("GivenAVeryLowCallBudget_WhenPassed_ThenOnlyAHighPriorityProjectRuns", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    await linked(911, (k) => `agent/${k}/abc`);
+    deps.callBudget = () => ({ remaining: 1000, limit: 5000 });
+    expect((await pass.pass())[0]!.skipped).toBe("call_budget");
+    await tracker.updateProject(project.id, { dispatchPriority: "high" });
+    expect((await pass.pass())[0]!.skipped).toBeNull();
+    vi.restoreAllMocks();
+  });
+
   it("GivenPausedOrBuildsOff_WhenPassed_ThenSkipped", async () => {
     await linked(906, (k) => `agent/${k}/abc`);
     await tracker.updateProject(project.id, { buildEnabled: false });

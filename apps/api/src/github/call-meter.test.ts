@@ -1,7 +1,7 @@
 import { GitHubApiLimit, type GitHubCall } from "@andy/github";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { asCaller, measureReads } from "../read-meter";
-import { countGitHubCall, flushGitHubCalls, gitHubQuotaLow } from "./call-meter";
+import { countGitHubCall, flushGitHubCalls, gitHubCallBudget, gitHubQuotaLow } from "./call-meter";
 
 /** AI-917: GitHub calls counted per caller, logged once a minute. */
 
@@ -87,5 +87,14 @@ describe("gitHubQuotaLow (AI-917)", () => {
       "x-ratelimit-reset": String(Math.ceil(Date.now() / 1000) + 600),
     });
     expect(gitHubQuotaLow(limit)).toBe(true);
+  });
+});
+
+describe("gitHubCallBudget (AI-1062)", () => {
+  it("GivenAFreshReading_ThenItsCallsLeft_ElseNull", () => {
+    const limit = new GitHubApiLimit();
+    expect(gitHubCallBudget(limit)).toBeNull();
+    limit.observe(1, 200, { "x-ratelimit-remaining": "1800", "x-ratelimit-limit": "5000" });
+    expect(gitHubCallBudget(limit)).toEqual({ remaining: 1800, limit: 5000 });
   });
 });
