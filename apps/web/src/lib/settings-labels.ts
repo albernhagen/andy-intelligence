@@ -4,6 +4,7 @@ import type {
   EnvironmentPolicy,
   HarnessKey,
   MergeMode,
+  ProjectPriority,
   ProjectSettings,
   ProviderKey,
   Risk,
@@ -34,6 +35,7 @@ export const SETTING_LABELS: Record<keyof ProjectSettings, string> = {
   dailyQuestionCap: "Questions per day",
   defaultWorker: "Default worker",
   deployKind: "Deploy kind",
+  dispatchPriority: "Project priority",
   e2eCommand: "E2E command",
   emailNotifications: "Email notifications",
   environments: "Environments",
@@ -86,6 +88,13 @@ export const ENVIRONMENT_OPTIONS: Record<EnvironmentPolicy, SettingOption> = {
     label: "Dev and prod",
     description: "Releases go to dev first, then a promote to prod.",
   },
+};
+
+/** Who gets a freed agent task slot first when slots across projects are short (AI-1061). */
+export const PROJECT_PRIORITY_OPTIONS: Record<ProjectPriority, SettingOption> = {
+  high: { label: "High", description: "Takes a free slot before normal and low projects." },
+  normal: { label: "Normal", description: "Takes turns with other normal projects." },
+  low: { label: "Low", description: "Waits for high and normal projects, at most 30 minutes." },
 };
 
 /** How a project ships (ADR-0114); not a Deployment record's kind (deploy, promote, rollback). */
@@ -149,6 +158,7 @@ const OPTION_LABELS: Partial<Record<keyof ProjectSettings, Record<string, Settin
   defaultWorker: WORKER_OPTIONS,
   environments: ENVIRONMENT_OPTIONS,
   deployKind: DEPLOY_KIND_OPTIONS,
+  dispatchPriority: PROJECT_PRIORITY_OPTIONS,
   autoBuildMaxSize: AUTO_BUILD_SIZE_OPTIONS,
   toleranceRisk: TOLERANCE_RISK_OPTIONS,
   toleranceConfidence: TOLERANCE_CONFIDENCE_OPTIONS,

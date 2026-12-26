@@ -137,6 +137,7 @@ export function dispatchServices({
     await wakeAfterRunEnd({
       freedBy: projectId,
       listProjects: () => deps.tracker.listProjects(),
+      now,
       globalActive: async () => (await runs.activeCounts(projectId)).global,
       globalCap: () => runs.globalCapFor(projectId),
       // One project's failure must not keep the slot from the projects after it.

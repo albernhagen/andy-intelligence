@@ -48,6 +48,7 @@ import {
   DEPLOY_KIND_OPTIONS,
   ENVIRONMENT_OPTIONS,
   MERGE_MODE_OPTIONS,
+  PROJECT_PRIORITY_OPTIONS,
   SETTING_LABELS,
 } from "@/lib/settings-labels";
 import {
@@ -227,6 +228,7 @@ function Section({ id, project }: { id: SectionId; project: Project }) {
           <DispatchControls project={project}>
             <ClearQuotaIdle />
           </DispatchControls>
+          <ProjectPriorityPicker project={project} />
           <ParallelBuildsSwitch project={project} />
           <EpicRunsAtOnce project={project} />
           <DailyQuestionCap project={project} />
@@ -274,6 +276,25 @@ function AdvancedSwitches({ children }: { children: ReactNode }) {
       <summary className="cursor-pointer text-sm font-medium">Advanced: single switches</summary>
       <div className="mt-1 border-l border-border pl-3">{children}</div>
     </details>
+  );
+}
+
+/**
+ * Project priority (AI-1061, ADR-0603): who gets a freed agent task slot first when slots across
+ * projects are short. The next dispatch decision reads the saved value.
+ */
+function ProjectPriorityPicker({ project }: { project: Project }) {
+  const update = useUpdateProject(project.id);
+  return (
+    <PickerRow
+      label={SETTING_LABELS.dispatchPriority}
+      description="When every agent task slot across projects is taken, a freed slot goes to the highest priority first, taking turns inside one. A project waiting over 30 minutes goes first."
+      value={project.dispatchPriority}
+      options={PROJECT_PRIORITY_OPTIONS}
+      disabled={update.isPending}
+      onValueChange={(dispatchPriority) => update.mutate({ dispatchPriority })}
+      state={update}
+    />
   );
 }
 

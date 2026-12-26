@@ -22,6 +22,13 @@ export const EPIC_RUNS_AT_ONCE_DEFAULT = 3;
 
 const RunsAtOnce = z.number().int().min(1).max(RUNS_AT_ONCE_MAX);
 
+/**
+ * Which project gets a freed agent task slot first when slots across projects are short (AI-1061,
+ * ADR-0603): high before normal before low, longest wait first inside one priority.
+ */
+export const ProjectPriority = z.enum(["high", "normal", "low"]);
+export type ProjectPriority = z.infer<typeof ProjectPriority>;
+
 /** Why the dispatcher won't start a run now (ADR-0079). */
 export const DispatchIdleReason = z.enum([
   "paused",
@@ -142,6 +149,8 @@ export const projectDispatchFields = {
    * two (AI-848).
    */
   epicRunsAtOnce: RunsAtOnce.default(EPIC_RUNS_AT_ONCE_DEFAULT),
+  /** AI-1061 (ADR-0603): its place when slots across projects are short; stored before it: normal. */
+  dispatchPriority: ProjectPriority.default("normal"),
   /** The dispatchers start nothing in this project; runs in flight finish (ADR-0079). */
   paused: z.boolean().default(false),
   /**
@@ -181,6 +190,7 @@ export const projectDispatchPatch = {
   parallelBuilds: z.boolean().optional(),
   // No bounds here: the project service checks 1 up to the dial and names the limit (AI-846).
   epicRunsAtOnce: z.number().int().optional(),
+  dispatchPriority: ProjectPriority.optional(),
   paused: z.boolean().optional(),
   milestonesInOrder: z.boolean().optional(),
   autoBuildMaxSize: Size.nullable().optional(),

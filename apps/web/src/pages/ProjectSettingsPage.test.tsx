@@ -419,6 +419,17 @@ describe("project settings page", () => {
     expect((await h.tracker.getProject("ai"))?.autoBuild).toBe(false);
   });
 
+  it("GivenNormalPriority_WhenAndyPicksHighInLimits_ThenTheProjectPriorityIsSaved", async () => {
+    const h = await withProjects("/p/ai/settings");
+    const limits = await open(h, "Limits");
+    const priority = limits.getByRole("radiogroup", { name: "Project priority" });
+    expect(picked(priority)).toBe("Normal");
+    await h.user.click(within(priority).getByRole("radio", { name: /^High/ }));
+    await waitFor(async () =>
+      expect((await h.tracker.getProject("ai"))?.dispatchPriority).toBe("high"),
+    );
+  });
+
   it("GivenTheTolerance_WhenAndyRaisesRiskAndConfidence_ThenBothAreSaved", async () => {
     const h = await withProjects("/p/ai/settings");
     const automation = await open(h, "Automation");

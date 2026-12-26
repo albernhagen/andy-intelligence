@@ -1,6 +1,6 @@
 ---
 title: Agent tasks at once up to 8, with a global cap that follows quota
-status: accepted, amended by 0434
+status: accepted, amended by 0434, 0603
 date: 2026-12-10
 amends: 0079 (dial 1 to 4, global cap 4, 5 PRs waiting)
 ---
