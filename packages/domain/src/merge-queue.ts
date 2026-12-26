@@ -319,7 +319,8 @@ export class MergeQueue {
     }
     if (added === "added") log("INFO", "merge queue enqueue", fields);
 
-    const outcomes = await this.advance(key);
+    // AI-1251: the offered PR is named, so it is judged even behind pending entries.
+    const outcomes = await this.advance(key, [offer.number]);
     const mine = outcomes.findLast((o) => o.number === offer.number);
     if (mine?.outcome === "merged") {
       return { result: "merged", sha: mine.sha, headSha: mine.headSha };
@@ -379,9 +380,9 @@ export class MergeQueue {
    * Judges queued PRs in order under the lease, and merges, syncs, waits or drops each: after a
    * merge or drop it starts again from the first; an entry parked on its sync is passed over
    * unless `wake` names it or it is past its hold cap; a pending entry is passed over for the rest
-   * of the pass (AI-1251); any other wait stops it. At most
-   * `MAX_STEPS_PER_ADVANCE` judgements. Another live holder means it returns at once (that holder
-   * carries on). Never throws: a failure is logged and the next event retries.
+   * of the pass (AI-1251); any other wait stops it. At most `MAX_STEPS_PER_ADVANCE` judgements,
+   * plus one per PR `wake` names once those are used. Another live holder means it returns at
+   * once (that holder carries on). Never throws: a failure is logged and the next event retries.
    */
   async advance(repo: string, wake: readonly number[] = []): Promise<QueueOutcome[]> {
     const key = repo.toLowerCase();
@@ -389,11 +390,15 @@ export class MergeQueue {
     const outcomes: QueueOutcome[] = [];
     const passed = new Set<number>();
     try {
-      for (let i = 0; i < MAX_STEPS_PER_ADVANCE; i++) {
+      // AI-1251: past the step cap, each PR the event names still gets a judgement, so pending
+      // entries passed over ahead of it can't use up every step.
+      for (let i = 0; i < MAX_STEPS_PER_ADVANCE + wake.length; i++) {
+        const late = i >= MAX_STEPS_PER_ADVANCE;
+        const due = (e: MergeQueueEntry) => !late && (!parked(e) || this.stale(e));
         const entry = await this.takeLease(
           key,
           holder,
-          (e) => !passed.has(e.number) && (!parked(e) || wake.includes(e.number) || this.stale(e)),
+          (e) => !passed.has(e.number) && (wake.includes(e.number) || due(e)),
         );
         if (!entry) break;
         let step: Step;

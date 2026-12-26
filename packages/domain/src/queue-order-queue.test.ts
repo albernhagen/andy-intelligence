@@ -202,6 +202,24 @@ describe("MergeQueue order (AI-851)", () => {
     expect(repo.merges).toEqual([2, 1]);
   });
 
+  it("GivenMorePendingEntriesAheadThanTheStepCap_WhenACleanPrIsOfferedOrItsChecksFinish_ThenItStillMerges", async () => {
+    const ahead = [1, 2, 3, 4, 5, 6];
+    for (const n of ahead) {
+      repo.add(n, { checks: "pending" });
+      await offer(n, [], `000000000${n}`);
+    }
+    repo.add(7);
+    expect(await offer(7, [], "0000000900")).toMatchObject({ result: "merged" });
+    repo.add(8, { checks: "pending" });
+    await offer(8, [], "0000000901");
+    repo.synced(8);
+    expect(await q.advanceFor(REPO, [8], false)).toContainEqual(
+      expect.objectContaining({ number: 8, outcome: "merged" }),
+    );
+    expect(repo.merges).toEqual([7, 8]);
+    expect(await queued()).toEqual(ahead);
+  });
+
   it("GivenAPrDroppedAsStuckThatIsOfferedAgain_WhenACleanPrIsQueued_ThenTheCleanOneStillMerges", async () => {
     repo.add(1, { checks: "pending" });
     await offer(1);
