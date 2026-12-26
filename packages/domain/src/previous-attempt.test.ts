@@ -87,6 +87,22 @@ describe("previousAttempt", () => {
     expect(text).not.toContain("result schema");
   });
 
+  it("AI-1252: a bare publish cancel tells the retry nothing was refused, not that the schema broke", () => {
+    const previous = previousAttempt(
+      failed({
+        step: "build",
+        failure: {
+          cause: "result_rejected",
+          evidence: "The publish job cancelled: the change was not pushed or no PR was opened.",
+          platform: false,
+        },
+      }),
+    );
+    const text = previousAttemptLines("build", previous).join("\n");
+    expect(text).toContain("publish step was cancelled");
+    expect(text).not.toContain("result schema");
+  });
+
   it("GivenARefineAttempt_WhenItsStepRunsAgain_ThenItsPromptEndsWithTheBlock", () => {
     const previous = previousAttempt(failed());
     const refine = refinePrompt(ticket, "o/r", [], [], previous);
