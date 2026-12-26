@@ -65,10 +65,13 @@ const CONTROL =
   /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g;
 const FAILED = new Set(["failure", "timed_out"]);
 const STAMP = /^\d{4}-\d\d-\d\dT[\d:.]+Z ?/;
+// A runner's or tool's own failure marker, then any line naming an error ("0 errors" too).
+const STRONG_ERROR_LINE = /^##\[error\]|ERR!|^\s*(?:FAIL|FAILED)\b|✗|×/;
 const ERROR_LINE = /\b(?:error|errors|failed|failure|fatal|panic)\b|ERR!|✗|×/i;
 
 /**
- * A log's first error lines: from the first line that reads as an error, at most
+ * A log's first error lines: from the first line with a failure marker (`##[error]`, `ERR!`,
+ * `FAIL`), else the first that names an error, at most
  * `EXCERPT_LINES` lines and `EXCERPT_CHARS` characters; its last lines when none does. Colour
  * codes, control characters and timestamps removed.
  */
@@ -78,7 +81,8 @@ export function firstErrors(log: string): string {
     .split(/\r?\n/)
     .map((l) => l.replace(CONTROL, "").replace(STAMP, "").trimEnd())
     .filter((l) => l.trim() !== "");
-  const at = lines.findIndex((l) => ERROR_LINE.test(l));
+  const strong = lines.findIndex((l) => STRONG_ERROR_LINE.test(l));
+  const at = strong >= 0 ? strong : lines.findIndex((l) => ERROR_LINE.test(l));
   const picked = at >= 0 ? lines.slice(at, at + EXCERPT_LINES) : lines.slice(-EXCERPT_LINES);
   return picked.join("\n").slice(0, EXCERPT_CHARS);
 }
@@ -97,8 +101,9 @@ export function fenced(raw: string): string {
 function changesOf(listing: Listing<ChangedPatch>): DependencyChange[] | null {
   if (!listing.complete) return null;
   const bumps = manifestBumps(listing.items);
-  if (!bumps) return null;
-  return [...bumps].slice(0, MAX_CHANGES).map(([key, b]) => {
+  // More than the cap can't be quoted whole, and a partial list would read as the whole change.
+  if (!bumps || bumps.size > MAX_CHANGES) return null;
+  return [...bumps].map(([key, b]) => {
     const [file = "", name = ""] = key.split("\0");
     return { file, name, from: b.from, to: b.to };
   });
@@ -161,7 +166,7 @@ export function fixSteps(context: BotFixContext | undefined, number: number, kee
 export function contextSections(c: BotFixContext, number: number, keepOff: string): string[] {
   const changes =
     c.changes === null
-      ? "Changed dependencies: couldn't be read (the PR's patches were missing, cut short, or showed no plain package.json or go.mod entry)."
+      ? `Changed dependencies: couldn't be read (the PR's patches were missing, cut short, showed no plain package.json or go.mod entry, or listed more than ${MAX_CHANGES}).`
       : [
           "Changed dependencies (manifest, package, old and new version):",
           fenced(c.changes.map((d) => `${d.file}: ${d.name} from ${d.from} to ${d.to}`).join("\n")),
@@ -172,7 +177,7 @@ export function contextSections(c: BotFixContext, number: number, keepOff: strin
       : `\`${e.name}\`, first errors (at most ${EXCERPT_LINES} lines):\n\n${fenced(e.excerpt)}`,
   );
   return [
-    `The build can't reach github.com, so the control plane read PR #${number} when it filed this ticket: its changed dependencies and its failing checks' first errors are quoted below. Don't fetch the PR's branch. On a branch from the latest main, make the same version changes with the package manager (its registry is reachable), plus the smallest fix that makes the checks pass, and open your own PR that says it replaces #${number}. ${keepOff} Don't skip, quarantine or retry the check. If this ticket says the changed dependencies or every check's log couldn't be read, stop and report a blocker; don't guess the change. If the change can't work, say why in your result instead.`,
+    `The build can't reach github.com, so the control plane read PR #${number} when it filed this ticket: its changed dependencies and its failing checks' first errors are quoted below. Don't fetch the PR's branch. On a branch from the latest main, make the same version changes with the package manager (its registry is reachable), plus the smallest fix that makes the checks pass, and open your own PR that says it replaces #${number}. ${keepOff} Don't skip, quarantine or retry the check. If this ticket still says the changed dependencies or every check's log couldn't be read, stop and report a blocker; don't guess the change. If the change can't work, say why in your result instead.`,
     UNTRUSTED,
     changes,
     ...(logs.length ? logs : ["The failing check's log couldn't be read."]),
@@ -193,7 +198,7 @@ export async function flagUnreadable(
 ): Promise<boolean> {
   const gaps = contextGaps(context);
   if (!gaps.length) return false;
-  const note = `Needs you: ${where} is red, but the control plane couldn't read its ${gaps.join(" or ")}, so no fix task started: a build can't reach github.com to read them. Add them to this ticket from the PR, then start the fix build here, or close the PR.`;
+  const note = `Needs you: ${where} is red, but the control plane couldn't read its ${gaps.join(" or ")}, so no fix task started: a build can't reach github.com to read them. Edit this ticket's description: replace each "couldn't be read" line with what the PR shows, then start the fix build here. Or close the PR.`;
   await flagForAndy(tracker, ticket, "bot_pr_fix", note, now);
   console.log(
     JSON.stringify({

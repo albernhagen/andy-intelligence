@@ -3,10 +3,12 @@ import { describe, expect, it } from "vitest";
 import {
   EXCERPT_CHARS,
   EXCERPT_LINES,
+  MAX_CHANGES,
   contextGaps,
   contextSections,
   fenced,
   firstErrors,
+  flagUnreadable,
   readBotFixContext,
 } from "./bot-fix-context";
 import { patchReads } from "./unowned-prs-supersede";
@@ -41,6 +43,14 @@ describe("firstErrors", () => {
   it("GivenLongErrorLines_WhenExcerpted_ThenTheCharacterCapHolds", () => {
     const log = `error: ${"x".repeat(5_000)}\nerror: again`;
     expect(firstErrors(log)).toHaveLength(EXCERPT_CHARS);
+  });
+
+  it("GivenABenignErrorMentionBeforeTheFailure_WhenExcerpted_ThenItStartsAtTheFailureMarker", () => {
+    const filler = Array.from({ length: 25 }, (_, i) => `step ${i}`);
+    const log = ["0 errors, 3 warnings", ...filler, "##[error]Process completed with exit code 1."];
+    expect(firstErrors(log.join("\n")).split("\n")[0]).toBe(
+      "##[error]Process completed with exit code 1.",
+    );
   });
 
   it("GivenHiddenCharacters_WhenExcerpted_ThenTheyAreRemoved", () => {
@@ -98,6 +108,22 @@ describe("readBotFixContext", () => {
     expect(contextSections(partial, 1, "").join("\n")).toContain("`ci`: its log couldn't be read.");
   });
 
+  it("GivenMoreBumpsThanTheCap_WhenRead_ThenTheChangesCountAsUnreadable", async () => {
+    const patch = Array.from(
+      { length: MAX_CHANGES + 1 },
+      (_, i) => `-    "pkg${i}": "^1.0.0",\n+    "pkg${i}": "^1.1.0",`,
+    ).join("\n");
+    const c = await readBotFixContext(
+      host({ patches: { items: [{ ...npmPatch, patch }], complete: true } }),
+      REPO,
+      1,
+      red(failedRun("ci", 7)),
+    );
+    expect(c.changes).toBeNull();
+    expect(contextGaps(c)).toEqual(["changed dependencies"]);
+    expect(contextSections(c, 1, "").join("\n")).toContain(`listed more than ${MAX_CHANGES}`);
+  });
+
   it("GivenAnUnsafeCheckName_WhenRead_ThenItIsLeftOut", async () => {
     const c = await readBotFixContext(
       host(),
@@ -107,5 +133,29 @@ describe("readBotFixContext", () => {
     );
     expect(c.errors).toEqual([]);
     expect(contextSections(c, 1, "").join("\n")).not.toContain("evil");
+  });
+});
+
+describe("recovery after Andy fills the gaps", () => {
+  it("GivenAFlaggedTicket_WhenAndyReplacesTheUnreadLines_ThenTheStopRuleNoLongerApplies", async () => {
+    const unread = { changes: null, errors: [{ name: "ci", excerpt: "Error: boom" }] };
+    const notes: string[] = [];
+    const tracker = {
+      updateTicket: async (...args: unknown[]) => {
+        notes.push(JSON.stringify(args));
+        return {} as never;
+      },
+      addComment: async (...args: unknown[]) => {
+        notes.push(JSON.stringify(args));
+        return {} as never;
+      },
+    };
+    const ticket = { projectId: "p", id: "t", key: "AI-1" };
+    expect(await flagUnreadable(tracker, ticket, unread, "PR #1", new Date(0))).toBe(true);
+    expect(notes.join("\n")).toContain("Edit this ticket's description: replace each");
+    const body = contextSections(unread, 1, "").join("\n\n");
+    expect(body).toContain("If this ticket still says");
+    const edited = body.replace(/^Changed dependencies: couldn't be read.*$/m, "vite 7.1 to 7.2");
+    expect(edited).not.toMatch(/Changed dependencies: couldn't be read/);
   });
 });
