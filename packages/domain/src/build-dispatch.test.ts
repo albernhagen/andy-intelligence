@@ -827,6 +827,7 @@ describe("BuildDispatcher", () => {
     await wakeAfterRunEnd({
       freedBy: projectId,
       listProjects: () => tracker.listProjects(),
+      now,
       globalActive: async () => (await runs.activeCounts(projectId)).global,
       globalCap: () => runs.globalCapFor(projectId),
       dispatch: async (id, wakeWaiters) => {

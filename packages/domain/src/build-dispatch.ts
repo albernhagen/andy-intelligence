@@ -16,6 +16,7 @@ import { MilestoneHolds, milestoneOrderOf, type MilestoneReader } from "./milest
 import { MAX_BUILD_RUNS_PER_TICKET, unfinishedBlockers } from "./builds";
 import { mayDispatch, waitsForSlot, waitsOnAndyForCap, wasDispatched } from "./dispatch-caps";
 import { blockingRun, editingRuns } from "./dispatch-conflicts";
+import { slotOrder } from "./dispatch-order";
 import { checkDorToBuild } from "./dor";
 import {
   blockerCycleMembers,
@@ -96,14 +97,17 @@ export class BuildDispatcher {
   }
 
   /**
-   * Gives projects idle on the global cap a turn, longest wait first, before the project that
-   * freed a slot can refill it (ADR-0079). Never throws.
+   * Gives projects idle on the global cap a turn, in `slotOrder` (priority, then longest wait;
+   * AI-1061), before the project that freed a slot can refill it (ADR-0079). Never throws.
    */
   async wakeGlobalCapWaiters(exceptProjectId: string): Promise<void> {
     try {
-      const waiting = (await this.tracker.listProjects())
-        .filter((p) => p.id !== exceptProjectId && waitsForSlot(p.lastDispatch?.decision))
-        .sort((a, b) => a.lastDispatch!.at.localeCompare(b.lastDispatch!.at));
+      const waiting = slotOrder(
+        (await this.tracker.listProjects()).filter(
+          (p) => p.id !== exceptProjectId && waitsForSlot(p.lastDispatch?.decision),
+        ),
+        this.now(),
+      );
       for (const p of waiting) await this.next(p.id);
     } catch (err) {
       log("ERROR", "waking projects at the global cap failed", { error: String(err) });

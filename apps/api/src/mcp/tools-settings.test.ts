@@ -90,6 +90,7 @@ describe("get_project_settings", () => {
       autoMerge: "s",
       mergeMode: "low-risk",
       runsAtOnce: 3,
+      dispatchPriority: "high",
       paused: true,
       milestonesInOrder: true,
       autoBuildMaxSize: "S",
@@ -129,6 +130,7 @@ describe("get_project_settings", () => {
       runsAtOnce: 3,
       parallelBuilds: false,
       epicRunsAtOnce: 3,
+      dispatchPriority: "high",
       paused: true,
       milestonesInOrder: true,
       autoBuildMaxSize: "S",
@@ -194,6 +196,28 @@ describe("set_setting milestonesInOrder (AI-482)", () => {
     const logged = await ctx.configChanges.listForProject("ai");
     expect(logged.map((c) => c.diff)).toContainEqual({
       milestonesInOrder: { from: false, to: true },
+    });
+  });
+});
+
+describe("set_setting dispatchPriority (AI-1061)", () => {
+  it("GivenNormal_WhenSetHighOverMcpAndLowOverTheRoute_ThenSavedAndLogged", async () => {
+    const ctx = await setup();
+    expect((await ctx.tracker.getProject("ai"))?.dispatchPriority).toBe("normal");
+
+    const res = await ctx.call("set_setting", {
+      project: "ai",
+      setting: "dispatchPriority",
+      value: "high",
+    });
+
+    expect(res.data).toEqual({ project: "AI", dispatchPriority: "high" });
+    expect((await ctx.rest("/api/projects/ops", { dispatchPriority: "low" })).status).toBe(200);
+    expect((await ctx.tracker.getProject("ops"))?.dispatchPriority).toBe("low");
+    expect((await ctx.rest("/api/projects/ops", { dispatchPriority: "top" })).status).toBe(400);
+    const logged = await ctx.configChanges.listForProject("ai");
+    expect(logged.map((c) => c.diff)).toContainEqual({
+      dispatchPriority: { from: "normal", to: "high" },
     });
   });
 });

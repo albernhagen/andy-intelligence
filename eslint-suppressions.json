@@ -1001,7 +1001,7 @@
   },
   "packages/domain/src/build-dispatch.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 8
+      "count": 6
     },
     "complexity": {
       "count": 1

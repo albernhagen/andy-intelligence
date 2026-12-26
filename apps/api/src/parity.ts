@@ -310,6 +310,7 @@ export const PARITY: readonly ParityEntry[] = [
       "systemReviews",
       "defaultWorker",
       "deployKind",
+      "dispatchPriority",
       "emailNotifications",
       "environments",
       "mergeMode",

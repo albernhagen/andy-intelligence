@@ -17,6 +17,7 @@ import {
   MergeModeChoice,
   Project,
   ProjectAutonomy,
+  ProjectPriority,
   ProjectSpendCaps,
   ProviderKey,
   ProviderRouting,
@@ -251,6 +252,11 @@ export const SETTINGS = {
         "1 up to runsAtOnce, the project's dial; refused outside it (the default 3 is always allowed).",
       ),
     "Runs at once per epic (default 3); refused above the project's agent tasks at once.",
+  ),
+  dispatchPriority: field(
+    "dispatchPriority",
+    ProjectPriority.describe("high, normal or low."),
+    "Project priority (default normal): when agent task slots across projects are short, a freed slot goes to the highest priority first, longest wait first inside one; a project waiting over 30 minutes goes first.",
   ),
   milestonesInOrder: field(
     "milestonesInOrder",

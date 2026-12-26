@@ -7,6 +7,7 @@ import type {
   DeployKind,
   EnvironmentPolicy,
   ProjectAutonomy,
+  ProjectPriority,
   Size,
   DefaultWorker,
   WeeklyReviewSwitches,
@@ -46,6 +47,7 @@ export function useUpdateProject(projectId: string) {
       runsAtOnce?: number;
       parallelBuilds?: boolean;
       epicRunsAtOnce?: number;
+      dispatchPriority?: ProjectPriority;
       paused?: boolean;
       milestonesInOrder?: boolean;
       autoBuildMaxSize?: Size | null;

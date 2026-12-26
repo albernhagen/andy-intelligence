@@ -314,6 +314,7 @@ export const ProjectSettings = ProjectPatch.pick({
   runsAtOnce: true,
   parallelBuilds: true,
   epicRunsAtOnce: true,
+  dispatchPriority: true,
   paused: true,
   milestonesInOrder: true,
   autoBuildMaxSize: true,
