@@ -433,31 +433,26 @@ describe("readySkip", () => {
     expect(readySkip(child, [epic, child], project)).toBe("andys_work");
   });
 
-  it("GivenTouchesOnlyOnProtectedPaths_WhenAsked_ThenProtectedOnlyUnlessAndyPickedTheAgent", () => {
-    const t = ticket(1, { touches: [".github/workflows/ci.yml"] });
-    expect(readySkip(t, [t], project)).toBe("protected_only");
-    const picked = ticket(2, {
-      touches: [".github/workflows/ci.yml"],
-      overrides: { assignee: "agent" },
-    });
-    expect(readySkip(picked, [picked], project)).toBeNull();
-    const mixed = ticket(3, { touches: ["scripts/a.mjs", "README.md"] });
-    expect(readySkip(mixed, [mixed], project)).toBeNull();
-  });
-
-  it("GivenTouchesOnAKeptPathBesideOrdinaryOnes_WhenAsked_ThenKeptPathsUnlessAndyPickedTheAgent", () => {
-    const t = ticket(1, { touches: ["platform/baseline/baseline.mjs", "README.md"] });
-    expect(readySkip(t, [t], project)).toBe("kept_paths");
+  it("GivenTouchesOnADeniedPath_WhenAsked_ThenDeniedPathsUnlessAndyPickedTheAgent", () => {
+    const t = ticket(1, { touches: [".github/workflows/ci.yml", "README.md"] });
+    expect(readySkip(t, [t], project)).toBe("denied_paths");
     const picked = ticket(2, { touches: t.touches, overrides: { assignee: "agent" } });
     expect(readySkip(picked, [picked], project)).toBeNull();
   });
 
-  it("GivenAKeptPathTicket_WhenTheDryRunLists_ThenItIsSkippedNamingThePathAndTheNextStep", () => {
-    const t = ticket(1, { touches: ["platform/procedures/build.md", "README.md"] });
+  it("GivenTouchesOnOwnerMergeAndProtectedFilesABuildMayEdit_WhenAsked_ThenItIsNotSkipped", () => {
+    const t = ticket(1, {
+      touches: ["platform/baseline/baseline.mjs", "scripts/a.mjs", "packages/domain/src/gate.ts"],
+    });
+    expect(readySkip(t, [t], project)).toBeNull();
+  });
+
+  it("GivenADeniedPathTicket_WhenTheDryRunLists_ThenItIsSkippedNamingThePath", () => {
+    const t = ticket(1, { touches: ["infra/control-plane/main.tf", "README.md"] });
     const item = nextUp(input({ tickets: [t] })).items[0]!;
     expect(item.status).toBe("skipped");
-    expect(item.reason).toContain("platform/procedures/build.md");
-    expect(item.reason).toContain("session");
+    expect(item.reason).toContain("infra/control-plane/main.tf");
+    expect(item.reason).not.toContain("README.md");
   });
 
   it("GivenAPlainReadyTicket_WhenAsked_ThenNoSkip", () => {
