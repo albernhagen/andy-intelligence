@@ -393,6 +393,21 @@ describe("stall repair", () => {
     expect(await actionOf(t)).toMatchObject({ kind: "flagged", step: null });
   });
 
+  it("GivenASessionHoldsTheTicket_WhenRepaired_ThenNothingStartsAndNothingIsFlagged", async () => {
+    const t = await ticket("ready_for_review");
+    await tracker.updateTicket(
+      "medi",
+      t.id,
+      { fields: { overrides: { assignee: "session" } } },
+      "andy",
+    );
+    await stalled([found(t)]);
+    expect(await repair.project(await project())).toEqual([]);
+    expect(start).not.toHaveBeenCalled();
+    expect(fileFix).not.toHaveBeenCalled();
+    expect((await tracker.getTicket("medi", t.id))?.needsAttention).toBe(false);
+  });
+
   it("GivenManyStalls_WhenRepaired_ThenAtMostTheCheckCapAreHandled", async () => {
     const tickets = await Promise.all(
       Array.from({ length: STALL_REPAIR_MAX + 2 }, () => ticket("verifying")),

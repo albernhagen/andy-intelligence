@@ -54,6 +54,10 @@ describe("workViews", () => {
     expect(views(ticket(1, { summary: { worker: "me" } }))).toEqual(["mine"]);
   });
 
+  it("GivenASessionHoldsIt_WhenClassified_ThenItIsInAgentsNotMineOrNeedsMe", () => {
+    expect(views(ticket(1, { summary: { worker: "session" } }))).toEqual(["agents"]);
+  });
+
   it("GivenAnAgentWorker_WhenClassified_ThenItIsInAgents", () => {
     expect(views(ticket(1))).toEqual(["agents"]);
   });

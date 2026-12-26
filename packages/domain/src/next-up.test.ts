@@ -2,7 +2,14 @@ import { buildRun, DIGEST_NEXT_UP_MAX, type Run, type Size, type Ticket } from "
 import { describe, expect, it } from "vitest";
 import { MAX_BUILD_RUNS_PER_TICKET } from "./builds";
 import { MAX_ACTIVE_RUNS_GLOBAL, MAX_PRS_WAITING_PER_PROJECT } from "./dispatch-caps";
-import { idleText, nextUp, readySkip, type DispatchFacts, type NextUpInput } from "./next-up";
+import {
+  idleText,
+  nextUp,
+  readySkip,
+  readySkipText,
+  type DispatchFacts,
+  type NextUpInput,
+} from "./next-up";
 
 const NOW = new Date("2026-11-27T12:00:00.000Z");
 
@@ -427,6 +434,12 @@ describe("nextUp", () => {
 });
 
 describe("readySkip", () => {
+  it("GivenASessionHoldsIt_WhenAsked_ThenSessionHeldAndTheTextSaysSo", () => {
+    const t = ticket(1, { overrides: { assignee: "session" } });
+    expect(readySkip(t, [t], project)).toBe("session_held");
+    expect(readySkipText("session_held", t, project)).toBe("A session is building it");
+  });
+
   it("GivenAChildOfAnEpicAssignedToAndy_WhenAsked_ThenAndysWork", () => {
     const epic = ticket(1, { type: "epic", overrides: { assignee: "me" } });
     const child = ticket(2, { parentId: "t1" });

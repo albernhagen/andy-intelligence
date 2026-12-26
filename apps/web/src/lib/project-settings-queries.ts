@@ -8,7 +8,7 @@ import type {
   EnvironmentPolicy,
   ProjectAutonomy,
   Size,
-  Worker,
+  DefaultWorker,
   WeeklyReviewSwitches,
 } from "@andy/contracts";
 import { unwrap, useApi } from "./api";
@@ -51,7 +51,7 @@ export function useUpdateProject(projectId: string) {
       autoBuildMaxSize?: Size | null;
       toleranceRisk?: Risk;
       toleranceConfidence?: Confidence;
-      defaultWorker?: Worker;
+      defaultWorker?: DefaultWorker;
       emailNotifications?: boolean;
       environments?: EnvironmentPolicy;
       deployKind?: DeployKind;

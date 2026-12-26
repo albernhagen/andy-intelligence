@@ -10,7 +10,7 @@ import type {
   RoutedStep,
   Size,
   TierKey,
-  Worker,
+  DefaultWorker,
 } from "@andy/contracts";
 import { MERGE_MODE_TEXT, type StepGroup } from "@andy/domain";
 import { count } from "@/lib/format";
@@ -74,7 +74,7 @@ export const MERGE_MODE_OPTIONS: Record<MergeMode, SettingOption & { youMerge: s
   },
 };
 
-export const WORKER_OPTIONS: Record<Worker, SettingOption> = {
+export const WORKER_OPTIONS: Record<DefaultWorker, SettingOption> = {
   agent: { label: "Agent", description: "An agent builds the ticket." },
   me: { label: "Me", description: "You build it; it shows as yours." },
   ask: { label: "Ask each ticket", description: "Each ticket waits for you to pick who works it." },

@@ -31,7 +31,7 @@ import { atLeaseCap, blockingLease, leasedPaths } from "./file-leases";
 import { epicOf, withEpicOverrides } from "./overrides";
 import { dispatchQuotaLevel, subscriptionQuotaLevels } from "./route-fallback";
 import type { EffectiveRouting } from "./route-resolver";
-import { isDispatchable } from "./worker";
+import { isDispatchable, isSessionHeld } from "./worker";
 import { deniedPathsNote, deniedTouches } from "./protected-route";
 import { isUrgent, urgentFirst } from "./urgent";
 
@@ -47,7 +47,14 @@ import { isUrgent, urgentFirst } from "./urgent";
 
 /** Why the dispatcher passes over a Ready ticket before any read (`BuildDispatcher.dispatch`). */
 export type ReadySkip =
-  "epic" | "andys_work" | "not_agent" | "archived" | "needs_you" | "size" | "denied_paths";
+  | "epic"
+  | "andys_work"
+  | "session_held"
+  | "not_agent"
+  | "archived"
+  | "needs_you"
+  | "size"
+  | "denied_paths";
 
 /** The fields of a project the dispatcher's selection reads. */
 export type DispatchProject = Pick<
@@ -78,6 +85,7 @@ export function readySkip(
   const effective = withEpicOverrides(ticket, epicOf(ticket, tickets));
   if (ticket.type === "epic") return "epic";
   if (isAndysWork(effective)) return "andys_work";
+  if (isSessionHeld(effective)) return "session_held";
   if (!isDispatchable(effective, project)) return "not_agent";
   if (ticket.archived) return "archived";
   if (ticket.needsAttention) return "needs_you";
@@ -388,6 +396,8 @@ export function readySkipText(
       return "An epic never builds";
     case "andys_work":
       return "Assigned to Andy: he does it himself";
+    case "session_held":
+      return "A session is building it";
     case "not_agent":
       return "Its worker isn't an agent";
     case "archived":

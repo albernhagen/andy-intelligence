@@ -143,6 +143,10 @@ function mainStatus(s: StatusInput, now: Date): { text: string; tone: StatusTone
   if (s.worker === "ask" && (s.stage === "ready" || s.stage === "in_progress")) {
     return { text: "Needs a worker", tone: "attention" };
   }
+  // AI-1267: a project session builds it by hand; nothing waits on Andy.
+  if (s.worker === "session" && (s.stage === "ready" || s.stage === "in_progress")) {
+    return { text: join("A session is building it", pr), tone: "default" };
+  }
 
   if (s.milestoneHold && (s.stage === "backlog" || s.stage === "ready")) {
     return { text: `Waiting: ${s.milestoneHold}`, tone: "default" };

@@ -42,7 +42,7 @@ export const isOpenTicket = (t: Ticket) =>
  * in Blocked until someone removes it; the card's "Blocked by" marker ignores it.
  * Needs you matches the Needs-you inbox (an open question or the API's flag, AI-40) plus a
  * ticket whose worker is still to be picked (ADR-0082). An epic never runs, so it is never
- * Mine or Agents. Can pick (AI-986): an idea (Backlog, not Up next) Andy can move to Up next now:
+ * Mine or Agents; a session-held ticket is in Agents (AI-1267). Can pick (AI-986): an idea (Backlog, not Up next) Andy can move to Up next now:
  * nothing unfinished blocks it and no question or flag waits on him. New (AI-986):
  * created in the last `NEW_TICKET_DAYS` days, so fresh arrivals (a managed project's platform
  * feedback, a bump) can be found among old ideas.
@@ -65,7 +65,8 @@ export function workViews(
     // Epics get no card on the board (AI-403), so New never lists one.
     ["new", runs && isNewTicket(ticket, now)],
     ["mine", runs && worker === "me"],
-    ["agents", runs && worker === "agent"],
+    // AI-1267: a session-held ticket counts with the agents' work, never as Andy's.
+    ["agents", runs && (worker === "agent" || worker === "session")],
     ["blocked", blocked],
     ["in-review", ticket.stage === "ready_for_review"],
   ];

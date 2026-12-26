@@ -469,6 +469,14 @@ export class TicketService extends TicketQuestions {
       this.require(projectId, ticketId),
       this.requireProject(projectId),
     ]);
+    // AI-1267: a session holds one ticket it builds; an epic never builds, and its pick would
+    // hold every child.
+    if (worker === "session" && ticket.type === "epic") {
+      throw new DomainError(
+        "invalid_field",
+        `${ticket.key} is an epic: a session holds a ticket it builds`,
+      );
+    }
     const overrides = { ...ticket.overrides };
     // A harness pin (e.g. `claude-code`) already is an agent: picking "agent" must not erase which one.
     const pinned = worker === "agent" && workerView(ticket, project).override === "agent";
