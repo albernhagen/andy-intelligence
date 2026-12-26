@@ -120,12 +120,12 @@ export function planServices(c: DocsContext) {
           service,
           milestoneService,
           now,
-          // AI-536: a draft that waits for Andy is emailed (Needs-you), with its reason and action.
+          // AI-536: a draft that waits for Andy is pushed or emailed (Needs-you, AI-793).
           // AI-720: and Autopilot looks at it once its grace period ends.
-          // Queued first (it never throws), so an email failure can't skip it.
+          // Queued first (it never throws), so a notice failure can't skip it.
           async (epic, waiting) => {
             await late.autopilotDrafts?.schedule(epic.projectId, epic.id);
-            if (c.email) await c.email.breakdownNeedsYou(epic, waiting);
+            if (c.notices) await c.notices.breakdownNeedsYou(epic, waiting);
           },
           // AI-894 (ADR-0300): Andy's approval queues its tickets' creation; no queue: inline.
           c.queue,

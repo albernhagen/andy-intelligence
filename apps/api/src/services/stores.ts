@@ -1,5 +1,7 @@
 import {
   EmailNotifications,
+  NeedsYouNotices,
+  NeedsYouPushes,
   notifyOnNeedsYou,
   syncEpicStages,
   ProjectReadCache,
@@ -27,18 +29,15 @@ import { lateServices } from "./types";
 
 /**
  * The app's stores, wrapped in the order `createServices` has always used: read metering, the
- * Needs-you email hook, cost and dashboard-day recording, the project version bumps, then the
- * epic-stage sync. The ticket snapshots and board reader sit on top.
+ * Needs-you push and email hook, cost and dashboard-day recording, the project version bumps,
+ * then the epic-stage sync. The ticket snapshots and board reader sit on top.
  */
 export function wrapStores(raw: AppDeps) {
   const input = metered(raw);
   const late = lateServices();
-  // AI-77: with email configured, every service below writes through the tracker's email hook.
-  const email = input.email
-    ? new EmailNotifications({ tracker: input.tracker, ...input.email })
-    : null;
-  const notified = email
-    ? { ...input, tracker: notifyOnNeedsYou(input.tracker, (t) => email.ticketNeedsYou(t)) }
+  const { email, notices } = needsYouNotices(input);
+  const notified = notices
+    ? { ...input, tracker: notifyOnNeedsYou(input.tracker, (t) => notices.ticketNeedsYou(t)) }
     : input;
   // AI-222: every write bumps its project's counter, so cached board and list reads stay fresh.
   // AI-455: each write that ends a ticket's agent task rewrites the ticket's stored cost
@@ -98,6 +97,7 @@ export function wrapStores(raw: AppDeps) {
     input,
     late,
     email,
+    notices,
     notified,
     ticketCosts,
     dashboardDays,
@@ -108,6 +108,27 @@ export function wrapStores(raw: AppDeps) {
     deps,
     board,
   };
+}
+
+/**
+ * AI-77: with email configured, every service writes through the tracker's Needs-you hook.
+ * AI-793: with push configured, a Needs-you item is pushed; the per-item email goes only when no
+ * device has push working.
+ */
+function needsYouNotices(input: AppDeps) {
+  const email = input.email
+    ? new EmailNotifications({ tracker: input.tracker, ...input.email })
+    : null;
+  const push = input.push
+    ? new NeedsYouPushes({
+        sender: input.push.sender,
+        store: input.push.store,
+        appUrl: input.push.appUrl,
+        ...(input.push.now ? { now: input.push.now } : {}),
+      })
+    : null;
+  const notices = email || push ? new NeedsYouNotices(input.tracker, push, email) : null;
+  return { email, notices };
 }
 
 /**

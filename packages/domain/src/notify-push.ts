@@ -29,10 +29,13 @@ export type PushKind =
   | "quota_warn"
   | "quota_paused"
   | "release_ready"
-  | "dev_verification";
+  | "dev_verification"
+  /** AI-793: a ticket flagged for a cause that is no question, plan, PR or failure (a to-do). */
+  | "needs_you";
 
 const KINDS: Record<PushKind, { category: PushCategory; phrase: string }> = {
   question_asked: { category: "question_asked", phrase: "Question waiting" },
+  needs_you: { category: "question_asked", phrase: "Needs you" },
   plan_waiting: { category: "plan_waiting", phrase: "Plan waiting" },
   pr_waiting: { category: "pr_waiting", phrase: "PR waiting" },
   run_failed: { category: "run_failed", phrase: "Run failed" },

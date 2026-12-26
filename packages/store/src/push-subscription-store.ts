@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Firestore } from "@google-cloud/firestore";
 import {
+  PUSH_SUBSCRIPTIONS_LIST_ALL_MAX,
   PUSH_SUBSCRIPTIONS_PER_USER_MAX,
   PushSendState,
   PushSettings,
@@ -83,6 +84,15 @@ export class FirestorePushSubscriptionStore implements PushSubscriptionStore {
   async listByUid(uid: string): Promise<PushSubscription[]> {
     // bounded-by: ofUid caps the query at PUSH_SUBSCRIPTION_READ_MAX
     return (await this.ofUid(uid).get()).docs.map((d) => d.data()).sort(byPushSubscriptionAge);
+  }
+
+  async listAll(): Promise<PushSubscription[]> {
+    // bounded-by: PUSH_SUBSCRIPTIONS_LIST_ALL_MAX; a single-field order needs no composite index.
+    const snap = await this.subs()
+      .orderBy("createdAt")
+      .limit(PUSH_SUBSCRIPTIONS_LIST_ALL_MAX)
+      .get();
+    return snap.docs.map((d) => d.data()).sort(byPushSubscriptionAge);
   }
 
   async deleteAllForUid(uid: string): Promise<number> {
