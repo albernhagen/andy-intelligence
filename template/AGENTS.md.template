@@ -48,8 +48,8 @@ No shared lists: a new entry (feature, ADR, security area) is a new file, not a 
 
 - `pnpm lint && pnpm typecheck && pnpm test && pnpm build` must pass before opening a PR. Git hooks (lefthook) run them; never `--no-verify`.
 - PR descriptions start with the release-note block (`release-note` check): `What changed:` (≤ 25 words), `How it works:` (≤ 45), optional `Needs you:` (≤ 25).
-- A web app's Playwright specs are the `e2e` check: a failed assertion fails, screenshots never do. List its app and test folders in `.github/e2e-paths`.
-- Pin third-party GitHub Actions to commit SHAs. Never use `pull_request_target`. Give workflows the fewest permissions that work.
+- A web app's Playwright specs are the `e2e` check; screenshots never fail it. Screens also run axe `color-contrast`, light and dark. List its folders in `.github/e2e-paths`.
+- Pin third-party GitHub Actions to commit SHAs. Never use `pull_request_target`. Give workflows the fewest permissions.
 - Anything that scales or spends needs a cap.
 - Change a schema or port first, then every adapter and fake; run the shared contract suite.
 - UI, API and docs: only `docs/glossary/` terms (lint: `glossary` option).
