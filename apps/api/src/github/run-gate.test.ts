@@ -41,7 +41,6 @@ describe("run gate webhook", () => {
       { fullName: REPO, defaultBranch: "main", private: false, url: `https://github.com/${REPO}` },
       { fullName: "other/repo", defaultBranch: "main", private: false, url: "https://x.test" },
     ]);
-    host.files.set(".github/CODEOWNERS", "**/.github/** @andy\n");
     host.workflowRuns.set("77", {
       repo: REPO,
       workflow: "security-review.yml",
@@ -135,7 +134,7 @@ describe("run gate webhook", () => {
         runId: "77",
         environment: "review",
         approved: true,
-        comment: "Andy Intelligence secrets check: PR #12 changes no protected path.",
+        comment: "Andy Intelligence secrets check: PR #12 changes no file a job with secrets runs.",
       },
     ]);
   });

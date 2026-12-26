@@ -1,0 +1,73 @@
+name: Review owner check
+description: >-
+  AI-1114 (ADR-0608). The Claude token lives in the `review` environment, and the control plane's
+  secrets check refuses it to a run whose PR changes a file a review job runs (paths.json).
+  `scope` lists those files and says whether the PR is an owner review; the review job then names
+  no environment and `report` passes its check as "Andy reviews this PR himself" (he merges every
+  such PR: the files are owner-merge files). It also self-tests that the job sees no repo-level
+  token. Neither mode reads a secret or runs PR code.
+
+inputs:
+  mode:
+    description: scope | report.
+    required: true
+  base-sha:
+    description: "scope: the PR's base commit."
+    default: ""
+  head-sha:
+    description: "scope: the PR's head commit."
+    default: ""
+  role:
+    description: "report: security | adversarial, for the messages."
+    default: ""
+  guarded:
+    description: "report: the scope job's `guarded` output (paths, one per line)."
+    default: ""
+  repo-token-visible:
+    description: "report: `true` when this job, which names no environment, can see a repo-level Claude token."
+    default: "false"
+
+outputs:
+  guarded:
+    description: "scope: guarded files the PR changes, one per line; empty when none."
+    value: ${{ steps.scope.outputs.guarded }}
+  owner:
+    description: "scope: `true` when the PR changes a guarded file (Andy reviews it), else `false`."
+    value: ${{ steps.scope.outputs.owner }}
+
+runs:
+  using: composite
+  steps:
+    - name: Scope
+      id: scope
+      if: inputs.mode == 'scope'
+      shell: bash
+      env:
+        BASE_SHA: ${{ inputs.base-sha }}
+        HEAD_SHA: ${{ inputs.head-sha }}
+      run: |
+        hit=$(git diff --name-status -M "$BASE_SHA...$HEAD_SHA" | node "$GITHUB_ACTION_PATH/scope.mjs")
+        { echo "guarded<<__GUARDED__"; printf '%s\n' "$hit"; echo "__GUARDED__"; } >> "$GITHUB_OUTPUT"
+        if [ -n "$hit" ]; then echo "owner=true"; else echo "owner=false"; fi >> "$GITHUB_OUTPUT"
+        [ -n "$hit" ] && echo "::notice title=review owner check::changes files a review job runs, so no agent review: $(echo "$hit" | head -5 | paste -sd, -)"
+        exit 0
+
+    - name: Report
+      if: inputs.mode == 'report'
+      shell: bash
+      env:
+        ROLE: ${{ inputs.role }}
+        GUARDED: ${{ inputs.guarded }}
+        REPO_TOKEN: ${{ inputs.repo-token-visible }}
+      run: |
+        shown=$(echo "$GUARDED" | sed '/^$/d' | head -5 | paste -sd, -)
+        if [ "$REPO_TOKEN" = true ]; then
+          # Self-test: the token must live only in the `review` environment. Until AI-1268 moves
+          # it out of the repo secrets, an edited workflow could still read it, so this warns.
+          echo "::warning title=secrets self-test::A job with no environment can read CLAUDE_CODE_OAUTH_TOKEN: it is still a repo secret, so an edited workflow could read it."
+        fi
+        echo "::notice title=$ROLE review::Andy reviews this PR himself: it changes files the review job runs ($shown), so the agent gets no token."
+        {
+          echo "### Andy reviews this PR himself"
+          echo "It changes files the $ROLE review job runs ($shown). The control plane gives such PRs no Claude token (ADR-0608), and only Andy merges them."
+        } >> "$GITHUB_STEP_SUMMARY"

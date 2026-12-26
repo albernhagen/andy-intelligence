@@ -4,7 +4,6 @@ import { decideRunGate, judgeRunGate, runGateProtected, type RunGateFacts } from
 
 const REPO = "acme/app";
 const HEAD = "a".repeat(40);
-const CODEOWNERS = "/AGENTS.md @andy\n/scripts/review-* @andy\n**/.github/** @andy\n";
 
 const run = (over: Partial<WorkflowRun> = {}): WorkflowRun => ({
   id: "77",
@@ -37,11 +36,9 @@ const pr = (over: Partial<PullRequest> = {}): PullRequest => ({
 const facts = (over: Partial<RunGateFacts> = {}): RunGateFacts => ({
   repo: REPO,
   environment: "review",
-  codeownersFound: true,
   defaultBranch: "main",
   run: run(),
   prs: [pr()],
-  codeowners: ["AGENTS.md", "AGENTS.md/**", "scripts/review-*", "scripts/review-*/**"],
   range: {
     status: "diverged",
     commits: { items: [], complete: true },
@@ -60,7 +57,7 @@ describe("decideRunGate", () => {
   it("GivenASameRepoPrChangingNoProtectedPath_WhenDecided_ThenApproved", () => {
     expect(decideRunGate(facts())).toEqual({
       approved: true,
-      reason: "PR #12 changes no protected path.",
+      reason: "PR #12 changes no file a job with secrets runs.",
     });
   });
 
@@ -70,10 +67,21 @@ describe("decideRunGate", () => {
     expect(d.reason).toContain(".github/workflows/ci.yml");
   });
 
-  it("GivenAPrChangingACodeownersPath_WhenDecided_ThenRefused", () => {
-    expect(decideRunGate(facts({ range: range(["scripts/review-agent.mjs"]) })).approved).toBe(
-      false,
-    );
+  it("GivenAPrChangingAReviewScriptOrLocalAction_WhenDecided_ThenRefused", () => {
+    for (const path of [
+      "scripts/review-gate.mjs",
+      "platform/actions/agent-review-prepare/action.yml",
+      ".claude/settings.json",
+      ".mcp.json",
+    ]) {
+      expect(decideRunGate(facts({ range: range([path]) })).approved).toBe(false);
+    }
+  });
+
+  it("GivenAPrChangingOnlyOwnerMergeFilesNoJobRuns_WhenDecided_ThenApproved", () => {
+    // Andy's pick (Dec 26): only workflow and review-script PRs lose the agent review.
+    const paths = ["AGENTS.md", "packages/domain/src/gate.ts", "infra/main.tf"];
+    expect(decideRunGate(facts({ range: range(paths) })).approved).toBe(true);
   });
 
   it("GivenAFileRenamedOutOfAProtectedPath_WhenDecided_ThenTheOldNameRefusesIt", () => {
@@ -92,16 +100,6 @@ describe("decideRunGate", () => {
     expect(decideRunGate(facts({ range: null })).approved).toBe(false);
     const noFiles = { status: "diverged" as const, commits: { items: [], complete: true } };
     expect(decideRunGate(facts({ range: noFiles })).approved).toBe(false);
-  });
-
-  it("GivenNoCodeownersFile_WhenAPrRunAsks_ThenRefused", () => {
-    const d = decideRunGate(facts({ codeowners: [], codeownersFound: false }));
-    expect(d.reason).toContain("no CODEOWNERS");
-  });
-
-  it("GivenAnEmptyCodeowners_WhenAPrChangesAWorkflow_ThenTheFloorStillRefusesIt", () => {
-    const d = decideRunGate(facts({ codeowners: [], range: range([".github/x.yml"]) }));
-    expect(d.approved).toBe(false);
   });
 
   it("GivenAnEnvironmentOutsideTheGatedList_WhenDecided_ThenRefused", () => {
@@ -162,15 +160,9 @@ describe("decideRunGate", () => {
 
 describe("runGateProtected", () => {
   it("GivenPaths_WhenMatched_ThenOnlyProtectedOnesOnceEach", () => {
-    expect(
-      runGateProtected(["a.ts", ".github/ci.yml", ".github/ci.yml", "x/CODEOWNERS"], []),
-    ).toEqual([".github/ci.yml", "x/CODEOWNERS"]);
-  });
-
-  it("GivenABraceGlobInCodeowners_WhenMatched_ThenEachAlternativeIsProtected", () => {
-    expect(runGateProtected(["infra/a.tf", "deploy/b.tf"], ["{infra,deploy}/**"])).toEqual([
-      "infra/a.tf",
-      "deploy/b.tf",
+    expect(runGateProtected(["a.ts", ".github/ci.yml", ".github/ci.yml", "x/CODEOWNERS"])).toEqual([
+      ".github/ci.yml",
+      "x/CODEOWNERS",
     ]);
   });
 });
@@ -179,7 +171,6 @@ describe("judgeRunGate", () => {
   function host() {
     const h = new InMemoryCodeHost();
     h.install({ fullName: REPO, defaultBranch: "main", private: false, url: "https://x.test" });
-    h.files.set(".github/CODEOWNERS", CODEOWNERS);
     h.workflowRuns.set("77", {
       repo: REPO,
       workflow: "security-review.yml",
@@ -202,12 +193,12 @@ describe("judgeRunGate", () => {
     expect((await judgeRunGate(h, request)).approved).toBe(true);
   });
 
-  it("GivenThePrChangesAPathTheBaseCodeownersLists_WhenJudged_ThenRefused", async () => {
+  it("GivenThePrChangesAWorkflow_WhenJudged_ThenRefusedNamingIt", async () => {
     const h = host();
-    h.commitRanges.set(`main...${HEAD}`, range(["AGENTS.md"]));
+    h.commitRanges.set(`main...${HEAD}`, range([".github/workflows/ci.yml"]));
     const d = await judgeRunGate(h, request);
     expect(d).toMatchObject({ approved: false });
-    expect(d.reason).toContain("AGENTS.md");
+    expect(d.reason).toContain(".github/workflows/ci.yml");
   });
 
   it("GivenAFailedRead_WhenJudged_ThenRefusedWithoutThrowing", async () => {

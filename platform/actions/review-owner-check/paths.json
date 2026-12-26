@@ -1,0 +1,12 @@
+{
+  "$comment": "AI-1114 (ADR-0608): files a gated review job runs, or that steer its agent. Same list as SECRETS_CHECK_PATHS in packages/domain/src/run-gate.ts; scope.test.mjs fails if they differ. A PR that changes one gets no Claude token (the control plane's secrets check refuses its run), so its review checks pass as 'Andy reviews this PR himself'.",
+  "paths": [
+    ".github/**",
+    "**/CODEOWNERS",
+    ".claude/settings*.json",
+    ".mcp.json",
+    "platform/actions/**",
+    "scripts/review-*",
+    "scripts/git-env.mjs"
+  ]
+}

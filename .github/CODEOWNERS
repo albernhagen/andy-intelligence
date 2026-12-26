@@ -14,7 +14,9 @@
 
 # What judges a PR.
 **/.github/** @albernhagen
-**/.claude/settings.json @albernhagen
+**/.claude/settings*.json @albernhagen
+/.mcp.json @albernhagen
+/scripts/git-env.mjs @albernhagen
 **/CODEOWNERS @albernhagen
 /platform/actions/** @albernhagen
 /platform/baseline/github/** @albernhagen
