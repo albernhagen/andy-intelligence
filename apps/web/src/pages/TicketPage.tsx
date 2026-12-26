@@ -64,6 +64,7 @@ import {
   useOutsideClickToClose,
 } from "@/components/tickets/use-ticket-panel";
 import { BlockedBy } from "@/components/tickets/BlockedBy";
+import { SourceTicket } from "@/components/tickets/SourceTicket";
 import {
   ReadinessMissing,
   OpenQuestions,
@@ -522,6 +523,7 @@ function Rail({ ticket: t }: { ticket: Ticket }) {
       {t.stage !== "done" && t.stage !== "cancelled" && <UrgentField ticket={t} />}
       {t.type === "epic" && <NeedsCheckField ticket={t} />}
       <BlockedBy ticket={t} tickets={tickets} />
+      <SourceTicket ticket={t} tickets={tickets} />
       <HowItRuns ticket={t} tickets={tickets} />
       <CancelArchiveControls ticket={t} />
     </aside>

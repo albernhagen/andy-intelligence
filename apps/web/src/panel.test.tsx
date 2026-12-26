@@ -143,6 +143,25 @@ describe("status line", () => {
     const blockers = within(panel).getByRole("region", { name: "Blocked by" });
     expect(within(blockers).getByRole("link", { name: "AI-2: Auth" })).toBeTruthy();
   });
+
+  it("GivenNoSource_WhenAndyPicksOneAndThenNone_ThenItIsSavedAndCleared", async () => {
+    const { open, service, tracker, ticket, user } = await seeded(readyStory);
+    await service.create("ai", { type: "chore", title: "Auth" }, "andy");
+    const panel = await open();
+    const field = within(panel).getByRole("combobox", { name: "Source ticket" });
+    expect(field.textContent).toBe("None");
+
+    await pick(user, field, "AI-2: Auth");
+    const region = within(panel).getByRole("region", { name: "Source ticket" });
+    expect(await within(region).findByRole("link", { name: "AI-2: Auth" })).toBeTruthy();
+    const second = (await tracker.listTickets("ai")).find((t) => t.key === "AI-2");
+    expect((await tracker.getTicket("ai", ticket.id))?.sourceTicketId).toBe(second?.id);
+
+    await pick(user, within(panel).getByRole("combobox", { name: "Source ticket" }), "None");
+    await waitFor(async () =>
+      expect((await tracker.getTicket("ai", ticket.id))?.sourceTicketId).toBeNull(),
+    );
+  });
 });
 
 describe("one document, edited in place", () => {
