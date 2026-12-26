@@ -343,6 +343,7 @@ export abstract class RunPreviewChecks extends RunImproveTasks {
       verdict,
       gitSha: target.gitSha,
       logUrl: run.links.executorRun ?? null,
+      pr: target.pr,
     };
     try {
       const written = await this.writePreviewTable(run.projectId, target, input);

@@ -64,6 +64,21 @@ describe("renderPreviewResults", () => {
     expect(text).toContain(`Screenshots are in the task's artifacts: [the task's log](${LOG}).`);
   });
 
+  it("GivenThePr_WhenRendered_ThenTheScreenshotsPointToItsArtifactsTab", () => {
+    const text = renderPreviewResults({ ...input(), pr: 42 });
+    const repo = LOG.split("/").slice(3, 5).join("/");
+    expect(text).toContain(
+      `Screenshots: \`preview-check\` on the PR's [Artifacts tab](https://github.com/${repo}/pull/42/artifacts), published when the task ends; also in [the task's log](${LOG}).`,
+    );
+  });
+
+  it("GivenABadLogUrlOrPr_WhenRendered_ThenNoArtifactsLink", () => {
+    expect(
+      renderPreviewResults({ ...input(), logUrl: "https://evil.test/x", pr: 42 }),
+    ).not.toContain("/artifacts");
+    expect(renderPreviewResults({ ...input(), pr: 0 })).not.toContain("/artifacts");
+  });
+
   it("GivenModelTextThatTriesToBreakOut_ThenItIsEscaped", () => {
     const text = renderPreviewResults(
       input(verdict("pass", "| @andy see https://evil.example <img>")),

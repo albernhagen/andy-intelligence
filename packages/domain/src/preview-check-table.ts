@@ -5,8 +5,9 @@ import { PR_BODY_MAX, cell } from "./pr-summary-card";
  * The preview check's results on the PR and the ticket (AI-880, ADR-0458). An accepted verdict
  * (model-written, so untrusted) becomes one row per criterion: its result, what the agent saw and
  * its screenshot captions. On the PR the table sits between its own markers, so a newer head's
- * check replaces it and nothing outside them changes. The screenshots themselves stay in the
- * task's artifacts (the table links the task's log); publishing them on the PR is AI-1139.
+ * check replaces it and nothing outside them changes. The screenshots are published as the PR's
+ * `preview-check` pull request artifact after the task ends (AI-1139,
+ * scripts/preview-shots-report.mjs); the table links its Artifacts tab and the task's log.
  * Every model-written piece goes through `cell`, so it can't break the table, ping anyone,
  * reference an issue or link out.
  */
@@ -36,6 +37,15 @@ export interface PreviewResultsInput {
   gitSha: string;
   /** The task's log, where its screenshots artifact is; null when unknown. */
   logUrl: string | null;
+  /** The checked PR: its Artifacts tab gets the `preview-check` screenshots (AI-1139). */
+  pr?: number | null;
+}
+
+/** The PR's Artifacts tab, from the log URL's repo; null without a valid log URL and PR. */
+export function previewArtifactsUrl(logUrl: string | null, pr: number | null | undefined) {
+  if (!logUrl || !LOG_URL.test(logUrl) || !Number.isInteger(pr) || (pr as number) < 1) return null;
+  const repo = logUrl.split("/").slice(3, 5).join("/");
+  return `https://github.com/${repo}/pull/${pr}/artifacts`;
 }
 
 /** What one row says the agent saw: a skipped check's reason, else evidence and captions. */
@@ -50,7 +60,7 @@ function seen(c: PreviewCriterionCheck): string {
 }
 
 /** The results, heading and table, without markers: the ticket comment and the PR's table. */
-export function renderPreviewResults({ verdict, gitSha, logUrl }: PreviewResultsInput): string {
+export function renderPreviewResults({ verdict, gitSha, logUrl, pr }: PreviewResultsInput): string {
   const shots = verdict.tickets.some((t) => t.criteria.some((c) => c.screenshots.length > 0));
   // Only an Actions run page: the log URL comes from the executor, and the table must not link out.
   const where = logUrl && LOG_URL.test(logUrl) ? `[the task's log](${logUrl})` : "the task's log";
@@ -69,7 +79,13 @@ export function renderPreviewResults({ verdict, gitSha, logUrl }: PreviewResults
       );
     }
   }
-  if (shots) lines.push("", `Screenshots are in the task's artifacts: ${where}.`);
+  const tab = previewArtifactsUrl(logUrl, pr);
+  if (shots && tab) {
+    lines.push(
+      "",
+      `Screenshots: \`preview-check\` on the PR's [Artifacts tab](${tab}), published when the task ends; also in ${where}.`,
+    );
+  } else if (shots) lines.push("", `Screenshots are in the task's artifacts: ${where}.`);
   return lines.join("\n");
 }
 
