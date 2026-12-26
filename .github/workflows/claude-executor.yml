@@ -811,6 +811,9 @@ jobs:
               part=""
               IFS=/ read -r -a parts <<<"$dir"
               for p in "${parts[@]}"; do
+                # No dots-only part, and never git's own folder (any case).
+                [[ ! "$p" =~ ^\.+$ ]] && [ "${p,,}" != .git ] \
+                  || fail "Refusing the agent rules path '$path' at $PROCEDURE_SHA."
                 part="${part:+$part/}$p"
                 [ ! -L "$part" ] || fail "Refusing $path: its folder $part is a link."
               done
