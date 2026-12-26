@@ -41,6 +41,7 @@ describe("run gate webhook", () => {
       { fullName: REPO, defaultBranch: "main", private: false, url: `https://github.com/${REPO}` },
       { fullName: "other/repo", defaultBranch: "main", private: false, url: "https://x.test" },
     ]);
+    host.files.set(".github/CODEOWNERS", "**/.github/** @andy\n");
     host.workflowRuns.set("77", {
       repo: REPO,
       workflow: "security-review.yml",

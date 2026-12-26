@@ -17,7 +17,8 @@ AI-1113, first of three tickets (AI-1114 moves the secrets, AI-1115 lets build a
   - belongs to open, same-repo PRs into the default branch whose head is the run's commit, and whose changes (old names of renames too) touch no protected path.
 - **Protected paths** are the default branch's CODEOWNERS globs (never the PR's copy) plus a floor of `.github/**` and `**/CODEOWNERS`, so a repo whose CODEOWNERS misses the workflows is still covered.
 - **Files from the run's commit, not the PR's list.** The changed files come from a compare of the default branch with the run's head commit. The PR files API follows the PR's head, which can move while the gate reads; a compare of a fixed commit can't.
-- **Fails closed.** Any failed read, a missing compare, a file list GitHub cut short (300 files), a fork, a moved head, more than 5 PRs, or a run on a branch with no PR is refused. A refusal fails the job; the next push starts a new run that asks again. A repo that isn't a project's gets no answer, so its job waits and then times out.
+- **Only the token environments.** It approves only environments `agent` and `review`, which hold only the Claude token. Any other environment that lists the App is refused, so a rule built for review tokens never guards deploy credentials.
+- **Fails closed.** A default branch with no CODEOWNERS (for PR runs), any failed read, a missing compare, a file list GitHub cut short (300 files), a fork, a moved head, more than 5 PRs, or a run on a branch with no PR is refused. A refusal fails the job; the next push starts a new run that asks again. A repo that isn't a project's gets no answer, so its job waits and then times out.
 - **Never reads PR text.** Only PR numbers from the delivery, then each PR is read again from GitHub. The answer's comment holds only paths, numbers and fixed words.
 - **No workflow or secret changes here.** Nothing names a gated environment until AI-1114, so this PR changes no run.
 

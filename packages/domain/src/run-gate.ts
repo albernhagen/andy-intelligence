@@ -19,6 +19,14 @@ import { CODEOWNERS_PATHS, codeownersGlobs, expandBraces, globToRegExp } from ".
  */
 export const RUN_GATE_FLOOR = [".github/**", "**/CODEOWNERS"];
 
+/**
+ * The only environments the secrets check may approve: the executor's `agent` environment and the
+ * review agents' `review` environment (AI-1114), which hold only the Claude token. Any other
+ * environment that lists the App (deploy credentials, say) is refused, so it can't inherit a
+ * rule built for review tokens.
+ */
+export const GATED_ENVIRONMENTS = ["agent", "review"];
+
 /** Triggers whose run on the default branch uses only that branch's own files. */
 export const DEFAULT_BRANCH_TRIGGERS = ["push", "workflow_dispatch", "schedule"];
 
@@ -27,12 +35,15 @@ export const MAX_GATED_PRS = 5;
 
 export interface RunGateFacts {
   repo: string;
+  environment: string;
   defaultBranch: string;
   run: WorkflowRun;
   /** The PRs the request names, each read again from the host. */
   prs: PullRequest[];
   /** Protected globs from the default branch's CODEOWNERS (never a PR's copy). */
   codeowners: string[];
+  /** A CODEOWNERS file was read on the default branch; without one, PR runs are refused. */
+  codeownersFound: boolean;
   /** Compare of the default branch with the run's commit (`default...headSha`); null when unread. */
   range: CommitRange | null;
 }
@@ -77,6 +88,8 @@ function judgePr(facts: RunGateFacts, pr: PullRequest): RunGateDecision | null {
 /** the secrets check's answer from facts already read. Pure. */
 export function decideRunGate(facts: RunGateFacts): RunGateDecision {
   const { run, repo, range } = facts;
+  if (!GATED_ENVIRONMENTS.includes(facts.environment))
+    return refuse(`Environment ${facts.environment} isn't one the secrets check approves.`);
   if (!run.headRepo || run.headRepo.toLowerCase() !== repo.toLowerCase())
     return refuse("The run's code comes from another repository.");
   if (facts.prs.length > MAX_GATED_PRS) return refuse("The run names too many PRs.");
@@ -86,6 +99,8 @@ export function decideRunGate(facts: RunGateFacts): RunGateDecision {
     if (refused) return refused;
   }
   const numbers = facts.prs.map((p) => `#${p.number}`).join(", ");
+  if (!facts.codeownersFound)
+    return refuse("The default branch has no CODEOWNERS, so protected paths are unknown.");
   if (!range?.files) return refuse(`The files PR ${numbers} changes couldn't be read.`);
   if (!range.files.complete)
     return refuse(`PR ${numbers} changes more files than can be listed, so none is trusted.`);
@@ -100,6 +115,7 @@ export function decideRunGate(facts: RunGateFacts): RunGateDecision {
 export interface RunGateRequest {
   repo: string;
   runId: string;
+  environment: string;
   /** PR numbers the request named; each is read again from the host before it counts. */
   prNumbers: number[];
 }
@@ -131,6 +147,8 @@ export async function judgeRunGate(
     const codeowners = texts.flatMap((t) => (t === null ? [] : codeownersGlobs(t)));
     return decideRunGate({
       repo: repo.fullName,
+      environment: request.environment,
+      codeownersFound: texts.some((t) => t !== null),
       defaultBranch: repo.defaultBranch,
       run,
       prs,

@@ -36,6 +36,8 @@ const pr = (over: Partial<PullRequest> = {}): PullRequest => ({
 
 const facts = (over: Partial<RunGateFacts> = {}): RunGateFacts => ({
   repo: REPO,
+  environment: "review",
+  codeownersFound: true,
   defaultBranch: "main",
   run: run(),
   prs: [pr()],
@@ -92,9 +94,20 @@ describe("decideRunGate", () => {
     expect(decideRunGate(facts({ range: noFiles })).approved).toBe(false);
   });
 
-  it("GivenNoCodeowners_WhenAPrChangesAWorkflow_ThenTheFloorStillRefusesIt", () => {
+  it("GivenNoCodeownersFile_WhenAPrRunAsks_ThenRefused", () => {
+    const d = decideRunGate(facts({ codeowners: [], codeownersFound: false }));
+    expect(d.reason).toContain("no CODEOWNERS");
+  });
+
+  it("GivenAnEmptyCodeowners_WhenAPrChangesAWorkflow_ThenTheFloorStillRefusesIt", () => {
     const d = decideRunGate(facts({ codeowners: [], range: range([".github/x.yml"]) }));
     expect(d.approved).toBe(false);
+  });
+
+  it("GivenAnEnvironmentOutsideTheGatedList_WhenDecided_ThenRefused", () => {
+    const d = decideRunGate(facts({ environment: "deploy" }));
+    expect(d.reason).toContain("Environment deploy");
+    expect(decideRunGate(facts({ environment: "agent" })).approved).toBe(true);
   });
 
   it("GivenAForkOrClosedOrOffDefaultPr_WhenDecided_ThenRefused", () => {
@@ -181,7 +194,7 @@ describe("judgeRunGate", () => {
     });
     return h;
   }
-  const request = { repo: REPO, runId: "77", prNumbers: [12] };
+  const request = { repo: REPO, runId: "77", environment: "review", prNumbers: [12] };
 
   it("GivenAPrWithSafeChanges_WhenJudged_ThenApproved", async () => {
     const h = host();
