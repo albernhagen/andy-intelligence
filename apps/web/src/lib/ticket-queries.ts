@@ -138,6 +138,7 @@ export type TicketPatch = Partial<
     outcome: string | null;
     needsCheck: boolean;
     urgent: boolean;
+    sourceTicketId: string | null;
     postDeployCriteria: string[];
   }
 > & {
