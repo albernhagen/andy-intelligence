@@ -1,0 +1,63 @@
+name: Baseline — preview-check screenshots
+description: >-
+  Preview-check screenshots as a pull request artifact (AI-1139; ADR-0398's publish path; project
+  baseline ADR-0031/ADR-0038). For a finished Agent run (`run-id`) whose preview-check task
+  uploaded `preview-shots` (claude-executor.yml), downloads it and runs
+  scripts/preview-shots-report.mjs: check.json and the PNGs are checked again, and the screenshots
+  are published as the PR's `preview-check` pull request artifact tied to the checked commit, with
+  the images uploaded by the pinned `gh pr-artifact` extension. A closed, fork or moved-on PR gets
+  nothing; a publish GitHub refuses is a warning. The job holds a write token and runs none of the
+  PR's code: call it from `workflow_run`, check out the default branch, and give the job
+  `contents: write` (image uploads need it), `pull-requests: write` and `actions: read`, as the
+  screenshot report does.
+
+inputs:
+  run-id:
+    description: The finished Agent run (a `workflow_run` event's run).
+    required: true
+  github-token:
+    description: The job's own token.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Find the run's screenshots
+      id: find
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        GH_REPO: ${{ github.repository }}
+        RUN_ID: ${{ inputs.run-id }}
+      run: node "$GITHUB_ACTION_PATH/../../../scripts/preview-shots-report.mjs" find
+    - if: steps.find.outputs.run_id != ''
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: preview-shots
+        path: ${{ runner.temp }}/preview-shots
+        run-id: ${{ steps.find.outputs.run_id }}
+        github-token: ${{ inputs.github-token }}
+    - name: Install the pull request artifact extension
+      if: steps.find.outputs.run_id != ''
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        # The same pin as platform/actions/screenshot-report (a test keeps them equal).
+        VERSION: v0.5.1
+        SHA256: 36d2307fb991d3752eb6c87ccfde1911288eb20faa1062cfdc5dc1a62990e126
+      run: |
+        for try in 1 2 3; do
+          gh extension install github/gh-pr-artifact --pin "$VERSION" && break
+          [ "$try" = 3 ] && exit 1
+          sleep $((try * 10))
+        done
+        dir="${XDG_DATA_HOME:-$HOME/.local/share}/gh/extensions/gh-pr-artifact"
+        echo "$SHA256  $dir/gh-pr-artifact" | sha256sum --check --strict
+    - name: Publish the preview-check artifact
+      if: steps.find.outputs.run_id != ''
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        GH_REPO: ${{ github.repository }}
+        IMAGES_DIR: ${{ runner.temp }}/preview-shots
+      run: node "$GITHUB_ACTION_PATH/../../../scripts/preview-shots-report.mjs"

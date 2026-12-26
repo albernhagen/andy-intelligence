@@ -328,6 +328,7 @@ describe("deploy caller in the platform files", () => {
       [".github/workflows/deploy.yml", "cloud-run", true],
       [".github/workflows/release.yml", "cloud-run", true],
       [".github/workflows/preview.yml", "cloud-run", true],
+      [".github/workflows/preview-shots.yml", "cloud-run", true],
       // One source per kind (AI-399): `cloud-run` adds the infra/ Terraform root.
       [".github/dependabot.yml", "none", undefined],
       [".github/dependabot.yml", "cloud-run", undefined],

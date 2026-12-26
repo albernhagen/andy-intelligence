@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { Id, Size, Timestamp } from "./common";
 import { Confidence, Risk } from "./scores";
+import { SCORER_SAMPLE_RATE_DEFAULT, ScorerSampleRate } from "./scorers";
 
 /** Project dispatch settings and the dispatcher's last decision (ADR-0079). */
 
@@ -168,6 +169,11 @@ export const projectDispatchFields = {
   toleranceDropLog: z.array(ToleranceDropRecord).max(TOLERANCE_DROP_LOG_MAX).default([]),
   /** AI-1250: outcome limits changed from the code's starting ones by an accepted review. */
   outcomeLimits: OutcomeLimits.default({}),
+  /**
+   * AI-1256 (ADR-0606): percent of the project's agent tasks sampled for scorer grades. The
+   * default covers projects with no setting, so managed projects get scorers with no setup.
+   */
+  scorerSampleRate: ScorerSampleRate.default(SCORER_SAMPLE_RATE_DEFAULT),
   /** Written only by the build dispatcher; null until its first decision. */
   lastDispatch: LastDispatch.nullable().default(null),
 };
@@ -189,5 +195,6 @@ export const projectDispatchPatch = {
   toleranceDrop: ToleranceDrop.nullable().optional(),
   toleranceDropLog: z.array(ToleranceDropRecord).max(TOLERANCE_DROP_LOG_MAX).optional(),
   outcomeLimits: OutcomeLimits.optional(),
+  scorerSampleRate: ScorerSampleRate.optional(),
   lastDispatch: LastDispatch.nullable().optional(),
 };

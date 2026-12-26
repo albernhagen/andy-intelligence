@@ -152,6 +152,18 @@ The control plane posts a `task-evals` check on each ready platform PR (ADR-0401
 3. Check: push to a ready platform PR; its checks list shows `task-evals`.
 4. Then, if wanted, require `task-evals` on `main` (branch rules): every ready PR gets it, as "not an agent tool change" when it changes no harness file. A draft PR has none until it is marked ready. Pin the required check's source to `andy-intelligence-control` (the rule's "expected source" app, not "any source"), so a workflow job named `task-evals` can't satisfy it.
 
+## 14. Secrets check: Deployments write and the protection rule event (AI-1113)
+
+The control plane decides whether a workflow job may read a gated environment's secrets (ADR-0596): it approves only runs whose PR changes no protected path. Nothing names a gated environment until AI-1114, so granting this changes no run yet.
+
+1. Open [the App's permissions](https://github.com/settings/apps/andy-intelligence-control/permissions) (GitHub → avatar → **Settings** → **Developer settings** → **GitHub Apps** → `andy-intelligence-control` → **Edit** → **Permissions & events**).
+2. **Repository permissions** → **Deployments** → **Read and write**.
+3. **Subscribe to events** → tick **Deployment protection rule**. **Save changes**.
+4. Accept the new permission on the installation (as §7 step 3).
+5. Check: repo → **Settings** → **Environments** → any environment → **Deployment protection rules** lists `andy-intelligence-control` as an app you can enable. Don't enable it yet; AI-1114 does that with the secrets move.
+
+To revoke, set Deployments back to **No access** and untick the event. A job in an environment that still lists the App then waits until GitHub times it out (30 days).
+
 ## Troubleshooting
 
 | Symptom                                                               | Fix                                                                                                                                                   |

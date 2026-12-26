@@ -49,6 +49,11 @@ export async function statusLineTickets(
     [...refs].map((ref) => ticketByRef(tracker, ticket.projectId, ref)),
   );
   for (const b of blockers) if (b) known.set(b.id, b);
+  // AI-1253: its epic's worker pick decides whether auto-build skips it for its paths.
+  if (ticket.parentId && !known.has(ticket.parentId)) {
+    const epic = await tracker.getTicket(ticket.projectId, ticket.parentId);
+    if (epic) known.set(epic.id, epic);
+  }
   return [...known.values()];
 }
 

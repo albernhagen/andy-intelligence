@@ -85,6 +85,12 @@
       "deployKind": "cloud-run"
     },
     {
+      "path": ".github/workflows/preview-shots.yml",
+      "from": "template/.github/workflows/preview-shots.yml",
+      "pin": true,
+      "deployKind": "cloud-run"
+    },
+    {
       "path": ".github/dependabot.yml",
       "from": "template/.github/dependabot.yml",
       "deployKind": "none"

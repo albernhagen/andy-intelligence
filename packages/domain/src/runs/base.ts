@@ -160,6 +160,14 @@ export abstract class RunServiceBase {
     this.taskEvals = listener;
   }
 
+  /** AI-1256: the random number in [0, 1) that samples a task for scorers; tests replace it. */
+  protected random: () => number = Math.random;
+
+  /** Wired after construction (tests): a fixed sampling roll. */
+  setRandom(random: () => number): void {
+    this.random = random;
+  }
+
   /** AI-729: the platform commit this control plane was built from; null: unknown. */
   protected procedureSha: string | null = null;
 

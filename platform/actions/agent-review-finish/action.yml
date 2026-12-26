@@ -2,7 +2,9 @@ name: Agent review — finish
 description: >-
   Shared second half of a PR review agent (ADR-0025, ADR-0026, ADR-0037): gate the agent's
   findings (scripts/review-gate.mjs), update the role's sticky PR comment, and fail the job on
-  unaccepted blocking findings. A review that should have run and didn't fails the check
+  unaccepted blocking findings. A completed review's full report is published as the PR's
+  `<role>-review` pull request artifact tied to the reviewed commit (scripts/review-report.mjs,
+  AI-972, ADR-0593) and the comment links it. A review that should have run and didn't fails the check
   (ADR-0140); a skip by design (docs-only, draft, Dependabot) passes. In a managed repo, findings
   on platform-managed files the PR didn't change are listed apart and don't fail it (ADR-0562).
 
@@ -104,10 +106,19 @@ runs:
             && mv "$CHANGED_FILES.tmp" "$CHANGED_FILES" || rm -f "$CHANGED_FILES.tmp"
         fi
         PLATFORM_MANIFEST="$BASELINE/platform/baseline/manifest.json"
-        export MODE REASON PREVIOUS_FILE DEFERRAL_FILE CHANGED_FILES PLATFORM_MANIFEST
+        REPORT_FILE="$RUNNER_TEMP/$ROLE-report.md"
+        rm -f "$REPORT_FILE"
+        export MODE REASON PREVIOUS_FILE DEFERRAL_FILE CHANGED_FILES PLATFORM_MANIFEST REPORT_FILE
         body="$RUNNER_TEMP/$ROLE-review.md"
         status=0
         node "$BASELINE/scripts/review-gate.mjs" "$body" || status=$?
+
+        # AI-972 (ADR-0593): the full report as a pull request artifact, tied to the reviewed head;
+        # the comment's link line says where, or why not. Never changes the check's result.
+        if [ "$MODE" = review ]; then
+          GH_REPO="$GITHUB_REPOSITORY" node "$BASELINE/scripts/review-report.mjs" publish "$REPORT_FILE" "$body" \
+            || echo "::warning title=$ROLE-review::Full report step failed; the comment is posted without its link."
+        fi
 
         if [ "$MODE" != fork ]; then
           if [ -n "$id" ]; then

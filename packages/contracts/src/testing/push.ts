@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  PUSH_SUBSCRIPTIONS_LIST_ALL_MAX,
   PUSH_SUBSCRIPTIONS_PER_USER_MAX,
   type PushSendState,
   type PushSettings,
@@ -161,6 +162,28 @@ export function pushSubscriptionStoreContract(
       expect(await store.listByUid("uid-a")).toEqual([]);
       expect(await store.listByUid("uid-b")).toHaveLength(1);
       expect(await store.deleteAllForUid("uid-a")).toBe(0);
+    });
+
+    it("GivenSubscriptionsOfTwoUsers_WhenAllListed_ThenEveryOneOldestFirst", async () => {
+      const store = await make();
+      expect(await store.listAll()).toEqual([]);
+      await store.save(pushSubscription(2, { uid: "uid-b" }));
+      await store.save(pushSubscription(1));
+      expect(await store.listAll()).toEqual([
+        pushSubscription(1),
+        pushSubscription(2, { uid: "uid-b" }),
+      ]);
+    });
+
+    it("GivenMoreThanTheMax_WhenAllListed_ThenCappedAtTheMax", async () => {
+      const store = await make();
+      const users = Math.ceil(
+        (PUSH_SUBSCRIPTIONS_LIST_ALL_MAX + 1) / PUSH_SUBSCRIPTIONS_PER_USER_MAX,
+      );
+      for (let n = 0; n <= PUSH_SUBSCRIPTIONS_LIST_ALL_MAX; n++) {
+        await store.save(pushSubscription(n, { uid: `uid-${n % users}` }));
+      }
+      expect(await store.listAll()).toHaveLength(PUSH_SUBSCRIPTIONS_LIST_ALL_MAX);
     });
 
     it("GivenAUidThatIsNotAKey_WhenUsed_ThenRejected", async () => {

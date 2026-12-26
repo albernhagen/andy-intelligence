@@ -17,6 +17,8 @@ const ticket = {
   dorStatus: "met",
   upNextRank: null,
   archived: false,
+  touches: [],
+  overrides: {},
 } as unknown as Ticket;
 
 function card(epicWait: EpicCardWait, stage: Ticket["stage"] = "ready", blockers = [] as string[]) {

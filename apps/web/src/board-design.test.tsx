@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { DROP_ANIMATION, useDropAnimation } from "@/components/DragPreview";
+import { deniedHold } from "@andy/domain";
 import { Markers, MOVE_TRANSITION } from "@/components/board/BoardCard";
 import { WorkViewMenu } from "@/components/board/WorkViewChips";
 import { BoardSkeleton, KeyHints } from "@/components/board/BoardChrome";
@@ -166,6 +167,42 @@ describe("card markers keep a word beside their colour (design-status-markers.md
     const badges = document.querySelectorAll("span.rounded-md");
     expect(badges.length).toBeGreaterThanOrEqual(10);
     for (const badge of badges) expect(badge.textContent?.trim()).not.toBe("");
+  });
+
+  it("GivenAReadyTicketTouchingAPathABuildCantEdit_WhenItsCardShows_ThenItSaysItCantAutoBuildYet", async () => {
+    // AI-1253: such a ticket waits as the agent's, unflagged, so its card says why.
+    const harness = renderApp();
+    await harness.tracker.createProject({ name: "AI", key: "AI" });
+    const made = await harness.service.create("ai", { title: "CI" }, "andy");
+    const ticket = {
+      ...made,
+      stage: "ready" as const,
+      touches: [".github/workflows/ci.yml", "README.md"],
+    };
+    const props = {
+      openQuestions: 0,
+      needsAttention: false,
+      run: null,
+      pullRequest: null,
+      blockers: [],
+      archived: false,
+      sentBack: null,
+      stage: "ready" as const,
+      type: "feature" as const,
+    };
+    const { unmount } = render(
+      <Markers ticket={ticket} worker="agent" deniedHold={deniedHold(ticket, null)} {...props} />,
+    );
+    const badge = screen.getByText("Can't auto-build yet");
+    expect(badge.getAttribute("title")).toContain(".github/workflows/ci.yml");
+    unmount();
+    // Its epic's pick of the agent builds it, so there's nothing to say.
+    expect(deniedHold(ticket, { overrides: { assignee: "agent" } })).toBeNull();
+    const plain = { ...ticket, touches: ["README.md"] };
+    render(
+      <Markers ticket={plain} worker="agent" deniedHold={deniedHold(plain, null)} {...props} />,
+    );
+    expect(screen.queryByText("Can't auto-build yet")).toBeNull();
   });
 
   it("GivenBacklogCards_WhenTheyShow_ThenEachSaysRefinedOrNotAndCanPickOpensIdeas", async () => {

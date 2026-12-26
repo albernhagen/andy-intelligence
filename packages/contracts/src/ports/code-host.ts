@@ -80,6 +80,18 @@ export interface CodeHost {
    * repo or a log isn't there. Untrusted text: the task's own tools wrote it.
    */
   workflowRunLog(fullName: string, runId: string, maxChars: number): Promise<string | null>;
+  /**
+   * AI-1113 (ADR-0596): answers a run waiting on the secrets check for `environment`: approved lets
+   * its job read that environment's secrets, refused fails the job. `comment` shows on the run.
+   * False when the run, the repo or the install isn't known, or the run was already answered.
+   */
+  answerRunGate(
+    fullName: string,
+    runId: string,
+    environment: string,
+    approved: boolean,
+    comment: string,
+  ): Promise<boolean>;
   /** Asks the code host to stop the run; a finished or unknown run is a no-op. */
   cancelWorkflowRun(fullName: string, runId: string): Promise<void>;
   /** Null when the pull request or the repo isn't known. */

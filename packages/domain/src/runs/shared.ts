@@ -131,6 +131,8 @@ export interface RunResult {
   deniedEdits?: string[] | undefined;
   /** AI-701: an eval task's grades from the executor (`TaskEvalGrade`); unchecked JSON. */
   evalGrade?: unknown;
+  /** AI-1256: a sampled task's scorer grades (`ScorerGrade[]`); unchecked JSON. */
+  scorerGrades?: unknown;
   /** AI-1195: the commit the executor checked out before the agent ran; absent: unknown. */
   startSha?: string | null | undefined;
   /** AI-1189: an Improve task's PRs, by the fix's place in its result (1 to 3). */

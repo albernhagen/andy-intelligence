@@ -33,6 +33,7 @@ import {
   type BuildRecord,
 } from "./result-checks";
 import { RunWatchdog } from "./watchdog";
+import { scorerGradesOf } from "./scorer-sampling";
 import { evalOutputProblem, refineReadyProblem } from "../task-eval-runs";
 import { gradeReviewFindings } from "../task-eval-reviews";
 
@@ -263,6 +264,8 @@ export abstract class RunReports extends RunWatchdog {
           quotaDelta: result.quotaDelta ?? null,
           // AI-1195 (ADR-0530): where the checkout started, so the task can become an eval case.
           ...(result.startSha ? { startSha: result.startSha } : {}),
+          // AI-1256 (ADR-0606): the grades of the scorers the task was given, read leniently.
+          scorerGrades: scorerGradesOf(run, result.scorerGrades),
           ...(built
             ? {
                 plan: built.plan,
