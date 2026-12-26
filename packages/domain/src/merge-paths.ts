@@ -22,7 +22,11 @@ export const KEPT_PATHS: readonly string[] = [
   // What judges a PR.
   "**/.github/**",
   // ADR-0202: the agent permission profile, which baseline update PRs write in managed repos.
-  "**/.claude/settings.json",
+  "**/.claude/settings*.json",
+  // ADR-0608: the rest of what a review job runs, so a PR the secrets check keeps from the agent
+  // reviews always waits for Andy (SECRETS_CHECK_PATHS in run-gate.ts).
+  ".mcp.json",
+  "scripts/git-env.mjs",
   "**/CODEOWNERS",
   "platform/actions/**",
   // ADR-0224: the baseline's GitHub settings, the lists of what it carries, and the CLI and engine

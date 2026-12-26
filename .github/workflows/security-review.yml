@@ -22,11 +22,45 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  security-review:
-    # Label events only matter for our label.
+  security-review-scope:
+    # AI-1114 (ADR-0608): which files a review job runs this PR changes. No environment and no
+    # secrets, so running the PR's copy of the action here exposes nothing.
     if: >-
       (github.event.action != 'labeled' && github.event.action != 'unlabeled') ||
       github.event.label.name == 'security-accepted'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      owner: ${{ steps.scope.outputs.owner }}
+      guarded: ${{ steps.scope.outputs.guarded }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Scope
+        id: scope
+        uses: ./platform/actions/review-owner-check
+        with:
+          mode: scope
+          base-sha: ${{ github.event.pull_request.base.sha }}
+          head-sha: ${{ github.event.pull_request.head.sha }}
+
+  security-review:
+    # Label events only matter for our label.
+    # !cancelled(): a failed scope job leaves `owner` empty, so the agent review still runs.
+    if: >-
+      !cancelled() && (
+        (github.event.action != 'labeled' && github.event.action != 'unlabeled') ||
+        github.event.label.name == 'security-accepted')
+    needs: security-review-scope
+    # AI-1114 (ADR-0608): the token lives in the `review` environment, which the control plane's
+    # secrets check opens only to PRs that change no file this job runs. Such a PR names no
+    # environment and gets no agent review: Andy reviews and merges it himself.
+    environment: ${{ needs.security-review-scope.outputs.owner != 'true' && 'review' || '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
@@ -43,6 +77,7 @@ jobs:
 
       - name: Prepare
         id: prep
+        if: needs.security-review-scope.outputs.owner != 'true'
         uses: ./platform/actions/agent-review-prepare
         with:
           label: security-accepted
@@ -83,6 +118,7 @@ jobs:
             --json-schema '${{ steps.prep.outputs.schema }}'
 
       - name: Finish
+        if: needs.security-review-scope.outputs.owner != 'true'
         uses: ./platform/actions/agent-review-finish
         with:
           role: security
@@ -95,6 +131,15 @@ jobs:
           findings: ${{ steps.review.outputs.structured_output }}
           execution-file: ${{ steps.review.outputs.execution_file }}
           github-token: ${{ github.token }}
+
+      - name: Andy reviews this PR himself
+        if: needs.security-review-scope.outputs.owner == 'true'
+        uses: ./platform/actions/review-owner-check
+        with:
+          mode: report
+          role: security
+          guarded: ${{ needs.security-review-scope.outputs.guarded }}
+          repo-token-visible: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
 
   security-review-record:
     # Posts the verdict's findings to the control plane (ADR-0097). A job of its own so the OIDC
