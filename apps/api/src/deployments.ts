@@ -199,6 +199,8 @@ export function registerDeploymentCallbacks(
     // A release ships an earlier build: record that build's commit, found from a succeeded
     // deployment of the same digest (one bounded read). An unknown digest records nothing.
     let gitSha = caller.sha;
+    // A release records its source's digest: a rollback reports Cloud Run's resolved one (AI-1277).
+    let imageDigest = body.data.imageDigest;
     /** The release request this report claimed, and the status it had before. */
     let claimed: { id: string; from: ReleaseRequestStatus } | null = null;
     if (plan.workflow === "release") {
@@ -207,7 +209,11 @@ export function registerDeploymentCallbacks(
         plan.sourceEnvironment,
         DEPLOYMENT_LIMITS.maxPage,
       );
-      const source = releaseSource(recent, body.data.imageDigest);
+      const source = releaseSource(
+        recent,
+        body.data.imageDigest,
+        plan.kind === "rollback" ? body.data.revision : undefined,
+      );
       if (!source) {
         log("WARNING", "deployment start refused", {
           reason: "no succeeded deployment of that digest",
@@ -217,6 +223,7 @@ export function registerDeploymentCallbacks(
         return c.json({ error: "no succeeded deployment of that image digest" }, 422);
       }
       gitSha = source.gitSha;
+      imageDigest = source.imageDigest;
       // A named request must be the owner's promote or rollback of this digest (ADR-0160). An
       // empty one is a run started by hand from the code host, recorded as before.
       if (body.data.request !== undefined && deps.releaseRequests) {
@@ -225,7 +232,7 @@ export function registerDeploymentCallbacks(
           projectId: caller.project.id,
           kind: plan.kind,
           environment: plan.environment,
-          imageDigest: body.data.imageDigest,
+          imageDigest: source.imageDigest,
         });
         if (mismatch) {
           log("WARNING", "deployment start refused", {
@@ -260,7 +267,7 @@ export function registerDeploymentCallbacks(
       deployment = await deps.deployments.record({
         projectId: caller.project.id,
         environment: plan.environment,
-        imageDigest: body.data.imageDigest,
+        imageDigest,
         gitSha,
         revision: null,
         kind: plan.kind,

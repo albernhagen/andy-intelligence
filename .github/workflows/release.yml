@@ -104,6 +104,8 @@ jobs:
           kind: ${{ steps.config.outputs.action }}
           url: ${{ steps.config.outputs.service-url }}
           request: ${{ steps.config.outputs.request }}
+          # A rollback is matched by revision (AI-1277); empty for a promote.
+          revision: ${{ steps.config.outputs.revision }}
 
       # A promote ships only a digest the control plane knows dev deployed successfully: its 422
       # stops the run here. An unreachable control plane doesn't (a lost report never fails a

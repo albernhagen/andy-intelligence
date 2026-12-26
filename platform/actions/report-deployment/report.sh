@@ -25,12 +25,15 @@ case "$PHASE" in
     [[ -z "$KIND" || "$KIND" =~ ^(deploy|promote|rollback)$ ]] || not_recorded "kind must be deploy, promote or rollback"
     [[ -z "$URL" || "$URL" =~ ^https://[^@[:space:]]+$ ]] || not_recorded "url must be https"
     [[ -z "$REQUEST" || "$REQUEST" =~ ^[A-Za-z0-9_-]{1,80}$ ]] || not_recorded "request is not a request id"
+    # A rollback's revision (AI-1277): the control plane matches the rollback by it.
+    [[ -z "$REVISION" || "$REVISION" =~ ^[a-z][a-z0-9-]{0,99}$ ]] || not_recorded "revision is not a revision name"
     body=$(jq -cn --arg d "$IMAGE_DIGEST" --arg e "$ENVIRONMENT" --arg k "$KIND" --arg u "$URL" \
-      --arg r "$REQUEST" '{imageDigest: $d}
+      --arg r "$REQUEST" --arg v "$REVISION" '{imageDigest: $d}
         + (if $e == "" then {} else {environment: $e} end)
         + (if $k == "" then {} else {kind: $k} end)
         + (if $u == "" then {} else {url: $u} end)
-        + (if $r == "" then {} else {request: $r} end)')
+        + (if $r == "" then {} else {request: $r} end)
+        + (if $v == "" then {} else {revision: $v} end)')
     path="/deployments"
     ;;
   finish)

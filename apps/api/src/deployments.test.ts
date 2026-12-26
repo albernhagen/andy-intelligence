@@ -277,6 +277,25 @@ describe("release reports (AI-190: M6.11)", () => {
     expect((await deployments.latestGood("ai", "prod"))?.id).toBe(id);
   });
 
+  it("GivenARollbackReportingCloudRunsResolvedDigest_WhenItNamesTheRevision_ThenItIsRecordedWithTheBuildsDigest", async () => {
+    // AI-1277: Cloud Run reports a revision's per-platform digest, not the index digest deploys
+    // record; matching on it refused every rollback (422).
+    const { deployments, start, finish } = setup();
+    const built = await idOf(await start());
+    await finish(built, { status: "succeeded", revision: "control-plane-00041-old" });
+    const resolved = `sha256:${"e".repeat(64)}`;
+    const report = { imageDigest: resolved, environment: "prod", kind: "rollback" };
+
+    expect((await start(release(), report)).status).toBe(422);
+    const started = await start(release(), { ...report, revision: "control-plane-00041-old" });
+    expect(started.status).toBe(201);
+    expect(await deployments.get(await idOf(started))).toMatchObject({
+      kind: "rollback",
+      imageDigest: DIGEST,
+      gitSha: SHA,
+    });
+  });
+
   it("GivenADigestDevDeployed_WhenReleaseYmlPromotesItToProd_ThenAProdPromoteIsRecorded", async () => {
     const { deployments, start, finish } = setup();
     const dev = await idOf(await start(undefined, { imageDigest: DIGEST, environment: "dev" }));
@@ -401,6 +420,24 @@ describe("release requests matched to reports (AI-199: M6.12)", () => {
 
     await s.finish(id, { status: "succeeded", revision: "control-plane-00050" }, release());
     expect((await requests.get(request.id))?.status).toBe("succeeded");
+  });
+
+  it("GivenTheOwnersRollbackRequest_WhenReleaseYmlReportsTheResolvedDigestAndRevision_ThenTheRequestStarts", async () => {
+    const requests = new InMemoryReleaseRequestStore();
+    const s = setup(undefined, undefined, requests);
+    const built = await idOf(await s.start(undefined, { imageDigest: PROMOTED }));
+    await s.finish(built, { status: "succeeded", revision: "control-plane-00041-old" });
+    const request = await asked(requests, { action: "rollback" });
+
+    const started = await s.start(release(), {
+      imageDigest: `sha256:${"e".repeat(64)}`,
+      environment: "prod",
+      kind: "rollback",
+      request: request.id,
+      revision: "control-plane-00041-old",
+    });
+    expect(started.status).toBe(201);
+    expect(await requests.get(request.id)).toMatchObject({ status: "started" });
   });
 
   it("GivenAReportNamingAnUnknownOrDifferentRequest_WhenItStarts_Then422AndNothingRecorded", async () => {
