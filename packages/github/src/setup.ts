@@ -26,6 +26,8 @@ export const APP_PERMISSIONS = {
   // ADR-0116 (Andy granted it by hand, runbook github-app.md §7); ADR-0202: baseline update PRs
   // write managed workflow files. A reconnect now asks for it too.
   workflows: "write",
+  // AI-1113 (ADR-0596): write answers the secrets check (runbook github-app.md §14).
+  deployments: "write",
 } as const;
 
 /**
@@ -33,7 +35,14 @@ export const APP_PERMISSIONS = {
  * branch moving queues sync runs; an App made before it needs the event ticked by hand
  * (runbook agent-runs.md).
  */
-export const APP_EVENTS = ["pull_request", "check_run", "workflow_run", "push"] as const;
+export const APP_EVENTS = [
+  "pull_request",
+  "check_run",
+  "workflow_run",
+  "push",
+  // AI-1113 (ADR-0596): the secrets check; an existing App needs it ticked by hand (github-app.md §14).
+  "deployment_protection_rule",
+] as const;
 
 /**
  * Suggested App name. App names are global on GitHub and can't match an existing account

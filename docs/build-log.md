@@ -42,4 +42,5 @@ Generated from tickets, never edited here (AI-148). Every ticket sits under a mi
 - AI-876, AI-878, AI-879, AI-881, AI-1144: per project with previews, runbook `preview-check.md`: apply the identity, create the `preview-check` environment, set `PREVIEW_SERVICE_URL`, then `PREVIEW_CHECK_SA` last.
 - AI-1060: apply `infra/control-plane` (1 to add: `codeHostCallDays` TTL).
 - AI-851: Merge queue ordered by dependencies and board order: the order logic (`queue-order.ts`) is wired into `merge-queue.ts`, `gate-service.ts` and `merge.ts` (kept paths: Andy merges).
+- AI-1113: Secrets check: grant the App Deployments write and the Deployment protection rule event (runbook `github-app.md` §14). Nothing uses it until AI-1114.
 - AI-888: Prove the gate catches a worse prompt: needs Andy's go-ahead to spend subscription quota (runbook `agent-evals.md`).

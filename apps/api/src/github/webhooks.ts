@@ -23,7 +23,6 @@ import {
   PrTouchesCheck,
   PullRequestTickets,
   ReleaseNoteRecorder,
-  projectForRepo,
   requiredChecksRunning,
   sessionPrsToOffer,
   type SystemReviewService,
@@ -51,6 +50,9 @@ import { gitHubQuotaLow } from "./call-meter";
 import { autoOffer, bounded, bumpCheck, hourlySweeps, writeCard } from "./webhook-bounded";
 import { leaseDeps, type LeaseDeps } from "./webhook-leases";
 import { ConnectedCodeHost } from "./connection";
+import { RepoIndex } from "./repo-index";
+export { REPO_INDEX_TTL_MS, RepoIndex } from "./repo-index";
+import { answerRunGateDelivery, RUN_GATE_EVENT } from "./run-gate";
 import { BASELINE_SOURCE } from "./registration";
 import { BaselineSettingsService } from "./baseline-settings";
 import { NewProjectSetup } from "./new-project-setup";
@@ -72,8 +74,6 @@ export const WEBHOOK_PATH = "/webhooks/github";
 export const MAX_WEBHOOK_BYTES = 1024 * 1024;
 /** Signed deliveries per instance per minute (bounds Firestore work); max 2 instances (ADR-0028). */
 export const WEBHOOK_RATE_LIMIT = 300;
-/** How long the repo → project map is reused; a new registration applies within this time. */
-export const REPO_INDEX_TTL_MS = 60_000;
 
 /** AI-884: `onPullRequestForEvals` starts a task eval run on a platform PR (`EvalRunDeps`). */
 export interface WebhookDeps extends EvalRunDeps, LeaseDeps {
@@ -198,25 +198,6 @@ function log(
   fields: Record<string, unknown> = {},
 ) {
   console.log(JSON.stringify({ severity, message, component: "github-webhook", ...fields }));
-}
-
-/** Caches the project list briefly so a burst of deliveries costs one Firestore list. */
-export class RepoIndex {
-  private projects: Project[] = [];
-  private loadedAt = -Infinity;
-
-  constructor(
-    private readonly tracker: WorkTracker,
-    private readonly now: () => number = Date.now,
-  ) {}
-
-  async projectFor(repo: string): Promise<Project | null> {
-    if (this.now() - this.loadedAt >= REPO_INDEX_TTL_MS) {
-      this.projects = await this.tracker.listProjects();
-      this.loadedAt = this.now();
-    }
-    return projectForRepo(this.projects, repo);
-  }
 }
 
 export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): void {
@@ -556,6 +537,10 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
         return c.json({ error: "missing or invalid delivery id" }, 400);
       }
       if (event === "ping") return c.json({ result: "pong" }, 200);
+      if (event === RUN_GATE_EVENT) {
+        const { status, body } = await answerRunGateDelivery(deps.codeHost, repos, raw, deliveryId);
+        return c.json(body, status);
+      }
       if (!isRecordedEvent(event)) {
         log("INFO", "webhook event ignored", { event, deliveryId });
         return c.json({ result: "ignored", reason: "event" }, 202);
