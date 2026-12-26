@@ -62,6 +62,13 @@ const SETTING_WRITES: [RegExp, RepoSettingMethod[]][] = [
   [new RegExp(`^environments/${AGENT_TOKEN_ENVIRONMENT}/deployment-branch-policies$`), ["POST"]],
   // AI-1268 (ADR-0608): the `review` environment, created with no branch rule.
   [new RegExp(`^environments/${REVIEW_TOKEN_ENVIRONMENT}$`), ["PUT"]],
+  // AI-1273 (ADR-0596): the App's secrets check as both token environments' protection rule.
+  [
+    new RegExp(
+      `^environments/(${AGENT_TOKEN_ENVIRONMENT}|${REVIEW_TOKEN_ENVIRONMENT})/deployment_protection_rules$`,
+    ),
+    ["POST"],
+  ],
 ];
 
 /** Fields an environment PUT may carry: the branch rule, and protections kept as they were. */
@@ -83,6 +90,18 @@ function assertEnvironmentWrite(subpath: string, body: unknown): void {
   }
   const b = body as Record<string, unknown>;
   // AI-1268: `review` is only created, empty: no branch rule, no protection to weaken.
+  // AI-1273: a protection rule names one App by its id, nothing else.
+  if (subpath.endsWith("/deployment_protection_rules")) {
+    const id = b.integration_id;
+    if (
+      Object.keys(b).join(",") !== "integration_id" ||
+      !Number.isInteger(id) ||
+      (id as number) < 1
+    ) {
+      throw new Error("a protection rule write names one App id only");
+    }
+    return;
+  }
   if (subpath === `environments/${REVIEW_TOKEN_ENVIRONMENT}`) {
     if (Object.keys(b).length !== 0) throw new Error("the review environment is created empty");
     return;

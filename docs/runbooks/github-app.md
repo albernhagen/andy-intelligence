@@ -160,9 +160,10 @@ The control plane decides whether a workflow job may read a gated environment's 
 2. **Repository permissions** → **Deployments** → **Read and write**.
 3. **Subscribe to events** → tick **Deployment protection rule**. **Save changes**.
 4. Accept the new permission on the installation (as §7 step 3).
-5. Check: repo → **Settings** → **Environments** → any environment → **Deployment protection rules** lists `andy-intelligence-control` as an app you can enable. Don't enable it yet; AI-1114 does that with the secrets move.
+5. Check: repo → **Settings** → **Environments** → any environment → **Deployment protection rules** lists `andy-intelligence-control` as an app you can enable.
+6. AI-1273: managed repos get the App enabled on `agent` and `review` at their next platform files merge. This repo is set up by hand (the App never writes its own settings): **Settings** → **Environments** → `agent` → **Deployment protection rules** → tick `andy-intelligence-control` → **Save protection rules**; then the same on `review`. Check: the next PR's `security-review` job shows "Andy Intelligence secrets check" on its run page.
 
-To revoke, set Deployments back to **No access** and untick the event. A job in an environment that still lists the App then waits until GitHub times it out (30 days).
+To revoke, untick the App on each environment first, then set Deployments back to **No access** and untick the event. A job in an environment that still lists the App waits until GitHub times it out (30 days). If the control plane misses a delivery, the job waits the same way: redeliver it from the App's **Advanced** → **Recent Deliveries**.
 
 ## Troubleshooting
 
