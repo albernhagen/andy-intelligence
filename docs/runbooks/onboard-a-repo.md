@@ -196,13 +196,13 @@ npx -y github:albernhagen/andy-intelligence#$SHA apply albernhagen/andy-intellig
 
 Check on the next Dependabot PR:
 
-| Dependabot PR                                             | Expected                                                                                                                                                                    |
-| --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| npm patch, or minor of a 1.0+ package                     | `dependabot-auto-merge` job enables auto-merge; GitHub squash-merges after the required checks pass; `Deploy control plane` starts no deploy job for that merge (bot actor) |
-| Major, 0.x minor, GitHub Actions, or a Terraform provider | Job logs "… merged by hand"; the PR waits for you                                                                                                                           |
-| Any                                                       | No review request: CODEOWNERS lists only the kept paths (§1b). A GitHub Actions bump touches `.github/**`: run the §1b cause check on it                                    |
+| Dependabot PR                                             | Expected                                                                                                                                                      |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| npm patch, or minor of a 1.0+ package                     | `dependabot-auto-merge` job enables auto-merge; GitHub squash-merges after the required checks pass; `Deploy` starts no deploy job for that merge (bot actor) |
+| Major, 0.x minor, GitHub Actions, or a Terraform provider | Job logs "… merged by hand"; the PR waits for you                                                                                                             |
+| Any                                                       | No review request: CODEOWNERS lists only the kept paths (§1b). A GitHub Actions bump touches `.github/**`: run the §1b cause check on it                      |
 
-Your next merge deploys the update. If `Deploy control plane` did deploy the bot's merge, note it in the build log: the `deploy.yml` guard failed.
+Your next merge deploys the update. If `Deploy` did deploy the bot's merge, note it in the build log: the `deploy.yml` guard failed.
 
 Managed repos get both with the next baseline tag (§4: Update a repo to a newer baseline).
 

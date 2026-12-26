@@ -201,13 +201,13 @@ describe("release.yml as written", () => {
     expect(RELEASE).toContain(
       "group: ${{ github.ref == 'refs/heads/main' && format('deploy-{0}', inputs.environment) || format('off-main-{0}', github.run_id) }}\n  cancel-in-progress: false",
     );
-    expect(DEPLOY).toMatch(
-      /concurrency:\n {2}group: deploy-prod\b[^\n]*\n {2}cancel-in-progress: false/,
+    expect(DEPLOY).toContain(
+      "group: ${{ vars.GCP_DEV_WIF_PROVIDER != '' && 'deploy-dev' || 'deploy-prod' }}\n  cancel-in-progress: false",
     );
   });
 
   it("GivenTheSteps_WhenOrdered_ThenInputsAndExistenceAreCheckedBeforeTrafficOrARecordChanges", () => {
-    const order = ["inputs", "auth", "check", "report-start", "gate", "promote", "rollback"].map(
+    const order = ["config", "auth", "check", "report-start", "gate", "promote", "rollback"].map(
       (id) => step(RELEASE, id).at,
     );
     expect([...order].sort((a, b) => a - b)).toEqual(order);
@@ -217,7 +217,7 @@ describe("release.yml as written", () => {
     expect(step(RELEASE, "promote").text).toContain("@${{ steps.check.outputs.image-digest }}");
     expect(step(RELEASE, "rollback").text).toContain("uses: ./platform/actions/cloud-run-rollback");
     expect(step(RELEASE, "report-start").text).toMatch(
-      /kind: \$\{\{ steps\.inputs\.outputs\.action \}\}/,
+      /kind: \$\{\{ steps\.config\.outputs\.action \}\}/,
     );
   });
 
@@ -244,14 +244,14 @@ describe("release.yml as written", () => {
   it("GivenAPromoteTheControlPlaneRefused_WhenTheGateRuns_ThenTheRunStopsBeforeTraffic", () => {
     const gate = step(RELEASE, "gate").text;
     expect(gate).toContain(
-      "if: steps.inputs.outputs.action == 'promote' && steps.report-start.outputs.refused == 'true'",
+      "if: steps.config.outputs.action == 'promote' && steps.report-start.outputs.refused == 'true'",
     );
     expect(gate).toContain("exit 1");
   });
 
   it("GivenTrafficMovedButACheckFailed_WhenFinished_ThenTheReportNamesWhatServes", () => {
     expect(RELEASE).toContain(
-      "revision: ${{ steps.rollback.outputs.pinned == 'true' && steps.inputs.outputs.revision || steps.promote.outputs.promoted == 'true' && steps.promote.outputs.candidate || '' }}",
+      "revision: ${{ steps.rollback.outputs.pinned == 'true' && steps.config.outputs.revision || steps.promote.outputs.promoted == 'true' && steps.promote.outputs.candidate || '' }}",
     );
     expect(read("platform/actions/cloud-run-rollback/action.yml")).toContain(
       "value: ${{ steps.pin.outcome == 'success' }}",
