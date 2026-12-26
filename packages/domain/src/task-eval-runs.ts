@@ -137,7 +137,24 @@ const READ_FROM_HEAD: ReadonlyMap<string, string> = new Map(
 );
 
 /**
- * AI-884: whether a PR run would test the PR's change: it changed a file in `READ_FROM_HEAD`.
+ * AI-1135: the agent rules every case's agent reads: `AGENTS.md` at the root or in any folder
+ * (`CLAUDE.md` is a symlink to it). The executor lays the PR head's copies over a platform-repo
+ * case's checkout, so a change to one is read by every case on the platform repo.
+ */
+const AGENT_RULES = /(^|\/)AGENTS\.md$/;
+
+/** The procedures a changed path is read for: its own, or every case's for agent rules. */
+function proceduresOfPath(path: string): readonly string[] {
+  const name = READ_FROM_HEAD.get(path);
+  if (name) return [name];
+  return AGENT_RULES.test(path)
+    ? TaskEvalStep.options.flatMap((step) => CASE_PROCEDURES[step])
+    : [];
+}
+
+/**
+ * AI-884: whether a PR run would test the PR's change: it changed a file in `READ_FROM_HEAD`
+ * or agent rules (`AGENT_RULES`, AI-1135).
  * False also for a listing cut short: the change can't be shown to be read.
  */
 export function changeReadFromHead(files: Listing<ChangedFile>): boolean {
@@ -154,8 +171,7 @@ export function proceduresReadFromHead(files: Listing<ChangedFile>): ReadonlySet
   const names = new Set<string>();
   for (const f of files.items) {
     for (const path of [f.path, f.previousPath]) {
-      const name = path === null ? undefined : READ_FROM_HEAD.get(path);
-      if (name) names.add(name);
+      for (const name of path === null ? [] : proceduresOfPath(path)) names.add(name);
     }
   }
   return names;

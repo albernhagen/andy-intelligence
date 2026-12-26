@@ -169,8 +169,9 @@ async function prRefusal(
   if (!SHA.test(pr.headSha)) return { refusal: "the PR's head isn't a commit id" };
   if (!deps.codeHost) return { refusal: "the code host isn't connected" };
   const files = await deps.codeHost.listChangedFiles(deps.repo, pr.number);
-  // AI-1154 (ADR-0482): a run reads only the replayed steps' procedures and schemas from the
-  // head, so a PR changing none of them would measure main's; a listing cut short still runs.
+  // AI-1154 (ADR-0482): a run reads only the replayed steps' procedures and schemas (and, since
+  // AI-1135, agent rules) from the head, so a PR changing none of them would measure main's; a
+  // listing cut short still runs.
   if (files.complete && !changeReadFromHead(files)) {
     // AI-885: the check passes, so it can be required on every PR. Posted once per head: each
     // post adds a check run, and a reopen or a redelivered webhook would pile them up.

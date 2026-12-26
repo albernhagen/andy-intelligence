@@ -244,6 +244,13 @@ describe("proceduresReadFromHead (AI-1136)", () => {
     expect(proceduresReadFromHead(files(["platform/procedures/review.md"]))!.size).toBe(0);
   });
 
+  it("GivenChangedAgentRules_WhenRead_ThenEveryCaseReadsThem", () => {
+    const every = ["build", "refine", "fix", "adversarial-review", "security-review"];
+    expect(new Set(proceduresReadFromHead(files(["AGENTS.md"])))).toEqual(new Set(every));
+    expect(new Set(proceduresReadFromHead(files(["infra/AGENTS.md"])))).toEqual(new Set(every));
+    expect(proceduresReadFromHead(files(["docs/AGENTS.md.bak", "XAGENTS.md"]))!.size).toBe(0);
+  });
+
   it("GivenAListingCutShort_WhenRead_ThenUnknown", () => {
     expect(proceduresReadFromHead(files(["platform/procedures/build.md"], false))).toBeNull();
   });

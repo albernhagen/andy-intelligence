@@ -773,6 +773,60 @@ jobs:
           key: ui-screens-${{ github.sha }}
           restore-keys: ui-screens-
 
+      # AI-1135: an eval run of a platform PR or branch (PROCEDURE_SHA) also measures its agent
+      # rules. On a platform-repo case, every `AGENTS.md` at that commit (root or any folder;
+      # `CLAUDE.md` links to the root one) is laid over the case's checkout, and one the commit
+      # deleted is removed, before the agent starts. Read as data from the same repo's commit, as
+      # the procedure is; the paths go to `agent-rules.paths` so the change collected below never
+      # carries them (the profile already denies the agent editing the root one). Fails closed,
+      # like the procedure: a run must not score main's rules as the PR's.
+      - name: Lay the commit's agent rules over the checkout (eval)
+        if: steps.mode.outputs.skip_agent != 'true' && needs.context.outputs.eval_sha != '' && needs.context.outputs.procedure_sha != '' && needs.context.outputs.procedure_sha != needs.context.outputs.platform_sha && github.repository == 'albernhagen/andy-intelligence'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROCEDURE_SHA: ${{ needs.context.outputs.procedure_sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          git() { command git -c core.hooksPath=/dev/null -c core.fsmonitor=false "$@"; }
+          fail() { echo "::error title=claude-executor::$1"; exit 1; }
+          list="$RUNNER_TEMP/agent-rules.paths"
+          : > "$list"
+          tree=$(gh api "repos/$REPO/git/trees/$PROCEDURE_SHA?recursive=1") \
+            || fail "Couldn't list the agent rules at $PROCEDURE_SHA for this eval task."
+          [ "$(jq -r '.truncated' <<<"$tree")" = false ] \
+            || fail "The file list at $PROCEDURE_SHA was cut short; its agent rules can't be read."
+          valid='^([A-Za-z0-9_.-]+/)*AGENTS\.md$'
+          at_head=$(jq -r '.tree[] | select(.type == "blob" and .mode != "120000") | .path | select(test("(^|/)AGENTS\\.md$"))' <<<"$tree")
+          at_base=$(git ls-files | grep -E '(^|/)AGENTS\.md$' || true)
+          laid=0 removed=0
+          while IFS= read -r path; do
+            [ -n "$path" ] || continue
+            [[ "$path" =~ $valid ]] && [[ "/$path/" != */../* ]] && [[ "/$path/" != */./* ]] \
+              || fail "Refusing the agent rules path '$path' at $PROCEDURE_SHA."
+            dir=$(dirname -- "$path")
+            # The checkout is the case's own commit (no agent has run): a folder that is a link
+            # there is refused rather than followed.
+            if [ "$dir" != . ]; then
+              [ ! -L "$dir" ] || fail "Refusing $path: its folder is a link."
+              mkdir -p -- "$dir"
+            fi
+            [ ! -L "$path" ] || rm -f -- "$path"
+            curl -fsS --retry 2 --max-time 30 -o "$path" \
+              "https://raw.githubusercontent.com/$REPO/$PROCEDURE_SHA/$path" \
+              || fail "Couldn't read $path at $PROCEDURE_SHA for this eval task."
+            printf '%s\n' "$path" >> "$list"
+            laid=$((laid + 1))
+          done <<<"$at_head"
+          while IFS= read -r path; do
+            [ -n "$path" ] || continue
+            grep -qxF -- "$path" <<<"$at_head" && continue
+            rm -f -- "$path"
+            printf '%s\n' "$path" >> "$list"
+            removed=$((removed + 1))
+          done <<<"$at_base"
+          echo "Agent rules from $PROCEDURE_SHA: $laid laid over the checkout, $removed removed."
+
       # AI-729 (ADR-0250): the step's procedure and result schema at the commit the control plane
       # was built from, so the result the agent returns is the one the control plane checks, even
       # while a newer merge waits to deploy (Dec 9: three refine results lost to a field main had
@@ -925,6 +979,14 @@ jobs:
             node "$RUNNER_TEMP/platform/scripts/executor-publish.mjs" drop-placeholders \
             || fail "Couldn't collect the change (dropping sandbox placeholders failed)."
           git add -A || fail "Couldn't collect the change (git add failed)."
+          # AI-1135: the agent rules an eval laid over the checkout are the run's input, not the
+          # agent's change: back to the base commit's in the index (an eval change is graded, never
+          # published).
+          rules="$RUNNER_TEMP/agent-rules.paths"
+          if [ -s "$rules" ]; then
+            tr '\n' '\0' < "$rules" | xargs -0 git reset -q HEAD -- \
+              || fail "Couldn't collect the change (setting the laid agent rules aside failed)."
+          fi
           # AI-652: deletions leave as a path list, not in the patch: a binary patch carries a
           # deleted file's whole content (MEDI-12 deleted a 29.6 MB binary: a 23 MB patch). The
           # publish step removes the listed paths under the same protected-path checks.
