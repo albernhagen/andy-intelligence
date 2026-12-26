@@ -115,6 +115,8 @@ describe("assertSettingWrite (AI-429)", () => {
     ],
     ["POST", "environments/agent/deployment-branch-policies", { name: "main", type: "branch" }],
     ["PUT", "environments/review", {}],
+    ["POST", "environments/agent/deployment_protection_rules", { integration_id: 42 }],
+    ["POST", "environments/review/deployment_protection_rules", { integration_id: 42 }],
   ])("GivenTheBaselineWrite%s %s_WhenChecked_ThenAccepted", (method, subpath, body) => {
     expect(() => assertSettingWrite(method, subpath, body)).not.toThrow();
   });
@@ -133,6 +135,8 @@ describe("assertSettingWrite (AI-429)", () => {
     ["PUT", "environments/agent/secrets/X"],
     ["POST", "environments/review/deployment-branch-policies"],
     ["DELETE", "environments/review"],
+    ["POST", "environments/production/deployment_protection_rules"],
+    ["DELETE", "environments/agent/deployment_protection_rules/1"],
   ])("GivenTheWrite%s %s_WhenChecked_ThenRefused", (method, subpath) => {
     expect(() => assertSettingWrite(method, subpath, {})).toThrow(/not allowed|unsafe/);
   });
@@ -203,6 +207,15 @@ describe("assertSettingWrite agent environment (AI-564)", () => {
   ])("GivenAnEnvironmentPutWith%s_WhenChecked_ThenRefused", (_, body) => {
     expect(() => assertSettingWrite("PUT", "environments/agent", body)).toThrow();
   });
+
+  it.each([{}, { integration_id: "42" }, { integration_id: 0 }, { integration_id: 42, x: 1 }])(
+    "GivenTheProtectionRuleBody%o_WhenChecked_ThenRefused",
+    (body) => {
+      expect(() =>
+        assertSettingWrite("POST", "environments/review/deployment_protection_rules", body),
+      ).toThrow(/one App id/);
+    },
+  );
 
   it("GivenAReviewEnvironmentPutWithAnyField_WhenChecked_ThenRefused", () => {
     expect(() => assertSettingWrite("PUT", "environments/review", { wait_timer: 0 })).toThrow(

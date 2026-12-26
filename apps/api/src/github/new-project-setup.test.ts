@@ -350,3 +350,119 @@ describe("NewProjectSetup (AI-564)", () => {
     expect(host.settingWrites).toEqual([]);
   });
 });
+
+describe("NewProjectSetup secrets check rule (AI-1273)", () => {
+  let host: InMemoryCodeHost;
+  let tracker: InMemoryWorkTracker;
+  let project: Project;
+  const RULES = (env: string) => `environments/${env}/deployment_protection_rules`;
+
+  beforeEach(async () => {
+    host = new InMemoryCodeHost([repo(BASELINE_SOURCE), repo(WEB)]);
+    tracker = new InMemoryWorkTracker();
+    project = await tracker.createProject({ name: "Web", key: "WEB", repos: [WEB] });
+    host.settings.set(`${KEY}#${ENV}`, {
+      status: 200,
+      data: { deployment_branch_policy: { custom_branch_policies: true } },
+    });
+    host.settings.set(`${KEY}#${POLICIES}`, {
+      status: 200,
+      data: { branch_policies: [{ name: "main", type: "branch" }] },
+    });
+    host.settings.set(`${KEY}#environments/review`, { status: 200, data: {} });
+  });
+
+  const setup = (appId: string | null) =>
+    new NewProjectSetup(host, tracker, { settings: settingsOk, appId: async () => appId });
+
+  it("GivenNoRuleOnEitherEnvironment_WhenSetUp_ThenTheAppIsAddedToBoth", async () => {
+    for (const env of ["agent", "review"]) {
+      host.settings.set(`${KEY}#${RULES(env)}`, {
+        status: 200,
+        data: { custom_deployment_protection_rules: [{ app: { id: 7 } }] },
+      });
+    }
+
+    const out = await setup("42").baselineMerged(project, WEB, "baseline/abc1234");
+
+    expect(out).toMatchObject({ result: "applied", environment: "set" });
+    expect(host.settingWrites).toEqual([
+      { key: `POST ${KEY}#${RULES("agent")}`, body: { integration_id: 42 } },
+      { key: `POST ${KEY}#${RULES("review")}`, body: { integration_id: 42 } },
+    ]);
+  });
+
+  it("GivenTheAppAlreadyListed_WhenSetUp_ThenNothingIsWritten", async () => {
+    for (const env of ["agent", "review"]) {
+      host.settings.set(`${KEY}#${RULES(env)}`, {
+        status: 200,
+        data: { custom_deployment_protection_rules: [{ app: { id: 42 } }] },
+      });
+    }
+
+    const out = await setup("42").baselineMerged(project, WEB, "baseline/abc1234");
+
+    expect(out).toMatchObject({ result: "applied", environment: "ok" });
+    expect(host.settingWrites).toEqual([]);
+  });
+
+  it("GivenNoAppId_WhenSetUp_ThenTheRuleStepIsSkipped", async () => {
+    const out = await setup(null).baselineMerged(project, WEB, "baseline/abc1234");
+
+    expect(out).toMatchObject({ result: "applied", environment: "ok" });
+    expect(host.settingReads.some((r) => r.includes("deployment_protection_rules"))).toBe(false);
+  });
+
+  it("GivenTheRulesReadRefused_WhenSetUp_ThenRefusedNamingTheStep", async () => {
+    host.settings.set(`${KEY}#${RULES("agent")}`, { status: 403, data: null });
+
+    const out = await setup("42").baselineMerged(project, WEB, "baseline/abc1234");
+
+    expect(out).toMatchObject({ result: "refused" });
+    expect(JSON.stringify(out)).toContain("agent's protection rules: HTTP 403");
+  });
+
+  it.each([404, 422])(
+    "GivenNoCustomRulesOnTheRepo%s_WhenSetUp_ThenAppliedWithoutTheRule",
+    async (status) => {
+      host.settings.set(`${KEY}#${RULES("agent")}`, { status, data: null });
+      host.settings.set(`${KEY}#${RULES("review")}`, { status, data: null });
+
+      const out = await setup("42").baselineMerged(project, WEB, "baseline/abc1234");
+
+      expect(out).toMatchObject({ result: "applied", environment: "ok" });
+    },
+  );
+
+  it("GivenTheRuleWriteAnswers422_WhenSetUp_ThenFailedNamingTheStep", async () => {
+    for (const env of ["agent", "review"]) {
+      host.settings.set(`${KEY}#${RULES(env)}`, {
+        status: 200,
+        data: { custom_deployment_protection_rules: [] },
+      });
+    }
+    host.writeAnswers.set(`${KEY}#${RULES("agent")}`, { status: 422, data: null });
+
+    const out = await setup("42").baselineMerged(project, WEB, "baseline/abc1234");
+
+    expect(out).toMatchObject({ result: "failed" });
+    expect(JSON.stringify(out)).toContain("add the secrets check to agent: HTTP 422");
+  });
+
+  it("GivenOnlyAgentListed_WhenSetUpAgainAfterAFailure_ThenOnlyReviewIsWritten", async () => {
+    host.settings.set(`${KEY}#${RULES("agent")}`, {
+      status: 200,
+      data: { custom_deployment_protection_rules: [{ app: { id: 42 } }] },
+    });
+    host.settings.set(`${KEY}#${RULES("review")}`, {
+      status: 200,
+      data: { custom_deployment_protection_rules: [] },
+    });
+
+    await setup("42").baselineMerged(project, WEB, "baseline/abc1234");
+
+    expect(host.settingWrites).toEqual([
+      { key: `POST ${KEY}#${RULES("review")}`, body: { integration_id: 42 } },
+    ]);
+  });
+});

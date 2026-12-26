@@ -758,11 +758,9 @@ export const publicRoutes: RouteModule = (app, s) => {
         s.settingsRetry,
       ).rollOut(sha, tag),
     onBaselinePrMerged: (project, repo, headRef) =>
-      new NewProjectSetup(new ConnectedCodeHost(connection), s.tracker).baselineMerged(
-        project,
-        repo,
-        headRef,
-      ),
+      new NewProjectSetup(new ConnectedCodeHost(connection), s.tracker, {
+        appId: async () => (await connection.get())?.appId ?? null,
+      }).baselineMerged(project, repo, headRef),
     onBaselineSourceMoved: () => s.baselineDrift.autoUpdate(),
     onDefaultBranchMerge: defaultBranchMergeFollowUps(s, connection),
     onUpdatePrClosed: ({ repo, budgetMs }) => {
