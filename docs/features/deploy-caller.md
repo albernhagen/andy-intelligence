@@ -8,6 +8,8 @@ Repo variables, from `infra/modules/project-env` (`GCP_*` prod, `GCP_DEV_*` dev;
 
 **PR previews:** `preview.yml`, same baseline and variables: [`pr-previews.md`](pr-previews.md).
 
+**The control plane too (AI-441):** this repo's own `deploy.yml` and `release.yml` are the template files byte for byte (a test fails if they differ), with its values in repo variables ([runbook](../runbooks/deploy-and-rollback.md) §0). Every build passes `PLATFORM_SHA` (the commit, on `main` only): the control plane reads it, and a Dockerfile without that `ARG` ignores it.
+
 **How it works:** the baseline adds `deploy.yml` and `release.yml` to a `cloud-run` project. They are GitHub workflows: `deploy.yml` runs on push to `main` and `release.yml` runs when the control plane dispatches a promote or rollback, both reading repo variables.
 
 **How to use:** `npx -y github:albernhagen/andy-intelligence#v1.6.2 files <owner/repo> --deploy-kind cloud-run`, then set the variables ([runbook](../runbooks/project-env.md) "After")

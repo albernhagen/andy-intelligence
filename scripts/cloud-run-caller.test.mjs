@@ -260,13 +260,6 @@ describe("template release.yml meets the release contract (ADR-0114)", () => {
       "keep-tag-prefix: ${{ steps.config.outputs.environment == 'prod' && 'release-' || '' }}",
     );
   });
-
-  it("GivenControlPlaneRelease_WhenCompared_ThenTheStepsAreTheSame", () => {
-    const ids = (text) => [...text.matchAll(/^ {6}- id: ([\w-]+)$/gm)].map((m) => m[1]);
-    const ours = ids(RELEASE).filter((id) => id !== "config");
-    const theirs = ids(read(".github/workflows/release.yml")).filter((id) => id !== "inputs");
-    expect(ours).toEqual(theirs);
-  });
 });
 
 describe("template deploy.yml keeps what prod runs (AI-389: M6.23)", () => {
@@ -281,17 +274,19 @@ describe("template deploy.yml keeps what prod runs (AI-389: M6.23)", () => {
   });
 });
 
-describe("control-plane workflows keep what prod runs (AI-389: M6.23)", () => {
-  it("GivenTheControlPlaneDeploy_WhenRead_ThenItDeploysByDigestAndTagsRelease", () => {
-    const deploy = read(".github/workflows/deploy.yml");
-    const step = deploy.slice(deploy.indexOf("- id: deploy"));
-    expect(step).toContain("control-plane@${{ steps.build.outputs.digest }}");
-    expect(step).toContain("keep-tag-prefix: release-");
-  });
+// AI-441: the control plane deploys the way managed projects do, from one source, so the two
+// copies can't drift. Change the template; copy it over.
+describe("control-plane workflows are the template's (AI-441)", () => {
+  it.each(["deploy.yml", "release.yml"])(
+    "GivenTheControlPlane%s_WhenCompared_ThenItIsTheTemplateByteForByte",
+    (file) => {
+      expect(read(`.github/workflows/${file}`)).toBe(read(`template/.github/workflows/${file}`));
+    },
+  );
 
-  it("GivenTheControlPlaneRelease_WhenRead_ThenOnlyAProdPromoteTagsRelease", () => {
-    expect(read(".github/workflows/release.yml")).toContain(
-      "keep-tag-prefix: ${{ steps.inputs.outputs.environment == 'prod' && 'release-' || '' }}",
+  it("GivenTheDeployBuild_WhenRead_ThenItPassesPlatformShaOnMainOnly", () => {
+    expect(DEPLOY).toContain(
+      "PLATFORM_SHA=${{ github.ref == 'refs/heads/main' && github.sha || '' }}",
     );
   });
 });

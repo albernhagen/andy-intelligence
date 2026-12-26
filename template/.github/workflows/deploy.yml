@@ -4,7 +4,8 @@ name: Deploy
 # Managed: the baseline rewrites this file, so change it there. On push to main: build the image
 # once, push it to the first environment's registry (dev, or prod without one), deploy it with a
 # no-traffic revision, smoke test, then traffic (ADR-0076), and report the deployment to the control
-# plane. Repo variables: docs/features/deploy-caller.md in andy-intelligence.
+# plane. Repo variables: docs/features/deploy-caller.md in andy-intelligence. The control plane's
+# own .github/workflows/deploy.yml is this file, byte for byte (AI-441).
 on:
   push:
     branches: [main]
@@ -106,7 +107,12 @@ jobs:
       - id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
-          build-args: APT_REFRESH=${{ steps.apt-refresh.outputs.date }}
+          # PLATFORM_SHA (AI-729): the commit this image is built from, on main only. The control
+          # plane reads it (agent tasks use procedures and result schemas at that commit); a
+          # Dockerfile without the ARG ignores it.
+          build-args: |
+            APT_REFRESH=${{ steps.apt-refresh.outputs.date }}
+            PLATFORM_SHA=${{ github.ref == 'refs/heads/main' && github.sha || '' }}
           context: .
           push: true
           tags: ${{ steps.config.outputs.image }}:${{ github.sha }}

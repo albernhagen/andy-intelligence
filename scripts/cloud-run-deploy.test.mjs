@@ -126,13 +126,6 @@ describe("assertions before and after promotion", () => {
 });
 
 /** The `key: |` block literal under the step that uses `action`, as the action receives it. */
-function blockInput(workflow, action, key) {
-  const step = workflow.slice(workflow.indexOf(`uses: ${action}`));
-  const match = new RegExp(`\\n(\\s+)${key}: \\|\\n((?:\\1  .*\\n)+)`).exec(step);
-  if (!match) throw new Error(`no ${key} block`);
-  return match[2].replace(new RegExp(`^${match[1]}  `, "gm"), "");
-}
-
 describe("smoke check inputs", () => {
   it.each([
     ["/health 200", [{ path: "/health", status: 200 }]],
@@ -172,49 +165,52 @@ describe("smoke check inputs", () => {
   });
 });
 
-// AI-206: M6.17 moved these checks out of the script into the control plane's workflows. The lists
-// below are what the script hard-coded before; the workflows' inputs must still produce them.
-describe.each([".github/workflows/deploy.yml", ".github/workflows/release.yml"])(
-  "the control plane's smoke checks in %s",
-  (file) => {
-    const workflow = readFileSync(file, "utf8");
-    const action = "./platform/actions/cloud-run-safe-deploy";
-    const checks = smokeChecks({
-      publicHost: blockInput(workflow, action, "smoke-checks"),
-      otherHosts: blockInput(workflow, action, "smoke-checks-other-hosts"),
-    });
+// AI-206: M6.17 moved these checks out of the script; AI-441 moved the control plane's into repo
+// variables. The lists below are what the script hard-coded before; the values the runbook tells
+// Andy to set must still produce them.
+function runbookVariable(name) {
+  const text = readFileSync("docs/runbooks/deploy-and-rollback.md", "utf8");
+  const match = new RegExp(`<!-- ${name} -->\\n\\n\`\`\`text\\n([\\s\\S]*?)\`\`\`\\n`).exec(text);
+  if (!match) throw new Error(`no ${name} block in the runbook`);
+  return match[1];
+}
 
-    it("GivenPublicUrlSet_WhenCandidateChecks_ThenApiMeIsRefusedByHostGuard", () => {
-      expect(candidateChecks({ taggedUrl: "https://t", publicUrl: "https://ai" }, checks)).toEqual([
-        { url: "https://t/health", status: 200 },
-        { url: "https://t/api/me", status: 404 },
-      ]);
-    });
+describe("the control plane's smoke checks (repo variables, runbook deploy-and-rollback §0)", () => {
+  const checks = smokeChecks({
+    publicHost: runbookVariable("DEPLOY_SMOKE_CHECKS"),
+    otherHosts: runbookVariable("DEPLOY_SMOKE_CHECKS_OTHER_HOSTS"),
+  });
 
-    it("GivenNoPublicUrl_WhenCandidateChecks_ThenApiMeReachesAuth", () => {
-      expect(candidateChecks({ taggedUrl: "https://t", publicUrl: "" }, checks)).toEqual([
-        { url: "https://t/health", status: 200 },
-        { url: "https://t/api/me", status: 401 },
-      ]);
-    });
+  it("GivenPublicUrlSet_WhenCandidateChecks_ThenApiMeIsRefusedByHostGuard", () => {
+    expect(candidateChecks({ taggedUrl: "https://t", publicUrl: "https://ai" }, checks)).toEqual([
+      { url: "https://t/health", status: 200 },
+      { url: "https://t/api/me", status: 404 },
+    ]);
+  });
 
-    it("GivenCustomDomain_WhenPublicChecks_ThenChecksBothHosts", () => {
-      expect(publicChecks({ publicUrl: "https://ai", runUrl: "https://r" }, checks)).toEqual([
-        { url: "https://ai/health", status: 200 },
-        { url: "https://ai/api/me", status: 401 },
-        { url: "https://r/health", status: 200 },
-        { url: "https://r/api/me", status: 404 },
-      ]);
-    });
+  it("GivenNoPublicUrl_WhenCandidateChecks_ThenApiMeReachesAuth", () => {
+    expect(candidateChecks({ taggedUrl: "https://t", publicUrl: "" }, checks)).toEqual([
+      { url: "https://t/health", status: 200 },
+      { url: "https://t/api/me", status: 401 },
+    ]);
+  });
 
-    it("GivenNoCustomDomain_WhenPublicChecks_ThenChecksRunUrlOnce", () => {
-      expect(publicChecks({ publicUrl: "", runUrl: "https://r" }, checks)).toEqual([
-        { url: "https://r/health", status: 200 },
-        { url: "https://r/api/me", status: 401 },
-      ]);
-    });
-  },
-);
+  it("GivenCustomDomain_WhenPublicChecks_ThenChecksBothHosts", () => {
+    expect(publicChecks({ publicUrl: "https://ai", runUrl: "https://r" }, checks)).toEqual([
+      { url: "https://ai/health", status: 200 },
+      { url: "https://ai/api/me", status: 401 },
+      { url: "https://r/health", status: 200 },
+      { url: "https://r/api/me", status: 404 },
+    ]);
+  });
+
+  it("GivenNoCustomDomain_WhenPublicChecks_ThenChecksRunUrlOnce", () => {
+    expect(publicChecks({ publicUrl: "", runUrl: "https://r" }, checks)).toEqual([
+      { url: "https://r/health", status: 200 },
+      { url: "https://r/api/me", status: 401 },
+    ]);
+  });
+});
 
 describe("runChecks", () => {
   const quiet = { delayMs: 0, log: () => {} };

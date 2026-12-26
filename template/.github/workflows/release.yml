@@ -4,7 +4,8 @@ name: Release
 # "The release contract every kind meets"); the control plane's own release.yml (AI-190: M6.11)
 # with its values read from repo variables. Managed: the baseline rewrites this file. Started only
 # by workflow_dispatch on main: by the control plane with its GitHub App token, or by hand from the
-# Actions tab. Inputs show in public run logs, so they carry no secrets.
+# Actions tab. Inputs show in public run logs, so they carry no secrets. The control plane's own
+# .github/workflows/release.yml is this file, byte for byte (AI-441).
 on:
   workflow_dispatch:
     inputs:
