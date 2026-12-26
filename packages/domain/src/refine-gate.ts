@@ -17,7 +17,7 @@ import {
 } from "@andy/contracts";
 import { capWords, checkDor, countOf, heldGaps, isEars } from "./dor";
 import { scoreFills } from "./scores";
-import { sessionRoute } from "./protected-route";
+import { deniedPathsNote, deniedTouches } from "./protected-route";
 import { closeSplitParent } from "./split-parent";
 import { splitToUpNext, takeParentsPlace } from "./split-up-next";
 import { linkSiblingBlockers } from "./sibling-links";
@@ -554,20 +554,18 @@ export class RefineGate {
     const open = (await this.tracker.listQuestions({ ticketId: ticket.id, status: "open" })).length;
     const dor = checkDor({ ...ticket, ...fills, refineAssumptions } as Ticket, open);
     const readyNow = open === 0 && dor.met;
-    const epic = ticket.parentId
-      ? await this.tracker.getTicket(ticket.projectId, ticket.parentId)
-      : null;
-    const session = refocus ? null : sessionRoute(ticket, fills, epic, readyNow, this.now());
+    // AI-1253: a ticket a build can't wholly edit stays the agent's; the notice says auto-build waits.
+    const denied =
+      refocus || ticket.type === "epic" ? [] : deniedTouches(fills.touches ?? ticket.touches);
     // ADR-0164: an epic's stage follows its tickets, so refine never moves it.
     const toReady = readyNow && ticket.type !== "epic";
-    const flag = session?.flag ?? this.readinessFlag(readyNow, open, dor.missing);
+    const flag = this.readinessFlag(readyNow, open, dor.missing);
     await this.tracker.updateTicket(
       ticket.projectId,
       ticket.id,
       {
         fields: {
           ...fills,
-          ...session?.fields,
           refineAssumptions,
           ...flag,
           dorStatus: dor.met ? "met" : "not_met",
@@ -581,8 +579,7 @@ export class RefineGate {
       chat?.actor ?? "system",
     );
     const notices = [capNotice(assumptions)];
-    // AI-1035: say in the result why the ticket goes to a session, not a build.
-    if (session) notices.push(session.note);
+    if (readyNow && denied.length > 0) notices.push(deniedPathsNote(denied));
     if (open === 0 && !dor.met) {
       notices.push(`The Ready checklist still misses: ${dor.missing.join(", ")}.`);
     }

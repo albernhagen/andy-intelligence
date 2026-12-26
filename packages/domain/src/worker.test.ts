@@ -1,12 +1,7 @@
 import { InMemoryWorkTracker, NEEDS_YOU_NOTE_MAX, type Ticket, type Worker } from "@andy/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { systemReasonOf } from "./needs-you-reason";
-import {
-  PROTECTED_ONLY_NOTE,
-  isSessionRouteFlag,
-  keptPathsNote,
-  keptTouches,
-} from "./protected-route";
+import { PROTECTED_ONLY_NOTE, isSessionRouteFlag, keptPathsNote } from "./protected-route";
 import { TicketService } from "./tickets";
 import { isDispatchable, resolveWorker, workerView } from "./worker";
 
@@ -120,7 +115,7 @@ describe("TicketService.setWorker", () => {
             size: "S",
             overrides: { assignee: "me" },
             needsAttention: true,
-            needsYouReason: systemReasonOf("todo", keptPathsNote(keptTouches(touches)), new Date()),
+            needsYouReason: systemReasonOf("todo", keptPathsNote(touches), new Date()),
           },
         },
         "system",

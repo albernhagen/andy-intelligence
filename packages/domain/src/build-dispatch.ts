@@ -28,7 +28,7 @@ import { dispatchQuotaLevel, quotaBrakeReached, subscriptionQuotaLevels } from "
 import type { EffectiveRouting } from "./route-resolver";
 import type { RouteFallback, RunService } from "./runs";
 import { readySkip } from "./next-up";
-import { keptPathsNote, keptTouches } from "./protected-route";
+import { deniedTouches } from "./protected-route";
 import { DomainError } from "./tickets";
 import { flagForAndy, flagStartFailed } from "./needs-you-reason";
 import { firstDispatchFailure } from "./start-refusal";
@@ -179,8 +179,13 @@ export class BuildDispatcher {
             maxSize: project.autoBuildMaxSize,
           });
         }
-        // AI-1035: flagged once with worker `me`; it is skipped as Andy's work after.
-        if (skip === "kept_paths") await this.flagKept(ticket);
+        // AI-1253: skipped, never flagged or given to Andy; the skip's reason says why.
+        if (skip === "denied_paths") {
+          log("INFO", "build waits: touches paths a build can't edit", {
+            ticket: ticket.key,
+            denied: deniedTouches(ticket.touches),
+          });
+        }
         continue;
       }
       const hold = await holds.reasonFor(ticket, tickets);
@@ -459,31 +464,6 @@ export class BuildDispatcher {
       return "build_cap";
     }
     return null;
-  }
-
-  /**
-   * AI-1035: a Ready ticket whose touches name a kept path goes to Needs-you with the paths and
-   * the next step. A failed write is logged; the ticket still doesn't build on this pass.
-   */
-  private async flagKept(ticket: Ticket): Promise<void> {
-    const kept = keptTouches(ticket.touches);
-    log("INFO", "build waits: touches kept paths", { ticket: ticket.key, kept });
-    try {
-      // The flag first: if its write fails, the ticket is still the agent's, so the next pass
-      // flags it again instead of leaving it Ready with no flag.
-      await this.flag(ticket, keptPathsNote(kept), "todo");
-      // Then worker `me`, as refine's sessionRoute sets: one flag settles it, so clearing the
-      // flag doesn't bring the same flag back on the next pass.
-      const flagged = (await this.tracker.getTicket(ticket.projectId, ticket.id)) ?? ticket;
-      await this.tracker.updateTicket(
-        ticket.projectId,
-        ticket.id,
-        { fields: { overrides: { ...flagged.overrides, assignee: "me" } } },
-        "system",
-      );
-    } catch (err) {
-      log("ERROR", "kept-path flag not written", { ticket: ticket.key, error: String(err) });
-    }
   }
 
   /** Puts the ticket in Needs-you with the reason as a comment; the flag keeps it skipped. */
