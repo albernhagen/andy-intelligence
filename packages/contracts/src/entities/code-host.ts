@@ -286,6 +286,8 @@ export const WorkflowRun = z.object({
   path: z.string().max(300).optional(),
   /** The run is on the repo's default branch (AI-726); absent when not known. */
   onDefaultBranch: z.boolean().optional(),
+  /** AI-1113: the repo the run's code comes from (a fork's PR differs); absent or null when not known. */
+  headRepo: RepoName.nullable().optional(),
 });
 export type WorkflowRun = z.infer<typeof WorkflowRun>;
 

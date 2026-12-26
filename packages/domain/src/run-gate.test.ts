@@ -1,0 +1,232 @@
+import { describe, expect, it } from "vitest";
+import { InMemoryCodeHost, type PullRequest, type WorkflowRun } from "@andy/contracts";
+import { decideRunGate, judgeRunGate, runGateProtected, type RunGateFacts } from "./run-gate";
+
+const REPO = "acme/app";
+const HEAD = "a".repeat(40);
+const CODEOWNERS = "/AGENTS.md @andy\n/scripts/review-* @andy\n**/.github/** @andy\n";
+
+const run = (over: Partial<WorkflowRun> = {}): WorkflowRun => ({
+  id: "77",
+  name: "security-review",
+  trigger: "pull_request",
+  status: "queued",
+  conclusion: null,
+  headBranch: "agent/AI-1",
+  headSha: HEAD,
+  url: "https://github.com/acme/app/actions/runs/77",
+  headRepo: REPO,
+  ...over,
+});
+
+const pr = (over: Partial<PullRequest> = {}): PullRequest => ({
+  number: 12,
+  state: "open",
+  draft: false,
+  title: "AI-1: thing",
+  bodyFirstLine: "",
+  fromFork: false,
+  intoDefaultBranch: true,
+  headRef: "agent/AI-1",
+  headSha: HEAD,
+  baseRef: "main",
+  url: "https://github.com/acme/app/pull/12",
+  ...over,
+});
+
+const facts = (over: Partial<RunGateFacts> = {}): RunGateFacts => ({
+  repo: REPO,
+  environment: "review",
+  codeownersFound: true,
+  defaultBranch: "main",
+  run: run(),
+  prs: [pr()],
+  codeowners: ["AGENTS.md", "AGENTS.md/**", "scripts/review-*", "scripts/review-*/**"],
+  range: {
+    status: "diverged",
+    commits: { items: [], complete: true },
+    files: { items: ["apps/web/src/a.ts"], complete: true },
+  },
+  ...over,
+});
+
+const range = (paths: string[], complete = true) => ({
+  status: "diverged" as const,
+  commits: { items: [], complete: true },
+  files: { items: paths, complete },
+});
+
+describe("decideRunGate", () => {
+  it("GivenASameRepoPrChangingNoProtectedPath_WhenDecided_ThenApproved", () => {
+    expect(decideRunGate(facts())).toEqual({
+      approved: true,
+      reason: "PR #12 changes no protected path.",
+    });
+  });
+
+  it("GivenAPrChangingAWorkflow_WhenDecided_ThenRefusedNamingThePath", () => {
+    const d = decideRunGate(facts({ range: range([".github/workflows/ci.yml"]) }));
+    expect(d.approved).toBe(false);
+    expect(d.reason).toContain(".github/workflows/ci.yml");
+  });
+
+  it("GivenAPrChangingACodeownersPath_WhenDecided_ThenRefused", () => {
+    expect(decideRunGate(facts({ range: range(["scripts/review-agent.mjs"]) })).approved).toBe(
+      false,
+    );
+  });
+
+  it("GivenAFileRenamedOutOfAProtectedPath_WhenDecided_ThenTheOldNameRefusesIt", () => {
+    // The host lists a rename under both names (CommitRange.files).
+    const d = decideRunGate(facts({ range: range(["tmp/x.yml", ".github/workflows/x.yml"]) }));
+    expect(d.approved).toBe(false);
+  });
+
+  it("GivenATruncatedFileList_WhenDecided_ThenRefused", () => {
+    const d = decideRunGate(facts({ range: range(["apps/a.ts"], false) }));
+    expect(d).toMatchObject({ approved: false });
+    expect(d.reason).toContain("more files than can be listed");
+  });
+
+  it("GivenNoFileList_WhenDecided_ThenRefused", () => {
+    expect(decideRunGate(facts({ range: null })).approved).toBe(false);
+    const noFiles = { status: "diverged" as const, commits: { items: [], complete: true } };
+    expect(decideRunGate(facts({ range: noFiles })).approved).toBe(false);
+  });
+
+  it("GivenNoCodeownersFile_WhenAPrRunAsks_ThenRefused", () => {
+    const d = decideRunGate(facts({ codeowners: [], codeownersFound: false }));
+    expect(d.reason).toContain("no CODEOWNERS");
+  });
+
+  it("GivenAnEmptyCodeowners_WhenAPrChangesAWorkflow_ThenTheFloorStillRefusesIt", () => {
+    const d = decideRunGate(facts({ codeowners: [], range: range([".github/x.yml"]) }));
+    expect(d.approved).toBe(false);
+  });
+
+  it("GivenAnEnvironmentOutsideTheGatedList_WhenDecided_ThenRefused", () => {
+    const d = decideRunGate(facts({ environment: "deploy" }));
+    expect(d.reason).toContain("Environment deploy");
+    expect(decideRunGate(facts({ environment: "agent" })).approved).toBe(true);
+  });
+
+  it("GivenAForkOrClosedOrOffDefaultPr_WhenDecided_ThenRefused", () => {
+    for (const p of [
+      pr({ fromFork: true }),
+      pr({ state: "closed" }),
+      pr({ intoDefaultBranch: false, baseRef: "feature" }),
+    ]) {
+      expect(decideRunGate(facts({ prs: [p] })).approved).toBe(false);
+    }
+  });
+
+  it("GivenThePrHeadMovedPastTheRun_WhenDecided_ThenRefused", () => {
+    const d = decideRunGate(facts({ prs: [pr({ headSha: "b".repeat(40) })] }));
+    expect(d.reason).toContain("isn't the run's commit");
+  });
+
+  it("GivenARunFromAnotherRepo_WhenDecided_ThenRefused", () => {
+    expect(decideRunGate(facts({ run: run({ headRepo: "fork/app" }) })).approved).toBe(false);
+    expect(decideRunGate(facts({ run: run({ headRepo: null }) })).approved).toBe(false);
+  });
+
+  it("GivenNoPrOnAnotherBranch_WhenDecided_ThenRefused", () => {
+    expect(decideRunGate(facts({ prs: [] })).approved).toBe(false);
+  });
+
+  it("GivenADispatchOnTheDefaultBranchTip_WhenDecided_ThenApproved", () => {
+    const d = decideRunGate(
+      facts({
+        prs: [],
+        run: run({ trigger: "workflow_dispatch", headBranch: "main" }),
+        range: { status: "identical", commits: { items: [], complete: true } },
+      }),
+    );
+    expect(d.approved).toBe(true);
+  });
+
+  it("GivenADefaultBranchRunOffItsCommits_WhenDecided_ThenRefused", () => {
+    const base = { prs: [], run: run({ trigger: "workflow_dispatch", headBranch: "main" }) };
+    expect(decideRunGate(facts({ ...base, range: range([]) })).approved).toBe(false);
+    expect(decideRunGate(facts({ ...base, range: null })).approved).toBe(false);
+    const pull = run({ trigger: "pull_request", headBranch: "main" });
+    const identical = { status: "identical" as const, commits: { items: [], complete: true } };
+    expect(decideRunGate(facts({ prs: [], run: pull, range: identical })).approved).toBe(false);
+  });
+
+  it("GivenTooManyPrs_WhenDecided_ThenRefused", () => {
+    const prs = Array.from({ length: 6 }, (_, i) => pr({ number: i + 1 }));
+    expect(decideRunGate(facts({ prs })).approved).toBe(false);
+  });
+});
+
+describe("runGateProtected", () => {
+  it("GivenPaths_WhenMatched_ThenOnlyProtectedOnesOnceEach", () => {
+    expect(
+      runGateProtected(["a.ts", ".github/ci.yml", ".github/ci.yml", "x/CODEOWNERS"], []),
+    ).toEqual([".github/ci.yml", "x/CODEOWNERS"]);
+  });
+
+  it("GivenABraceGlobInCodeowners_WhenMatched_ThenEachAlternativeIsProtected", () => {
+    expect(runGateProtected(["infra/a.tf", "deploy/b.tf"], ["{infra,deploy}/**"])).toEqual([
+      "infra/a.tf",
+      "deploy/b.tf",
+    ]);
+  });
+});
+
+describe("judgeRunGate", () => {
+  function host() {
+    const h = new InMemoryCodeHost();
+    h.install({ fullName: REPO, defaultBranch: "main", private: false, url: "https://x.test" });
+    h.files.set(".github/CODEOWNERS", CODEOWNERS);
+    h.workflowRuns.set("77", {
+      repo: REPO,
+      workflow: "security-review.yml",
+      inputs: {},
+      run: run(),
+    });
+    h.pullRequests.set(12, {
+      pullRequest: pr(),
+      files: { items: [], complete: true },
+      checks: { items: [], complete: true },
+      commits: { items: [], complete: true },
+    });
+    return h;
+  }
+  const request = { repo: REPO, runId: "77", environment: "review", prNumbers: [12] };
+
+  it("GivenAPrWithSafeChanges_WhenJudged_ThenApproved", async () => {
+    const h = host();
+    h.commitRanges.set(`main...${HEAD}`, range(["apps/web/a.ts"]));
+    expect((await judgeRunGate(h, request)).approved).toBe(true);
+  });
+
+  it("GivenThePrChangesAPathTheBaseCodeownersLists_WhenJudged_ThenRefused", async () => {
+    const h = host();
+    h.commitRanges.set(`main...${HEAD}`, range(["AGENTS.md"]));
+    const d = await judgeRunGate(h, request);
+    expect(d).toMatchObject({ approved: false });
+    expect(d.reason).toContain("AGENTS.md");
+  });
+
+  it("GivenAFailedRead_WhenJudged_ThenRefusedWithoutThrowing", async () => {
+    const h = host();
+    h.listCommitsBetween = () => Promise.reject(new Error("boom"));
+    const d = await judgeRunGate(h, request);
+    expect(d).toEqual({
+      approved: false,
+      reason: "A read from the code host failed, so the run gets no secrets.",
+    });
+  });
+
+  it("GivenAnUnknownRunOrPr_WhenJudged_ThenRefused", async () => {
+    const h = host();
+    expect((await judgeRunGate(h, { ...request, runId: "78" })).approved).toBe(false);
+    expect((await judgeRunGate(h, { ...request, prNumbers: [13] })).approved).toBe(false);
+  });
+
+  it("GivenNoCompareAnswer_WhenJudged_ThenRefused", async () => {
+    expect((await judgeRunGate(host(), request)).approved).toBe(false);
+  });
+});

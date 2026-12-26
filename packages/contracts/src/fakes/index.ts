@@ -733,6 +733,30 @@ export class InMemoryCodeHost implements CodeHost {
     return structuredClone(entry.run);
   }
 
+  /** AI-1113: secrets check answers, in order. A second answer for one run and environment is refused. */
+  readonly runGateAnswers: {
+    repo: string;
+    runId: string;
+    environment: string;
+    approved: boolean;
+    comment: string;
+  }[] = [];
+
+  async answerRunGate(
+    fullName: string,
+    runId: string,
+    environment: string,
+    approved: boolean,
+    comment: string,
+  ): Promise<boolean> {
+    const repo = await this.getRepo(fullName);
+    if (!repo || !this.workflowRuns.has(runId)) return false;
+    if (this.runGateAnswers.some((a) => a.runId === runId && a.environment === environment))
+      return false;
+    this.runGateAnswers.push({ repo: repo.fullName, runId, environment, approved, comment });
+    return true;
+  }
+
   async cancelWorkflowRun(fullName: string, runId: string): Promise<void> {
     const run = await this.getWorkflowRun(fullName, runId);
     if (!run || run.status === "completed") return;
