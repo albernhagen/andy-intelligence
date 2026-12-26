@@ -989,8 +989,10 @@ jobs:
           # published).
           rules="$RUNNER_TEMP/agent-rules.paths"
           if [ -s "$rules" ]; then
-            tr '\n' '\0' < "$rules" | xargs -0 git reset -q HEAD -- \
-              || fail "Couldn't collect the change (setting the laid agent rules aside failed)."
+            while IFS= read -r path; do
+              git reset -q HEAD -- "$path" \
+                || fail "Couldn't collect the change (setting the laid agent rule $path aside failed)."
+            done < "$rules"
           fi
           # AI-652: deletions leave as a path list, not in the patch: a binary patch carries a
           # deleted file's whole content (MEDI-12 deleted a 29.6 MB binary: a 23 MB patch). The
