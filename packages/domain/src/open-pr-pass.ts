@@ -7,6 +7,7 @@ import type {
   WorkTracker,
 } from "@andy/contracts";
 import { PR_STAGES } from "./board";
+import { type CallBudgetReading, delayHourlyPass } from "./call-budget";
 import { AGENT_BRANCH } from "./check-delivery";
 import { readMainChecks } from "./merge-facts";
 import { repoOfPullRequestUrl } from "./pull-request-sweep";
@@ -135,7 +136,15 @@ export interface OpenPrProjectResult {
   /** The time budget ran out during this project: later PRs and the repairs wait for next pass. */
   cutShort: boolean;
   /** Why nothing was looked at or started; null when the pass ran. */
-  skipped: "paused" | "builds_off" | "no_repo" | "github_limit" | "main_red" | null;
+  skipped:
+    | "paused"
+    | "builds_off"
+    | "no_repo"
+    | "github_limit"
+    | "main_red"
+    // AI-1062: the GitHub call budget is low for this project's priority; the next hour runs it.
+    | "call_budget"
+    | null;
   prs: OpenPrResult[];
   /** The fix sweep's first started fix task, if any. */
   fixStarted: string | null;
@@ -163,6 +172,12 @@ export interface OpenPrPassDeps {
   syncer: { next(projectId: string): Promise<Run | null> };
   /** True while the App is low on GitHub calls (AI-917); the pass starts nothing then. */
   gitHubLimited(): boolean;
+  /**
+   * AI-1062: the fresh GitHub limit reading (`GitHubApiLimit.remaining`), or null with none. The
+   * hourly pass delays low-priority projects first when it is low; a project's own pass (AI-995)
+   * isn't delayed. Absent: never delayed.
+   */
+  callBudget?: () => CallBudgetReading;
   /** AI-1065: the repair ladder on stalled PRs; null or absent: off. */
   ladder?: Pick<StallLadder, "project"> | null;
   queue: Pick<WatchdogQueue, "scheduleCheck"> | null;
@@ -251,7 +266,7 @@ export class OpenPrPass {
           break;
         }
         try {
-          const result = await this.project(project);
+          const result = this.delayed(project) ?? (await this.project(project));
           out.push(result);
           if (result.cutShort) break;
         } catch (err) {
@@ -338,6 +353,21 @@ export class OpenPrPass {
     await this.repair(project, result);
     await this.ladder(project, repo, open, result);
     return result;
+  }
+
+  /** AI-1062: the project's hourly pass waits for the next hour on a low call budget; logged. */
+  private delayed(project: Project): OpenPrProjectResult | null {
+    const reading = this.deps.callBudget?.() ?? null;
+    if (!delayHourlyPass(project, "open PR pass", reading)) return null;
+    return {
+      projectId: project.id,
+      skipped: "call_budget",
+      cutShort: false,
+      prs: [],
+      fixStarted: null,
+      syncStarted: null,
+      ladderSteps: 0,
+    };
   }
 
   /** Why the project's pass starts nothing, before any read; null: it runs. */

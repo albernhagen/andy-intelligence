@@ -13,6 +13,7 @@ import {
   type ReviewFindingSource,
 } from "@andy/contracts";
 import {
+  type CallBudgetReading,
   type ChecksRunning,
   type CiFixRuns,
   effectiveMergeMode,
@@ -46,7 +47,7 @@ import type { AuthEnv } from "../auth";
 import { FixedWindowLimiter } from "../mcp/rate-limit";
 import { asCaller, noteCaller, noteProject } from "../read-meter";
 import type { RouteModule } from "../services";
-import { gitHubQuotaLow } from "./call-meter";
+import { gitHubCallBudget, gitHubQuotaLow } from "./call-meter";
 import { autoOffer, bounded, bumpCheck, hourlySweeps, writeCard } from "./webhook-bounded";
 import { leaseDeps, type LeaseDeps } from "./webhook-leases";
 import { ConnectedCodeHost } from "./connection";
@@ -84,6 +85,8 @@ export interface WebhookDeps extends EvalRunDeps, LeaseDeps {
    * event or sweep redoes (auto offers, PR summary cards, PR sweeps) is skipped. Absent: never.
    */
   gitHubQuotaLow?: () => boolean;
+  /** AI-1062: the fresh GitHub limit reading the hourly sweeps budget on; absent or null: none. */
+  gitHubCallBudget?: () => CallBudgetReading;
   events: CodeEventLog;
   tracker: WorkTracker;
   /** The app's ticket rules, with its run canceller (a merge stops the ticket's runs). */
@@ -661,7 +664,12 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
         if (result === "recorded") await afterUpdateClosed(record, receivedMs);
         // AI-537: any delivery from the project may start its hourly sweeps, each waited on ≤ 3 s.
         if (result === "recorded" && !(deps.gitHubQuotaLow?.() ?? false)) {
-          await hourlySweeps(project, step, sweep, deps.onFixSweep, deps.unownedPrs);
+          await hourlySweeps(project, step, {
+            prs: sweep,
+            fixes: deps.onFixSweep,
+            unowned: deps.unownedPrs,
+            budget: deps.gitHubCallBudget,
+          });
         }
         if (!synced) {
           return c.json({ error: "update-from-main queueing failed; redeliver to retry" }, 500);
@@ -708,6 +716,7 @@ export const publicRoutes: RouteModule = (app, s) => {
   registerGitHubWebhook(app, {
     secret: async () => (await connection.get())?.webhookSecret ?? null,
     gitHubQuotaLow: () => gitHubQuotaLow(),
+    gitHubCallBudget: () => gitHubCallBudget(),
     events: github.events,
     tracker: s.tracker,
     tickets: s.service,
