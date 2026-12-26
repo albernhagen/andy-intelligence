@@ -83,9 +83,38 @@ describe("worker markers", () => {
       ).toBeUndefined(),
     );
   });
+
+  it("GivenASessionHoldsTheTicket_WhenAndyHandsItBack_ThenTheAgentIsTheWorker", async () => {
+    const { harness, ticket } = await boardWithReady("me");
+    await harness.service.setWorker("ai", ticket.id, "session", "andy");
+    await harness.router.navigate({
+      to: "/p/$projectId/t/$ticketRef",
+      params: { projectId: "ai", ticketRef: ticket.key },
+    });
+
+    // AI-1267: the session shows read-only beside Andy's picks, and the ticket isn't his.
+    const worker = await screen.findByRole("radiogroup", { name: "Worker" });
+    const session = within(worker).getByRole("radio", { name: /^A session/ });
+    expect(session.getAttribute("aria-checked")).toBe("true");
+    expect(session.hasAttribute("disabled")).toBe(true);
+    expect(screen.queryByText("Waiting on you")).toBeNull();
+    await harness.user.click(screen.getByRole("button", { name: "Hand back to the agent" }));
+
+    await waitFor(async () =>
+      expect((await harness.tracker.getTicket("ai", ticket.id))?.overrides.assignee).toBe("agent"),
+    );
+  });
 });
 
 describe("workerStatus", () => {
+  it("GivenASessionHeldTicket_WhenRead_ThenItIsNotMineOrWaiting", () => {
+    expect(workerStatus("session", "in_progress", "feature")).toEqual({
+      mine: false,
+      waiting: false,
+      needsWorker: false,
+    });
+  });
+
   it("GivenAMineTicketInBacklog_WhenRead_ThenItIsMineButNotWaiting", () => {
     expect(workerStatus("me", "backlog", "feature")).toEqual({
       mine: true,

@@ -90,6 +90,7 @@ describe("statusLine", () => {
     ],
     ["a ticket of Andy's", { stage: "ready", worker: "me" }, "Mine · waiting on you"],
     ["a ticket with no worker", { stage: "ready", worker: "ask" }, "Needs a worker"],
+    ["a session's ticket", { stage: "in_progress", worker: "session" }, "A session is building it"],
     ["a done ticket with questions", { stage: "done", openQuestions: 1 }, "Done"],
   ])("GivenAQuestionLineAnd%s_WhenComputed_ThenThatLineIsKept", (_, over, text) => {
     expect(line({ ...over, questionLine: "Which layout should the board use?" }).text).toBe(text);

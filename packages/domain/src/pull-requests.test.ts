@@ -314,6 +314,48 @@ describe("PullRequestTickets", () => {
     });
   });
 
+  describe("a session's hold (AI-1267)", () => {
+    let verifying: PullRequestTickets;
+
+    beforeEach(async () => {
+      verifying = new PullRequestTickets(service, tracker, { verifying: true });
+      project = await tracker.updateProject(project.id, { deployKind: "cloud-run" });
+    });
+
+    /** AI-1 held by a session, with PRs #912 and #952 open. */
+    async function heldWithTwoPrs(): Promise<Ticket> {
+      const t = await ticketAt("in_progress");
+      await service.setWorker(project.id, t.id, "session", "andy");
+      await verifying.apply(prEvent("opened", { number: 912 }), project);
+      await verifying.apply(prEvent("opened", { number: 952 }), project);
+      return t;
+    }
+
+    it("GivenTwoOpenPrs_WhenTheFirstMergesIntoVerifying_ThenTheSessionKeepsTheTicket", async () => {
+      const t = await heldWithTwoPrs();
+      const merged = prEvent("closed", { number: 912, state: "merged" });
+      expect(await verifying.apply(merged, project)).toMatchObject({ moves: ["verifying"] });
+      expect((await reload(t)).overrides.assignee).toBe("session");
+    });
+
+    it("GivenTheOtherPrClosed_WhenTheLastMergesIntoVerifying_ThenThePickClears", async () => {
+      const t = await heldWithTwoPrs();
+      await verifying.apply(prEvent("closed", { number: 952, state: "closed" }), project);
+      await verifying.apply(prEvent("opened", { number: 912 }), project);
+      await verifying.apply(prEvent("closed", { number: 912, state: "merged" }), project);
+      expect(await reload(t)).toMatchObject({ stage: "verifying" });
+      expect((await reload(t)).overrides.assignee).toBeUndefined();
+    });
+
+    it("GivenTwoOpenPrs_WhenTheFirstMergesToDone_ThenThePickClears", async () => {
+      const t = await heldWithTwoPrs();
+      project = await tracker.updateProject(project.id, { deployKind: "none" });
+      await verifying.apply(prEvent("closed", { number: 912, state: "merged" }), project);
+      expect(await reload(t)).toMatchObject({ stage: "done" });
+      expect((await reload(t)).overrides.assignee).toBeUndefined();
+    });
+  });
+
   it("GivenARunInFlight_WhenItsPullRequestMerges_ThenTheRunIsCancelledAndCommented", async () => {
     const run = { id: "r1", step: "refine", links: {} } as Run;
     const cancelForTicket = vi.fn(async () => [run]);

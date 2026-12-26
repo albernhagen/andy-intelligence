@@ -1,12 +1,13 @@
 import {
-  WorkerChoice,
   type Worker,
+  type WorkerChoice,
   type Project,
   type Stage,
   type Ticket,
   type TicketType,
 } from "@andy/contracts";
 import { Badge } from "@/components/ui/badge";
+import { ActionButton } from "@/components/ui/action-button";
 import { OptionCards, type OptionCard } from "@/components/ui/option-cards";
 import { QueryError } from "@/components/Status";
 import { workerStatus } from "@/lib/needs-you";
@@ -33,6 +34,18 @@ export function WorkerBadges(props: { worker: Worker; stage: Stage; type: Ticket
 /** The ticket's own pick, or "default": the worker comes from its epic or the project. */
 type TicketWorkerPick = WorkerChoice | "default";
 
+/** What Andy picks here. `session` is set only by a session (MCP `set_worker`, AI-1267). */
+const ANDY_PICKS = ["agent", "me"] as const;
+
+/** Every resolved worker in words; `session` isn't a project default, so it isn't in `WORKER_OPTIONS`. */
+const WORKER_TEXT: Record<Worker, { label: string; description: string }> = {
+  ...WORKER_OPTIONS,
+  session: {
+    label: "A session",
+    description: "A project session builds it by hand. No build starts; nothing waits on you.",
+  },
+};
+
 /**
  * The ticket's worker (AI-375, handed over from AI-372): every choice as an option card, from
  * the same list as the project default (`WORKER_OPTIONS`), plus "Use project default", which
@@ -45,14 +58,17 @@ export function WorkerControl({ ticket }: { ticket: Ticket }) {
   const set = useSetWorker(path);
   if (!view) return null;
   const from = source ? layerText(source) : "project default";
+  const held = view.override === "session";
   const options: OptionCard<TicketWorkerPick>[] = [
-    ...WorkerChoice.options.map((w) => ({ value: w, ...WORKER_OPTIONS[w] })),
+    ...ANDY_PICKS.map((w) => ({ value: w, ...WORKER_OPTIONS[w] })),
+    // Read-only: only a session sets it; Andy hands it back with the button below.
+    ...(held ? [{ value: "session" as const, ...WORKER_TEXT.session, disabled: true }] : []),
     {
       value: "default",
       label: "Use project default",
       description:
         view.override === null
-          ? `Now ${WORKER_OPTIONS[view.worker].label.toLowerCase()}, from the ${from}.`
+          ? `Now ${WORKER_TEXT[view.worker].label.toLowerCase()}, from the ${from}.`
           : `Whatever the ${from} says.`,
     },
   ];
@@ -70,6 +86,21 @@ export function WorkerControl({ ticket }: { ticket: Ticket }) {
         onValueChange={(v) => set.mutate({ worker: v === "default" ? null : v })}
         options={options}
       />
+      {held && (
+        // The card list shows the result and the error line below shows a failure.
+        <ActionButton
+          type="button"
+          variant="outline"
+          size="sm"
+          mutation={set}
+          variables={{ worker: "agent" }}
+          pending="Handing back…"
+          done={false}
+          showError={false}
+        >
+          Hand back to the agent
+        </ActionButton>
+      )}
       {set.error && <QueryError error={set.error} />}
       {set.data?.blocked && (
         <p className="text-xs text-muted-foreground">Build still waits: {set.data.blocked}</p>

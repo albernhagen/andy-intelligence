@@ -16,7 +16,7 @@ type Run = <T extends object>(fn: () => Promise<T>) => Promise<CallToolResult>;
 const SetWorkerInput = {
   ticket: TicketKey.describe('Ticket key, e.g. "AI-42".'),
   worker: WorkerChoice.nullable().describe(
-    "agent: agents may build it. me: Andy does it, no build starts. null: clear the pick and follow the project's default.",
+    "agent: agents may build it. me: Andy does it, no build starts. session: this session builds it by hand; no build starts, it isn't shown as Andy's, and the pick clears when its PR merges or it is Done (not on an epic). null: clear the pick and follow the project's default.",
   ),
 };
 
@@ -25,7 +25,7 @@ export function registerWorkerTools(server: McpServer, deps: WorkerToolDeps, run
     "set_worker",
     {
       description:
-        "Sets who does a ticket's work: agent, me (Andy; no build starts), or null to follow the project's default. Refine isn't affected. Switching a Ready ticket to agent can start its build when the project's auto-build is on.",
+        "Sets who does a ticket's work: agent, me (Andy; no build starts), session (a session building it by hand; no build starts, nothing waits on Andy), or null to follow the project's default. Refine isn't affected. Switching a Ready ticket to agent can start its build when the project's auto-build is on.",
       inputSchema: SetWorkerInput,
       annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },

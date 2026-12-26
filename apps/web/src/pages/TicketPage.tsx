@@ -564,7 +564,12 @@ function NeedsCheckField({ ticket: t }: { ticket: Ticket }) {
   );
 }
 
-const WORKER_LABELS: Record<Worker, string> = { agent: "Agent", me: "Mine", ask: "No worker" };
+const WORKER_LABELS: Record<Worker, string> = {
+  agent: "Agent",
+  me: "Mine",
+  ask: "No worker",
+  session: "A session",
+};
 
 /**
  * Operating detail, collapsed (AI-336): worker, overrides and routing. The summary

@@ -1,4 +1,9 @@
-import { InMemoryWorkTracker, NEEDS_YOU_NOTE_MAX, type Ticket, type Worker } from "@andy/contracts";
+import {
+  InMemoryWorkTracker,
+  NEEDS_YOU_NOTE_MAX,
+  type DefaultWorker,
+  type Ticket,
+} from "@andy/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { systemReasonOf } from "./needs-you-reason";
 import { PROTECTED_ONLY_NOTE, isSessionRouteFlag, keptPathsNote } from "./protected-route";
@@ -8,7 +13,7 @@ import { isDispatchable, resolveWorker, workerView } from "./worker";
 const ticket = (assignee?: Ticket["overrides"]["assignee"]) => ({
   overrides: assignee ? { assignee } : {},
 });
-const project = (defaultWorker: Worker) => ({ defaultWorker });
+const project = (defaultWorker: DefaultWorker) => ({ defaultWorker });
 
 describe("resolveWorker", () => {
   it.each(["agent", "me", "ask"] as const)(
@@ -29,6 +34,10 @@ describe("resolveWorker", () => {
   it("GivenAHarnessKeyOverride_WhenTheDefaultIsAsk_ThenTheWorkerIsAgent", () => {
     expect(resolveWorker(ticket("claude-code"), project("ask"))).toBe("agent");
   });
+
+  it("GivenASessionOverride_WhenTheDefaultIsAgent_ThenTheWorkerIsSession", () => {
+    expect(resolveWorker(ticket("session"), project("agent"))).toBe("session");
+  });
 });
 
 describe("isDispatchable", () => {
@@ -41,6 +50,10 @@ describe("isDispatchable", () => {
     expect(isDispatchable(ticket(), project("me"))).toBe(false);
     expect(isDispatchable(ticket(), project("ask"))).toBe(false);
     expect(isDispatchable(ticket("me"), project("agent"))).toBe(false);
+  });
+
+  it("GivenASessionHold_WhenChecked_ThenItIsNotDispatchable", () => {
+    expect(isDispatchable(ticket("session"), project("agent"))).toBe(false);
   });
 });
 
@@ -201,5 +214,104 @@ describe("TicketService.setWorker", () => {
 
     await service.setWorker("ai", created.id, "agent", "andy");
     expect(dispatchNext).toHaveBeenCalledWith("ai");
+  });
+
+  describe("a session's hold (AI-1267)", () => {
+    async function ready() {
+      const s = await setup();
+      await s.tracker.updateTicket(
+        "ai",
+        s.created.id,
+        { stage: { to: "ready", forced: true, reason: null } },
+        "andy",
+      );
+      return s;
+    }
+
+    it("GivenAReadyTicket_WhenASessionHoldsIt_ThenNothingDispatchesAndTheViewSaysSession", async () => {
+      const { service, created, dispatchNext } = await ready();
+
+      const view = await service.setWorker("ai", created.id, "session", "andy");
+
+      expect(view).toMatchObject({ worker: "session", override: "session" });
+      expect(dispatchNext).not.toHaveBeenCalled();
+    });
+
+    it("GivenAnEpic_WhenASessionTriesToHoldIt_ThenItIsRefused", async () => {
+      const { tracker, service } = await setup();
+      const epic = await tracker.createTicket("ai", { title: "E", type: "epic" }, "andy");
+
+      await expect(service.setWorker("ai", epic.id, "session", "andy")).rejects.toThrow(
+        /is an epic/,
+      );
+    });
+
+    it("GivenASessionHold_WhenAndyHandsItBack_ThenTheAgentDispatches", async () => {
+      const { tracker, service, created, dispatchNext } = await ready();
+      await service.setWorker("ai", created.id, "session", "andy");
+
+      await service.setWorker("ai", created.id, "agent", "andy");
+
+      expect((await tracker.getTicket("ai", created.id))?.overrides.assignee).toBe("agent");
+      expect(dispatchNext).toHaveBeenCalledWith("ai");
+    });
+
+    it("GivenASessionHold_WhenItsPrMerges_ThenThePickClears", async () => {
+      const { tracker, service, created } = await setup();
+      await service.setWorker("ai", created.id, "session", "andy");
+      await tracker.updateTicket(
+        "ai",
+        created.id,
+        { stage: { to: "ready_for_review", forced: true, reason: null } },
+        "andy",
+      );
+
+      await service.followPullRequest("ai", created.id, "verifying", "PR merged");
+
+      const after = await tracker.getTicket("ai", created.id);
+      expect(after?.stage).toBe("verifying");
+      expect(after?.overrides).toEqual({ tier: "strong" });
+    });
+
+    it("GivenASessionHoldAlreadyInVerifying_WhenAnotherPrMergesAndNothingMoves_ThenThePickStays", async () => {
+      const { tracker, service, created } = await setup();
+      await service.setWorker("ai", created.id, "session", "andy");
+      await tracker.updateTicket(
+        "ai",
+        created.id,
+        { stage: { to: "verifying", forced: true, reason: null } },
+        "andy",
+      );
+
+      expect(await service.followPullRequest("ai", created.id, "verifying", "PR merged")).toEqual(
+        [],
+      );
+
+      expect((await tracker.getTicket("ai", created.id))?.overrides.assignee).toBe("session");
+    });
+
+    it("GivenASessionHold_WhenItsPrOpens_ThenThePickStays", async () => {
+      const { tracker, service, created } = await setup();
+      await service.setWorker("ai", created.id, "session", "andy");
+      await tracker.updateTicket(
+        "ai",
+        created.id,
+        { stage: { to: "in_progress", forced: true, reason: null } },
+        "andy",
+      );
+
+      await service.followPullRequest("ai", created.id, "ready_for_review", "PR opened");
+
+      expect((await tracker.getTicket("ai", created.id))?.overrides.assignee).toBe("session");
+    });
+
+    it("GivenASessionHold_WhenTheTicketMovesToDone_ThenThePickClears", async () => {
+      const { tracker, service, created } = await setup();
+      await service.setWorker("ai", created.id, "session", "andy");
+
+      await service.move("ai", created.id, "done", "andy", { force: true });
+
+      expect((await tracker.getTicket("ai", created.id))?.overrides).toEqual({ tier: "strong" });
+    });
   });
 });

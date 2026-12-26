@@ -188,12 +188,17 @@ export abstract class RunTicketChecks extends RunDispatch {
    */
   protected async checkBuildable(ticket: Ticket, project: Project, capped = true): Promise<void> {
     if (!isDispatchable(ticket, project)) {
-      const mine = resolveWorker(ticket, project) === "me";
-      throw new DomainError(
-        "not_buildable",
-        `${ticket.key} ${mine ? "is assigned to Andy" : "has no worker yet"}`,
-        [mine ? "switch its worker to agent to let an agent build" : "pick a worker first"],
-      );
+      const worker = resolveWorker(ticket, project);
+      const held = worker === "me" || worker === "session";
+      const who =
+        worker === "me"
+          ? "is assigned to Andy"
+          : worker === "session"
+            ? "is held by a session"
+            : "has no worker yet";
+      throw new DomainError("not_buildable", `${ticket.key} ${who}`, [
+        held ? "switch its worker to agent to let an agent build" : "pick a worker first",
+      ]);
     }
     if (ticket.type === "epic") {
       throw new DomainError("not_buildable", `${ticket.key} is an epic`, [

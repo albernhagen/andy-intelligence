@@ -15,7 +15,15 @@ type WorkerEpic = Pick<Ticket, "overrides"> | null | undefined;
 function override(ticket: WorkerTicket, epic?: WorkerEpic): WorkerChoice | null {
   const assignee = effectiveOverrides(ticket, epic).assignee;
   if (!assignee) return null;
-  return assignee === "me" ? "me" : "agent";
+  return assignee === "me" || assignee === "session" ? assignee : "agent";
+}
+
+/**
+ * AI-1267: a project session builds it by hand. No build starts, and nothing shows it as Andy's
+ * or flags it to him; the pick clears when its PR merges or it reaches Done.
+ */
+export function isSessionHeld(ticket: WorkerTicket): boolean {
+  return ticket.overrides.assignee === "session";
 }
 
 /** The ticket's pick if it has one, else its epic's, else the project's default. */
@@ -27,7 +35,7 @@ export function resolveWorker(
   return override(ticket, epic) ?? project.defaultWorker;
 }
 
-/** An agent may build it. Andy's own tickets and unpicked `ask` tickets never build; refine isn't gated. */
+/** An agent may build it. Andy's own, session-held and unpicked `ask` tickets never build; refine isn't gated. */
 export function isDispatchable(
   ticket: WorkerTicket,
   project: WorkerProject,

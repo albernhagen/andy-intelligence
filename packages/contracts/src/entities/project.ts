@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { Worker } from "./worker";
+import { DefaultWorker } from "./worker";
 import { HarnessKey, Id, Route, TierKey, Timestamp } from "./common";
 import { projectDispatchFields } from "./dispatch-caps";
 import { projectCheckCommandFields } from "./check-commands";
@@ -95,7 +95,7 @@ export const Project = z.object({
    */
   mergeMode: MergeMode.nullable().default(null),
   /** Who does a ticket's work when it has no pick of its own (ADR-0082). */
-  defaultWorker: Worker.default("agent"),
+  defaultWorker: DefaultWorker.default("agent"),
   // `executor` (ADR-0089, removed by AI-767): stored projects may still carry it; reads drop it.
   /** Release environments (AI-160); projects stored before it read as `prod-only`, unrewritten. */
   environments: EnvironmentPolicy.default("prod-only"),
@@ -138,7 +138,10 @@ export const Project = z.object({
 export type Project = z.infer<typeof Project>;
 
 export const TicketOverrides = z.object({
-  assignee: z.union([z.literal("me"), z.literal("agent"), HarnessKey]).optional(),
+  /** `session` (AI-1267): a project session builds it by hand; cleared when its PR merges or it is Done. */
+  assignee: z
+    .union([z.literal("me"), z.literal("agent"), z.literal("session"), HarnessKey])
+    .optional(),
   tier: TierKey.optional(),
   modelPin: Route.optional(),
   autonomy: AutonomyLevel.optional(),

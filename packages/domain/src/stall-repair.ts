@@ -19,6 +19,7 @@ import { flagForAndy, flagStartFailed } from "./needs-you-reason";
 import type { PlatformFixes } from "./platform-fixes";
 import type { RunService } from "./runs";
 import type { SyncRuns } from "./sync-runs";
+import { isSessionHeld } from "./worker";
 
 /**
  * The stall repair (AI-988): after each project's stall check, something moves each open stall.
@@ -205,6 +206,8 @@ export class StallRepair {
     if (ticket.needsAttention) {
       return action("flagged", null, "Already waits in Needs-you, so nothing starts on its own.");
     }
+    // AI-1267: a session builds it by hand; no restart, and nothing is raised to Andy.
+    if (isSessionHeld(ticket)) return null;
     const runs = await this.deps.runStore.listForTicket(project.id, ticket.id);
     const step = stallStep(stall, runs);
     let why: string;

@@ -12,7 +12,7 @@ import { e2eCloseRefusal } from "./integrate";
 import { DomainError } from "./errors";
 import { systemReasonOf } from "./needs-you-reason";
 import { requireCan } from "./permissions";
-import { isDispatchable } from "./worker";
+import { isDispatchable, isSessionHeld } from "./worker";
 import { dispatchCheckAt, queuedSoon } from "./dispatch-soon";
 import {
   canTransition,
@@ -25,6 +25,13 @@ import { TicketServiceBase } from "./ticket-service-base";
 
 function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: object = {}) {
   console.log(JSON.stringify({ severity, message, component: "tickets", ...fields }));
+}
+
+/** The ticket's overrides with no worker pick. */
+function withoutAssignee(ticket: Ticket): Ticket["overrides"] {
+  const overrides = { ...ticket.overrides };
+  delete overrides.assignee;
+  return overrides;
 }
 
 /** Stages a ticket can be archived in (AI-15: Cancel and archive tickets). */
@@ -210,6 +217,8 @@ export class TicketMoves extends TicketServiceBase {
     // ADR-0114: a ticket sent back from Verifying (failed verification) needs Andy, unless a
     // fix build is queued for it (AI-458, ADR-0184).
     const failedVerify = ticket.stage === "verifying" && to === "in_progress" && !fixQueued;
+    // AI-1267: a session's hold ends when the ticket is Done.
+    const releaseSession = to === "done" && isSessionHeld(ticket);
     const moved = await this.tracker.updateTicket(
       projectId,
       ticketId,
@@ -218,6 +227,7 @@ export class TicketMoves extends TicketServiceBase {
           ...(unarchive ? { archived: false } : {}),
           ...(reopen ? { needsAttention: false } : {}),
           ...(verification ? { verification } : {}),
+          ...(releaseSession ? { overrides: withoutAssignee(ticket) } : {}),
           ...(failedVerify
             ? {
                 needsAttention: true,
@@ -402,6 +412,7 @@ export class TicketMoves extends TicketServiceBase {
     ticketId: string,
     to: PullRequestTarget,
     reason: string,
+    options: { keepSession?: boolean } = {},
   ): Promise<Stage[]> {
     const moved: Stage[] = [];
     let ticket = await this.require(projectId, ticketId);
@@ -425,6 +436,10 @@ export class TicketMoves extends TicketServiceBase {
       }
     }
     const done = to === "done" && moved.includes("done");
+    // AI-1267: the session's PR merged and moved the ticket, so its hold ends. Done always ends
+    // it; Verifying keeps it while another of the ticket's PRs is still open (`keepSession`).
+    const release = to !== "ready_for_review" && moved.length > 0;
+    if (release && (done || !options.keepSession)) ticket = await this.clearSessionPick(ticket);
     if (done) await this.completeByPullRequest(ticket);
     if (moved.at(-1) === "verifying") {
       // The merged PR's runs (sync, review) have nothing left to do; questions and Needs-you stay.
@@ -446,6 +461,17 @@ export class TicketMoves extends TicketServiceBase {
     }
     if (done) await this.afterClosed(ticket, dispatched);
     return moved;
+  }
+
+  /** AI-1267: drops a session's pick, so the ticket follows its epic or project again. */
+  protected async clearSessionPick(ticket: Ticket): Promise<Ticket> {
+    if (!isSessionHeld(ticket)) return ticket;
+    return this.tracker.updateTicket(
+      ticket.projectId,
+      ticket.id,
+      { fields: { overrides: withoutAssignee(ticket) } },
+      "system",
+    );
   }
 
   /** After a merge reached Done: what cancel does to runs, questions and Needs-you. */

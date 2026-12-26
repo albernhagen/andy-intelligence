@@ -15,6 +15,7 @@ import type { PullRequestTarget } from "./stages";
 import { syncFlagFor } from "./sync-flags";
 import type { TicketService } from "./tickets";
 import { VERIFYING_SWITCH, skipsVerifying, verifiesMerges } from "./verifying";
+import { isSessionHeld } from "./worker";
 
 /**
  * Tickets follow their pull requests (AI-14, AI-31, docs/architecture/workflow.md §4.1): opened
@@ -170,9 +171,9 @@ export class PullRequestTickets {
     // An epic never runs, so a PR naming one is a mistake or a reference: link only.
     if (ticket.type === "epic") return { ...base, moves: [] };
     // Only PRs into the default branch move tickets (ADR-0056, ADR-0067); others only link.
-    const follow = (to: PullRequestTarget) =>
+    const follow = (to: PullRequestTarget, options?: { keepSession: boolean }) =>
       pr.intoDefaultBranch
-        ? this.tickets.followPullRequest(ticket.projectId, ticket.id, to, reason)
+        ? this.tickets.followPullRequest(ticket.projectId, ticket.id, to, reason, options)
         : Promise.resolve([]);
 
     switch (outcome) {
@@ -184,7 +185,13 @@ export class PullRequestTickets {
       }
       case "merged": {
         // Done, or Verifying for a deploying project once the switch is on (ADR-0114).
-        const moves = await follow(await this.mergeTarget(event.repo, pr.number, project));
+        // AI-1267: a session's hold outlives this merge while another of its PRs is open.
+        const keepSession =
+          isSessionHeld(ticket) &&
+          pr.intoDefaultBranch &&
+          (await this.otherOpenPullRequest(ticket, pr.number)) !== null;
+        const target = await this.mergeTarget(event.repo, pr.number, project);
+        const moves = await follow(target, { keepSession });
         if (!pr.intoDefaultBranch) return { ...base, moves };
         // AI-578: a "couldn't merge" flag about this PR is stale once it merged; so is a
         // "conflicts with main" one (AI-786), and so is "only you merge it" (AI-891).
