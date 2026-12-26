@@ -2,6 +2,7 @@
 import {
   checkCommandsOf,
   MICRO_USD_PER_USD,
+  SCORER_TASKS_DAILY_CAP,
   type BillingType,
   type VerifyTarget,
   type Run,
@@ -17,8 +18,12 @@ import { helperAllowance, type RunContext, EDITING_STEPS, type RunCaller, log } 
 import { RunPreviewChecks } from "./preview-checks";
 import { decideScorerSampling, hadScorers, scorerSampleRateOf } from "./scorer-sampling";
 
-/** Ended runs the scorer cap reads per start (ADR-0191); a cut read counts as the cap reached. */
+/**
+ * Ended runs one scorer cap read returns, and the reads one start may make (ADR-0191). A cut read
+ * splits its window in half; still cut when the reads run out counts as the cap reached.
+ */
 const SCORER_CAP_READ_MAX = 200;
+const SCORER_CAP_READS = 8;
 const DAY_MS = 24 * 3_600_000;
 
 /** The steps whose executor gets one repo token to push (ADR-0063; AI-1189 adds `improve`). */
@@ -118,21 +123,42 @@ export abstract class RunCallbacks extends RunPreviewChecks {
     return decision;
   }
 
-  /** The project's other tasks given scorers in the last 24 hours; null when it can't tell. */
+  /**
+   * The project's other tasks given scorers in the last 24 hours; null when it can't tell. A read
+   * cut at `SCORER_CAP_READ_MAX` is split into two half windows (the store has no paging), so a
+   * busy project is still counted; enough scored runs already seen settle it early.
+   */
   private async scoredToday(run: Run): Promise<number | null> {
-    const now = this.now();
+    const now = this.now().getTime();
+    const scored = new Set<string>();
+    const note = (runs: Run[]) => {
+      for (const r of runs) if (r.id !== run.id && hadScorers(r)) scored.add(r.id);
+    };
+    let reads = 0;
+    /** Counts the window's scored runs into `scored`; false when it couldn't read all of it. */
+    const countWindow = async (from: number, to: number): Promise<boolean> => {
+      if (scored.size >= SCORER_TASKS_DAILY_CAP) return true;
+      if (reads >= SCORER_CAP_READS) return false;
+      reads++;
+      const ended = await this.runs.listEndedBetween(
+        run.projectId,
+        new Date(from).toISOString(),
+        new Date(to).toISOString(),
+        SCORER_CAP_READ_MAX,
+      );
+      note(ended.runs);
+      if (ended.complete || scored.size >= SCORER_TASKS_DAILY_CAP) return true;
+      if (to - from < 2) return false;
+      const mid = from + Math.floor((to - from) / 2);
+      return (await countWindow(from, mid)) && (await countWindow(mid, to));
+    };
     try {
-      const [ended, active] = await Promise.all([
-        this.runs.listEndedBetween(
-          run.projectId,
-          new Date(now.getTime() - DAY_MS).toISOString(),
-          now.toISOString(),
-          SCORER_CAP_READ_MAX,
-        ),
+      const [counted, active] = await Promise.all([
+        countWindow(now - DAY_MS, now),
         this.runs.listActive(run.projectId),
       ]);
-      if (!ended.complete) return null;
-      return [...ended.runs, ...active].filter((r) => r.id !== run.id && hadScorers(r)).length;
+      note(active);
+      return counted || scored.size >= SCORER_TASKS_DAILY_CAP ? scored.size : null;
     } catch (err) {
       log("ERROR", "scorer cap read failed", { runId: run.id, error: String(err) });
       return null;

@@ -219,6 +219,47 @@ describe("AI-1256: RunService sampling at task start", () => {
     expect(context.scorers).toEqual({ sampled: true, scorers: [], capped: true });
   });
 
+  /** `n` unscored tasks that ended in the last day, at `at(i)` ms before now. */
+  const endedBefore = async (like: Run, n: number, at: (i: number) => number) => {
+    for (let i = 0; i < n; i++) {
+      const r = await runs.create({
+        projectId,
+        ticketId: null,
+        step: "refine",
+        route: like.route,
+        tier: null,
+      });
+      await runs.update(
+        r.id,
+        { status: "succeeded", endedAt: new Date(NOW.getTime() - at(i)).toISOString() },
+        ["queued"],
+      );
+    }
+  };
+
+  it("GivenMoreEndedRunsThanOneReadButFewScored_WhenASampledBuildStarts_ThenItIsStillGraded", async () => {
+    service.setRandom(() => 0);
+    const first = await startBuild();
+    // 250 ended runs (more than one 200-run read) spread over the day; 3 of them scored.
+    await endedBefore(first.run, 250, (i) => (i + 1) * 300_000);
+    for (let i = 0; i < 3; i++) await scoredBefore(first.run);
+    const { run } = await startBuild();
+    expect(run.scorerSampling).toEqual({
+      sampled: true,
+      scorers: ["code_quality", "efficiency", "procedure_compliance"],
+      capped: false,
+    });
+  });
+
+  it("GivenACutReadThatCantBeSplit_WhenASampledBuildStarts_ThenTheCapCountsAsReached", async () => {
+    service.setRandom(() => 0);
+    const first = await startBuild();
+    // 250 runs ending in the same millisecond: no half window holds fewer than 200.
+    await endedBefore(first.run, 250, () => 60_000);
+    const { run } = await startBuild();
+    expect(run.scorerSampling).toEqual({ sampled: true, scorers: [], capped: true });
+  });
+
   it("GivenASampledBuild_WhenItReportsGrades_ThenOnlyValidGradesOfItsScorersAreStored", async () => {
     service.setRandom(() => 0);
     const { run } = await startBuild();
