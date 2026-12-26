@@ -70,6 +70,11 @@ const errorText = (err: unknown) =>
 
 /** Optional seams: the time box, the clock, and the settings writer (tests). */
 export interface NewProjectSetupOptions {
+  /**
+   * AI-1273: the App's id, named as both token environments' protection rule (the secrets
+   * check, ADR-0596). Null or absent: the rule step is skipped and logged.
+   */
+  appId?: () => Promise<string | null>;
   deadlineMs?: number;
   now?: () => Date;
   settings?: Pick<SettingsRollout, "configAt" | "applyTo">;
@@ -78,6 +83,7 @@ export interface NewProjectSetupOptions {
 export class NewProjectSetup {
   private readonly rollout: Pick<SettingsRollout, "configAt" | "applyTo">;
   private readonly deadlineMs: number;
+  private readonly appId: () => Promise<string | null>;
   private readonly now: () => Date;
   private readonly codeHost: Host;
   /**
@@ -93,6 +99,7 @@ export class NewProjectSetup {
     private readonly tracker: Tracker,
     opts: NewProjectSetupOptions = {},
   ) {
+    this.appId = opts.appId ?? (() => Promise.resolve(null));
     this.deadlineMs = opts.deadlineMs ?? ROLLOUT_DEADLINE_MS;
     this.now = opts.now ?? (() => new Date());
     // Every settings answer passes `watch`, the rollout's included.
@@ -259,7 +266,38 @@ export class NewProjectSetup {
     } else if (review.status !== 200) {
       throw this.failure(review, `read environment ${REVIEW_TOKEN_ENVIRONMENT}`);
     }
+    for (const name of [AGENT_TOKEN_ENVIRONMENT, REVIEW_TOKEN_ENVIRONMENT]) {
+      changed = (await this.ensureSecretsCheck(repo, name, stop)) || changed;
+    }
     return changed ? "set" : "ok";
+  }
+
+  /**
+   * AI-1273 (ADR-0596): the App as the environment's custom protection rule, so a job gets its
+   * token only once the secrets check approves the run. Added when missing; other rules stay.
+   */
+  private async ensureSecretsCheck(
+    repo: string,
+    name: string,
+    stop: { expired: boolean },
+  ): Promise<boolean> {
+    const appId = Number(await this.appId());
+    if (!Number.isInteger(appId) || appId < 1) {
+      log("WARNING", "secrets check rule skipped: no App id", { repo, environment: name });
+      return false;
+    }
+    const path = `environments/${name}/deployment_protection_rules`;
+    const rules = await this.read(repo, path);
+    if (rules.status !== 200) throw this.failure(rules, `read ${name}'s protection rules`);
+    const listed =
+      (rules.data as { custom_deployment_protection_rules?: { app?: { id?: number } }[] } | null)
+        ?.custom_deployment_protection_rules ?? [];
+    if (listed.some((r) => r.app?.id === appId)) return false;
+    const add = await this.write(repo, "POST", path, { integration_id: appId }, stop);
+    if (add.status !== 201 && add.status !== 200) {
+      throw this.failure(add, `add the secrets check to ${name}`);
+    }
+    return true;
   }
 
   private failure(res: RepoSettingRead, what: string): Error {
