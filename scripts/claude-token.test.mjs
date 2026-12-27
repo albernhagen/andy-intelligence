@@ -135,6 +135,12 @@ describe("claude-token setup", () => {
     expect(g.logs.at(-1)).toMatch(/w\.yml: bare/);
   });
 
+  it("GivenAFreshRepoWithABareJob_WhenRun_ThenItExits1NamingTheJob", async () => {
+    const g = github({ envs: {}, workflow: BARE_WORKFLOW });
+    expect(await setup({ api: g.api, io: g.io, repo: REPO, rotate: false })).toBe(1);
+    expect(g.logs.at(-1)).toMatch(/kept.*w\.yml: bare/);
+  });
+
   it("GivenOnlyTheReviewRuleMissing_WhenRun_ThenItIsAddedAndTheRepoSecretWaits", async () => {
     const g = github();
     g.s.envs.review.ruled = false;

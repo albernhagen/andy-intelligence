@@ -127,11 +127,12 @@ export function bareJobs(api, repo) {
  */
 export function repoSecretVerdict({ repoSecret, changed, bare }) {
   if (repoSecret !== "present") return { remove: false, reason: "already gone" };
+  // A real block first, so a first run that also changed something still names it.
+  if (bare.length)
+    return { remove: false, reason: `these jobs read it with no environment: ${bare.join("; ")}` };
   // Expected on a first run or a rotation, not a failure: the setup needs proving first.
   if (changed.length)
     return { remove: false, wait: true, reason: `just changed ${changed.join(", ")}` };
-  if (bare.length)
-    return { remove: false, reason: `these jobs read it with no environment: ${bare.join("; ")}` };
   return { remove: true };
 }
 
