@@ -17,8 +17,8 @@
       // the build sandbox has neither, so its `pnpm lint` failed (sandbox-self-test).
       "ignoreDependencies": ["lefthook"],
       // scripts/executor-go.mjs runs the Go that the executor workflow sets up (AI-655), not a
-      // package of this repo.
-      "ignoreBinaries": ["go"],
+      // package of this repo. scripts/plan-environment.mjs runs the Terraform on Andy's Mac (AI-1280).
+      "ignoreBinaries": ["go", "terraform"],
     },
     "apps/api": {
       // Added to the workspace's own entries (src/main.ts and the package.json scripts' files):
