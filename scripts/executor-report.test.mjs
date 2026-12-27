@@ -8,9 +8,11 @@ import {
   MAX_OUTPUT_BYTES,
   MAX_SUMMARY,
   MAX_SUMMARY_WITH_OUTPUT,
+  PROBLEM_FILE,
   buildReport,
   finishedOverTurnCap,
   readMessages,
+  reasonWithCause,
   truncate,
 } from "./executor-report.mjs";
 
@@ -298,5 +300,22 @@ describe("CLI", () => {
       env: { ...process.env, OUTCOME: "failure", EXECUTION_FILE: path, MAX_TURNS: "80" },
     });
     expect(JSON.parse(result.stdout)).toMatchObject({ status: "succeeded" });
+  });
+});
+
+describe("reasonWithCause (sandbox check cause)", () => {
+  it("GivenVerifyCheckLeftItsReason_WhenTheReasonIsBuilt_ThenTheCauseFollowsIt", () => {
+    const dir = mkdtempSync(join(tmpdir(), "cause-"));
+    writeFileSync(join(dir, PROBLEM_FILE), "the check ran a different command\n");
+    expect(reasonWithCause("The sandbox check failed", dir)).toBe(
+      "The sandbox check failed: the check ran a different command",
+    );
+  });
+
+  it("GivenNoFileOrNoReason_WhenTheReasonIsBuilt_ThenItIsUnchanged", () => {
+    const dir = mkdtempSync(join(tmpdir(), "cause-"));
+    expect(reasonWithCause("Executor setup failed", dir)).toBe("Executor setup failed");
+    expect(reasonWithCause("", dir)).toBe("");
+    expect(reasonWithCause("x", undefined)).toBe("x");
   });
 });
