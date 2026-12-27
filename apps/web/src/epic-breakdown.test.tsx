@@ -163,9 +163,9 @@ describe("epic breakdown on the epic panel (AI-383)", () => {
         /Can't draft yet: M4: Epics is parked: approve it on the roadmap first\./,
       ),
     ).toBeTruthy();
-    expect(
-      within(section).getByRole("link", { name: "Open the roadmap" }).getAttribute("href"),
-    ).toBe("/p/ai/board/plan");
+    expect(within(section).getByRole("link", { name: "Open Plan" }).getAttribute("href")).toBe(
+      "/p/ai/milestones",
+    );
   });
 
   it("GivenAStartableEpic_WhenTheTaskStarts_ThenThePanelLinksItAtOnceAndNoSecondRequestGoes", async () => {
@@ -797,7 +797,7 @@ describe("epic breakdowns in the inbox (AI-383, AI-535)", () => {
 
 describe("waiting drafts on the roadmap (AI-478)", () => {
   it("GivenAWaitingDraft_WhenTheRoadmapOpens_ThenItsMilestoneAndEpicRowsLinkToTheEpicToApprove", async () => {
-    const { epic } = await withWaiting("/p/ai/board/plan");
+    const { epic } = await withWaiting("/p/ai/milestones");
     // AI-536: the milestone's workflow strip leads to the epic's draft to approve.
     const link = await screen.findByRole(
       "link",

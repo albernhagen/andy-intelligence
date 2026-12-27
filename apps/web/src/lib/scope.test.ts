@@ -23,7 +23,7 @@ describe("scope", () => {
     ["/p/ai/inbox", "inbox"],
     ["/all/inbox", "inbox"],
     // AI-775: the board's views and Insights' views.
-    ["/p/ai/board/plan", "plan"],
+    ["/p/ai/milestones", "plan"],
     ["/all/board/list", "list"],
     ["/all/insights", "insights"],
     ["/p/ai/insights/metrics", "metrics"],
@@ -40,7 +40,7 @@ describe("scope", () => {
     // AI-379: the setup path is no destination, so the bottom bar doesn't mark Board.
     ["/p/ai/setup", null],
     ["/p/ai/settings", null],
-    // AI-405: a milestone's page sits under the board's Plan view (AI-775).
+    // AI-405: a milestone's page sits under Plan, its own sidebar link (AI-1291).
     ["/p/ai/m/9b238996-e316-4f1e-a522-52e155bfe6ed", "plan"],
   ])("GivenPath%s_WhenParsed_ThenSectionIs%s", (path, section) => {
     expect(sectionFromPath(path)).toBe(section);
@@ -52,7 +52,7 @@ describe("scope", () => {
     expect(scopePath(ai, "inbox")).toBe("/p/ai/inbox");
     expect(scopePath({ kind: "all" }, "board")).toBe("/all/board");
     expect(scopePath({ kind: "all" }, "inbox")).toBe("/all/inbox");
-    expect(scopePath(ai, "plan")).toBe("/p/ai/board/plan");
+    expect(scopePath(ai, "plan")).toBe("/p/ai/milestones");
     expect(scopePath({ kind: "all" }, "list")).toBe("/all/board/list");
     expect(scopePath(ai, "metrics")).toBe("/p/ai/insights/metrics");
     expect(scopePath({ kind: "all" }, "insights")).toBe("/all/insights");

@@ -26,8 +26,8 @@ describe("boardViewToReturnTo (AI-998)", () => {
     expect(boardViewToReturnTo(router, "ai")).toBe("/p/ai/board/list?view=mine");
     expect(boardViewToReturnTo(router, "medi")).toBeNull();
 
-    noteBoardView(router, at("/all/board/plan"));
-    expect(boardViewToReturnTo(router, "medi")).toBe("/all/board/plan");
+    noteBoardView(router, at("/all/milestones"));
+    expect(boardViewToReturnTo(router, "medi")).toBe("/all/milestones");
   });
 
   it("closes to Stages when opened from Stages or any other page", () => {
@@ -36,7 +36,7 @@ describe("boardViewToReturnTo (AI-998)", () => {
     noteBoardView(router, at("/p/ai/board/in-flight"));
     noteBoardView(router, at("/p/ai"));
     expect(boardViewToReturnTo(router, "ai")).toBeNull();
-    noteBoardView(router, at("/p/ai/board/plan"));
+    noteBoardView(router, at("/p/ai/milestones"));
     noteBoardView(router, at("/p/ai/inbox"));
     expect(boardViewToReturnTo(router, "ai")).toBeNull();
   });

@@ -12,8 +12,8 @@ const SCOPED_PAGES: readonly [RegExp, string][] = [
   [/^\/?$/, "Board"],
   [/^\/board\/?$/, "Board"],
   [/^\/inbox\/?$/, "Inbox"],
+  [/^\/milestones\/?$/, "Plan"], // AI-1291
   // The board's and Insights' views (AI-775).
-  [/^\/board\/plan\/?$/, "Plan"],
   [/^\/board\/list\/?$/, "List"],
   [/^\/board\/in-flight\/?$/, "In flight"],
   [/^\/board\/ideas\/?$/, "Ideas"], // AI-1081

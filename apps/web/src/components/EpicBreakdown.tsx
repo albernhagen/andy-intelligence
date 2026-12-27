@@ -369,11 +369,11 @@ function StartDraft({
             <>
               {" "}
               <Link
-                to="/p/$projectId/board/plan"
+                to="/p/$projectId/milestones"
                 params={{ projectId: path.projectId }}
                 className="underline underline-offset-2"
               >
-                Open the roadmap
+                Open Plan
               </Link>
             </>
           )}

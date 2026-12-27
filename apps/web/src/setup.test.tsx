@@ -341,8 +341,8 @@ describe("setup path", () => {
     );
     await h.user.click(nav.getByRole("button", { name: /Plan the first change/ }));
     expect(await screen.findByRole("heading", { name: "Milestones are approved" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Open the roadmap" }).getAttribute("href")).toBe(
-      "/p/trl/board/plan",
+    expect(screen.getByRole("link", { name: "Open Plan" }).getAttribute("href")).toBe(
+      "/p/trl/milestones",
     );
     expect(screen.getByText("1 of 2 milestones on the roadmap are approved.")).toBeTruthy();
   });

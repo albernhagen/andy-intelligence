@@ -48,7 +48,7 @@ export function AutoPlanHolds({ projectId }: { projectId?: string | undefined })
         {shown.map((h) => (
           <li key={h.projectId}>
             <Link
-              to="/p/$projectId/board/plan"
+              to="/p/$projectId/milestones"
               params={{ projectId: h.projectId }}
               data-nav-item
               data-nav-open

@@ -15,7 +15,7 @@ Element.prototype.hasPointerCapture ??= () => false;
 Element.prototype.scrollIntoView ??= () => {};
 
 const SCREENS = [
-  { name: "Plan", heading: "Board", path: "/p/ai/board/plan", read: "/roadmap" },
+  { name: "Plan", heading: "Plan", path: "/p/ai/milestones", read: "/roadmap" },
   { name: "List", heading: "Board", path: "/p/ai/board/list", read: "/api/work" },
   { name: "State", heading: "Insights", path: "/p/ai/insights", read: "/system-reviews" },
   { name: "Metrics", heading: "Insights", path: "/p/ai/insights/metrics", read: "/dashboard" },
@@ -89,7 +89,7 @@ describe("AI-378 screens", () => {
   it("GivenAProjectWithNoMilestones_WhenRoadmapOpens_ThenTheOneActionOpensTheProductPage", async () => {
     // AI-961: Plan this change on the Product page plans milestones.
     const h = await withProject();
-    await h.router.navigate({ href: "/p/ai/board/plan" });
+    await h.router.navigate({ href: "/p/ai/milestones" });
 
     const empty = (await screen.findByText("No milestones yet", undefined, PAGE_LOAD)).closest(
       '[data-slot="empty-state"]',

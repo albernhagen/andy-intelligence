@@ -250,7 +250,7 @@ describe("milestone page (AI-405)", () => {
     expect(
       await within(breakdown).findByText(/Can't draft yet: .*approve it on the roadmap first/),
     ).toBeTruthy();
-    expect(within(breakdown).getByRole("link", { name: "Open the roadmap" })).toBeTruthy();
+    expect(within(breakdown).getByRole("link", { name: "Open Plan" })).toBeTruthy();
   });
 
   it("GivenAnOpenQuestionOnATicketInTheMilestone_WhenThePageShows_ThenNeedsYouLinksToIt", async () => {
@@ -376,7 +376,7 @@ describe("milestone page (AI-405)", () => {
   });
 
   it("GivenTheRoadmap_WhenShown_ThenEachMilestoneRowLinksToItsPage", async () => {
-    const { harness } = await seeded("/p/ai/board/plan");
+    const { harness } = await seeded("/p/ai/milestones");
 
     const open = await screen.findByRole("link", { name: "Open M2: Self-hosting" }, PAGE_LOAD);
     expect(open.getAttribute("href")).toBe("/p/ai/m/m2");

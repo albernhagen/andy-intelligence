@@ -181,8 +181,8 @@ function StepBody({
   const approved = facts.milestones?.approved ?? 0;
   const toRoadmap = (
     <Button asChild variant="outline" className="h-11 sm:h-9">
-      <Link to="/p/$projectId/board/plan" params={{ projectId }}>
-        Open the roadmap
+      <Link to="/p/$projectId/milestones" params={{ projectId }}>
+        Open Plan
       </Link>
     </Button>
   );
@@ -407,7 +407,7 @@ function DoneCard({
   onBoard: () => void;
 }) {
   const navigate = useNavigate();
-  const toRoadmap = () => void navigate({ to: "/p/$projectId/board/plan", params: { projectId } });
+  const toRoadmap = () => void navigate({ to: "/p/$projectId/milestones", params: { projectId } });
   const held = waitingOn(facts);
   if (held)
     return (
@@ -446,7 +446,7 @@ function DoneCard({
     >
       <p className="text-sm">
         Every setup step is done and builds are on. Ready tickets in approved milestones are built
-        from here; the plan (Board → Plan) shows what comes next.
+        from here; Plan shows what comes next.
       </p>
       <RefineResult refine={facts.onboarding.refine} />
     </StepCard>
@@ -538,8 +538,8 @@ function RefineStep({
           {refine.url && <ExternalButton label="Open the refine's run" url={refine.url} />}
           {!done && !candidate && refine.status !== "running" && (
             <Button asChild variant="outline" className="h-11 sm:h-9">
-              <Link to="/p/$projectId/board/plan" params={{ projectId }}>
-                Open the roadmap
+              <Link to="/p/$projectId/milestones" params={{ projectId }}>
+                Open Plan
               </Link>
             </Button>
           )}

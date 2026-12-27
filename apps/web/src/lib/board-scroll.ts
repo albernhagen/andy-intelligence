@@ -20,7 +20,8 @@ interface Place {
 
 const PANEL = /^(\/p\/[^/]+)\/t\/[^/]+\/?$/;
 const STAGES = /^\/p\/[^/]+\/?$/;
-const OTHER_VIEW = /^\/(?:p\/([^/]+)|all)\/board\/(?:list|plan|in-flight|ideas)\/?$/;
+// Plan (AI-1291) is its own page, but its epic rows open tickets over Stages too.
+const OTHER_VIEW = /^\/(?:p\/([^/]+)|all)\/(?:board\/(?:list|in-flight|ideas)|milestones)\/?$/;
 
 /** The scroll restoration key: one per board page, with its ticket panels folded in. */
 export function boardScrollKey(location: Place): string {

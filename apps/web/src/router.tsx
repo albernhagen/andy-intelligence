@@ -44,6 +44,7 @@ const BARE_SECTIONS: Readonly<Record<string, Section>> = {
   ideas: "ideas", // AI-1081
   insights: "insights",
   roadmap: "plan",
+  milestones: "plan", // AI-1291
   work: "list",
   dashboards: "metrics",
   reviews: "insights",
@@ -181,8 +182,8 @@ const routeTree = rootRoute.addChildren([
     validateSearch: workSearch,
     beforeLoad: canPickToIdeas,
   }),
-  // The board's Plan view (was Roadmap, AI-202): milestones and their epics, both scopes.
-  createRoute({ getParentRoute: () => rootRoute, path: "/all/board/plan", component: RoadmapPage }),
+  // Plan (was Roadmap, AI-202; a board view until AI-1291): milestones and their epics, both scopes.
+  createRoute({ getParentRoute: () => rootRoute, path: "/all/milestones", component: RoadmapPage }),
   // Ideas (AI-1081) shows one project, so under All projects it asks which.
   createRoute({
     getParentRoute: () => rootRoute,
@@ -210,7 +211,8 @@ const routeTree = rootRoute.addChildren([
     component: ImprovePage,
   }),
   moved("/all/work", "/all/board/list"),
-  moved("/all/roadmap", "/all/board/plan"),
+  moved("/all/roadmap", "/all/milestones"),
+  moved("/all/board/plan", "/all/milestones"),
   moved("/all/reviews", "/all/insights"),
   moved("/all/dashboards", "/all/insights/metrics"),
   // `/projects` opens the current project's settings, or offers a first project (AI-46).
@@ -241,7 +243,7 @@ const routeTree = rootRoute.addChildren([
   }),
   createRoute({
     getParentRoute: () => rootRoute,
-    path: "/p/$projectId/board/plan",
+    path: "/p/$projectId/milestones",
     component: RoadmapPage,
     // AI-622: the decision pane's selection: `m:<milestone id>` or an epic's key.
     validateSearch: roadmapSearch,
@@ -282,7 +284,8 @@ const routeTree = rootRoute.addChildren([
     component: ReleasesPage,
   }),
   moved("/p/$projectId/work", "/p/$projectId/board/list"),
-  moved("/p/$projectId/roadmap", "/p/$projectId/board/plan"),
+  moved("/p/$projectId/roadmap", "/p/$projectId/milestones"),
+  moved("/p/$projectId/board/plan", "/p/$projectId/milestones"),
   moved("/p/$projectId/reviews", "/p/$projectId/insights"),
   moved("/p/$projectId/dashboards", "/p/$projectId/insights/metrics"),
   // What's new (AI-159) and its old Digest URL (AI-341) became Insights' State view.

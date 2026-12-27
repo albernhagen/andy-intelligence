@@ -6,7 +6,6 @@ import { DRAG_PREVIEW_CLASS } from "@/components/DragPreview";
 import { MilestoneCaseView } from "@/components/MilestoneCase";
 import { MilestonePageLink } from "@/components/MilestoneControls";
 import { PageHeader } from "@/components/PageHeader";
-import { ViewTabs } from "@/components/ViewTabs";
 import { ProjectMark } from "@/components/ProjectMark";
 import { ListSkeleton } from "@/components/PageSkeleton";
 import { WorkflowStrip } from "@/components/WorkflowStrip";
@@ -68,8 +67,7 @@ export function RoadmapPage() {
   return (
     <section>
       <PageHeader
-        title="Board"
-        tabs={<ViewTabs under="board" />}
+        title="Plan"
         toolbar={
           <Segmented label="Show milestones" value={show} options={SHOW} onChange={setShow} />
         }
