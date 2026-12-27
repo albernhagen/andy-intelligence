@@ -8,9 +8,10 @@ export type Scope = { kind: "all" } | { kind: "project"; projectId: string };
 export const ALL: Scope = { kind: "all" };
 
 /**
- * The screens the sidebar links to and their views (AI-775): Inbox, Product, Architecture, Board
- * (Stages, Plan, List, In flight) and Insights (State, Metrics, Improve, Releases). Settings is global, so it is not a
- * scoped section. Switching scope keeps the screen.
+ * The screens the sidebar links to and their views (AI-775): Inbox, Product, Architecture, Plan
+ * (AI-1291: milestones, its own link), Board (Stages, Ideas, List, In flight) and Insights (State,
+ * Metrics, Improve, Releases). Settings is global, so it is not a scoped section. Switching scope
+ * keeps the screen.
  */
 export type Section =
   | "inbox"
@@ -26,13 +27,12 @@ export type Section =
   | "improve"
   | "releases";
 
-/** The five sidebar links (AI-775); every section is one of them or a view under one. */
-export type Destination = "inbox" | "product" | "architecture" | "board" | "insights";
+/** The six sidebar links (AI-775, AI-1291); every section is one of them or a view under one. */
+export type Destination = "inbox" | "product" | "architecture" | "plan" | "board" | "insights";
 
-/** The link a section sits under: Plan and List under Board, Metrics and Releases under Insights. */
+/** The link a section sits under: List and Ideas under Board, Metrics and Releases under Insights. */
 export function destinationOf(section: Section): Destination {
-  if (section === "plan" || section === "list" || section === "in-flight" || section === "ideas")
-    return "board";
+  if (section === "list" || section === "in-flight" || section === "ideas") return "board";
   if (section === "metrics" || section === "improve" || section === "releases") return "insights";
   return section;
 }
@@ -43,7 +43,7 @@ const SECTION_PATHS: Readonly<Record<Section, string>> = {
   product: "product",
   architecture: "architecture",
   board: "board",
-  plan: "board/plan",
+  plan: "milestones", // AI-1291: `/plan` is the plan change (AI-774).
   list: "board/list",
   "in-flight": "board/in-flight",
   ideas: "board/ideas",
@@ -84,7 +84,7 @@ export function sectionFromPath(pathname: string): Section | null {
   if (doc) return doc as Section;
   if (rest === "/inbox") return "inbox";
   if (rest === "/plan") return "product"; // The plan change (AI-1009), reached from Product.
-  if (rest === "/board/plan") return "plan";
+  if (rest === "/milestones") return "plan"; // AI-1291
   if (rest === "/board/list") return "list";
   if (rest === "/board/in-flight") return "in-flight";
   if (rest === "/board/ideas") return "ideas";
@@ -92,7 +92,7 @@ export function sectionFromPath(pathname: string): Section | null {
   if (rest === "/insights/metrics") return "metrics";
   if (rest === "/insights/improve") return "improve"; // Improve runs (AI-1119), both scopes.
   if (pathname.startsWith("/p/") && rest === "/insights/releases") return "releases";
-  if (/^\/m\/[^/]+$/.test(rest)) return "plan"; // A milestone (AI-405), opened from Plan.
+  if (/^\/m\/[^/]+$/.test(rest)) return "plan"; // A milestone (AI-405), under Plan.
   if (pathname.startsWith("/all")) return rest === "/board" ? "board" : null;
   return "board";
 }

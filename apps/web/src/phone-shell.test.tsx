@@ -25,10 +25,10 @@ describe("phone shell", () => {
     );
   });
 
-  it("GivenAPhoneScreen_WhenTheShellRenders_ThenTheBottomBarHasTheSameFiveDestinations", async () => {
+  it("GivenAPhoneScreen_WhenTheShellRenders_ThenTheBottomBarHasTheSameSixDestinations", async () => {
     await project("/p/ai/inbox");
     const nav = await screen.findByRole("navigation", { name: "Main" });
-    // AI-775: the sidebar's five links, nothing behind a More.
+    // AI-775, AI-1291: the sidebar's six links, nothing behind a More.
     expect(
       within(nav)
         .getAllByRole("link")
@@ -37,6 +37,7 @@ describe("phone shell", () => {
       ["Inbox", "/p/ai/inbox"],
       ["Product", "/p/ai/product"],
       ["Architecture", "/p/ai/architecture"],
+      ["Plan", "/p/ai/milestones"],
       ["Board", "/p/ai"],
       ["Insights", "/p/ai/insights"],
     ]);
