@@ -779,6 +779,39 @@ describe("SectionEditService", () => {
       expect(stored.map((c) => c.sectionId).sort()).toEqual(["product.goals", "product.users"]);
     });
 
+    it("GivenASaveInFlight_WhenPruned_ThenItSkipsWithoutWriting", async () => {
+      const t = await setup();
+      await t.edits.propose("trl", "product.users", "Hikers, runners.", "Users miss runners");
+      const realUpdate = t.tracker.updateProject.bind(t.tracker);
+      let release: () => void = () => undefined;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let entered: () => void = () => undefined;
+      const inSave = new Promise<void>((resolve) => {
+        entered = resolve;
+      });
+      const writes: unknown[] = [];
+      t.tracker.updateProject = async (...args: Parameters<typeof realUpdate>) => {
+        writes.push(args[1]);
+        entered();
+        await gate;
+        return realUpdate(...args);
+      };
+      const save = t.edits.edit("trl", "product.goals", "Mine.", OWNER);
+      await inSave;
+      const before = writes.length;
+      const dropped = await t.edits.pruneReviewFixes("trl", ["product.users"], new Set());
+      expect(dropped).toEqual([]);
+      expect(writes).toHaveLength(before);
+      release();
+      await save;
+      expect((await t.project()).pendingSectionChanges.map((c) => c.sectionId).sort()).toEqual([
+        "product.goals",
+        "product.users",
+      ]);
+    });
+
     it("GivenAWeeklyReviewThatProposedAFixAgain_WhenPruned_ThenItStays", async () => {
       const t = await setup();
       await t.edits.propose("trl", "product.users", "Hikers, runners.", "Users miss runners");
