@@ -24,6 +24,7 @@ import {
 } from "@/components/ReadingLayout";
 import { FeatureList, GlossaryList } from "@/components/SectionDocs";
 import { QueryError } from "@/components/Status";
+import { PendingChange } from "@/components/SectionDiff";
 import { Badge } from "@/components/ui/badge";
 import { ActionButton } from "@/components/ui/action-button";
 import { Button } from "@/components/ui/button";
@@ -376,6 +377,11 @@ function EditableSection({
             </Button>
           )}
           {s.pending && <Badge variant="attention">{DOC_COPY.pendingMark}</Badge>}
+          {s.pending && s.pendingStale && (
+            <span title={DOC_COPY.staleHint}>
+              <Badge variant="attention">{DOC_COPY.staleMark}</Badge>
+            </span>
+          )}
           {s.pending && !editing && (
             // Its error shows below the section's header, where the header has room.
             <ActionButton
@@ -486,12 +492,7 @@ function SectionBody({
       {s.entries ? DOC_COPY.cutFolder(s.entries.length) : DOC_COPY.cut}
     </p>
   );
-  if (s.pending)
-    return (
-      <FoldableText id={foldId}>
-        <Markdown>{s.pending.markdown}</Markdown>
-      </FoldableText>
-    );
+  if (s.pending) return <PendingChange section={s} pending={s.pending} foldId={foldId} />;
   const docs = folderDocs(s, foldId, fileHref);
   if (docs) return docs;
   if (s.state === "missing" || (s.markdown === null && !s.entries?.length))

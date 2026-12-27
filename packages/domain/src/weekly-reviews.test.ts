@@ -18,6 +18,7 @@ import {
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { RunService } from "./runs";
+import { sectionsOf } from "./sections";
 import { SystemReviewAlertsReader } from "./system-review-alerts";
 import { WorkflowExecutor } from "./test-executor";
 import {
@@ -417,7 +418,8 @@ describe("weekly system reviews (AI-588)", () => {
 
     it("GivenFindingsNamingSections_WhenItLands_ThenOneProposalPerOwnPageSectionWorstFirst", async () => {
       const propose = vi.fn(() => Promise.resolve(true));
-      weekly = make({ sections: { propose } });
+      const pruneReviewFixes = vi.fn(() => Promise.resolve([]));
+      weekly = make({ sections: { propose, pruneReviewFixes } });
       service = new RunService(
         tracker,
         runs,
@@ -463,11 +465,20 @@ describe("weekly system reviews (AI-588)", () => {
           { title: "d", severity: "medium", evidence: "e", section: "architecture.services" },
         ],
       });
-      expect(propose.mock.calls).toEqual([[project.id, "architecture.data", "High text"]]);
+      expect(propose.mock.calls).toEqual([[project.id, "architecture.data", "High text", "b"]]);
+      // AI-1289: the page's other review fixes, not proposed again, are dropped.
+      expect(pruneReviewFixes.mock.calls).toEqual([
+        [project.id, sectionsOf("architecture"), new Set(["architecture.data"])],
+      ]);
     });
 
     it("GivenAProposalThatThrows_WhenItLands_ThenTheRunStillSucceeds", async () => {
-      weekly = make({ sections: { propose: () => Promise.reject(new Error("host down")) } });
+      weekly = make({
+        sections: {
+          propose: () => Promise.reject(new Error("host down")),
+          pruneReviewFixes: () => Promise.reject(new Error("host down")),
+        },
+      });
       service = new RunService(
         tracker,
         runs,

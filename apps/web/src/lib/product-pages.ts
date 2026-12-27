@@ -45,6 +45,13 @@ export const DOC_COPY = {
   discard: "Discard",
   send: "Send as one PR",
   pendingMark: "Pending",
+  staleMark: "Out of date",
+  staleHint: "The section changed on the default branch since this change was saved.",
+  staleNote:
+    "Out of date: this section changed on the default branch since this change was saved. Send would replace the newer text: edit the change or discard it first.",
+  reasonLabel: "Weekly review:",
+  showFull: "Show full text",
+  showChanges: "Show changes",
   changesLabel: "Pending changes",
   chars: (n: number, max: number) => `${n.toLocaleString()} of ${max.toLocaleString()} characters`,
   notSent: (n: number) => `${n} pending ${n === 1 ? "change" : "changes"}, not sent yet.`,
