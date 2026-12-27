@@ -26,7 +26,7 @@
     "output": {
       "type": "string",
       "maxLength": 4000,
-      "description": "The last lines of the command's output that show the result, secrets redacted."
+      "description": "The last lines of the command output that show the result, secrets redacted."
     },
     "failures": {
       "type": "array",
@@ -45,7 +45,7 @@
               "minLength": 1,
               "maxLength": 200
             },
-            "description": "The failing tests' names, as the output shows them."
+            "description": "The names of the failing tests, as the output shows them."
           },
           "cause": {
             "type": "string",
