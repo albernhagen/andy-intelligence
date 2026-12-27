@@ -69,11 +69,20 @@ describe("defaultBranchMergeFollowUps for a managed repo (AI-1285)", () => {
     };
     return { s: s as never, tracker };
   }
+  /** A code host whose open update PRs are `open`; every other read fails at once. */
+  const host = (open: { number: number }[] | null) => () =>
+    new Proxy(
+      { listOpenPullRequests: async () => open },
+      {
+        get: (t, k) =>
+          k in t ? t[k as keyof typeof t] : () => Promise.reject(new Error("not read here")),
+      },
+    ) as never;
 
   it("GivenAMergedUpdatePr_WhenTheWebhookArrives_ThenTheSettingsApplyIsQueuedAsTheFirstTry", async () => {
     const queue = new InMemoryWatchdogQueue();
     const { s, tracker } = await services(queue);
-    await defaultBranchMergeFollowUps(s, {} as never)(update);
+    await defaultBranchMergeFollowUps(s, {} as never, host([]))(update);
     expect([...queue.queued.values()]).toEqual([
       { kind: "settings_retry", projectId: "web", attempt: 1, at: "2026-12-24T15:20:00.000Z" },
     ]);
@@ -84,7 +93,27 @@ describe("defaultBranchMergeFollowUps for a managed repo (AI-1285)", () => {
   it("GivenAMergeOfAnotherBranch_WhenTheWebhookArrives_ThenNothingIsQueued", async () => {
     const queue = new InMemoryWatchdogQueue();
     const { s } = await services(queue);
-    await defaultBranchMergeFollowUps(s, {} as never)({ ...update, headRef: "feature" });
+    await defaultBranchMergeFollowUps(s, {} as never, host([]))({ ...update, headRef: "feature" });
     expect(queue.queued.size).toBe(0);
+  });
+
+  it("GivenAnotherOpenUpdatePr_WhenTheWebhookArrives_ThenTheMergedVersionIsAppliedAtOnce", async () => {
+    // The queued try skips a repo with an open update PR, so this merge's apply runs inline.
+    const queue = new InMemoryWatchdogQueue();
+    const { s } = await services(queue);
+    const [, result] = await defaultBranchMergeFollowUps(
+      s,
+      {} as never,
+      host([{ number: 13 }]),
+    )(update);
+    expect(result).toMatchObject({ repo: WEB });
+    expect([...queue.queued.values()].filter((q) => "attempt" in q && q.attempt === 1)).toEqual([]);
+  });
+
+  it("GivenTheOpenPrsCannotBeRead_WhenTheWebhookArrives_ThenTheApplyRunsAtOnce", async () => {
+    const queue = new InMemoryWatchdogQueue();
+    const { s } = await services(queue);
+    const [, result] = await defaultBranchMergeFollowUps(s, {} as never, host(null))(update);
+    expect(result).toMatchObject({ repo: WEB });
   });
 });
