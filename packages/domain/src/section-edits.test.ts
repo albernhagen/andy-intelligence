@@ -746,6 +746,39 @@ describe("SectionEditService", () => {
       ]);
     });
 
+    it("GivenAnEditSavedBetweenTheReadAndTheWrite_WhenSettled_ThenNothingIsOverwritten", async () => {
+      const t = await setup();
+      await t.edits.propose("trl", "product.users", "Hikers, runners.", "Users miss runners");
+      const realGet = t.tracker.getProject.bind(t.tracker);
+      let injected = false;
+      t.tracker.getProject = async (id: string) => {
+        const project = await realGet(id);
+        if (!injected && project) {
+          injected = true;
+          // Another API instance saves an owner edit right after this read.
+          await t.tracker.updateProject(id, {
+            pendingSectionChanges: [
+              ...project.pendingSectionChanges,
+              {
+                sectionId: "product.goals",
+                path: "docs/product/brief.md#goals",
+                markdown: "Mine.",
+                source: "owner",
+                at: T0.toISOString(),
+                base: null,
+                reason: null,
+              },
+            ],
+          });
+        }
+        return project;
+      };
+      const dropped = await t.edits.pruneReviewFixes("trl", ["product.users"], new Set());
+      expect(dropped).toEqual([]);
+      const stored = (await t.project()).pendingSectionChanges;
+      expect(stored.map((c) => c.sectionId).sort()).toEqual(["product.goals", "product.users"]);
+    });
+
     it("GivenAWeeklyReviewThatProposedAFixAgain_WhenPruned_ThenItStays", async () => {
       const t = await setup();
       await t.edits.propose("trl", "product.users", "Hikers, runners.", "Users miss runners");
