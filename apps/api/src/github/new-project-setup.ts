@@ -128,9 +128,9 @@ export class NewProjectSetup {
 
   /**
    * A PR from `headRef` merged into `repo`'s default branch. Acts only on the App's platform files PRs:
-   * the registration PR always; an update PR only while the repo has no `agent` environment or
-   * the project's setup ticket is open (an older registration PR left workflows out, or a retry).
-   * Never throws.
+   * the registration PR does everything; an update PR checks the token environments (AI-1274:
+   * `review` and both secrets check rules reach repos set up before them) and redoes the
+   * settings only while the project's setup ticket is open (a retry). Never throws.
    */
   async baselineMerged(project: Project, repo: string, headRef: string): Promise<SetupOutcome> {
     this.rateLimited = false;
@@ -145,9 +145,6 @@ export class NewProjectSetup {
       const [open, env] = await this.bounded(
         Promise.all([this.openTicket(project, repo), this.read(repo, ENV)]),
       );
-      if (branch.kind === "update" && env.status === 200 && !open) {
-        return { repo, result: "skipped", reason: "the repo is set up already" };
-      }
       // An update PR's settings are the update merge's own job (AI-577): here only the
       // environment, unless this is a retry (a setup ticket is open), which redoes everything so
       // the ticket closes only once the settings are applied too.

@@ -22,6 +22,7 @@ import {
   advancesQueueAgain,
 } from "./webhooks";
 import { ownerOnlyAccess } from "../project-access";
+import { seedTokenEnvironments } from "./test-app";
 import { CONFIG_FILES } from "../../../../platform/baseline/github.mjs";
 
 const SECRET = "test-webhook-secret";
@@ -286,8 +287,8 @@ describe("GitHub webhook receiver", () => {
         host.settings.set(`${WEB}#${sub}`, { status: 403, data: null });
       }
       host.settings.set(`${WEB}#rulesets?includes_parents=false`, { status: 200, data: [] });
-      // The agent environment exists, so AI-564's setup leaves the update merge to AI-577.
-      host.settings.set(`${WEB}#environments/agent`, { status: 200, data: { name: "agent" } });
+      // The token environments are set up: the update merge leaves settings to AI-577 (AI-1274).
+      seedTokenEnvironments(host, WEB);
     });
 
     const updateMerged = (pr: Record<string, unknown> = {}) => {
