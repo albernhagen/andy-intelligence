@@ -54,6 +54,10 @@ describe("the review check's copy of the reader (AI-1274)", () => {
       "jobs:\n    a:\n        steps:\n            - run: echo ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}\n",
     tabs: "jobs:\n\ta:\n\t\tsteps:\n\t\t\t- run: echo ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}\n",
     noJobs: "env:\n  T: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}\n",
+    quoted:
+      'jobs:\n  a:\n    environment: agent\n  "b":\n    steps:\n      - run: echo ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}\n',
+    crossRepo:
+      "jobs:\n  a:\n    uses: other/repo/.github/workflows/x.yml@main\n    secrets: inherit\n",
     topEnv:
       "env:\n  T: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}\njobs:\n  a:\n    environment: agent\n",
   };
@@ -61,7 +65,14 @@ describe("the review check's copy of the reader (AI-1274)", () => {
   it("GivenLayoutsTheReaderDoesNotKnow_WhenChecked_ThenTheFileIsNotRead", () => {
     expect(unguardedJobs(layouts.plain)).toEqual(["a"]);
     expect(unguardedJobs(layouts.called)).toEqual([]);
-    for (const text of [layouts.fourSpaces, layouts.tabs, layouts.noJobs, layouts.topEnv]) {
+    expect(unguardedJobs(layouts.crossRepo)).toEqual(["a"]);
+    for (const text of [
+      layouts.fourSpaces,
+      layouts.tabs,
+      layouts.noJobs,
+      layouts.topEnv,
+      layouts.quoted,
+    ]) {
       expect(unguardedJobs(text)).toEqual([UNREAD_JOBS]);
     }
   });
