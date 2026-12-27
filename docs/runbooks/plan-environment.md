@@ -1,0 +1,18 @@
+# Runbook: the `plan` environment for CI's Terraform plan
+
+AI-1280 (ADR-0622). CI's `terraform plan` signs in as the read-only `tf-plan` identity and reads the `TF_VAR_*` secrets. This moves both behind the secrets check, so a PR that edits a workflow can't reach them. This repo only: managed repos have no CI plan identity. About 10 minutes, after the AI-1280 PR merges and deploys.
+
+| #   | Where                                             | Do                                                                                                                                                                                                                                          |
+| --- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Repo → Settings → Environments                    | **New environment** `plan` (or open it if a plan run created it). Deployment branches: **No restriction** (PRs plan). No reviewers, no wait timer.                                                                                          |
+| 2   | `plan` → Environment secrets                      | Add `TF_VAR_ALLOWED_EMAILS` and `TF_VAR_ALERT_EMAIL`, plus `TF_VAR_EMAIL_ENABLED`, `TF_VAR_EMAIL_FROM` and `TF_VAR_EMAIL_TO` if you set them, with the same values as the repo secrets (`m0-setup.md` step 3, `billing.md`).                |
+| 3   | `plan` → Deployment protection rules              | Tick `andy-intelligence-control` → **Save protection rules** (as `github-app.md` §14 step 6).                                                                                                                                               |
+| 4   | Actions → Terraform plan → **Run workflow**       | Check: the `plan` job shows environment `plan`, its run page shows "Andy Intelligence secrets check", and the plan passes.                                                                                                                  |
+| 5   | Your Mac, `infra/bootstrap`                       | `terraform plan` shows the pool provider's new `attribute.plan_env` mapping and `tf_plan_wif` replaced; then `terraform apply`. Re-run step 4: it still passes.                                                                             |
+| 6   | Repo → Settings → Secrets and variables → Actions | Delete the repo secrets `TF_VAR_*`. If `ANTHROPIC_API_KEY` or `AGENT_EVALS_ANTHROPIC_API_KEY` is a repo secret, delete it; to keep pay-per-use, add `ANTHROPIC_API_KEY` to the `agent` environment instead (`agent-environment.md` step 3). |
+
+Check: the repo's Actions secrets list holds no `TF_VAR_*`, and the next PR that changes `infra/control-plane/` still plans.
+
+**A PR that changes a workflow and `infra/control-plane/` together** gets no CI plan: the secrets check refuses it the environment, and the job fails naming the reason. Plan it locally.
+
+**Undo:** `git checkout <previous commit> -- infra/bootstrap` and apply, then put the secrets back as repo secrets.

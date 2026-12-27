@@ -33,6 +33,9 @@ jobs:
       vars.GCP_WIF_PROVIDER != '' && github.actor != 'dependabot[bot]' &&
       (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' ||
        github.event.pull_request.head.repo.full_name == github.repository)
+    # AI-1280: the plan identity and the variable secrets live in the `plan` environment, which
+    # the control plane's secrets check opens only to main and to PRs that change no workflow.
+    environment: plan
     outputs:
       summary: ${{ steps.plan.outputs.summary }}
       changes: ${{ steps.plan.outputs.changes }}
@@ -54,11 +57,11 @@ jobs:
       - name: Check variable secrets
         run: |
           if [ -z "$TF_VAR_allowed_emails" ]; then
-            echo "::error::Repository secret TF_VAR_ALLOWED_EMAILS is not set (HCL list, e.g. [\"you@example.com\"]). See docs/runbooks/m0-setup.md step 3."
+            echo "::error::The plan environment's secret TF_VAR_ALLOWED_EMAILS is not set (HCL list, e.g. [\"you@example.com\"]). See docs/runbooks/m0-setup.md step 3."
             exit 1
           fi
           if [ -z "$TF_VAR_alert_email" ]; then
-            echo "::error::Repository secret TF_VAR_ALERT_EMAIL is not set (plain address, no quotes). See docs/runbooks/billing.md."
+            echo "::error::The plan environment's secret TF_VAR_ALERT_EMAIL is not set (plain address, no quotes). See docs/runbooks/billing.md."
             exit 1
           fi
       - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
