@@ -4,18 +4,24 @@ import type { SectionProposalRow } from "@andy/contracts";
 import { SectionProposalsWaiting } from "./SectionProposals";
 
 vi.mock("@tanstack/react-router", () => ({
-  Link: ({ children, to }: { children: string; to: string }) => <a href={to}>{children}</a>,
+  Link: ({ children, to, hash }: { children: React.ReactNode; to: string; hash?: string }) => (
+    <a href={`${to}#${hash ?? ""}`}>{children}</a>
+  ),
 }));
 
-const row = (sections: SectionProposalRow["sections"]): SectionProposalRow => ({
+const row = (
+  sections: SectionProposalRow["sections"],
+  fixes: SectionProposalRow["fixes"] = [],
+): SectionProposalRow => ({
   projectId: "ai",
   projectKey: "AI",
   projectName: "AI",
   sections,
+  fixes,
 });
 
-describe("SectionProposalsWaiting (AI-778)", () => {
-  it("GivenProposalsOnBothPages_WhenRendered_ThenEachPageIsLinked", () => {
+describe("SectionProposalsWaiting (AI-778, AI-1289)", () => {
+  it("GivenFixesOnBothPages_WhenRendered_ThenEachSectionIsLinkedOnItsPage", () => {
     render(
       <SectionProposalsWaiting
         rows={[row(["architecture.data", "product.users"])]}
@@ -23,13 +29,26 @@ describe("SectionProposalsWaiting (AI-778)", () => {
       />,
     );
     const hrefs = screen.getAllByRole("link").map((a) => a.getAttribute("href"));
-    expect(hrefs).toEqual(["/p/$projectId/architecture", "/p/$projectId/product"]);
+    expect(hrefs).toEqual([
+      "/p/$projectId/architecture#data",
+      "/p/$projectId/architecture#data",
+      "/p/$projectId/product#users",
+    ]);
   });
 
-  it("GivenProposalsOnOnePage_WhenRendered_ThenOneLinkPointsAtThatPage", () => {
-    render(<SectionProposalsWaiting rows={[row(["architecture.data"])]} showProject={false} />);
-    expect(screen.getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual([
-      "/p/$projectId/architecture",
-    ]);
+  it("GivenFixesWithReasons_WhenRendered_ThenEachReasonShowsBesideItsSection", () => {
+    render(
+      <SectionProposalsWaiting
+        rows={[
+          row(
+            ["architecture.data"],
+            [{ section: "architecture.data", reason: "Firestore collections list is outdated" }],
+          ),
+        ]}
+        showProject={false}
+      />,
+    );
+    expect(screen.getByText("1 proposed doc fix")).toBeTruthy();
+    expect(screen.getByText(/Firestore collections list is outdated/)).toBeTruthy();
   });
 });

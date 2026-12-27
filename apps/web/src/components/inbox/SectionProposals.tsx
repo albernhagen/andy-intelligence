@@ -1,12 +1,12 @@
 import { Link } from "@tanstack/react-router";
-import type { SectionProposalRow } from "@andy/contracts";
+import type { SectionId, SectionProposalRow } from "@andy/contracts";
 import { SECTIONS } from "@andy/domain";
 
 /**
  * Weekly-review fixes waiting on Andy (AI-778): one row per project, however many sections the
- * review proposed edits for. The proposals are pending changes on the Product and Architecture
- * pages, where Andy reads, edits, discards or sends them. Only section titles show here: the
- * proposed text is agent-written and stays on those pages.
+ * review proposed edits for. AI-1289: each fix is listed with why the review proposed it (the
+ * finding's title, plain text) and links to its section, where Andy sees the change as a diff and
+ * discards it or sends it. Fixes the default branch moved past are dropped before they get here.
  */
 export function SectionProposalsWaiting({
   rows,
@@ -20,43 +20,62 @@ export function SectionProposalsWaiting({
     <section aria-label="Proposed doc fixes" className="space-y-1">
       <ul className="space-y-0.5">
         {rows.map((r) => {
-          // The first proposal's page gets the main link; a row spanning both pages links to both.
-          const pages = [...new Set(r.sections.map((s) => SECTIONS[s].page))];
-          const page = pages[0];
-          const other = pages.find((p) => p !== page);
-          const titles = r.sections.map((s) => SECTIONS[s].title).join(", ");
+          const fixes = r.fixes.length
+            ? r.fixes
+            : r.sections.map((section) => ({ section, reason: null }));
+          const first = fixes[0]?.section;
           return (
             <li key={r.projectId} className="rounded-md px-2 py-1 text-sm">
-              <Link
-                to={page === "product" ? "/p/$projectId/product" : "/p/$projectId/architecture"}
-                params={{ projectId: r.projectId }}
-                className="font-medium underline-offset-2 hover:underline"
-              >
-                {showProject ? `${r.projectName}: ` : ""}
-                {r.sections.length} proposed doc {r.sections.length === 1 ? "fix" : "fixes"}
-              </Link>
+              {first && (
+                <SectionLink projectId={r.projectId} section={first} className="font-medium">
+                  {showProject ? `${r.projectName}: ` : ""}
+                  {fixes.length} proposed doc {fixes.length === 1 ? "fix" : "fixes"}
+                </SectionLink>
+              )}
               <p className="text-xs text-muted-foreground">
-                The weekly review found {titles} out of date. Read each fix on its page, then
-                discard it or send it as one PR.
-                {other ? (
-                  <>
-                    {" "}
-                    <Link
-                      to={
-                        other === "product" ? "/p/$projectId/product" : "/p/$projectId/architecture"
-                      }
-                      params={{ projectId: r.projectId }}
-                      className="underline-offset-2 hover:underline"
-                    >
-                      Open the {other} page
-                    </Link>
-                  </>
-                ) : null}
+                The weekly review found these sections out of date. Open each to see what changes,
+                then discard it or send them as one PR.
               </p>
+              <ul className="mt-1 space-y-0.5 text-xs">
+                {fixes.map((f) => (
+                  <li key={f.section}>
+                    <SectionLink projectId={r.projectId} section={f.section}>
+                      {SECTIONS[f.section].page === "product" ? "Product" : "Architecture"} →{" "}
+                      {SECTIONS[f.section].title}
+                    </SectionLink>
+                    {f.reason ? <span className="text-muted-foreground">: {f.reason}</span> : null}
+                  </li>
+                ))}
+              </ul>
             </li>
           );
         })}
       </ul>
     </section>
+  );
+}
+
+/** Links to one section on its page: `#users` on the Product page, and so on. */
+function SectionLink({
+  projectId,
+  section,
+  className = "",
+  children,
+}: {
+  projectId: string;
+  section: SectionId;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  const product = SECTIONS[section].page === "product";
+  return (
+    <Link
+      to={product ? "/p/$projectId/product" : "/p/$projectId/architecture"}
+      params={{ projectId }}
+      hash={section.split(".")[1] ?? section}
+      className={`underline-offset-2 hover:underline ${className}`}
+    >
+      {children}
+    </Link>
   );
 }

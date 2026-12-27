@@ -64,6 +64,8 @@ export type SectionChangeSource = z.infer<typeof SectionChangeSource>;
 
 /** Characters one section edit may hold; more is refused with the limit. */
 export const SECTION_EDIT_MAX_CHARS = 20_000;
+/** Characters a review fix's reason keeps (AI-1289); longer is cut. */
+export const SECTION_FIX_REASON_MAX = 300;
 
 /**
  * One section's new text, not yet on the default branch (AI-740). Held by the control plane until
@@ -77,6 +79,14 @@ export const PendingSectionChange = z.object({
   markdown: z.string().max(SECTION_EDIT_MAX_CHARS),
   source: SectionChangeSource,
   at: Timestamp,
+  /**
+   * AI-1289: the section's default-branch text this change was written against (trimmed), so the
+   * page shows a diff and notices when main moved on; null when the section was empty. Absent on
+   * changes saved before it, and when that text was over the section cap.
+   */
+  base: z.string().max(SECTION_EDIT_MAX_CHARS).nullable().optional(),
+  /** AI-1289: a weekly-review fix's finding title, why it was proposed. Agent text: untrusted. */
+  reason: z.string().max(SECTION_FIX_REASON_MAX).nullable().optional(),
 });
 export type PendingSectionChange = z.infer<typeof PendingSectionChange>;
 
@@ -89,6 +99,8 @@ export const SectionProposalRow = z.object({
   projectKey: z.string(),
   projectName: z.string(),
   sections: z.array(SectionId),
+  /** AI-1289: each fix's section and why the review proposed it (untrusted, plain text). */
+  fixes: z.array(z.object({ section: SectionId, reason: z.string().nullable() })).default([]),
 });
 export type SectionProposalRow = z.infer<typeof SectionProposalRow>;
 
@@ -259,6 +271,12 @@ export const SectionView = z.object({
   lastConfirmed: SectionConfirmation.nullable(),
   /** The saved edit waiting for its docs PR to merge (AI-740); null when none. */
   pending: PendingSectionChange.nullable(),
+  /**
+   * AI-1289: the pending change's `base` no longer matches the section on the default branch, so
+   * sending it would replace text written since. Only an owner's or a chat's change shows it: a
+   * stale review fix is dropped on the read.
+   */
+  pendingStale: z.boolean().optional(),
   /** AI-1010: the Features section backed by a folder, one row per feature doc, by file name. */
   features: z.array(FeatureDoc).optional(),
   /** AI-1010: the Glossary section backed by the glossary folder, its groups and terms. */

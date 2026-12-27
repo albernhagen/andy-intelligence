@@ -454,6 +454,7 @@ describe("InboxPage", () => {
       projectKey: projectId.toUpperCase(),
       projectName: projectId,
       sections: ["product.users", "product.goals"],
+      fixes: [],
     });
     data.sectionProposals = [row("ai"), row("ops")];
     try {
@@ -462,8 +463,9 @@ describe("InboxPage", () => {
       data.sectionProposals = [];
     }
     const region = screen.getByRole("region", { name: "Proposed doc fixes" });
-    expect(within(region).getAllByRole("listitem")).toHaveLength(1);
-    expect(region.textContent).toContain("2 proposed doc fixes");
+    // One project row, listing its two fixes.
+    expect(within(region).getAllByText("2 proposed doc fixes")).toHaveLength(1);
+    expect(within(region).getAllByRole("listitem")).toHaveLength(3);
   });
 
   it("GivenAPrWaitingForAndysMerge_WhenRendered_ThenThisProjectsIsListedWithWhyAndItsNote", () => {

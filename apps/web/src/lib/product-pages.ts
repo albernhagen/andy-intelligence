@@ -45,6 +45,16 @@ export const DOC_COPY = {
   discard: "Discard",
   send: "Send as one PR",
   pendingMark: "Pending",
+  staleMark: "Out of date",
+  fixWhy: "Why:",
+  pendingStale:
+    "Out of date: this section changed on the default branch after this edit was saved. Sending it replaces the newer text, so edit it or discard it first.",
+  diffCounts: (added: number, removed: number) =>
+    `${added} ${added === 1 ? "line" : "lines"} added, ${removed} removed`,
+  showFull: "Show full text",
+  showChanges: "Show changes",
+  noTextChange: "Only blank lines or spacing change.",
+  diffLabel: (title: string) => `Changes to ${title}`,
   changesLabel: "Pending changes",
   chars: (n: number, max: number) => `${n.toLocaleString()} of ${max.toLocaleString()} characters`,
   notSent: (n: number) => `${n} pending ${n === 1 ? "change" : "changes"}, not sent yet.`,

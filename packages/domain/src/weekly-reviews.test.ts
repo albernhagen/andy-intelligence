@@ -417,7 +417,8 @@ describe("weekly system reviews (AI-588)", () => {
 
     it("GivenFindingsNamingSections_WhenItLands_ThenOneProposalPerOwnPageSectionWorstFirst", async () => {
       const propose = vi.fn(() => Promise.resolve(true));
-      weekly = make({ sections: { propose } });
+      const settleReview = vi.fn(() => Promise.resolve(0));
+      weekly = make({ sections: { propose, settleReview } });
       service = new RunService(
         tracker,
         runs,
@@ -463,7 +464,11 @@ describe("weekly system reviews (AI-588)", () => {
           { title: "d", severity: "medium", evidence: "e", section: "architecture.services" },
         ],
       });
-      expect(propose.mock.calls).toEqual([[project.id, "architecture.data", "High text"]]);
+      // AI-1289: the finding's title goes along as the fix's reason; the page's other fixes settle.
+      expect(propose.mock.calls).toEqual([[project.id, "architecture.data", "High text", "b"]]);
+      expect(settleReview.mock.calls).toEqual([
+        [project.id, "architecture", ["architecture.data"]],
+      ]);
     });
 
     it("GivenAProposalThatThrows_WhenItLands_ThenTheRunStillSucceeds", async () => {

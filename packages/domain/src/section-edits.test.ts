@@ -13,8 +13,8 @@ import {
   DOCS_PR_MAX_CHARS,
   SectionEditService,
   renderDocsFile,
-  sectionProposalRow,
 } from "./section-edits";
+import { sectionProposalRow } from "./section-fixes";
 import { SECTION_MAP_PATH, SectionService } from "./sections";
 
 /** AI-740: section edits held as pending changes and sent as one docs PR. */
@@ -136,6 +136,7 @@ describe("SectionEditService", () => {
         markdown: "Hikers and runners.",
         source: "owner",
         at: T0.toISOString(),
+        base: "Hikers.",
       },
     ]);
     expect(saved.pullRequest).toBeNull();
@@ -611,6 +612,116 @@ describe("SectionEditService", () => {
       ).toBe(false);
       expect(await t.edits.propose("trl", "architecture.decisions", "Text")).toBe(false);
       expect((await t.project()).pendingSectionChanges).toEqual([]);
+    });
+
+    it("GivenAProposalWithAReason_WhenStored_ThenItKeepsTheBaseAndTheReasonForTheInbox", async () => {
+      const t = await setup();
+      await t.edits.propose(
+        "trl",
+        "product.users",
+        "Hikers, runners.",
+        "  Users list\n misses runners ",
+      );
+      expect((await t.project()).pendingSectionChanges[0]).toMatchObject({
+        base: "Hikers.",
+        reason: "Users list misses runners",
+      });
+      expect(sectionProposalRow(await t.project())?.fixes).toEqual([
+        { section: "product.users", reason: "Users list misses runners" },
+      ]);
+    });
+
+    it("GivenAProposalTheDefaultBranchAlreadyHolds_WhenProposed_ThenNothingIsStored", async () => {
+      const t = await setup();
+      expect(await t.edits.propose("trl", "product.users", "Hikers.\n")).toBe(false);
+      expect((await t.project()).pendingSectionChanges).toEqual([]);
+    });
+
+    it("GivenTheSectionChangedOnMain_WhenThePageIsRead_ThenTheReviewFixIsDroppedButTheOwnersEditIsMarked", async () => {
+      const t = await setup();
+      await t.edits.propose("trl", "product.users", "Hikers, runners.", "Misses runners");
+      await t.edits.edit("trl", "product.goals", "Log every trail.", OWNER);
+      t.host.files.set(
+        "docs/product/brief.md",
+        "# Brief\n\n## Users\n\nHikers and climbers.\n\n## Goals\n\nLog trails, fast.\n",
+      );
+      const view = await t.sections.read("trl", "product", OWNER);
+      if (!view.readable) throw new Error(view.problem);
+      const users = view.sections.find((s) => s.id === "product.users");
+      const goals = view.sections.find((s) => s.id === "product.goals");
+      expect(users?.pending).toBeNull();
+      expect(goals?.pending?.markdown).toBe("Log every trail.");
+      expect(goals?.pendingStale).toBe(true);
+      expect((await t.project()).pendingSectionChanges.map((c) => c.sectionId)).toEqual([
+        "product.goals",
+      ]);
+      expect(sectionProposalRow(await t.project())).toBeNull();
+    });
+
+    it("GivenAFixStoredAfterTheCachedRead_WhenThePageIsReadAgain_ThenItIsNotJudgedByTheOldText", async () => {
+      const t = await setup();
+      await t.sections.read("trl", "product", OWNER);
+      t.host.files.set("docs/product/brief.md", BRIEF.replace("Hikers.", "Climbers."));
+      t.tick(1_000);
+      await t.edits.propose("trl", "product.users", "Climbers, runners.");
+      // The page's minute-long cache still shows "Hikers.", which the fix never saw.
+      const view = await t.sections.read("trl", "product", OWNER);
+      if (!view.readable) throw new Error(view.problem);
+      const users = view.sections.find((s) => s.id === "product.users");
+      expect(users?.pending?.markdown).toBe("Climbers, runners.");
+      expect(users?.pendingStale).toBeUndefined();
+    });
+
+    it("GivenAnUnchangedSection_WhenThePageIsRead_ThenTheFixStaysAndIsNotMarked", async () => {
+      const t = await setup();
+      await t.edits.propose("trl", "product.users", "Hikers, runners.");
+      const view = await t.sections.read("trl", "product", OWNER);
+      if (!view.readable) throw new Error(view.problem);
+      const users = view.sections.find((s) => s.id === "product.users");
+      expect(users?.pending?.markdown).toBe("Hikers, runners.");
+      expect(users?.pendingStale).toBeUndefined();
+    });
+
+    it("GivenAChangeSavedBeforeBasesWereKept_WhenThePageIsRead_ThenItIsNeverDropped", async () => {
+      const t = await setup();
+      await t.tracker.updateProject("trl", {
+        pendingSectionChanges: [
+          {
+            sectionId: "product.users",
+            path: "docs/product/brief.md#users",
+            markdown: "Old fix.",
+            source: "review",
+            at: T0.toISOString(),
+          },
+        ],
+      });
+      const view = await t.sections.read("trl", "product", OWNER);
+      if (!view.readable) throw new Error(view.problem);
+      expect(view.sections.find((s) => s.id === "product.users")?.pending?.markdown).toBe(
+        "Old fix.",
+      );
+    });
+
+    it("GivenALaterReviewThatNoLongerFlagsASection_WhenSettled_ThenOnlyThatPagesOldFixesGo", async () => {
+      const t = await setup();
+      await t.edits.propose("trl", "product.users", "Hikers, runners.");
+      await t.edits.propose("trl", "product.goals", "Log every trail.");
+      await t.edits.edit("trl", "product.glossary", "Trail: a path.", OWNER);
+      expect(await t.edits.settleReview("trl", "product", ["product.goals"])).toBe(1);
+      expect((await t.project()).pendingSectionChanges.map((c) => c.sectionId).sort()).toEqual([
+        "product.glossary",
+        "product.goals",
+      ]);
+      expect(await t.edits.settleReview("trl", "architecture", [])).toBe(0);
+    });
+
+    it("GivenAnOpenDocsPr_WhenSettled_ThenNothingIsDropped", async () => {
+      const t = await setup();
+      await t.edits.propose("trl", "product.users", "Hikers, runners.");
+      const sent = await t.edits.send("trl", OWNER);
+      if (sent.status !== "opened") throw new Error(sent.status);
+      t.setPr(sent.pullRequest.number, "open");
+      expect(await t.edits.settleReview("trl", "product", [])).toBe(0);
     });
 
     it("GivenAReviewProposal_WhenOwnerDiscardsIt_ThenItIsGone", async () => {

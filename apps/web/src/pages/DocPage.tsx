@@ -13,6 +13,7 @@ import { AskForChanges } from "@/components/AskForChanges";
 import { MarkdownTextarea } from "@/components/MarkdownTextarea";
 import { Markdown, safeUrl } from "@/components/Markdown";
 import { PageHeader } from "@/components/PageHeader";
+import { PendingSectionChange } from "@/components/PendingSectionChange";
 import { ListSkeleton } from "@/components/PageSkeleton";
 import {
   DocSection,
@@ -375,7 +376,11 @@ function EditableSection({
               {DOC_COPY.changedMark(dateOnly(changedAt))}
             </Button>
           )}
-          {s.pending && <Badge variant="attention">{DOC_COPY.pendingMark}</Badge>}
+          {s.pending && (
+            <Badge variant="attention">
+              {s.pendingStale ? DOC_COPY.staleMark : DOC_COPY.pendingMark}
+            </Badge>
+          )}
           {s.pending && !editing && (
             // Its error shows below the section's header, where the header has room.
             <ActionButton
@@ -488,9 +493,10 @@ function SectionBody({
   );
   if (s.pending)
     return (
-      <FoldableText id={foldId}>
-        <Markdown>{s.pending.markdown}</Markdown>
-      </FoldableText>
+      <PendingSectionChange
+        section={{ ...s, pending: s.pending }}
+        fold={(children) => <FoldableText id={foldId}>{children}</FoldableText>}
+      />
     );
   const docs = folderDocs(s, foldId, fileHref);
   if (docs) return docs;

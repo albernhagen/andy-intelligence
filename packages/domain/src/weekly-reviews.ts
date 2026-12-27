@@ -28,6 +28,7 @@ import {
   type Ticket,
   type WorkTracker,
 } from "@andy/contracts";
+import type { ReviewFixStore } from "./section-fixes";
 import { DomainError } from "./errors";
 import { milestoneDone, milestoneEpics } from "./milestones";
 import { requireCan } from "./permissions";
@@ -326,9 +327,7 @@ export class WeeklyReviewService {
       now: () => Date;
       kinds?: Readonly<Record<WeeklyReviewType, WeeklyReviewKind>>;
       /** AI-778: stores a finding's proposed section edit as a pending change; null: none stored. */
-      sections?: {
-        propose(projectId: string, sectionId: SectionId, markdown: string): Promise<boolean>;
-      } | null;
+      sections?: ReviewFixStore | null;
       /**
        * AI-1068: files one finding of a stored merged-PR audit run as a ticket in Ideas (the
        * Reviews page's own "ticket" decision, with the task's actor); null: findings stay open.
@@ -613,10 +612,15 @@ export class WeeklyReviewService {
         continue;
       seen.add(section);
       try {
-        if (await sections.propose(projectId, section, proposedEdit)) stored++;
+        if (await sections.propose(projectId, section, proposedEdit, f.title)) stored++;
       } catch (err) {
         log("WARNING", "section proposal failed", { projectId, section, error: errorText(err) });
       }
+    }
+    // AI-1289: a section this run no longer finds out of date loses its old fix, so the inbox
+    // only ever shows what the latest review proposes.
+    if (type === "product" || type === "architecture") {
+      await sections.settleReview?.(projectId, type, [...seen]).catch(() => 0);
     }
     return stored;
   }

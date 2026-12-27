@@ -131,7 +131,11 @@ export function weeklyTasks({ deps, late, now, host, queue, milestones, appUrl }
         now,
         // AI-778: findings that name a drifted section propose its fix as a pending change.
         sections: {
-          propose: (p, id, md) => need(late.sectionEdits, "section edits").propose(p, id, md),
+          propose: (p, id, md, reason) =>
+            need(late.sectionEdits, "section edits").propose(p, id, md, reason ?? null),
+          // AI-1289: a section the latest review no longer flags loses its old fix.
+          settleReview: (p, page, ids) =>
+            need(late.sectionEdits, "section edits").settleReview(p, page, ids),
         },
         // AI-1068: each merged-PR audit finding becomes a ticket in Ideas (the page is built later,
         // before any task can report).

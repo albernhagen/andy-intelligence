@@ -17,6 +17,7 @@ import { briefTrimmed as briefTrimmedOf } from "./brief-trim";
 import { can } from "./permissions";
 import { OVERVIEW_PATH } from "./architecture-seed";
 import { readFeatureDocs, readGlossary } from "./section-docs";
+import { dropOnRead, isSectionStale } from "./section-fixes";
 
 /**
  * Product and architecture sections (AI-738, ADR-0272): the fixed sections of each project's
@@ -277,7 +278,15 @@ export class SectionService {
     private readonly codeHost: CodeHost | null,
     private readonly now: () => Date,
     /** AI-740: notices a merged or closed docs PR before each read. */
-    private readonly edits: { refresh(projectId: string): Promise<void> } | null = null,
+    private readonly edits: {
+      refresh(projectId: string): Promise<void>;
+      /** AI-1289: drops review fixes the read found stale. */
+      dropStale?(
+        projectId: string,
+        current: ReadonlyMap<SectionId, { markdown: string | null; truncated: boolean }>,
+        readAt: number,
+      ): Promise<number>;
+    } | null = null,
     /** AI-741: the project's last first-fill task, shown on both pages; absent: none shown. */
     private readonly firstFill: {
       view(project: Project): Promise<FirstFillView | null>;
@@ -314,6 +323,8 @@ export class SectionService {
     const nowMs = this.now().getTime();
     const cached = this.cache.get(key);
     let view = cached && nowMs - cached.at < SECTIONS_CACHE_MS ? cached.view : null;
+    // AI-1289: when the text shown was read; a change saved after it is never judged stale by it.
+    const readAt = view && cached ? cached.at : nowMs;
     if (!view) {
       view = await this.readPage(project, page);
       // Only a good read is reused: a failure is tried again on the next call.
@@ -326,14 +337,7 @@ export class SectionService {
     // Last confirmed, pending changes and the docs PR come from the project on every read, so a
     // save, a discard or a merge shows at once (AI-740).
     const editor = can(actor, "edit_sections", projectId);
-    const pending = new Map(
-      editor ? project.pendingSectionChanges.map((c) => [c.sectionId, c]) : [],
-    );
-    const sections = view.sections.map((sec) => ({
-      ...sec,
-      lastConfirmed: project.sectionConfirmations[sec.id] ?? null,
-      pending: pending.get(sec.id) ?? null,
-    }));
+    const sections = await this.withPending(project, view.sections, editor, readAt);
     const firstFill = (await this.firstFill?.view(project)) ?? null;
     // The same rule the first fill applies (`emptySections`, less pending changes), so the page
     // never offers a draft the server would refuse.
@@ -350,6 +354,50 @@ export class SectionService {
       draftable,
       briefTrimmed,
     };
+  }
+
+  /**
+   * Each section with its last confirmation and, for an editor, its pending change. AI-1289: a
+   * review fix the default branch moved past (or already holds) is dropped, so Andy never reviews
+   * it; any other stale change stays, marked, so Send never overwrites in silence. A change saved
+   * after the (cached) read at `readAt` was compared with newer text: it is left be.
+   */
+  private async withPending(
+    project: Project,
+    read: readonly SectionView[],
+    editor: boolean,
+    readAt: number,
+  ): Promise<SectionView[]> {
+    const pending = new Map(
+      editor ? project.pendingSectionChanges.map((c) => [c.sectionId, c]) : [],
+    );
+    const current = new Map(
+      read.map((s) => [s.id, { markdown: s.markdown, truncated: s.truncated }] as const),
+    );
+    const judged = (c: { at: string }) => Date.parse(c.at) <= readAt;
+    const dropped = new Set(
+      [...pending.values()]
+        .filter((c) => {
+          const now = current.get(c.sectionId);
+          return now !== undefined && judged(c) && dropOnRead(c, now.markdown, now.truncated);
+        })
+        .map((c) => c.sectionId),
+    );
+    if (dropped.size > 0 && this.edits?.dropStale) {
+      const stale = new Map([...current].filter(([id]) => dropped.has(id)));
+      await this.edits.dropStale(project.id, stale, readAt);
+    }
+    return read.map((sec) => {
+      const change = dropped.has(sec.id) ? null : (pending.get(sec.id) ?? null);
+      const stale =
+        change !== null && judged(change) && isSectionStale(change, sec.markdown, sec.truncated);
+      return {
+        ...sec,
+        lastConfirmed: project.sectionConfirmations[sec.id] ?? null,
+        pending: change,
+        ...(stale ? { pendingStale: true } : {}),
+      };
+    });
   }
 
   private async readPage(project: Project, page: SectionPage): Promise<SectionsView> {

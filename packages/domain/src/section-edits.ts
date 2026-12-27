@@ -10,9 +10,9 @@ import {
   type Project,
   type Repo,
   type SectionChangeSource,
-  type SectionProposalRow,
   type SectionChanges,
   type SectionId,
+  type SectionPage,
   type SectionSendResult,
   type WorkTracker,
 } from "@andy/contracts";
@@ -23,6 +23,8 @@ import { feedsBrief } from "./brief-trim";
 import { DomainError } from "./errors";
 import { keptFiles } from "./merge-verdict";
 import { requireCan } from "./permissions";
+import { baseOf, withBase } from "./section-base";
+import { dropOnRead, fixReason, isApplied } from "./section-fixes";
 import { SECTIONS, SECTION_MAP_PATH, headingRange, pathParts, resolveLayout } from "./sections";
 
 /** A new brief's first line, as `renderBrief` starts one, before the sections fill it. */
@@ -51,18 +53,6 @@ const HOUR_MS = 60 * 60_000;
 export const DOCS_PR_CHECK_MS = 60_000;
 /** Projects whose last check is remembered per instance; past it the memory starts over. */
 const CHECKED_MAX = 200;
-
-/** AI-778: the project's weekly-review proposals as one inbox row; null when it has none. */
-export function sectionProposalRow(
-  project: Pick<Project, "id" | "key" | "name" | "pendingSectionChanges">,
-): SectionProposalRow | null {
-  const sections = project.pendingSectionChanges
-    .filter((c) => c.source === "review")
-    .map((c) => c.sectionId);
-  return sections.length === 0
-    ? null
-    : { projectId: project.id, projectKey: project.key, projectName: project.name, sections };
-}
 
 /** `vision-and-goals` → "Vision and goals": a heading whose GitHub anchor is `anchor` again. */
 export function headingTitle(anchor: string): string {
@@ -209,12 +199,15 @@ export class SectionEditService {
         );
       }
       const before = project.pendingSectionChanges.find((c) => c.sectionId === sectionId);
+      // AI-1289: the default branch's text this edit replaces, for the diff and the stale mark.
+      const current = await host.readFile(repo.fullName, parts.file, repo.defaultBranch);
       const change: PendingSectionChange = {
         sectionId,
         path,
         markdown,
         source,
         at: this.now().toISOString(),
+        ...withBase(baseOf(current, path)),
       };
       const changes = [
         ...project.pendingSectionChanges.filter((c) => c.sectionId !== sectionId),
@@ -247,7 +240,12 @@ export class SectionEditService {
    * saved, and waits while a docs PR is open (the PR holds only text Andy sent). Returns whether
    * it was stored; a refusal or failure is logged and never thrown, so a review run still lands.
    */
-  async propose(projectId: string, sectionId: SectionId, markdown: string): Promise<boolean> {
+  async propose(
+    projectId: string,
+    sectionId: SectionId,
+    markdown: string,
+    reason: string | null = null,
+  ): Promise<boolean> {
     const text = markdown.trim();
     if (!text || text.length > SECTION_EDIT_MAX_CHARS) return false;
     try {
@@ -257,18 +255,27 @@ export class SectionEditService {
         const mine = project.pendingSectionChanges.find((c) => c.sectionId === sectionId);
         if (mine && mine.source !== "review") return false;
         const repo = await this.repoOf(project);
+        const host = this.host();
         const layout = resolveLayout(
-          await this.host().readFile(repo.fullName, SECTION_MAP_PATH, repo.defaultBranch),
+          await host.readFile(repo.fullName, SECTION_MAP_PATH, repo.defaultBranch),
         );
         const path = layout.paths[sectionId];
         const parts = pathParts(path);
         if (parts.kind === "folder" || !DocsFilePath.safeParse(parts.file).success) return false;
+        // AI-1289: the text the fix replaces; a fix the default branch already holds isn't stored.
+        const base = baseOf(
+          await host.readFile(repo.fullName, parts.file, repo.defaultBranch),
+          path,
+        );
+        if (base !== undefined && isApplied({ markdown: text }, base)) return false;
         const change: PendingSectionChange = {
           sectionId,
           path,
           markdown: text,
           source: "review",
           at: this.now().toISOString(),
+          reason: fixReason(reason),
+          ...withBase(base),
         };
         const changes = [
           ...project.pendingSectionChanges.filter((c) => c.sectionId !== sectionId),
@@ -285,6 +292,75 @@ export class SectionEditService {
         error: errorText(err),
       });
       return false;
+    }
+  }
+
+  /**
+   * AI-1289: after a weekly review of `page` stored its fixes, drops that page's earlier review
+   * fixes it did not propose again: the review no longer finds the section out of date. Waits
+   * while a docs PR is open (it may hold them). Never throws; returns how many were dropped.
+   */
+  async settleReview(
+    projectId: string,
+    page: SectionPage,
+    proposed: readonly SectionId[],
+  ): Promise<number> {
+    return this.dropReviewFixes(
+      projectId,
+      (c) => SECTIONS[c.sectionId].page === page && !proposed.includes(c.sectionId),
+      "superseded by the weekly review",
+    );
+  }
+
+  /**
+   * AI-1289: drops review fixes the page read found stale: the section changed on the default
+   * branch since the fix was written, or already holds it (`dropOnRead`). `current` is each
+   * section's text as the read shows it, read at `readAt`. An owner's or a chat's change is never
+   * dropped here.
+   * Skipped while a change is being saved or a docs PR is open. Never throws.
+   */
+  async dropStale(
+    projectId: string,
+    current: ReadonlyMap<SectionId, { markdown: string | null; truncated: boolean }>,
+    /** When `current` was read (ms): a fix stored after it was never compared with it. */
+    readAt: number,
+  ): Promise<number> {
+    if (this.busy.has(projectId)) return 0;
+    return this.dropReviewFixes(
+      projectId,
+      (c) => {
+        const now = current.get(c.sectionId);
+        return !!now && Date.parse(c.at) <= readAt && dropOnRead(c, now.markdown, now.truncated);
+      },
+      "stale on the default branch",
+    );
+  }
+
+  private async dropReviewFixes(
+    projectId: string,
+    drop: (c: PendingSectionChange) => boolean,
+    why: string,
+  ): Promise<number> {
+    try {
+      return await this.exclusive(projectId, async () => {
+        const project = await this.tracker.getProject(projectId);
+        if (!project || project.docsPullRequest) return 0;
+        const gone = project.pendingSectionChanges.filter((c) => c.source === "review" && drop(c));
+        if (gone.length === 0) return 0;
+        const pendingSectionChanges = project.pendingSectionChanges.filter(
+          (c) => !gone.includes(c),
+        );
+        await this.tracker.updateProject(projectId, { pendingSectionChanges });
+        log("INFO", "review fixes dropped", {
+          projectId,
+          why,
+          sections: gone.map((c) => c.sectionId),
+        });
+        return gone.length;
+      });
+    } catch (err) {
+      log("WARNING", "review fixes not dropped", { projectId, error: errorText(err) });
+      return 0;
     }
   }
 
