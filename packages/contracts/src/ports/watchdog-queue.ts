@@ -56,6 +56,9 @@ export const QueuedCheck = z.discriminatedUnion("kind", [
   // AI-1083: a project's Autopilot pass, run after a user's settings save answered. One per
   // project and second of `at`, like `dispatch`.
   z.object({ kind: z.literal("autopilot_pass"), projectId: CheckSubject, at: Timestamp }),
+  // AI-1292: Autopilot's ideas review of one project, queued by the hourly stall check so the
+  // check never waits on a model turn. One per project and minute.
+  z.object({ kind: z.literal("idea_review"), projectId: CheckSubject, at: Timestamp }),
   // AI-1088: a new project's baseline PRs, opened after the create answered. One per project and
   // second of `at`.
   z.object({ kind: z.literal("baseline"), projectId: CheckSubject, at: Timestamp }),
@@ -158,6 +161,7 @@ const CHECK_KEYS: CheckKeys = {
   autopilot_retry: (c, _second, minute) => `autopilot-retry-${c.projectId}-${minute}`,
   dispatch: (c, second) => `dispatch-${c.projectId}-${second}`,
   autopilot_pass: (c, second) => `autopilot-pass-${c.projectId}-${second}`,
+  idea_review: (c, _second, minute) => `idea-review-${c.projectId}-${minute}`,
   baseline: (c, second) => `baseline-${c.projectId}-${second}`,
   held_accept: (c, second) => `held-accept-${c.ticketId}-${second}`,
   ticket_closed: (c, second) => `ticket-closed-${c.ticketId}-${second}`,

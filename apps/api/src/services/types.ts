@@ -21,6 +21,7 @@ import type {
   ImproveService,
   SystemReviewAlertsReader,
   NewWorkSortService,
+  IdeaReviewService,
   SystemReviewSummaryService,
   SystemReviewsPage,
   TaskEvalService,
@@ -97,6 +98,8 @@ export interface Services extends Required<ToolServices> {
   chat: ChatService | null;
   /** The New dialog's sort (AI-916): falls back to a ticket without chat. */
   newWork: NewWorkSortService;
+  /** Ideas review (AI-1292): recommendations per idea; fails saying why without chat. */
+  ideaReviews: IdeaReviewService;
   snapshots: TicketSnapshots | null;
   /** The 2-hour Verifying check (AI-181), delivered by the watchdog queue. */
   verifying: VerifyingChecks;

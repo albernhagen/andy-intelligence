@@ -7,6 +7,7 @@ import {
   InMemoryMilestoneStore,
   InMemoryEpicBreakdownStore,
   InMemoryTaskEvalStore,
+  InMemoryIdeaReviewStore,
   InMemoryImproveRunStore,
   InMemoryProjectLogoStore,
   InMemoryReleaseNoteStore,
@@ -261,6 +262,8 @@ export async function createFakeApp() {
     // AI-383: none stored, so OPS's epic panel offers Draft tickets (its milestone is parked).
     epicBreakdowns: new InMemoryEpicBreakdownStore(),
     taskEvals: new InMemoryTaskEvalStore(),
+    // AI-1292: AI's ideas carry a stored review, so Board → Ideas shows recommendations.
+    ideaReviews: await seedIdeaReview(tracker),
     // AI-1119: none stored, so Insights' Improve view shows its empty state.
     improveRuns: new InMemoryImproveRunStore(),
     // AI-584: OPS has a security run (open and dismissed risks) and a stale architecture run.
@@ -275,6 +278,42 @@ export async function createFakeApp() {
       now: () => NOW,
     },
   });
+}
+
+/**
+ * AI-1292: an ideas review of AI by Autopilot an hour ago: its first idea to Up next, its second
+ * dropped, the rest kept, so the Ideas view shows each badge, the counts and the filter.
+ */
+async function seedIdeaReview(tracker: InMemoryWorkTracker) {
+  const store = new InMemoryIdeaReviewStore();
+  const ideas = (await tracker.listTickets("ai")).filter(
+    (t) => t.stage === "backlog" && t.upNextRank === null && !t.archived && t.type !== "epic",
+  );
+  const move = (i: number) => (i === 0 ? "up_next" : i === 1 ? "drop" : "keep");
+  const reason = {
+    up_next: "Serves the current milestone.",
+    drop: "Covered by another ticket.",
+    keep: "Worth doing, not now.",
+  };
+  await store.put({
+    projectId: "ai",
+    at: minutesAgo(60),
+    by: "autopilot",
+    status: "done",
+    failure: null,
+    summary: "Most ideas can wait; one serves the current milestone and one is covered elsewhere.",
+    recommendations: ideas.map((t, i) => ({
+      ticketId: t.id,
+      key: t.key,
+      move: move(i),
+      reason: reason[move(i)],
+    })),
+    ideaCount: ideas.length,
+    leftOut: 0,
+    fingerprint: "e2e",
+    runId: null,
+  });
+  return store;
 }
 
 /**
