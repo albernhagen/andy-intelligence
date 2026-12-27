@@ -24,10 +24,11 @@ import {
   readFileSync,
   readlinkSync,
   rmSync,
+  writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { readMessages } from "./executor-report.mjs";
+import { PROBLEM_FILE, readMessages } from "./executor-report.mjs";
 
 /** Content blocks of the SDK messages with the given role (`assistant` or `user`). */
 function blocks(messages, role) {
@@ -39,7 +40,8 @@ function blocks(messages, role) {
 
 /** Why the check run didn't prove the sandbox; null when it did. */
 export function checkRunProblem(messages, command) {
-  if (!Array.isArray(messages)) return "no execution log";
+  if (!Array.isArray(messages))
+    return "no execution log (the check step never ran Claude Code to the end, e.g. a model or login error before the Bash call)";
   const uses = blocks(messages, "assistant").filter((b) => b.type === "tool_use");
   const other = uses.find((u) => u.name !== "Bash");
   if (other) return `the check used ${String(other.name)}, not only Bash`;
@@ -55,8 +57,24 @@ export function checkRunProblem(messages, command) {
     (b) => b.type === "tool_result" && b.tool_use_id === use.id,
   );
   if (!result) return "the Bash call has no result";
-  if (result.is_error === true) return "the Bash call failed in the sandbox";
+  if (result.is_error === true) {
+    const detail = errorText(result.content);
+    return detail
+      ? `the Bash call failed in the sandbox: ${detail}`
+      : "the Bash call failed in the sandbox";
+  }
   return null;
+}
+
+/** The first 300 characters of a tool result's text, on one line (the sandbox's own error). */
+function errorText(content) {
+  const text = Array.isArray(content)
+    ? content.map((c) => (typeof c?.text === "string" ? c.text : "")).join(" ")
+    : typeof content === "string"
+      ? content
+      : "";
+  const line = text.replace(/\s+/g, " ").trim();
+  return line.length > 300 ? `${line.slice(0, 299)}…` : line;
 }
 
 /** Variables that must not reach a sandboxed command (the profile's credential denies). */
@@ -356,6 +374,8 @@ function main() {
     });
     if (problem) {
       process.stdout.write(`Sandbox check failed: ${problem}.\n`);
+      // The report step reads this, so the ticket gets the cause, not only "check failed".
+      if (env.RUNNER_TEMP) writeFileSync(join(env.RUNNER_TEMP, PROBLEM_FILE), `${problem}\n`);
       process.exitCode = 1;
     }
   } else if (command === "verify-checks") {

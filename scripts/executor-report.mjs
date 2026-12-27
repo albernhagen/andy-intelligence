@@ -15,6 +15,20 @@ import { readFileSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
+/** Where `executor-sandbox.mjs verify-check` leaves its reason (in the runner temp dir). */
+export const PROBLEM_FILE = "sandbox-check-problem.txt";
+
+/** The reason, with the sandbox check's own cause when verify-check left one. */
+export function reasonWithCause(reason, tempDir) {
+  if (!reason || !tempDir) return reason;
+  try {
+    const cause = readFileSync(resolve(tempDir, PROBLEM_FILE), "utf8").trim();
+    return cause ? `${reason}: ${cause}` : reason;
+  } catch {
+    return reason;
+  }
+}
+
 export const MAX_SUMMARY = 20000;
 /**
  * With a structured output, the summary is only a fallback, and the output is dropped when it is
@@ -189,7 +203,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const report = buildReport({
     outcome: process.env.OUTCOME ?? "",
     messages: readMessages(process.env.EXECUTION_FILE),
-    reason: process.env.REASON ?? "",
+    reason: reasonWithCause(process.env.REASON ?? "", process.env.RUNNER_TEMP),
     workspace: process.env.GITHUB_WORKSPACE ?? "",
     maxTurns: Number.parseInt(process.env.MAX_TURNS ?? "", 10),
   });
