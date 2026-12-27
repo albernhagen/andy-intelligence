@@ -124,3 +124,24 @@ describe("GitHubCodeHost.writeAgentToken", () => {
     expect(await host(fetch).writeAgentToken(REPO, "repo", "t")).toBeNull();
   });
 });
+
+describe("GitHubCodeHost.deleteAgentToken (AI-1274)", () => {
+  it.each([
+    [204, { result: "deleted" }],
+    [404, { result: "absent" }],
+    [403, { result: "refused", status: 403 }],
+  ] as const)(
+    "GivenTheHostAnswers%s_WhenDeleted_ThenTheFixedSecretAnswer",
+    async (status, want) => {
+      const del = vi.fn(() =>
+        status === 204 ? new Response(null, { status }) : json(status, { message: "x" }),
+      );
+      const fetch = fakeGitHub({
+        ...installed,
+        [`DELETE ${R}/actions/secrets/CLAUDE_CODE_OAUTH_TOKEN`]: del,
+      });
+      expect(await host(fetch).deleteAgentToken(REPO)).toEqual(want);
+      expect(del).toHaveBeenCalledTimes(1);
+    },
+  );
+});

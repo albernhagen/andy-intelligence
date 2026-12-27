@@ -111,7 +111,7 @@ async function setting<T>(
 async function secretFacts(
   host: CodeHost,
   repo: string,
-): Promise<SettingFact<{ repo: boolean; environment: boolean }>> {
+): Promise<SettingFact<{ repo: boolean; environment: boolean; review: boolean }>> {
   const grant = (what: string) =>
     `the GitHub App may not read ${what} secrets: grant it ${what === "repo" ? "Secrets" : "Environments"} (runbook github-app.md §10)`;
   const repoSecret = await setting(host, repo, AGENT_TOKEN_SECRET_PATHS.repo, (s) => s === 200);
@@ -128,7 +128,16 @@ async function secretFacts(
       error: envSecret.error.includes("may not read") ? grant("environment") : envSecret.error,
     };
   }
-  return { kind: "read", value: { repo: repoSecret.value, environment: envSecret.value } };
+  // AI-1274: the review agents' secret once the repo-level one is gone; unreadable counts as unset.
+  const reviewSecret = await setting(host, repo, AGENT_TOKEN_SECRET_PATHS.review, (s) => s === 200);
+  return {
+    kind: "read",
+    value: {
+      repo: repoSecret.value,
+      environment: envSecret.value,
+      review: reviewSecret.kind === "read" && reviewSecret.value,
+    },
+  };
 }
 
 /** The repo's newest pull-request comments, one page (ADR-0028). */

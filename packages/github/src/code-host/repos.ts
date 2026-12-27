@@ -2,6 +2,7 @@ import {
   AGENT_TOKEN_SECRET,
   AgentTokenTarget,
   AppAccess,
+  type AgentTokenDelete,
   type AgentTokenWrite,
   assertSettingSubpath,
   assertSettingWrite,
@@ -80,6 +81,17 @@ export function toDependencyAlert(raw: unknown): HostDependencyAlert | null {
 const ALERTS_PER_PAGE = 100;
 
 /** Repos, installation tokens, workflow runs, repo settings and security alerts. */
+/**
+ * AI-1274 (PR 1193 security review): a protection rule write may only name this App, so no
+ * other App can become the token's approver.
+ */
+function assertOwnRule(subpath: string, body: unknown, appId: string): void {
+  if (!subpath.endsWith("/deployment_protection_rules")) return;
+  if ((body as { integration_id?: unknown }).integration_id !== Number(appId)) {
+    throw new Error("a protection rule write names only this App");
+  }
+}
+
 export class ReposHost extends CodeHostBase {
   /** AI-618: each repo's last read image scan list by artifact id, so an unchanged one isn't downloaded again. */
   private readonly imageScans = new Map<
@@ -277,6 +289,7 @@ export class ReposHost extends CodeHostBase {
     body?: unknown,
   ): Promise<RepoSettingRead | null> {
     assertSettingWrite(method, subpath, body);
+    assertOwnRule(subpath, body, this.credentials.appId);
     if (fullName.toLowerCase() === this.settingsWriteRefused) {
       throw new Error("settings writes never target the platform files source repo");
     }
@@ -345,6 +358,29 @@ export class ReposHost extends CodeHostBase {
       throw new Error(
         `agent token ${target} ${step} failed${typeof status === "number" ? ` (${status})` : ""}: ${message}`,
       );
+    }
+  }
+
+  /**
+   * AI-1274 (ADR-0611): deletes the repo-level token secret, the one fixed name. 404 answers
+   * `absent`, another 4xx `refused` with its status; anything else is rethrown with its status.
+   */
+  async deleteAgentToken(fullName: string): Promise<AgentTokenDelete | null> {
+    const client = await this.repoClient(fullName);
+    if (!client) return null;
+    try {
+      await client.octokit.request("DELETE /repos/{owner}/{repo}/actions/secrets/{secret_name}", {
+        ...client.repo,
+        secret_name: AGENT_TOKEN_SECRET,
+      });
+      return { result: "deleted" };
+    } catch (err) {
+      const status = (err as { status?: unknown }).status;
+      if (status === 404) return { result: "absent" };
+      if (typeof status === "number" && status >= 400 && status < 500) {
+        return { result: "refused", status };
+      }
+      throw err;
     }
   }
 

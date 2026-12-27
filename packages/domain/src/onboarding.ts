@@ -88,11 +88,12 @@ export type OnboardingRepoFacts =
        */
       reviewed: SettingFact<boolean>;
       /**
-       * The agent token's two secrets (AI-565): set on the repo, and on the `agent` environment
+       * The agent token's secrets (AI-565): set on the repo, on the `agent` environment and
+       * (AI-1274) on the `review` environment
        * (false when it has none). Names only: a secret's value can't be read. Unknown until the
        * App holds Secrets and Environments (ADR-0212).
        */
-      secrets: SettingFact<{ repo: boolean; environment: boolean }>;
+      secrets: SettingFact<{ repo: boolean; environment: boolean; review?: boolean }>;
       /**
        * The App's open platform files PR (AI-524), read only while platform files are missing (null:
        * not read): the step links it, so there is nothing to run, only a PR to merge (AI-563).

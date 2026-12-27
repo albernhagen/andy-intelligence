@@ -1,4 +1,4 @@
-import type { AgentTokenTarget, AgentTokenWrite } from "../entities/agent-token";
+import type { AgentTokenDelete, AgentTokenTarget, AgentTokenWrite } from "../entities/agent-token";
 import type {
   AppAccess,
   BaselineProposal,
@@ -348,6 +348,13 @@ export interface CodeHost {
     target: AgentTokenTarget,
     value: string,
   ): Promise<AgentTokenWrite | null>;
+  /**
+   * AI-1274 (ADR-0611): deletes the repo-level `CLAUDE_CODE_OAUTH_TOKEN` secret, the one fixed
+   * name, once the token environments hold it. Never any other secret, never an environment's.
+   * `absent` on 404; `refused` with the host's status on another 4xx. Null when the App isn't
+   * installed.
+   */
+  deleteAgentToken(fullName: string): Promise<AgentTokenDelete | null>;
   /**
    * The repo's open high and critical dependency security alerts (AI-498): one page of at most
    * 100, read with the App's identity. `no_permission` when the App

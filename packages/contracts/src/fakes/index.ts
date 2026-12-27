@@ -6,6 +6,7 @@ import { postFakeCheck, withPostedChecks, type PostedCheck } from "./posted-chec
 import { fakeMarkDeferred, fakeReviewComment, type FakeComment } from "./pr-comments";
 import {
   AgentTokenTarget,
+  type AgentTokenDelete,
   type AgentTokenWrite,
   RELEASE_TAG_PATTERN,
   FileProposal,
@@ -1144,6 +1145,23 @@ export class InMemoryCodeHost implements CodeHost {
       // Like the host: a written secret's name now reads back (never its value).
       const path = AGENT_TOKEN_SECRET_PATHS[target];
       this.settings.set(`${repo.fullName.toLowerCase()}#${path}`, { status: 200, data: {} });
+    }
+    return structuredClone(answer);
+  }
+
+  /** Repo-level token deletes that went through (`<repo, lower-cased>`), in order (AI-1274). */
+  readonly agentTokenDeletes: string[] = [];
+  /** Test seam: answers to `deleteAgentToken` by lower-cased repo; others delete. */
+  readonly agentTokenDeleteAnswers = new Map<string, AgentTokenDelete>();
+
+  async deleteAgentToken(fullName: string): Promise<AgentTokenDelete | null> {
+    const repo = await this.getRepo(fullName);
+    if (!repo) return null;
+    const key = repo.fullName.toLowerCase();
+    const answer = this.agentTokenDeleteAnswers.get(key) ?? { result: "deleted" as const };
+    if (answer.result === "deleted") {
+      this.agentTokenDeletes.push(key);
+      this.settings.set(`${key}#${AGENT_TOKEN_SECRET_PATHS.repo}`, { status: 404, data: null });
     }
     return structuredClone(answer);
   }

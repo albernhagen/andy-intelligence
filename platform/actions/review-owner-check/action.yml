@@ -5,7 +5,8 @@ description: >-
   `scope` lists those files and says whether the PR is an owner review; the review job then names
   no environment and `report` passes its check as "Andy reviews this PR himself" (he merges every
   such PR: the files are owner-merge files). It also self-tests that the job sees no repo-level
-  token. Neither mode reads a secret or runs PR code.
+  token (a warning) and fails when a PR workflow job reads the token but names no environment
+  (AI-1274). Neither mode reads a secret; bare-jobs.mjs only reads the workflow files.
 
 inputs:
   mode:
@@ -65,6 +66,14 @@ runs:
           # Self-test: the token must live only in the `review` environment. Until AI-1268 moves
           # it out of the repo secrets, an edited workflow could still read it, so this warns.
           echo "::warning title=secrets self-test::A job with no environment can read CLAUDE_CODE_OAUTH_TOKEN: it is still a repo secret, so an edited workflow could read it."
+        fi
+        # AI-1274 (ADR-0611): a job naming no environment can't get the token from the secrets
+        # check, so one that reads it is a workflow that breaks, or leaks, once the repo secret goes.
+        bare=$(find .github/workflows -maxdepth 1 \( -name '*.yml' -o -name '*.yaml' \) -print0 2>/dev/null \
+          | xargs -0 -r node "$GITHUB_ACTION_PATH/bare-jobs.mjs")
+        if [ -n "$bare" ]; then
+          echo "::error title=secrets self-test::These jobs read CLAUDE_CODE_OAUTH_TOKEN but name no environment: $(echo "$bare" | head -5 | paste -sd, -). Add \`environment: agent\` or \`environment: review\` to each."
+          exit 1
         fi
         echo "::notice title=$ROLE review::Andy reviews this PR himself: it changes files the review job runs ($shown), so the agent gets no token."
         {

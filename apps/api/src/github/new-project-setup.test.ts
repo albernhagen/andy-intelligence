@@ -330,13 +330,22 @@ describe("NewProjectSetup (AI-564)", () => {
     expect(await flagged()).toEqual([]);
   });
 
-  it("GivenASetUpRepo_WhenAnUpdatePrMerges_ThenSkipped", async () => {
-    host.settings.set(`${KEY}#${ENV}`, { status: 200, data: {} });
+  it("GivenASetUpRepo_WhenAnUpdatePrMerges_ThenOnlyTheTokenEnvironmentsAreChecked", async () => {
+    // AI-1274: repos set up before `review` and the secrets check rule get them here.
+    host.settings.set(`${KEY}#${ENV}`, {
+      status: 200,
+      data: { deployment_branch_policy: { custom_branch_policies: true } },
+    });
+    host.settings.set(`${KEY}#${POLICIES}`, {
+      status: 200,
+      data: { branch_policies: [{ name: "main", type: "branch" }] },
+    });
 
     const out = await setup().baselineMerged(project, WEB, "baseline/update-def5678");
 
-    expect(out).toMatchObject({ result: "skipped" });
-    expect(host.settingWrites).toEqual([]);
+    expect(out).toMatchObject({ result: "applied", environment: "set" });
+    expect(applied).toBe(0); // the settings are the update merge's own job
+    expect(host.settingWrites).toEqual([{ key: `PUT ${KEY}#environments/review`, body: {} }]);
   });
 
   it.each([

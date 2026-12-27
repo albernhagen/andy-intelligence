@@ -31,7 +31,7 @@ export interface RepoSecretPresence {
 }
 
 export type AgentTokenDecision =
-  | { action: "write"; reason: "new_version" | "retry" | "missing" }
+  | { action: "write"; reason: "new_version" | "retry" | "missing" | "restore_repo" }
   | { action: "skip"; reason: "in_sync" | "waiting" };
 
 const key = (repo: string) => repo.toLowerCase();
@@ -53,7 +53,13 @@ export function agentTokenDecision(
   if (!record || record.version !== version) return { action: "write", reason: "new_version" };
   const due = now.getTime() - Date.parse(record.at) >= AGENT_TOKEN_RETRY_MS;
   if (!record.written) return due ? { action: "write", reason: "retry" } : skipWaiting;
-  if (presence.repo === "missing" || presence.environment === "missing") {
+  // AI-1274: once the sync deleted the repo secret, its absence is the goal, not a gap. With no
+  // token environment left (deleted since), nothing holds it: the repo secret is written again.
+  if (record.repoRemoved && presence.environment === "no_environment") {
+    return { action: "write", reason: "restore_repo" };
+  }
+  const repoGone = presence.repo === "missing" && !record.repoRemoved;
+  if (repoGone || presence.environment === "missing") {
     return due ? { action: "write", reason: "missing" } : skipWaiting;
   }
   return { action: "skip", reason: "in_sync" };
@@ -72,15 +78,69 @@ export function syncOrder(repos: readonly string[], state: AgentTokenSyncState |
   return [...repos].sort((a, b) => at(a).localeCompare(at(b))).slice(0, AGENT_TOKEN_SYNC_MAX_REPOS);
 }
 
+/** Environments that must hold the token and list the App before the repo secret goes. */
+export const REPO_SECRET_REMOVAL_ENVIRONMENTS = ["agent", "review"] as const;
+
+/** What the removal check read from the repo (AI-1274). */
+export interface RepoSecretRemovalFacts {
+  presence: RepoSecretPresence & { environments: readonly string[] };
+  /** Per environment: whether its protection rules list the control plane's App; null unread. */
+  ruled: Record<(typeof REPO_SECRET_REMOVAL_ENVIRONMENTS)[number], boolean | null>;
+  /** Jobs that read the token with no environment, per workflow file; null when unread or too many. */
+  bareJobs: readonly string[] | null;
+}
+
+export type RepoSecretRemoval =
+  | { remove: true }
+  | {
+      remove: false;
+      reason:
+        | "already_removed"
+        | "not_written"
+        | "no_repo_secret"
+        | "environments"
+        | "no_rule"
+        | "workflows";
+    };
+
+/**
+ * AI-1274 (ADR-0611): whether the sync may delete the repo-level token now. Only when this
+ * version was written everywhere, the repo secret is there, `agent` and `review` both exist and
+ * hold the token, both list the App as their protection rule, and no workflow job reads the
+ * token without an environment. Any unread fact keeps the secret.
+ */
+export function repoSecretRemoval(
+  version: AgentTokenVersion,
+  record: AgentTokenRepoSync | undefined,
+  facts: RepoSecretRemovalFacts,
+): RepoSecretRemoval {
+  const no = (reason: Extract<RepoSecretRemoval, { remove: false }>["reason"]) =>
+    ({ remove: false, reason }) as const;
+  if (record?.repoRemoved) return no("already_removed");
+  if (!record || record.version !== version || !record.written) return no("not_written");
+  if (facts.presence.repo !== "present") return no("no_repo_secret");
+  const envs = facts.presence.environments;
+  if (
+    facts.presence.environment !== "present" ||
+    !REPO_SECRET_REMOVAL_ENVIRONMENTS.every((e) => envs.includes(e))
+  ) {
+    return no("environments");
+  }
+  if (!REPO_SECRET_REMOVAL_ENVIRONMENTS.every((e) => facts.ruled[e] === true)) return no("no_rule");
+  if (facts.bareJobs === null || facts.bareJobs.length > 0) return no("workflows");
+  return { remove: true };
+}
+
 /** One write's outcome: the host's answer, or the error it threw (its message, no token). */
 export type WriteOutcome = AgentTokenWrite | { result: "error"; message: string };
 
-/** The record after writing `version` to a repo's two targets. */
+/** The record after writing `version` to a repo's targets (`repo` null: its secret was removed). */
 export function syncRecord(
   repo: string,
   version: AgentTokenVersion,
-  outcomes: { repo: WriteOutcome; environment: WriteOutcome | null },
+  outcomes: { repo: WriteOutcome | null; environment: WriteOutcome | null },
   now: Date,
+  repoRemoved = false,
 ): AgentTokenRepoSync {
   // GitHub answers 403 for a missing grant; any other refusal (404: renamed, deleted or no
   // longer installed) is an error with its status, never blamed on a permission.
@@ -108,6 +168,7 @@ export function syncRecord(
     written: repoProblem === null && envProblem === null,
     problem: repoProblem ?? envProblem,
     detail: (errorOf(outcomes.repo) ?? errorOf(outcomes.environment))?.slice(0, 300) ?? null,
+    ...(repoRemoved ? { repoRemoved: true } : {}),
   };
 }
 

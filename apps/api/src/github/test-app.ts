@@ -107,3 +107,17 @@ export function githubApp(
     });
   return { app, call, connections, host, tracker, runs };
 }
+
+/** Seeds a repo whose token environments are set up (agent with a main-only policy, review). */
+export function seedTokenEnvironments(host: InMemoryCodeHost, fullName: string): void {
+  const custom = { deployment_branch_policy: { custom_branch_policies: true } };
+  const main = { branch_policies: [{ name: "main", type: "branch" }] };
+  const seeds: [string, unknown][] = [
+    ["agent", custom],
+    ["agent/deployment-branch-policies", main],
+    ["review", {}],
+  ];
+  for (const [sub, data] of seeds) {
+    host.settings.set(`${fullName}#environments/${sub}`, { status: 200, data });
+  }
+}

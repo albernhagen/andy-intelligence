@@ -45,6 +45,10 @@ export const AGENT_TOKEN_SECRET_PATHS = {
 export const AgentTokenTarget = z.enum(["repo", ...AGENT_TOKEN_ENVIRONMENTS]);
 export type AgentTokenTarget = z.infer<typeof AgentTokenTarget>;
 
+/** What deleting the repo-level secret answered (AI-1274): `absent` when it was already gone. */
+export type AgentTokenDelete =
+  { result: "deleted" } | { result: "absent" } | { result: "refused"; status: number };
+
 /** A stored token's version: the secret store numbers versions 1, 2, 3, … */
 export const AgentTokenVersion = z.string().regex(/^[0-9]{1,12}$/);
 export type AgentTokenVersion = z.infer<typeof AgentTokenVersion>;
@@ -78,6 +82,13 @@ export const AgentTokenRepoSync = z.object({
   problem: AgentTokenProblem.nullable(),
   /** Short reason for `error` (never the token); null otherwise. */
   detail: z.string().max(300).nullable(),
+  /**
+   * AI-1274 (ADR-0611): the sync deleted the repo-level secret once the token environments held
+   * it; from then on only the environments are written and a missing repo secret is expected.
+   */
+  repoRemoved: z.boolean().optional(),
+  /** When the sync last checked whether the repo secret may go (at most daily). */
+  removalCheckedAt: Timestamp.optional(),
 });
 export type AgentTokenRepoSync = z.infer<typeof AgentTokenRepoSync>;
 
