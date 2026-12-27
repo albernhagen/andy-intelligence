@@ -7,20 +7,9 @@ import { expect, type Page } from "@playwright/test";
  * out of scope. It fails like any other check: it is functional, not a screenshot gate (ADR-0176).
  */
 
-/**
- * Elements left out until their follow-up ticket fixes them (Andy, Dec 25: fix shared tokens here,
- * exclude what needs a design change). Each entry names its ticket.
- */
-const EXCLUDED: string[] = [
-  // Parked milestones on the roadmap are dimmed with `opacity-60`, which takes their text below
-  // AA in both themes. Follow-up: AI-1254 (keep parked milestone text readable).
-  '[data-milestone][data-status="parked"]',
-];
-
 /** One line per failing element: its selector, colours and ratio, so a failure says what to fix. */
 async function violations(page: Page): Promise<string[]> {
-  let builder = new AxeBuilder({ page }).withRules(["color-contrast"]);
-  for (const selector of EXCLUDED) builder = builder.exclude(selector);
+  const builder = new AxeBuilder({ page }).withRules(["color-contrast"]);
   const { violations: found } = await builder.analyze();
   return found.flatMap((v) =>
     v.nodes.map((n) => {
