@@ -1,6 +1,7 @@
 import {
   IDEA_REVIEW_LIMITS,
   InMemoryIdeaReviewStore,
+  InMemoryWatchdogQueue,
   InMemoryWorkTracker,
   type Ticket,
 } from "@andy/contracts";
@@ -186,6 +187,58 @@ describe("IdeaReviewService", () => {
       const s = service(answer([]));
 
       expect(await s.autoPass()).toHaveLength(IDEA_REVIEW_LIMITS.autoPerPass);
+    });
+
+    it("GivenADayOldGoodReviewAndAFailedTurn_WhenThePassRunsAnHourLater_ThenNoSecondTurn", async () => {
+      const a = await idea("Add dark mode");
+      let fail = false;
+      const turn = vi.fn<SortTurn>(async () =>
+        fail
+          ? { kind: "failed", runId: "r", reason: "overloaded" }
+          : {
+              kind: "done",
+              runId: "r",
+              toolInput: {
+                summary: "s",
+                recommendations: [{ key: a.key, move: "keep", reason: "" }],
+              },
+            },
+      );
+      const s = service(turn);
+      await s.review(projectId, OWNER);
+      await idea("Another idea");
+      fail = true;
+      now = new Date(now.getTime() + 25 * 3_600_000);
+
+      expect(await s.autoPass()).toEqual([projectId]);
+      now = new Date(now.getTime() + 3_600_000);
+      expect(await s.autoPass()).toEqual([]);
+      expect(turn).toHaveBeenCalledTimes(2);
+      expect((await store.get(projectId))?.status).toBe("done");
+    });
+
+    it("GivenAQueue_WhenThePassRuns_ThenItQueuesTheReviewAndAutoReviewRunsIt", async () => {
+      const a = await idea("Add dark mode");
+      const queue = new InMemoryWatchdogQueue();
+      const turn = vi.fn(answer([{ key: a.key, move: "keep", reason: "Later." }]));
+      const s = new IdeaReviewService({
+        tracker,
+        milestones: null,
+        store,
+        turn,
+        now: () => now,
+        queue,
+      });
+
+      expect(await s.autoPass()).toEqual([projectId]);
+      expect(turn).not.toHaveBeenCalled();
+      expect([...queue.queued.values()]).toEqual([
+        expect.objectContaining({ kind: "idea_review", projectId }),
+      ]);
+      expect((await s.autoReview(projectId))?.by).toBe("autopilot");
+      // A repeated delivery finds the project reviewed and spends nothing.
+      expect(await s.autoReview(projectId)).toBeNull();
+      expect(turn).toHaveBeenCalledTimes(1);
     });
 
     it("GivenOneProjectFails_WhenThePassRuns_ThenItCarriesOn", async () => {

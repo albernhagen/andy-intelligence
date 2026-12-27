@@ -11,6 +11,7 @@ import {
   type Milestone,
   type Project,
   type Ticket,
+  type WatchdogQueue,
   type WorkTracker,
 } from "@andy/contracts";
 import type { SortTurn, SortTurnOutcome } from "./new-work-sort";
@@ -191,6 +192,11 @@ export class IdeaReviewService {
       /** Null: no chat gateway in this deployment; every review fails saying so. */
       turn: SortTurn | null;
       now: () => Date;
+      /**
+       * The queue Autopilot's reviews run from (one queued check per due project), so the hourly
+       * check never waits on a model turn. Null (tests, local dev): reviewed inline.
+       */
+      queue?: Pick<WatchdogQueue, "scheduleCheck"> | null;
     },
   ) {}
 
@@ -223,17 +229,24 @@ export class IdeaReviewService {
 
   /**
    * Autopilot's own pass (hourly check): each project with Autopilot on whose ideas changed since
-   * its last review, and whose last review is at least `autoEveryHours` old, gets one, at most
-   * `autoPerPass` per pass. Returns the projects reviewed. One project's failure never stops the others.
+   * its last review, and whose last review or failed try is at least `autoEveryHours` old, gets
+   * one, at most `autoPerPass` per pass: queued (`autoReview` runs it), or inline without a queue.
+   * Returns the projects queued or reviewed. One project's failure never stops the others.
    */
   async autoPass(): Promise<string[]> {
     const reviewed: string[] = [];
+    const queue = this.deps.queue ?? null;
     for (const project of await this.deps.tracker.listProjects()) {
       if (reviewed.length >= L.autoPerPass) break;
       if (!project.autopilot) continue;
       try {
         if (!(await this.due(project.id))) continue;
-        await this.review(project.id, AUTOPILOT_ACTOR);
+        if (queue) {
+          const at = this.deps.now().toISOString();
+          await queue.scheduleCheck({ kind: "idea_review", projectId: project.id, at });
+        } else {
+          await this.review(project.id, AUTOPILOT_ACTOR);
+        }
         reviewed.push(project.id);
       } catch (err) {
         console.log(
@@ -250,10 +263,23 @@ export class IdeaReviewService {
     return reviewed;
   }
 
-  /** Whether Autopilot should review the project now. */
+  /**
+   * One queued Autopilot review (`idea_review` check): runs only if the project still has
+   * Autopilot on and is still due, so a late or repeated delivery spends nothing. Returns the
+   * review, or null when skipped.
+   */
+  async autoReview(projectId: string): Promise<IdeaReview | null> {
+    const project = await this.deps.tracker.getProject(projectId);
+    if (!project?.autopilot || !(await this.due(projectId))) return null;
+    return this.review(projectId, AUTOPILOT_ACTOR);
+  }
+
+  /** Whether Autopilot should review the project now: a day after its last review or failed try. */
   private async due(projectId: string): Promise<boolean> {
     const last = await this.deps.store.get(projectId);
-    if (last && this.deps.now().getTime() - Date.parse(last.at) < L.autoEveryHours * 3_600_000) {
+    const at = (iso: string | undefined) => (iso ? Date.parse(iso) || 0 : 0);
+    const tried = Math.max(at(last?.at), at(last?.attemptedAt));
+    if (last && this.deps.now().getTime() - tried < L.autoEveryHours * 3_600_000) {
       return false;
     }
     const { ideas } = ideasToReview(await this.deps.tracker.listTickets(projectId));
@@ -281,8 +307,11 @@ export class IdeaReviewService {
         recommendations: [],
         runId,
       };
+      // A good review stays shown; it records the failed try, so Autopilot waits a day to retry.
       const last = await this.deps.store.get(project.id);
-      if (!last || last.status === "failed") await this.deps.store.put(review);
+      await this.deps.store.put(
+        last && last.status === "done" ? { ...last, attemptedAt: review.at } : review,
+      );
       return review;
     };
     if (ideas.length === 0) {

@@ -13,7 +13,7 @@ Andy (Dec 27): on Autopilot he wants every idea reviewed against what the projec
 - **One capped direct model turn** on the project's `chat` route (`IdeaReviewService`, `packages/domain/src/idea-review.ts`), like New work drafting (ADR-0234). It reads the milestones, Up next, Working, recently Done and up to 150 ideas, and hands back one recommendation per idea with a reason, plus a summary.
 - **New store, one record per project:** `IdeaReviewStore` (`config/idea-review-{projectId}`), replaced by each review. A failed turn is stored only when no good review exists.
 - **Recommend only.** Nothing moves or cancels a ticket on its own, not even on Autopilot: Up next spends (refine starts) and Andy has said he picks Up next himself (Dec 21). He accepts on Board → Ideas, per row or with Accept recommendations, through the existing moves and their Undo.
-- **Autopilot runs it** from the hourly stall check: projects with Autopilot on, at most once per 24 hours each, only when the set of ideas changed, at most 2 projects per pass. Anyone with owner rights can review now (web Review ideas, MCP `review_ideas` with `refresh`).
+- **Autopilot runs it** from the hourly stall check, which only queues one `idea_review` check per due project (so it never waits on a turn): projects with Autopilot on, at most once per 24 hours each counting failed tries (`attemptedAt`), only when the set of ideas changed, at most 2 projects per pass. Anyone with owner rights can review now (web Review ideas, MCP `review_ideas` with `refresh`).
 - One in, one out: adds a store, a model step and an MCP tool; nothing can go, since the Ideas page stays where recommendations land.
 
 ## Consequences

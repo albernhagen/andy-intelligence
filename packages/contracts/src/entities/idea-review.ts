@@ -68,6 +68,11 @@ export const IdeaReview = z.object({
   fingerprint: z.string().max(64),
   /** The chat run, when one ran. */
   runId: z.string().min(1).nullable(),
+  /**
+   * The last try whose turn failed after this good review, kept so Autopilot waits a day after a
+   * failure too and never retries every hour. Absent until such a failure.
+   */
+  attemptedAt: Timestamp.optional(),
 });
 export type IdeaReview = z.infer<typeof IdeaReview>;
 
