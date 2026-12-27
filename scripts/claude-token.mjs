@@ -127,13 +127,12 @@ export function bareJobs(api, repo) {
  */
 export function repoSecretVerdict({ repoSecret, changed, bare }) {
   if (repoSecret !== "present") return { remove: false, reason: "already gone" };
-  if (changed.length)
-    return {
-      remove: false,
-      reason: `just changed ${changed.join(", ")}; run again once a refine and a PR review pass`,
-    };
+  // A real block first, so a first run that also changed something still names it.
   if (bare.length)
     return { remove: false, reason: `these jobs read it with no environment: ${bare.join("; ")}` };
+  // Expected on a first run or a rotation, not a failure: the setup needs proving first.
+  if (changed.length)
+    return { remove: false, wait: true, reason: `just changed ${changed.join(", ")}` };
   return { remove: true };
 }
 
@@ -178,11 +177,17 @@ async function settleRepoSecret(ctx, changed, rotate) {
     io.setSecret(repo, TOKEN_SECRET, await token());
     io.log(`${repo}: replaced the repo secret ${TOKEN_SECRET}`);
   }
+  if (verdict.wait) {
+    io.log(
+      `Done: the Claude token is set up (${verdict.reason}). Next: once a refine and a PR review pass, run \`pnpm claude-token\` again to delete the repo secret.`,
+    );
+    return 0;
+  }
   io.log(`${repo}: kept the repo secret ${TOKEN_SECRET}: ${verdict.reason}`);
   return 1;
 }
 
-/** Runs every step; returns the exit code (0 done, 1 the repo secret is kept for now). */
+/** Runs every step; returns the exit code (0 done or waiting for a second run, 1 blocked). */
 export async function setup({ api, io, repo, rotate }) {
   // Checked before any write, so a rotation never leaves environments holding different tokens.
   if (rotate && !io.interactive)
