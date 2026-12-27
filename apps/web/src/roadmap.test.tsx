@@ -6,7 +6,7 @@ import { PAGE_LOAD, renderApp } from "@/test/harness";
 
 /**
  * Roadmap (AI-202: M4.26): milestones in order with status and progress, expanding to their
- * epics; parked ones dimmed, done ones compact, epics with no milestone last.
+ * epics; parked ones marked by their Parked label, done ones compact, epics with no milestone last.
  */
 
 /** No write path sets an epic's milestone before AI-304, so this tracker reports it by key. */
@@ -104,11 +104,12 @@ describe("roadmap", () => {
     expect(within(row(/^M1: First flow/)).getByText("Done")).toBeTruthy();
   });
 
-  it("GivenAParkedMilestone_WhenShown_ThenItsRowIsDimmed", async () => {
+  it("GivenAParkedMilestone_WhenShown_ThenItsRowIsNotDimmed", async () => {
     await seeded("/p/ai/milestones");
 
     const parked = (await screen.findByText("M3: Mobile")).closest("li")!;
-    expect(parked.className).toContain("opacity-60");
+    // AI-1254: parked is shown by its label, never by dimming (opacity breaks AA text contrast).
+    expect(parked.className).not.toContain("opacity");
     expect(within(parked).getByText("Parked")).toBeTruthy();
   });
 
