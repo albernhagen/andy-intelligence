@@ -30,11 +30,12 @@ import {
  */
 export const MAX_DAY_RUNS = 2_000;
 /**
- * Days one dashboard read rebuilds (ADR-0028): the factory trend's 12 weeks (AI-942), which
- * every read covers, and a few dirty days. Past it the rest keep their stale record or none, and
- * the figures say partial until a later read rebuilds them.
+ * Days one dashboard read rebuilds (ADR-0028): the tolerance review's 13 weeks (AI-1250), up to
+ * 91 days on a Sunday, which also covers the factory trend's 12 weeks (AI-942), and a few dirty
+ * days. Past it the rest keep their stale record or none, and the figures say partial until a
+ * later read rebuilds them. At 90, a Sunday's first review read was always partial (AI-1279).
  */
-export const MAX_DAY_FILLS = 90;
+export const MAX_DAY_FILLS = 98;
 /** Days rebuilt at once on a dashboard read. */
 const FILLS_AT_ONCE = 10;
 /** How long an instance waits after a failed rebuild before it rebuilds that project again. */
