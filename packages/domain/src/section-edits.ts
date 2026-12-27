@@ -337,7 +337,7 @@ export class SectionEditService {
   /**
    * Removes the review fixes `drop` picks. Never takes the project's lock, so a read or a review
    * never makes an owner's save fail: it skips while a change is being saved or a docs PR is open
-   * (the PR may hold them), and writes right after reading, like `clearMerged`.
+   * (the PR may hold them), and writes only if the stored changes are still the ones it read.
    */
   private async dropReviewFixes(
     projectId: string,
@@ -351,7 +351,14 @@ export class SectionEditService {
       const gone = project.pendingSectionChanges.filter((c) => c.source === "review" && drop(c));
       if (gone.length === 0) return [];
       const pendingSectionChanges = project.pendingSectionChanges.filter((c) => !gone.includes(c));
-      await this.tracker.updateProject(projectId, { pendingSectionChanges });
+      // Compare-and-set: written only if the changes are still the ones read, so a save on
+      // another instance meanwhile is never overwritten (a `conflict` drops nothing).
+      const read = JSON.stringify(project.pendingSectionChanges);
+      await this.tracker.updateProject(
+        projectId,
+        { pendingSectionChanges },
+        (now) => !now.docsPullRequest && JSON.stringify(now.pendingSectionChanges) === read,
+      );
       const sections = gone.map((c) => c.sectionId);
       log("INFO", "review fixes dropped", { projectId, why, sections });
       return sections;

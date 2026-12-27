@@ -717,6 +717,35 @@ describe("SectionEditService", () => {
       expect(await t.edits.settleReview("trl", "architecture", [])).toEqual([]);
     });
 
+    it("GivenAnEditSavedBetweenTheReadAndTheWrite_WhenSettled_ThenNothingIsOverwritten", async () => {
+      const t = await setup();
+      await t.edits.propose("trl", "product.users", "Hikers, runners.");
+      const get = t.tracker.getProject.bind(t.tracker);
+      vi.spyOn(t.tracker, "getProject").mockImplementationOnce(async (id) => {
+        const read = await get(id);
+        // Another instance saves an owner's edit right after this read.
+        const p = (await get(id))!;
+        await t.tracker.updateProject(id, {
+          pendingSectionChanges: [
+            ...p.pendingSectionChanges,
+            {
+              sectionId: "product.goals",
+              path: "docs/product/brief.md#goals",
+              markdown: "Mine.",
+              source: "owner",
+              at: T0.toISOString(),
+            },
+          ],
+        });
+        return read;
+      });
+      expect(await t.edits.settleReview("trl", "product", [])).toEqual([]);
+      expect((await t.project()).pendingSectionChanges.map((c) => c.sectionId)).toEqual([
+        "product.users",
+        "product.goals",
+      ]);
+    });
+
     it("GivenAnOpenDocsPr_WhenSettled_ThenNothingIsDropped", async () => {
       const t = await setup();
       await t.edits.propose("trl", "product.users", "Hikers, runners.");
