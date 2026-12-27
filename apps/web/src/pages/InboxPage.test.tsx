@@ -133,26 +133,11 @@ const runReview = vi.hoisted(() => ({
   isSuccess: false,
   data: undefined,
 }));
-/** AI-388: the Merge button's mutation; a test sets what it answers. */
-const mergeMutation = vi.hoisted<{
-  mutate: ReturnType<typeof vi.fn>;
-  isPending: boolean;
-  isError: boolean;
-  error: unknown;
-  data: unknown;
-}>(() => ({
-  mutate: vi.fn(),
-  isPending: false,
-  isError: false,
-  error: null,
-  data: undefined,
-}));
 vi.mock("@/lib/queries", () => ({
   useNeedsYou: () => ({ isPending: false, isError: false, data }),
   useProjects: () => ({ data: [] }),
   // AI-721: no project here, so no "Why you" line and no Autopilot read.
   useAutopilot: () => ({ data: undefined }),
-  useMergePr: () => mergeMutation,
   // AI-979: Merge all opens Do all's dialog on the merge group; nothing is listed here.
   useDoAllPreview: () => ({ data: { rows: [], more: 0 }, isPending: false, error: null }),
   useDoAllRun: () => ({ mutate: vi.fn(), reset: vi.fn(), isPending: false, error: null }),
@@ -491,47 +476,14 @@ describe("InboxPage", () => {
     expect(screen.getByRole("heading", { name: /Needs you/ }).textContent).toBe("Needs you 9");
   });
 
-  it("GivenAPrWaitingForAndysMerge_WhenHeClicksMerge_ThenItAsksForThatRepoAndPr", () => {
-    mergeMutation.mutate.mockClear();
-    mergeMutation.data = undefined;
+  it("GivenAPrWaitingForAndysMerge_WhenRendered_ThenItsActionOpensThePrOnGitHub", () => {
     render(<InboxPage />);
     const detail = screen.getByRole("article", { name: "AI-9: AI-9 title" });
-    fireEvent.click(within(detail).getByRole("button", { name: "Merge PR #9" }));
-    expect(mergeMutation.mutate).toHaveBeenCalledWith({
-      repo: "albernhagen/andy-intelligence",
-      number: 9,
-    });
-  });
-
-  it("GivenTheMergeIsQueued_WhenRendered_ThenItSaysItsPlaceAndWhatTheQueueWaitsFor", () => {
-    mergeMutation.data = {
-      merged: false,
-      queued: true,
-      queuePosition: 1,
-      queueNote: "update from main requested",
-      reasons: [],
-      number: 9,
-    };
-    render(<InboxPage />);
-    expect(screen.getByRole("status").textContent).toBe(
-      "In the merge queue: #1 · update from main requested",
+    const link = within(detail).getByRole("link", { name: "Review and merge PR #9 on GitHub" });
+    expect(link.getAttribute("href")).toBe(
+      "https://github.com/albernhagen/andy-intelligence/pull/9",
     );
-    mergeMutation.data = undefined;
-  });
-
-  it("GivenTheMergeStillWaits_WhenRendered_ThenItSaysWhatHoldsItInWords", () => {
-    mergeMutation.data = {
-      merged: false,
-      queued: false,
-      queuePosition: null,
-      queueNote: null,
-      reasons: ["gate_not_clean", "main_red"],
-      number: 9,
-    };
-    render(<InboxPage />);
-    expect(screen.getByRole("status").textContent).toBe(
-      "Not merged: checks or reviews haven't all passed, main is red",
-    );
-    mergeMutation.data = undefined;
+    // AI-1284: the inbox no longer merges a single PR itself.
+    expect(within(detail).queryByRole("button", { name: /^Merge PR/ })).toBeNull();
   });
 });
