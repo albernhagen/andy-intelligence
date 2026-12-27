@@ -106,11 +106,13 @@ function github(over = {}) {
 describe("claude-token setup", () => {
   it("GivenAFreshRepo_WhenRun_ThenEnvironmentsAndRulesAreSetAndTheRepoSecretIsKept", async () => {
     const g = github({ envs: {} });
-    expect(await setup({ api: g.api, io: g.io, repo: REPO, rotate: false })).toBe(1);
+    expect(await setup({ api: g.api, io: g.io, repo: REPO, rotate: false })).toBe(0);
     expect(g.s.envs.agent).toMatchObject({ secret: true, ruled: true, branches: ["main"] });
     expect(g.s.envs.review).toMatchObject({ secret: true, ruled: true, custom: false });
     expect(g.s.repoSecret).toBe(true);
-    expect(g.logs.at(-1)).toMatch(/kept.*just changed agent, review; run again/);
+    expect(g.logs.at(-1)).toMatch(
+      /^Done: .*just changed agent, review.*Next: .*run `pnpm claude-token` again/,
+    );
   });
 
   it("GivenEverythingInPlace_WhenRun_ThenOnlyTheRepoSecretIsDeleted", async () => {
@@ -136,21 +138,21 @@ describe("claude-token setup", () => {
   it("GivenOnlyTheReviewRuleMissing_WhenRun_ThenItIsAddedAndTheRepoSecretWaits", async () => {
     const g = github();
     g.s.envs.review.ruled = false;
-    expect(await setup({ api: g.api, io: g.io, repo: REPO, rotate: false })).toBe(1);
+    expect(await setup({ api: g.api, io: g.io, repo: REPO, rotate: false })).toBe(0);
     expect(g.s.writes).toEqual(["POST /environments/review/deployment_protection_rules"]);
   });
 
   it("GivenRotateWithTheOldTokenExported_WhenRun_ThenEveryCopyGetsANewOneAndTheRepoSecretStays", async () => {
     const g = github({ interactive: true });
     g.s.envs["preview-check"] = { secret: true, ruled: false };
-    expect(await setup({ api: g.api, io: g.io, repo: REPO, rotate: true })).toBe(1);
+    expect(await setup({ api: g.api, io: g.io, repo: REPO, rotate: true })).toBe(0);
     expect(g.s.writes).toEqual([
       "secret agent new",
       "secret review new",
       "secret preview-check new",
       "secret repo new",
     ]);
-    expect(g.logs.at(-1)).toMatch(/kept.*just changed the token/);
+    expect(g.logs.at(-1)).toMatch(/^Done: .*just changed the token/);
   });
 
   it("GivenRotateAfterSetup_WhenRun_ThenEnvironmentsAreReplacedAndNoRepoSecretIsMade", async () => {
