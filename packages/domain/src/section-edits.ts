@@ -16,6 +16,7 @@ import {
   type SectionSendResult,
   type WorkTracker,
 } from "@andy/contracts";
+import { isDeepStrictEqual } from "node:util";
 import { BRIEF_PATH } from "./brief-render";
 import { buildBriefReport } from "./brief-build";
 import { docsPrBody, noteBriefKept } from "./docs-pr-body";
@@ -306,25 +307,31 @@ export class SectionEditService {
     );
   }
 
-  /** Drops the review fixes `spent` matches, under the project's lock; none while a docs PR is open. */
+  /**
+   * Drops the review fixes `spent` matches; none while a docs PR is open. Takes no lock: it skips
+   * while a section change is being saved, and writes only if the stored changes are still the
+   * ones read (`ifCurrent`), so a save on another instance in between is never overwritten.
+   */
   private async dropReview(
     projectId: string,
     spent: (change: PendingSectionChange) => boolean,
   ): Promise<SectionId[]> {
+    if (this.busy.has(projectId)) return [];
     try {
-      return await this.exclusive(projectId, async () => {
-        const project = await this.tracker.getProject(projectId);
-        if (!project || project.docsPullRequest) return [];
-        const gone = project.pendingSectionChanges.filter((c) => c.source === "review" && spent(c));
-        if (gone.length === 0) return [];
-        const pendingSectionChanges = project.pendingSectionChanges.filter(
-          (c) => !gone.includes(c),
-        );
-        await this.tracker.updateProject(projectId, { pendingSectionChanges });
-        const sections = gone.map((c) => c.sectionId);
-        log("INFO", "review fixes dropped", { projectId, sections });
-        return sections;
-      });
+      const project = await this.tracker.getProject(projectId);
+      if (!project || project.docsPullRequest) return [];
+      const read = project.pendingSectionChanges;
+      const gone = read.filter((c) => c.source === "review" && spent(c));
+      if (gone.length === 0) return [];
+      await this.tracker.updateProject(
+        projectId,
+        { pendingSectionChanges: read.filter((c) => !gone.includes(c)) },
+        (current) =>
+          !current.docsPullRequest && isDeepStrictEqual(current.pendingSectionChanges, read),
+      );
+      const sections = gone.map((c) => c.sectionId);
+      log("INFO", "review fixes dropped", { projectId, sections });
+      return sections;
     } catch (err) {
       log("WARNING", "review fixes not dropped", { projectId, error: errorText(err) });
       return [];
