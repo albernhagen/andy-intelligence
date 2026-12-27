@@ -227,8 +227,10 @@ export class AgentTokenSync {
         return { result: "error", message: errorText(err) };
       }
     };
-    // AI-1274: a repo whose secret the sync removed gets only its environments written.
-    const repoOutcome = record?.repoRemoved ? null : await write("repo");
+    // AI-1274: a repo whose secret the sync removed gets only its environments written, unless
+    // none is left (`restore_repo`): then the repo secret comes back and removal starts over.
+    const keepRemoved = record?.repoRemoved === true && decision.reason !== "restore_repo";
+    const repoOutcome = keepRemoved ? null : await write("repo");
     // Every environment the repo has; the record keeps the first that didn't take the token.
     const envOutcomes: WriteOutcome[] = [];
     for (const env of presence.environments) envOutcomes.push(await write(env));
@@ -244,7 +246,7 @@ export class AgentTokenSync {
         version,
         { repo: repoOutcome, environment: envOutcome },
         this.now(),
-        record?.repoRemoved === true,
+        keepRemoved,
       ),
     };
   }

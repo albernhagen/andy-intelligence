@@ -20,10 +20,29 @@ export function workflowJobs(text: string): { id: string; lines: string[] }[] {
   return jobs;
 }
 
-/** Jobs that read `CLAUDE_CODE_OAUTH_TOKEN` but name no environment and call no workflow. */
+/** Named when the token shows outside every job this reader found: the file is not read. */
+export const UNREAD_JOBS = "(not read: unexpected layout)";
+
+const readsToken = (l: string) => !/^\s*#/.test(l) && l.includes("CLAUDE_CODE_OAUTH_TOKEN");
+
+/**
+ * Jobs that read `CLAUDE_CODE_OAUTH_TOKEN` but name no environment and call no workflow. A file
+ * that mentions the token outside every job found (other indentation, tabs, a flow mapping) adds
+ * `UNREAD_JOBS`, so a layout this reader doesn't know keeps the repo secret. Mirrored by
+ * `platform/actions/review-owner-check/bare-jobs.mjs` (the review check); a test keeps them equal.
+ */
 export function jobsReadingTheTokenBare(text: string): string[] {
-  return workflowJobs(text)
-    .filter((j) => j.lines.some((l) => !/^\s*#/.test(l) && l.includes("CLAUDE_CODE_OAUTH_TOKEN")))
+  const jobs = workflowJobs(text);
+  const bare = jobs
+    .filter((j) => j.lines.some(readsToken))
     .filter((j) => !j.lines.some((l) => /^ {4}(environment|uses):/.test(l)))
     .map((j) => j.id);
+  const inJobs = jobs.reduce((n, j) => n + j.lines.filter(readsToken).length, 0);
+  // Every mention counts but those under `on:` (`workflow_call.secrets` names the token).
+  let top = "";
+  const all = text.split("\n").filter((l) => {
+    top = /^([\w-]+):/.exec(l)?.[1] ?? top;
+    return top !== "on" && readsToken(l);
+  }).length;
+  return all > inJobs ? [...bare, UNREAD_JOBS] : bare;
 }

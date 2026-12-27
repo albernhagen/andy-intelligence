@@ -31,7 +31,7 @@ export interface RepoSecretPresence {
 }
 
 export type AgentTokenDecision =
-  | { action: "write"; reason: "new_version" | "retry" | "missing" }
+  | { action: "write"; reason: "new_version" | "retry" | "missing" | "restore_repo" }
   | { action: "skip"; reason: "in_sync" | "waiting" };
 
 const key = (repo: string) => repo.toLowerCase();
@@ -53,7 +53,11 @@ export function agentTokenDecision(
   if (!record || record.version !== version) return { action: "write", reason: "new_version" };
   const due = now.getTime() - Date.parse(record.at) >= AGENT_TOKEN_RETRY_MS;
   if (!record.written) return due ? { action: "write", reason: "retry" } : skipWaiting;
-  // AI-1274: once the sync deleted the repo secret, its absence is the goal, not a gap.
+  // AI-1274: once the sync deleted the repo secret, its absence is the goal, not a gap. With no
+  // token environment left (deleted since), nothing holds it: the repo secret is written again.
+  if (record.repoRemoved && presence.environment === "no_environment") {
+    return { action: "write", reason: "restore_repo" };
+  }
   const repoGone = presence.repo === "missing" && !record.repoRemoved;
   if (repoGone || presence.environment === "missing") {
     return due ? { action: "write", reason: "missing" } : skipWaiting;

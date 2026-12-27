@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { jobsReadingTheTokenBare, workflowJobs } from "./claude-token-jobs";
+import { UNREAD_JOBS, jobsReadingTheTokenBare, workflowJobs } from "./claude-token-jobs";
 
 describe("jobsReadingTheTokenBare (AI-1274)", () => {
   it("GivenJobs_WhenRead_ThenOnlyBareReadersAreNamed", () => {
@@ -23,7 +23,8 @@ describe("jobsReadingTheTokenBare (AI-1274)", () => {
       "env:",
       "  E: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}",
     ].join("\n");
-    expect(jobsReadingTheTokenBare(text)).toEqual(["c"]);
+    // A workflow-level env after the jobs reaches every job with no environment: not read.
+    expect(jobsReadingTheTokenBare(text)).toEqual(["c", UNREAD_JOBS]);
   });
 
   it("GivenNoJobsBlock_WhenRead_ThenNone", () => {

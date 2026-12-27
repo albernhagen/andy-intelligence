@@ -327,6 +327,19 @@ describe("AgentTokenSync removes the repo token (AI-1274)", () => {
     );
   });
 
+  it("GivenTheEnvironmentsDeletedAfterRemoval_WhenRun_ThenTheRepoSecretIsWrittenAgain", async () => {
+    const { host, ledger, job } = ready();
+    await job.run();
+    await job.run();
+    for (const env of ["agent", "review"]) {
+      host.settings.set(`${A}#environments/${env}`, { status: 404, data: null });
+    }
+    const before = host.agentTokenWrites.length;
+    await job.run();
+    expect(host.agentTokenWrites.slice(before).map((w) => w.key)).toEqual([`${A}#repo`]);
+    expect((await ledger.get())?.repos[0]?.repoRemoved).toBeUndefined();
+  });
+
   it("GivenANewTokenVersionAfterRemoval_WhenRun_ThenOnlyTheEnvironmentsAreWritten", async () => {
     const { host, source, job } = ready();
     await job.run();

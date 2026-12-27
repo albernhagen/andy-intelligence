@@ -217,6 +217,14 @@ describe("repoSecretRemoval (AI-1274)", () => {
     ).toEqual({ action: "skip", reason: "in_sync" });
   });
 
+  it("GivenTheRepoSecretRemoved_WhenNoTokenEnvironmentIsLeft_ThenTheRepoSecretIsWrittenAgain", () => {
+    const presence = { repo: "missing" as const, environment: "no_environment" as const };
+    expect(agentTokenDecision("2", rec({ repoRemoved: true }), presence, NOW)).toEqual({
+      action: "write",
+      reason: "restore_repo",
+    });
+  });
+
   it("GivenARemovedRepo_WhenRecorded_ThenTheFlagIsKept", () => {
     const written = { result: "written" } as const;
     expect(syncRecord("a/b", "3", { repo: null, environment: written }, NOW, true)).toMatchObject({
