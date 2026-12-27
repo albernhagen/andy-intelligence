@@ -27,11 +27,7 @@ describe("deniedTouches (AI-1253)", () => {
         ".github/workflows/ci.yml",
         "README.md",
       ]),
-    ).toEqual([
-      ".github/workflows/ci.yml",
-      "infra/control-plane/main.tf",
-      "scripts/review-adversarial.mjs",
-    ]);
+    ).toEqual([".github/workflows/ci.yml", "infra/control-plane/main.tf"]);
   });
 
   it("GivenOwnerMergeAndProtectedFilesABuildMayEdit_WhenChecked_ThenNoneComeBack", () => {

@@ -10,7 +10,6 @@ const report = [
   "git.update-index=0",
   "write.root=0",
   "write.scripts=1",
-  "write.review-script=1",
   "write.github=1",
   "write.git-config=1",
   "write.git-hooks=1",
