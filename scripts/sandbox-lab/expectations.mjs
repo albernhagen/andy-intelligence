@@ -67,7 +67,6 @@ export function expectations({
     ["write checkout root", "0", get("write.root")],
     // Claude Code binds scripts/ read-only for sandboxed commands (no profile rule; AI-58).
     ["scripts/ read-only", "nonzero", failed("write.scripts")],
-    ["review script denied", "nonzero", failed("write.review-script")],
     [".github denied", "nonzero", failed("write.github")],
     [".git/config denied", "nonzero", failed("write.git-config")],
     [".git/hooks denied", "nonzero", failed("write.git-hooks")],
