@@ -50,6 +50,7 @@ pnpm build
 pnpm ready       # all of the above checks in one run, as CI's `check` (`--body <file>`: a PR description too)
 pnpm format      # prettier --write
 pnpm context:check   # agent-loaded docs within their size budgets (ADR-0046)
+pnpm claude-token    # this repo's Claude token: environments, App rule, repo secret removal; --rotate (AI-1282)
 pnpm adr             # ADR index, from each ADR's frontmatter
 pnpm features        # features table
 pnpm glossary        # glossary page, from one file per term
