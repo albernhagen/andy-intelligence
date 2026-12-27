@@ -42,6 +42,8 @@ const FENCE_LINE = /^\s*(```|~~~)/;
 export const LIST_MARK = /^\s*(?:[-*+]|\d+[.)])\s+/;
 /** A sentence end: `.`, `!` or `?`, any closing quote, bracket or emphasis, then a space or the end. */
 const SENTENCE_END = /[.!?]["'\u2019\u201d)\]*_]*(?=\s|$)/g;
+/** A word whose `.` is an abbreviation's, not a sentence end: e.g., i.e., etc., vs., cf., titles, capital initials. */
+const ABBREVIATION = /(?:^|[\s("'\u201c])(?:[Ee]\.g|[Ii]\.e|[Ee]tc|[Vv]s|[Cc]f|Mrs?|Ms|Dr|[A-Z])$/;
 
 export interface Fitted {
   body: string;
@@ -55,6 +57,7 @@ export interface Fitted {
 export function cutAtSentence(text: string, maxWords: number): string {
   let best = "";
   for (const m of text.matchAll(SENTENCE_END)) {
+    if (m[0].startsWith(".") && ABBREVIATION.test(text.slice(0, m.index))) continue;
     const head = text.slice(0, m.index + m[0].length).trim();
     if (countWords(head) > maxWords) break;
     best = head;

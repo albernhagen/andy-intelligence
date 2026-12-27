@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildBrief, buildBriefReport, withBriefKeptNote } from "./brief-build";
-import { briefTrimmed } from "./brief-trim";
+import { briefTrimmed, cutAtSentence } from "./brief-trim";
 import { FUTURE_IDEAS_MAX_WORDS, type BriefAnswers } from "@andy/contracts";
 import { countWords, FUTURE_IDEAS_NOTE, renderBrief } from "./brief-render";
 import { parseBrief } from "./brief-parse";
@@ -252,6 +252,25 @@ describe("buildBrief keeps fuller brief answers", () => {
     const got = parseBrief(buildBrief(empty, [users(para)])).answers.users ?? "";
     expect(got.endsWith("leave home.")).toBe(true);
     expect(countWords(got)).toBeLessThan(countWords(para));
+  });
+
+  it("GivenAnAbbreviationBeforeTheCap_WhenCut_ThenTheCutDoesNotStopAtIt", () => {
+    expect(
+      cutAtSentence("Skiers, e.g. backcountry users who read centers daily, want one page.", 8),
+    ).toBe("");
+    expect(cutAtSentence("Short one. Users, i.e. skiers, vs. snowshoers etc. read it.", 4)).toBe(
+      "Short one.",
+    );
+    expect(cutAtSentence("Built by J. Smith. It works.", 4)).toBe("Built by J. Smith.");
+    expect(cutAtSentence("Say no. Then stop!", 2)).toBe("Say no.");
+  });
+
+  it("GivenAnEmptyAnswerAndAnOverCapItemWithNoSentenceEnd_WhenBuilt_ThenTheBriefIsLeftAndNamed", () => {
+    const empty = fullBrief().replace(`- **Users:** ${USERS}`, "- **Users:** ");
+    const item = `- ${Array.from({ length: 200 }, (_, i) => `w${i}`).join(" ")}`;
+    const out = buildBriefReport(empty, [users(`# Users\n\n${item}`)]);
+    expect(out.text).toBe(empty);
+    expect(out.kept).toEqual(["Users and business (Users)"]);
   });
 
   it("GivenABulletedListThatFits_WhenWrittenToAnAnswerLine_ThenNoListMarksAreLeft", () => {

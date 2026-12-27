@@ -78,7 +78,13 @@ export function buildBriefReport(base: string, changes: readonly Feeder[]): Brie
   let text = base.replace(/\r\n/g, "\n");
   const kept: string[] = [];
   for (const { title, slot, fit: f, source } of fitted(changes)) {
-    if ((f.trimmed || source === "first_fill") && hasAnswer(answerOf(text, title, slot))) {
+    // Over the cap with not even one whole sentence that fits: an empty body would write
+    // "None yet." for a section that has text, so the brief keeps whatever it has.
+    const nothingFits = f.trimmed && f.body === "";
+    if (
+      nothingFits ||
+      ((f.trimmed || source === "first_fill") && hasAnswer(answerOf(text, title, slot)))
+    ) {
       kept.push(briefKeptLabel(title, slot));
       continue;
     }
