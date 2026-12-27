@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildBrief } from "./brief-build";
+import { buildBrief, buildBriefReport, withBriefKeptNote } from "./brief-build";
 import { briefTrimmed } from "./brief-trim";
 import { FUTURE_IDEAS_MAX_WORDS, type BriefAnswers } from "@andy/contracts";
 import { countWords, FUTURE_IDEAS_NOTE, renderBrief } from "./brief-render";
@@ -36,22 +36,26 @@ describe("buildBrief", () => {
     expect(out).not.toContain("# Overview\n");
   });
 
-  it("GivenTextOverTheCap_WhenBuilt_ThenItIsCutToTheCapAndReported", () => {
-    const long = Array.from({ length: 400 }, (_, i) => `w${i}`).join(" ");
+  it("GivenTextOverTheCapAndNoAnswer_WhenBuilt_ThenItIsCutAtASentenceEndAndReported", () => {
+    // Sentences of five words, 400 words in all: the cut keeps 60 whole sentences.
+    const long = Array.from({ length: 80 }, (_, i) => `w${i} a b c d.`).join(" ");
     const changes = [change("product.goals", long)];
-    const out = buildBrief(BRIEF, changes);
+    const out = buildBrief(BRIEF.replace("Old goals.", "None yet."), changes);
     const body = /## Goals and non-goals\n\n([\s\S]*?)\n*$/.exec(out)![1]!;
     expect(countWords(body)).toBe(300);
+    expect(body.endsWith("w59 a b c d.")).toBe(true);
     expect(briefTrimmed(changes)).toEqual(["Goals and non-goals"]);
   });
 
   it("GivenFutureIdeasOnTheProductPage_WhenBuilt_ThenTheBriefEndsWithThemUnderItsNoteWithinTheCap", () => {
-    const long = Array.from({ length: 100 }, (_, i) => `w${i}`).join(" ");
+    const long = Array.from({ length: 20 }, (_, i) => `w${i} a b c d.`).join(" ");
     const changes = [change("product.future", `# Future ideas\n\n- Share runs\n- ${long}`)];
     const out = buildBrief(BRIEF, changes);
     const body = /## Future ideas\n\n([\s\S]*?)\n*$/.exec(out)![1]!;
     expect(body.startsWith(`${FUTURE_IDEAS_NOTE}\n\n- Share runs\n- w0 `)).toBe(true);
-    expect(countWords(body)).toBe(70);
+    // The note (10 words), "- Share runs" (3), then a bullet mark and 55 words of whole sentences.
+    expect(countWords(body)).toBe(69);
+    expect(body.endsWith("w10 a b c d.")).toBe(true);
     expect(briefTrimmed(changes)).toEqual(["Future ideas"]);
     expect(parseBrief(out).answers.futureIdeas?.[0]).toBe("Share runs");
   });
@@ -69,7 +73,7 @@ describe("buildBrief", () => {
   });
 
   it("GivenAFirstIdeaOverTheCapThenMore_WhenBuilt_ThenTheSectionStaysWithinItsCap", () => {
-    const long = Array.from({ length: 100 }, (_, i) => `w${i}`).join(" ");
+    const long = Array.from({ length: 20 }, (_, i) => `w${i} a b c d.`).join(" ");
     const many = Array.from({ length: 20 }, (_, i) => `- idea ${i} more`).join("\n");
     for (const source of [`- ${long}\n- Share runs today`, many]) {
       const out = buildBrief(BRIEF, [change("product.future", source)]);
@@ -131,7 +135,8 @@ describe("buildBrief", () => {
         markdown: "# Constraints\n\n- Public repo.\n- No secrets.",
       },
     ]);
-    expect(parseBrief(out).answers.constraints).toBe("- Public repo. - No secrets.");
+    // AI-1304: the list marks go; the items read as one line.
+    expect(parseBrief(out).answers.constraints).toBe("Public repo. No secrets.");
   });
 
   it("GivenAMultiAnswerSection_WhenOneAnswerChanges_ThenTheOtherAnswersStayAndItStillParses", () => {
@@ -153,5 +158,119 @@ describe("buildBrief", () => {
     expect(got.design).toBe("Calm.");
     expect(got.idea).toBe("A trail log.");
     expect(got.problem).toBe("Old problem.");
+  });
+});
+
+/** AI-1304: a fuller brief answer is never overwritten by a cut-off copy. */
+describe("buildBrief keeps fuller brief answers", () => {
+  const USERS =
+    "Andy first, then backcountry skiers who read avalanche.org centers every morning. They want one page.";
+  const CONSTRAINTS =
+    "Email stays on a free tier. Open-Meteo free tier with attribution. Keep the avalanche center's publish and expiry times. NWS needs a User-Agent. Treat the repo as public.";
+  const full: BriefAnswers = {
+    projectName: "Medi",
+    idea: "A morning conditions page.",
+    problem: "Forecasts are scattered.",
+    users: USERS,
+    business: "Personal.",
+    vision: "One page.",
+    goals: ["Morning page"],
+    nonGoals: [],
+    stack: "TypeScript.",
+    cloud: "GCP.",
+    environments: "Prod.",
+    constraints: CONSTRAINTS,
+    qualityBar: "CI green.",
+    design: "Calm.",
+    openQuestions: [],
+  };
+  const fullBrief = () => {
+    const r = renderBrief(full);
+    if (!r.ok) throw new Error(r.section);
+    return r.markdown;
+  };
+  // Each list item is one sentence; together far over the slot's share of the cap.
+  const bullets = (n: number, word: string) =>
+    Array.from({ length: n }, (_, i) => `- **${word} ${i}**, one item of several words here.`).join(
+      "\n",
+    );
+  const users = (markdown: string, source?: "first_fill") => ({
+    sectionId: "product.users" as const,
+    path: "docs/product/users.md",
+    markdown,
+    ...(source ? { source } : {}),
+  });
+  const constraints = (markdown: string, source?: "first_fill") => ({
+    sectionId: "architecture.constraints" as const,
+    path: "docs/architecture/constraints.md",
+    markdown,
+    ...(source ? { source } : {}),
+  });
+
+  it("GivenFullUsersAndConstraintsAndOverCapSections_WhenBuilt_ThenBothAnswersStayAndAreNamed", () => {
+    const changes = [
+      users(`# Users\n\n${bullets(20, "User")}`),
+      constraints(`# Constraints\n\n${bullets(20, "Rule")}`),
+    ];
+    const out = buildBriefReport(fullBrief(), changes);
+    const got = parseBrief(out.text).answers;
+    expect(got.users).toBe(USERS);
+    expect(got.constraints).toBe(CONSTRAINTS);
+    expect(out.kept).toEqual([
+      "Users and business (Users)",
+      "Architectural expectations (Constraints)",
+    ]);
+    expect(buildBrief(fullBrief(), changes)).toBe(out.text);
+  });
+
+  it("GivenAFirstFillDraftThatFits_WhenTheBriefHasAnAnswer_ThenTheAnswerStays", () => {
+    const out = buildBriefReport(fullBrief(), [users("Skiers.", "first_fill")]);
+    expect(parseBrief(out.text).answers.users).toBe(USERS);
+    expect(out.kept).toEqual(["Users and business (Users)"]);
+  });
+
+  it("GivenAnOwnerEditThatFits_WhenTheBriefHasAnAnswer_ThenTheEditReplacesIt", () => {
+    const out = buildBriefReport(fullBrief(), [users("Skiers.")]);
+    expect(parseBrief(out.text).answers.users).toBe("Skiers.");
+    expect(out.kept).toEqual([]);
+  });
+
+  it("GivenAnEmptyAnswerAndAnOverCapBulletedSection_WhenBuilt_ThenItIsCutAtAnItemEndWithoutListMarks", () => {
+    const empty = fullBrief().replace(`- **Users:** ${USERS}`, "- **Users:** ");
+    const out = buildBriefReport(empty, [users(`# Users\n\n${bullets(20, "User")}`)]);
+    const got = parseBrief(out.text).answers.users ?? "";
+    expect(got.startsWith("**User 0**, one item of several words here. **User 1**,")).toBe(true);
+    expect(got.endsWith("several words here.")).toBe(true);
+    expect(got).not.toMatch(/(^|\s)- /);
+    expect(out.kept).toEqual([]);
+  });
+
+  it("GivenAnEmptyAnswerAndAnOverCapParagraph_WhenBuilt_ThenItIsCutAtASentenceEnd", () => {
+    const empty = fullBrief().replace(`- **Users:** ${USERS}`, "- **Users:** ");
+    const sentence = "Skiers read the forecast at dawn before they leave home.";
+    const para = Array.from({ length: 20 }, () => sentence).join("\n");
+    const got = parseBrief(buildBrief(empty, [users(para)])).answers.users ?? "";
+    expect(got.endsWith("leave home.")).toBe(true);
+    expect(countWords(got)).toBeLessThan(countWords(para));
+  });
+
+  it("GivenABulletedListThatFits_WhenWrittenToAnAnswerLine_ThenNoListMarksAreLeft", () => {
+    const empty = fullBrief().replace(`- **Users:** ${USERS}`, "- **Users:** ");
+    const got = parseBrief(buildBrief(empty, [users("- **Andy first**\n- Skiers")])).answers.users;
+    expect(got).toBe("**Andy first**; Skiers");
+  });
+});
+
+describe("withBriefKeptNote", () => {
+  const body = "What changed: x\n\n## Summary\n\nS.\n\n## Risks\n\nR.";
+  it("GivenKeptSections_WhenNoted_ThenTheSummaryNamesThemOnceAndTheNoteCanBeRemoved", () => {
+    const one = withBriefKeptNote(body, ["Idea"]);
+    expect(one).toContain("S.\n\nBrief left as it was: Idea.");
+    expect(one.indexOf("Brief left as it was")).toBeLessThan(one.indexOf("## Risks"));
+    const two = withBriefKeptNote(one, ["Idea", "Open questions"]);
+    expect(two.match(/Brief left as it was/g)).toHaveLength(1);
+    expect(two).toContain("Brief left as it was: Idea, Open questions.");
+    expect(withBriefKeptNote(two, [])).toBe(body);
+    expect(withBriefKeptNote(body, [])).toBe(body);
   });
 });
