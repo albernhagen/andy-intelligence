@@ -265,6 +265,17 @@ describe("buildBrief keeps fuller brief answers", () => {
     expect(cutAtSentence("Say no. Then stop!", 2)).toBe("Say no.");
   });
 
+  it("GivenASentenceEndingInEtcOrACapital_WhenTheNextIsOverTheCap_ThenTheCutKeepsIt", () => {
+    expect(
+      cutAtSentence("Free tier only, no paid APIs, etc. Keep the repo public and small.", 7),
+    ).toBe("Free tier only, no paid APIs, etc.");
+    expect(cutAtSentence("We chose Plan B. Then we shipped it to users.", 5)).toBe(
+      "We chose Plan B.",
+    );
+    // A clear sentence end that fits wins over an initial.
+    expect(cutAtSentence("Built by J. Smith. It works well today.", 5)).toBe("Built by J. Smith.");
+  });
+
   it("GivenAnEmptyAnswerAndAnOverCapItemWithNoSentenceEnd_WhenBuilt_ThenTheBriefIsLeftAndNamed", () => {
     const empty = fullBrief().replace(`- **Users:** ${USERS}`, "- **Users:** ");
     const item = `- ${Array.from({ length: 200 }, (_, i) => `w${i}`).join(" ")}`;

@@ -44,6 +44,11 @@ export const LIST_MARK = /^\s*(?:[-*+]|\d+[.)])\s+/;
 const SENTENCE_END = /[.!?]["'\u2019\u201d)\]*_]*(?=\s|$)/g;
 /** A word whose `.` is an abbreviation's, not a sentence end: e.g., i.e., etc., vs., cf., titles, capital initials. */
 const ABBREVIATION = /(?:^|[\s("'\u201c])(?:[Ee]\.g|[Ii]\.e|[Ee]tc|[Vv]s|[Cc]f|Mrs?|Ms|Dr|[A-Z])$/;
+/** `etc.` before a capitalised word ends its sentence ("..., etc. Keep the repo public."). */
+const ETC = /(?:^|[\s("'\u201c])[Ee]tc$/;
+/** A capital letter's `.` may be an initial ("J. Smith") or a sentence end ("Plan B. Then"). */
+const INITIAL = /(?:^|[\s("'\u201c])[A-Z]$/;
+const NEXT_CAPITAL = /^\s+["'\u201c(]*[A-Z]/;
 
 export interface Fitted {
   body: string;
@@ -52,17 +57,26 @@ export interface Fitted {
 
 /**
  * The longest start of `text` that ends a sentence and has at most `maxWords` words; "" when not
- * even the first sentence fits (AI-1304: a cut never stops mid-sentence).
+ * even the first sentence fits (AI-1304: a cut never stops mid-sentence). A capital initial before
+ * a capitalised word ("Plan B. Then") is a cut point only when no clearer sentence end fits.
  */
 export function cutAtSentence(text: string, maxWords: number): string {
   let best = "";
+  let fallback = "";
   for (const m of text.matchAll(SENTENCE_END)) {
-    if (m[0].startsWith(".") && ABBREVIATION.test(text.slice(0, m.index))) continue;
-    const head = text.slice(0, m.index + m[0].length).trim();
+    const end = m.index + m[0].length;
+    const head = text.slice(0, end).trim();
     if (countWords(head) > maxWords) break;
+    const before = text.slice(0, m.index);
+    if (m[0].startsWith(".") && ABBREVIATION.test(before)) {
+      const capitalNext = end === text.length || NEXT_CAPITAL.test(text.slice(end));
+      if (capitalNext && ETC.test(before)) best = head;
+      else if (capitalNext && INITIAL.test(before)) fallback = head;
+      continue;
+    }
     best = head;
   }
-  return best;
+  return best || fallback;
 }
 
 /** A block the cut keeps whole or not at all: a paragraph, a list item or a heading line. */
