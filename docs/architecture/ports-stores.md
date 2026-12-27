@@ -9,6 +9,7 @@ Moved unchanged from [domain-and-ports.md](domain-and-ports.md) §6 (main went o
 | `ChangeRecordStore` | ChangeRecord (AI-941, ADR-0507): one per merged improvement, create once, list due (≤ 5 a pass) and per source project (≤ 20) | **Firestore** (`projects/{id}/changeRecords`, server-only) | — |
 | `ImproveRunStore` | ImproveRun (AI-1117, ADR-0513, ADR-0520): one per project per week; create once (the week's start), get, put | **Firestore** (`projects/{id}/improveRuns/{week}`, server-only) | — |
 | `DigestSummaryStore` | DigestSummary (AI-323, ADR-0137): one per project per day; claim, retry and each status change are atomic; writes started are capped per UTC day across projects | **Firestore** (server-only) | — |
+| `IdeaReviewStore` | IdeaReview (AI-1292, ADR-0618): one per project, the latest ideas review, replaced by the next | **Firestore** (server-only, `config/idea-review-{id}`) | — |
 | `NightLaunchStore` | NightLaunch; one active per project, checked atomically | **Firestore** | — |
 | `DeploymentStore` | Deployment (AI-161: M6.3): record, finish once, list one environment newest first (≤ 100), latest good, keep a computed release once (AI-183: M6.9) | **Firestore** (`deployments`, server-only) | — |
 | `ReleaseRequestStore` | ReleaseRequest (AI-199: M6.12, ADR-0160): create under a once-a-minute cap per project (one transaction), status changes from an expected status, list newest first (≤ 50) | **Firestore** (`releaseRequests`, `releaseRequestLocks`, server-only) | — |

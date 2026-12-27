@@ -1,5 +1,6 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { unwrap, useApi } from "./api";
+import { useLivePoll } from "./live";
 import { useWrite } from "./queries";
 
 /** Ideas and Up next writes (ADR-0075, AI-999, AI-1081); split from `queries.ts` (AI-1099). */
@@ -95,4 +96,40 @@ export function useIdeaStageWrites(projectId: string) {
         ),
       ),
   };
+}
+
+const reviewKey = (projectId: string) => ["idea-review", projectId] as const;
+
+/** The project's latest ideas review (AI-1292); `review` null before the first. */
+export function useIdeaReview(projectId: string) {
+  const api = useApi();
+  return useQuery({
+    ...useLivePoll("slow"),
+    queryKey: reviewKey(projectId),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/projects/{projectId}/ideas/review", {
+          params: { path: { projectId } },
+        }),
+      ),
+  });
+}
+
+/**
+ * Reviews every idea now (AI-1292): one chat turn, up to a minute. Moves nothing, so only the
+ * review's own read is replaced; a failed turn comes back as a `failed` review saying why.
+ */
+export function useReviewIdeas(projectId: string) {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    // `null`: no variables; ActionButton passes them through.
+    mutationFn: async (_none: null) =>
+      unwrap(
+        await api.POST("/api/projects/{projectId}/ideas/review", {
+          params: { path: { projectId } },
+        }),
+      ),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: reviewKey(projectId) }),
+  });
 }

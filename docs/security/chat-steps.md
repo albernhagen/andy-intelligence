@@ -1,4 +1,4 @@
-# Threat model: Claude chat steps (refine, epic draft, weekly summary, new work sort)
+# Threat model: Claude chat steps (refine, epic draft, weekly summary, new work sort, ideas review)
 
 The chat steps (the brief chat was removed by AI-960, the plan chat by AI-961). The gateway, the key, outbound requests, spend, request time and late writes (`rev`): [`chat.md`](chat.md). PRs that change one of these steps update this file.
 
@@ -59,3 +59,12 @@ As the shared rules, except:
 - **Sent:** Andy's description only, escaped as untrusted data. No brief, no repo access, no fetch. Runs on the project's `chat` route.
 - **Output tool:** `sort_new_work`: checked with `NewWorkDraft` (title and body, each capped) and returned, never stored. It creates nothing: Andy checks the drafted ticket and submits the ticket form, which makes the same create call as before. Tickets only since AI-1005.
 - **Caps:** one turn, 1,024 output tokens, $0.10, under the spend caps. Chat off, failed or an answer that doesn't fit: a fallback ticket from Andy's own text, with why.
+
+## Ideas review (AI-1292, R-AI-1292)
+
+As the shared rules, except:
+
+- **Entry points:** `POST /api/projects/:id/ideas/review`; MCP `review_ideas` with `refresh`. Owner only (`start_run`). Reading (`GET …/ideas/review`, `review_ideas` without `refresh`) needs project access only. Autopilot (`autopilot` actor, its `start_run`) from the hourly stall check.
+- **Sent:** the project's name, milestones (name, status, outcome), up to 40 Up next, 40 Working and 40 recently Done ticket titles, and up to 150 ideas (title, size, epic, date, first 300 characters of the description): escaped, untrusted. No repo access, no fetch. Runs on the project's `chat` route.
+- **Output tool:** `recommend_ideas`: checked with `IdeaReviewOutput`; keys that aren't reviewed ideas and repeats are dropped. Stored as one record per project (`config/idea-review-{id}`), shown as plain text and markdown through the safe renderer. It moves nothing: Andy's own Up next, Keep and Drop act on it.
+- **Automatic spend:** Autopilot projects only, at most once per 24 hours per project and only when the ideas changed, at most 2 projects per hourly pass; one turn, 16,000 output tokens, $1.50, under the spend caps. A failed turn never replaces a good stored review.

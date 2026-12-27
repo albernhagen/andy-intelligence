@@ -1,13 +1,16 @@
 import { describe, expect, it } from "vitest";
 import type { BoardTicket } from "@andy/contracts";
 import {
+  acceptPlan,
   ageText,
+  filterByRecommendation,
   ideaGroups,
   gistOf,
   ideaRows,
   loadKept,
   nextAfter,
   parseIdeaSort,
+  recommendationsFor,
   saveKept,
 } from "./ideas-review";
 
@@ -147,5 +150,38 @@ describe("ideas review (AI-1081)", () => {
     ]);
     expect(headers.has("c")).toBe(false);
     expect(headers.get("n")!.map((g) => g.label)).toEqual([null, null]);
+  });
+});
+
+describe("ideas review recommendations (AI-1292)", () => {
+  const rec = (ticketId: string, move: "up_next" | "keep" | "drop") => ({
+    ticketId,
+    key: ticketId.toUpperCase(),
+    move,
+    reason: `why ${ticketId}`,
+  });
+  const review = { recommendations: [rec("a", "up_next"), rec("b", "drop"), rec("gone", "keep")] };
+
+  it("GivenATicketThatLeftIdeas_WhenMatched_ThenItsRecommendationIsDroppedAndCountsFollow", () => {
+    const { byId, counts } = recommendationsFor(review, new Set(["a", "b", "c"]));
+    expect([...byId.keys()]).toEqual(["a", "b"]);
+    expect(counts).toEqual({ up_next: 1, keep: 0, drop: 1 });
+  });
+
+  it("GivenNoReview_WhenMatched_ThenNothing", () => {
+    expect(recommendationsFor(null, new Set(["a"])).byId.size).toBe(0);
+  });
+
+  it("GivenAFilter_WhenRowsFiltered_ThenOnlyThatMoveStaysAndAllKeepsEvery", () => {
+    const rows = ideaRows([t({ id: "a" }), t({ id: "b" }), t({ id: "c" })], {
+      kept: none,
+      hidden: none,
+      sort: "newest",
+      q: "",
+    }).toReview;
+    const { byId } = recommendationsFor(review, new Set(["a", "b", "c"]));
+    expect(filterByRecommendation(rows, byId, "drop").map((r) => r.ticket.id)).toEqual(["b"]);
+    expect(filterByRecommendation(rows, byId, "all")).toHaveLength(3);
+    expect(acceptPlan(rows, byId)).toEqual({ up_next: ["a"], keep: [], drop: ["b"] });
   });
 });
