@@ -102,6 +102,8 @@ describe("buildProfile", () => {
       "Read(~/.claude/.credentials.json)",
     ])
       expect(deny).toContain(rule);
+    // AI-1115: a PR changing a review script gets no Claude token (secrets check, ADR-0608).
+    expect(deny).not.toContain("Edit(//**/scripts/review-*.mjs)");
   });
 
   it("GivenCodeownersPath_WhenBuilt_ThenItBecomesAnEditDeny", () => {
@@ -301,7 +303,6 @@ describe("buildProfile", () => {
     for (const rule of [
       "Edit(//**/.github/**)",
       "Edit(//**/platform/actions/**)",
-      "Edit(//**/scripts/review-*.mjs)",
       "Edit(//**/CODEOWNERS)",
       "Edit(//**/platform/executor/**)",
       "Edit(//**/.claude/**)",
@@ -725,7 +726,7 @@ describe("anchoredRules (AI-677)", () => {
   it("GivenNestedMatches_WhenAnchored_ThenEachMatchGetsItsOwnRule", () => {
     expect(rules).toContain("Edit(//work/proj/packages/app/.claude/**)");
     expect(rules).toContain("Edit(//work/proj/docs/CODEOWNERS)");
-    expect(rules).toContain("Edit(//work/proj/scripts/review-gate.mjs)");
+    expect(rules).not.toContain("Edit(//work/proj/scripts/review-gate.mjs)"); // AI-1115
   });
 
   it("GivenSecretFilesInTheCheckout_WhenAnchored_ThenEachIsReadDenied", () => {

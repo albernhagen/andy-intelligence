@@ -1,6 +1,6 @@
 ---
 title: PRs that change protected files merge only by Andy's own Merge, and show him what to review
-status: proposed (AI-733; Andy chose "keep the web Merge button as Andy's only path" on the ticket; accepted when he merges its PR)
+status: proposed (AI-733; Andy chose "keep the web Merge button as Andy's only path" on the ticket; accepted when he merges its PR); amended by 0620 (Andy merges a kept PR on GitHub or with Merge all)
 date: 2026-12-21
 supersedes: 0224 (Narrow kept paths), once the kept-path widening lands
 ---

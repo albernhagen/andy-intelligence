@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { URL } from "node:url";
@@ -32,6 +32,14 @@ describe("executor-procedure", () => {
       const files = loadStep(PROCEDURES, step);
       expect(files.procedure).toMatch(new RegExp(`^# /${step} `));
       expect(schemaArgs(files.schema)).toMatch(/^--json-schema '\{"type":"object".*\}'$/);
+    },
+  );
+
+  it.each(readdirSync(PROCEDURES).filter((f) => f.endsWith(".schema.json")))(
+    "GivenTheSchemaFile_%s_WhenArgsAreBuilt_ThenTheExecutorAcceptsIt",
+    (file) => {
+      const text = readFileSync(join(PROCEDURES, file), "utf8");
+      expect(schemaArgs(text)).toMatch(/^--json-schema '\{.*\}'$/);
     },
   );
 
