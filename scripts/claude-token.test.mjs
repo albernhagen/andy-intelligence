@@ -159,6 +159,14 @@ describe("claude-token setup", () => {
     expect(g.s.writes).toEqual(["secret agent new", "secret review new"]);
   });
 
+  it("GivenRotateWithNoTerminal_WhenRun_ThenItStopsBeforeAnyWrite", async () => {
+    const g = github();
+    await expect(setup({ api: g.api, io: g.io, repo: REPO, rotate: true })).rejects.toThrow(
+      /needs a terminal; nothing changed/,
+    );
+    expect(g.s.writes).toEqual([]);
+  });
+
   it("GivenTheAppNotOffered_WhenRun_ThenItFailsNamingTheRunbookStep", async () => {
     const g = github();
     g.s.envs.agent.ruled = false;

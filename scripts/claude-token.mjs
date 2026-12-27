@@ -184,6 +184,9 @@ async function settleRepoSecret(ctx, changed, rotate) {
 
 /** Runs every step; returns the exit code (0 done, 1 the repo secret is kept for now). */
 export async function setup({ api, io, repo, rotate }) {
+  // Checked before any write, so a rotation never leaves environments holding different tokens.
+  if (rotate && !io.interactive)
+    throw new Error("--rotate runs `claude setup-token`, so it needs a terminal; nothing changed");
   // --rotate wants a new token: $CLAUDE_CODE_OAUTH_TOKEN and the Keychain may hold the old one,
   // so it always runs `claude setup-token`.
   const token = tokenSource(rotate ? { ...io, env: {}, keychainRead: () => null } : io);
