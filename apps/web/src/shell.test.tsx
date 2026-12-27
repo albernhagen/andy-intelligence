@@ -111,7 +111,7 @@ describe("app shell", () => {
 
   it("GivenNothingRemembered_WhenAndyOpensBareRoadmap_ThenTheAllProjectsRoadmapOpens", async () => {
     const harness = await twoProjects("/roadmap");
-    await waitFor(() => expect(pathname(harness)).toBe("/all/board/plan"));
+    await waitFor(() => expect(pathname(harness)).toBe("/all/milestones"));
   });
 
   it("GivenNoProjects_WhenAndyOpensThePicker_ThenItStillOffersAddProject", async () => {
@@ -133,15 +133,16 @@ describe("app shell", () => {
     expect(await screen.findByRole("button", { name: /AI Andy Intelligence/ })).toBeTruthy();
   });
 
-  it("GivenAProject_WhenTheSidebarRenders_ThenItShowsFiveDestinationsInboxFirst", async () => {
+  it("GivenAProject_WhenTheSidebarRenders_ThenItShowsSixDestinationsInboxFirst", async () => {
     await twoProjects("/p/ai/inbox");
     const nav = await screen.findByRole("navigation", { name: "Main" });
     const links = within(nav).getAllByRole("link");
-    // AI-775: five links, in the order Andy uses them.
+    // AI-775, AI-1291: six links, in the order Andy uses them.
     expect(links.map((l) => [l.textContent, l.getAttribute("href")])).toEqual([
       ["Inbox", "/p/ai/inbox"],
       ["Product", "/p/ai/product"],
       ["Architecture", "/p/ai/architecture"],
+      ["Plan", "/p/ai/milestones"],
       ["Board", "/p/ai"],
       ["Insights", "/p/ai/insights"],
     ]);
@@ -150,7 +151,7 @@ describe("app shell", () => {
     expect(screen.getByRole("navigation", { name: "Settings" })).toBeTruthy();
   });
 
-  it("GivenAllProjects_WhenTheSidebarRenders_ThenTheSameFiveShow", async () => {
+  it("GivenAllProjects_WhenTheSidebarRenders_ThenTheSameSixShow", async () => {
     await twoProjects("/all/inbox");
     const nav = await screen.findByRole("navigation", { name: "Main" });
     const links = within(nav).getAllByRole("link");
@@ -158,6 +159,7 @@ describe("app shell", () => {
       ["Inbox", "/all/inbox"],
       ["Product", "/all/product"],
       ["Architecture", "/all/architecture"],
+      ["Plan", "/all/milestones"],
       ["Board", "/all/board"],
       ["Insights", "/all/insights"],
     ]);
@@ -171,8 +173,10 @@ describe("app shell", () => {
   });
 
   it.each([
-    ["/p/ai/roadmap?sel=AI-9", "/p/ai/board/plan", { sel: "AI-9" }],
-    ["/all/roadmap", "/all/board/plan", {}],
+    ["/p/ai/roadmap?sel=AI-9", "/p/ai/milestones", { sel: "AI-9" }],
+    ["/all/roadmap", "/all/milestones", {}],
+    ["/p/ai/board/plan?sel=AI-9", "/p/ai/milestones", { sel: "AI-9" }], // AI-1291
+    ["/all/board/plan", "/all/milestones", {}],
     ["/p/ai/work?view=mine", "/p/ai/board/list", { view: "mine" }],
     ["/all/work", "/all/board/list", {}],
     ["/p/ai/dashboards", "/p/ai/insights/metrics", {}],
@@ -198,7 +202,7 @@ describe("app shell", () => {
     expect(harness.router.state.location.hash).toBe("review-security");
   });
 
-  it("GivenTheBoard_WhenItsViewsShow_ThenStagesPlanAndListEachHaveTheirOwnUrl", async () => {
+  it("GivenTheBoard_WhenItsViewsShow_ThenStagesIdeasAndListEachHaveTheirOwnUrl", async () => {
     const harness = await twoProjects("/p/ai/board/list");
     const views = await screen.findByRole("navigation", { name: "Board views" });
     expect(
@@ -208,7 +212,6 @@ describe("app shell", () => {
     ).toEqual([
       ["Stages", "/p/ai"],
       ["Ideas", "/p/ai/board/ideas"],
-      ["Plan", "/p/ai/board/plan"],
       ["List", "/p/ai/board/list"],
       ["In flight", "/p/ai/board/in-flight"],
     ]);
@@ -220,8 +223,23 @@ describe("app shell", () => {
     expect(within(nav).getByRole("link", { name: "Board" }).getAttribute("aria-current")).toBe(
       "page",
     );
-    await harness.user.click(within(views).getByRole("link", { name: "Plan" }));
-    await waitFor(() => expect(pathname(harness)).toBe("/p/ai/board/plan"));
+    await harness.user.click(within(views).getByRole("link", { name: "Ideas" }));
+    await waitFor(() => expect(pathname(harness)).toBe("/p/ai/board/ideas"));
+  });
+
+  it("GivenMilestones_WhenAndyLooksForThem_ThenPlanIsItsOwnSidebarLinkBeforeBoard", async () => {
+    // AI-1291: milestones left Board's views for a link of their own.
+    await twoProjects("/p/ai/milestones");
+    const nav = await screen.findByRole("navigation", { name: "Main" });
+    const labels = within(nav)
+      .getAllByRole("link")
+      .map((l) => l.textContent);
+    expect(labels.indexOf("Plan")).toBe(labels.indexOf("Architecture") + 1);
+    expect(labels.indexOf("Board")).toBe(labels.indexOf("Plan") + 1);
+    const plan = within(nav).getByRole("link", { name: "Plan" });
+    expect(plan.getAttribute("href")).toBe("/p/ai/milestones");
+    expect(plan.getAttribute("aria-current")).toBe("page");
+    expect(screen.queryByRole("navigation", { name: "Board views" })).toBeNull();
   });
 
   it("GivenInsights_WhenItsViewsShow_ThenStateComesFirstThenMetricsImproveAndReleases", async () => {

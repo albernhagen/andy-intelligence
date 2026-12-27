@@ -139,6 +139,8 @@ export interface RunWatchdogDeps extends FollowUpDeps {
    * reserve or another run starts within the hour once it may. Never throws.
    */
   weeklyEval?: (() => Promise<unknown>) | null;
+  /** AI-1292: queues Autopilot's due ideas reviews, asked by the hourly stall check. */
+  ideaReviews?: (() => Promise<unknown>) | null;
   /** AI-966: a project's settings apply after GitHub's limit resets; its route is absent when unset. */
   settingsRetry?: Pick<BaselineSettingsService, "retry">;
   /** AI-1059: a project's one automatic update retry; its route is absent when unset. */
@@ -374,6 +376,8 @@ export function registerRunWatchdog(app: Hono<AuthEnv>, deps: RunWatchdogDeps): 
       const projects = await stalls.pass();
       // The stall check answers even if the weekly ask fails; the next check asks again.
       await deps.weeklyEval?.().catch(() => undefined);
+      // AI-1292: and queues the due ideas reviews (quick: each runs as its own queued check).
+      await deps.ideaReviews?.().catch(() => undefined);
       log("INFO", "stall check delivered", {
         next,
         stalls: projects.reduce((n, p) => n + (p.stalls ?? 0), 0),
@@ -553,6 +557,8 @@ export const publicRoutes: RouteModule = (app, s) => {
     ...(openPrs ? { openPrs } : {}),
     stalls,
     weeklyEval: weeklyEvalOf(s.taskEvals),
+    ideaReviews: () => s.ideaReviews.autoPass(),
+    ideaReview: (projectId) => s.ideaReviews.autoReview(projectId),
     runs: s.runs,
     projects: s.projects,
     tickets: s.service,

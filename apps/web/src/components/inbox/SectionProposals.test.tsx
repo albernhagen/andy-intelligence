@@ -4,7 +4,9 @@ import type { SectionProposalRow } from "@andy/contracts";
 import { SectionProposalsWaiting } from "./SectionProposals";
 
 vi.mock("@tanstack/react-router", () => ({
-  Link: ({ children, to }: { children: string; to: string }) => <a href={to}>{children}</a>,
+  Link: ({ children, to, hash }: { children: string; to: string; hash?: string }) => (
+    <a href={hash ? `${to}#${hash}` : to}>{children}</a>
+  ),
 }));
 
 const row = (sections: SectionProposalRow["sections"]): SectionProposalRow => ({
@@ -14,22 +16,35 @@ const row = (sections: SectionProposalRow["sections"]): SectionProposalRow => ({
   sections,
 });
 
-describe("SectionProposalsWaiting (AI-778)", () => {
-  it("GivenProposalsOnBothPages_WhenRendered_ThenEachPageIsLinked", () => {
+describe("SectionProposalsWaiting (AI-778, AI-1289)", () => {
+  it("GivenProposalsOnBothPages_WhenRendered_ThenEachSectionLinksToItsPlaceOnItsPage", () => {
     render(
       <SectionProposalsWaiting
-        rows={[row(["architecture.data", "product.users"])]}
+        rows={[
+          row([
+            { id: "architecture.data", reason: "Data model names a dropped store" },
+            { id: "product.users", reason: null },
+          ]),
+        ]}
         showProject={false}
       />,
     );
     const hrefs = screen.getAllByRole("link").map((a) => a.getAttribute("href"));
-    expect(hrefs).toEqual(["/p/$projectId/architecture", "/p/$projectId/product"]);
+    expect(hrefs).toEqual([
+      "/p/$projectId/architecture",
+      "/p/$projectId/architecture#data",
+      "/p/$projectId/product#users",
+    ]);
   });
 
-  it("GivenProposalsOnOnePage_WhenRendered_ThenOneLinkPointsAtThatPage", () => {
-    render(<SectionProposalsWaiting rows={[row(["architecture.data"])]} showProject={false} />);
-    expect(screen.getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual([
-      "/p/$projectId/architecture",
-    ]);
+  it("GivenAFixWithAReason_WhenRendered_ThenTheSectionAndItsReasonShow", () => {
+    render(
+      <SectionProposalsWaiting
+        rows={[row([{ id: "architecture.data", reason: "Data model names a dropped store" }])]}
+        showProject={false}
+      />,
+    );
+    const item = screen.getByRole("link", { name: "Data" }).closest("li");
+    expect(item?.textContent).toBe("Data: Data model names a dropped store");
   });
 });

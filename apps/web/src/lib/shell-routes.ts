@@ -1,4 +1,12 @@
-import { BookOpen, ChartColumn, Inbox, Layers, SquareKanban, type LucideIcon } from "lucide-react";
+import {
+  BookOpen,
+  ChartColumn,
+  Inbox,
+  Layers,
+  Milestone,
+  SquareKanban,
+  type LucideIcon,
+} from "lucide-react";
 import { DOC_PAGES } from "@/lib/product-pages";
 import {
   destinationOf,
@@ -26,13 +34,15 @@ const DESTINATIONS: readonly { key: Destination; label: string; icon: LucideIcon
   { key: "inbox", label: "Inbox", icon: Inbox },
   { key: "product", label: DOC_PAGES.product.label, icon: BookOpen },
   { key: "architecture", label: DOC_PAGES.architecture.label, icon: Layers },
+  // AI-1291: milestones are where Andy steers, so Plan is a link of its own, not a Board view.
+  { key: "plan", label: "Plan", icon: Milestone },
   { key: "board", label: "Board", icon: SquareKanban },
   { key: "insights", label: "Insights", icon: ChartColumn },
 ];
 
 /**
- * The five destinations (AI-775), in the order Andy uses them: decide, steer, watch, measure. The
- * sidebar and the phone's bottom bar show the same five in both scopes; under All projects,
+ * The six destinations (AI-775, AI-1291), in the order Andy uses them: decide, steer, watch,
+ * measure. The sidebar and the phone's bottom bar show the same six in both scopes; under All projects,
  * Product, Architecture and the board ask for a project first.
  */
 export function destinations(scope: Scope, section: Section | null): NavItem[] {
@@ -51,7 +61,7 @@ export interface ViewItem extends NavItem {
 }
 
 /**
- * The views under Board (Stages, Plan, List, In flight; AI-902) and Insights (State first,
+ * The views under Board (Stages, Ideas, List, In flight; AI-902) and Insights (State first,
  * Metrics, Improve (AI-1119), Releases), AI-775. Releases are per project, so All projects has no
  * Releases view.
  */
@@ -65,7 +75,6 @@ export function viewLinks(
       ? [
           ["board", "Stages"],
           ["ideas", "Ideas"],
-          ["plan", "Plan"],
           ["list", "List"],
           ["in-flight", "In flight"],
         ]
@@ -103,7 +112,7 @@ export function projectPageLinks(scope: Scope): { label: string; to: string }[] 
 
 /** Every page the shell can open in this scope: what the palette's "Go to" lists. */
 export function shellLinks(scope: Scope, pathname = ""): { label: string; to: string }[] {
-  // Views named with their destination, as the palette lists them alone: "Board: Plan".
+  // Views named with their destination, as the palette lists them alone: "Board: List".
   const views = (["board", "insights"] as const).flatMap((under) =>
     viewLinks(scope, under, null)
       .slice(1)
@@ -131,8 +140,11 @@ export const REACHED_OTHERWISE: Readonly<Record<string, string>> = {
   "/settings/email": "redirects to /settings/notifications; older digest emails link it",
   // AI-775: the old pages' URLs, each redirected to its new place with its query string.
   "/p/$projectId/board": "redirects to the board's Stages view, the project's root",
-  "/p/$projectId/roadmap": "redirects to the board's Plan view",
-  "/all/roadmap": "redirects to the board's Plan view",
+  "/p/$projectId/roadmap": "redirects to Plan",
+  "/all/roadmap": "redirects to Plan",
+  // AI-1291: Plan left the board for its own sidebar link.
+  "/p/$projectId/board/plan": "redirects to Plan",
+  "/all/board/plan": "redirects to Plan",
   "/p/$projectId/work": "redirects to the board's List view",
   "/all/work": "redirects to the board's List view",
   "/p/$projectId/dashboards": "redirects to Insights, Metrics",
@@ -148,7 +160,7 @@ export const REACHED_OTHERWISE: Readonly<Record<string, string>> = {
     "a ticket: the palette finds it by key or title, or a card opens it",
   "/p/$projectId/runs/$runId": "an agent task: opened from its ticket's Activity",
   "/p/$projectId/m/$milestoneId":
-    "a milestone: its Plan view row, an epic panel's milestone chip, or the board's milestone groups",
+    "a milestone: its Plan row, an epic panel's milestone chip, or the board's milestone groups",
   "/p/$projectId/plan":
     "the plan change: Plan this change on the Product or Architecture page, or its inbox row",
   "/p/$projectId/setup": "a new project's setup: Add project opens it, and the palette's Setup",

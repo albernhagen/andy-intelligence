@@ -8,12 +8,13 @@ import {
   FirstFillService,
   MilestoneService,
   NewWorkSortService,
+  IdeaReviewService,
   PlanChangeService,
   RefineChats,
   SectionEditService,
   SectionService,
 } from "@andy/domain";
-import { InMemoryItemChatStore } from "@andy/contracts";
+import { InMemoryIdeaReviewStore, InMemoryItemChatStore } from "@andy/contracts";
 import { SectionChatService } from "../section-chat-service";
 import { ItemChatService } from "../chat-item-service";
 import { ChatActionCatalog } from "../chat-actions";
@@ -85,6 +86,16 @@ export function docServices(c: ProjectsContext) {
     tracker: deps.tracker,
     turn: chat ? chatSortTurn(chat) : null,
   });
+  // AI-1292 (ADR-0618): ideas review, recommendations per idea on the same chat route.
+  const ideaReviews = new IdeaReviewService({
+    tracker: deps.tracker,
+    milestones: deps.milestones ?? null,
+    store: deps.ideaReviews ?? new InMemoryIdeaReviewStore(),
+    turn: chat ? chatSortTurn(chat) : null,
+    now,
+    // Autopilot's reviews run as queued checks, so the hourly stall check never waits on a turn.
+    queue: c.queue,
+  });
   // AI-436: a ticket's refine chat, the same way; applying goes through the refine gate.
   const refineChat = new RefineChatService(
     deps.tracker,
@@ -103,6 +114,7 @@ export function docServices(c: ProjectsContext) {
     itemChat,
     firstFill,
     newWork,
+    ideaReviews,
     refineChat,
   };
 }

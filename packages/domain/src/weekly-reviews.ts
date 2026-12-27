@@ -31,7 +31,8 @@ import {
 import { DomainError } from "./errors";
 import { milestoneDone, milestoneEpics } from "./milestones";
 import { requireCan } from "./permissions";
-import { SECTIONS } from "./sections";
+import type { SectionEditService } from "./section-edits";
+import { SECTIONS, sectionsOf } from "./sections";
 import { scopeAuditRun } from "./merged-pr-audit";
 
 /**
@@ -325,10 +326,11 @@ export class WeeklyReviewService {
       queue: Pick<WatchdogQueue, "scheduleCheck"> | null;
       now: () => Date;
       kinds?: Readonly<Record<WeeklyReviewType, WeeklyReviewKind>>;
-      /** AI-778: stores a finding's proposed section edit as a pending change; null: none stored. */
-      sections?: {
-        propose(projectId: string, sectionId: SectionId, markdown: string): Promise<boolean>;
-      } | null;
+      /**
+       * AI-778: stores a finding's proposed section edit as a pending change, with the finding's
+       * title as its reason, then drops the page's fixes not proposed again (AI-1289); null: none.
+       */
+      sections?: Pick<SectionEditService, "propose" | "pruneReviewFixes"> | null;
       /**
        * AI-1068: files one finding of a stored merged-PR audit run as a ticket in Ideas (the
        * Reviews page's own "ticket" decision, with the task's actor); null: findings stay open.
@@ -596,7 +598,8 @@ export class WeeklyReviewService {
    * architecture sections; product review: product ones) with a proposed edit becomes a pending
    * change on it. Worst findings first, one per section, so the worst finding's text wins. Review
    * text is untrusted data: capped by the contract, stored only as a pending change Andy must
-   * send. Never throws. Returns how many were stored.
+   * send. AI-1289: then the page's earlier review fixes this review did not propose again are
+   * dropped. Never throws. Returns how many were stored.
    */
   private async proposeEdits(
     projectId: string,
@@ -604,7 +607,9 @@ export class WeeklyReviewService {
     output: WeeklyReviewOutput,
   ): Promise<number> {
     const sections = this.deps.sections;
-    if (!sections || output.notApplicable) return 0;
+    // Only the product and architecture reviews have pages of sections.
+    if (!sections || output.notApplicable || (type !== "product" && type !== "architecture"))
+      return 0;
     const seen = new Set<SectionId>();
     let stored = 0;
     for (const f of worstFirst(output.findings)) {
@@ -613,10 +618,15 @@ export class WeeklyReviewService {
         continue;
       seen.add(section);
       try {
-        if (await sections.propose(projectId, section, proposedEdit)) stored++;
+        if (await sections.propose(projectId, section, proposedEdit, f.title)) stored++;
       } catch (err) {
         log("WARNING", "section proposal failed", { projectId, section, error: errorText(err) });
       }
+    }
+    try {
+      await sections.pruneReviewFixes(projectId, sectionsOf(type), seen);
+    } catch (err) {
+      log("WARNING", "review fixes not pruned", { projectId, error: errorText(err) });
     }
     return stored;
   }

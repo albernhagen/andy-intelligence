@@ -6,7 +6,6 @@ import { DRAG_PREVIEW_CLASS } from "@/components/DragPreview";
 import { MilestoneCaseView } from "@/components/MilestoneCase";
 import { MilestonePageLink } from "@/components/MilestoneControls";
 import { PageHeader } from "@/components/PageHeader";
-import { ViewTabs } from "@/components/ViewTabs";
 import { ProjectMark } from "@/components/ProjectMark";
 import { ListSkeleton } from "@/components/PageSkeleton";
 import { WorkflowStrip } from "@/components/WorkflowStrip";
@@ -42,7 +41,7 @@ import { Markdown } from "@/components/Markdown";
 
 /**
  * Roadmap (AI-202: M4.26, ADR-0131): a project's milestones in order, each with its status and
- * progress, expanding in place to its epics; parked ones dimmed, done ones compact, epics with
+ * progress, expanding in place to its epics; parked ones marked by their Parked label, done ones compact, epics with
  * no milestone last. Under All projects, one section per project. An open row sets the
  * milestone's status (AI-311) beside its case and effort (ADR-0149: a not-reviewed one always,
  * saying so when it has no case), and milestones reorder by dragging their handle or with Move up
@@ -68,8 +67,7 @@ export function RoadmapPage() {
   return (
     <section>
       <PageHeader
-        title="Board"
-        tabs={<ViewTabs under="board" />}
+        title="Plan"
         toolbar={
           <Segmented label="Show milestones" value={show} options={SHOW} onChange={setShow} />
         }
@@ -334,10 +332,7 @@ function MilestoneRow({
       data-selected={selected || undefined}
       // While dragged, the row stays as a sunken placeholder of its size, its content hidden but
       // still read out; the copy under the pointer is the list's DragPreview.
-      className={cn(
-        m.status === "parked" && "opacity-60",
-        sortable.isDragging && "bg-muted [&>*]:opacity-0",
-      )}
+      className={cn(sortable.isDragging && "bg-muted [&>*]:opacity-0")}
     >
       <div className="flex flex-wrap items-start">
         {reorder && <ReorderControls name={m.name} reorder={reorder} handle={sortable.handle} />}

@@ -90,11 +90,11 @@ describe("command palette", () => {
     const h = await project();
     await h.user.keyboard("{Meta>}k{/Meta}");
     await palette();
-    await h.user.type(search(), "plan view");
+    await h.user.type(search(), "go to plan");
     const actions = await screen.findByRole("group", { name: "Actions" });
-    expect(within(actions).getByRole("option", { name: /Go to the Plan view/ })).toBeTruthy();
+    expect(within(actions).getByRole("option", { name: /Go to Plan/ })).toBeTruthy();
     await h.user.keyboard("{Enter}");
-    await waitFor(() => expect(pathname(h)).toBe("/p/ai/board/plan"));
+    await waitFor(() => expect(pathname(h)).toBe("/p/ai/milestones"));
   });
 
   it("GivenThePalette_WhenAndyRunsShowShortcuts_ThenTheShortcutListOpens", async () => {

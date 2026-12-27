@@ -95,10 +95,10 @@ export function nextActions(f: NextActionFacts): NextAction[] {
   if (stories?.kind === "approve") {
     actions.push({
       kind: "approve_milestones",
-      title: "Approve a milestone on the roadmap",
+      title: "Approve a milestone in Plan",
       detail: `${plural(stories.milestones, "milestone")} not reviewed yet; an approved one's epics get child tickets`,
-      href: `${p}/roadmap`,
-      linkLabel: "Open the roadmap",
+      href: `${p}/milestones`, // Plan (AI-1291)
+      linkLabel: "Open Plan",
     });
   } else if (stories?.kind === "break_down") {
     const first = stories.epics[0]!;

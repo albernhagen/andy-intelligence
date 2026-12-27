@@ -3,7 +3,7 @@ import { protectedFileList, type ProtectedFileKind } from "@andy/domain";
 import { TicketKey } from "@/components/TicketKey";
 import type { MergeWaitReason, WaitingMerge } from "@andy/contracts";
 import { Badge } from "@/components/ui/badge";
-import { MergeButton, repoOfPullRequest } from "./MergeButton";
+import { MergeOnGitHub } from "./MergeOnGitHub";
 import { InlineMarkdown } from "@/components/Markdown";
 import { MergeEvidence } from "./MergeEvidence";
 
@@ -65,11 +65,10 @@ function ProtectedFiles({ files, kept }: { files: string[]; kept: boolean }) {
  * A clean PR the merge mode leaves for Andy (AI-218), picked in the inbox (AI-371): its ticket,
  * the PR, why it is his, the evidence (AI-548: checks, reviews, diff, risk, coverage) and its
  * release note (the PR author's text, shown as text). Merging or closing the PR drops it from the
- * inbox. Merge puts it in the merge queue with Andy's click as his approval (AI-388); it sticks to
- * the bottom of the view, so it stays in reach however long the card is.
+ * inbox. Its one action opens the PR on GitHub, where Andy merges it (AI-1284); it sticks to the
+ * bottom of the view, so it stays in reach however long the card is.
  */
 export function MergeDetail({ merge: m }: { merge: WaitingMerge }) {
-  const repo = repoOfPullRequest(m.prUrl);
   return (
     <article aria-label={`${m.ticketKey}: ${m.ticketTitle}`} className="space-y-3 text-sm">
       <header className="flex flex-wrap items-center gap-2 text-muted-foreground">
@@ -105,11 +104,9 @@ export function MergeDetail({ merge: m }: { merge: WaitingMerge }) {
       ) : (
         <p className="text-xs text-muted-foreground">No release note read.</p>
       )}
-      {repo && (
-        <div className="sticky bottom-0 z-10 -mx-1 border-t border-border bg-background px-1 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
-          <MergeButton projectId={m.projectId} repo={repo} number={m.prNumber} queue={m.queue} />
-        </div>
-      )}
+      <div className="sticky bottom-0 z-10 -mx-1 border-t border-border bg-background px-1 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] empty:hidden">
+        <MergeOnGitHub prUrl={m.prUrl} number={m.prNumber} queue={m.queue} />
+      </div>
     </article>
   );
 }

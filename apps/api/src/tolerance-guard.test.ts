@@ -5,9 +5,11 @@ import { REPO, githubApp } from "./github/test-app";
 /** AI-1069: a `tolerance_lowered` row's Restore button, over HTTP. */
 
 const WEEK = "2026-12-14T00:00:00.000Z";
+/** A fixed Wednesday: the tests never read the wall clock (AI-1279). */
+const NOW = new Date("2026-12-23T12:00:00.000Z");
 
 async function setup() {
-  const t = githubApp();
+  const t = githubApp({ now: () => NOW });
   const project = await t.tracker.createProject({ name: "AI", key: "AI", repos: [REPO] });
   const row = await t.tracker.createTicket(
     project.id,
@@ -15,11 +17,7 @@ async function setup() {
       title: "Tolerance lowered",
       type: "chore",
       needsAttention: true,
-      needsYouReason: systemReasonOf(
-        "tolerance_lowered",
-        "Needs you: a number crossed.",
-        new Date(),
-      ),
+      needsYouReason: systemReasonOf("tolerance_lowered", "Needs you: a number crossed.", NOW),
     },
     "system",
   );
@@ -105,7 +103,7 @@ describe("GET /api/tolerance-review and POST /api/tolerance-review/accept (AI-12
   it("GivenARestoredRevertsDrop_WhenAndyAccepts_ThenOnlyTheRevertsLimitChanges", async () => {
     const { tracker, runs, project, call } = await setup();
     // Last finished UTC week: two reverted agent PRs, and the drop they caused, restored.
-    const window = dashboardWindow(new Date(), 2);
+    const window = dashboardWindow(NOW, 2);
     const week = window.from.toISOString();
     for (const n of [1, 2]) {
       const r = await runs.create({

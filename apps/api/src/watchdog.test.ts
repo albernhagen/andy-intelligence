@@ -875,3 +875,40 @@ describe("hourly stall check (AI-987)", () => {
     expect(weeklyEval).toHaveBeenCalledOnce();
   });
 });
+
+describe("ideas review check (AI-1292)", () => {
+  beforeEach(() => vi.spyOn(console, "log").mockImplementation(() => {}));
+
+  function setup() {
+    const app = new Hono<AuthEnv>();
+    const ideaReview = vi.fn(async () => ({ status: "done" }));
+    registerRunWatchdog(app, {
+      runs: {} as never,
+      verify: async (jwt) => {
+        if (jwt !== "invoker") throw new Error("bad token");
+      },
+      ideaReview,
+    });
+    const call = (token: string | null = "invoker", project = "ai") =>
+      app.request(`/projects/${project}/idea-review`, {
+        method: "POST",
+        headers: token ? { authorization: `Bearer ${token}` } : {},
+      });
+    return { call, ideaReview };
+  }
+
+  it("GivenTheInvokersToken_WhenTheCheckArrives_ThenThatProjectsReviewRuns", async () => {
+    const { call, ideaReview } = setup();
+    const res = await call();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ status: "done" });
+    expect(ideaReview).toHaveBeenCalledWith("ai");
+  });
+
+  it("GivenNoOrAWrongToken_WhenCalled_ThenNothingRuns", async () => {
+    const { call, ideaReview } = setup();
+    expect((await call(null)).status).toBe(401);
+    expect((await call("andy")).status).toBe(401);
+    expect(ideaReview).not.toHaveBeenCalled();
+  });
+});

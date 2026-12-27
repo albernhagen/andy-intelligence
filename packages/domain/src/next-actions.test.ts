@@ -82,7 +82,7 @@ describe("nextActions (AI-445)", () => {
     expect(nextActions({ ...quiet, storyCount: 0, setup: null, roadmap })).toMatchObject([
       {
         kind: "approve_milestones",
-        href: "/p/web/roadmap",
+        href: "/p/web/milestones",
         detail: expect.stringMatching(/^1 milestone not/),
       },
     ]);

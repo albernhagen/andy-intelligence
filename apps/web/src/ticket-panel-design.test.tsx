@@ -90,7 +90,9 @@ describe("the header's PR line", () => {
   it("GivenAnOpenPrInReview_WhenThePanelOpens_ThenTheHeaderSaysItWaitsAndTheRowLinksToIt", async () => {
     const panel = await withPr("open", true);
     expect(await within(panel).findByText("PR #88 waits for you")).toBeTruthy();
-    expect(within(panel).getByRole("link", { name: "Open PR #88" })).toBeTruthy();
+    expect(
+      within(panel).getByRole("link", { name: "Review and merge PR #88 on GitHub" }),
+    ).toBeTruthy();
   });
 
   // AI-1243: the strip says "Nothing for you: Building", so the header must not say otherwise.
@@ -203,9 +205,14 @@ describe("the header's PR line", () => {
     expect(within(why).getByRole("link", { name: "Task log" })).toBeTruthy();
   });
 
-  it("GivenAnOpenPrOnATicketInReview_WhenThePanelOpens_ThenItOffersMergeThroughTheQueue", async () => {
+  it("GivenAnOpenPrOnATicketInReview_WhenThePanelOpens_ThenItLinksToMergeOnGitHub", async () => {
     const panel = await withPr("open", true);
-    expect(await within(panel).findByRole("button", { name: "Merge PR #88" })).toBeTruthy();
+    expect(
+      await within(panel).findByRole("link", { name: "Review and merge PR #88 on GitHub" }),
+    ).toBeTruthy();
+    // AI-1284: one link to the PR, and no in-app merge.
+    expect(within(panel).queryByRole("link", { name: "Open PR #88" })).toBeNull();
+    expect(within(panel).queryByRole("button", { name: /^Merge PR/ })).toBeNull();
   });
 
   it("GivenAnOpenPrOnATicketNotInReview_WhenThePanelOpens_ThenNoMergeIsOffered", async () => {

@@ -131,7 +131,11 @@ export function weeklyTasks({ deps, late, now, host, queue, milestones, appUrl }
         now,
         // AI-778: findings that name a drifted section propose its fix as a pending change.
         sections: {
-          propose: (p, id, md) => need(late.sectionEdits, "section edits").propose(p, id, md),
+          propose: (p, id, md, reason) =>
+            need(late.sectionEdits, "section edits").propose(p, id, md, reason),
+          // AI-1289: the page's review fixes this review did not propose again are dropped.
+          pruneReviewFixes: (p, ids, kept) =>
+            need(late.sectionEdits, "section edits").pruneReviewFixes(p, ids, kept),
         },
         // AI-1068: each merged-PR audit finding becomes a ticket in Ideas (the page is built later,
         // before any task can report).

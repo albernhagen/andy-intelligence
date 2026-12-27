@@ -35,7 +35,7 @@ import { AttentionBadge } from "@/components/AttentionBadge";
 import { Badge } from "@/components/ui/badge";
 import { ActionButton } from "@/components/ui/action-button";
 import { Button } from "@/components/ui/button";
-import { repoOfPullRequest } from "@/components/inbox/MergeButton";
+import { repoOfPullRequest } from "@/components/inbox/MergeOnGitHub";
 import { DRAG_PREVIEW_CLASS, MOVE_TRANSITION } from "@/components/DragPreview";
 import { QueryError } from "@/components/Status";
 import { formatCostShort, formatCostTotals } from "@/components/TicketCostLine";

@@ -88,7 +88,7 @@ export function MilestonePage() {
         breadcrumb={
           <>
             <Link
-              to="/p/$projectId/board/plan"
+              to="/p/$projectId/milestones"
               params={{ projectId }}
               className="hover:text-foreground"
             >

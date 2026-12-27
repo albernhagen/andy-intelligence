@@ -41,7 +41,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 20000,
-            "description": "The section's body in markdown, without the section's own heading."
+            "description": "The body of the section in markdown, without its own heading."
           }
         }
       }

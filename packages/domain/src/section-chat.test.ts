@@ -29,6 +29,7 @@ const section = (over: Partial<SectionView>): SectionView => ({
   truncated: false,
   lastConfirmed: null,
   pending: null,
+  pendingStale: false,
   ...over,
 });
 

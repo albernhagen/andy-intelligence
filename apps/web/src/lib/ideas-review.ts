@@ -1,4 +1,10 @@
-import type { BoardTicket, Milestone } from "@andy/contracts";
+import type {
+  BoardTicket,
+  IdeaMove,
+  IdeaRecommendation,
+  IdeaReview,
+  Milestone,
+} from "@andy/contracts";
 
 /**
  * Board → Ideas (AI-1081): every idea in one dense list, to work through and choose what goes
@@ -209,4 +215,56 @@ export function ideaGroups(rows: readonly IdeaRow[]): Map<string, IdeaGroup[]> {
     if (starts.length > 0) before.set(r.ticket.id, starts);
   }
   return before;
+}
+
+/** The ideas review's moves (AI-1292), in the order the page lists them. */
+export const IDEA_MOVES = ["up_next", "keep", "drop"] as const satisfies readonly IdeaMove[];
+
+export const IDEA_MOVE_LABELS: Record<IdeaMove, string> = {
+  up_next: "Up next",
+  keep: "Keep",
+  drop: "Drop",
+};
+
+/** The recommendation filter: every idea, or those with one move recommended. */
+export type IdeaRecFilter = "all" | IdeaMove;
+
+/**
+ * The review's recommendations for ideas still listed (`ideaIds`), by ticket id, with a count per
+ * move. A recommendation for a ticket that left Ideas since is dropped. Pure.
+ */
+export function recommendationsFor(
+  review: Pick<IdeaReview, "recommendations"> | null | undefined,
+  ideaIds: ReadonlySet<string>,
+): { byId: Map<string, IdeaRecommendation>; counts: Record<IdeaMove, number> } {
+  const byId = new Map<string, IdeaRecommendation>();
+  const counts: Record<IdeaMove, number> = { up_next: 0, keep: 0, drop: 0 };
+  for (const r of review?.recommendations ?? []) {
+    if (!ideaIds.has(r.ticketId) || byId.has(r.ticketId)) continue;
+    byId.set(r.ticketId, r);
+    counts[r.move] += 1;
+  }
+  return { byId, counts };
+}
+
+/** Rows whose recommendation matches the filter ("all": every row). Pure. */
+export function filterByRecommendation(
+  rows: readonly IdeaRow[],
+  byId: ReadonlyMap<string, IdeaRecommendation>,
+  filter: IdeaRecFilter,
+): IdeaRow[] {
+  return filter === "all" ? [...rows] : rows.filter((r) => byId.get(r.ticket.id)?.move === filter);
+}
+
+/** The ids `rows` hold per recommended move, for Accept recommendations. Pure. */
+export function acceptPlan(
+  rows: readonly IdeaRow[],
+  byId: ReadonlyMap<string, IdeaRecommendation>,
+): Record<IdeaMove, string[]> {
+  const plan: Record<IdeaMove, string[]> = { up_next: [], keep: [], drop: [] };
+  for (const r of rows) {
+    const move = byId.get(r.ticket.id)?.move;
+    if (move) plan[move].push(r.ticket.id);
+  }
+  return plan;
 }

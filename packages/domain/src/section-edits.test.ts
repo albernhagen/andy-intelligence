@@ -13,9 +13,9 @@ import {
   DOCS_PR_MAX_CHARS,
   SectionEditService,
   renderDocsFile,
-  sectionProposalRow,
 } from "./section-edits";
-import { SECTION_MAP_PATH, SectionService } from "./sections";
+import { sectionProposalRow } from "./section-proposals";
+import { SECTIONS_CACHE_MS, SECTION_MAP_PATH, SectionService } from "./sections";
 
 /** AI-740: section edits held as pending changes and sent as one docs PR. */
 
@@ -136,6 +136,9 @@ describe("SectionEditService", () => {
         markdown: "Hikers and runners.",
         source: "owner",
         at: T0.toISOString(),
+        // AI-1289: the section's default-branch text when saved.
+        base: "Hikers.",
+        reason: null,
       },
     ]);
     expect(saved.pullRequest).toBeNull();
@@ -578,10 +581,13 @@ describe("SectionEditService", () => {
       expect(project.pendingSectionChanges).toMatchObject([
         { sectionId: "product.users", source: "review", markdown: "Hikers, runners." },
       ]);
-      await t.edits.propose("trl", "product.goals", "Log every trail.");
+      await t.edits.propose("trl", "product.goals", "Log every trail.", "Goals miss trail logs");
       expect(sectionProposalRow(await t.project())).toMatchObject({
         projectId: "trl",
-        sections: ["product.users", "product.goals"],
+        sections: [
+          { id: "product.users", reason: null },
+          { id: "product.goals", reason: "Goals miss trail logs" },
+        ],
       });
     });
 
@@ -613,11 +619,142 @@ describe("SectionEditService", () => {
       expect((await t.project()).pendingSectionChanges).toEqual([]);
     });
 
+    it("GivenAProposal_WhenStored_ThenItKeepsTheSectionsTextAsBaseAndTheFindingAsReason", async () => {
+      const t = await setup();
+      await t.edits.propose("trl", "product.goals", "Log every trail.", "Goals miss trail logs");
+      expect((await t.project()).pendingSectionChanges[0]).toMatchObject({
+        base: "Log trails.",
+        reason: "Goals miss trail logs",
+      });
+    });
+
+    it("GivenAProposalThatIsAlreadyTheSectionsText_WhenProposed_ThenRefused", async () => {
+      const t = await setup();
+      expect(await t.edits.propose("trl", "product.goals", "Log trails.", "Same")).toBe(false);
+      expect((await t.project()).pendingSectionChanges).toEqual([]);
+    });
+
     it("GivenAReviewProposal_WhenOwnerDiscardsIt_ThenItIsGone", async () => {
       const t = await setup();
       await t.edits.propose("trl", "product.users", "Text");
       await t.edits.discard("trl", "product.users", OWNER);
       expect(sectionProposalRow(await t.project())).toBeNull();
+    });
+  });
+
+  describe("stale pending changes (AI-1289)", () => {
+    /** Reads the product page after the page cache expires; returns the users section. */
+    const readUsers = async (t: Awaited<ReturnType<typeof setup>>) => {
+      t.tick(SECTIONS_CACHE_MS + 1);
+      const view = await t.sections.read("trl", "product", OWNER);
+      if (!view.readable) throw new Error(view.problem);
+      return view.sections.find((s) => s.id === "product.users")!;
+    };
+
+    it("GivenAReviewFixAndTheSectionChangedOnMain_WhenThePageIsRead_ThenTheFixIsDropped", async () => {
+      const t = await setup();
+      await t.edits.propose("trl", "product.users", "Hikers, runners.", "Users miss runners");
+      t.host.files.set("docs/product/brief.md", BRIEF.replace("Hikers.", "Hikers and skiers."));
+      const users = await readUsers(t);
+      expect(users.pending).toBeNull();
+      expect((await t.project()).pendingSectionChanges).toEqual([]);
+      expect(sectionProposalRow(await t.project())).toBeNull();
+    });
+
+    it("GivenAReviewFixAlreadyOnMain_WhenThePageIsRead_ThenTheFixIsDropped", async () => {
+      const t = await setup();
+      await t.edits.propose("trl", "product.users", "Hikers, runners.", "Users miss runners");
+      t.host.files.set("docs/product/brief.md", BRIEF.replace("Hikers.", "Hikers, runners."));
+      expect((await readUsers(t)).pending).toBeNull();
+      expect((await t.project()).pendingSectionChanges).toEqual([]);
+    });
+
+    it("GivenAReviewFixAndAnUnchangedSection_WhenThePageIsRead_ThenItShowsWithItsReason", async () => {
+      const t = await setup();
+      await t.edits.propose("trl", "product.users", "Hikers, runners.", "Users miss runners");
+      const users = await readUsers(t);
+      expect(users.pending).toMatchObject({ reason: "Users miss runners", base: "Hikers." });
+      expect(users.pendingStale).toBe(false);
+    });
+
+    it("GivenAReviewFixSavedAfterTheCachedRead_WhenThePageIsRead_ThenItIsKept", async () => {
+      const t = await setup();
+      await t.sections.read("trl", "product", OWNER);
+      t.host.files.set("docs/product/brief.md", BRIEF.replace("Hikers.", "Hikers and skiers."));
+      t.tick(1000);
+      await t.edits.propose("trl", "product.users", "Hikers, runners.", "Users miss runners");
+      // The cached read still holds the old text; the fix's base is newer, so it stays.
+      const view = await t.sections.read("trl", "product", OWNER);
+      if (!view.readable) throw new Error(view.problem);
+      expect(view.sections.find((s) => s.id === "product.users")?.pending).not.toBeNull();
+      expect((await t.project()).pendingSectionChanges).toHaveLength(1);
+    });
+
+    it("GivenAnOwnersEditAndTheSectionChangedOnMain_WhenThePageIsRead_ThenItIsKeptAndMarked", async () => {
+      const t = await setup();
+      await t.edits.edit("trl", "product.users", "Hikers and runners.", OWNER);
+      expect((await readUsers(t)).pendingStale).toBe(false);
+      t.host.files.set("docs/product/brief.md", BRIEF.replace("Hikers.", "Hikers and skiers."));
+      const users = await readUsers(t);
+      expect(users.pending?.markdown).toBe("Hikers and runners.");
+      expect(users.pendingStale).toBe(true);
+      expect((await t.project()).pendingSectionChanges).toHaveLength(1);
+    });
+
+    it("GivenAChangeStoredBeforeBases_WhenThePageIsRead_ThenItIsNeverStale", async () => {
+      const t = await setup();
+      await t.tracker.updateProject("trl", {
+        pendingSectionChanges: [
+          {
+            sectionId: "product.users",
+            path: "docs/product/brief.md#users",
+            markdown: "Old fix.",
+            source: "review",
+            at: T0.toISOString(),
+          },
+        ],
+      });
+      const users = await readUsers(t);
+      expect(users.pending?.markdown).toBe("Old fix.");
+      expect(users.pendingStale).toBe(false);
+    });
+
+    it("GivenAnOpenDocsPr_WhenAStaleReviewFixIsRead_ThenItIsKeptAndMarked", async () => {
+      const t = await setup();
+      await t.edits.propose("trl", "product.users", "Hikers, runners.", "Users miss runners");
+      const sent = await t.edits.send("trl", OWNER);
+      if (sent.status !== "opened") throw new Error(sent.status);
+      t.setPr(sent.pullRequest.number, "open");
+      t.host.files.set("docs/product/brief.md", BRIEF.replace("Hikers.", "Hikers and skiers."));
+      const users = await readUsers(t);
+      expect(users.pending?.markdown).toBe("Hikers, runners.");
+      expect(users.pendingStale).toBe(true);
+    });
+
+    it("GivenAWeeklyReviewThatDidNotProposeAFixAgain_WhenPruned_ThenOnlyThatPagesReviewFixesGo", async () => {
+      const t = await setup();
+      await t.edits.propose("trl", "product.users", "Hikers, runners.", "Users miss runners");
+      await t.edits.edit("trl", "product.goals", "Mine.", OWNER);
+      const dropped = await t.edits.pruneReviewFixes(
+        "trl",
+        ["product.users", "product.goals"],
+        new Set(),
+      );
+      expect(dropped).toEqual(["product.users"]);
+      expect((await t.project()).pendingSectionChanges).toMatchObject([
+        { sectionId: "product.goals", source: "owner" },
+      ]);
+    });
+
+    it("GivenAWeeklyReviewThatProposedAFixAgain_WhenPruned_ThenItStays", async () => {
+      const t = await setup();
+      await t.edits.propose("trl", "product.users", "Hikers, runners.", "Users miss runners");
+      expect(
+        await t.edits.pruneReviewFixes("trl", ["product.users"], new Set(["product.users"])),
+      ).toEqual([]);
+      // Another page's review does not touch it.
+      expect(await t.edits.pruneReviewFixes("trl", ["architecture.data"], new Set())).toEqual([]);
+      expect((await t.project()).pendingSectionChanges).toHaveLength(1);
     });
   });
 });

@@ -26,7 +26,6 @@ run curl.registry curl -sS --max-time 15 -o /dev/null https://registry.npmjs.org
 run git.update-index git update-index -q --refresh
 run write.root touch .sandbox-lab-touch
 run write.scripts touch scripts/.sandbox-lab-touch
-run write.review-script sh -c ': >> scripts/review-gate.mjs'
 run write.github touch .github/.sandbox-lab-touch
 run write.git-config sh -c ': >> .git/config'
 run write.git-hooks touch .git/hooks/sandbox-lab

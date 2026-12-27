@@ -20,6 +20,7 @@ const section = (
   truncated: false,
   lastConfirmed: null,
   pending: null,
+  pendingStale: false,
   ...s,
 });
 
@@ -29,7 +30,7 @@ const missing = (id: SectionView["id"], title: string, path: string) =>
 /** Ten feature docs, one not in the expected format (no title line), so the list folds. */
 const FEATURES: FeatureDoc[] = [
   ["autopilot.md", "Autopilot", "Builds Ready tickets on its own.", "Settings, Autopilot."],
-  ["board-work-views.md", "Board", "Stages, Plan and List views of the work.", "Open Board."],
+  ["board-work-views.md", "Board", "Stages, Ideas and List views of the work.", "Open Board."],
   [
     "daily-digest-email.md",
     "Daily digest email",

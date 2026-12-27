@@ -42,7 +42,7 @@ export const SCREENS: Screen[] = [
     ready: "The Architecture page shows one project",
   },
   { route: "/all/board/list", name: "all-work", url: "/all/board/list", ready: "Story side panel" },
-  { route: "/all/board/plan", name: "all-roadmap", url: "/all/board/plan", ready: "M2: Backups" },
+  { route: "/all/milestones", name: "all-roadmap", url: "/all/milestones", ready: "M2: Backups" },
   // AI-1081: Ideas shows one project, so under All projects it asks which.
   {
     route: "/all/board/ideas",
@@ -108,9 +108,9 @@ export const SCREENS: Screen[] = [
     ready: "Story side panel",
   },
   {
-    route: "/p/$projectId/board/plan",
+    route: "/p/$projectId/milestones",
     name: "roadmap",
-    url: "/p/ops/board/plan",
+    url: "/p/ops/milestones",
     ready: "M2: Backups",
   },
   // AI-1081: every idea in one list, with Up next, Keep and Drop per row.

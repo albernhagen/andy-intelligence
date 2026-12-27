@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import * as CheckboxPrimitive from "@radix-ui/react-checkbox";
 import { ArrowUpToLine, Check, Minus, Trash2, X } from "lucide-react";
-import type { BoardTicket } from "@andy/contracts";
+import type { BoardTicket, IdeaRecommendation } from "@andy/contracts";
 import { PageHeader } from "@/components/PageHeader";
 import { ListSkeleton } from "@/components/PageSkeleton";
 import { QueryError } from "@/components/Status";
@@ -15,11 +15,15 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { Kbd } from "@/components/ui/kbd";
 import { Segmented } from "@/components/ui/segmented";
+import { IdeaRecommendations, useRecommendations } from "@/components/board/IdeaRecommendations";
 import { useIdeaDecisions, useIdeaKeys } from "@/components/board/use-idea-decisions";
 import {
+  IDEA_MOVE_LABELS,
   IDEA_SORTS,
   IDEA_SORT_LABELS,
+  acceptPlan,
   ageText,
+  filterByRecommendation,
   ideaGroups,
   ideaRows,
   parseIdeaSort,
@@ -36,7 +40,8 @@ import { cn } from "@/lib/utils";
  * and choose what goes next. Each row: Up next, Keep or Drop, by button or by key on the focused
  * row (`u`, `s`, `d`; `j`/`k` move, `x` selects, Enter opens). Each write offers Undo. Keep only
  * marks the idea reviewed, in this browser, so the list shows what is still to look at. Picked
- * rows move or drop together. Replaces the List view's Can pick chip.
+ * rows move or drop together. Replaces the List view's Can pick chip. AI-1292: the ideas review's
+ * recommendation shows on each row, with a filter and Accept recommendations above the list.
  */
 export function IdeasPage() {
   const { projectId = "" }: { projectId?: string } = useParams({ strict: false });
@@ -44,21 +49,14 @@ export function IdeasPage() {
   const sort = parseIdeaSort(search.sort);
   const [q, setQ] = useState("");
   const [showKept, setShowKept] = useState(false);
-  const board = useBoard(projectId);
-  const tickets = useMemo(() => board.data ?? [], [board.data]);
-  const milestones = useMilestones(projectId).data;
-  const d = useIdeaDecisions(projectId, tickets);
-  const rows = useMemo(
-    () => ideaRows(tickets, { kept: d.kept, hidden: d.hidden, sort, q, milestones }),
-    [tickets, d.kept, d.hidden, sort, q, milestones],
-  );
-  const shown = showKept ? [...rows.toReview, ...rows.kept] : rows.toReview;
+  const { board, d, rows, rec, shown } = useIdeaList(projectId, { sort, q, showKept });
   const headers = sort === "epic" ? ideaGroups(shown) : new Map<string, IdeaGroup[]>();
   const order = shown.map((r) => r.ticket.id);
   d.setOrder(order);
   const selected = d.picked.filter((id) => order.includes(id));
   const keep = (ids: readonly string[], on = true) => d.keep(ids, on, showKept);
   useIdeaKeys({ ...d, keep, selected });
+  const plan = acceptPlan(shown, rec.byId);
 
   return (
     <section>
@@ -81,6 +79,14 @@ export function IdeasPage() {
         }
       />
       <KeyHint />
+      {board.data && (
+        <IdeaRecommendations
+          {...rec.panel}
+          busy={d.busy}
+          toAccept={plan.up_next.length + plan.keep.length + plan.drop.length}
+          onAccept={() => void acceptAll(plan, { ...d, keep })}
+        />
+      )}
       {board.isPending && <ListSkeleton />}
       {showsError(board) && (
         <QueryError error={board.error} what="the ideas" onRetry={() => void board.refetch()} />
@@ -113,6 +119,7 @@ export function IdeasPage() {
               row={row}
               projectId={projectId}
               kept={d.kept.has(row.ticket.id)}
+              recommendation={rec.byId.get(row.ticket.id) ?? null}
               selected={selected.includes(row.ticket.id)}
               busy={d.busy}
               onToggle={() => d.toggle(row.ticket.id)}
@@ -135,6 +142,39 @@ export function IdeasPage() {
       )}
     </section>
   );
+}
+
+/** The ideas shown: the board's ideas, decided ones hidden, sorted, filtered, kept ones on request. */
+function useIdeaList(
+  projectId: string,
+  { sort, q, showKept }: { sort: IdeaSort; q: string; showKept: boolean },
+) {
+  const board = useBoard(projectId);
+  const tickets = useMemo(() => board.data ?? [], [board.data]);
+  const milestones = useMilestones(projectId).data;
+  const d = useIdeaDecisions(projectId, tickets);
+  const rows = useMemo(
+    () => ideaRows(tickets, { kept: d.kept, hidden: d.hidden, sort, q, milestones }),
+    [tickets, d.kept, d.hidden, sort, q, milestones],
+  );
+  const rec = useRecommendations(projectId, tickets);
+  const listed = showKept ? [...rows.toReview, ...rows.kept] : rows.toReview;
+  const shown = filterByRecommendation(listed, rec.byId, rec.filter);
+  return { board, d, rows, rec, shown };
+}
+
+/** Accept recommendations (AI-1292): the page's own Keep, Up next and Drop, each with Undo. */
+async function acceptAll(
+  plan: ReturnType<typeof acceptPlan>,
+  d: {
+    keep: (ids: readonly string[]) => void;
+    toUpNext: (ids: readonly string[]) => Promise<void>;
+    drop: (ids: readonly string[]) => Promise<void>;
+  },
+) {
+  d.keep(plan.keep);
+  await d.toUpNext(plan.up_next);
+  await d.drop(plan.drop);
 }
 
 function ReviewCount({ toReview, kept }: { toReview: number; kept: number }) {
@@ -318,6 +358,8 @@ function RowTick({
   );
 }
 
+const REC_BADGE = { up_next: "success", keep: "default", drop: "attention" } as const;
+
 const NO_GROUP = { milestone: "No milestone", epic: "No epic" } as const;
 
 /** A milestone's or epic's header (AI-1081): its tick picks or drops every idea under it. */
@@ -358,6 +400,7 @@ function IdeaItem({
   row,
   projectId,
   kept,
+  recommendation,
   selected,
   busy,
   onToggle,
@@ -368,6 +411,7 @@ function IdeaItem({
   row: IdeaRow;
   projectId: string;
   kept: boolean;
+  recommendation: IdeaRecommendation | null;
   selected: boolean;
   busy: boolean;
   onToggle: () => void;
@@ -405,8 +449,20 @@ function IdeaItem({
             </Badge>
           )}
           {kept && <Badge>Kept</Badge>}
+          {recommendation && (
+            <Badge
+              variant={REC_BADGE[recommendation.move]}
+              title="The ideas review's recommendation"
+              data-idea-rec={recommendation.move}
+            >
+              Recommended: {IDEA_MOVE_LABELS[recommendation.move]}
+            </Badge>
+          )}
         </div>
         {row.gist && <p className="truncate text-sm text-muted-foreground">{row.gist}</p>}
+        {recommendation?.reason && (
+          <p className="text-sm text-foreground/80">{recommendation.reason}</p>
+        )}
         <p className="text-xs text-muted-foreground">
           {row.epic ? `${row.epic.key}: ${row.epic.title} · ` : ""}
           {ageText(t.createdAt)}

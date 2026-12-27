@@ -43,7 +43,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { keys: "c", does: "New ticket: describe it, Claude drafts it", command: { kind: "new" } },
   { keys: "g i", does: "Go to the inbox", command: { kind: "go", target: "inbox" } },
   { keys: "g b", does: "Go to the board", command: { kind: "go", target: "board" } },
-  { keys: "g r", does: "Go to the Plan view", command: { kind: "go", target: "plan" } },
+  { keys: "g r", does: "Go to Plan", command: { kind: "go", target: "plan" } },
   { keys: "⌘K", does: "Search tickets and run a command (Ctrl+K off a Mac)" },
   { keys: "?", does: "Show these shortcuts", command: { kind: "help" } },
   { keys: "Esc", does: "Close this list or the ticket panel; clear the board's selection" },

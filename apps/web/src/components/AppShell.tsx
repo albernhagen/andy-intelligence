@@ -66,9 +66,9 @@ export const HeaderEndContext = createContext<ReactNode>(null);
 
 /**
  * The one layout for every screen (design.md). Desktop: a left sidebar with the project picker,
- * New ticket, the five destinations (AI-775), the settings pages (AI-528), the quota and the
+ * New ticket, the six destinations (AI-775, AI-1291), the settings pages (AI-528), the quota and the
  * command palette (AI-370). Phone: a header with New ticket and the menu, and a bottom bar with the
- * same five destinations (AI-173, AI-775). The scope comes from the URL; screens
+ * same six destinations (AI-173, AI-775). The scope comes from the URL; screens
  * outside a scope (settings) show the remembered one.
  */
 /** The shell, with the project keys free text may link as tickets (AI-475). */
@@ -400,7 +400,7 @@ function SideLink({
 }
 
 /**
- * Phone navigation (AI-775): the same five destinations as the sidebar, in a bottom bar in thumb
+ * Phone navigation (AI-775): the same six destinations as the sidebar, in a bottom bar in thumb
  * reach with 44px targets. Below the ticket panel (z-30), so a panel opened full-screen covers it
  * until closed.
  */
@@ -431,7 +431,7 @@ function PhoneNav({ links }: { links: NavItem[] }) {
 const PHONE_HEADER_BUTTON =
   "inline-flex size-11 shrink-0 items-center justify-center rounded-md hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring";
 
-/** New on a phone (AI-632, AI-775, AI-916): the + in the header, as the bottom bar holds the five. */
+/** New on a phone (AI-632, AI-775, AI-916): the + in the header, as the bottom bar holds the six. */
 function PhoneNewTicket({ onClick }: { onClick: () => void }) {
   return (
     <button

@@ -70,6 +70,11 @@ describe("product page", () => {
     });
     fireEvent.click(within(users).getByRole("button", { name: "Save" }));
     expect(await within(users).findByText("Pending", {}, PAGE_LOAD)).toBeTruthy();
+    // AI-1289: shown as a line diff against the current text; the full text is one press away.
+    const diff = within(users).getByLabelText("Users changes");
+    expect(diff.textContent).toContain("-Removed: Andy, a staff engineer.");
+    expect(diff.textContent).toContain("+Added: Andy and his agents.");
+    fireEvent.click(within(users).getByRole("button", { name: "Show full text" }));
     expect(within(users).getByText("Andy and his agents.")).toBeTruthy();
     const bar = screen.getByRole("status", { name: "Pending changes" });
     expect(within(bar).getByText("1 pending change, not sent yet.")).toBeTruthy();
@@ -79,6 +84,47 @@ describe("product page", () => {
     expect(within(bar).getByText(/merges by the project's merge mode/)).toBeTruthy();
     expect(h.codeHost.proposals).toHaveLength(1);
     expect(h.codeHost.proposals[0]?.proposal.content).toContain("## Users\n\nAndy and his agents.");
+  });
+
+  it("GivenAReviewFixAndAStaleOwnerEdit_WhenThePageOpens_ThenTheReasonShowsAndTheEditIsMarkedOutOfDate", async () => {
+    const h = renderApp("/", { githubConnected: true });
+    const project = await h.tracker.createProject({
+      name: "Andy Intelligence",
+      key: "AI",
+      repos: [REPO],
+    });
+    h.codeHost.files.set(SECTION_MAP_PATH, map);
+    h.codeHost.files.set("docs/product/brief.md", brief);
+    const at = new Date(Date.now() - 60_000).toISOString();
+    await h.tracker.updateProject(project.id, {
+      pendingSectionChanges: [
+        {
+          sectionId: "product.users",
+          path: "docs/product/brief.md#users",
+          markdown: "Andy and his agents.",
+          source: "review",
+          at,
+          base: "Andy, a staff engineer.",
+          reason: "Users leaves out the agents",
+        },
+        {
+          sectionId: "product.goals",
+          path: "docs/product/brief.md#goals",
+          markdown: "Ship every week.",
+          source: "owner",
+          at,
+          base: "Ship on Fridays.",
+          reason: null,
+        },
+      ],
+    });
+    await h.router.navigate({ href: "/p/ai/product" });
+    const users = await screen.findByRole("region", { name: "Users" }, PAGE_LOAD);
+    expect(within(users).getByText("Users leaves out the agents")).toBeTruthy();
+    expect(within(users).queryByText("Out of date")).toBeNull();
+    const goals = screen.getByRole("region", { name: "Goals and non-goals" });
+    expect(within(goals).getByText("Out of date")).toBeTruthy();
+    expect(within(goals).getByText(/Send would replace the newer text/)).toBeTruthy();
   });
 
   it("GivenAnOverCapPendingSection_WhenThePageOpens_ThenItNamesTheBriefSectionThatWillBeCut", async () => {

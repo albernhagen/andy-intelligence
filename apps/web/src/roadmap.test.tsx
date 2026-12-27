@@ -6,7 +6,7 @@ import { PAGE_LOAD, renderApp } from "@/test/harness";
 
 /**
  * Roadmap (AI-202: M4.26): milestones in order with status and progress, expanding to their
- * epics; parked ones dimmed, done ones compact, epics with no milestone last.
+ * epics; parked ones marked by their Parked label, done ones compact, epics with no milestone last.
  */
 
 /** No write path sets an epic's milestone before AI-304, so this tracker reports it by key. */
@@ -72,7 +72,7 @@ async function seeded(
   milestoneOfKey.set(mobile.key, "m3");
   await extra?.(harness, { hosting });
   await harness.router.navigate({ href: path });
-  await screen.findByRole("heading", { name: "Board" }, PAGE_LOAD);
+  await screen.findByRole("heading", { name: "Plan" }, PAGE_LOAD);
   return { harness, done, hosting, mobile, loose };
 }
 
@@ -85,7 +85,7 @@ const row = (name: RegExp) => screen.getByRole("button", { name });
 
 describe("roadmap", () => {
   it("GivenMilestones_WhenRoadmapOpens_ThenOneRowEachInOrderWithStatusAndProgress", async () => {
-    await seeded("/p/ai/board/plan");
+    await seeded("/p/ai/milestones");
 
     await waitFor(() =>
       expect(milestoneRows()).toEqual([
@@ -104,16 +104,17 @@ describe("roadmap", () => {
     expect(within(row(/^M1: First flow/)).getByText("Done")).toBeTruthy();
   });
 
-  it("GivenAParkedMilestone_WhenShown_ThenItsRowIsDimmed", async () => {
-    await seeded("/p/ai/board/plan");
+  it("GivenAParkedMilestone_WhenShown_ThenItsRowIsNotDimmed", async () => {
+    await seeded("/p/ai/milestones");
 
     const parked = (await screen.findByText("M3: Mobile")).closest("li")!;
-    expect(parked.className).toContain("opacity-60");
+    // AI-1254: parked is shown by its label, never by dimming (opacity breaks AA text contrast).
+    expect(parked.className).not.toContain("opacity");
     expect(within(parked).getByText("Parked")).toBeTruthy();
   });
 
   it("GivenAMilestone_WhenExpanded_ThenItsEpicsShowWithProgressAndOpenTheEpic", async () => {
-    const { harness, hosting } = await seeded("/p/ai/board/plan");
+    const { harness, hosting } = await seeded("/p/ai/milestones");
 
     await harness.user.click(await screen.findByRole("button", { name: /^M2: Self-hosting/ }));
 
@@ -128,21 +129,21 @@ describe("roadmap", () => {
   });
 
   it("GivenAnEpicWithNoMilestone_WhenShown_ThenItIsUnderNoMilestone", async () => {
-    const { loose } = await seeded("/p/ai/board/plan");
+    const { loose } = await seeded("/p/ai/milestones");
 
     const section = await screen.findByRole("region", { name: "No milestone" });
     expect(within(section).getByRole("link", { name: new RegExp(loose.key) })).toBeTruthy();
   });
 
   it("GivenAnEpicWithNoMilestone_WhenShown_ThenTheGroupSaysWhatItIs", async () => {
-    await seeded("/p/ai/board/plan");
+    await seeded("/p/ai/milestones");
 
     const section = await screen.findByRole("region", { name: "No milestone" });
     expect(within(section).getByText(/Their tickets still build by stage/)).toBeTruthy();
   });
 
   it("GivenAllProjects_WhenRoadmapOpens_ThenEachProjectHasItsHeading", async () => {
-    await seeded("/all/board/plan");
+    await seeded("/all/milestones");
 
     expect(await screen.findByRole("region", { name: "Andy Intelligence" })).toBeTruthy();
     const ops = screen.getByRole("region", { name: "Ops" });
@@ -150,12 +151,13 @@ describe("roadmap", () => {
     expect(within(ops).getByRole("link", { name: "Open the Product page" })).toBeTruthy();
   });
 
-  it("GivenTheBoard_WhenAProjectIsOpen_ThenItsPlanViewIsLinked", async () => {
-    await seeded("/p/ai/board/plan");
+  it("GivenAProjectIsOpen_WhenPlanShows_ThenItsSidebarLinkIsCurrent", async () => {
+    await seeded("/p/ai/milestones");
 
-    const views = await screen.findByRole("navigation", { name: "Board views" });
-    const link = within(views).getByRole("link", { name: "Plan" });
-    expect(link.getAttribute("href")).toBe("/p/ai/board/plan");
+    const nav = await screen.findByRole("navigation", { name: "Main" });
+    const link = within(nav).getByRole("link", { name: "Plan" });
+    expect(link.getAttribute("href")).toBe("/p/ai/milestones");
+    expect(link.getAttribute("aria-current")).toBe("page");
   });
 });
 
@@ -167,7 +169,7 @@ describe("roadmap milestone case (ADR-0149, AI-365)", () => {
   };
 
   it("GivenANotReviewedMilestoneWithNoCase_WhenOpened_ThenItSaysSoAndAndyCanStillApprove", async () => {
-    const { harness } = await seeded("/p/ai/board/plan");
+    const { harness } = await seeded("/p/ai/milestones");
 
     await harness.user.click(await screen.findByRole("button", { name: /^M2: Self-hosting/ }));
 
@@ -184,7 +186,7 @@ describe("roadmap milestone case (ADR-0149, AI-365)", () => {
   });
 
   it("GivenANotReviewedMilestone_WhenTheOwnerWritesItsCase_ThenItIsShownSavedAndLogged", async () => {
-    const { harness } = await seeded("/p/ai/board/plan");
+    const { harness } = await seeded("/p/ai/milestones");
     await harness.user.click(await screen.findByRole("button", { name: /^M2: Self-hosting/ }));
     const kase = await screen.findByRole("region", { name: "Case for M2: Self-hosting" });
 
@@ -211,7 +213,7 @@ describe("roadmap milestone case (ADR-0149, AI-365)", () => {
   });
 
   it("GivenAnApprovedMilestoneWithoutACase_WhenOpened_ThenNoCaseBlockShows", async () => {
-    const { harness } = await seeded("/p/ai/board/plan");
+    const { harness } = await seeded("/p/ai/milestones");
 
     await harness.user.click(await screen.findByRole("button", { name: /^M1: First flow/ }));
 
@@ -225,7 +227,7 @@ describe("every epic on the roadmap", () => {
   const epicRow = (key: string) => document.querySelector<HTMLElement>(`li[data-epic="${key}"]`);
 
   it("GivenADoneEpic_WhenItsMilestoneOpens_ThenItIsListedWithStateProgressAndALinkToItsPanel", async () => {
-    const { harness, done } = await seeded("/p/ai/board/plan");
+    const { harness, done } = await seeded("/p/ai/milestones");
 
     await harness.user.click(await screen.findByRole("button", { name: /^M1: First flow/ }));
 
@@ -237,7 +239,7 @@ describe("every epic on the roadmap", () => {
   });
 
   it("GivenAnEpicWithNoTickets_WhenItsMilestoneOpens_ThenItIsStillListedAsNotStarted", async () => {
-    const { harness, mobile } = await seeded("/p/ai/board/plan");
+    const { harness, mobile } = await seeded("/p/ai/milestones");
 
     await harness.user.click(await screen.findByRole("button", { name: /^M3: Mobile/ }));
 
@@ -248,7 +250,7 @@ describe("every epic on the roadmap", () => {
   });
 
   it("GivenAnEpicWithNoMilestoneAndNoTickets_WhenTheRoadmapShows_ThenItIsInTheNoMilestoneGroup", async () => {
-    const { loose } = await seeded("/p/ai/board/plan");
+    const { loose } = await seeded("/p/ai/milestones");
 
     const section = await screen.findByRole("region", { name: "No milestone" });
     const item = within(section)
@@ -259,7 +261,7 @@ describe("every epic on the roadmap", () => {
 
   it("GivenAChildEpic_WhenItsParentsMilestoneOpens_ThenItIsListedUnderItsParentWithALink", async () => {
     let childKey = "";
-    const { harness, hosting } = await seeded("/p/ai/board/plan", async ({ tracker }, epics) => {
+    const { harness, hosting } = await seeded("/p/ai/milestones", async ({ tracker }, epics) => {
       const child = await tracker.createTicket(
         "ai",
         { title: "Runner pool", type: "epic", parentId: epics.hosting.id },
@@ -294,7 +296,7 @@ describe("roadmap cost (AI-456)", () => {
 
   it("GivenFinishedAgentTasksUnderAMilestone_WhenRoadmapOpens_ThenItsCostShows_AndItsEpicsOnExpand", async () => {
     const { hosting } = await seeded(
-      "/p/ai/board/plan",
+      "/p/ai/milestones",
       async ({ tracker, costedRuns: runs }, epics) => {
         const child = (await tracker.listTickets("ai")).find(
           (t) => t.parentId === epics.hosting.id,

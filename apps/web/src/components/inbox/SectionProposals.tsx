@@ -5,8 +5,9 @@ import { SECTIONS } from "@andy/domain";
 /**
  * Weekly-review fixes waiting on Andy (AI-778): one row per project, however many sections the
  * review proposed edits for. The proposals are pending changes on the Product and Architecture
- * pages, where Andy reads, edits, discards or sends them. Only section titles show here: the
- * proposed text is agent-written and stays on those pages.
+ * pages, where Andy reads, edits, discards or sends them. AI-1289: the row lists each section with
+ * the review's reason, linking to the section on its page; the proposed text stays on the page.
+ * The reason is agent text: shown as plain text.
  */
 export function SectionProposalsWaiting({
   rows,
@@ -20,11 +21,8 @@ export function SectionProposalsWaiting({
     <section aria-label="Proposed doc fixes" className="space-y-1">
       <ul className="space-y-0.5">
         {rows.map((r) => {
-          // The first proposal's page gets the main link; a row spanning both pages links to both.
-          const pages = [...new Set(r.sections.map((s) => SECTIONS[s].page))];
-          const page = pages[0];
-          const other = pages.find((p) => p !== page);
-          const titles = r.sections.map((s) => SECTIONS[s].title).join(", ");
+          // The first proposal's page gets the main link.
+          const page = r.sections[0] ? SECTIONS[r.sections[0].id].page : "product";
           return (
             <li key={r.projectId} className="rounded-md px-2 py-1 text-sm">
               <Link
@@ -35,23 +33,27 @@ export function SectionProposalsWaiting({
                 {showProject ? `${r.projectName}: ` : ""}
                 {r.sections.length} proposed doc {r.sections.length === 1 ? "fix" : "fixes"}
               </Link>
-              <p className="text-xs text-muted-foreground">
-                The weekly review found {titles} out of date. Read each fix on its page, then
-                discard it or send it as one PR.
-                {other ? (
-                  <>
-                    {" "}
+              <ul className="text-xs text-muted-foreground">
+                {r.sections.map((s) => (
+                  <li key={s.id}>
                     <Link
                       to={
-                        other === "product" ? "/p/$projectId/product" : "/p/$projectId/architecture"
+                        SECTIONS[s.id].page === "product"
+                          ? "/p/$projectId/product"
+                          : "/p/$projectId/architecture"
                       }
                       params={{ projectId: r.projectId }}
-                      className="underline-offset-2 hover:underline"
+                      hash={s.id.split(".")[1] ?? s.id}
+                      className="inline-flex min-h-11 items-center underline-offset-2 hover:underline sm:min-h-0"
                     >
-                      Open the {other} page
+                      {SECTIONS[s.id].title}
                     </Link>
-                  </>
-                ) : null}
+                    {s.reason ? `: ${s.reason}` : ""}
+                  </li>
+                ))}
+              </ul>
+              <p className="text-xs text-muted-foreground">
+                Read each fix on its page, then discard it or send it as one PR.
               </p>
             </li>
           );

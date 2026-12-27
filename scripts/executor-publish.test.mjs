@@ -105,7 +105,6 @@ describe("executor publish", () => {
       expect.arrayContaining([
         "**/.github/**",
         "**/platform/actions/**",
-        "**/scripts/review-*.mjs",
         "**/infra/**",
         "**/.terraform-version",
         "**/.mcp.json",
@@ -143,7 +142,6 @@ describe("executor publish", () => {
       ".terraform-version",
       ".mcp.json",
       "platform/actions/x/action.yml",
-      "scripts/review-gate.mjs",
     ];
     expect(
       checkChange(
@@ -152,7 +150,15 @@ describe("executor publish", () => {
       ),
     ).toHaveLength(paths.length);
     expect(
-      checkChange([entry("scripts/executor-publish.mjs"), entry("apps/api/src/app.ts")], globs),
+      // AI-1115: review scripts are no longer denied; a PR changing one gets no token (ADR-0608).
+      checkChange(
+        [
+          entry("scripts/executor-publish.mjs"),
+          entry("apps/api/src/app.ts"),
+          entry("scripts/review-gate.mjs"),
+        ],
+        globs,
+      ),
     ).toEqual([]);
   });
 
