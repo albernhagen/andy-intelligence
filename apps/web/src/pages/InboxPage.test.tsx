@@ -438,7 +438,10 @@ describe("InboxPage", () => {
       projectId,
       projectKey: projectId.toUpperCase(),
       projectName: projectId,
-      sections: ["product.users", "product.goals"],
+      sections: [
+        { id: "product.users", reason: "Users list misses runners" },
+        { id: "product.goals", reason: null },
+      ],
     });
     data.sectionProposals = [row("ai"), row("ops")];
     try {
@@ -447,7 +450,8 @@ describe("InboxPage", () => {
       data.sectionProposals = [];
     }
     const region = screen.getByRole("region", { name: "Proposed doc fixes" });
-    expect(within(region).getAllByRole("listitem")).toHaveLength(1);
+    expect(region.querySelectorAll(":scope > ul > li")).toHaveLength(1);
+    expect(region.textContent).toContain("Users list misses runners");
     expect(region.textContent).toContain("2 proposed doc fixes");
   });
 

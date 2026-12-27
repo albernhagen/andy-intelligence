@@ -26,9 +26,12 @@ Each project's Product and Architecture pages are made of fixed sections read fr
 ## Weekly review fixes (AI-778)
 
 - **Proposal:** the weekly architecture and product reviews may set `section` and `proposedEdit` (the section's whole corrected markdown, at most 20,000 characters) on a stale-docs or scope-drift finding. The control plane stores it as a pending change marked `review`, on a section of the review's own page. One per section, worst finding first. It never replaces a change Andy or a chat saved, and waits (is skipped) while a docs PR is open. A refused or failed proposal is logged and never fails the review.
-- **Inbox:** one row per project ("N proposed doc fixes", under Answer and approve; MCP `list_needs_me` `sectionProposals`), however many sections. It links to the page, where Andy reads, edits, discards or sends the fixes as one PR. Nothing reaches the repo until he sends it.
+- **Reason and base (AI-1289):** each pending change keeps `base`, the section's default-branch text when it was saved (cut at the 20,000-character read cap; null when the section had no text), and a review fix keeps `reason`, its finding's title (at most 300 characters). A proposal that is already the section's text is not stored.
+- **On the page:** a pending change shows as a line diff against the section's current text (`-` removed, `+` added), a review fix with "Weekly review: <reason>" on top; **Show full text** renders the new text.
+- **Never stale:** a review fix drops on its own when a page read finds the section changed on the default branch since it was written, or already holding the fix; and when the next weekly review of that page finishes without proposing it again. Only fixes saved before the page's cached read count, and nothing drops while a docs PR is open. An owner's, chat's or first-fill change is never dropped: when its section changed on the default branch since it was saved, the page marks it **Out of date** and says Send would replace the newer text. Changes stored before AI-1289 have no base and are never judged stale.
+- **Inbox:** one row per project ("N proposed doc fixes", under Answer and approve; MCP `list_needs_me` `sectionProposals`, each section with its `reason`), however many sections. It lists each section with its reason, linking to the section on its page, where Andy reads, edits, discards or sends the fixes as one PR. Nothing reaches the repo until he sends it.
 - **State page:** "Not confirmed in 30 days" lists written sections whose last confirmation is older than 30 days, or that were never confirmed.
-- Review text is untrusted data: capped by the contract, shown as plain text, and the row shows section titles only.
+- Review text is untrusted data: capped by the contract and shown as plain text; the row shows section titles and reasons, never the proposed text.
 
 ## First fill (AI-741, ADR-0297)
 

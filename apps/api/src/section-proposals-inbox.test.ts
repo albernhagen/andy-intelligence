@@ -37,10 +37,13 @@ describe("needs-you section proposals", () => {
     });
     const res = await app.request("/api/needs-you", { headers: { authorization: "Bearer andy" } });
     const body = (await res.json()) as {
-      sectionProposals: { projectId: string; sections: string[] }[];
+      sectionProposals: { projectId: string; sections: { id: string }[] }[];
     };
     expect(body.sectionProposals).toEqual([
-      expect.objectContaining({ projectId: mine.id, sections: ["product.users"] }),
+      expect.objectContaining({
+        projectId: mine.id,
+        sections: [{ id: "product.users", reason: null }],
+      }),
     ]);
   });
 });

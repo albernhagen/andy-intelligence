@@ -7,6 +7,7 @@ import {
   type CodeHost,
   type EventActor,
   type FirstFillView,
+  type PendingSectionChange,
   type Project,
   type SectionView,
   type SectionsView,
@@ -247,6 +248,43 @@ function capText(text: string): { text: string; truncated: boolean } {
 }
 
 /**
+ * A file or heading section's text as a page read shows it, from its file's text: the whole file
+ * or the text under its heading, cut at the read cap; null when the file or heading is missing.
+ * A pending change's `base` (AI-1289) is taken the same way, so the two compare.
+ */
+export function sectionText(fileText: string | null, path: string): string | null {
+  const { anchor } = pathParts(path);
+  const body = fileText === null || anchor === null ? fileText : sliceHeading(fileText, anchor);
+  return body === null ? null : capText(body).text;
+}
+
+const sameText = (a: string | null | undefined, b: string | null) =>
+  (a ?? "").trim() === (b ?? "").trim();
+
+/**
+ * AI-1289: the section changed on the default branch since the pending change was saved (its
+ * base differs from `current`). A change stored before bases were kept is never stale.
+ */
+export function isStaleChange(
+  change: Pick<PendingSectionChange, "base">,
+  current: string | null,
+): boolean {
+  return change.base !== undefined && !sameText(change.base, current);
+}
+
+/**
+ * AI-1289: a review fix that no longer applies: the section changed since it was written, or its
+ * text is already the section's text on the default branch.
+ */
+export function isSpentReviewFix(
+  change: Pick<PendingSectionChange, "base" | "markdown" | "source">,
+  current: string | null,
+): boolean {
+  if (change.source !== "review") return false;
+  return isStaleChange(change, current) || (current !== null && sameText(change.markdown, current));
+}
+
+/**
  * How long a page read is reused per project and instance (ADR-0028): a read costs up to one
  * code-host call per distinct backing file plus the map file. Edits show within a minute.
  */
@@ -276,8 +314,17 @@ export class SectionService {
     private readonly tracker: Pick<WorkTracker, "getProject">,
     private readonly codeHost: CodeHost | null,
     private readonly now: () => Date,
-    /** AI-740: notices a merged or closed docs PR before each read. */
-    private readonly edits: { refresh(projectId: string): Promise<void> } | null = null,
+    /**
+     * AI-740: notices a merged or closed docs PR before each read. AI-1289: drops review fixes
+     * the read found spent; returns the sections whose fix it dropped.
+     */
+    private readonly edits: {
+      refresh(projectId: string): Promise<void>;
+      dropReviewFixes?(
+        projectId: string,
+        fixes: readonly Pick<PendingSectionChange, "sectionId" | "at">[],
+      ): Promise<SectionId[]>;
+    } | null = null,
     /** AI-741: the project's last first-fill task, shown on both pages; absent: none shown. */
     private readonly firstFill: {
       view(project: Project): Promise<FirstFillView | null>;
@@ -312,8 +359,10 @@ export class SectionService {
     if (!project) throw new WorkTrackerError("not_found", `project ${projectId} not found`);
     const key = `${projectId}:${page}`;
     const nowMs = this.now().getTime();
-    const cached = this.cache.get(key);
-    let view = cached && nowMs - cached.at < SECTIONS_CACHE_MS ? cached.view : null;
+    const hit = this.cachedPage(key, nowMs);
+    let view = hit.view;
+    // When the repo was read: a change saved after it may hold a newer base than this read.
+    const readAt = hit.at;
     if (!view) {
       view = await this.readPage(project, page);
       // Only a good read is reused: a failure is tried again on the next call.
@@ -326,22 +375,17 @@ export class SectionService {
     // Last confirmed, pending changes and the docs PR come from the project on every read, so a
     // save, a discard or a merge shows at once (AI-740).
     const editor = can(actor, "edit_sections", projectId);
-    const pending = new Map(
-      editor ? project.pendingSectionChanges.map((c) => [c.sectionId, c]) : [],
-    );
-    const sections = view.sections.map((sec) => ({
-      ...sec,
-      lastConfirmed: project.sectionConfirmations[sec.id] ?? null,
-      pending: pending.get(sec.id) ?? null,
-    }));
+    const dropped = new Set(await this.dropSpent(project, view.sections, readAt));
+    const kept = project.pendingSectionChanges.filter((c) => !dropped.has(c.sectionId));
+    const sections = withPending(view.sections, project, editor ? kept : []);
     const firstFill = (await this.firstFill?.view(project)) ?? null;
     // The same rule the first fill applies (`emptySections`, less pending changes), so the page
     // never offers a draft the server would refuse.
-    const allPending = new Set(project.pendingSectionChanges.map((c) => c.sectionId));
+    const allPending = new Set(kept.map((c) => c.sectionId));
     const draftable = editor
       ? view.sections.filter((s) => isEmptySection(s) && !allPending.has(s.id)).length
       : 0;
-    const briefTrimmed = editor ? briefTrimmedOf(project.pendingSectionChanges) : [];
+    const briefTrimmed = editor ? briefTrimmedOf(kept) : [];
     return {
       ...view,
       sections,
@@ -350,6 +394,37 @@ export class SectionService {
       draftable,
       briefTrimmed,
     };
+  }
+
+  /** The page's read still within `SECTIONS_CACHE_MS` and when it was read; else none, read now. */
+  private cachedPage(key: string, nowMs: number): { at: number; view: SectionsView | null } {
+    const cached = this.cache.get(key);
+    return cached && nowMs - cached.at < SECTIONS_CACHE_MS ? cached : { at: nowMs, view: null };
+  }
+
+  /**
+   * AI-1289: drops the page's review fixes that no longer apply (`isSpentReviewFix`), unless a
+   * docs PR is open (it may hold them). Only fixes saved before the repo was read: a newer one's
+   * base may be newer than this read's text. Returns the dropped sections.
+   */
+  private async dropSpent(
+    project: Project,
+    sections: readonly SectionView[],
+    readAt: number,
+  ): Promise<SectionId[]> {
+    if (!this.edits?.dropReviewFixes || project.docsPullRequest) return [];
+    const current = new Map(sections.map((s) => [s.id, s]));
+    const spent = project.pendingSectionChanges.filter((c) => {
+      const sec = current.get(c.sectionId);
+      return (
+        sec !== undefined &&
+        sec.kind !== "folder" &&
+        Date.parse(c.at) < readAt &&
+        isSpentReviewFix(c, currentText(sec))
+      );
+    });
+    if (spent.length === 0) return [];
+    return this.edits.dropReviewFixes(project.id, spent);
   }
 
   private async readPage(project: Project, page: SectionPage): Promise<SectionsView> {
@@ -389,6 +464,7 @@ export class SectionService {
           kind: p.kind,
           lastConfirmed: null,
           pending: null,
+          pendingStale: false,
         };
         if (p.kind === "folder") {
           const names = folderNames.get(p.file) ?? null;
@@ -407,13 +483,12 @@ export class SectionService {
         if (body === null) {
           return { ...base, state: "missing", markdown: null, entries: null, truncated: false };
         }
-        const capped = capText(body);
         return {
           ...base,
           state: "present",
-          markdown: capped.text,
+          markdown: sectionText(text, layout.paths[id]),
           entries: null,
-          truncated: capped.truncated,
+          truncated: body.length > SECTION_MAX_CHARS,
         };
       });
       return {
@@ -492,6 +567,31 @@ export interface FirstFillSection {
 
 /** Sections only Andy writes (AI-937): his future ideas are never drafted from the repo. */
 const OWNER_ONLY: ReadonlySet<SectionId> = new Set(["product.future"]);
+
+/**
+ * Each section with its last confirmation and, from `changes` (empty for a caller who may not
+ * edit sections), its pending change and whether that change is out of date (AI-1289).
+ */
+function withPending(
+  sections: readonly SectionView[],
+  project: Pick<Project, "sectionConfirmations">,
+  changes: readonly PendingSectionChange[],
+): SectionView[] {
+  const pending = new Map(changes.map((c) => [c.sectionId, c]));
+  return sections.map((sec) => {
+    const change = pending.get(sec.id) ?? null;
+    return {
+      ...sec,
+      lastConfirmed: project.sectionConfirmations[sec.id] ?? null,
+      pending: change,
+      pendingStale: change !== null && isStaleChange(change, currentText(sec)),
+    };
+  });
+}
+
+/** A file or heading section's text on the default branch; null when missing. */
+const currentText = (sec: Pick<SectionView, "state" | "markdown">) =>
+  sec.state === "missing" ? null : sec.markdown;
 
 /**
  * True for a file or heading section under `docs/` with no text: missing, or blank. A section

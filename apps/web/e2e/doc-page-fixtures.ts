@@ -20,6 +20,7 @@ const section = (
   truncated: false,
   lastConfirmed: null,
   pending: null,
+  pendingStale: false,
   ...s,
 });
 
