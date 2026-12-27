@@ -183,7 +183,9 @@ export function setUp({ api, io, repo, values }) {
 /** `terraform apply` in infra/bootstrap; terraform itself shows the plan and asks. */
 function applyBootstrap(io) {
   io.log("infra/bootstrap: terraform apply (binds the plan identity to the plan environment)");
-  const r = spawnSync("terraform", ["-chdir=" + join(ROOT, "infra/bootstrap"), "apply"], {
+  // $TERRAFORM picks another binary (tfenv, say); Andy's Mac has terraform on PATH (m0-setup.md).
+  const bin = io.env.TERRAFORM || "terraform";
+  const r = spawnSync(bin, ["-chdir=" + join(ROOT, "infra/bootstrap"), "apply"], {
     stdio: "inherit",
   });
   if (r.error) throw new Error(`terraform: ${r.error.message}; is it installed and on PATH?`);
