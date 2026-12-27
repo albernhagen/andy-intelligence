@@ -33,10 +33,15 @@ export const BRIEF_SOURCES: Readonly<Partial<Record<SectionId, BriefSource>>> = 
 /** Whether a change to this section changes the brief. */
 export const feedsBrief = (id: SectionId): boolean => id in BRIEF_SOURCES;
 
-export type Feeder = Pick<PendingSectionChange, "sectionId" | "path" | "markdown">;
+export type Feeder = Pick<PendingSectionChange, "sectionId" | "path" | "markdown"> &
+  Partial<Pick<PendingSectionChange, "source">>;
 
 const HEADING_LINE = /^#{1,6}\s+/;
 const FENCE_LINE = /^\s*(```|~~~)/;
+/** A list item's mark: `-`, `*`, `+` or `1.` / `1)`, then a space. */
+export const LIST_MARK = /^\s*(?:[-*+]|\d+[.)])\s+/;
+/** A sentence end: `.`, `!` or `?`, any closing quote, bracket or emphasis, then a space or the end. */
+const SENTENCE_END = /[.!?]["'\u2019\u201d)\]*_]*(?=\s|$)/g;
 
 export interface Fitted {
   body: string;
@@ -44,8 +49,54 @@ export interface Fitted {
 }
 
 /**
+ * The longest start of `text` that ends a sentence and has at most `maxWords` words; "" when not
+ * even the first sentence fits (AI-1304: a cut never stops mid-sentence).
+ */
+export function cutAtSentence(text: string, maxWords: number): string {
+  let best = "";
+  for (const m of text.matchAll(SENTENCE_END)) {
+    const head = text.slice(0, m.index + m[0].length).trim();
+    if (countWords(head) > maxWords) break;
+    best = head;
+  }
+  return best;
+}
+
+/** A block the cut keeps whole or not at all: a paragraph, a list item or a heading line. */
+interface Unit {
+  lines: string[];
+  /** A blank line came before it. */
+  gap: boolean;
+}
+
+function unitsOf(lines: readonly string[], headings: ReadonlySet<number>): Unit[] {
+  const out: Unit[] = [];
+  let cur: Unit | null = null;
+  let gap = false;
+  for (const [i, line] of lines.entries()) {
+    if (line.trim() === "") {
+      cur = null;
+      gap = true;
+      continue;
+    }
+    if (cur && !headings.has(i) && !headings.has(i - 1) && !LIST_MARK.test(line)) {
+      cur.lines.push(line);
+    } else {
+      cur = { lines: [line], gap: gap && out.length > 0 };
+      out.push(cur);
+    }
+    gap = false;
+  }
+  return out;
+}
+
+const joinUnits = (units: readonly Unit[]) =>
+  units.map((u, i) => (i === 0 ? "" : u.gap ? "\n\n" : "\n") + u.lines.join("\n")).join("");
+
+/**
  * A section's text as a brief body: headings lose their `#` and code fences go, so the text can't
- * add a brief section; then cut at the word cap, on a word boundary.
+ * add a brief section; then cut at the word cap at the end of a paragraph, list item or sentence,
+ * never mid-sentence (AI-1304).
  */
 function fit(markdown: string, maxWords: number): Fitted {
   const all = markdown
@@ -55,21 +106,25 @@ function fit(markdown: string, maxWords: number): Fitted {
   // The section's own title line is not part of its answer.
   const first = all.findIndex((l) => l.trim() !== "");
   if (first >= 0 && HEADING_LINE.test(all[first] ?? "")) all.splice(first, 1);
+  const headings = new Set(all.flatMap((l, i) => (HEADING_LINE.test(l) ? [i] : [])));
   const lines = all.map((l) => l.replace(HEADING_LINE, ""));
-  const out: string[] = [];
+  const out: Unit[] = [];
   let words = 0;
-  for (const line of lines) {
-    const n = countWords(line);
+  for (const unit of unitsOf(lines, headings)) {
+    const n = countWords(unit.lines.join(" "));
     if (words + n <= maxWords) {
-      out.push(line);
+      out.push(unit);
       words += n;
       continue;
     }
-    const room = maxWords - words;
-    if (room > 0) out.push(line.split(/\s+/).filter(Boolean).slice(0, room).join(" "));
-    return { body: out.join("\n").trim(), trimmed: true };
+    // The unit's whole sentences that fit, on one line, its list mark kept.
+    const text = unit.lines.join(" ").replace(/\s+/g, " ").trim();
+    const mark = LIST_MARK.exec(text)?.[0] ?? "";
+    const head = cutAtSentence(text.slice(mark.length), maxWords - words - countWords(mark));
+    if (head !== "") out.push({ lines: [`${mark}${head}`], gap: unit.gap });
+    return { body: joinUnits(out).trim(), trimmed: true };
   }
-  return { body: out.join("\n").trim(), trimmed: false };
+  return { body: joinUnits(out).trim(), trimmed: false };
 }
 
 /** A whole section's cap, or an equal share of it for one answer line of several. */
@@ -83,12 +138,22 @@ function capOf({ title, slot }: BriefSource): number {
 
 /** The pending changes that feed the brief, each with its brief section and fitted body. */
 export function fitted(changes: readonly Feeder[]) {
-  const out: { title: BriefSectionTitle; slot?: BriefSource["slot"]; fit: Fitted }[] = [];
+  const out: {
+    title: BriefSectionTitle;
+    slot?: BriefSource["slot"];
+    fit: Fitted;
+    source?: Feeder["source"];
+  }[] = [];
   for (const c of changes) {
     const src = BRIEF_SOURCES[c.sectionId];
     // A section mapped into the brief file is the brief's own text: nothing to build from it.
     if (src && c.path.split("#")[0] !== BRIEF_PATH) {
-      out.push({ title: src.title, slot: src.slot, fit: fit(c.markdown, capOf(src)) });
+      out.push({
+        title: src.title,
+        slot: src.slot,
+        fit: fit(c.markdown, capOf(src)),
+        source: c.source,
+      });
     }
   }
   return out;

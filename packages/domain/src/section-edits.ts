@@ -16,9 +16,9 @@ import {
   type SectionSendResult,
   type WorkTracker,
 } from "@andy/contracts";
-import { appPrBody } from "./app-pr-note";
 import { BRIEF_PATH } from "./brief-render";
-import { buildBrief } from "./brief-build";
+import { buildBriefReport } from "./brief-build";
+import { docsPrBody, noteBriefKept } from "./docs-pr-body";
 import { feedsBrief } from "./brief-trim";
 import { DomainError } from "./errors";
 import { keptFiles } from "./merge-verdict";
@@ -100,27 +100,6 @@ export function renderDocsFile(
 }
 
 const fileOf = (change: Pick<PendingSectionChange, "path">) => pathParts(change.path).file;
-
-const DOCS_PR_NOTE = {
-  whatChanged: "Product and architecture sections are updated with the edits saved on their pages.",
-  howItWorks:
-    "Andy Intelligence kept each saved section edit as a pending change and wrote them into the files that back the sections, in this one PR.",
-  risks:
-    "Docs only: markdown under docs/. Agents read these sections, so a wrong line misleads planning until it is fixed.",
-  howVerified:
-    "Written from the saved section text; this repo's checks run on this PR. Andy read each edit before saving it.",
-};
-
-const FIRST_FILL_PR_NOTE = {
-  whatChanged:
-    "Product and architecture sections that had no text get a first draft, written by an agent from this repo.",
-  howItWorks:
-    "A read-only agent task read the repo, the brief, the architecture docs and the ADRs, and drafted each empty section; Andy read the drafts and sent them, written into the files that back them, in this one PR.",
-  risks:
-    "Docs only: markdown under docs/. The drafts are an agent's reading of the repo: a wrong line misleads planning until it is fixed. No section that had text is changed.",
-  howVerified:
-    "Only sections with no text on the default branch were written; this repo's checks run on this PR. Read each draft before merging.",
-};
 
 /** What a first fill stored (AI-741): the drafted sections and the skipped ones. */
 export interface FirstFillResult {
@@ -227,10 +206,11 @@ export class SectionEditService {
       }
       const touched = new Set([parts.file, ...(before ? [fileOf(before)] : [])]);
       if (feedsBrief(sectionId)) touched.add(BRIEF_PATH);
-      const files = await this.render(repo, changes, touched);
+      const { files, briefKept } = await this.render(repo, changes, touched);
       const pullRequest = project.docsPullRequest;
       if (pullRequest) {
         await this.commit(repo, pullRequest, files, `${project.key}: edit ${sectionId}`);
+        if (touched.has(BRIEF_PATH)) await this.noteBriefKept(repo, pullRequest, briefKept);
       }
       await this.tracker.updateProject(projectId, { pendingSectionChanges: changes });
       return { changes, pullRequest };
@@ -378,8 +358,9 @@ export class SectionEditService {
         } else {
           const touched = new Set([fileOf(gone)]);
           if (feedsBrief(sectionId)) touched.add(BRIEF_PATH);
-          const files = await this.render(repo, changes, touched);
+          const { files, briefKept } = await this.render(repo, changes, touched);
           await this.commit(repo, pullRequest, files, `${project.key}: discard ${sectionId}`);
+          if (touched.has(BRIEF_PATH)) await this.noteBriefKept(repo, pullRequest, briefKept);
         }
       }
       await this.tracker.updateProject(projectId, {
@@ -470,7 +451,7 @@ export class SectionEditService {
     const host = this.host();
     const paths = new Set(changes.map(fileOf));
     if (changes.some((c) => feedsBrief(c.sectionId))) paths.add(BRIEF_PATH);
-    const files = await this.render(repo, changes, paths);
+    const { files, briefKept } = await this.render(repo, changes, paths);
     const kept = keptFiles(files.map((f) => ({ path: f.path, previousPath: null })));
     const message = `${project.key}: update product and architecture sections`;
     let pullRequest = project.docsPullRequest;
@@ -489,7 +470,7 @@ export class SectionEditService {
         pullRequest = { ...found, keptFiles: kept, openedAt: this.now().toISOString() };
       } else {
         const drafted = changes.some((c) => c.source === "first_fill");
-        pullRequest = await this.open(project, repo, files, { kept, message, drafted });
+        pullRequest = await this.open(project, repo, files, { kept, message, drafted, briefKept });
         status = "opened";
       }
       // Stored before the rest is committed: a failure below leaves a PR the next send syncs.
@@ -500,6 +481,9 @@ export class SectionEditService {
       await this.tracker.updateProject(projectId, { docsPullRequest: pullRequest });
     }
     if (files.length > 0) await this.commit(repo, pullRequest, files, message);
+    if (status === "updated" && paths.has(BRIEF_PATH)) {
+      await this.noteBriefKept(repo, pullRequest, briefKept);
+    }
     log("INFO", `docs PR ${status}`, {
       projectId,
       pullRequest: pullRequest.number,
@@ -522,9 +506,9 @@ export class SectionEditService {
     project: Project,
     repo: Repo,
     files: { path: string; content: string | null }[],
-    pr: { kept: string[]; message: string; drafted: boolean },
+    pr: { kept: string[]; message: string; drafted: boolean; briefKept: string[] },
   ): Promise<DocsPullRequest> {
-    const { kept, message, drafted } = pr;
+    const { kept, message, drafted, briefKept } = pr;
     const first = files[0];
     if (!first || first.content === null) throw new Error("a docs PR needs a file to write");
     const at = this.now();
@@ -545,7 +529,7 @@ export class SectionEditService {
         content: first.content,
         message,
         title: `${project.key}: Product and architecture sections`,
-        body: appPrBody(drafted ? FIRST_FILL_PR_NOTE : DOCS_PR_NOTE, summary),
+        body: docsPrBody(drafted, summary, briefKept),
       })
       .catch((err: unknown) => {
         this.opened.pop();
@@ -578,6 +562,13 @@ export class SectionEditService {
     return closed;
   }
 
+  /** AI-1304: the open PR's description names the brief answers kept; a failure is only logged. */
+  private async noteBriefKept(repo: Repo, pr: DocsPullRequest, kept: string[]): Promise<void> {
+    await noteBriefKept(this.host(), repo.fullName, pr.number, kept).catch((err: unknown) =>
+      log("WARNING", "docs PR brief note not written", { number: pr.number, error: String(err) }),
+    );
+  }
+
   private async commit(
     repo: Repo,
     pullRequest: DocsPullRequest,
@@ -594,14 +585,16 @@ export class SectionEditService {
 
   /**
    * The new text of each file in `paths`, from the default branch's text and every pending change
-   * on it; null (delete) for a file no change writes and the default branch lacks.
+   * on it; null (delete) for a file no change writes and the default branch lacks. `briefKept`
+   * names the brief answers left as they were (AI-1304), when the brief is among `paths`.
    */
   private async render(
     repo: Repo,
     changes: readonly PendingSectionChange[],
     paths: Set<string>,
-  ): Promise<{ path: string; content: string | null }[]> {
+  ): Promise<{ files: { path: string; content: string | null }[]; briefKept: string[] }> {
     const host = this.host();
+    let briefKept: string[] = [];
     const rendered = await Promise.all(
       [...paths].sort().map(async (path) => {
         const base = await host.readFile(repo.fullName, path, repo.defaultBranch);
@@ -617,7 +610,11 @@ export class SectionEditService {
         if (mine.length === 0 && path !== BRIEF_PATH) return { path, content: base };
         const start = path === BRIEF_PATH && base === null ? NEW_BRIEF : base;
         let content = mine.length > 0 ? renderDocsFile(start, mine) : (start ?? "");
-        if (path === BRIEF_PATH) content = buildBrief(content, changes);
+        if (path === BRIEF_PATH) {
+          const built = buildBriefReport(content, changes);
+          content = built.text;
+          briefKept = built.kept;
+        }
         if (content.length > DOCS_PR_MAX_CHARS) {
           throw new DomainError(
             "section_too_long",
@@ -627,7 +624,7 @@ export class SectionEditService {
         return { path, content };
       }),
     );
-    return rendered;
+    return { files: rendered, briefKept };
   }
 
   /**
