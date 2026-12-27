@@ -5,8 +5,8 @@ import { linkedPullRequest } from "@andy/domain";
 /**
  * AI-194: M7.15: Gated PRs from the phone (ADR-0115 Q5, option a). A ticket whose PR is open,
  * so waiting for Andy, links to it on github.com; on an iPhone with the GitHub app, iOS opens it
- * there, where Andy reviews and merges as himself. In Ready for review the panel also offers
- * Merge, which goes through the merge queue (AI-388, `inbox/MergeButton.tsx`).
+ * there, where Andy reviews and merges as himself. In Ready for review the panel shows
+ * `inbox/MergeOnGitHub.tsx` in its place (AI-1284).
  */
 
 /**

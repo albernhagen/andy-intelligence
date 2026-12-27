@@ -414,22 +414,6 @@ export function useRunSystemReview(projectId: string, type: WeeklyReviewType) {
   );
 }
 
-/**
- * Andy's Merge (AI-388, ADR-0157): puts the PR in its repo's merge queue with his click as the
- * owner's approval. Answers merged, queued with its place, or waiting with every reason.
- */
-export function useMergePr(projectId: string) {
-  const api = useApi();
-  return useWrite(async (body: { repo: string; number: number }) =>
-    unwrap(
-      await api.POST("/api/projects/{projectId}/merges", {
-        params: { path: { projectId } },
-        body,
-      }),
-    ),
-  );
-}
-
 /** Andy's clear of a quota idle (AI-74): discards the reading holding dispatch at the reserve. */
 export function useClearQuotaIdle() {
   const api = useApi();

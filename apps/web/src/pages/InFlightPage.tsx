@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { InFlightLease, InFlightPr, InFlightView } from "@andy/contracts";
 import { runLabel } from "@andy/domain";
 import { PR_WAIT_VARIANT } from "@/components/board/BoardCard";
-import { repoOfPullRequest } from "@/components/inbox/MergeButton";
+import { repoOfPullRequest } from "@/components/inbox/MergeOnGitHub";
 import { PageHeader } from "@/components/PageHeader";
 import { Loading, QueryError } from "@/components/Status";
 import { TicketKey } from "@/components/TicketKey";
