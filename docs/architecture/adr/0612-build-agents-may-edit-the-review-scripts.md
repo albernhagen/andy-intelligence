@@ -12,6 +12,7 @@ AI-1115, after the secrets check (ADR-0596, ADR-0608, ADR-0611). The executor pr
 ## Decision
 
 - **The profile drops `Edit(//**/scripts/review-*.mjs)`**, and `BUILD_DENIED_GLOBS` drops it too (a test keeps them equal). The publish check reads the profile's denies, so it stops refusing them.
+- **The secrets check is now their only technical guard.** `SECRETS_CHECK_PATHS` must keep `scripts/review-*`; `scripts/secrets-check-paths.test.mjs` checks it lists every review script, and `scope.test.mjs` follows each review workflow's files and imports. No other workflow runs them from PR code: the record jobs and the weekly system review run base or platform copies.
 - **They stay kept paths** (CODEOWNERS, ADR-0124): a build publishes them on a PR only Andy merges (ADR-0413).
 - **Workflows (`.github/`) stay denied.** A PR's workflow can still reach credentials the secrets check doesn't guard: the Terraform plan identity (any branch of this repo), the preview deployer (any pull request) and repo-level secrets other than the Claude token. Releasing them waits on moving those behind the secrets check.
 
