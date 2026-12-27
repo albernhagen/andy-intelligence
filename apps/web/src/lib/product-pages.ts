@@ -60,7 +60,7 @@ export const DOC_COPY = {
   keptMerge: (files: readonly string[]) =>
     `It changes owner-merge files (${files.join(", ")}), so Andy merges it.`,
   briefTrimmed: (titles: readonly string[]) =>
-    `The brief keeps its word limits: ${titles.join(", ")} will be cut in the brief; the section keeps its full text.`,
+    `The brief keeps its word limits: ${titles.join(", ")} will be cut in the brief at a sentence end, or keep the brief's answer if it has one; the section keeps its full text.`,
   emptyMark: "Empty",
   changedMark: (day: string) => `Changed ${day}`,
   changedHint: "Changed since you last opened it. Press to mark it read.",
