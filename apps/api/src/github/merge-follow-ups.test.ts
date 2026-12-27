@@ -1,4 +1,4 @@
-import { InMemoryWatchdogQueue } from "@andy/contracts";
+import { InMemoryWatchdogQueue, InMemoryWorkTracker } from "@andy/contracts";
 import { describe, expect, it } from "vitest";
 import { defaultBranchMergeFollowUps } from "./merge-follow-ups";
 import { BASELINE_SOURCE } from "./registration";
@@ -43,5 +43,48 @@ describe("defaultBranchMergeFollowUps (AI-1141)", () => {
     await run(pr(0));
     await run(pr(0));
     expect(queue.queued.size).toBe(1);
+  });
+});
+
+/** AI-1285: a managed repo's update merge applies its settings from the queue, not the delivery. */
+describe("defaultBranchMergeFollowUps for a managed repo (AI-1285)", () => {
+  const WEB = "albernhagen/web";
+  const update = {
+    repo: WEB,
+    number: 12,
+    headRef: "baseline/update-abcdef1",
+    headSha: "d".repeat(40),
+    mergeSha: MERGE,
+    budgetMs: 1061,
+  };
+  async function services(queue: InMemoryWatchdogQueue) {
+    const tracker = new InMemoryWorkTracker();
+    await tracker.createProject({ name: "Web", key: "WEB", repos: [WEB] });
+    const s = {
+      tracker,
+      baselineConfigs: null,
+      settingsRetry: { queue, limitedUntil: () => null },
+      taskEvals: undefined,
+      now: () => new Date("2026-12-24T15:20:00Z"),
+    };
+    return { s: s as never, tracker };
+  }
+
+  it("GivenAMergedUpdatePr_WhenTheWebhookArrives_ThenTheSettingsApplyIsQueuedAsTheFirstTry", async () => {
+    const queue = new InMemoryWatchdogQueue();
+    const { s, tracker } = await services(queue);
+    await defaultBranchMergeFollowUps(s, {} as never)(update);
+    expect([...queue.queued.values()]).toEqual([
+      { kind: "settings_retry", projectId: "web", attempt: 1, at: "2026-12-24T15:20:00.000Z" },
+    ]);
+    // Nothing ran inline, so nothing timed out and Andy has no ticket.
+    expect(await tracker.listTickets("web")).toEqual([]);
+  });
+
+  it("GivenAMergeOfAnotherBranch_WhenTheWebhookArrives_ThenNothingIsQueued", async () => {
+    const queue = new InMemoryWatchdogQueue();
+    const { s } = await services(queue);
+    await defaultBranchMergeFollowUps(s, {} as never)({ ...update, headRef: "feature" });
+    expect(queue.queued.size).toBe(0);
   });
 });
