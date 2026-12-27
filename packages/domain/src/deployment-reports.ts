@@ -84,12 +84,19 @@ export function planStart(workflow: ReportingWorkflow, report: DeploymentStartRe
   };
 }
 
-/** The newest succeeded deployment of `imageDigest` among `deployments` (newest first), or null. */
+/**
+ * The newest succeeded deployment of `imageDigest` among `deployments` (newest first), or null. A
+ * rollback that names its `revision` matches that revision's deployment first (AI-1277): the
+ * digest Cloud Run reports for a revision is the resolved per-platform one, which no deploy records.
+ */
 export function releaseSource(
   deployments: readonly Deployment[],
   imageDigest: string,
+  revision?: string,
 ): Deployment | null {
-  return deployments.find((d) => d.status === "succeeded" && d.imageDigest === imageDigest) ?? null;
+  const succeeded = deployments.filter((d) => d.status === "succeeded");
+  const byRevision = revision ? succeeded.find((d) => d.revision === revision) : undefined;
+  return byRevision ?? succeeded.find((d) => d.imageDigest === imageDigest) ?? null;
 }
 
 /**

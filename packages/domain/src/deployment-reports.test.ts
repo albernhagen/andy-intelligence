@@ -113,6 +113,17 @@ describe("releaseSource (AI-190: M6.11)", () => {
     expect(releaseSource(list, DIGEST)?.id).toBe("d2");
     expect(releaseSource(list, `sha256:${"d".repeat(64)}`)).toBeNull();
   });
+
+  it("GivenARollbacksRevision_WhenLookedUp_ThenThatRevisionsDeploymentElseTheDigests", () => {
+    const resolved = `sha256:${"e".repeat(64)}`;
+    const list = [
+      deployment({ id: "d2", revision: "cp-2" }),
+      deployment({ id: "d1", revision: "cp-1" }),
+    ];
+    expect(releaseSource(list, resolved, "cp-1")?.id).toBe("d1");
+    expect(releaseSource(list, DIGEST, "cp-9")?.id).toBe("d2");
+    expect(releaseSource(list, resolved, "cp-9")).toBeNull();
+  });
 });
 
 describe("mayFinish (AI-190: M6.11)", () => {

@@ -53,7 +53,7 @@ inputs:
     required: false
     default: ""
   revision:
-    description: "`finish`: the revision the caller moved traffic to, sent with either status; wins over `service`."
+    description: "`finish`: the revision the caller moved traffic to, sent with either status; wins over `service`. `start` of a rollback: the revision it returns to (AI-1277)."
     required: false
     default: ""
   service:

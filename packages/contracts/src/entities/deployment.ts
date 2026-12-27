@@ -148,6 +148,14 @@ export const DeploymentStartReport = z.strictObject({
   kind: DeploymentKind.optional(),
   url: DeploymentUrl.optional(),
   request: DeploymentRequestId.optional(),
+  /**
+   * A rollback's revision (AI-1277). Cloud Run reports a revision's resolved per-platform digest,
+   * not the build's index digest a deploy records, so a rollback is matched by revision.
+   */
+  revision: z
+    .string()
+    .regex(/^[a-z][a-z0-9-]{0,99}$/)
+    .optional(),
 });
 export type DeploymentStartReport = z.infer<typeof DeploymentStartReport>;
 
