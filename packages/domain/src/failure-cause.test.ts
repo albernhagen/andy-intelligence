@@ -405,6 +405,23 @@ describe("classifyFailure (AI-653)", () => {
     ).toBe("sandbox_blocked");
   });
 
+  it("the sandbox check's own error text can't reclassify its failure", () => {
+    for (const text of [
+      "Disk quota exceeded",
+      "EACCES: permission denied, open '.git/index.lock'",
+      "bwrap: change was not pushed",
+      "API rate limit exceeded",
+      "error_max_turns",
+    ]) {
+      expect(
+        classifyFailure({
+          ...build,
+          error: `The sandbox check failed, so the agent did not run (a sandboxed Bash call could not write): the Bash call failed in the sandbox: ${text}`,
+        }).cause,
+      ).toBe("sandbox_blocked");
+    }
+  });
+
   it("the watchdog's deadline is a timeout", () => {
     expect(
       classifyFailure({ ...build, error: "the agent task passed its deadline", timedOut: true }),
