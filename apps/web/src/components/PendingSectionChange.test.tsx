@@ -65,4 +65,10 @@ describe("PendingSectionChange (AI-1289)", () => {
     render(<PendingSectionChange section={{ ...s, pending }} fold={fold} />);
     expect(screen.getByRole("button", { name: "Show changes" })).toBeTruthy();
   });
+
+  it("GivenACutSection_WhenShown_ThenOnlyTheFullTextShows", () => {
+    render(<PendingSectionChange section={section({ truncated: true })} fold={fold} />);
+    expect(screen.queryByRole("list", { name: "Changes to Users" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Show changes" })).toBeNull();
+  });
 });

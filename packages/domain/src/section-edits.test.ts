@@ -707,12 +707,14 @@ describe("SectionEditService", () => {
       await t.edits.propose("trl", "product.users", "Hikers, runners.");
       await t.edits.propose("trl", "product.goals", "Log every trail.");
       await t.edits.edit("trl", "product.glossary", "Trail: a path.", OWNER);
-      expect(await t.edits.settleReview("trl", "product", ["product.goals"])).toBe(1);
+      expect(await t.edits.settleReview("trl", "product", ["product.goals"])).toEqual([
+        "product.users",
+      ]);
       expect((await t.project()).pendingSectionChanges.map((c) => c.sectionId).sort()).toEqual([
         "product.glossary",
         "product.goals",
       ]);
-      expect(await t.edits.settleReview("trl", "architecture", [])).toBe(0);
+      expect(await t.edits.settleReview("trl", "architecture", [])).toEqual([]);
     });
 
     it("GivenAnOpenDocsPr_WhenSettled_ThenNothingIsDropped", async () => {
@@ -721,7 +723,34 @@ describe("SectionEditService", () => {
       const sent = await t.edits.send("trl", OWNER);
       if (sent.status !== "opened") throw new Error(sent.status);
       t.setPr(sent.pullRequest.number, "open");
-      expect(await t.edits.settleReview("trl", "product", [])).toBe(0);
+      expect(await t.edits.settleReview("trl", "product", [])).toEqual([]);
+    });
+
+    it("GivenAnOpenDocsPrAndMainMoved_WhenThePageIsRead_ThenTheStaleFixStaysShown", async () => {
+      const t = await setup();
+      await t.edits.propose("trl", "product.users", "Hikers, runners.");
+      const sent = await t.edits.send("trl", OWNER);
+      if (sent.status !== "opened") throw new Error(sent.status);
+      t.setPr(sent.pullRequest.number, "open");
+      t.host.files.set("docs/product/brief.md", BRIEF.replace("Hikers.", "Climbers."));
+      const view = await t.sections.read("trl", "product", OWNER);
+      if (!view.readable) throw new Error(view.problem);
+      expect(view.sections.find((s) => s.id === "product.users")?.pending?.markdown).toBe(
+        "Hikers, runners.",
+      );
+      expect((await t.project()).pendingSectionChanges).toHaveLength(1);
+    });
+
+    it("GivenAViewer_WhenThePageIsReadAfterMainMoved_ThenNothingIsDroppedOrShown", async () => {
+      const t = await setup();
+      await t.edits.propose("trl", "product.users", "Hikers, runners.");
+      t.host.files.set("docs/product/brief.md", BRIEF.replace("Hikers.", "Climbers."));
+      const view = await t.sections.read("trl", "product", "agent:run-1");
+      if (!view.readable) throw new Error(view.problem);
+      const users = view.sections.find((s) => s.id === "product.users");
+      expect(users?.pending).toBeNull();
+      expect(users?.pendingStale).toBeUndefined();
+      expect((await t.project()).pendingSectionChanges).toHaveLength(1);
     });
 
     it("GivenAReviewProposal_WhenOwnerDiscardsIt_ThenItIsGone", async () => {

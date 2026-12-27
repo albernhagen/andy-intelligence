@@ -417,7 +417,7 @@ describe("weekly system reviews (AI-588)", () => {
 
     it("GivenFindingsNamingSections_WhenItLands_ThenOneProposalPerOwnPageSectionWorstFirst", async () => {
       const propose = vi.fn(() => Promise.resolve(true));
-      const settleReview = vi.fn(() => Promise.resolve(0));
+      const settleReview = vi.fn((): Promise<readonly never[]> => Promise.resolve([]));
       weekly = make({ sections: { propose, settleReview } });
       service = new RunService(
         tracker,

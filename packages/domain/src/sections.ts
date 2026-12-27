@@ -285,7 +285,7 @@ export class SectionService {
         projectId: string,
         current: ReadonlyMap<SectionId, { markdown: string | null; truncated: boolean }>,
         readAt: number,
-      ): Promise<number>;
+      ): Promise<readonly SectionId[]>;
     } | null = null,
     /** AI-741: the project's last first-fill task, shown on both pages; absent: none shown. */
     private readonly firstFill: {
@@ -375,18 +375,21 @@ export class SectionService {
       read.map((s) => [s.id, { markdown: s.markdown, truncated: s.truncated }] as const),
     );
     const judged = (c: { at: string }) => Date.parse(c.at) <= readAt;
-    const dropped = new Set(
-      [...pending.values()]
-        .filter((c) => {
-          const now = current.get(c.sectionId);
-          return now !== undefined && judged(c) && dropOnRead(c, now.markdown, now.truncated);
-        })
-        .map((c) => c.sectionId),
+    // Hidden only once actually removed: while a docs PR is open, or a save holds the project, a
+    // stale fix stays shown (and can be discarded) until a later read drops it.
+    const stale = [...pending.values()].filter((c) => {
+      const now = current.get(c.sectionId);
+      return now !== undefined && judged(c) && dropOnRead(c, now.markdown, now.truncated);
+    });
+    const dropped = new Set<SectionId>(
+      stale.length > 0 && !project.docsPullRequest && this.edits?.dropStale
+        ? await this.edits.dropStale(
+            project.id,
+            new Map([...current].filter(([id]) => stale.some((c) => c.sectionId === id))),
+            readAt,
+          )
+        : [],
     );
-    if (dropped.size > 0 && this.edits?.dropStale) {
-      const stale = new Map([...current].filter(([id]) => dropped.has(id)));
-      await this.edits.dropStale(project.id, stale, readAt);
-    }
     return read.map((sec) => {
       const change = dropped.has(sec.id) ? null : (pending.get(sec.id) ?? null);
       const stale =

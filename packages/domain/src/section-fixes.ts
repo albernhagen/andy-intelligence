@@ -165,5 +165,5 @@ export interface ReviewFixStore {
     projectId: string,
     page: SectionPage,
     proposed: readonly SectionId[],
-  ): Promise<number>;
+  ): Promise<readonly SectionId[]>;
 }

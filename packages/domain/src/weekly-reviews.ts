@@ -620,7 +620,7 @@ export class WeeklyReviewService {
     // AI-1289: a section this run no longer finds out of date loses its old fix, so the inbox
     // only ever shows what the latest review proposes.
     if (type === "product" || type === "architecture") {
-      await sections.settleReview?.(projectId, type, [...seen]).catch(() => 0);
+      await sections.settleReview?.(projectId, type, [...seen]).catch(() => []);
     }
     return stored;
   }

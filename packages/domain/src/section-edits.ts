@@ -297,14 +297,14 @@ export class SectionEditService {
 
   /**
    * AI-1289: after a weekly review of `page` stored its fixes, drops that page's earlier review
-   * fixes it did not propose again: the review no longer finds the section out of date. Waits
-   * while a docs PR is open (it may hold them). Never throws; returns how many were dropped.
+   * fixes it did not propose again: the review no longer finds the section out of date. Never
+   * throws; returns the sections dropped.
    */
   async settleReview(
     projectId: string,
     page: SectionPage,
     proposed: readonly SectionId[],
-  ): Promise<number> {
+  ): Promise<SectionId[]> {
     return this.dropReviewFixes(
       projectId,
       (c) => SECTIONS[c.sectionId].page === page && !proposed.includes(c.sectionId),
@@ -315,17 +315,15 @@ export class SectionEditService {
   /**
    * AI-1289: drops review fixes the page read found stale: the section changed on the default
    * branch since the fix was written, or already holds it (`dropOnRead`). `current` is each
-   * section's text as the read shows it, read at `readAt`. An owner's or a chat's change is never
-   * dropped here.
-   * Skipped while a change is being saved or a docs PR is open. Never throws.
+   * section's text as the read shows it, read at `readAt`; a fix stored after it is never judged by
+   * it. An owner's or a chat's change is never dropped here. Never throws; returns the sections
+   * dropped.
    */
   async dropStale(
     projectId: string,
     current: ReadonlyMap<SectionId, { markdown: string | null; truncated: boolean }>,
-    /** When `current` was read (ms): a fix stored after it was never compared with it. */
     readAt: number,
-  ): Promise<number> {
-    if (this.busy.has(projectId)) return 0;
+  ): Promise<SectionId[]> {
     return this.dropReviewFixes(
       projectId,
       (c) => {
@@ -336,31 +334,30 @@ export class SectionEditService {
     );
   }
 
+  /**
+   * Removes the review fixes `drop` picks. Never takes the project's lock, so a read or a review
+   * never makes an owner's save fail: it skips while a change is being saved or a docs PR is open
+   * (the PR may hold them), and writes right after reading, like `clearMerged`.
+   */
   private async dropReviewFixes(
     projectId: string,
     drop: (c: PendingSectionChange) => boolean,
     why: string,
-  ): Promise<number> {
+  ): Promise<SectionId[]> {
+    if (this.busy.has(projectId)) return [];
     try {
-      return await this.exclusive(projectId, async () => {
-        const project = await this.tracker.getProject(projectId);
-        if (!project || project.docsPullRequest) return 0;
-        const gone = project.pendingSectionChanges.filter((c) => c.source === "review" && drop(c));
-        if (gone.length === 0) return 0;
-        const pendingSectionChanges = project.pendingSectionChanges.filter(
-          (c) => !gone.includes(c),
-        );
-        await this.tracker.updateProject(projectId, { pendingSectionChanges });
-        log("INFO", "review fixes dropped", {
-          projectId,
-          why,
-          sections: gone.map((c) => c.sectionId),
-        });
-        return gone.length;
-      });
+      const project = await this.tracker.getProject(projectId);
+      if (!project || project.docsPullRequest || this.busy.has(projectId)) return [];
+      const gone = project.pendingSectionChanges.filter((c) => c.source === "review" && drop(c));
+      if (gone.length === 0) return [];
+      const pendingSectionChanges = project.pendingSectionChanges.filter((c) => !gone.includes(c));
+      await this.tracker.updateProject(projectId, { pendingSectionChanges });
+      const sections = gone.map((c) => c.sectionId);
+      log("INFO", "review fixes dropped", { projectId, why, sections });
+      return sections;
     } catch (err) {
       log("WARNING", "review fixes not dropped", { projectId, error: errorText(err) });
-      return 0;
+      return [];
     }
   }
 
@@ -462,6 +459,8 @@ export class SectionEditService {
           markdown: draft.markdown,
           source: "first_fill",
           at,
+          // AI-1289: drafted only for an empty section, so it replaces nothing.
+          base: null,
         });
       }
       if (added.length === 0) return { stored: [], skipped };

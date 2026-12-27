@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { SectionView } from "@andy/contracts";
 import { diffCounts, lineDiff } from "@andy/domain";
 import { Markdown } from "@/components/Markdown";
@@ -22,11 +22,14 @@ export function PendingSectionChange({
 }) {
   const change = s.pending;
   // The diff is against what the default branch holds now: what sending would replace.
-  const lines = lineDiff(s.markdown, change.markdown);
+  const lines = useMemo(() => lineDiff(s.markdown, change.markdown), [s.markdown, change.markdown]);
   const { added, removed } = diffCounts(lines);
-  const [view, setView] = useState<"changes" | "full">(
+  // A cut read would show false removals at its end, so only the full text shows then.
+  const canDiff = !s.truncated;
+  const [chosen, setView] = useState<"changes" | "full">(
     change.base === undefined ? "full" : "changes",
   );
+  const view = canDiff ? chosen : "full";
   return (
     <div className="space-y-2">
       {change.source === "review" && change.reason && (
@@ -39,19 +42,21 @@ export function PendingSectionChange({
           {DOC_COPY.pendingStale}
         </p>
       )}
-      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-        <span>{DOC_COPY.diffCounts(added, removed)}</span>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="h-11 px-2 sm:h-8"
-          aria-pressed={view === "full"}
-          onClick={() => setView(view === "changes" ? "full" : "changes")}
-        >
-          {view === "changes" ? DOC_COPY.showFull : DOC_COPY.showChanges}
-        </Button>
-      </div>
+      {canDiff && (
+        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <span>{DOC_COPY.diffCounts(added, removed)}</span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-11 px-2 sm:h-8"
+            aria-pressed={view === "full"}
+            onClick={() => setView(view === "changes" ? "full" : "changes")}
+          >
+            {view === "changes" ? DOC_COPY.showFull : DOC_COPY.showChanges}
+          </Button>
+        </div>
+      )}
       {view === "changes" ? (
         <DiffLines lines={lines} title={s.title} />
       ) : (
