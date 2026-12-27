@@ -11,7 +11,7 @@ AI-1280, before build agents may edit workflows (AI-1281, ADR-0612). Today any j
 
 ## Decision
 
-- **`terraform-plan.yml`'s job names the `plan` environment.** The `TF_VAR_*` secrets move into it (Andy's hand step, `docs/runbooks/plan-environment.md`).
+- **`terraform-plan.yml`'s job names the `plan` environment.** The `TF_VAR_*` secrets move into it. `pnpm plan-env` does Andy's part (`docs/runbooks/plan-environment.md`): it creates the environment, copies the secrets from his local `terraform.tfvars`, enables the App rule, deletes the repo copies once main's workflow names `plan`, then applies `infra/bootstrap`. Managed repos have no CI plan identity, so the platform has nothing to do for them.
 - **The plan identity accepts only the `plan` environment's jobs.** The bootstrap pool maps `attribute.plan_env` to `yes` when the token's `sub` is `repo:<this repo>:environment:plan`, and `tf_plan`'s binding names `attribute.plan_env/yes`. This uses the same pattern as project-env's `preview_check` (ADR-0386).
 - **`plan` joins `GATED_ENVIRONMENTS`,** and Andy lists the App's secrets check as its protection rule. The check opens it to `main` and to same-repo PRs that change no protected path. Before, every same-repo PR got these credentials, so the rule only takes them from a PR that changes a workflow.
 - **`ANTHROPIC_API_KEY` lives only in the `agent` environment,** never as a repo secret (the runbook checks for one and removes it).
