@@ -141,6 +141,8 @@ export const AUTOPILOT_ASK_TEXT: Record<AutopilotAskReason, string> = {
     "Its task stopped at the usage limit; Autopilot starts it again once, when the quota reading shows the limit reset, unless you do first.",
   timed_out:
     "Its build timed out on both attempts, so it is likely too big. Auto-refine is off: refine it to narrow or split it, or turn auto-refine on.",
+  has_open_pr:
+    "Its PR is open, so its merge moves it on; the no-PR flag was out of date and Autopilot cleared it.",
   paused:
     "The project is paused, so nothing starts or moves there until you resume it (Settings → Automation).",
   fresh_build_once:

@@ -225,6 +225,8 @@ export const AutopilotAskReason = z.enum([
   "acted_already",
   /** The project is paused: Autopilot starts nothing there, and Do all neither (AI-925). */
   "paused",
+  /** A "no PR" flag whose ticket's linked PR is open: cleared, left for the merge (AI-1327). */
+  "has_open_pr",
   /** Autopilot recomputed this epic's stage once in the last 24 hours (AI-865). */
   "recomputed_once",
   /** A task that failed on the usage limit waits until the quota reading shows it reset (AI-869). */
