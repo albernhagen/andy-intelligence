@@ -19,7 +19,6 @@ import {
   type ProposedEslintLayer,
   type Run,
   type RunStore,
-  type SectionId,
   type SystemReviewRun,
   type SystemReviewSource,
   type SystemReviewStore,
@@ -32,7 +31,7 @@ import { DomainError } from "./errors";
 import { milestoneDone, milestoneEpics } from "./milestones";
 import { requireCan } from "./permissions";
 import type { SectionEditService } from "./section-edits";
-import { SECTIONS, sectionsOf } from "./sections";
+import { findingEvidence, proposeSectionFixes } from "./review-section-fixes";
 import { scopeAuditRun } from "./merged-pr-audit";
 
 /**
@@ -301,7 +300,7 @@ export function weeklyReviewRun(input: {
       id: `${input.type}-${i + 1}`,
       severity: f.severity,
       title: f.title,
-      evidence: f.evidence,
+      evidence: findingEvidence(input.type, f),
       status: "open",
       ticketKey: null,
       reason: null,
@@ -594,44 +593,6 @@ export class WeeklyReviewService {
   }
 
   /**
-   * AI-778: each finding that names a section of the review's own page (architecture review:
-   * architecture sections; product review: product ones) with a proposed edit becomes a pending
-   * change on it. Worst findings first, one per section, so the worst finding's text wins. Review
-   * text is untrusted data: capped by the contract, stored only as a pending change Andy must
-   * send. AI-1289: then the page's earlier review fixes this review did not propose again are
-   * dropped. Never throws. Returns how many were stored.
-   */
-  private async proposeEdits(
-    projectId: string,
-    type: WeeklyReviewType,
-    output: WeeklyReviewOutput,
-  ): Promise<number> {
-    const sections = this.deps.sections;
-    // Only the product and architecture reviews have pages of sections.
-    if (!sections || output.notApplicable || (type !== "product" && type !== "architecture"))
-      return 0;
-    const seen = new Set<SectionId>();
-    let stored = 0;
-    for (const f of worstFirst(output.findings)) {
-      const { section, proposedEdit } = f;
-      if (!section || !proposedEdit || seen.has(section) || SECTIONS[section].page !== type)
-        continue;
-      seen.add(section);
-      try {
-        if (await sections.propose(projectId, section, proposedEdit, f.title)) stored++;
-      } catch (err) {
-        log("WARNING", "section proposal failed", { projectId, section, error: errorText(err) });
-      }
-    }
-    try {
-      await sections.pruneReviewFixes(projectId, sectionsOf(type), seen);
-    } catch (err) {
-      log("WARNING", "review fixes not pruned", { projectId, error: errorText(err) });
-    }
-    return stored;
-  }
-
-  /**
    * AI-1068: each open finding of a merged-PR audit run becomes a ticket in Ideas, worst first (the
    * run stores them so). At most the run's findings (WEEKLY_REVIEW_FINDINGS_MAX per result). One
    * that fails stays open on the Reviews page for Andy to decide (logged). Never throws. Returns
@@ -704,7 +665,9 @@ export class WeeklyReviewService {
         ? scopeAuditRun(built, run, await this.deps.store.list(run.projectId, 100))
         : built,
     );
-    const proposed = await this.proposeEdits(run.projectId, type, checked.data);
+    const proposed = this.deps.sections
+      ? await proposeSectionFixes(this.deps.sections, run.projectId, type, checked.data)
+      : 0;
     const filed = type === "audit" ? await this.fileFindings(stored) : 0;
     await this.proposeLayers(run.projectId, type, checked.data);
     // AI-943: Autopilot files the run's high and critical findings; it never throws.
