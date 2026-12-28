@@ -224,6 +224,25 @@ export class FirestoreWorkTracker implements WorkTracker {
         .filter((t) => filter.milestoneId === undefined || t.milestoneId === filter.milestoneId)
         .sort((a, b) => compareRanks(a.rank, b.rank));
     }
+    // AI-1286: tickets one key blocks, by one array-contains filter (automatic single-field
+    // index); few, so the other filters apply in memory.
+    if (filter.blockedBy !== undefined) {
+      const key = filter.blockedBy;
+      const snap = await query
+        .where("blockedBy", "array-contains", key)
+        .limit(TICKET_LIST_READ_MAX)
+        .get();
+      const found = capped("listTickets.blockedBy", snap, TICKET_LIST_READ_MAX, projectId);
+      return found
+        .filter((t) => t.blockedBy.includes(key))
+        .filter((t) => filter.stage === undefined || t.stage === filter.stage)
+        .filter((t) => filter.archived === undefined || t.archived === filter.archived)
+        .filter(
+          (t) => filter.needsAttention === undefined || t.needsAttention === filter.needsAttention,
+        )
+        .filter((t) => filter.parentId === undefined || t.parentId === filter.parentId)
+        .sort((a, b) => compareRanks(a.rank, b.rank));
+    }
     // AI-899: queued starts, the same single-field inequality (on `queuedAt`); few, so the
     // other filters apply in memory.
     if (filter.queued) {

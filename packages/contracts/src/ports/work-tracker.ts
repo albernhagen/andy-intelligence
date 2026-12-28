@@ -351,6 +351,12 @@ export const TicketFilter = z.object({
    * milestones-in-order rule). Only top-level epics hold one, so callers still check the type.
    */
   milestoneId: MilestoneId.optional(),
+  /**
+   * Only tickets whose `blockedBy` holds this key (AI-1286: the held hand-off steps a closed
+   * ticket may release), read by one array-contains filter without the rest of the project; the
+   * other filters apply in memory then.
+   */
+  blockedBy: z.string().min(1).max(100).optional(),
 });
 export type TicketFilter = z.infer<typeof TicketFilter>;
 

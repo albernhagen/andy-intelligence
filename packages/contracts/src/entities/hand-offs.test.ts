@@ -19,7 +19,8 @@ describe("hand-offs (AI-989)", () => {
     expect(h.maxItems).toBe(HAND_OFF_LIMITS.max);
     expect(h.items.properties.step.maxLength).toBe(HAND_OFF_LIMITS.step);
     expect(h.items.properties.why.maxLength).toBe(HAND_OFF_LIMITS.why);
-    expect(h.items.required).toEqual(["step", "onlyAndy", "why", "decision"]);
+    expect(h.items.required).toEqual(["step", "onlyAndy", "why", "decision", "waitsOn"]);
+    expect(h.items.properties.waitsOn.maxItems).toBe(HAND_OFF_LIMITS.waitsOn);
     const d = h.items.properties.decision;
     expect(d.properties.question.maxLength).toBe(DRAFT_QUESTION_LIMITS.question);
     expect(d.properties.context.maxLength).toBe(QUESTION_FORMAT_LIMITS.context);
@@ -132,6 +133,43 @@ describe("hand-offs (AI-989)", () => {
     it("GivenADecisionOnAPlatformStep_WhenRead_ThenItIsDropped", () => {
       expect(step(decision, false).decision).toBeUndefined();
     });
+  });
+});
+
+describe("AI-1286: the tickets a step waits for", () => {
+  const read = (waitsOn: unknown, more: Record<string, unknown> = {}) =>
+    handOffsOf([{ step: "Set the key", onlyAndy: true, why: "", waitsOn, ...more }])[0]!;
+
+  it("GivenKeysInAnyCase_WhenRead_ThenTheyAreUpperCasedOnceEachAndCapped", () => {
+    expect(read(["medi-197", "MEDI-197", " MEDI-1 ", "MEDI-2", "MEDI-3"]).waitsOn).toEqual([
+      "MEDI-197",
+      "MEDI-1",
+      "MEDI-2",
+    ]);
+  });
+
+  it("GivenValuesThatAreNoKeys_WhenRead_ThenTheyAreIgnored", () => {
+    expect(read(["first deploy", 7, "MEDI-"]).waitsOn).toBeUndefined();
+    expect(read("MEDI-197").waitsOn).toBeUndefined();
+  });
+
+  it("GivenAPlatformStep_WhenRead_ThenItsWaitIsDropped", () => {
+    expect(read(["MEDI-197"], { onlyAndy: false }).waitsOn).toBeUndefined();
+  });
+
+  it("GivenADecision_WhenRead_ThenItsWaitIsDroppedSoItIsAskedAtOnce", () => {
+    const decision = {
+      question: "Which region?",
+      context: "",
+      options: [
+        { label: "US", consequence: "Nearer.", effect: "build" },
+        { label: "EU", consequence: "Further.", effect: "close" },
+      ],
+      recommendation: null,
+    };
+    const step = read(["MEDI-197"], { decision });
+    expect(step.decision).toBeDefined();
+    expect(step.waitsOn).toBeUndefined();
   });
 });
 
