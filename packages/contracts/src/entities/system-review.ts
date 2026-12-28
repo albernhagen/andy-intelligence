@@ -2,7 +2,7 @@ import { z } from "zod";
 import { Id, Timestamp, type RunStep } from "./common";
 import { MilestoneId } from "./milestone";
 import { ReviewFindingSeverity } from "./review-finding";
-import { SECTION_EDIT_MAX_CHARS, SectionId } from "./sections";
+import { SECTION_EDIT_MAX_CHARS, SectionId, SectionPath } from "./sections";
 
 /**
  * System review record (AI-583, ADR-0218): every review of a project's state (architecture,
@@ -331,6 +331,13 @@ export const WeeklyReviewOutput = z.object({
          */
         section: SectionId.nullable().optional(),
         proposedEdit: z.string().trim().min(1).max(SECTION_EDIT_MAX_CHARS).nullable().optional(),
+        /**
+         * AI-1298: with `section`, the path under `docs/` of a doc that already covers it (e.g.
+         * `docs/architecture/overview.md#components`). The finding then proposes a
+         * `docs/sections.json` entry pointing the section there, never a copy of the text:
+         * `proposedEdit` is ignored.
+         */
+        mapTo: SectionPath.nullable().optional(),
         /**
          * AI-1068: the merged-PR audit names the merged ticket a finding is about; its ticket
          * links to it. Other types leave it out.

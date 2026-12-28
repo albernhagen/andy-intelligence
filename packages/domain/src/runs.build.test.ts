@@ -253,6 +253,35 @@ describe("RunService build runs", () => {
     expect(comment?.body).toContain(`Pull request: ${REPO.url}/pull/9`);
   });
 
+  it("AI-1262: GivenABuildCancelledByHand_WhenReported_ThenItEndsCancelledAndTheTicketGoesToIdeasWithNoRetryOrFix", async () => {
+    const failed = vi.fn(async () => "AI-900");
+    service.setPlatformFixer({ failed, closed: async () => {}, requested: async () => "AI-900" });
+    const { ticket, run } = await started();
+    expect(await report(run, { status: "cancelled", summary: "cancelled" })).toBe("recorded");
+    expect(await runs.get(run.id)).toMatchObject({ status: "cancelled", failure: null });
+    expect(await runs.listForTicket(projectId, ticket.id)).toHaveLength(1);
+    expect(failed).not.toHaveBeenCalled();
+    const after = (await tracker.getTicket(projectId, ticket.id))!;
+    expect(after).toMatchObject({
+      stage: "backlog",
+      upNextRank: null,
+      needsAttention: false,
+      sentBackReason: expect.stringContaining("cancelled by hand"),
+    });
+  });
+
+  it("AI-1262: GivenACancelledBuildWhoseTicketAlreadyMovedOn_WhenReported_ThenTheTicketStays", async () => {
+    const { ticket, run } = await started();
+    await tracker.updateTicket(
+      projectId,
+      ticket.id,
+      { stage: { to: "done", reason: null } },
+      "andy",
+    );
+    await report(run, { status: "cancelled", summary: "cancelled" });
+    expect((await tracker.getTicket(projectId, ticket.id))!.stage).toBe("done");
+  });
+
   it("GivenAPullRequestInAnotherRepo_WhenReported_ThenItIsDroppedAndTheRunFails", async () => {
     const { ticket, run } = await started();
     await report(run, { pullRequest: "https://github.com/evil/repo/pull/1" });

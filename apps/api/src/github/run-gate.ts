@@ -1,5 +1,5 @@
 import type { CodeHost, Project } from "@andy/contracts";
-import { judgeRunGate } from "@andy/domain";
+import { judgeRunGate, type RunGateDecision, type RunGateRequest } from "@andy/domain";
 import { toRunGateDelivery, WebhookPayloadError } from "@andy/github";
 
 export { RUN_GATE_EVENT } from "@andy/github";
@@ -29,6 +29,33 @@ function parseJson(raw: string): unknown {
   }
 }
 
+/**
+ * Judges one waiting run with `judgeRunGate` and posts the answer. Shared by the webhook and the
+ * sweep (AI-1276). `answered` is false when nothing was posted: already answered, an unknown run,
+ * or no App connection. Throws when the post fails. Adds the decision to `fields` for the log.
+ */
+export async function answerRunGate(
+  host: CodeHost,
+  request: RunGateRequest,
+  fields: Record<string, unknown>,
+): Promise<{ decision: RunGateDecision; answered: boolean }> {
+  const decision = await judgeRunGate(host, request);
+  Object.assign(fields, {
+    runId: request.runId,
+    environment: request.environment,
+    approved: decision.approved,
+    reason: decision.reason,
+  });
+  const answered = await host.answerRunGate(
+    request.repo,
+    request.runId,
+    request.environment,
+    decision.approved,
+    `Andy Intelligence secrets check: ${decision.reason}`,
+  );
+  return { decision, answered };
+}
+
 export async function answerRunGateDelivery(
   host: CodeHost,
   repos: { projectFor(repo: string): Promise<Project | null> },
@@ -52,24 +79,11 @@ export async function answerRunGateDelivery(
     });
     return { status: 202, body: { result: "ignored", reason: "repo" } };
   }
-  const decision = await judgeRunGate(host, delivery);
-  const fields = {
-    deliveryId,
-    repo: delivery.repo,
-    runId: delivery.runId,
-    environment: delivery.environment,
-    approved: decision.approved,
-    reason: decision.reason,
-  };
+  const fields: Record<string, unknown> = { deliveryId, repo: delivery.repo };
   let answered: boolean;
+  let decision: RunGateDecision;
   try {
-    answered = await host.answerRunGate(
-      delivery.repo,
-      delivery.runId,
-      delivery.environment,
-      decision.approved,
-      `Andy Intelligence secrets check: ${decision.reason}`,
-    );
+    ({ decision, answered } = await answerRunGate(host, delivery, fields));
   } catch (err) {
     // GitHub redelivers on a 5xx answer, so a failed post is retried.
     log("WARNING", "secrets check answer failed", { ...fields, error: String(err) });

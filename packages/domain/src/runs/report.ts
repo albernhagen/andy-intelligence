@@ -16,6 +16,7 @@ import {
   type SyncRunRecord,
 } from "@andy/contracts";
 import { fileHandOffs } from "./hand-offs";
+import { stopCancelledBuild } from "./hand-cancel";
 import { needsYouReasonOf, systemReasonOf } from "../needs-you-reason";
 import { classifyFailure } from "../failure-cause";
 import { mergedPrSentence } from "../conflict-source";
@@ -54,7 +55,7 @@ export abstract class RunReports extends RunWatchdog {
       await this.closeSpend(run, result.usage ?? null);
       return "duplicate";
     }
-    if (result.status === "cancelled") return this.recordCancelled(run);
+    if (result.status === "cancelled") return this.recordCancelled(run, result.usage ?? null);
     if (run.evalCase) return this.reportEval(run, result);
     const at = this.now().toISOString();
     let status: "succeeded" | "failed" = result.status;
@@ -447,10 +448,14 @@ export abstract class RunReports extends RunWatchdog {
   }
 
   /**
-   * A run its executor stopped on its own: ended `cancelled`,
-   * never retried or flagged. Usually the cancel already ended it and the report is a duplicate.
+   * A run whose workflow run was cancelled (by hand in GitHub Actions, AI-1262): ended
+   * `cancelled`, never retried, flagged or given a platform fix; a build's ticket goes to Ideas
+   * (`stopCancelledBuild`). A platform cancel already ended it, so its report is a duplicate.
    */
-  protected async recordCancelled(run: Run): Promise<"recorded" | "duplicate"> {
+  protected async recordCancelled(
+    run: Run,
+    usage: RunResult["usage"] | null = null,
+  ): Promise<"recorded" | "duplicate"> {
     const at = this.now().toISOString();
     try {
       await this.runs.update(
@@ -463,7 +468,8 @@ export abstract class RunReports extends RunWatchdog {
       throw err;
     }
     log("WARNING", "run reported cancelled", { runId: run.id });
-    await this.closeSpend(run);
+    await this.closeSpend(run, usage);
+    await stopCancelledBuild(this.tracker, run);
     await this.runEnded(run);
     return "recorded";
   }

@@ -392,7 +392,7 @@ jobs:
           }
           case "$CREDENTIAL" in
             subscription) [ "$HAS_OAUTH_TOKEN" = true ] || fail "credential=subscription but CLAUDE_CODE_OAUTH_TOKEN is empty (neither the agent environment nor the repo secret holds it)" ;;
-            api_key) [ "$HAS_API_KEY" = true ] || fail "credential=api_key but ANTHROPIC_API_KEY is empty (neither the agent environment nor the repo secret holds it)" ;;
+            api_key) [ "$HAS_API_KEY" = true ] || fail "credential=api_key but ANTHROPIC_API_KEY is empty: add it to the agent environment (runbook agent-environment.md step 3)" ;;
             *) fail "credential must be subscription or api_key" ;;
           esac
 
@@ -1438,7 +1438,7 @@ jobs:
           }
           case "$CREDENTIAL" in
             subscription) [ "$HAS_OAUTH_TOKEN" = true ] || fail "credential=subscription but CLAUDE_CODE_OAUTH_TOKEN is empty (neither the preview-check environment nor the repo secret holds it)" ;;
-            api_key) [ "$HAS_API_KEY" = true ] || fail "credential=api_key but ANTHROPIC_API_KEY is empty (neither the preview-check environment nor the repo secret holds it)" ;;
+            api_key) [ "$HAS_API_KEY" = true ] || fail "credential=api_key but ANTHROPIC_API_KEY is empty: add it to the preview-check environment (runbook preview-check.md step 3)" ;;
             *) fail "credential must be subscription or api_key" ;;
           esac
 
@@ -1816,8 +1816,22 @@ jobs:
           PROFILE="$RUNNER_TEMP/platform/platform/executor/profile.json" CODEOWNERS="$codeowners" \
             node "$RUNNER_TEMP/platform/scripts/executor-publish.mjs" fix
 
-  report:
+  # AI-1262: runs only when the workflow run itself was cancelled (Cancel workflow in Actions), so
+  # the report says `cancelled` and the control plane just ends the task: no retry, no Needs-you,
+  # no "Fix platform" ticket. A job GitHub cancelled on its own (a runner shutdown, AI-1252) or a
+  # step timeout leaves the run going, so this job is skipped and the report says `failed`.
+  run_cancelled:
     needs: [context, agent, preview, publish]
+    if: cancelled()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Note the cancelled run
+        run: echo "The workflow run was cancelled; the report ends the task as cancelled."
+
+  report:
+    needs: [context, agent, preview, publish, run_cancelled]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -1833,6 +1847,7 @@ jobs:
           AGENT_RESULT: ${{ needs.context.outputs.step == 'preview-check' && needs.preview.result || needs.agent.result }}
           CREDENTIAL_ERROR: ${{ needs.agent.outputs.credential_error || needs.preview.outputs.credential_error }}
           PUBLISH_RESULT: ${{ needs.publish.result }}
+          RUN_CANCELLED: ${{ needs.run_cancelled.result == 'success' }}
           CHANGE_ERROR: ${{ needs.agent.outputs.change_error }}
           PUBLISH_ERROR: ${{ needs.publish.outputs.error }}
           BRANCH: ${{ needs.publish.outputs.branch }}
@@ -1865,7 +1880,11 @@ jobs:
           # branch and the commit pushed (headSha).
           # AI-652: the executor's own reason also goes as `executorError`, which the control plane
           # stores as the run's error and Needs-you reason (a build's summary is the agent's own).
-          if [ -n "$CHANGE_ERROR" ]; then
+          # AI-1262: a cancelled workflow run ends the task cancelled, whatever each job got to (its
+          # usage is kept); the failure reasons below would file a platform fix for nothing.
+          if [ "$RUN_CANCELLED" = true ]; then
+            jq -c '.status = "cancelled" | .summary = "The workflow run was cancelled in GitHub Actions." | del(.platformFailure, .executorError, .output)' "$body" > "$body.tmp" && mv "$body.tmp" "$body"
+          elif [ -n "$CHANGE_ERROR" ]; then
             jq -c '.status = "failed" | .executorError = (env.CHANGE_ERROR | .[:1000]) | .summary = (env.CHANGE_ERROR + "\n\n" + (.summary // ""))' "$body" > "$body.tmp" && mv "$body.tmp" "$body"
           elif [ "$PUBLISH_RESULT" = failure ] || [ "$PUBLISH_RESULT" = cancelled ]; then
             jq -c '("The publish job " + env.PUBLISH_RESULT + ": the change was not pushed or no PR was opened" + (if env.PUBLISH_ERROR == "" then "." else " (" + env.PUBLISH_ERROR + ")." end)) as $why | .status = "failed" | .executorError = ($why | .[:1000]) | .summary = ($why + "\n\n" + (.summary // ""))' "$body" > "$body.tmp" && mv "$body.tmp" "$body"

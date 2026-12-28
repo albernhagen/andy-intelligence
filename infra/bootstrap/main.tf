@@ -85,8 +85,11 @@ resource "google_iam_workload_identity_pool_provider" "github" {
     "attribute.ref"              = "assertion.ref"
     # AI-1280: "yes" only for a job that names the `plan` environment, which the App's secrets
     # check opens to main and to PRs that change no workflow (ADR-0596). Built from `sub`, which
-    # every token carries, like project-env's preview_check (ADR-0386).
-    "attribute.plan_env" = "assertion.sub == 'repo:${local.repo_full_name}:environment:plan' ? 'yes' : 'no'"
+    # every token carries. AI-1314: repos made after 15 July 2026 get GitHub's immutable subject
+    # (`repo:owner@<id>/repo@<id>:environment:plan`). Compare the whole subject in either
+    # format, never a suffix: a PR job could name its own unguarded environment ending in
+    # `:environment:plan`. The ids come from the token's own repository id claims.
+    "attribute.plan_env" = "assertion.sub == 'repo:${local.repo_full_name}:environment:plan' || assertion.sub == 'repo:${var.github_owner}@' + assertion.repository_owner_id + '/${var.github_repo}@' + assertion.repository_id + ':environment:plan' ? 'yes' : 'no'"
   }
 
   # Only tokens minted for this one repository can federate.
