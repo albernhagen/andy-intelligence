@@ -21,7 +21,7 @@ import { isNonSessionOwnerTicket, isOwnerTicket } from "./pr-owner-tickets";
 import type { PlatformFixes } from "./platform-fixes";
 import { isPlatformUpdateBug } from "./platform-update-prs";
 import type { RunService } from "./runs";
-import type { SyncRuns } from "./sync-runs";
+import { isSyncBranch, type SyncRuns } from "./sync-runs";
 import { isSessionHeld } from "./worker";
 
 /**
@@ -326,7 +326,7 @@ export class StallRepair {
       return refused("an agent PR gets no update from main here", true);
     }
     // A PR no update from main may take is Andy's to settle: a platform fix can't change it.
-    const blocked = updateBlock(project, pr);
+    const blocked = updateBlock(pr);
     if (blocked) return refused(blocked, true);
     const run = await this.deps.syncs.updateOwnedPr(project, ticket, pr);
     return run
@@ -430,13 +430,18 @@ function repoOfLink(project: Project, url: string): string | undefined {
   );
 }
 
-/** Why `SyncRuns.updateOwnedPr` will never take this PR, in words, else null (AI-1329). */
-function updateBlock(project: Project, pr: PullRequest): string | null {
+/**
+ * Why `SyncRuns.updateOwnedPr` will never take this PR, in words, else null (AI-1329). Mirrors
+ * `isSessionPr` (`sync-runs.ts`) with a reason per condition. A paused project or one with builds
+ * off never reaches here: `project()` returns first, so those need no reason.
+ */
+function updateBlock(pr: PullRequest): string | null {
   if (pr.state !== "open") return `PR #${pr.number} isn't open`;
   if (pr.draft) return `PR #${pr.number} is a draft: take it out of draft`;
   if (pr.fromFork) return `PR #${pr.number} is from a fork`;
   if (!pr.intoDefaultBranch) return `PR #${pr.number} is not into the default branch`;
-  if (!project.buildEnabled) return "builds are off for this project";
-  if (project.paused) return "this project is paused";
+  if (!isSyncBranch(pr.headRef)) {
+    return `PR #${pr.number}'s branch ${pr.headRef} isn't a session branch (KEY-1/name or claude/name)`;
+  }
   return null;
 }

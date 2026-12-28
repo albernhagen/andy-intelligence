@@ -525,6 +525,8 @@ describe("stall repair", () => {
   });
 
   it.each([
+    [{ state: "closed" }, "isn't open"],
+    [{ headRef: "feature/x" }, "isn't a session branch"],
     [{ draft: true }, "a draft"],
     [{ fromFork: true }, "from a fork"],
     [{ intoDefaultBranch: false }, "not into the default branch"],
@@ -552,6 +554,17 @@ describe("stall repair", () => {
       expect(action?.note).toContain(words);
     },
   );
+
+  it("GivenAnEligiblePrTheUpdateRefuses_WhenRepaired_ThenAPlatformFixIsStillFiled", async () => {
+    updatePr.mockResolvedValue(null);
+    const t = await ticket("ready_for_review");
+    await linkPr(t, 12);
+    await stalled([found(t, 12)]);
+    await repair.project(await project());
+    expect(updatePr).toHaveBeenCalledOnce();
+    expect(fileFix).toHaveBeenCalledOnce();
+    expect(await actionOf(t)).toMatchObject({ kind: "filed", fixKey: "AI-900" });
+  });
 
   it("GivenATicketWhoseNewestTaskWasARefine_WhenItsStepIsPicked_ThenItIsARefine", () => {
     expect(stallStep({ stage: "in_progress", prNumber: null }, [{ step: "refine" }])).toBe(
