@@ -37,11 +37,16 @@ export function oldestFirst(a: Run, b: Run): number {
 
 /**
  * The executor's helper calls per step on top of the agent (claude-executor.yml): build's
- * sandbox check, and sync's sandbox check and checks run. Each runs under
+ * sandbox check, sync's sandbox check and checks run, and integrate's sandbox check (AI-1307). Each runs under
  * HELPER_CALL_BUDGET_MICRO_USD on the API key, so a pay_per_use run's agent gets its
  * reservation less these, and its settled cost counts them in full (AI-260).
  */
-export const HELPER_CALLS: Partial<Record<RunStep, number>> = { build: 1, sync: 2, fix: 2 };
+export const HELPER_CALLS: Partial<Record<RunStep, number>> = {
+  build: 1,
+  sync: 2,
+  fix: 2,
+  integrate: 1,
+};
 export const HELPER_CALL_BUDGET_MICRO_USD = 250_000;
 export const helperAllowance = (step: RunStep) =>
   (HELPER_CALLS[step] ?? 0) * HELPER_CALL_BUDGET_MICRO_USD;

@@ -25,6 +25,10 @@
 // step with a sandbox, each such rule is also anchored at every match in the checkout (scanned
 // before the agent), and an Edit rule with no glob at the checkout root even when absent.
 //
+// AI-1307: the integrate step runs its e2e command in build's own sandbox (`sandboxFrom`), and is
+// refused without its own entry or with one that lets the agent edit, search the web or leave the
+// sandbox (integrateProblems).
+//
 // AI-964 (ADR-0405): the same scan adds the public registries the checkout's stack needs (Go,
 // PyPI, container images) to the sandbox's network allowlist; see STACK_REGISTRIES.
 import {
@@ -235,6 +239,108 @@ function requirePreviewStep(profile, step, previewHost) {
   if (!isPublicHost(previewHost)) throw new Error(`the ${step} step needs --preview-host <host>`);
 }
 
+/**
+ * AI-1307 (R-AI-857): the integrator runs the project's e2e command in a shell. It starts with no
+ * click from Andy, so its entry must keep that shell in the build sandbox and give it no other
+ * way to change or reach anything; integrateProblems refuses a loosened entry.
+ */
+export const INTEGRATE_STEP = "integrate";
+
+/** The tools an integrate task never gets: edits, the web and subagents. */
+export const INTEGRATE_DENIED = [
+  "Edit",
+  "Write",
+  "MultiEdit",
+  "NotebookEdit",
+  "WebFetch",
+  "WebSearch",
+  "Task",
+];
+
+/** The tools an integrate task may be allowed, Bash only through the sandbox. */
+const INTEGRATE_ALLOWED = new Set(["Read", "Glob", "Grep", "Bash"]);
+
+/**
+ * Why the built settings are unsafe for an integrate task, or [] when they hold: every tool in
+ * INTEGRATE_DENIED denied, nothing allowed but INTEGRATE_ALLOWED, Bash held in a sandbox that
+ * can't be skipped, with nothing excluded, a strict network allowlist and the credential scrub.
+ */
+export function integrateProblems(settings) {
+  const sandbox = settings.sandbox ?? {};
+  return [
+    ...integrateToolProblems(settings.permissions ?? {}),
+    ...heldSandboxProblems(sandbox),
+    ...scrubProblems(sandbox),
+  ];
+}
+
+/** Every INTEGRATE_DENIED tool denied; nothing allowed beyond INTEGRATE_ALLOWED. */
+function integrateToolProblems({ allow = [], deny = [] }) {
+  const denied = new Set(deny);
+  const problems = INTEGRATE_DENIED.filter((tool) => !denied.has(tool)).map(
+    (tool) => `${tool} is not denied`,
+  );
+  const extra = allow.filter((rule) => !INTEGRATE_ALLOWED.has(rule));
+  if (extra.length > 0) problems.push(`it allows more than Read, Glob, Grep and Bash: ${extra}`);
+  return problems;
+}
+
+/** Bash held in a sandbox that can't be skipped, nothing excluded, a strict network allowlist. */
+function heldSandboxProblems(sandbox) {
+  const problems = [];
+  const held = sandbox.enabled && sandbox.failIfUnavailable;
+  if (!held || sandbox.allowUnsandboxedCommands !== false) {
+    problems.push("Bash is not held in the sandbox");
+  }
+  const excluded = sandbox.excludedCommands ?? [];
+  if (!Array.isArray(excluded) || excluded.length > 0) {
+    problems.push("commands are excluded from the sandbox");
+  }
+  const network = sandbox.network ?? {};
+  if (!network.strictAllowlist || !network.allowManagedDomainsOnly) {
+    problems.push("the sandbox's network isn't a strict allowlist");
+  }
+  return problems;
+}
+
+/** Every INTEGRATE_SCRUBBED credential denied to sandboxed commands. */
+function scrubProblems(sandbox) {
+  const envVars = sandbox.credentials?.envVars ?? [];
+  const scrubbed = new Set(envVars.filter((v) => v.mode === "deny").map((v) => v.name));
+  const unscrubbed = INTEGRATE_SCRUBBED.filter((name) => !scrubbed.has(name));
+  return unscrubbed.length > 0 ? [`credentials not denied: ${unscrubbed.join(", ")}`] : [];
+}
+
+/** The credentials the integrate sandbox must deny, at least: the model's and GitHub's. */
+const INTEGRATE_SCRUBBED = [
+  "CLAUDE_CODE_OAUTH_TOKEN",
+  "ANTHROPIC_API_KEY",
+  "GITHUB_TOKEN",
+  "GH_TOKEN",
+  "ACTIONS_RUNTIME_TOKEN",
+  "ACTIONS_ID_TOKEN_REQUEST_TOKEN",
+];
+
+/** The steps whose built settings are checked before use: preview-check and integrate. */
+function requireSafeStep(step, settings, previewHost) {
+  if (step === PREVIEW_CHECK_STEP) requireSafePreview(settings, previewHost);
+  if (step === INTEGRATE_STEP) requireSafeIntegrate(settings);
+}
+
+function requireSafeIntegrate(settings) {
+  const problems = integrateProblems(settings);
+  if (problems.length > 0) {
+    throw new Error(`unsafe ${INTEGRATE_STEP} profile: ${problems.join("; ")}`);
+  }
+}
+
+/** A step that must never fall back to `unlistedStep`: its own entry holds its shell. */
+function requireOwnEntry(profile, step) {
+  if (!Object.hasOwn(profile.steps, step)) {
+    throw new Error(`the ${step} step needs its own entry in the profile`);
+  }
+}
+
 /** The steps that edit the checkout: never read-only by default, and refused without their rules. */
 export const WRITE_STEPS = new Set(["build", "sync", "fix", "improve"]);
 
@@ -387,12 +493,27 @@ function withStackRegistries(sandbox, entries) {
   sandbox.network.allowedDomains = [...new Set([...allowed, ...stackRegistryHosts(entries)])];
 }
 
+/**
+ * A step's `sandboxFrom` names another step whose sandbox it runs in, so the two can't drift
+ * (AI-1307: integrate runs in build's). That step must have its own sandbox, not borrow one.
+ */
+function withSandboxFrom(profile, stepRules) {
+  if (!Object.hasOwn(stepRules, "sandboxFrom")) return stepRules;
+  const { sandboxFrom, ...rules } = stepRules;
+  const source = Object.hasOwn(profile.steps, sandboxFrom) ? profile.steps[sandboxFrom] : null;
+  if (!source?.sandbox || Object.hasOwn(rules, "sandbox")) {
+    throw new Error(`sandboxFrom "${sandboxFrom}" names no step with a sandbox of its own`);
+  }
+  return { ...rules, sandbox: JSON.parse(JSON.stringify(source.sandbox)) };
+}
+
 /** The step's own rules (or its alias's, or `unlistedStep`'s) with its hosts filled in. */
 function stepRulesFor(profile, step, { verifyHost, previewHost }) {
   if (step === PREVIEW_CHECK_STEP) requirePreviewStep(profile, step, previewHost);
+  if (step === INTEGRATE_STEP) requireOwnEntry(profile, step);
   const rulesFor = Object.hasOwn(STEP_ALIASES, step) ? STEP_ALIASES[step] : step;
   const found = Object.hasOwn(profile.steps, rulesFor)
-    ? profile.steps[rulesFor]
+    ? withSandboxFrom(profile, profile.steps[rulesFor])
     : unlistedRules(profile, step);
   return withPreviewHost(withVerifyHost(found, verifyHost), previewHost);
 }
@@ -432,7 +553,7 @@ export function buildProfile({
       ...anchored,
     ]),
   ];
-  if (preview) requireSafePreview(settings, previewHost);
+  requireSafeStep(step, settings, previewHost);
   return settings;
 }
 

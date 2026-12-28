@@ -462,6 +462,93 @@ describe("buildProfile: the preview-check step (AI-878, ADR-0424)", () => {
   });
 });
 
+describe("buildProfile: the integrate step (AI-1307, R-AI-857)", () => {
+  const entry = profile.steps.integrate;
+  const { integrate: _omitted, ...stepsWithout } = profile.steps;
+  const integrate = (e = entry, codeowners = "/infra/ @andy", scanEntries = []) =>
+    buildProfile({
+      profile: { ...profile, steps: { ...profile.steps, integrate: e } },
+      step: "integrate",
+      codeowners,
+      root: ROOT,
+      scan: () => ({ entries: scanEntries, tracked: new Set() }),
+    });
+
+  it("GivenTheProfilesEntry_WhenBuilt_ThenBashRunsInBuildsOwnSandbox", () => {
+    const settings = integrate(entry, "", [{ path: "go.mod", dir: false }]);
+    const built = buildProfile({
+      profile,
+      step: "build",
+      root: ROOT,
+      scan: () => ({ entries: [{ path: "go.mod", dir: false }], tracked: new Set() }),
+    });
+    expect(settings.sandbox).toEqual(built.sandbox);
+    expect(settings.sandbox).toMatchObject({
+      enabled: true,
+      failIfUnavailable: true,
+      allowUnsandboxedCommands: false,
+    });
+    expect(settings.permissions.allow).toContain("Bash");
+  });
+
+  it("GivenTheProfilesEntry_WhenBuilt_ThenEditsWebAndSubagentsAreDenied", () => {
+    const { allow, deny } = integrate().permissions;
+    for (const tool of [
+      "Edit",
+      "Write",
+      "MultiEdit",
+      "NotebookEdit",
+      "WebFetch",
+      "WebSearch",
+      "Task",
+    ]) {
+      expect(deny).toContain(tool);
+      expect(allow).not.toContain(tool);
+    }
+  });
+
+  it("GivenCodeowners_WhenBuilt_ThenOwnedPathsStayEditDenied", () => {
+    expect(integrate().permissions.deny).toContain(`Edit(/${ROOT}/infra/**)`);
+  });
+
+  it("GivenNoIntegrateEntry_WhenBuilt_ThenThrowsRatherThanRunReadOnly", () => {
+    expect(() =>
+      buildProfile({ profile: { ...profile, steps: stepsWithout }, step: "integrate", root: ROOT }),
+    ).toThrow(/needs its own entry/);
+  });
+
+  it("GivenASandboxFromWithNoSandbox_WhenBuilt_ThenThrows", () => {
+    expect(() => integrate({ ...entry, sandboxFrom: "refine" })).toThrow(/sandboxFrom/);
+    expect(() => integrate({ ...entry, sandboxFrom: "nope" })).toThrow(/sandboxFrom/);
+  });
+
+  it("GivenALoosenedIntegrateEntry_WhenBuilt_ThenThrows", () => {
+    const { sandboxFrom: _from, ...withoutSandbox } = entry;
+    const buildSandbox = profile.steps.build.sandbox;
+    const own = (sandbox) => ({ ...withoutSandbox, sandbox });
+    const loosened = [
+      { ...entry, deny: entry.deny.filter((t) => t !== "Edit") },
+      { ...entry, deny: entry.deny.filter((t) => t !== "Write") },
+      { ...entry, deny: entry.deny.filter((t) => t !== "WebFetch") },
+      { ...entry, deny: entry.deny.filter((t) => t !== "Task") },
+      { ...entry, allow: [...entry.allow, "Edit"] },
+      { ...entry, allow: [...entry.allow, "WebFetch(domain:example.com)"] },
+      withoutSandbox,
+      own({ ...buildSandbox, allowUnsandboxedCommands: true }),
+      own({ ...buildSandbox, failIfUnavailable: false }),
+      own({ ...buildSandbox, excludedCommands: ["pnpm"] }),
+      own({ ...buildSandbox, network: { ...buildSandbox.network, strictAllowlist: false } }),
+      own({
+        ...buildSandbox,
+        credentials: {
+          envVars: buildSandbox.credentials.envVars.filter((v) => v.name !== "GITHUB_TOKEN"),
+        },
+      }),
+    ];
+    for (const e of loosened) expect(() => integrate(e)).toThrow(/unsafe integrate/);
+  });
+});
+
 describe("codeownersPatterns", () => {
   it("GivenCommentsBlanksAndOwnerlessLines_WhenParsed_ThenOnlyOwnedPatterns", () => {
     const text = "# owners\n\n*.js @a @b\n/docs/ @org/team # inline\nunowned.txt\n  \n";
