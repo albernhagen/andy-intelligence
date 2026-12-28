@@ -15,9 +15,9 @@
  * procedural; `infra/**` here covers the first.
  */
 export const KEPT_PATHS: readonly string[] = [
-  // Who merges.
-  "AGENTS.md",
-  "CLAUDE.md",
+  // Who merges. AI-1326: agent rules files in any folder, not just the root.
+  "**/AGENTS.md",
+  "**/CLAUDE.md",
   "packages/domain/src/merge-*",
   // What judges a PR.
   "**/.github/**",

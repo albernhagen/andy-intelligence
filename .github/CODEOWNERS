@@ -8,8 +8,8 @@
 # auto-merges one (ARCHITECTURE §4.5). No `*` line: it would require approval on every PR.
 
 # Who merges.
-/AGENTS.md @albernhagen
-/CLAUDE.md @albernhagen
+**/AGENTS.md @albernhagen
+**/CLAUDE.md @albernhagen
 /packages/domain/src/merge-* @albernhagen
 
 # What judges a PR.
