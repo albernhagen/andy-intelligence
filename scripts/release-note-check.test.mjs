@@ -92,11 +92,12 @@ describe("title (AI-1309)", () => {
     expect(result.lines.every((l) => !l.includes("\n"))).toBe(true);
   });
 
-  // AI-1310 removes this skip once the App files a ticket for each PR it opens.
+  // AI-1310: the App files a ticket for each PR it opens, so bot authors are checked too.
   it.each([{ login: "andy-intelligence-control[bot]" }, { login: "x", type: "Bot" }])(
-    "GivenABotAuthor%o_WhenChecked_ThenTheTitleIsNotChecked",
+    "GivenABotAuthor%o_WhenTheTitleHasNoKey_ThenFails",
     (user) => {
-      expect(check(event(GOOD, { title: "Platform files update", user })).ok).toBe(true);
+      expect(check(event(GOOD, { title: "Platform files update", user })).ok).toBe(false);
+      expect(check(event(GOOD, { title: "AI-9: Platform files update", user })).ok).toBe(true);
     },
   );
 });

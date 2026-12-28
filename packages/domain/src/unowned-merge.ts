@@ -11,7 +11,8 @@ import type {
 } from "@andy/contracts";
 import { isImproveBranch } from "./improve-prs";
 import { ticketKeyFor } from "./pull-requests";
-import { isOwnerTicketFor, unownedKind } from "./unowned-prs";
+import { isOwnerTicketFor } from "./pr-owner-tickets";
+import { unownedKind } from "./unowned-prs";
 import { isNewer, manifestBumps, versionNumbers } from "./unowned-prs-supersede";
 
 /**

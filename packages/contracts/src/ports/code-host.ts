@@ -119,6 +119,12 @@ export interface CodeHost {
     number: number,
     draft: boolean,
   ): Promise<"written" | "unchanged" | "missing">;
+  /**
+   * AI-1310: sets the title of an open PR the App opened (the `release-note` check wants its
+   * ticket key first). False when the repo or PR isn't known, the PR isn't open, or the App didn't
+   * open it. Optional: hosts without it leave titles as they are.
+   */
+  retitlePullRequest?(fullName: string, number: number, title: string): Promise<boolean>;
   /** Empty and complete when the repo isn't known. */
   listChangedFiles(fullName: string, number: number): Promise<Listing<ChangedFile>>;
   /**

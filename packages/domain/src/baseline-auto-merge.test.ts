@@ -22,6 +22,7 @@ const listed = (over: Partial<OpenPullRequest> = {}): Listing<OpenPullRequest> =
       headRef: BRANCH,
       headSha: "a".repeat(40),
       bodyFirstLine: "",
+      title: "AI-5: Platform files update",
       author: APP,
       authorKind: "app",
       createdAt: "2026-12-20T00:00:00.000Z",

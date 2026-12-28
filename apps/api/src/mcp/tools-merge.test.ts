@@ -755,6 +755,7 @@ describe("baseline update PRs merge on their own (AI-978)", () => {
           headRef: BRANCH,
           headSha: HEAD,
           bodyFirstLine: "_Release note_",
+          title: "AI-7: Platform files update",
           author: APP,
           authorKind: "app",
           createdAt: "2026-12-20T00:00:00.000Z",

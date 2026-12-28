@@ -31,7 +31,7 @@ import { repoOfPullRequestUrl } from "./pull-request-sweep";
 import { SyncFlags } from "./sync-flag-clearer";
 import { requestUpdateFromMain } from "./sync-update-request";
 import { noLongerConflicts } from "./sync-flags";
-import { isNonSessionOwnerTicket } from "./unowned-prs";
+import { isNonSessionOwnerTicket } from "./pr-owner-tickets";
 
 /**
  * Sync runs (AI-72, ADR-0083, ADR-0047 "Open PRs fall behind main"). When a project's default

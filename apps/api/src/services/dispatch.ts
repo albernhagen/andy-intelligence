@@ -1,4 +1,5 @@
 import {
+  AppPrTickets,
   autopilotPassSoon,
   dispatchSoon,
   DeployFixes,
@@ -24,7 +25,8 @@ export type RunsContext = WeeklyContext & ReturnType<typeof runServices>;
  * default branch (the gate's and merge_pr's) is serialised per repo across instances; and the
  * fixes a red main, a failed deploy or an unowned PR files.
  */
-export function mergeServices({ deps, late, now, host, runs, syncer, fixer }: RunsContext) {
+export function mergeServices(c: RunsContext) {
+  const { deps, late, now, host, runs, syncer, fixer, connection } = c;
   const mergeQueues = deps.mergeQueues ?? new InMemoryMergeQueueStore();
   // AI-615: the ticket service is built later; the fixers read it when a fix is due.
   const tickets = () => late.service;
@@ -50,6 +52,8 @@ export function mergeServices({ deps, late, now, host, runs, syncer, fixer }: Ru
   const unownedPrs = host
     ? new UnownedPullRequests(host, deps.tracker, tickets, runs, syncer, now)
     : null;
+  // AI-1310 (ADR-0631): every PR the App opens gets its own ticket, whose key starts its title.
+  connection?.fileAppPrTicketsWith(new AppPrTickets(deps.tracker, tickets));
   // AI-220: MCP `merge_pr`, through the connected host with the gate's findings source.
   const merges = new PullRequestMerger(
     deps.tracker,

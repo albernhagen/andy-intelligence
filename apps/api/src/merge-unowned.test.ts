@@ -60,6 +60,7 @@ async function setup(mode: MergeMode | null = "all-clean", to = "^3.24.0") {
     headRef: BRANCH,
     headSha: HEAD,
     bodyFirstLine: "Bumps zod.",
+    title: "Bump zod",
     author: DEPENDABOT_LOGIN,
     authorKind: "bot" as const,
     createdAt: "2026-12-20T00:00:00.000Z",
