@@ -25,7 +25,7 @@ Runs use repo secret `CLAUDE_CODE_OAUTH_TOKEN` (your subscription; set on 2026-1
 gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo albernhagen/andy-intelligence
 ```
 
-To use a capped API key instead: add secret `ANTHROPIC_API_KEY` and set `claude-sub` to `pay_per_use` in `PROVIDER_BILLING` (`packages/domain/src/provider-billing.ts`, one PR). The run then dispatches with `credential: api_key`.
+To use a capped API key instead: add `ANTHROPIC_API_KEY` to the `agent` environment (and `preview-check`, where it exists), never as a repo secret (`agent-environment.md` step 3), and set `claude-sub` to `pay_per_use` in `PROVIDER_BILLING` (`packages/domain/src/provider-billing.ts`, one PR). The run then dispatches with `credential: api_key`.
 
 ## 3. Start an agent task (done-when demo 1)
 
