@@ -36,7 +36,7 @@ import { FixedWindowLimiter } from "./mcp/rate-limit";
 import { baselineHold } from "./merge-baseline";
 import { deferralOf } from "./merge-deferral";
 import type { MergePrResult } from "./merge-result";
-import { mergeRecord, modeOf, namedTicketOf, recordedTicketOf } from "./merge-record";
+import { judgedTicketOf, mergeRecord, modeOf, recordedTicketOf } from "./merge-record";
 import {
   UNOWNED_CONFLICT,
   UnownedMergeCap,
@@ -380,7 +380,7 @@ export class PullRequestMerger {
     if (!this.conflicts) return false;
     const found = await this.queuedPr(repo, entry);
     if ("gone" in found || found.pr.headSha !== headSha) return false;
-    const ticket = await namedTicketOf(this.tracker, found.project, found.pr);
+    const { named: ticket } = await judgedTicketOf(this.tracker, found.project, found.pr);
     if (!ticket) return false;
     const resolving = await this.conflicts.resolveQueuedConflict(
       found.project,
@@ -442,7 +442,7 @@ export class PullRequestMerger {
   /** The verdict for the PR's head, judged on the default branch's current tip. */
   private async evaluate(project: Project, repo: string, pr: PullRequest, ownerApproval = false) {
     const host = this.host!;
-    const ticket = await namedTicketOf(this.tracker, project, pr);
+    const { named, ticket } = await judgedTicketOf(this.tracker, project, pr);
     const [files, required, checks, baseSha, deferral] = await Promise.all([
       host.listChangedFiles(repo, pr.number),
       host.listRequiredChecks(repo, pr.baseRef),
@@ -463,9 +463,12 @@ export class PullRequestMerger {
     const { owner, hold } =
       ticket || baseline
         ? { owner: null, hold: null }
-        : await unownedSubject({ host, tracker: this.tracker }, project, repo, pr, checks);
+        : await unownedSubject({ host, tracker: this.tracker }, project, repo, pr, {
+            checks,
+            closed: named,
+          });
     if (hold?.checks && !gateReasons.includes(hold.checks)) gateReasons.push(hold.checks);
-    const subject = ticket ?? owner;
+    const subject = ticket ?? owner ?? named; // AI-1266: a closed one, with no follow-up yet
     const mode = await modeOf(this.tracker, project, subject);
     const judgedVerdict = mergeVerdict(
       {

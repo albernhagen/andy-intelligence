@@ -23,7 +23,7 @@ Procedure for product discovery (ADR-0145): before a project has a brief, take o
    - **Cheapest test:** the smallest thing that would prove or kill the idea in days, with its pass mark.
 5. **Go or no-go.** Read back the four steps in five lines or fewer, then ask Andy: go, no-go, or run the cheapest test first? Record his answer and his reason in his words. Don't argue past his decision.
 6. **Brief answers.** On go: draft the brief answers discovery settled (`idea`, `problem`, `users`, `business`; ids from `onboard.md`), each one plain line, and confirm each with Andy. Leave out any he hasn't settled. On no-go or test-first: leave the table empty.
-7. **Record.** Write `docs/product/discovery.md` in the template below, on a branch `discovery/<short-name>` in the project's repo, and open a PR (`gh pr create`) titled `Discovery: <idea>`. Andy merges it. No repo yet: give Andy the file to keep and open the PR once the repo exists.
+7. **Record.** Write `docs/product/discovery.md` in the template below, on a branch `discovery/<short-name>` in the project's repo, and open a PR (`gh pr create`) titled `<KEY>: Discovery: <idea>`, `<KEY>` being the discovery's ticket (every PR title starts with one). Andy merges it. No repo yet: give Andy the file to keep and open the PR once the repo exists.
 
 ## Template
 

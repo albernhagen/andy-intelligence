@@ -13,7 +13,13 @@
  * Baseline files are not reformatted: they are copies of the source repo's files (drift is an
  * exact comparison, ADR-0192), checked there by Prettier and ESLint before they ship.
  */
-import type { BaselineProposal, CodeHost, DocsCommit, FileProposal } from "@andy/contracts";
+import type {
+  BaselineProposal,
+  CodeHost,
+  DocsCommit,
+  FileProposal,
+  ProposedPullRequest,
+} from "@andy/contracts";
 import { ensurePrFormat } from "@andy/domain";
 import { basename, matchesGlob } from "node:path";
 import { format, type Options } from "prettier";
@@ -264,13 +270,23 @@ export function prepareBaselineProposal(proposal: BaselineProposal): BaselinePro
   return { ...proposal, body: ensurePrFormat(proposal.title, proposal.body) };
 }
 
-/** Runs the pre-PR step, then opens the PR on `host`. */
-export async function proposeFileChecked(host: CodeHost, fullName: string, proposal: FileProposal) {
+/**
+ * Runs the pre-PR step, then opens the PR through `open` (default: on `host`). AI-1310: the
+ * connection's `open` puts the PR's ticket key first in the title, after the description is
+ * formatted from the plain title, so the key never lands in the description's first line.
+ */
+export async function proposeFileChecked(
+  host: CodeHost,
+  fullName: string,
+  proposal: FileProposal,
+  open: (p: FileProposal) => Promise<ProposedPullRequest | null> = (p) =>
+    host.proposeFile(fullName, p),
+) {
   const repo = await host.getRepo(fullName);
   const config = repo
     ? await repoPrettierOptions((p) => host.readFile(fullName, p, repo.defaultBranch))
     : {};
-  return host.proposeFile(fullName, await prepareFileProposal(proposal, config));
+  return open(await prepareFileProposal(proposal, config));
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {

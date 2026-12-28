@@ -163,6 +163,30 @@ export class PullsHost extends ChecksHost {
     return "written";
   }
 
+  /** AI-1310: one read and at most one write; only an open PR the App itself opened. */
+  async retitlePullRequest(fullName: string, number: number, title: string): Promise<boolean> {
+    const client = await this.repoClient(fullName);
+    if (!client) return false;
+    const res = await this.notFoundAsNull(() =>
+      client.octokit.request("GET /repos/{owner}/{repo}/pulls/{pull_number}", {
+        ...client.repo,
+        pull_number: number,
+      }),
+    );
+    const app = `${this.credentials.slug}[bot]`.toLowerCase();
+    if (!res || res.data.state !== "open" || res.data.user.login.toLowerCase() !== app) {
+      return false;
+    }
+    const next = title.slice(0, 256);
+    if (res.data.title === next) return true;
+    await client.octokit.request("PATCH /repos/{owner}/{repo}/pulls/{pull_number}", {
+      ...client.repo,
+      pull_number: number,
+      title: next,
+    });
+    return true;
+  }
+
   /**
    * AI-881: GitHub's REST API can't change a PR's draft state, so this uses the GraphQL
    * mutations `convertPullRequestToDraft` and `markPullRequestReadyForReview` on its node ID.
@@ -347,6 +371,7 @@ export class PullsHost extends ChecksHost {
           headRef: pr.head.ref,
           headSha: pr.head.sha,
           bodyFirstLine: descriptionFirstLine(pr.body),
+          title: pr.title.slice(0, 256),
           author: login.slice(0, 100),
           authorKind: kind,
           createdAt: new Date(pr.created_at).toISOString(),

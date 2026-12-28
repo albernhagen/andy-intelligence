@@ -5,6 +5,7 @@ import { expectShellLoaded } from "./shell";
 import type { ProjectRoadmap, RoadmapCounts, RoadmapEpic } from "@andy/domain";
 import { expectPageFits } from "./phone";
 import { cancelDrag, holdMidDrag } from "./drag";
+import { expectTextContrast } from "./contrast";
 
 /**
  * AI-202: M4.26: Roadmap screen. No write path sets an epic's milestone before AI-304, so the
@@ -320,11 +321,10 @@ test("roadmap: milestone status is one menu", async ({ page }) => {
   await page.keyboard.press("Escape");
 });
 
-test("roadmap: milestones with one expanded, parked dimmed, no milestone last", async ({
-  page,
-}) => {
+test("roadmap: milestones with one expanded, a parked one, no milestone last", async ({ page }) => {
   await open(page);
   await expect(page).toShowScreen("roadmap.png", { fullPage: true });
+  await expectTextContrast(page);
 });
 
 /** AI-536: the milestone being worked shows what runs, the open questions and Andy's one move. */

@@ -5,20 +5,33 @@ import type {
   Project,
   PullRequest,
   RequiredCheck,
-  Stage,
   Ticket,
   WorkTracker,
 } from "@andy/contracts";
 import { fixSteps, flagUnreadable, readBotFixContext } from "./bot-fix-context";
 import type { BotFixContext, RedPr } from "./bot-fix-context";
-import { RETIRE_BRANCH_PREFIX, RULES_BRANCH_PREFIX } from "./config-proposals-pr";
+import { RULES_BRANCH_PREFIX } from "./config-proposals-pr";
 import { SAFE_REPO, fixesToday, repoLine, safeChecks, startFixBuild } from "./main-fixes";
 import { flagForAndy, systemReasonOf } from "./needs-you-reason";
+import {
+  BOT_FIX_PREFIX,
+  UNOWNED_PREFIX,
+  CLOSED_STAGES,
+  OWNER_STAGES,
+  isAnyBotFixFor,
+  isBotFixTicketFor,
+  isOpenOwnerFor,
+  ownedPrNumber,
+  prLine,
+  retitleAppPrs,
+} from "./pr-owner-tickets";
+import { hasTitleKey } from "./pr-title";
 import { ticketKeyFor } from "./pull-requests";
 import type { RunService } from "./runs";
 import { checksState, type ChecksState } from "./unowned-pr-checks";
 import type { SyncRuns } from "./sync-runs";
 import type { TicketService } from "./tickets";
+import { closedKeysFor, followsNote, unownedKind, type UnownedKind } from "./unowned-kind";
 import { offerClean, type OfferUnowned } from "./unowned-offer";
 import { unownedNote, type UnownedRecommendation } from "./unowned-recommend";
 import { closeSuperseded, patchReads, supersessionOrNull } from "./unowned-prs-supersede";
@@ -33,6 +46,9 @@ import { closeSuperseded, patchReads, supersessionOrNull } from "./unowned-prs-s
  * first line of its description name no ticket key of the project, and it is not a build's
  * `agent/` branch. Only three kinds count: another bot's (Dependabot), the App's own, and a
  * Claude session's `claude/<name>` branch with no ticket. A person's other PRs are theirs.
+ * AI-1266: a session PR (a person's `claude/` or `<KEY>/` branch) whose named ticket is already
+ * Done or Cancelled counts as a session's too; its owner ticket is the PR's follow-up, naming the
+ * closed ticket, which is never reopened or moved.
  *
  * - Each one gets an owner ticket on the first sweep that reads it (AI-990): assigned to the
  *   agent, linked to the PR and moved to Ready for review, where the PR waits like any other.
@@ -100,21 +116,14 @@ export const MAX_REPOS = 5;
 export const RULES_RED_FOR_MS = 24 * 60 * 60_000;
 /** PRs closed per project per run: config proposals and superseded PRs together (ADR-0191). */
 export const MAX_CLOSES = 3;
-
-export const BOT_FIX_PREFIX = "Fix bot PR #";
-export const UNOWNED_PREFIX = "Unowned PR #";
-const CLOSED = new Set(["done", "cancelled"]);
 /** Plain author logins and branch names only reach a ticket. */
 const SAFE_LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})(?:\[bot\])?$/;
 const SAFE_BRANCH = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/;
-const SESSION_BRANCH = /^claude\//;
-
-export type UnownedKind = "bot" | "app" | "session";
 
 const who: Record<UnownedKind, string> = {
   bot: "a bot",
   app: "the Andy Intelligence App",
-  session: "a Claude session",
+  session: "a Claude session", // SESSION_OPENER
 };
 
 function log(severity: "INFO" | "WARNING", message: string, fields: object = {}) {
@@ -130,58 +139,6 @@ const errorText = (err: unknown) =>
  */
 export const getsFix = (pr: Pick<OpenPullRequest, "headRef">, kind: UnownedKind) =>
   !(kind === "app" && pr.headRef.startsWith(RULES_BRANCH_PREFIX));
-
-/** The PR's kind when no ticket owns it and it is one this rule acts on; null otherwise. */
-export function unownedKind(projectKey: string, pr: OpenPullRequest): UnownedKind | null {
-  if (pr.draft || pr.fromFork || pr.headRef.startsWith("agent/")) return null;
-  // AI-947: a retire or revert PR on a measured rule waits for Andy's merge, never the queue.
-  if (pr.headRef.startsWith(RETIRE_BRANCH_PREFIX)) return null;
-  if (ticketKeyFor(projectKey, { headRef: pr.headRef, bodyFirstLine: pr.bodyFirstLine })) {
-    return null;
-  }
-  if (pr.authorKind === "app") return "app";
-  if (pr.authorKind === "bot") return "bot";
-  return SESSION_BRANCH.test(pr.headRef) ? "session" : null;
-}
-
-/** `#N` in `repo`: the line a filed ticket carries so a later run finds it. */
-export const prLine = (repo: string, number: number) => `PR: ${repo.toLowerCase()}#${number}`;
-
-const forPr = (t: Pick<Ticket, "title" | "body">, prefix: string, repo: string, n: number) =>
-  t.title.startsWith(`${prefix}${n}`) &&
-  t.title.charAt(`${prefix}${n}`.length) === ":" &&
-  t.body.includes(prLine(repo, n));
-
-/** An unowned PR's fix ticket for PR `n` of `repo` (the title keeps "bot" from AI-730). */
-export const isBotFixTicketFor = (t: Pick<Ticket, "title" | "body">, repo: string, n: number) =>
-  forPr(t, BOT_FIX_PREFIX, repo, n);
-
-/** The ticket that owns PR `n` of `repo`. */
-export const isOwnerTicketFor = (t: Pick<Ticket, "title" | "body">, repo: string, n: number) =>
-  forPr(t, UNOWNED_PREFIX, repo, n);
-
-/**
- * An owner ticket for a PR no update from main can act on: a bot's or the App's (their branches
- * are never sync branches). Session PR scans skip these so they don't spend their read cap.
- */
-export const isNonSessionOwnerTicket = (t: Pick<Ticket, "title">) =>
-  t.title.startsWith(UNOWNED_PREFIX) && !t.title.endsWith(`: opened by ${who.session}`);
-
-/** AI-1147: the stages an open owner ticket can be in, most likely first. */
-const OWNER_STAGES = [
-  "ready_for_review",
-  "in_progress",
-  "ready",
-  "backlog",
-  "verifying",
-] as const satisfies readonly Stage[];
-
-/** The open ticket that owns PR `n` of `repo`, in any stage short of Done and Cancelled. */
-const isOpenOwnerFor = (t: Ticket, repo: string, n: number) =>
-  !t.archived && !CLOSED.has(t.stage) && isOwnerTicketFor(t, repo, n);
-
-const isAnyBotFixFor = (t: Pick<Ticket, "title" | "body">, repo: string) =>
-  t.title.startsWith(BOT_FIX_PREFIX) && t.body.includes(repoLine(repo));
 
 const safeLogin = (login: string) => (SAFE_LOGIN.test(login) ? login : "a bot");
 /** Who opened the PR, in plain words: a bot's plain login, else its kind. */
@@ -232,12 +189,19 @@ export function waitingNote(
  * The ticket that owns an unowned PR: the agent's (AI-990), with links only. Filed in Backlog,
  * then moved to Ready for review once linked (`fileOwner`).
  */
-export function ownerTicket(repo: string, pr: OpenPullRequest, kind: UnownedKind): NewTicket {
+export function ownerTicket(
+  repo: string,
+  pr: OpenPullRequest,
+  kind: UnownedKind,
+  follows: string | null = null,
+): NewTicket {
   return {
     type: "chore",
     title: `${UNOWNED_PREFIX}${pr.number}: opened by ${openedBy(pr, kind)}`,
     body: [
       `No ticket owned PR #${pr.number} (${pr.url}), opened by ${openedBy(pr, kind)} on ${safeBranch(pr.headRef)}, so the control plane filed this one to own it (AI-730, AI-990). The platform works the PR from here: an update from main when a session's PR conflicts, a fix ticket when a required check stays red. It closes itself when the PR merges or closes.`,
+      // AI-1266: a session PR naming a ticket already Done or Cancelled: this is its follow-up.
+      ...(follows ? [followsNote(pr.number, follows)] : []),
       repoLine(repo),
       prLine(repo, pr.number),
     ].join("\n\n"),
@@ -317,6 +281,8 @@ export interface UnownedSweepResult {
   closed: number[];
   /** PRs offered to the merge queue and queued or merged (AI-992). */
   offered: number[];
+  /** AI-1310: App PRs whose title got their ticket key. */
+  retitled: number[];
 }
 
 export class UnownedPullRequests {
@@ -336,6 +302,7 @@ export class UnownedPullRequests {
       | "mergeChangesNothing"
       | "listChangedPatches"
       | "checkLog"
+      | "retitlePullRequest"
     >,
     private readonly tracker: Pick<
       WorkTracker,
@@ -407,6 +374,7 @@ export class UnownedPullRequests {
       settled: [],
       closed: [],
       offered: [],
+      retitled: [],
     };
     const now = this.now();
     let tickets: Ticket[] | null = null;
@@ -420,8 +388,10 @@ export class UnownedPullRequests {
       if (!listing) continue;
       result.repos++;
       const open = new Set(listing.items.map((p) => p.number));
+      // AI-1266: the project's Done and Cancelled keys, read only when a session PR names a key.
+      const closed = await closedKeysFor(project.key, listing.items, allTickets);
       const unowned = listing.items
-        .map((pr) => ({ pr, kind: unownedKind(project.key, pr) }))
+        .map((pr) => ({ pr, kind: unownedKind(project.key, pr, closed) }))
         .filter((u): u is { pr: OpenPullRequest; kind: UnownedKind } => u.kind !== null)
         .filter((u) => now.getTime() - Date.parse(u.pr.createdAt) >= RED_FOR_MS)
         // Oldest first: the longest wait is settled first when the caps bite.
@@ -434,8 +404,7 @@ export class UnownedPullRequests {
       // complete list), which also catches a missed close delivery.
       if (listing.complete) {
         for (const t of await allTickets()) {
-          if (!t.title.startsWith(UNOWNED_PREFIX)) continue;
-          const n = Number(/^Unowned PR #(\d{1,9}):/.exec(t.title)?.[1]);
+          const n = ownedPrNumber(t, repo);
           if (!n || open.has(n) || !isOpenOwnerFor(t, repo, n)) continue;
           const pr = await this.host.getPullRequest(repo, n);
           if (!pr || pr.state === "open") continue;
@@ -443,6 +412,19 @@ export class UnownedPullRequests {
           result.settled.push(t.key);
         }
       }
+      // AI-1310: an App PR whose title names no ticket gets its ticket's key (the title check).
+      const ownerOf = async (pr: OpenPullRequest) => {
+        const all = await allTickets();
+        const found = all.find((t) => isOpenOwnerFor(t, repo, pr.number));
+        if (found || filed >= MAX_NEW_TICKETS || unownedKind(project.key, pr) !== "app")
+          return found ?? null;
+        filed++;
+        result.owned.push(pr.number);
+        all.push(await this.fileOwner(project, repo, pr, "app"));
+        return all.at(-1) ?? null;
+      };
+      const retitled = await retitleAppPrs(this.host, project.key, repo, listing.items, ownerOf);
+      result.retitled.push(...retitled);
       if (!unowned.length) continue;
 
       let listed: RequiredCheck[] | null = null;
@@ -458,7 +440,7 @@ export class UnownedPullRequests {
         result.prsRead++;
         const all = await allTickets();
         const fixes = all.filter((t) => isBotFixTicketFor(t, repo, pr.number));
-        const openFix = fixes.find((t) => !t.archived && !CLOSED.has(t.stage));
+        const openFix = fixes.find((t) => !t.archived && !CLOSED_STAGES.has(t.stage));
         let owner = all.find((t) => isOpenOwnerFor(t, repo, pr.number));
         const full = await this.host.getPullRequest(repo, pr.number);
         if (!full || full.state !== "open" || !full.intoDefaultBranch) continue;
@@ -509,7 +491,8 @@ export class UnownedPullRequests {
             if (outcome !== "refused") continue;
           }
         }
-        if (openFix) continue;
+        // AI-1310: an App PR still without a key waits for its new title's checks, never a fix.
+        if (openFix || (kind === "app" && !hasTitleKey(pr.title))) continue;
         listed ??= await this.host.listRequiredChecks(repo, full.baseRef);
         const names = listed.map((c) => c.name);
         const headChecks = (await this.host.listHeadChecks(repo, pr.headSha, names)).items;
@@ -669,7 +652,9 @@ export class UnownedPullRequests {
   ): Promise<Ticket> {
     const tickets = this.tickets();
     if (!tickets) throw new Error("no ticket service");
-    const ticket = await tickets.create(project.id, ownerTicket(repo, pr, kind), "system");
+    // AI-1266: the closed ticket a session PR names, if any; only the sweep's closed keys get here.
+    const follows = ticketKeyFor(project.key, pr);
+    const ticket = await tickets.create(project.id, ownerTicket(repo, pr, kind, follows), "system");
     await this.tracker.linkPullRequest(
       project.id,
       ticket.id,

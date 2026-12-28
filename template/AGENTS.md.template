@@ -25,7 +25,7 @@ Keep sessions small:
 
 The control plane moves tickets and merges PRs:
 
-- Link each PR to its ticket: the key in the branch (`<KEY>/<short-name>`) or the ticket link first.
+- Title each PR `<KEY>: <title>`; link it by the key in the branch (`<KEY>/<short-name>`) or the ticket link first.
 - Build only the ticket you were given; the control plane builds Ready ones, fixes a red `main` and retries failed tasks.
 - Keep unfinished PRs draft: a clean PR merges on its own.
 - No PR? Comment findings and follow-ups; move to Done, not Ready for review.

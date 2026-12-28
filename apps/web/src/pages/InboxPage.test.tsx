@@ -289,7 +289,7 @@ describe("InboxPage", () => {
     expect(screen.getByRole("article", { name: "AI-3" })).toBeTruthy();
   });
 
-  // AI-1222: each section with Do all groups has one Take recommended actions button, which
+  // AI-1222: each section with Do all groups has one Take recommended button, which
   // replaces the To merge section's Merge all and opens the section's list.
   it("GivenPrsWaiting_WhenTheSectionButtonIsPressed_ThenItOpensTheSectionDialogInsteadOfMergeAll", () => {
     const merges = data.waitingMerges.merges;
@@ -298,9 +298,9 @@ describe("InboxPage", () => {
       render(<InboxPage />);
       expect(screen.queryByRole("button", { name: /Merge all/ })).toBeNull();
       expect(
-        screen.queryByRole("button", { name: "Take recommended actions: Security and reviews" }),
+        screen.queryByRole("button", { name: "Take recommended: Security and reviews" }),
       ).toBeNull();
-      fireEvent.click(screen.getByRole("button", { name: "Take recommended actions: To merge" }));
+      fireEvent.click(screen.getByRole("button", { name: "Take recommended: To merge" }));
       expect(screen.getByRole("dialog").textContent).toContain("Untick a row to leave it");
     } finally {
       data.waitingMerges.merges = merges;
@@ -310,9 +310,7 @@ describe("InboxPage", () => {
   // AI-1223: one button at the top takes every section's recommended actions in one list.
   it("GivenRowsInTheInbox_WhenTheWholeInboxButtonIsPressed_ThenItOpensTheInboxDialog", () => {
     render(<InboxPage />);
-    fireEvent.click(
-      screen.getByRole("button", { name: "Take recommended actions on the whole inbox" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Take recommended on the whole inbox" }));
     expect(screen.getByRole("dialog").textContent).toContain("PRs merge in the order listed");
   });
 

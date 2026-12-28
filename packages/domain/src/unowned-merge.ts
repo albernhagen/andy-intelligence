@@ -10,8 +10,8 @@ import type {
   WorkTracker,
 } from "@andy/contracts";
 import { isImproveBranch } from "./improve-prs";
-import { ticketKeyFor } from "./pull-requests";
-import { isOwnerTicketFor, unownedKind } from "./unowned-prs";
+import { isOwnerTicketFor } from "./pr-owner-tickets";
+import { unownedKind } from "./unowned-kind";
 import { isNewer, manifestBumps, versionNumbers } from "./unowned-prs-supersede";
 
 /**
@@ -86,6 +86,8 @@ export interface UnownedFacts {
   commits: Listing<PullRequestCommit>;
   /** Its changed files with patches; read for a Dependabot PR only, else null. */
   patches: Listing<ChangedPatch> | null;
+  /** AI-1266: the ticket the PR names, when the merger read it as Done or Cancelled. */
+  closedKey?: string | null;
 }
 
 /**
@@ -93,8 +95,9 @@ export interface UnownedFacts {
  * it may merge on its own under the mode. Fail closed: an unlisted PR, an unread fact.
  */
 export function unownedMergeMiss(projectKey: string, facts: UnownedFacts): string | null {
-  const { listed, commits, patches } = facts;
-  const kind = listed ? unownedKind(projectKey, listed) : null;
+  const { listed, commits, patches, closedKey } = facts;
+  const closed = closedKey ? new Set([closedKey]) : undefined;
+  const kind = listed ? unownedKind(projectKey, listed, closed) : null;
   if (!listed || !kind) return "who opened it couldn't be read";
   // ADR-0535: an Improve PR is always Andy's merge, whatever its commits look like.
   if (isImproveBranch(listed.headRef)) return "an Improve PR is always Andy's merge";
@@ -112,17 +115,17 @@ export function unownedMergeMiss(projectKey: string, facts: UnownedFacts): strin
 }
 
 /**
- * The open owner ticket of a PR that names no ticket, when it waits in Ready for review and its
- * latest linked PR is this one (the link is the system's, recorded when the sweep filed it).
- * Null for any other PR. One ticket list read.
+ * The open owner ticket of a PR, when it waits in Ready for review and its latest linked PR is
+ * this one (the link is the system's, recorded when the sweep filed it). Null for any other PR.
+ * One ticket list read. The caller asks only for a PR whose named ticket can't take it: none, or
+ * (AI-1266) one already Done or Cancelled, whose follow-up is this owner ticket.
  */
 export async function ownerTicketOf(
   tracker: Pick<WorkTracker, "listTickets" | "getLatestPullRequest">,
   project: Pick<Project, "id" | "key">,
   repo: string,
-  pr: Pick<PullRequest, "number" | "url" | "headRef" | "bodyFirstLine">,
+  pr: Pick<PullRequest, "number" | "url">,
 ): Promise<Ticket | null> {
-  if (ticketKeyFor(project.key, pr)) return null;
   const waiting = await tracker.listTickets(project.id, { stage: "ready_for_review" });
   const owner = waiting.find((t) => !t.archived && isOwnerTicketFor(t, repo, pr.number));
   if (!owner) return null;

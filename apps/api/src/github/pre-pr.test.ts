@@ -2,10 +2,11 @@ import {
   InMemoryCodeHost,
   InMemoryCodeHostConnectionStore,
   type FileProposal,
+  type ProposedPullRequest,
 } from "@andy/contracts";
-import { parseReleaseNote, prSectionProblems } from "@andy/domain";
+import { parseReleaseNote, prSectionProblems, type AppProposal } from "@andy/domain";
 import { check } from "prettier";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   MAX_FORMAT_CHARS,
   formatMarkdown,
@@ -355,7 +356,8 @@ describe("ConnectedCodeHost runs the pre-PR step", () => {
       webhookSecret: "s",
       connectedAt: "2026-12-05T00:00:00.000Z",
     });
-    return { host, code: new ConnectedCodeHost(new GitHubConnection(store, () => host)) };
+    const connection = new GitHubConnection(store, () => host);
+    return { host, code: new ConnectedCodeHost(connection), connection };
   }
 
   it("GivenUnformattedMarkdownAndNoNote_WhenProposeFile_ThenTheHostGetsItFormattedWithANote", async () => {
@@ -378,5 +380,32 @@ describe("ConnectedCodeHost runs the pre-PR step", () => {
     const sent = host.baselineProposals[0]!.proposal;
     expect(sent.files[0]!.content).toBe(UNFORMATTED);
     expect(parseReleaseNote(sent.body).problems).toEqual([]);
+  });
+
+  // AI-1310: the ticket's key goes on the title after the note is written from the plain title.
+  it("GivenAppPrTicketsWired_WhenProposing_ThenTheTitleHasTheKeyAndTheNoteDoesNot", async () => {
+    const { host, code, connection } = await connected();
+    const open = vi.fn(
+      async (_repo: string, p: AppProposal, go: (q: AppProposal) => Promise<unknown>) =>
+        go({ ...p, title: `AI-9: ${p.title}` }) as Promise<ProposedPullRequest | null>,
+    );
+    connection.fileAppPrTicketsWith({ open } as never);
+    await code.proposeFile("o/medi", proposal());
+    await code.proposeFiles("o/medi", {
+      branch: "baseline/update-abc1234",
+      files: [{ path: "docs/x.md", content: UNFORMATTED }],
+      message: "m",
+      title: "Project baseline update",
+      body: "## Project baseline update",
+    });
+    expect(open).toHaveBeenCalledTimes(2);
+    const file = host.proposals[0]!.proposal;
+    const files = host.baselineProposals[0]!.proposal;
+    expect(files.title).toBe("AI-9: Project baseline update");
+    expect(file.title.startsWith("AI-9: ")).toBe(true);
+    for (const body of [file.body, files.body]) {
+      expect(body.split("\n")[0]).not.toContain("AI-9");
+      expect(parseReleaseNote(body).problems).toEqual([]);
+    }
   });
 });

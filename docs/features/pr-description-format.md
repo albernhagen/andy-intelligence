@@ -8,6 +8,8 @@ Every PR into a default branch, here and in every managed repo, has one descript
 | `## Risks`        | What could break and how badly, or "None"     | none                            |
 | `## How verified` | The tests, checks or steps that show it works | `## Verification`               |
 
+The title starts with the ticket key: `KEY-123: What it does` (AI-1309). The same check fails a PR whose title doesn't, and re-runs when the title is edited. That includes PRs the App opens: each gets its own ticket, "App PR: …", in the repo's project, whose key starts the title, and which closes when the PR merges or closes (AI-1310). An App PR opened another way (the weekly security review) gets its ticket and key from the hourly owner sweep. Dependabot's PRs skip the check.
+
 The release-note lines stop at the next field line (`Catch-up:`), and the `release-note` check fails a line holding a code name (camelCase or snake_case, like `epicRunsAtOnce`), naming the word to replace (AI-1006). A build PR never fails it on its first run: the publish step splits each code name in the agent's note into plain words (`merge_hold` becomes "merge hold") before it opens the PR (AI-1108).
 
 Other sections (Why, Plan, Security, Docs …) may follow. HTML comments (template hints) don't count as text. The list is defined once, `PR_SECTIONS` in `packages/domain/src/release-note.ts`.

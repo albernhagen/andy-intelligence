@@ -92,6 +92,8 @@ export const OpenPullRequest = z.object({
   headSha: z.string().min(1),
   /** Untrusted: the description's first line (`descriptionFirstLine`), for a ticket key only. */
   bodyFirstLine: z.string().max(256),
+  /** Untrusted: the PR's title, capped (AI-1310: an App PR's title gets its ticket key). */
+  title: z.string().max(256).default(""),
   /** The author's login as the host gives it, e.g. `dependabot[bot]`. */
   author: z.string().min(1).max(100),
   authorKind: PullRequestAuthorKind,

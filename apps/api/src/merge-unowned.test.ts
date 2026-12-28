@@ -60,6 +60,7 @@ async function setup(mode: MergeMode | null = "all-clean", to = "^3.24.0") {
     headRef: BRANCH,
     headSha: HEAD,
     bodyFirstLine: "Bumps zod.",
+    title: "Bump zod",
     author: DEPENDABOT_LOGIN,
     authorKind: "bot" as const,
     createdAt: "2026-12-20T00:00:00.000Z",
@@ -286,5 +287,72 @@ describe("PullRequestMerger: clean unowned PRs merge by the merge mode (AI-992)"
     expect((await t.offer()).result).toBe("not_clean");
     expect(t.host.branchUpdates).toEqual([]);
     expect(t.host.merges).toEqual([]);
+  });
+});
+
+describe("PullRequestMerger: a session PR whose ticket is already Done (AI-1266)", () => {
+  /** PR 7 as a session's PR on `<KEY>/follow-up`, naming a Done ticket the webhook linked it to. */
+  async function followUp(mode: MergeMode = "all-clean", withOwner = true) {
+    const t = await setup(mode);
+    const done = await t.tracker.createTicket("ai", { title: "shipped" }, "andy");
+    await t.tracker.linkPullRequest(
+      "ai",
+      done.id,
+      { number: 7, url: URL, state: "open" },
+      "system",
+    );
+    await t.tracker.updateTicket(
+      "ai",
+      done.id,
+      { stage: { to: "done", forced: true, reason: "earlier PR merged" } },
+      "system",
+    );
+    const headRef = `${done.key}/follow-up`;
+    fakeOpenPrs(t.host).set(REPO, {
+      items: [
+        {
+          number: 7,
+          url: URL,
+          draft: false,
+          fromFork: false,
+          headRef,
+          headSha: HEAD,
+          bodyFirstLine: "",
+          title: `${done.key}: Follow-up`,
+          author: "albernhagen",
+          authorKind: "user",
+          createdAt: "2026-12-20T00:00:00.000Z",
+        },
+      ],
+      complete: true,
+    });
+    t.pr.pullRequest = { ...t.pr.pullRequest, headRef, bodyFirstLine: "" };
+    t.pr.files = { items: [{ path: "src/a.ts", previousPath: null }], complete: true };
+    if (!withOwner) {
+      await t.tracker.updateTicket(
+        "ai",
+        t.owner.id,
+        { stage: { to: "cancelled", forced: true, reason: "test" } },
+        "system",
+      );
+    }
+    return { ...t, done };
+  }
+
+  it("GivenACleanSessionPrNamingADoneTicketWithAFollowUp_WhenOffered_ThenItMergesRecordedOnTheFollowUp", async () => {
+    const t = await followUp();
+    expect((await t.merger.judge("ai", REPO, 7))?.reasons).toEqual([]);
+    expect((await t.offer()).result).toBe("merged");
+    expect(t.host.merges).toEqual([{ fullName: REPO, number: 7, sha: HEAD }]);
+    const events = await t.tracker.listEvents("ai", t.owner.id);
+    expect(events.some((e) => e.kind === "comment" && e.body?.includes("merged PR #7"))).toBe(true);
+    // The Done ticket is never moved.
+    expect((await t.tracker.getTicket("ai", t.done.id))!.stage).toBe("done");
+  });
+
+  it("GivenNoFollowUpYet_WhenJudged_ThenItWaitsOnItsTicketsStageAsBefore", async () => {
+    const t = await followUp("all-clean", false);
+    expect((await t.merger.judge("ai", REPO, 7))?.reasons).toContain("not_ready_for_review");
+    expect((await t.offer()).result).toBe("not_clean");
   });
 });

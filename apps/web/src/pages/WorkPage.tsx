@@ -2,7 +2,7 @@ import { Link, useLocation, useNavigate, useParams, useSearch } from "@tanstack/
 import { TicketKey } from "@/components/TicketKey";
 import { useQuery } from "@tanstack/react-query";
 import { CircleDashed } from "lucide-react";
-import type { Run } from "@andy/contracts";
+import type { PrWait, Run } from "@andy/contracts";
 import { parseWorkView, WORK_VIEW_LABELS, type WorkView } from "@andy/domain";
 import { Markers, TYPE_ICONS } from "@/components/board/BoardCard";
 import { WEB_WORK_VIEWS, WorkViewChips } from "@/components/board/WorkViewChips";
@@ -15,10 +15,30 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { unwrap, useApi } from "@/lib/api";
 import { runLabel } from "@/lib/board";
 import { showsError, useLivePoll } from "@/lib/live";
-import { isActiveRun } from "@/lib/queries";
+import { isActiveRun, usePrWaits } from "@/lib/queries";
 import { ALL, scopePath } from "@/lib/scope";
 import { STAGE_LABELS, typeLabel } from "@/lib/tickets";
 import { InlineMarkdown } from "@/components/Markdown";
+
+/** AI-1308, ADR-0191: most projects whose PR waits the list polls; later ones show the plain PR badge. */
+export const PR_WAIT_PROJECT_CAP = 10;
+
+/** Ids of the first `cap` projects, in listed order, that have a Ready-for-review row. */
+export function prWaitProjectIds(
+  projects: { id: string; tickets: { stage: string | null }[] }[] = [],
+  cap = PR_WAIT_PROJECT_CAP,
+): Set<string> {
+  return new Set(
+    projects
+      .filter((p) => p.tickets.some((t) => t.stage === "ready_for_review"))
+      .slice(0, cap)
+      .map((p) => p.id),
+  );
+}
+
+function waitProjectIds(data: { projects: Parameters<typeof prWaitProjectIds>[0] } | undefined) {
+  return prWaitProjectIds(data?.projects);
+}
 
 const DEFAULT_VIEW: WorkView = "agents";
 /** AI-545: Needs you lives in the inbox only; Work links there instead of repeating it. */
@@ -67,6 +87,7 @@ export function WorkPage() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const work = useWork(view, projectId);
+  const waitIds = waitProjectIds(work.data);
 
   return (
     <section>
@@ -134,11 +155,7 @@ export function WorkPage() {
                   </h3>
                 )}
                 {p.tickets.length > 0 && (
-                  <ul className="divide-y divide-border border-b border-border last:border-b-0">
-                    {p.tickets.map((t) => (
-                      <Row key={t.id} ticket={t} projectId={p.id} />
-                    ))}
-                  </ul>
+                  <ProjectRows projectId={p.id} tickets={p.tickets} waitsOn={waitIds.has(p.id)} />
                 )}
                 {/* Past the 200-ticket cap a project keeps its count, with fewer rows or none. */}
                 {p.tickets.length < p.count && (
@@ -161,7 +178,48 @@ export function WorkPage() {
   );
 }
 
-function Row({ ticket: t, projectId }: { ticket: WorkRow; projectId: string }) {
+/**
+ * One project's rows. A Ready-for-review row takes the PR wait the board's cards show (AI-1308):
+ * the same `pr-waits` query and cache key, read only when the project has such a row, for the first 10 such projects (ADR-0191). While it
+ * loads, fails or isn't judged, the row keeps its plain PR badge.
+ */
+function ProjectRows({
+  projectId,
+  tickets,
+  waitsOn,
+}: {
+  projectId: string;
+  tickets: WorkRow[];
+  waitsOn: boolean;
+}) {
+  const waits = usePrWaits(projectId, waitsOn).data?.waits;
+  return (
+    <ul className="divide-y divide-border border-b border-border last:border-b-0">
+      {tickets.map((t) => (
+        <Row
+          key={t.id}
+          ticket={t}
+          projectId={projectId}
+          prWait={
+            t.stage === "ready_for_review"
+              ? (waits?.find((w) => w.ticketKey === t.key) ?? null)
+              : null
+          }
+        />
+      ))}
+    </ul>
+  );
+}
+
+function Row({
+  ticket: t,
+  projectId,
+  prWait,
+}: {
+  ticket: WorkRow;
+  projectId: string;
+  prWait: PrWait | null;
+}) {
   const Icon = t.type ? TYPE_ICONS[t.type] : CircleDashed;
   const { openQuestions, run, pullRequest, worker } = t.summary;
   return (
@@ -188,6 +246,7 @@ function Row({ ticket: t, projectId }: { ticket: WorkRow; projectId: string }) {
         needsAttention={t.needsAttention}
         run={run ? runLabel(run, Date.now()) : null}
         pullRequest={pullRequest}
+        prWait={prWait}
         blockers={t.blockers.map((key) => ({ key }))}
         archived={t.archived}
         worker={worker}
