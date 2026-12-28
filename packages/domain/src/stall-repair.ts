@@ -16,6 +16,7 @@ import {
 import { linkedPullRequest } from "./linked-pull-request";
 import { ladderHolds } from "./stall-ladder";
 import { flagForAndy, flagStartFailed } from "./needs-you-reason";
+import { isNonSessionOwnerTicket, isOwnerTicket } from "./pr-owner-tickets";
 import type { PlatformFixes } from "./platform-fixes";
 import type { RunService } from "./runs";
 import type { SyncRuns } from "./sync-runs";
@@ -30,7 +31,11 @@ import { isSessionHeld } from "./worker";
  * - An open PR: an update from main on it (`SyncRuns.updateOwnedPr`, with that path's own caps
  *   and branch rules).
  * - Anything else (Ready for review or Verifying with no PR): no step fits, and no platform fix
- *   can move it either, so it is flagged Needs-you at once (AI-1162).
+ *   can move it either, so it is flagged Needs-you at once (AI-1162). AI-1323: an open PR the
+ *   ticket links counts as its PR, even when no agent task of its own opened it (an owner ticket).
+ * - AI-1323: an owner ticket of a bot's or the App's PR gets no update from main (the unowned PR
+ *   sweep works that PR), so it is flagged on its PR; one blocked by a platform bug its red
+ *   update PR filed records that it waits on it and stays out of Needs-you.
  *
  * When no step fits, the start is refused, or the project's daily cap is reached, it files or
  * reuses a platform fix with the evidence (`PlatformFixes.stalled`: same dedupe and daily cap)
@@ -187,7 +192,7 @@ export class StallRepair {
    */
   private async repair(
     project: Project,
-    stall: Stall,
+    recorded: Stall,
     mayStart: boolean,
     tried: () => void,
   ): Promise<StallAction | null> {
@@ -199,7 +204,7 @@ export class StallRepair {
       note: note.slice(0, 300),
       at: at.toISOString(),
     });
-    const ticket = await this.deps.tracker.getTicket(project.id, stall.ticketId);
+    const ticket = await this.deps.tracker.getTicket(project.id, recorded.ticketId);
     if (!ticket || ticket.archived || ticket.stage === "done" || ticket.stage === "cancelled") {
       return null;
     }
@@ -208,6 +213,13 @@ export class StallRepair {
     }
     // AI-1267: a session builds it by hand; no restart, and nothing is raised to Andy.
     if (isSessionHeld(ticket)) return null;
+    // AI-1323: a PR's owner ticket waits on the platform bug its red PR filed (`platform-update-prs.ts`).
+    const waitsOn = isOwnerTicket(ticket) ? ticket.blockedBy[0] : undefined;
+    if (waitsOn) {
+      const note = `Its PR waits on ${waitsOn}, filed in the platform's project.`;
+      return { ...action("filed", null, note), fixKey: waitsOn };
+    }
+    const stall = await this.withLinkedPr(project, ticket, recorded);
     const runs = await this.deps.runStore.listForTicket(project.id, ticket.id);
     const step = stallStep(stall, runs);
     let why: string;
@@ -228,6 +240,19 @@ export class StallRepair {
       if (refused.never) return this.flag(ticket, stall, step, why, action);
     }
     return this.fileOrFlag(ticket, stall, step, why, action);
+  }
+
+  /**
+   * AI-1323: the stall with the open PR its ticket links, when no agent task of its own named one
+   * (an owner ticket's PR), so it is never judged as having no PR. In progress keeps its build.
+   */
+  private async withLinkedPr(project: Project, ticket: Ticket, stall: Stall): Promise<Stall> {
+    if (stall.prNumber !== null || stall.stage === "in_progress") return stall;
+    const linked = linkedPullRequest(
+      await this.deps.tracker.listEvents(project.id, ticket.id),
+      project.repos,
+    );
+    return linked?.state === "open" ? { ...stall, prNumber: linked.number } : stall;
   }
 
   /** Starts the step; null when it started, else the refusal. */
@@ -261,6 +286,10 @@ export class StallRepair {
       }
       const pr = await this.deps.host.getPullRequest(repo, stall.prNumber);
       if (!pr) return refused(`PR #${stall.prNumber} couldn't be read`);
+      // AI-1323: the unowned PR sweep works a bot's or the App's PR; no update from main takes it.
+      if (isNonSessionOwnerTicket(ticket)) {
+        return refused("the unowned PR sweep works this PR, not an update from main", true);
+      }
       // An agent PR's own fix and update tasks move it; an update from main never takes it.
       if (pr.headRef.startsWith("agent/")) {
         const queued = await this.queuedAt(repo, stall.prNumber);
