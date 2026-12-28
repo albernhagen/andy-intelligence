@@ -487,6 +487,30 @@ describe("classifyFailure with reported blockers (AI-669)", () => {
     expect(f.blocker).toBeUndefined();
   });
 
+  it("MEDI-245: a build with no PR that reported a sandbox network blocker is sandbox blocked, not result rejected (AI-1323)", () => {
+    const github = { kind: "sandbox_network" as const, detail: "github.com: 403 from the proxy" };
+    const f = classifyFailure({
+      ...build,
+      error:
+        "It finished without opening a pull request (no changes, or the PR couldn't be opened).",
+      blockers: [github],
+    });
+    expect(f).toEqual({
+      cause: "sandbox_blocked",
+      evidence: "Sandbox network: github.com: 403 from the proxy",
+      // ADR-0241 stays: a reported blocker alone is never the platform's fault.
+      platform: false,
+      blocker: github,
+    });
+    // Another rejection (not the no-PR line) still decides on its own.
+    const rejected = classifyFailure({
+      ...build,
+      error: "Its result was rejected (schema).",
+      blockers: [github],
+    });
+    expect(rejected.cause).toBe("result_rejected");
+  });
+
   it("a reported blocker alone never makes the platform at fault", () => {
     const f = classifyFailure({
       ...build,

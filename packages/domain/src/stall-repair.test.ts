@@ -130,6 +130,45 @@ describe("stall repair", () => {
     expect(await actionOf(t)).toMatchObject({ kind: "flagged", step: null, fixKey: null });
   });
 
+  it("GivenAStallWhoseLinkedPrIsOpen_WhenRepaired_ThenItIsNeverFlaggedAsHavingNoPr (AI-1323)", async () => {
+    // An App PR's owner: linked to its open PR, but no agent task of its own named the PR.
+    const t = await ticket("ready_for_review");
+    await tracker.updateTicket(
+      "medi",
+      t.id,
+      { fields: { title: "App PR: Update platform files" } },
+      "system",
+    );
+    await linkPr(t, 477);
+    await stalled([found(t)]);
+    getPr.mockResolvedValueOnce({ number: 477, headRef: "baseline/update-23954ad" });
+    await repair.project(await project());
+    const after = await tracker.getTicket("medi", t.id);
+    expect(JSON.stringify(after?.needsYouReason)).not.toContain("no PR");
+    expect(after?.needsYouReason).toMatchObject({ cause: "stalled" });
+    expect(JSON.stringify(after?.needsYouReason)).toContain("PR #477");
+    // The unowned PR sweep works an App PR: no update from main on its branch.
+    expect(updatePr).not.toHaveBeenCalled();
+    expect(fileFix).not.toHaveBeenCalled();
+  });
+
+  it("GivenAnOwnerTicketBlockedByAPlatformBug_WhenItStalls_ThenItWaitsOnItOutOfNeedsYou (AI-1323)", async () => {
+    const t = await ticket("ready_for_review");
+    await tracker.updateTicket(
+      "medi",
+      t.id,
+      { fields: { title: "App PR: Update platform files", blockedBy: ["AI-1400"] } },
+      "system",
+    );
+    await linkPr(t, 477);
+    await stalled([found(t)]);
+    await repair.project(await project());
+    expect((await tracker.getTicket("medi", t.id))?.needsAttention).toBe(false);
+    expect(await actionOf(t)).toMatchObject({ kind: "filed", fixKey: "AI-1400" });
+    expect(updatePr).not.toHaveBeenCalled();
+    expect(fileFix).not.toHaveBeenCalled();
+  });
+
   it("GivenTheStartIsRefused_WhenRepaired_ThenItFilesAFixAndRecordsTheRefusal", async () => {
     start.mockRejectedValueOnce(new DomainError("run_limit", "MEDI-1 has 3 build tasks"));
     const t = await ticket("in_progress");
