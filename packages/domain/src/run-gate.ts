@@ -34,11 +34,13 @@ export const SECRETS_CHECK_PATHS = [
 
 /**
  * The only environments the secrets check may approve: the executor's `agent` environment and the
- * review agents' `review` environment (AI-1114), which hold only the Claude token. Any other
- * environment that lists the App (deploy credentials, say) is refused, so it can't inherit a
- * rule built for review tokens.
+ * review agents' `review` environment (AI-1114), which hold only the Claude token, and this repo's
+ * `plan` environment (AI-1280), which holds the read-only Terraform plan identity and the plan's
+ * variable secrets. Every same-repo PR got those before; the rule only takes them away from a PR
+ * that changes a workflow. Any other environment that lists the App (deploy credentials, say) is
+ * refused, so it can't inherit this rule.
  */
-export const GATED_ENVIRONMENTS = ["agent", "review"];
+export const GATED_ENVIRONMENTS = ["agent", "review", "plan"];
 
 /** Triggers whose run on the default branch uses only that branch's own files. */
 export const DEFAULT_BRANCH_TRIGGERS = ["push", "workflow_dispatch", "schedule"];

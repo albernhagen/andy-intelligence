@@ -83,6 +83,10 @@ resource "google_iam_workload_identity_pool_provider" "github" {
     "attribute.repository"       = "assertion.repository"
     "attribute.repository_owner" = "assertion.repository_owner"
     "attribute.ref"              = "assertion.ref"
+    # AI-1280: "yes" only for a job that names the `plan` environment, which the App's secrets
+    # check opens to main and to PRs that change no workflow (ADR-0596). Built from `sub`, which
+    # every token carries, like project-env's preview_check (ADR-0386).
+    "attribute.plan_env" = "assertion.sub == 'repo:${local.repo_full_name}:environment:plan' ? 'yes' : 'no'"
   }
 
   # Only tokens minted for this one repository can federate.
@@ -122,8 +126,10 @@ resource "google_storage_bucket_iam_member" "tf_plan_state" {
   member = "serviceAccount:${google_service_account.tf_plan.email}"
 }
 
+# AI-1280: only the `plan` environment's jobs, not any job on any branch, so a PR that edits a
+# workflow can't sign in as the plan identity (the secrets check refuses it the environment).
 resource "google_service_account_iam_member" "tf_plan_wif" {
   service_account_id = google_service_account.tf_plan.name
   role               = "roles/iam.workloadIdentityUser"
-  member             = "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.github.name}/attribute.repository/${local.repo_full_name}"
+  member             = "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.github.name}/attribute.plan_env/yes"
 }

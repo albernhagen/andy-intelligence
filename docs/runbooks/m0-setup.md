@@ -97,7 +97,7 @@ terraform plan -out=cp.tfplan                  # review in full (CI only prints 
 terraform apply cp.tfplan
 ```
 
-Add a GitHub Actions **secret** (Secrets tab, not Variables) `TF_VAR_ALLOWED_EMAILS` with the same value in HCL list form, e.g. `["you@example.com"]`, so CI plans match yours.
+Add a GitHub Actions **secret** `TF_VAR_ALLOWED_EMAILS` to the `plan` environment (Settings → Environments → `plan`; AI-1280, [`plan-environment.md`](plan-environment.md)) with the same value in HCL list form, e.g. `["you@example.com"]`, so CI plans match yours.
 
 If the first apply errors on the Firebase web app config or Identity Platform (API enablement can take a minute to propagate), re-run `plan`/`apply`.
 

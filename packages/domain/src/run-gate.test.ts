@@ -106,6 +106,7 @@ describe("decideRunGate", () => {
     const d = decideRunGate(facts({ environment: "deploy" }));
     expect(d.reason).toContain("Environment deploy");
     expect(decideRunGate(facts({ environment: "agent" })).approved).toBe(true);
+    expect(decideRunGate(facts({ environment: "plan" })).approved).toBe(true); // AI-1280
   });
 
   it("GivenAForkOrClosedOrOffDefaultPr_WhenDecided_ThenRefused", () => {

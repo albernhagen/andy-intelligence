@@ -23,6 +23,7 @@
     "typecheck": "node scripts/gen-exports.mjs && pnpm -r --if-present typecheck",
     "test": "node scripts/gen-exports.mjs && vitest run",
     "claude-token": "node scripts/claude-token.mjs",
+    "plan-env": "node scripts/plan-environment.mjs",
     "context:check": "node scripts/context-budget.mjs",
     "ready": "node scripts/ready.mjs",
     "risks": "node scripts/risks.mjs",
