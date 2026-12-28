@@ -3,6 +3,7 @@ import {
   InMemoryWorkTracker,
   type Assumption,
   type QueuedCheck,
+  type Ticket,
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TicketService } from "./tickets";
@@ -192,6 +193,40 @@ describe("TicketService follow-ups (AI-1088)", () => {
 
       expect(closed).toHaveBeenCalled();
       expect(dispatchNext).toHaveBeenCalledWith(other);
+    });
+
+    it("GivenTheHeldReleaseFails_WhenTheQueuedFollowUpsRun_ThenTheDeliveryFailsAndItsRetryReleases", async () => {
+      const closed = vi.fn(async () => {});
+      service.setTicketClosed(closed);
+      const release = vi
+        .fn<(ticket: Ticket) => Promise<void>>()
+        .mockRejectedValueOnce(new Error("listTickets failed"))
+        .mockResolvedValue(undefined);
+      service.setHeldRelease(release);
+      const t = await service.create(projectId, { type: "chore", title: "x" }, "andy");
+      await service.move(projectId, t.id, "done", "andy", { force: true });
+
+      await expect(service.finishClosed(projectId, t.id, true)).rejects.toThrow("listTickets");
+      expect(closed).not.toHaveBeenCalled();
+
+      expect(await service.finishClosed(projectId, t.id, true)).toBe("done");
+      expect(release).toHaveBeenCalledTimes(2);
+      expect(closed).toHaveBeenCalledTimes(1);
+    });
+
+    it("GivenNoQueueAndTheHeldReleaseFails_WhenATicketMovesToDone_ThenTheMoveStandsAndTheHookRuns", async () => {
+      service.setFollowUpQueue(null);
+      const closed = vi.fn(async () => {});
+      service.setTicketClosed(closed);
+      service.setHeldRelease(async () => {
+        throw new Error("listTickets failed");
+      });
+      const t = await service.create(projectId, { type: "chore", title: "x" }, "andy");
+
+      await service.move(projectId, t.id, "done", "andy", { force: true });
+
+      expect((await tracker.getTicket(projectId, t.id))!.stage).toBe("done");
+      expect(closed).toHaveBeenCalled();
     });
 
     it("GivenATicketReopenedSinceItsClose_WhenTheQueuedFollowUpsRun_ThenNothingRuns", async () => {

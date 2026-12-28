@@ -10,6 +10,7 @@ import {
   type Repo,
   RepoName,
   RepoToken,
+  WaitingWorkflowRun,
   WorkflowDispatch,
   WorkflowRun,
   type RepoSettingRead,
@@ -222,6 +223,44 @@ export class ReposHost extends CodeHostBase {
       if (status === 404 || status === 422) return false;
       throw err;
     }
+  }
+
+  async listWaitingRuns(fullName: string, max: number): Promise<WaitingWorkflowRun[] | null> {
+    const client = await this.repoClient(fullName);
+    if (!client) return null;
+    const res = await this.notFoundAsNull(() =>
+      client.octokit.request("GET /repos/{owner}/{repo}/actions/runs", {
+        ...client.repo,
+        status: "waiting",
+        per_page: Math.max(1, Math.min(100, Math.floor(max))),
+      }),
+    );
+    if (!res) return null;
+    return res.data.workflow_runs.slice(0, max).map((r) =>
+      WaitingWorkflowRun.parse({
+        id: String(r.id),
+        // The run's last change: when it began waiting, unless something else touched it since.
+        waitingSince: r.updated_at,
+        prNumbers: [...new Set((r.pull_requests ?? []).map((pr) => pr.number))].slice(0, 100),
+      }),
+    );
+  }
+
+  async listRunGateEnvironments(fullName: string, runId: string): Promise<string[] | null> {
+    if (!/^[0-9]{1,20}$/.test(runId)) return null;
+    const client = await this.repoClient(fullName);
+    if (!client) return null;
+    const res = await this.notFoundAsNull(() =>
+      client.octokit.request(
+        "GET /repos/{owner}/{repo}/actions/runs/{run_id}/pending_deployments",
+        {
+          ...client.repo,
+          run_id: Number(runId),
+        },
+      ),
+    );
+    if (!res) return null;
+    return [...new Set(res.data.flatMap((d) => (d.environment.name ? [d.environment.name] : [])))];
   }
 
   async cancelWorkflowRun(fullName: string, runId: string): Promise<void> {

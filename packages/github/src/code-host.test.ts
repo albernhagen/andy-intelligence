@@ -159,6 +159,45 @@ describe("GitHubCodeHost", () => {
     });
   });
 
+  it("GivenWaitingRuns_WhenListed_ThenOnlyWaitingRunsAreAskedForUpToTheCap", async () => {
+    let asked: URL | undefined;
+    const fetch = fakeGitHub({
+      ...installed,
+      "GET /repos/albernhagen/andy-intelligence/actions/runs": (_init, url) => {
+        asked = url;
+        return json(200, {
+          total_count: 1,
+          workflow_runs: [
+            {
+              id: 9,
+              updated_at: "2026-12-26T00:00:00Z",
+              pull_requests: [{ number: 4 }, { number: 4 }],
+            },
+          ],
+        });
+      },
+    });
+    expect(await host(fetch).listWaitingRuns("albernhagen/andy-intelligence", 10)).toEqual([
+      { id: "9", waitingSince: "2026-12-26T00:00:00Z", prNumbers: [4] },
+    ]);
+    expect(asked?.searchParams.get("status")).toBe("waiting");
+    expect(asked?.searchParams.get("per_page")).toBe("10");
+  });
+
+  it("GivenARunWaitingOnEnvironments_WhenRead_ThenTheirNamesComeBack", async () => {
+    const fetch = fakeGitHub({
+      ...installed,
+      "GET /repos/albernhagen/andy-intelligence/actions/runs/9/pending_deployments": () =>
+        json(200, [{ environment: { name: "agent" } }, { environment: { name: "review" } }]),
+    });
+    const h = host(fetch);
+    expect(await h.listRunGateEnvironments("albernhagen/andy-intelligence", "9")).toEqual([
+      "agent",
+      "review",
+    ]);
+    expect(await h.listRunGateEnvironments("albernhagen/andy-intelligence", "x/1")).toBeNull();
+  });
+
   describe("appAccess", () => {
     const INSTALL = "GET /repos/albernhagen/andy-intelligence/installation";
 

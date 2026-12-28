@@ -310,6 +310,17 @@ export const WorkflowDispatch = z.object({
 });
 export type WorkflowDispatch = z.infer<typeof WorkflowDispatch>;
 
+/**
+ * AI-1276: a workflow run waiting on a deployment check, such as the secrets check. `waitingSince`
+ * is the run's last status change; `prNumbers` are the same-repo PRs the host links to the run.
+ */
+export const WaitingWorkflowRun = z.object({
+  id: z.string().regex(/^[0-9]{1,20}$/),
+  waitingSince: Timestamp,
+  prNumbers: z.array(z.number().int().positive()).max(100),
+});
+export type WaitingWorkflowRun = z.infer<typeof WaitingWorkflowRun>;
+
 /** A short-lived token for one repo (contents + pull requests write), e.g. for a CI job. */
 export const RepoToken = z.object({
   token: z.string().min(1),

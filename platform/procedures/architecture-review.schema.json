@@ -56,6 +56,12 @@
             "type": ["string", "null"],
             "maxLength": 20000,
             "description": "With section: the whole corrected markdown (no heading line), at most 20000 characters; else null or leave out. It is stored as a pending change for Andy to read and send, never applied."
+          },
+          "mapTo": {
+            "type": ["string", "null"],
+            "maxLength": 200,
+            "pattern": "^(?!.*(?:^|\\/)\\.\\.(?:\\/|#|$))docs\\/(?:[A-Za-z0-9._\\-/]*\\/|[A-Za-z0-9._\\-/]+\\.md(?:#[a-z0-9_-]{1,100})?)$",
+            "description": "With section, when another doc under docs/ already covers it: the path of that doc (a markdown file, file.md#heading-anchor, or a folder with trailing /). The finding then proposes a docs/sections.json entry instead of a copy; leave proposedEdit out. Else null or leave out."
           }
         },
         "required": ["title", "severity", "evidence"]
