@@ -169,8 +169,8 @@ run "given_defaults_when_planned_then_preview_check_invokes_the_preview_only" {
     error_message = "The preview check gets run.invoker on the preview service only."
   }
   assert {
-    condition     = google_iam_workload_identity_pool_provider.github.attribute_mapping["attribute.preview_check"] == "assertion.workflow_ref == 'example-owner/example-app/.github/workflows/agent-run.yml@refs/heads/main' && assertion.sub == 'repo:example-owner/example-app:environment:preview-check' ? 'yes' : 'no'"
-    error_message = "attribute.preview_check must be yes only for agent-run.yml on main in environment preview-check."
+    condition     = google_iam_workload_identity_pool_provider.github.attribute_mapping["attribute.preview_check"] == "assertion.workflow_ref == 'example-owner/example-app/.github/workflows/agent-run.yml@refs/heads/main' && (assertion.sub == 'repo:example-owner/example-app:environment:preview-check' || assertion.sub == 'repo:example-owner@' + assertion.repository_owner_id + '/example-app@123456789:environment:preview-check') ? 'yes' : 'no'"
+    error_message = "attribute.preview_check must be yes only for agent-run.yml on main in environment preview-check, in either subject format (AI-1316)."
   }
 }
 

@@ -35,8 +35,9 @@ resource "google_iam_workload_identity_pool_provider" "github" {
     "attribute.ref"           = "assertion.ref"
     "attribute.workflow_ref"  = "assertion.workflow_ref"
     # ADR-0386: "yes" only for the one job that declares environment preview-check in
-    # agent-run.yml on main; the preview check's binding accepts nothing else.
-    "attribute.preview_check" = "assertion.workflow_ref == '${var.github_repository}/.github/workflows/agent-run.yml@refs/heads/main' && assertion.sub == 'repo:${var.github_repository}:environment:preview-check' ? 'yes' : 'no'"
+    # agent-run.yml on main; the preview check's binding accepts nothing else. The whole subject
+    # in either GitHub format (AI-1316: repos made after 15 July 2026 get the immutable one).
+    "attribute.preview_check" = "assertion.workflow_ref == '${var.github_repository}/.github/workflows/agent-run.yml@refs/heads/main' && (assertion.sub == 'repo:${var.github_repository}:environment:preview-check' || assertion.sub == 'repo:${local.repo_owner}@' + assertion.repository_owner_id + '/${local.repo_name}@${var.github_repository_id}:environment:preview-check') ? 'yes' : 'no'"
     # ADR-0637: "yes" only for a pull_request job that names environment preview, which the
     # control plane's secrets check opens only to PRs that change no protected path. The whole
     # subject is compared, in both of GitHub's formats (`repo:<owner>/<repo>:…` and the immutable
