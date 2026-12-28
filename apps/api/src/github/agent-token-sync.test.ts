@@ -446,6 +446,7 @@ describe("POST /jobs/agent-token-sync", () => {
   it("GivenTheSecretsCheckSweep_WhenCalled_ThenItRunsOnTheSameCallAndItsCountsComeBack", async () => {
     const counts = {
       repos: 1,
+      read: 1,
       runs: 1,
       approved: 1,
       refused: 0,

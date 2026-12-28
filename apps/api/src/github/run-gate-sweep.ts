@@ -15,16 +15,25 @@ import { answerRunGate } from "./run-gate";
 export const RUN_GATE_SWEEP_AFTER_MS = 10 * 60 * 1000;
 /** Repos read per pass at most (ADR-0028); past it, the next pass starts where this one stopped. */
 export const RUN_GATE_SWEEP_REPOS_MAX = 25;
-/** Waiting runs listed per repo at most (one page, newest first). */
-export const RUN_GATE_SWEEP_RUNS_PER_REPO = 10;
+/**
+ * Waiting runs listed per repo at most: one full page (GitHub's most), newest first, so runs
+ * waiting on other environments (a deploy's reviewers, say) don't hide an older secrets check.
+ */
+export const RUN_GATE_SWEEP_RUNS_PER_REPO = 100;
 /** Runs judged per pass at most; each judgement reads the run, its repo, its PRs and a compare. */
 export const RUN_GATE_SWEEP_RUNS_MAX = 20;
+/** Waiting runs whose environments are read per pass at most (one read each). */
+export const RUN_GATE_SWEEP_READS_MAX = 100;
+/** Runs remembered as waiting only on other environments; past it, the memory starts over. */
+export const RUN_GATE_SWEEP_SKIP_MAX = 2000;
 /** A pass stops starting reads after this long, inside the scheduler's 120 s deadline. */
 export const RUN_GATE_SWEEP_DEADLINE_MS = 50_000;
 
 export interface RunGateSweepReport {
   repos: number;
   /** Runs old enough to answer whose environments were read. */
+  read: number;
+  /** Runs waiting on a gated environment that were judged. */
   runs: number;
   approved: number;
   refused: number;
@@ -60,6 +69,12 @@ export class RunGateSweep {
   private readonly now: () => Date;
   /** Where the next pass starts when the last one hit the repo cap; kept only in memory. */
   private cursor = 0;
+  /**
+   * Runs read as waiting only on other environments, keyed by repo, run and `waitingSince`, so
+   * later passes skip them without a read. A run that starts waiting on another job changes its
+   * `waitingSince`, so it is read again. Kept only in memory.
+   */
+  private readonly otherWaits = new Set<string>();
 
   constructor(private readonly deps: RunGateSweepDeps) {
     this.now = deps.now ?? (() => new Date());
@@ -75,6 +90,7 @@ export class RunGateSweep {
     const repos = [...all.slice(start), ...all.slice(0, start)].slice(0, RUN_GATE_SWEEP_REPOS_MAX);
     const report: RunGateSweepReport = {
       repos: 0,
+      read: 0,
       runs: 0,
       approved: 0,
       refused: 0,
@@ -84,8 +100,12 @@ export class RunGateSweep {
     };
     const host = this.deps.codeHost;
     let read = 0;
+    const full = () =>
+      this.now().getTime() >= deadline ||
+      report.runs >= RUN_GATE_SWEEP_RUNS_MAX ||
+      report.read >= RUN_GATE_SWEEP_READS_MAX;
     for (const repo of repos) {
-      if (this.now().getTime() >= deadline || report.runs >= RUN_GATE_SWEEP_RUNS_MAX) {
+      if (full()) {
         report.capped = true;
         break;
       }
@@ -101,12 +121,13 @@ export class RunGateSweep {
       }
       for (const run of waiting ?? []) {
         if (Date.parse(run.waitingSince) > cutoff) continue;
-        if (this.now().getTime() >= deadline || report.runs >= RUN_GATE_SWEEP_RUNS_MAX) {
+        const key = `${repo.toLowerCase()}#${run.id}@${run.waitingSince}`;
+        if (this.otherWaits.has(key)) continue;
+        if (full()) {
           report.capped = true;
           break;
         }
-        report.runs += 1;
-        await this.answerRun(repo, run.id, run.prNumbers, report);
+        await this.answerRun(repo, run.id, run.prNumbers, key, report);
       }
     }
     // The next pass starts after the last repo this one read, so a long list is covered in turns.
@@ -119,8 +140,10 @@ export class RunGateSweep {
     repo: string,
     runId: string,
     prNumbers: number[],
+    key: string,
     report: RunGateSweepReport,
   ): Promise<void> {
+    report.read += 1;
     let environments: string[] | null;
     try {
       environments = await this.deps.codeHost.listRunGateEnvironments(repo, runId);
@@ -134,7 +157,23 @@ export class RunGateSweep {
       return;
     }
     // Only gated environments: any other one isn't the App's to answer here.
-    for (const environment of (environments ?? []).filter((e) => GATED_ENVIRONMENTS.includes(e))) {
+    const gated = (environments ?? []).filter((e) => GATED_ENVIRONMENTS.includes(e));
+    if (gated.length === 0) {
+      if (environments) {
+        if (this.otherWaits.size >= RUN_GATE_SWEEP_SKIP_MAX) this.otherWaits.clear();
+        this.otherWaits.add(key);
+      }
+      return;
+    }
+    report.runs += 1;
+    if (prNumbers.length === 0 && (await this.isPullRequestRun(repo, runId))) {
+      // A PR run the host listed with no PR: judging it would refuse it for good, so the
+      // webhook redelivery (runbook github-app.md) answers it instead.
+      log("WARNING", "waiting PR run lists no PR; left for a redelivery", { repo, runId });
+      report.notPosted += 1;
+      return;
+    }
+    for (const environment of gated) {
       const fields: Record<string, unknown> = { repo, runId, environment };
       try {
         const { decision, answered } = await answerRunGate(
@@ -154,6 +193,16 @@ export class RunGateSweep {
         log("WARNING", "missed secrets check answer failed", { ...fields, error: errorText(err) });
         report.failed += 1;
       }
+    }
+  }
+
+  /** True when the run was started by a pull request event, or when the run can't be read. */
+  private async isPullRequestRun(repo: string, runId: string): Promise<boolean> {
+    try {
+      const run = await this.deps.codeHost.getWorkflowRun(repo, runId);
+      return !run || run.trigger.startsWith("pull_request");
+    } catch {
+      return true;
     }
   }
 }

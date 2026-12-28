@@ -1,6 +1,11 @@
 import { InMemoryCodeHost, InMemoryWorkTracker } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { RUN_GATE_SWEEP_REPOS_MAX, RUN_GATE_SWEEP_RUNS_MAX, RunGateSweep } from "./run-gate-sweep";
+import {
+  RUN_GATE_SWEEP_REPOS_MAX,
+  RUN_GATE_SWEEP_RUNS_MAX,
+  RUN_GATE_SWEEP_RUNS_PER_REPO,
+  RunGateSweep,
+} from "./run-gate-sweep";
 
 // AI-1276: the sweep answers secrets checks whose webhook delivery was missed.
 
@@ -16,6 +21,7 @@ function addRun(
   id: string,
   waitingSince: string,
   envs: string[],
+  opts: { trigger?: string; headBranch?: string; prNumbers?: number[] } = {},
 ) {
   host.workflowRuns.set(id, {
     repo,
@@ -24,16 +30,21 @@ function addRun(
     run: {
       id,
       name: "agent",
-      trigger: "pull_request",
+      trigger: opts.trigger ?? "pull_request",
       status: "queued",
       conclusion: null,
-      headBranch: "agent/AI-1",
+      headBranch: opts.headBranch ?? "agent/AI-1",
       headSha: HEAD,
       url: `https://github.com/${repo}/actions/runs/${id}`,
       headRepo: repo,
     },
   });
-  host.waitingRuns.set(id, { repo, waitingSince, prNumbers: [12], environments: envs });
+  host.waitingRuns.set(id, {
+    repo,
+    waitingSince,
+    prNumbers: opts.prNumbers ?? [12],
+    environments: envs,
+  });
 }
 
 describe("RunGateSweep", () => {
@@ -178,5 +189,45 @@ describe("RunGateSweep", () => {
     };
     const report = await sweep().run();
     expect(report).toMatchObject({ failed: 1, approved: 1 });
+  });
+
+  it("GivenManyNewerRunsWaitingOnOtherEnvironments_WhenSwept_ThenAnOlderSecretsCheckIsStillAnswered", async () => {
+    // Twelve newer runs wait on a deploy's reviewers; the older one waits on the secrets check.
+    for (let i = 0; i < 12; i++) addRun(host, REPO, String(200 + i), OLD, ["production"]);
+    addRun(host, REPO, "77", "2026-12-26T11:00:00.000Z", ["review"]);
+    expect(RUN_GATE_SWEEP_RUNS_PER_REPO).toBeGreaterThan(12);
+    const s = sweep();
+    const first = await s.run();
+    expect(host.runGateAnswers.map((a) => a.runId)).toEqual(["77"]);
+    // Only the judged run counts against the judgement cap.
+    expect(first).toMatchObject({ read: 13, runs: 1, approved: 1, capped: false });
+    // The runs waiting on other environments are remembered, so the next pass reads none.
+    const read = vi.spyOn(host, "listRunGateEnvironments");
+    const second = await s.run();
+    expect(read).not.toHaveBeenCalled();
+    expect(second).toMatchObject({ read: 0, runs: 0 });
+  });
+
+  it("GivenAPullRequestRunListedWithNoPr_WhenSwept_ThenItIsLeftWaitingNotRefused", async () => {
+    addRun(host, REPO, "77", OLD, ["agent"], { prNumbers: [] });
+    const report = await sweep().run();
+    expect(host.runGateAnswers).toEqual([]);
+    expect(report).toMatchObject({ runs: 1, notPosted: 1, refused: 0 });
+  });
+
+  it("GivenAPushRunOnTheDefaultBranch_WhenSwept_ThenItIsJudgedWithoutAPr", async () => {
+    host.commitRanges.set(`main...${HEAD}`, {
+      status: "identical",
+      commits: { items: [], complete: true },
+      files: { items: [], complete: true },
+    });
+    addRun(host, REPO, "77", OLD, ["agent"], {
+      trigger: "push",
+      headBranch: "main",
+      prNumbers: [],
+    });
+    const report = await sweep().run();
+    expect(host.runGateAnswers.map((a) => a.approved)).toEqual([true]);
+    expect(report.approved).toBe(1);
   });
 });
