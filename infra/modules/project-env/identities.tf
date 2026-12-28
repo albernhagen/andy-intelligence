@@ -38,11 +38,11 @@ resource "google_iam_workload_identity_pool_provider" "github" {
     # agent-run.yml on main; the preview check's binding accepts nothing else.
     "attribute.preview_check" = "assertion.workflow_ref == '${var.github_repository}/.github/workflows/agent-run.yml@refs/heads/main' && assertion.sub == 'repo:${var.github_repository}:environment:preview-check' ? 'yes' : 'no'"
     # ADR-0637: "yes" only for a pull_request job that names environment preview, which the
-    # control plane's secrets check opens only to PRs that change no protected path. endsWith
-    # matches both of GitHub's subject formats (`repo:<owner>/<repo>:…` and the immutable
-    # `repo:<owner>@<id>/<repo>@<id>:…`, AI-1314); a git ref can't hold `:`, so only an
-    # environment job's subject ends this way. The provider's condition already pins the repo.
-    "attribute.preview_deploy" = "assertion.event_name == 'pull_request' && assertion.sub.endsWith(':environment:preview') ? 'yes' : 'no'"
+    # control plane's secrets check opens only to PRs that change no protected path. The whole
+    # subject is compared, in both of GitHub's formats (`repo:<owner>/<repo>:…` and the immutable
+    # `repo:<owner>@<owner id>/<repo>@<repo id>:…`, AI-1314), never a suffix: an environment
+    # named `x:environment:preview` (unguarded, created by the PR) must not match.
+    "attribute.preview_deploy" = "assertion.event_name == 'pull_request' && (assertion.sub == 'repo:${var.github_repository}:environment:preview' || assertion.sub == 'repo:${local.repo_owner}@' + assertion.repository_owner_id + '/${local.repo_name}@${var.github_repository_id}:environment:preview') ? 'yes' : 'no'"
   }
 
   # Only tokens minted for this one repo can federate at all; the ID pins it against a deleted
@@ -55,6 +55,8 @@ resource "google_iam_workload_identity_pool_provider" "github" {
 }
 
 locals {
+  repo_owner        = split("/", var.github_repository)[0]
+  repo_name         = split("/", var.github_repository)[1]
   wif_principal_set = "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.github.name}"
 }
 
