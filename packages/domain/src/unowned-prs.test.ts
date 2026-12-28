@@ -1028,6 +1028,14 @@ describe("UnownedPullRequests", () => {
       expect((await tickets()).filter((t) => isBotFixTicketFor(t, REPO, 975))).toEqual([]);
     });
 
+    it("GivenADraftOrRetireAppPrWithNoKey_WhenSwept_ThenNoOwnerIsFiled", async () => {
+      list(appPr(976, { draft: true }), appPr(977, { headRef: "rules-retire/config-c1-0a1b2c3d" }));
+      const result = await sweeper.sweep(project);
+      expect(result.owned).toEqual([]);
+      expect(result.retitled).toEqual([]);
+      expect(await tickets()).toEqual([]);
+    });
+
     it("GivenManyUnkeyedAppPrs_WhenSwept_ThenRetitlesAreCapped", async () => {
       list(...Array.from({ length: MAX_RETITLES + 2 }, (_, i) => appPr(980 + i)));
       const result = await sweeper.sweep(project);

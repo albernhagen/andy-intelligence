@@ -138,11 +138,15 @@ export class AppPrTickets {
     }
   }
 
-  /** Links the ticket to its PR, adds the PR's line, and moves it to Ready for review. */
+  /**
+   * Adds the PR's line and moves the ticket to Ready for review, then links it to the PR. The
+   * line makes it the PR's owner (`isOwnerTicketFor`); if that write fails, the ticket is
+   * cancelled, so no stray ticket waits and the sweep files the PR's owner instead. A failed link
+   * alone leaves the owner as it is (the link only adds the PR to its history).
+   */
   private async own(ticket: Ticket, repo: string, pr: ProposedPullRequest) {
+    const fields = { repo, pr: pr.number, ticket: ticket.key };
     try {
-      const link = { number: pr.number, url: pr.url, state: "open" as const, mergeSha: null };
-      await this.tracker.linkPullRequest(ticket.projectId, ticket.id, link, "system");
       await this.tracker.updateTicket(
         ticket.projectId,
         ticket.id,
@@ -156,14 +160,17 @@ export class AppPrTickets {
         },
         "system",
       );
-      log("INFO", "App PR got its ticket", { repo, pr: pr.number, ticket: ticket.key });
     } catch (err) {
-      log("WARNING", "App PR ticket not linked", {
-        repo,
-        pr: pr.number,
-        ticket: ticket.key,
-        error: errorText(err),
-      });
+      log("WARNING", "App PR ticket not linked", { ...fields, error: errorText(err) });
+      await this.cancel(ticket, `The App couldn't record PR #${pr.number} on this ticket.`);
+      return;
+    }
+    try {
+      const link = { number: pr.number, url: pr.url, state: "open" as const, mergeSha: null };
+      await this.tracker.linkPullRequest(ticket.projectId, ticket.id, link, "system");
+      log("INFO", "App PR got its ticket", fields);
+    } catch (err) {
+      log("WARNING", "App PR link not recorded", { ...fields, error: errorText(err) });
     }
   }
 

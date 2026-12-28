@@ -92,9 +92,24 @@ describe("AppPrTickets (AI-1310)", () => {
     expect((await all()).map((t) => t.stage)).toEqual(["cancelled", "cancelled"]);
   });
 
-  it("GivenTheLinkFails_WhenOpened_ThenThePrStillReturns", async () => {
+  it("GivenTheLinkFails_WhenOpened_ThenThePrReturnsAndTheTicketStillOwnsIt", async () => {
     vi.spyOn(tracker, "linkPullRequest").mockRejectedValue(new Error("store down"));
     expect(await tickets.open(REPO, proposal, async () => opened(45))).toEqual(opened(45));
+    const [ticket] = await all();
+    expect(ticket!.stage).toBe("ready_for_review");
+    expect(isOwnerTicketFor(ticket!, REPO, 45)).toBe(true);
+  });
+
+  it("GivenThePrLineCanNotBeWritten_WhenOpened_ThenTheTicketIsCancelledNotStranded", async () => {
+    const real = tracker.updateTicket.bind(tracker);
+    vi.spyOn(tracker, "updateTicket").mockImplementation(async (p, id, change, actor) => {
+      if (change.stage?.to === "ready_for_review") throw new Error("store down");
+      return real(p, id, change, actor);
+    });
+    expect(await tickets.open(REPO, proposal, async () => opened(46))).toEqual(opened(46));
+    const [ticket] = await all();
+    expect(ticket!.stage).toBe("cancelled");
+    expect(isOwnerTicketFor(ticket!, REPO, 46)).toBe(false);
   });
 
   it("GivenAWeirdBranchOrLongTitle_WhenTicketed_ThenTheTicketStaysPlain", () => {
