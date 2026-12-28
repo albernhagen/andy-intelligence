@@ -20,6 +20,26 @@ import { ALL, scopePath } from "@/lib/scope";
 import { STAGE_LABELS, typeLabel } from "@/lib/tickets";
 import { InlineMarkdown } from "@/components/Markdown";
 
+/** AI-1308, ADR-0191: most projects whose PR waits the list polls; later ones show the plain PR badge. */
+export const PR_WAIT_PROJECT_CAP = 10;
+
+/** Ids of the first `cap` projects, in listed order, that have a Ready-for-review row. */
+export function prWaitProjectIds(
+  projects: { id: string; tickets: { stage: string | null }[] }[] = [],
+  cap = PR_WAIT_PROJECT_CAP,
+): Set<string> {
+  return new Set(
+    projects
+      .filter((p) => p.tickets.some((t) => t.stage === "ready_for_review"))
+      .slice(0, cap)
+      .map((p) => p.id),
+  );
+}
+
+function waitProjectIds(data: { projects: Parameters<typeof prWaitProjectIds>[0] } | undefined) {
+  return prWaitProjectIds(data?.projects);
+}
+
 const DEFAULT_VIEW: WorkView = "agents";
 /** AI-545: Needs you lives in the inbox only; Work links there instead of repeating it. */
 const VIEWS = WEB_WORK_VIEWS.filter((v) => v !== "needs-me");
@@ -67,6 +87,7 @@ export function WorkPage() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const work = useWork(view, projectId);
+  const waitIds = waitProjectIds(work.data);
 
   return (
     <section>
@@ -133,7 +154,9 @@ export function WorkPage() {
                     {p.name} · <span className="tabular-nums">{p.count}</span>
                   </h3>
                 )}
-                {p.tickets.length > 0 && <ProjectRows projectId={p.id} tickets={p.tickets} />}
+                {p.tickets.length > 0 && (
+                  <ProjectRows projectId={p.id} tickets={p.tickets} waitsOn={waitIds.has(p.id)} />
+                )}
                 {/* Past the 200-ticket cap a project keeps its count, with fewer rows or none. */}
                 {p.tickets.length < p.count && (
                   <p className="border-b border-border px-3 py-2 text-sm text-muted-foreground">
@@ -157,12 +180,19 @@ export function WorkPage() {
 
 /**
  * One project's rows. A Ready-for-review row takes the PR wait the board's cards show (AI-1308):
- * the same `pr-waits` query and cache key, read only when the project has such a row. While it
+ * the same `pr-waits` query and cache key, read only when the project has such a row, for the first 10 such projects (ADR-0191). While it
  * loads, fails or isn't judged, the row keeps its plain PR badge.
  */
-function ProjectRows({ projectId, tickets }: { projectId: string; tickets: WorkRow[] }) {
-  const inReview = tickets.some((t) => t.stage === "ready_for_review");
-  const waits = usePrWaits(projectId, inReview).data?.waits;
+function ProjectRows({
+  projectId,
+  tickets,
+  waitsOn,
+}: {
+  projectId: string;
+  tickets: WorkRow[];
+  waitsOn: boolean;
+}) {
+  const waits = usePrWaits(projectId, waitsOn).data?.waits;
   return (
     <ul className="divide-y divide-border border-b border-border last:border-b-0">
       {tickets.map((t) => (

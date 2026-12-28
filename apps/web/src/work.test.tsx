@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import type { Run } from "@andy/contracts";
 import { renderApp } from "@/test/harness";
+import { prWaitProjectIds } from "@/pages/WorkPage";
 
 /** Work across projects (AI-198): one fixed view's open tickets, grouped by project. */
 async function seeded(path: string) {
@@ -145,5 +146,17 @@ describe("work list PR waits", () => {
       await within(row).findByText("PR #70 · waits for your merge (owner-merge file)"),
     ).toBeTruthy();
     expect(within(row).getByText("Needs you")).toBeTruthy();
+  });
+});
+
+describe("work list PR wait cap", () => {
+  it("GivenManyProjectsWithReviewRows_WhenPicking_ThenOnlyTheFirstCapAndOnlyReviewProjects", () => {
+    const projects = [
+      { id: "a", tickets: [{ stage: "ready" }] },
+      { id: "b", tickets: [{ stage: "ready_for_review" }] },
+      { id: "c", tickets: [{ stage: "ready_for_review" }] },
+      { id: "d", tickets: [{ stage: "ready_for_review" }] },
+    ];
+    expect([...prWaitProjectIds(projects, 2)]).toEqual(["b", "c"]);
   });
 });
