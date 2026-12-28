@@ -271,6 +271,12 @@
             "maxLength": 300,
             "description": "Why your run left it over, and when onlyAndy is true, why only Andy can do it."
           },
+          "waitsOn": {
+            "type": "array",
+            "maxItems": 3,
+            "description": "Only when onlyAndy is true and decision is null: keys of tickets in this project that must be Done before Andy can do the step (e.g. the ticket that first deploys the app). The platform holds the step out of his inbox until they are Done. Empty for every other step.",
+            "items": { "type": "string", "pattern": "^[A-Z][A-Z0-9]{0,9}-[0-9]+$" }
+          },
           "decision": {
             "type": ["object", "null"],
             "additionalProperties": false,
@@ -341,7 +347,7 @@
             "required": ["question", "context", "options", "recommendation"]
           }
         },
-        "required": ["step", "onlyAndy", "why", "decision"]
+        "required": ["step", "onlyAndy", "why", "decision", "waitsOn"]
       }
     }
   },

@@ -416,6 +416,20 @@ export function workTrackerContract(name: string, make: () => Promise<WorkTracke
       expect(found.map((t) => t.id)).not.toContain(ticket.id);
     });
 
+    it("GivenBlockedTickets_WhenListedByOneBlocker_ThenOnlyTheTicketsItBlocksReturn", async () => {
+      const { tracker, project, ticket } = await setup();
+      const make = (title: string, blockedBy: string[]) =>
+        tracker.createTicket(project.id, { title, blockedBy }, "andy");
+      const held = await make("Held", [ticket.key, "AI-900"]);
+      await make("Other blocker", ["AI-900"]);
+      await make("Free", []);
+      const found = await tracker.listTickets(project.id, { blockedBy: ticket.key });
+      expect(found.map((t) => t.id)).toEqual([held.id]);
+      expect(
+        await tracker.listTickets(project.id, { blockedBy: ticket.key, needsAttention: true }),
+      ).toEqual([]);
+    });
+
     it("GivenEpicsInMilestones_WhenListedByMilestone_ThenOnlyThatMilestonesTicketsReturn", async () => {
       const { tracker, project } = await setup();
       const epic = async (title: string, milestoneId: string | null) => {

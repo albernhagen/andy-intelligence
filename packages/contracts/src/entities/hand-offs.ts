@@ -5,6 +5,7 @@ import {
   QUESTION_FORMAT_LIMITS,
   questionLine,
 } from "./question-format";
+import { TicketKey } from "./ticket";
 
 /**
  * Hand-off steps a build reports in its result (AI-989): work left over after its run that it
@@ -15,8 +16,11 @@ import {
  * Untrusted agent text: a step is stored as ticket text only, never run as a command.
  */
 
-/** Caps (ADR-0028): one step and its reason each fit a line or two; a result keeps `max` steps. */
-export const HAND_OFF_LIMITS = { step: 300, why: 300, max: 10 } as const;
+/**
+ * Caps (ADR-0028): one step and its reason each fit a line or two; a result keeps `max` steps,
+ * and a step names at most `waitsOn` tickets it waits for.
+ */
+export const HAND_OFF_LIMITS = { step: 300, why: 300, max: 10, waitsOn: 3 } as const;
 
 const capped = (max: number) => z.string().trim().min(1).max(max);
 
@@ -71,6 +75,12 @@ export const HandOff = z.object({
   why: z.string().max(HAND_OFF_LIMITS.why),
   /** AI-1221: set when the step is a decision for Andy; only on `onlyAndy` steps. */
   decision: HandOffDecision.nullish(),
+  /**
+   * AI-1286: ticket keys in the build's project the step can't be done before (a deploy, a
+   * resource another ticket makes). Only on `onlyAndy` steps that aren't decisions: the step is
+   * filed blocked by them and stays out of Needs you until they are Done.
+   */
+  waitsOn: z.array(TicketKey).max(HAND_OFF_LIMITS.waitsOn).optional(),
 });
 export type HandOff = z.infer<typeof HandOff>;
 
@@ -87,6 +97,8 @@ function oneLine(text: string, max: number): string {
  * at most `HAND_OFF_LIMITS.max`. Anything that isn't a list, including an absent value on a result
  * written before AI-989, reads as no steps. A `decision` is kept only on an `onlyAndy` step and
  * only when it passes `HandOffDecision` whole (AI-1221); otherwise the step reads without one.
+ * `waitsOn` (AI-1286) is kept only on an `onlyAndy` step without a decision: well-formed ticket
+ * keys, upper-cased, repeats dropped, at most `HAND_OFF_LIMITS.waitsOn`; anything else is ignored.
  */
 export function handOffsOf(value: unknown): HandOff[] {
   if (!Array.isArray(value)) return [];
@@ -95,11 +107,12 @@ export function handOffsOf(value: unknown): HandOff[] {
   for (const item of value.slice(0, 50)) {
     if (out.length >= HAND_OFF_LIMITS.max) break;
     if (typeof item !== "object" || item === null) continue;
-    const { step, onlyAndy, why, decision } = item as {
+    const { step, onlyAndy, why, decision, waitsOn } = item as {
       step?: unknown;
       onlyAndy?: unknown;
       why?: unknown;
       decision?: unknown;
+      waitsOn?: unknown;
     };
     if (typeof step !== "string" || typeof onlyAndy !== "boolean") continue;
     const line = oneLine(step.slice(0, 4 * HAND_OFF_LIMITS.step), HAND_OFF_LIMITS.step);
@@ -111,15 +124,38 @@ export function handOffsOf(value: unknown): HandOff[] {
       typeof why === "string"
         ? oneLine(why.slice(0, 4 * HAND_OFF_LIMITS.why), HAND_OFF_LIMITS.why)
         : "";
-    const asked = onlyAndy ? HandOffDecision.safeParse(decision) : null;
-    out.push({
-      step: line,
-      onlyAndy,
-      why: reason,
-      ...(asked?.success ? { decision: asked.data } : {}),
-    });
+    out.push({ step: line, onlyAndy, why: reason, ...andyParts(onlyAndy, decision, waitsOn) });
   }
   return out;
+}
+
+/**
+ * The parts only an `onlyAndy` step keeps: a decision that passes whole, else the tickets it
+ * waits for (a decision is asked at once, so it never waits).
+ */
+function andyParts(
+  onlyAndy: boolean,
+  decision: unknown,
+  waitsOn: unknown,
+): Pick<HandOff, "decision" | "waitsOn"> {
+  if (!onlyAndy) return {};
+  const asked = HandOffDecision.safeParse(decision);
+  if (asked.success) return { decision: asked.data };
+  const waits = keysOf(waitsOn);
+  return waits.length > 0 ? { waitsOn: waits } : {};
+}
+
+/** Well-formed ticket keys in a `waitsOn` value, upper-cased, once each, capped. */
+function keysOf(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const keys = new Set<string>();
+  for (const item of value.slice(0, 20)) {
+    if (keys.size >= HAND_OFF_LIMITS.waitsOn) break;
+    if (typeof item !== "string") continue;
+    const key = item.trim().toUpperCase();
+    if (TicketKey.safeParse(key).success) keys.add(key);
+  }
+  return [...keys];
 }
 
 /**

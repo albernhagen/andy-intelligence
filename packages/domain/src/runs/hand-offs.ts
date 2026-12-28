@@ -6,6 +6,7 @@ import type {
   Ticket,
   WorkTracker,
 } from "@andy/contracts";
+import { HELD_LINE, heldPlan, releaseIfSettled, type HeldPlan } from "../held-hand-offs";
 import { questionsReason, systemReasonOf } from "../needs-you-reason";
 import { runHref, ticketHref } from "../workflow";
 import { log } from "./shared";
@@ -23,6 +24,8 @@ import { log } from "./shared";
  *   ticket instead: the question, options that each build or close the ticket, and the build's
  *   recommendation, so the inbox's Take recommended covers it. A question the tracker refuses
  *   falls back to "A step for you".
+ * - a step only Andy can do that waits for open tickets (AI-1286, `held-hand-offs.ts`) is filed
+ *   blocked by them and unflagged, under their epic; it is flagged once they are all closed.
  * The step text is the agent's, untrusted: stored as ticket text only, never run.
  */
 
@@ -71,12 +74,13 @@ export function decisionQuestion(decision: HandOffDecision): NewQuestion {
   };
 }
 
-/** The follow-up ticket for one hand-off step. */
+/** The follow-up ticket for one hand-off step; `held` when it waits for open tickets. */
 export function handOffTicket(
   source: Pick<Ticket, "projectId" | "key" | "parentId">,
   runId: string,
   handOff: HandOff,
   at: Date,
+  held: HeldPlan | null = null,
 ): NewTicket {
   const link = `[${source.key}](${ticketHref(source.projectId, source.key)})`;
   const run = `[its build task](${runHref(source.projectId, runId)})`;
@@ -89,6 +93,7 @@ export function handOffTicket(
     `${run} for ${link} ended with a step it couldn't do in its run. ${owner}`,
     `**Step:** ${handOff.step}`,
     ...(handOff.why ? [`**Why it was left over:** ${handOff.why}`] : []),
+    ...(held ? [HELD_LINE] : []),
     "The build agent wrote this text; nothing runs it. Check it before acting on it.",
   ].join("\n\n");
   const base: NewTicket = {
@@ -98,6 +103,14 @@ export function handOffTicket(
     body,
   };
   if (!handOff.onlyAndy) return base;
+  if (held && !handOff.decision) {
+    return {
+      ...base,
+      parentId: held.parentId,
+      blockedBy: held.blockedBy,
+      overrides: { assignee: "me" },
+    };
+  }
   // A decision's flag is its question, asked right after the ticket is made.
   if (handOff.decision) {
     return {
@@ -126,7 +139,10 @@ export function handOffTicket(
  * recorded (a replayed report stops before it), so it reads nothing to de-duplicate.
  */
 export async function fileHandOffs(
-  tracker: Pick<WorkTracker, "createTicket" | "askQuestion" | "updateTicket">,
+  tracker: Pick<
+    WorkTracker,
+    "createTicket" | "askQuestion" | "updateTicket" | "getTicketByKey" | "addComment"
+  >,
   source: Pick<Ticket, "projectId" | "key" | "parentId">,
   runId: string,
   handOffs: readonly HandOff[],
@@ -140,13 +156,21 @@ export async function fileHandOffs(
   // One step's failed write never hides the tickets already filed or the steps after it.
   for (const h of filed) {
     try {
+      const held = await heldPlan(tracker, source.projectId, h);
       const made = await tracker.createTicket(
         source.projectId,
-        handOffTicket(source, runId, h, at),
+        handOffTicket(source, runId, h, at, held),
         "system",
       );
       const asked = h.decision ? await askDecision(tracker, made, h, at) : false;
-      const where = !h.onlyAndy ? "in Ideas" : asked ? "a question for you" : "yours, in Needs you";
+      const released = held ? await releaseIfSettled(tracker, made, at) : false;
+      const where = !h.onlyAndy
+        ? "in Ideas"
+        : asked
+          ? "a question for you"
+          : held && !released
+            ? `yours, held until ${held.blockedBy.join(", ")} ${held.blockedBy.length > 1 ? "are" : "is"} Done`
+            : "yours, in Needs you";
       lines.push(`- ${made.key}: ${made.title} (${where})`);
     } catch (err) {
       log("ERROR", "hand-off ticket not filed", { runId, error: String(err) });

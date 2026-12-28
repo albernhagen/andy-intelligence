@@ -185,14 +185,13 @@ export class InMemoryWorkTracker implements WorkTracker {
     return [...this.tickets.values()]
       .filter((t) => t.projectId === projectId)
       .filter((t) => filter.stage === undefined || t.stage === filter.stage)
-      .filter(
-        (t) => filter.needsAttention === undefined || t.needsAttention === filter.needsAttention,
-      )
+      .filter((t) => (filter.needsAttention ?? t.needsAttention) === t.needsAttention)
       .filter((t) => filter.archived === undefined || t.archived === filter.archived)
       .filter((t) => !filter.upNext || (t.stage === "backlog" && t.upNextRank !== null))
       .filter((t) => !filter.queued || t.queuedAt != null)
       .filter((t) => filter.parentId === undefined || t.parentId === filter.parentId)
       .filter((t) => filter.milestoneId === undefined || t.milestoneId === filter.milestoneId)
+      .filter((t) => filter.blockedBy === undefined || t.blockedBy.includes(filter.blockedBy))
       .slice(0, TICKET_LIST_READ_MAX)
       .sort((a, b) => compareRanks(a.rank, b.rank))
       .map((t) => structuredClone(t));
