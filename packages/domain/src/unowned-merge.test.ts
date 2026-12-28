@@ -244,6 +244,76 @@ describe("UnownedPullRequests: clean PRs go to the merge queue (AI-992)", () => 
     expect((await sweeper.sweep(project)).flagged).toEqual([]);
   });
 
+  describe("a session PR whose ticket is already Done or Cancelled (AI-1266)", () => {
+    const closedTicket = async (to: "done" | "cancelled") => {
+      const t = await tracker.createTicket(project.id, { title: "shipped" }, "andy");
+      return tracker.updateTicket(
+        project.id,
+        t.id,
+        { stage: { to, forced: true, reason: "test" } },
+        "system",
+      );
+    };
+    const session = (n: number, key: string, over: Partial<OpenPullRequest> = {}) =>
+      open(n, {
+        author: "albernhagen",
+        authorKind: "user",
+        headRef: `${key}/follow-up`,
+        bodyFirstLine: "",
+        createdAt: ago(3 * H),
+        ...over,
+      });
+
+    it.each(["done", "cancelled"] as const)(
+      "GivenACleanSessionPrNamingA%sTicket_WhenSwept_ThenItGetsAFollowUpInReviewThatIsOffered",
+      async (stage) => {
+        const named = await closedTicket(stage);
+        list(session(50, named.key), [check("success")]);
+        const result = await sweeper.sweep(project);
+        expect(result.owned).toEqual([50]);
+        expect(result.offered).toEqual([50]);
+        const followUp = (await tracker.listTickets(project.id)).find((t) => t.id !== named.id)!;
+        expect(followUp).toMatchObject({ stage: "ready_for_review", needsAttention: false });
+        // It links the PR and names the closed ticket.
+        expect(await tracker.getLatestPullRequest(project.id, followUp.id)).toMatchObject({
+          number: 50,
+          url: url(50),
+        });
+        expect(followUp.body).toContain(named.key);
+        expect(followUp.body).toContain(url(50));
+        // The closed ticket is never reopened or moved.
+        expect((await tracker.getTicket(project.id, named.id))!.stage).toBe(stage);
+        // The merger judges the PR through the follow-up.
+        const pr = (await host.getPullRequest(REPO, 50))!;
+        expect((await ownerTicketOf(tracker, project, REPO, pr))?.id).toBe(followUp.id);
+      },
+    );
+
+    it("GivenAPrNamingAnOpenTicketOrABotOrDraftPrNamingADoneOne_WhenSwept_ThenNoFollowUpIsFiled", async () => {
+      const openTicket = await tracker.createTicket(project.id, { title: "open" }, "andy");
+      list(session(51, openTicket.key), [check("success")]);
+      expect((await sweeper.sweep(project)).owned).toEqual([]);
+      const done = await closedTicket("done");
+      for (const pr of [
+        session(52, done.key, { authorKind: "bot", author: "renovate[bot]" }),
+        session(53, done.key, { draft: true }),
+        session(54, done.key, { headRef: `agent/${done.key}/run1` }),
+      ]) {
+        list(pr, [check("success")]);
+        expect((await sweeper.sweep(project)).owned).toEqual([]);
+      }
+      expect(offer).not.toHaveBeenCalled();
+    });
+
+    it("GivenTheNamedTicketIsKnownClosed_WhenItsMergeIsJudged_ThenItIsASessionPr", () => {
+      const pr = session(55, "AI-7");
+      const facts = { listed: pr, commits: commits(), patches: null };
+      expect(unownedMergeMiss("AI", facts)).toMatch(/couldn't be read/);
+      expect(unownedMergeMiss("AI", { ...facts, closedKey: "AI-7" })).toBeNull();
+      expect(unownedMergeMiss("AI", { ...facts, closedKey: "AI-8" })).toMatch(/couldn't be read/);
+    });
+  });
+
   it("GivenAnOwnerTicketMovedOutOfReview_WhenLookedUp_ThenThePrHasNoOwnerToJudgeThrough", async () => {
     list(open(43), [check("success")]);
     await sweeper.sweep(project);
