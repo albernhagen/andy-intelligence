@@ -84,6 +84,16 @@ export class TicketServiceBase {
   }
 
   /**
+   * AI-1286: flags the held hand-off steps a closed ticket was the last blocker of. Unlike the
+   * closed hook it may throw: on the queue a failure makes the delivery fail, so it is retried.
+   */
+  protected heldRelease: ((ticket: Ticket) => Promise<void>) | null = null;
+
+  setHeldRelease(release: ((ticket: Ticket) => Promise<void>) | null): void {
+    this.heldRelease = release;
+  }
+
+  /**
    * After Andy accepts a held question and the Ready checklist still misses fields (AI-1024):
    * starts the ready-repair refine for them as his own Do all (`AutopilotRoutine.actNow`), so
    * his click doesn't leave the ticket in Needs-you. Resolves whether it started; never throws.
