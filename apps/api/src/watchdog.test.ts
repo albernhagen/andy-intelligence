@@ -457,6 +457,13 @@ describe("settings retry route (AI-966)", () => {
     expect(retry).toHaveBeenCalledWith("medi", 2);
   });
 
+  it("GivenTheFirstTry_WhenAnUpdateMergeQueuedIt_ThenTheSettingsAreApplied", async () => {
+    // AI-1285: a managed repo's update merge queues its apply as try 1.
+    const { call, retry } = setup();
+    expect((await call("invoker", "medi", "1")).status).toBe(200);
+    expect(retry).toHaveBeenCalledWith("medi", 1);
+  });
+
   it("GivenNoTokenABadProjectOrABadAttempt_WhenCalled_ThenNothingRuns", async () => {
     const { call, retry } = setup();
     expect((await call(null)).status).toBe(401);

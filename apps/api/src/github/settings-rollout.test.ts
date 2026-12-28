@@ -986,6 +986,29 @@ describe("SettingsRollout after GitHub's rate limit (AI-966)", () => {
     expect(result && "ticket" in result ? result.ticket : null).toBe(ticket?.key);
   });
 
+  it("GivenATimedOutApply_WhenApplied_ThenAnotherTryIsQueuedAndNoTicket", async () => {
+    // AI-1285 (MEDI-60): running out of time is not Andy's task; the queue tries again.
+    const rollout = new SettingsRollout(host, tracker, 0, null, retry(null));
+    const result = await rollout.applyRecorded(WEB, "main");
+    expect(result).toMatchObject({ result: "timed_out", ticket: null });
+    expect([...queue.queued.values()]).toEqual([
+      { kind: "settings_retry", projectId: "web", attempt: 2, at: "2026-12-13T16:11:00.000Z" },
+    ]);
+    expect(await tracker.listTickets("web")).toEqual([]);
+  });
+
+  it("GivenTheLastTryTimedOut_WhenApplied_ThenAndyGetsTheTicketWithApplySettingsFirst", async () => {
+    const rollout = new SettingsRollout(host, tracker, 0, null, retry(null));
+    const result = await rollout.applyRecorded(WEB, "main", SETTINGS_RETRY_ATTEMPTS_MAX);
+    expect(queue.queued.size).toBe(0);
+    const [ticket] = await tracker.listTickets("web");
+    expect(ticket?.title).toBe(NEEDS_YOU_TITLE);
+    expect(result && "ticket" in result ? result.ticket : null).toBe(ticket?.key);
+    expect(ticket?.body).toContain(`try ${SETTINGS_RETRY_ATTEMPTS_MAX}`);
+    const note = ticket?.needsYouReason?.kind === "system" ? ticket.needsYouReason.note : "";
+    expect(note.startsWith("Use Apply settings")).toBe(true);
+  });
+
   it("GivenAMissingPermission403_WhenApplied_ThenAndyIsFlaggedWithThePermissionAndInstallLink", async () => {
     seedReads(host, WEB);
     host.settings.set(`${WEB.toLowerCase()}#rulesets?includes_parents=false`, {

@@ -426,7 +426,7 @@ export function registerRunWatchdog(app: Hono<AuthEnv>, deps: RunWatchdogDeps): 
       if (
         !projectId.success ||
         !Number.isInteger(attempt) ||
-        attempt < 2 ||
+        attempt < 1 ||
         attempt > SETTINGS_RETRY_ATTEMPTS_MAX
       )
         return c.json({ error: "not found" }, 404);

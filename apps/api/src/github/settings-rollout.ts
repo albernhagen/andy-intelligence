@@ -66,7 +66,8 @@ export const ROLLOUT_DEADLINE_MS = 25_000;
 /**
  * AI-577: one repo's apply after a merge runs inside the webhook delivery, which GitHub times out
  * at 10 s and the first delivery is the only attempt; past this the repo goes on Needs-you with
- * its `apply` command (adversarial review).
+ * its `apply` command (adversarial review). AI-1285: only the fallback when the apply can't be
+ * queued; the queued apply has `ROLLOUT_DEADLINE_MS` and retries a timeout.
  */
 export const MERGE_FOLLOW_UP_DEADLINE_MS = 8_000;
 /** AI-1141: a queued follow-up has the queue delivery's time (60 s), not the webhook's. */

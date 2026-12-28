@@ -24,7 +24,10 @@ export type WatchdogCheck = z.infer<typeof WatchdogCheck>;
  * accept's repair refine and a closed ticket's follow-ups, each after the user's action answered.
  */
 const CheckSubject = z.string().regex(/^[A-Za-z0-9-]{1,64}$/);
-/** AI-966: the most tries a settings apply gets after GitHub's API limit, the first included. */
+/**
+ * AI-966: the most tries a settings apply gets after GitHub's API limit, the first included;
+ * AI-1285: the same after a timeout.
+ */
 export const SETTINGS_RETRY_ATTEMPTS_MAX = 5;
 export const QueuedCheck = z.discriminatedUnion("kind", [
   z.object({
@@ -107,10 +110,11 @@ export const QueuedCheck = z.discriminatedUnion("kind", [
   }),
   // AI-966: a project's platform GitHub settings applied again after GitHub's API limit resets;
   // `attempt` is the try this delivery makes (the first apply is 1), so the wait can grow.
+  // AI-1285: a managed repo's merged update PR queues try 1, so the apply gets the queue's time.
   z.object({
     kind: z.literal("settings_retry"),
     projectId: CheckSubject,
-    attempt: z.number().int().min(2).max(SETTINGS_RETRY_ATTEMPTS_MAX),
+    attempt: z.number().int().min(1).max(SETTINGS_RETRY_ATTEMPTS_MAX),
     at: Timestamp,
   }),
   // AI-1059: a project's automatic platform files update tried once more after it failed for a

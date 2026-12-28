@@ -39,7 +39,8 @@ export class BaselineSettingsService {
   ) {}
 
   /**
-   * AI-966: a retry queued after GitHub's API limit stopped an apply: every repo of the project
+   * AI-966: a retry queued after GitHub's API limit stopped an apply (AI-1285: or after it ran
+   * out of time, or try 1 queued by a managed repo's merged update PR): every repo of the project
    * (but the source, at most `MAX_ROLLOUT_REPOS`, side by side, none with an open update PR) gets
    * Apply settings again, as try `attempt`. A repo still limited queues the next try; success
    * closes the project's Needs-you ticket. A repo GitHub's limit keeps unread queues the next try
