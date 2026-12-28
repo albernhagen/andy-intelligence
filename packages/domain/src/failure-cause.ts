@@ -115,6 +115,9 @@ const RULES: readonly {
     trusted: true,
   },
   { cause: "timeout", pattern: TIMEOUT, trusted: true },
+  // The executor's sandbox check reason, with the sandbox's own error text after the colon. The
+  // fixed prefix decides, so words in that error ("quota", "not pushed") can't reclassify it.
+  { cause: "sandbox_blocked", pattern: /^The sandbox check failed\b/, trusted: true },
   // GitHub's own API limit (AI-915): it clears by itself, so a restart helps. Before the publish
   // rule below, which would call "publish job failure ... API rate limit exceeded" the platform's.
   {

@@ -79,7 +79,26 @@ describe("sandbox check run", () => {
   });
 
   it("GivenNoExecutionLog_WhenChecked_ThenItFails", () => {
-    expect(checkRunProblem(null, COMMAND)).toBe("no execution log");
+    expect(checkRunProblem(null, COMMAND)).toMatch(/^no execution log \(the check step never ran/);
+  });
+
+  it("GivenTheSandboxReturnedAnError_WhenChecked_ThenTheReasonCarriesItsText", () => {
+    const failed = {
+      type: "user",
+      message: {
+        content: [
+          {
+            type: "tool_result",
+            tool_use_id: "t1",
+            is_error: true,
+            content: [{ type: "text", text: "bwrap: Can't mkdir /x:\n Permission denied" }],
+          },
+        ],
+      },
+    };
+    expect(checkRunProblem([use("Bash", { command: COMMAND }), failed], COMMAND)).toBe(
+      "the Bash call failed in the sandbox: bwrap: Can't mkdir /x: Permission denied",
+    );
   });
 });
 
