@@ -25,6 +25,7 @@ import {
   prLine,
   retitleAppPrs,
 } from "./pr-owner-tickets";
+import { isPlatformUpdatePr, type PlatformUpdateBugs } from "./platform-update-prs";
 import { hasTitleKey } from "./pr-title";
 import { ticketKeyFor } from "./pull-requests";
 import type { RunService } from "./runs";
@@ -34,6 +35,7 @@ import type { TicketService } from "./tickets";
 import { closedKeysFor, followsNote, unownedKind, type UnownedKind } from "./unowned-kind";
 import { offerClean, type OfferUnowned } from "./unowned-offer";
 import { unownedNote, type UnownedRecommendation } from "./unowned-recommend";
+import { getsFix, openedBy, rulesCloseComment, safeBranch } from "./unowned-text";
 import { closeSuperseded, patchReads, supersessionOrNull } from "./unowned-prs-supersede";
 
 /**
@@ -60,7 +62,7 @@ import { closeSuperseded, patchReads, supersessionOrNull } from "./unowned-prs-s
  *   (AI-1228, `bot-fix-context.ts`); when they can't be read, it is flagged `bot_pr_fix` and
  *   not built. At most one per PR, and `BOT_FIX_DAILY_CAP` per repo per 24
  *   hours; past it, Needs-you `bot_pr_fix` naming the cap. The App's config proposal PR gets none:
- *   it closes instead (below).
+ *   it closes instead (below); nor its platform update PR (AI-1323, `platform-update-prs.ts`).
  * - A session PR that conflicts with main gets the AI-715 update from main on its owner ticket
  *   (`SyncRuns.updateOwnedPr`, its own daily cap flagged `sync_cap`).
  * - Any of the three that has been open over `WAITING_MS`, without an open fix ticket and that
@@ -116,36 +118,12 @@ export const MAX_REPOS = 5;
 export const RULES_RED_FOR_MS = 24 * 60 * 60_000;
 /** PRs closed per project per run: config proposals and superseded PRs together (ADR-0191). */
 export const MAX_CLOSES = 3;
-/** Plain author logins and branch names only reach a ticket. */
-const SAFE_LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})(?:\[bot\])?$/;
-const SAFE_BRANCH = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/;
-
-const who: Record<UnownedKind, string> = {
-  bot: "a bot",
-  app: "the Andy Intelligence App",
-  session: "a Claude session", // SESSION_OPENER
-};
-
 function log(severity: "INFO" | "WARNING", message: string, fields: object = {}) {
   console.log(JSON.stringify({ severity, message, component: "unowned-prs", ...fields }));
 }
 
 const errorText = (err: unknown) =>
   (err instanceof Error ? err.message : String(err)).slice(0, 300);
-
-/**
- * Whether a red PR of this kind gets a fix ticket: every kind but the App's config proposal PR,
- * which closes when red for a day (AI-1042).
- */
-export const getsFix = (pr: Pick<OpenPullRequest, "headRef">, kind: UnownedKind) =>
-  !(kind === "app" && pr.headRef.startsWith(RULES_BRANCH_PREFIX));
-
-const safeLogin = (login: string) => (SAFE_LOGIN.test(login) ? login : "a bot");
-/** Who opened the PR, in plain words: a bot's plain login, else its kind. */
-const openedBy = (pr: OpenPullRequest, kind: UnownedKind) =>
-  kind === "bot" ? safeLogin(pr.author) : who[kind];
-const safeBranch = (branch: string) =>
-  SAFE_BRANCH.test(branch) && !branch.includes("..") ? `\`${branch}\`` : "its branch";
 
 /**
  * The Needs-you note: what the PR waits on and the step that settles it. Plain text; names only
@@ -254,14 +232,6 @@ export function botFixTicket(
   };
 }
 
-/** The comment on a config proposal PR the sweep closes: plain check names only. */
-export function rulesCloseComment(failed: readonly string[]): string {
-  const names = safeChecks(failed)
-    .map((n) => `\`${n}\``)
-    .join(", ");
-  return `Closed by andy-intelligence: its required check(s) ${names} failed over a day ago and no ticket owns this PR (AI-1042). The config proposal behind it stays accepted. If its problem comes back, the sweep proposes the rule again, and accepting it opens a new PR from the latest main.`;
-}
-
 export interface FailingLink {
   name: string;
   url: string;
@@ -283,12 +253,16 @@ export interface UnownedSweepResult {
   offered: number[];
   /** AI-1310: App PRs whose title got their ticket key. */
   retitled: number[];
+  /** AI-1323: red platform update PRs whose owner waits on a bug in the platform's project. */
+  reported: number[];
 }
 
 export class UnownedPullRequests {
   private readonly lastRun = new Map<string, number>();
   /** AI-992: the merge queue's offer, wired once at startup (`offerWith`); null: none. */
   private offer: OfferUnowned | null = null;
+  /** AI-1323: files a red platform update PR's bug in the platform's project; null: none. */
+  private updates: Pick<PlatformUpdateBugs, "red"> | null = null;
 
   constructor(
     private readonly host: Pick<
@@ -323,6 +297,12 @@ export class UnownedPullRequests {
   /** AI-992: wires the merge queue's offer in, once at startup; returns this sweep. */
   offerWith(offer: OfferUnowned): this {
     this.offer = offer;
+    return this;
+  }
+
+  /** AI-1323: wires the platform update bugs in, once at startup; returns this sweep. */
+  reportPlatformUpdatesWith(updates: Pick<PlatformUpdateBugs, "red">): this {
+    this.updates = updates;
     return this;
   }
 
@@ -375,6 +355,7 @@ export class UnownedPullRequests {
       closed: [],
       offered: [],
       retitled: [],
+      reported: [],
     };
     const now = this.now();
     let tickets: Ticket[] | null = null;
@@ -538,9 +519,16 @@ export class UnownedPullRequests {
         if (offered) continue;
 
         // A red PR: one fix ticket, ever, per PR, built from main (never on the PR's branch).
-        const fixDue = checks.failed.length > 0 && fixes.length === 0 && getsFix(pr, kind);
+        const fixRed = checks.failed.length > 0;
+        const fixDue = fixRed && fixes.length === 0 && getsFix(pr, kind);
         const redLongEnough =
           checks.failedAt !== null && now.getTime() - Date.parse(checks.failedAt) >= RED_FOR_MS;
+        // AI-1323: a red platform update PR waits on one bug in the platform's project instead.
+        const update = kind === "app" && isPlatformUpdatePr(pr) && fixRed && redLongEnough;
+        if (update && (await this.updates?.red(project, repo, pr, owner, { checks, headChecks }))) {
+          result.reported.push(pr.number);
+          continue;
+        }
         if (fixDue && redLongEnough) {
           if (filed < MAX_NEW_TICKETS) {
             filed++;

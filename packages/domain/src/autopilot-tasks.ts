@@ -28,7 +28,7 @@ import {
   withAction,
 } from "./autopilot";
 import { evalFixedTickets } from "./autopilot-eval-fix";
-import { moveChoice, moveFlag } from "./autopilot-moves";
+import { clearedForOpenPr, moveChoice, moveFlag } from "./autopilot-moves";
 import { alreadyPresentReason } from "./already-present";
 import type { CatchUps } from "./catch-ups";
 import { DomainError } from "./errors";
@@ -128,6 +128,7 @@ export class AutopilotTasks {
       | "addComment"
       | "listEvents"
       | "listQuestions"
+      | "getLatestPullRequest"
     >,
     private readonly store: AutopilotLog,
     private readonly runs: Pick<
@@ -258,6 +259,12 @@ export class AutopilotTasks {
   ): Promise<DoAllOutcome> {
     const flag = moveFlag(ticket);
     if (!flag) return { outcome: "skipped", why: "acted_already" };
+    if (flag.cause === "review_no_pr") {
+      const pr = await clearedForOpenPr(this.tracker, projectId, ticket);
+      // A PR read that failed leaves the ticket for the next pass, never moved unchecked.
+      if (pr !== "none")
+        return { outcome: "skipped", why: pr === "open" ? "has_open_pr" : "next_pass" };
+    }
     const flaggedAt = Date.parse(flag.at);
     const at = this.now();
     const id = this.newId();

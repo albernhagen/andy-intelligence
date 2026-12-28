@@ -2,6 +2,7 @@ import { StallCheck, StallRepair, nextQuotaReset } from "@andy/domain";
 import { ConnectedCodeHost } from "./github/connection";
 import { gitHubLimit } from "./github/call-meter";
 import type { Services } from "./services";
+import { PLATFORM_PROJECT_ID } from "./services/types";
 
 /**
  * The hourly stall check (AI-987), built from the shared services. A dated wait is GitHub's API
@@ -26,6 +27,8 @@ export function stallCheck(s: Services): StallCheck | null {
     queue: s.mergeQueues,
     // AI-1065: the open PR pass runs the repair ladder on PR stalls whenever it exists.
     ladder: Boolean(s.connection && s.merges),
+    // AI-1323: an owner ticket blocked by an open platform update bug waits on it.
+    platformProjectId: PLATFORM_PROJECT_ID,
     now: s.now,
   });
   return new StallCheck({

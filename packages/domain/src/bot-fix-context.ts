@@ -130,13 +130,26 @@ export async function readBotFixContext(
   number: number,
   red: RedPr,
 ): Promise<BotFixContext> {
+  const cached = red.patches.byPr.get(`${repo.toLowerCase()}#${number}`);
+  const listing = cached ?? (await host.listChangedPatches(repo, number).catch(() => null));
+  const changes = listing ? changesOf(listing) : null;
+  return { changes, errors: await readCheckErrors(host, repo, red) };
+}
+
+/**
+ * Each plain-named failing required check's first error lines (at most 5 logs read, each its
+ * last `LOG_READ_CHARS`). Never throws: an unreadable log has a null excerpt. Also used for a
+ * red platform update PR's bug in the platform's project (AI-1323).
+ */
+export async function readCheckErrors(
+  host: Pick<CodeHost, "checkLog">,
+  repo: string,
+  red: Pick<RedPr, "checks" | "headChecks">,
+): Promise<CheckErrors[]> {
   // A failed run of each failed check: a head may also carry a later passing or running one.
   const failed = red.headChecks.filter(
     (c) => red.checks.failed.includes(c.name) && FAILED.has(c.conclusion ?? ""),
   );
-  const cached = red.patches.byPr.get(`${repo.toLowerCase()}#${number}`);
-  const listing = cached ?? (await host.listChangedPatches(repo, number).catch(() => null));
-  const changes = listing ? changesOf(listing) : null;
   const errors: CheckErrors[] = [];
   const names = [...new Set(failed.map((c) => c.name))].filter(isPlainCheckName).slice(0, 5);
   for (const name of names) {
@@ -144,7 +157,7 @@ export async function readBotFixContext(
     const log = id ? await host.checkLog(repo, id, LOG_READ_CHARS).catch(() => null) : null;
     errors.push({ name, excerpt: log === null || !log.trim() ? null : firstErrors(log) });
   }
-  return { changes, errors };
+  return errors;
 }
 
 const UNTRUSTED =

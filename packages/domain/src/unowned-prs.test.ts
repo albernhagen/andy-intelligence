@@ -21,12 +21,12 @@ import {
   UnownedPullRequests,
   botFixTicket,
   ownerTicket,
-  rulesCloseComment,
   waitingNote,
 } from "./unowned-prs";
 import { unownedKind } from "./unowned-kind";
 import { checksState } from "./unowned-pr-checks";
 import { recommendationOf, type UnownedRecommendation } from "./unowned-recommend";
+import { rulesCloseComment } from "./unowned-text";
 
 const REPO = "albernhagen/andy-intelligence";
 const NOW = new Date("2026-12-10T12:00:00.000Z");
@@ -461,7 +461,7 @@ describe("UnownedPullRequests", () => {
 
   it("GivenARedAppOrSessionPr_WhenSwept_ThenEachGetsOneFixFromMain", async () => {
     list(
-      open(2, { createdAt: ago(5 * H), authorKind: "app", headRef: "baseline/update-2" }),
+      open(2, { createdAt: ago(5 * H), authorKind: "app", headRef: "review/weekly-2" }),
       open(3, { createdAt: ago(5 * H), authorKind: "user", author: "a", headRef: "claude/y" }),
     );
     setChecks(2, [check("ci", "failure", ago(3 * H))]);
