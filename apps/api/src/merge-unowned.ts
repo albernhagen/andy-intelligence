@@ -141,17 +141,21 @@ function decide(judged: Judged): AutoOffer | "offer" {
 
 /**
  * The owner ticket a PR naming no ticket is judged through, with its hold (`unownedHold`); both
- * null when it has none in Ready for review.
+ * null when it has none in Ready for review. AI-1266: `at.closed` is the ticket the PR names when
+ * that ticket is already Done or Cancelled; the owner ticket is then the PR's follow-up.
  */
 export async function unownedSubject(
   deps: { host: CodeHost; tracker: Pick<WorkTracker, "listTickets" | "getLatestPullRequest"> },
   project: Project,
   repo: string,
   pr: PullRequest,
-  checks: Listing<HeadCheck>,
+  at: { checks: Listing<HeadCheck>; closed: Pick<Ticket, "key"> | null },
 ) {
   const owner = await ownerTicketOf(deps.tracker, project, repo, pr);
-  const hold = owner ? await unownedHold(deps.host, project, repo, pr, checks) : null;
+  const closedKey = at.closed?.key ?? null;
+  const hold = owner
+    ? await unownedHold(deps.host, project, repo, pr, { checks: at.checks, closedKey })
+    : null;
   return { owner, hold };
 }
 
@@ -167,7 +171,7 @@ export async function unownedHold(
   project: Project,
   repo: string,
   pr: PullRequest,
-  checks: Listing<HeadCheck>,
+  at: { checks: Listing<HeadCheck>; closedKey: string | null },
 ): Promise<{
   outsideBotClass: boolean;
   dependabotNpm: boolean;
@@ -182,7 +186,12 @@ export async function unownedHold(
   );
   const dependabot = listed?.authorKind === "bot" && listed.author === DEPENDABOT_LOGIN;
   const patches = dependabot ? await host.listChangedPatches(repo, pr.number) : null;
-  const miss = unownedMergeMiss(project.key, { listed, commits, patches });
+  const miss = unownedMergeMiss(project.key, {
+    listed,
+    commits,
+    patches,
+    closedKey: at.closedKey,
+  });
   if (miss) {
     console.log(
       JSON.stringify({
@@ -195,7 +204,7 @@ export async function unownedHold(
       }),
     );
   }
-  const state = headChecksState(checks);
+  const state = headChecksState(at.checks);
   return {
     outsideBotClass: miss !== null,
     // ADR-0561 (AI-1159): in the npm class, so low-risk mode doesn't hold its manifests.

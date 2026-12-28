@@ -19,7 +19,7 @@ type Reader = Pick<WorkTracker, "getTicketByKey" | "getLatestPullRequest" | "lis
  * latest linked PR is this one: PR text can name any ticket, but the link is recorded from
  * GitHub's own PR events, so a PR can't borrow another PR's ticket in Ready for review.
  */
-export async function namedTicketOf(
+async function namedTicketOf(
   tracker: Reader,
   project: Project,
   pr: PullRequest,
@@ -31,9 +31,23 @@ export async function namedTicketOf(
   return linked?.number === pr.number && linked.url === pr.url ? ticket : null;
 }
 
+/** AI-1266: a ticket already Done or Cancelled, which a later PR naming it can't merge through. */
+const isClosedTicket = (t: Pick<Ticket, "stage">) => t.stage === "done" || t.stage === "cancelled";
+
+/**
+ * The PR's named ticket (`namedTicketOf`), and the one it is judged through: that ticket unless
+ * it is already Done or Cancelled (AI-1266), when the PR's follow-up (its owner ticket) is.
+ */
+export async function judgedTicketOf(tracker: Reader, project: Project, pr: PullRequest) {
+  const named = await namedTicketOf(tracker, project, pr);
+  return { named, ticket: named && !isClosedTicket(named) ? named : null };
+}
+
 /**
  * The ticket a queued PR is recorded on: the one it names, else (AI-992) its owner ticket when
- * it is an unowned PR's (`owned`) and not a baseline update PR's (those have no ticket).
+ * it is an unowned PR's (`owned`) and not a baseline update PR's (those have no ticket). AI-1266:
+ * a named ticket already Done or Cancelled gives way to the PR's follow-up (its owner ticket)
+ * when it has one.
  */
 export async function recordedTicketOf(
   tracker: Reader,
@@ -42,10 +56,12 @@ export async function recordedTicketOf(
   pr: PullRequest,
 ): Promise<{ ticket: Ticket | null; owned: boolean }> {
   const named = await namedTicketOf(tracker, project, pr);
-  if (named) return { ticket: named, owned: false };
-  if (baselineBranch(pr.headRef)?.kind === "update") return { ticket: null, owned: false };
+  if (named && !isClosedTicket(named)) return { ticket: named, owned: false };
+  if (!named && baselineBranch(pr.headRef)?.kind === "update") {
+    return { ticket: null, owned: false };
+  }
   const owner = await ownerTicketOf(tracker, project, repo, pr);
-  return { ticket: owner, owned: owner !== null };
+  return owner ? { ticket: owner, owned: true } : { ticket: named, owned: false };
 }
 
 /** The merge mode a PR is judged under: its ticket's (overrides included), else the project's. */
