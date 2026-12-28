@@ -43,7 +43,14 @@ describe("stall repair", () => {
     start = vi.fn<(...args: unknown[]) => Promise<unknown>>(async () => ({ id: "run-1" }));
     fileFix = vi.fn<(...args: unknown[]) => Promise<string | null>>(async () => "AI-900");
     updatePr = vi.fn<(...args: unknown[]) => Promise<unknown>>(async () => ({ id: "sync-1" }));
-    getPr = vi.fn(async (_repo: string, n: number) => ({ number: n, headRef: "MEDI-1/work" }));
+    getPr = vi.fn(async (_repo: string, n: number) => ({
+      number: n,
+      headRef: "MEDI-1/work",
+      state: "open",
+      draft: false,
+      fromFork: false,
+      intoDefaultBranch: true,
+    }));
     repair = new StallRepair({
       tracker,
       stalls,
@@ -516,6 +523,35 @@ describe("stall repair", () => {
     expect(await repair.project(await project())).toEqual([]);
     expect(start).not.toHaveBeenCalled();
   });
+
+  it.each([
+    [{ draft: true }, "a draft"],
+    [{ fromFork: true }, "from a fork"],
+    [{ intoDefaultBranch: false }, "not into the default branch"],
+  ])(
+    "GivenAPrNoUpdateFromMainMayTake_WhenRepaired_ThenAndyIsFlaggedWithTheReasonAndNoFixIsFiled",
+    async (fields, words) => {
+      getPr.mockResolvedValue({
+        number: 12,
+        headRef: "MEDI-1/work",
+        state: "open",
+        draft: false,
+        fromFork: false,
+        intoDefaultBranch: true,
+        ...fields,
+      });
+      updatePr.mockResolvedValue(null);
+      const t = await ticket("ready_for_review");
+      await linkPr(t, 12);
+      await stalled([found(t, 12)]);
+      await repair.project(await project());
+      expect(updatePr).not.toHaveBeenCalled();
+      expect(fileFix).not.toHaveBeenCalled();
+      const action = await actionOf(t);
+      expect(action).toMatchObject({ kind: "flagged", step: "sync", fixKey: null });
+      expect(action?.note).toContain(words);
+    },
+  );
 
   it("GivenATicketWhoseNewestTaskWasARefine_WhenItsStepIsPicked_ThenItIsARefine", () => {
     expect(stallStep({ stage: "in_progress", prNumber: null }, [{ step: "refine" }])).toBe(
