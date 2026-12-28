@@ -181,6 +181,18 @@ describe("mergeVerdict", () => {
     },
   );
 
+  it.each<MergeMode>(["all-clean", "low-risk"])(
+    "GivenANestedAgentRulesFile_WhenTheModeIs %s_ThenItWaits",
+    (mode) => {
+      // AI-1326: medi PRs changing only apps/api/CLAUDE.md merged without Andy.
+      for (const path of ["apps/api/CLAUDE.md", "packages/contracts/AGENTS.md"]) {
+        const v = mergeVerdict(clean({ files: { items: [file(path)], complete: true } }), mode);
+        expect(v).toMatchObject({ verdict: "wait", keptFiles: [path] });
+        expect(v.reasons).toContain("kept_path");
+      }
+    },
+  );
+
   it("GivenAHighRiskPathThatIsNotKept_WhenLowRisk_ThenItWaitsAndAllCleanMerges", () => {
     const facts = clean({
       files: { items: [file("packages/contracts/src/entities/index.ts")], complete: true },
