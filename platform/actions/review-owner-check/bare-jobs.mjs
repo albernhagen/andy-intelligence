@@ -10,6 +10,12 @@ export const UNREAD_JOBS = "(not read: unexpected layout)";
 const readsToken = (l) =>
   !/^\s*#/.test(l) && (l.includes("CLAUDE_CODE_OAUTH_TOKEN") || /secrets:\s*inherit/.test(l));
 
+/** AI-1322 (ADR-0611): a local workflow, or this repo's own workflow at main, exactly. */
+const callsCoveredWorkflow = (l) =>
+  /^ {4}uses:\s*(\.\/|albernhagen\/andy-intelligence\/\.github\/workflows\/[\w.-]+\.ya?ml@main\s*(#.*)?$)/.test(
+    l,
+  );
+
 /** Each job's id and lines, from a workflow's `jobs:` block. */
 export function workflowJobs(text) {
   const lines = text.split("\n");
@@ -34,9 +40,10 @@ export function jobsReadingTheTokenBare(text) {
   const bare = jobs
     .filter((j) => j.lines.some(readsToken))
     .filter((j) => !j.lines.some((l) => /^ {4}environment:/.test(l)))
-    // A job calling a workflow in this repo is covered by that workflow's jobs; one in another
-    // repo isn't read, so passing it the token keeps the secret.
-    .filter((j) => !j.lines.some((l) => /^ {4}uses:\s*\.\//.test(l)))
+    // A job calling a workflow in this repo, or a platform workflow at main (AI-1322: managed
+    // repos' callers), is covered by that workflow's jobs; one in another repo or at another ref
+    // isn't read, so passing it the token keeps the secret.
+    .filter((j) => !j.lines.some(callsCoveredWorkflow))
     .map((j) => j.id);
   const inJobs = jobs.reduce((n, j) => n + j.lines.filter(readsToken).length, 0);
   // Every mention counts but those under `on:` (`workflow_call.secrets` names the token).
