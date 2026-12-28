@@ -18,6 +18,7 @@ AI-1300, before build agents may edit workflows (AI-1281). A managed repo's prev
 ## Consequences
 
 - A PR that changes a workflow, CODEOWNERS or another protected path gets no preview after that change. A tag it got earlier stays until the 10-tag cap trims it.
+- Depends on AI-1299: until it is merged and deployed, `preview` is either missing (GitHub creates it with no rule, so nothing is gated) or refused by the secrets check. This PR merges after it.
 - Order per managed repo, or previews fail to sign in: AI-1299 merged and deployed; the repo's baseline update PR with the new `preview.yml` merged; the `preview` environment exists with the App rule; then Andy applies project-env (1 in-place provider change, 1 binding replaced). Runbook `project-env.md`.
 - Out of scope: the main deployer (main-only workflows), the preview check identity (its own `preview-check` environment; AI-1316 fixes its subject format).
 - Undo: apply project-env at the previous commit; the `environment:` lines are harmless without the binding.
