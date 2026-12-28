@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
+import type { Run } from "@andy/contracts";
 import { renderApp } from "@/test/harness";
+import { prWaitProjectIds } from "@/pages/WorkPage";
 
 /** Work across projects (AI-198): one fixed view's open tickets, grouped by project. */
 async function seeded(path: string) {
@@ -94,5 +96,67 @@ describe("work across projects", () => {
     const link = within(views).getByRole("link", { name: "List" });
     expect(link.getAttribute("href")).toBe("/p/ai/board/list");
     expect(link.getAttribute("aria-current")).toBe("page");
+  });
+});
+
+/** AI-1308: a List row's PR badge says what the PR waits on, as the Stages card does. */
+describe("work list PR waits", () => {
+  async function inReviewPr(verdictReasons: Run["verdictReasons"]) {
+    const harness = renderApp();
+    await harness.tracker.createProject({ name: "Andy Intelligence", key: "AI" });
+    const t = await harness.service.create("ai", { title: "Lanes" }, "andy");
+    await harness.service.setWorker("ai", t.id, "agent", "andy");
+    await harness.tracker.updateTicket(
+      "ai",
+      t.id,
+      { stage: { to: "ready_for_review", forced: true, reason: null } },
+      "andy",
+    );
+    const url = "https://github.com/a/b/pull/70";
+    await harness.tracker.linkPullRequest("ai", t.id, { number: 70, url, state: "open" }, "system");
+    const run = await harness.runs.create({
+      projectId: "ai",
+      ticketId: t.id,
+      step: "build",
+      route: { harness: "claude-code", provider: "claude-sub", model: "opus" },
+      tier: null,
+      deadline: null,
+      prompt: null,
+      maxTurns: null,
+    });
+    await harness.runs.update(
+      run.id,
+      { status: "succeeded", links: { pullRequest: url }, mergeVerdict: "wait", verdictReasons },
+      ["queued"],
+    );
+    await harness.router.navigate({ href: "/all/board/list" });
+    await screen.findByRole("group", { name: "Work view" });
+    return harness;
+  }
+
+  it("GivenAnInReviewPrLeftForAndysMerge_WhenTheListLoads_ThenTheRowSaysNeedsYouAndTheWait", async () => {
+    await inReviewPr(["kept_path"]);
+
+    const row = await waitFor(() => {
+      const el = document.querySelector('li[data-ticket="AI-1"]') as HTMLElement;
+      expect(el).toBeTruthy();
+      return el;
+    });
+    expect(
+      await within(row).findByText("PR #70 · waits for your merge (owner-merge file)"),
+    ).toBeTruthy();
+    expect(within(row).getByText("Needs you")).toBeTruthy();
+  });
+});
+
+describe("work list PR wait cap", () => {
+  it("GivenManyProjectsWithReviewRows_WhenPicking_ThenOnlyTheFirstCapAndOnlyReviewProjects", () => {
+    const projects = [
+      { id: "a", tickets: [{ stage: "ready" }] },
+      { id: "b", tickets: [{ stage: "ready_for_review" }] },
+      { id: "c", tickets: [{ stage: "ready_for_review" }] },
+      { id: "d", tickets: [{ stage: "ready_for_review" }] },
+    ];
+    expect([...prWaitProjectIds(projects, 2)]).toEqual(["b", "c"]);
   });
 });

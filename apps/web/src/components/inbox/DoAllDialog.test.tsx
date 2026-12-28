@@ -152,7 +152,7 @@ describe("DoAllDialog", () => {
     const sectionPreview: DoAllPreview = {
       cluster: null,
       section: "decide",
-      label: "Take recommended actions",
+      label: "Take recommended",
       rows: [
         {
           projectId: "ai",
@@ -170,12 +170,12 @@ describe("DoAllDialog", () => {
     };
     state.preview = sectionPreview;
     render(<DoAllDialog section="decide" projectId={null} onClose={vi.fn()} />);
-    expect(screen.getByRole("heading", { name: "Take recommended actions" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Take recommended" })).toBeTruthy();
     const list = screen.getByRole("list", { name: "Rows Do all covers" });
     expect(list.textContent).toContain("Answer");
     expect(list.textContent).toContain("Refine again");
     expect(list.textContent).toContain("Left for you");
-    fireEvent.click(screen.getByRole("button", { name: "Take recommended actions: 2" }));
+    fireEvent.click(screen.getByRole("button", { name: "Take recommended: 2" }));
     expect(state.run.mutate).toHaveBeenCalledWith({
       section: "decide",
       projectId: null,
@@ -190,7 +190,7 @@ describe("DoAllDialog", () => {
     state.preview = {
       cluster: null,
       inbox: true,
-      label: "Take recommended actions",
+      label: "Take recommended",
       rows: [
         {
           projectId: "ai",
@@ -214,7 +214,7 @@ describe("DoAllDialog", () => {
     };
     render(<DoAllDialog inbox projectId={null} onClose={vi.fn()} />);
     expect(
-      screen.getByRole("heading", { name: "Take recommended actions on the whole inbox" }),
+      screen.getByRole("heading", { name: "Take recommended on the whole inbox" }),
     ).toBeTruthy();
     expect(screen.getByRole("region", { name: "To merge" }).textContent).toContain("AI-5");
     expect(screen.getByRole("region", { name: "Answer and approve" }).textContent).toContain(
@@ -223,7 +223,7 @@ describe("DoAllDialog", () => {
     expect(screen.getByRole("region", { name: "Check and move" }).textContent).toContain("AI-7");
     expect(screen.getByText("4 more in this inbox wait for the next run.")).toBeTruthy();
     fireEvent.click(screen.getByRole("checkbox", { name: "Run on AI-7: Done" }));
-    fireEvent.click(screen.getByRole("button", { name: "Take recommended actions: 2" }));
+    fireEvent.click(screen.getByRole("button", { name: "Take recommended: 2" }));
     expect(state.run.mutate).toHaveBeenCalledWith({
       inbox: true,
       projectId: null,

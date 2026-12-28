@@ -22,9 +22,9 @@ import {
   botFixTicket,
   ownerTicket,
   rulesCloseComment,
-  unownedKind,
   waitingNote,
 } from "./unowned-prs";
+import { unownedKind } from "./unowned-kind";
 import { checksState } from "./unowned-pr-checks";
 import { recommendationOf, type UnownedRecommendation } from "./unowned-recommend";
 
@@ -106,6 +106,30 @@ describe("unownedKind", () => {
     ).toBeNull();
     // A person's own PR on another branch is theirs.
     expect(unownedKind("AI", open(1, { authorKind: "user", headRef: "fix-thing" }))).toBeNull();
+  });
+
+  it("GivenASessionPrNamingAClosedTicket_WhenJudged_ThenItIsASessionPrToOwn (AI-1266)", () => {
+    const closed = new Set(["AI-12"]);
+    const user = { authorKind: "user", author: "a" } as const;
+    expect(unownedKind("AI", open(1, { ...user, headRef: "AI-12/x" }), closed)).toBe("session");
+    expect(
+      unownedKind(
+        "AI",
+        open(1, { ...user, headRef: "claude/ai-12", bodyFirstLine: "AI-12" }),
+        closed,
+      ),
+    ).toBe("session");
+    // An open ticket still owns its PR; bots, the App, drafts and build branches never count.
+    expect(unownedKind("AI", open(1, { ...user, headRef: "AI-13/x" }), closed)).toBeNull();
+    expect(unownedKind("AI", open(1, { headRef: "AI-12/x" }), closed)).toBeNull();
+    expect(
+      unownedKind("AI", open(1, { authorKind: "app", headRef: "AI-12/x" }), closed),
+    ).toBeNull();
+    expect(
+      unownedKind("AI", open(1, { ...user, headRef: "AI-12/x", draft: true }), closed),
+    ).toBeNull();
+    expect(unownedKind("AI", open(1, { ...user, headRef: "agent/AI-12/r" }), closed)).toBeNull();
+    expect(unownedKind("AI", open(1, { ...user, headRef: "fix-AI-12" }), closed)).toBeNull();
   });
 });
 
@@ -991,6 +1015,17 @@ describe("UnownedPullRequests", () => {
       expect(await title(972)).toBe("AI-77: Security: system review");
       expect(await title(973)).toBe("AI-5: Already keyed");
       expect(result.owned).toEqual([]);
+    });
+
+    it("GivenAnOldUnkeyedAppPrRedOnItsTitle_WhenSwept_ThenRetitledWithNoFixOrFlag", async () => {
+      list(appPr(975, { createdAt: ago(30 * H) }));
+      setChecks(975, [check("ci", "failure", ago(3 * H))]);
+      const result = await sweeper.sweep(project);
+      expect(result.retitled).toEqual([975]);
+      expect(result.fixes).toEqual([]);
+      expect(result.flagged).toEqual([]);
+      expect(start).not.toHaveBeenCalled();
+      expect((await tickets()).filter((t) => isBotFixTicketFor(t, REPO, 975))).toEqual([]);
     });
 
     it("GivenManyUnkeyedAppPrs_WhenSwept_ThenRetitlesAreCapped", async () => {

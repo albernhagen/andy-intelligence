@@ -32,7 +32,7 @@ import { requireCan } from "./permissions";
  * AI-1223: the whole inbox is every section at once, in `INBOX_SECTIONS` order, same cap.
  */
 
-export const TAKE_RECOMMENDED_LABEL = "Take recommended actions";
+export const TAKE_RECOMMENDED_LABEL = "Take recommended";
 /** AI-1223: the inbox page's top button and its dialog's title. */
 export const TAKE_RECOMMENDED_INBOX_LABEL = `${TAKE_RECOMMENDED_LABEL} on the whole inbox`;
 

@@ -279,7 +279,7 @@ describe("config proposals API", () => {
     expect(preview.json).toMatchObject({
       cluster: null,
       section: "decide",
-      label: "Take recommended actions",
+      label: "Take recommended",
       rows: [{ subject: { id }, act: true, cluster: "config_proposals" }],
     });
 
