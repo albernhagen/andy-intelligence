@@ -3,6 +3,7 @@ import type {
   AutopilotLogState,
   SystemNeedsYouReason,
   Ticket,
+  WorkTracker,
 } from "@andy/contracts";
 import { AUTOPILOT_LIMITS, actedSince, askedContext, type AutopilotContext } from "./autopilot";
 import { isHaltingTicket } from "./critical-blockers";
@@ -80,4 +81,41 @@ export function moveAskedChoice(
     return { act: false, why: "acted_already" };
   }
   return moveChoice(ticket, askedContext());
+}
+
+/**
+ * AI-1327: a "no PR" flag is out of date when the ticket's linked PR is open (a session PR opened
+ * after the flag, or one the stall check missed): the flag is cleared, the ticket left in review
+ * for the merge to move on. "open" when it cleared one; "unread" when the PR read failed (logged,
+ * so one bad read doesn't end an Autopilot pass); "none" otherwise.
+ */
+export async function clearedForOpenPr(
+  tracker: Pick<WorkTracker, "getLatestPullRequest" | "updateTicket">,
+  projectId: string,
+  ticket: Ticket,
+): Promise<"open" | "none" | "unread"> {
+  let pr: Awaited<ReturnType<WorkTracker["getLatestPullRequest"]>>;
+  try {
+    pr = await tracker.getLatestPullRequest(projectId, ticket.id);
+  } catch (err) {
+    console.log(
+      JSON.stringify({
+        severity: "ERROR",
+        message: "autopilot couldn't read the ticket's PR",
+        component: "autopilot",
+        projectId,
+        ticket: ticket.key,
+        error: String(err),
+      }),
+    );
+    return "unread";
+  }
+  if (pr?.state !== "open") return "none";
+  await tracker.updateTicket(
+    projectId,
+    ticket.id,
+    { fields: { needsAttention: false, needsYouReason: null } },
+    "system",
+  );
+  return "open";
 }

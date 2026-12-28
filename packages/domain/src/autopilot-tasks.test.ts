@@ -781,6 +781,22 @@ describe("AutopilotTasks", () => {
       expect((await autopilot.view("ai")).actions).toEqual([]);
     });
 
+    it("GivenTheLinkedPrReadFails_WhenPassed_ThenThatTicketWaitsAndThePassGoesOn", async () => {
+      await tracker.updateTicket(
+        "ai",
+        ticket.id,
+        {
+          fields: { needsYouReason: systemReasonOf("review_no_pr", "No PR.", now()) },
+          stage: { to: "ready_for_review", forced: true, reason: null },
+        },
+        OWNER,
+      );
+      vi.spyOn(tracker, "getLatestPullRequest").mockRejectedValueOnce(new Error("read failed"));
+      expect(await tasks.pass("ai", null)).toEqual([]);
+      expect(await current()).toMatchObject({ stage: "ready_for_review", needsAttention: true });
+      expect(await tasks.moveNow("ai", ticket.id, OWNER)).toMatchObject({ outcome: "done" });
+    });
+
     it("GivenANoPrFlagAndAnOpenLinkedPr_WhenAndyAsksWithDoAll_ThenSkippedAsHasOpenPr", async () => {
       await tracker.updateTicket(
         "ai",
