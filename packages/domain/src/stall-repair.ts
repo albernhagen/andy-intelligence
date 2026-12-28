@@ -4,6 +4,7 @@ import {
   type CodeHost,
   type MergeQueueStore,
   type Project,
+  type PullRequest,
   type Run,
   type RunStore,
   type Stall,
@@ -291,41 +292,46 @@ export class StallRepair {
         await this.deps.runs.start(project.id, ticket.id, step);
         return null;
       }
-      if (!this.deps.host || !this.deps.syncs || stall.prNumber === null) {
-        return refused("updates from main aren't available here");
-      }
-      // The PR the ticket links, in its own repo: a number alone is ambiguous across repos.
-      const linked = linkedPullRequest(
-        await this.deps.tracker.listEvents(project.id, ticket.id),
-        project.repos,
-      );
-      const repo = linked
-        ? project.repos.find((r) =>
-            linked.url.toLowerCase().startsWith(`https://github.com/${r.toLowerCase()}/pull/`),
-          )
-        : undefined;
-      if (!linked || !repo || linked.number !== stall.prNumber) {
-        return refused(`PR #${stall.prNumber} isn't the PR the ticket links`);
-      }
-      const pr = await this.deps.host.getPullRequest(repo, stall.prNumber);
-      if (!pr) return refused(`PR #${stall.prNumber} couldn't be read`);
-      // AI-1323: the unowned PR sweep works a bot's or the App's PR; no update from main takes it.
-      if (isNonSessionOwnerTicket(ticket)) {
-        return refused("the unowned PR sweep works this PR, not an update from main", true);
-      }
-      // An agent PR's own fix and update tasks move it; an update from main never takes it.
-      if (pr.headRef.startsWith("agent/")) {
-        const queued = await this.queuedAt(repo, stall.prNumber);
-        if (queued) return { ...refused(queued, true), whole: true };
-        return refused("an agent PR gets no update from main here", true);
-      }
-      const run = await this.deps.syncs.updateOwnedPr(project, ticket, pr);
-      return run
-        ? null
-        : refused("only an open session PR gets an update from main, within its daily cap");
+      return await this.startSync(project, ticket, stall);
     } catch (err) {
       return refused(errorText(err));
     }
+  }
+
+  /** An update from main on the stall's PR; null when it started, else the refusal. */
+  private async startSync(project: Project, ticket: Ticket, stall: Stall): Promise<Refusal | null> {
+    const refused = (why: string, never = false): Refusal => ({ why, never });
+    if (!this.deps.host || !this.deps.syncs || stall.prNumber === null) {
+      return refused("updates from main aren't available here");
+    }
+    // The PR the ticket links, in its own repo: a number alone is ambiguous across repos.
+    const linked = linkedPullRequest(
+      await this.deps.tracker.listEvents(project.id, ticket.id),
+      project.repos,
+    );
+    const repo = linked && repoOfLink(project, linked.url);
+    if (!linked || !repo || linked.number !== stall.prNumber) {
+      return refused(`PR #${stall.prNumber} isn't the PR the ticket links`);
+    }
+    const pr = await this.deps.host.getPullRequest(repo, stall.prNumber);
+    if (!pr) return refused(`PR #${stall.prNumber} couldn't be read`);
+    // AI-1323: the unowned PR sweep works a bot's or the App's PR; no update from main takes it.
+    if (isNonSessionOwnerTicket(ticket)) {
+      return refused("the unowned PR sweep works this PR, not an update from main", true);
+    }
+    // An agent PR's own fix and update tasks move it; an update from main never takes it.
+    if (pr.headRef.startsWith("agent/")) {
+      const queued = await this.queuedAt(repo, stall.prNumber);
+      if (queued) return { ...refused(queued, true), whole: true };
+      return refused("an agent PR gets no update from main here", true);
+    }
+    // A PR no update from main may take is Andy's to settle: a platform fix can't change it.
+    const blocked = updateBlock(project, pr);
+    if (blocked) return refused(blocked, true);
+    const run = await this.deps.syncs.updateOwnedPr(project, ticket, pr);
+    return run
+      ? null
+      : refused("only an open session PR gets an update from main, within its daily cap");
   }
 
   /**
@@ -415,4 +421,22 @@ export class StallRepair {
     }
     return action("flagged", step, `Flagged in Needs-you: ${why}.`);
   }
+}
+
+/** The project repo a PR link points into, else undefined. */
+function repoOfLink(project: Project, url: string): string | undefined {
+  return project.repos.find((r) =>
+    url.toLowerCase().startsWith(`https://github.com/${r.toLowerCase()}/pull/`),
+  );
+}
+
+/** Why `SyncRuns.updateOwnedPr` will never take this PR, in words, else null (AI-1329). */
+function updateBlock(project: Project, pr: PullRequest): string | null {
+  if (pr.state !== "open") return `PR #${pr.number} isn't open`;
+  if (pr.draft) return `PR #${pr.number} is a draft: take it out of draft`;
+  if (pr.fromFork) return `PR #${pr.number} is from a fork`;
+  if (!pr.intoDefaultBranch) return `PR #${pr.number} is not into the default branch`;
+  if (!project.buildEnabled) return "builds are off for this project";
+  if (project.paused) return "this project is paused";
+  return null;
 }
