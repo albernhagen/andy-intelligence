@@ -84,6 +84,26 @@ describe("RunService.integrateEpic", () => {
     expect(all.filter((r) => r.step === "integrate")).toHaveLength(1);
   });
 
+  it("GivenAnIntegratorTask_WhenItsExecutorFetchesItsContext_ThenItCarriesTheE2eCommandAndNoChecks", async () => {
+    const epic = await epicWithMergedTicket();
+    const { started } = await service.integrateEpic(projectId, epic.id);
+    const caller = (await runs.get(started!.id))!.executor!;
+
+    const context = await service.context(started!.id, caller);
+
+    expect(context).toMatchObject({ step: "integrate", e2eCommand: "pnpm test:e2e" });
+    expect(context.checks).toBeUndefined();
+  });
+
+  it("GivenTheE2eCommandWasClearedAfterTheStart_WhenItsContextIsFetched_ThenTheTaskIsRefused", async () => {
+    const epic = await epicWithMergedTicket();
+    const { started } = await service.integrateEpic(projectId, epic.id);
+    const caller = (await runs.get(started!.id))!.executor!;
+    await tracker.updateProject(projectId, { e2eCommand: "" });
+
+    await expect(service.context(started!.id, caller)).rejects.toThrow(/no e2e command/);
+  });
+
   it("GivenAnIntegratorTask_WhenItReportsAFailedE2eRun_ThenTheResultIsRecordedOnTheEpic", async () => {
     const epic = await epicWithMergedTicket();
     const { started } = await service.integrateEpic(projectId, epic.id);

@@ -211,6 +211,12 @@
         }
       }
     },
+    "integrate": {
+      "$comment": "AI-1307 (R-AI-857): the integrator runs the project's e2e command once an epic's tickets have merged. Bash only inside build's own sandbox (`sandboxFrom`: offline but the package registries, credentials scrubbed, writes to the checkout and /tmp/agent, never unsandboxed); no edit, web or subagent tool, and the checkout is never collected or pushed. The workflow's context job checks `e2eCommand` again before the task runs. executor-profile.mjs refuses this entry if it is loosened (integrateProblems).",
+      "allow": ["Read", "Glob", "Grep", "Bash"],
+      "deny": ["Edit", "Write", "MultiEdit", "NotebookEdit", "WebFetch", "WebSearch", "Task"],
+      "sandboxFrom": "build"
+    },
     "preview-check": {
       "$comment": "AI-878, ADR-0424 (added AI-1144): a headless browser on one PR preview. Bash only for the browser runner, in the sandbox, network to the preview host only; writes to the screenshots folder and the browser's own temp folder only. executor-profile.mjs refuses this entry if it is loosened (previewCheckProblems).",
       "allow": ["Read", "Glob", "Grep", "Bash(node /tmp/preview-check/preview-browser.mjs *)"],

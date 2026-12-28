@@ -127,7 +127,7 @@ describe("sync steps of the executor workflow", () => {
       STEP: "sync",
       INSTALL_DRIFT: merge.outputs.install_drift,
     });
-    expect(mode.outputs).toEqual({ edits: "false", skip_agent: "true" });
+    expect(mode.outputs).toEqual({ edits: "false", sandboxed: "false", skip_agent: "true" });
   });
 
   it("GivenAPrThatChangesOnlyCode_WhenMerged_ThenTheAgentRunsInEditMode", () => {
@@ -137,7 +137,7 @@ describe("sync steps of the executor workflow", () => {
     expect(merge.outputs.install_drift).toBeUndefined();
     expect(merge.outputs.merge_tree).toMatch(/^[0-9a-f]{40}$/);
     const mode = runStep("Decide the agent's mode", c.root, { STEP: "sync", INSTALL_DRIFT: "" });
-    expect(mode.outputs).toEqual({ edits: "true", skip_agent: "false" });
+    expect(mode.outputs).toEqual({ edits: "true", sandboxed: "true", skip_agent: "false" });
   });
 
   it("GivenAPrHeadThatAlreadyHasMain_WhenMerged_ThenAlreadyCurrentAndNoAgent", () => {
@@ -150,7 +150,7 @@ describe("sync steps of the executor workflow", () => {
       STEP: "sync",
       ALREADY_CURRENT: "true",
     });
-    expect(mode.outputs).toEqual({ edits: "false", skip_agent: "true" });
+    expect(mode.outputs).toEqual({ edits: "false", sandboxed: "false", skip_agent: "true" });
   });
 
   it("GivenTheAgentSaysSynced_WhenTheExecutorsChecksDidntPass_ThenNoPublishAndTheOutcomeIsChecksFailed", () => {
@@ -189,7 +189,7 @@ describe("sync steps of the executor workflow", () => {
       STEP: "fix",
       INSTALL_DRIFT: guard.outputs.install_drift,
     });
-    expect(mode.outputs).toEqual({ edits: "false", skip_agent: "true" });
+    expect(mode.outputs).toEqual({ edits: "false", sandboxed: "false", skip_agent: "true" });
   });
 
   it("GivenAFixOnAPrThatChangesOnlyCode_WhenGuarded_ThenTheAgentRunsInEditMode", () => {
@@ -198,7 +198,7 @@ describe("sync steps of the executor workflow", () => {
     expect(guard.status).toBe(0);
     expect(guard.outputs.install_drift).toBeUndefined();
     const mode = runStep("Decide the agent's mode", c.root, { STEP: "fix", INSTALL_DRIFT: "" });
-    expect(mode.outputs).toEqual({ edits: "true", skip_agent: "false" });
+    expect(mode.outputs).toEqual({ edits: "true", sandboxed: "true", skip_agent: "false" });
   });
 
   // AI-1091: main's own dependency bump since the PR left it isn't the PR's change.
@@ -311,7 +311,13 @@ describe("sync steps of the executor workflow", () => {
     expect(prep).toContain("steps.report.outputs.agent_synced == 'true'");
   });
 
-  it("GivenTheWorkflow_WhenRead_ThenEveryStepThatInstallsOrRunsProjectCodeIsGatedOnEditMode", () => {
+  it("GivenAnIntegrateTask_WhenItsModeIsDecided_ThenItRunsSandboxedWithoutEditing", () => {
+    const c = checkout({ "src/x.ts": "1\n" });
+    const mode = runStep("Decide the agent's mode", c.root, { STEP: "integrate" });
+    expect(mode.outputs).toEqual({ edits: "false", sandboxed: "true", skip_agent: "false" });
+  });
+
+  it("GivenTheWorkflow_WhenRead_ThenEveryStepThatInstallsOrRunsProjectCodeIsGatedOnSandboxMode", () => {
     for (const name of [
       "Prepare the sandbox (build)",
       "Check the sandbox (build)",
@@ -320,7 +326,8 @@ describe("sync steps of the executor workflow", () => {
       "Install dependencies (build)",
     ]) {
       const cond = stepBlock(name).find((l) => l.trim().startsWith("if:"));
-      expect(cond, name).toContain("steps.mode.outputs.edits == 'true'");
+      // AI-1307: sandboxed is edits plus the integrator, which edits nothing.
+      expect(cond, name).toContain("steps.mode.outputs.sandboxed == 'true'");
     }
   });
 

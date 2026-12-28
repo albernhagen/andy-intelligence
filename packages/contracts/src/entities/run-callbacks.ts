@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { FETCH_HOSTS_MAX, FetchHost } from "./fetch-host";
 import { Effort, RunStep } from "./common";
-import { CheckCommands } from "./check-commands";
+import { CheckCommand, CheckCommands } from "./check-commands";
 import { JUDGE_MODEL_ID, TaskEvalReviewAgent } from "./task-evals";
 import { VerifyTarget } from "./verify";
 import { PreviewCheckTarget } from "./preview-check";
@@ -48,6 +48,12 @@ export const RunContextResponse = z.object({
    * default; the executor runs them itself before it pushes a sync or fix. Absent for other steps.
    */
   checks: CheckCommands.min(1).optional(),
+  /**
+   * AI-1307: an integrate task's e2e command, the project's own (AI-856). The executor's context
+   * job checks it again with the check-command rules (R-AI-670) and refuses the task without one;
+   * absent for every other step.
+   */
+  e2eCommand: CheckCommand.optional(),
   /** AI-675: the route's effort level, passed to Claude Code as `--effort`; null or absent: none. */
   effort: Effort.nullable().optional(),
   /**

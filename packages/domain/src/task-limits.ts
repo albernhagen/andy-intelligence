@@ -12,6 +12,8 @@ export function agentStepMinutes(step: string): number {
   if (step === "sync" || step === "fix" || step === "improve") return 40;
   if (step === "summarize") return 10;
   if (step === "verify") return VERIFY_CAP_MINUTES;
+  // AI-1307: the integrator runs the project's e2e command in the build sandbox.
+  if (step === "integrate") return 30;
   return 25;
 }
 
