@@ -1,0 +1,3 @@
+# 2026-12-28: A build cancelled by hand just stops (AI-1262)
+
+Cancelling AI-820's build in GitHub Actions filed "Fix platform" ticket AI-1261 and started its build: the executor's `report` job sent `failed` ("context job cancelled"), which read as the platform's fault. Now a `run_cancelled` job runs only when the workflow run itself was cancelled, and the report sends `cancelled`. The control plane ends the task with no retry, flag or platform fix, and a build's ticket goes to Ideas with a comment saying to move it to Up next to build it again (left in Working it would turn into a stall after two hours). A job GitHub cancelled on its own (AI-1252) doesn't cancel the run, so it still fails and retries.
