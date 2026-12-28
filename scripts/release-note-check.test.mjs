@@ -8,7 +8,13 @@ import { changedFiles, check, sourceContext } from "./release-note-check.mjs";
 
 const event = (body, extra = {}) => ({
   repository: { default_branch: "main" },
-  pull_request: { body, base: { ref: "main" }, user: { login: "albernhagen" }, ...extra },
+  pull_request: {
+    body,
+    title: "AI-1: A page",
+    base: { ref: "main" },
+    user: { login: "albernhagen" },
+    ...extra,
+  },
 });
 const SECTIONS = "## Summary\n\nA page.\n\n## Risks\n\nNone.\n\n## How verified\n\nTests.";
 const GOOD = `What changed: A page.\nHow it works: A route.\n\n${SECTIONS}`;
@@ -55,6 +61,44 @@ describe("check", () => {
   it("GivenAPrIntoAnotherBranch_WhenChecked_ThenSkipped", () => {
     expect(check(event("", { base: { ref: "epic/AI-84" } })).ok).toBe(true);
   });
+});
+
+describe("title (AI-1309)", () => {
+  it.each(["AI-1309: Start titles with keys", "MEDI-42: Fix login", "A1-7: x"])(
+    "GivenTitle%sWithAKey_WhenChecked_ThenOk",
+    (title) => {
+      expect(check(event(GOOD, { title })).ok).toBe(true);
+    },
+  );
+
+  it.each([
+    "Fix login",
+    "AI-1309 Fix login",
+    "ai-1: x",
+    "[AI-1] x",
+    "Fix login (AI-1)",
+    "AI-1:",
+    "",
+  ])("GivenTitle%sWithoutAKeyFirst_WhenChecked_ThenFailsNamingTheFormat", (title) => {
+    const result = check(event(GOOD, { title }));
+    expect(result.ok).toBe(false);
+    expect(result.lines.join("\n")).toContain("Title (AI-1309)");
+    expect(result.lines.join("\n")).toContain('"KEY-123: What it does"');
+  });
+
+  it("GivenATitleWithANewline_WhenChecked_ThenItIsEchoedOnOneLine", () => {
+    const result = check(event(GOOD, { title: "Fix\n::warning::x" }));
+    expect(result.lines.some((l) => l.includes("Fix ::warning::x"))).toBe(true);
+    expect(result.lines.every((l) => !l.includes("\n"))).toBe(true);
+  });
+
+  // AI-1310 removes this skip once the App files a ticket for each PR it opens.
+  it.each([{ login: "andy-intelligence-control[bot]" }, { login: "x", type: "Bot" }])(
+    "GivenABotAuthor%o_WhenChecked_ThenTheTitleIsNotChecked",
+    (user) => {
+      expect(check(event(GOOD, { title: "Platform files update", user })).ok).toBe(true);
+    },
+  );
 });
 
 describe("code names (AI-1006)", () => {
