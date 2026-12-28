@@ -7,6 +7,7 @@ import {
   MainFixes,
   MergeHoldReader,
   MergeQueueWithUpdateFixes,
+  PlatformUpdateBugs,
   QueueUpdateFixes,
   UnownedPullRequests,
   VerifyingChecks,
@@ -16,6 +17,7 @@ import {
 import { InMemoryMergeQueueStore } from "@andy/contracts";
 import { PullRequestMerger } from "../merge";
 import { measureReads } from "../read-meter";
+import { PLATFORM_PROJECT_ID } from "./types";
 import type { WeeklyContext, runServices } from "./runs";
 
 export type RunsContext = WeeklyContext & ReturnType<typeof runServices>;
@@ -49,8 +51,18 @@ export function mergeServices(c: RunsContext) {
     ? new DeployFixes(host, deps.tracker, tickets, runs, mergeQueues, now)
     : null;
   // AI-730 (ADR-0253): bots' and ticket-less sessions' PRs get a fix task or an owner ticket.
+  // AI-1323: a red platform update PR files its bug in the platform's project, not a fix here.
   const unownedPrs = host
-    ? new UnownedPullRequests(host, deps.tracker, tickets, runs, syncer, now)
+    ? new UnownedPullRequests(
+        host,
+        deps.tracker,
+        tickets,
+        runs,
+        syncer,
+        now,
+      ).reportPlatformUpdatesWith(
+        new PlatformUpdateBugs(deps.tracker, tickets, host, PLATFORM_PROJECT_ID, now),
+      )
     : null;
   // AI-1310 (ADR-0631): every PR the App opens gets its own ticket, whose key starts its title.
   connection?.fileAppPrTicketsWith(new AppPrTickets(deps.tracker, tickets));

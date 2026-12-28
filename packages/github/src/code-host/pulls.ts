@@ -107,6 +107,8 @@ export class PullsHost extends ChecksHost {
           : null,
       // AI-607 (ADR-0222): only a reported conflict syncs a PR; `unknown` (not computed yet) is null.
       conflicts: conflictsOf(pr.mergeable_state),
+      // AI-1299: the secrets check lets a closed PR's preview run through only after this.
+      closedAt: pr.state === "open" ? null : (pr.closed_at ?? null),
     });
   }
 

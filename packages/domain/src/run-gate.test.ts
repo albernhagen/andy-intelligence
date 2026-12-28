@@ -153,6 +153,76 @@ describe("decideRunGate", () => {
     expect(decideRunGate(facts({ prs: [], run: pull, range: identical })).approved).toBe(false);
   });
 
+  describe("preview (AI-1299)", () => {
+    const CLOSED = "2026-12-28T10:00:00Z";
+    const AFTER = "2026-12-28T10:00:05Z";
+    const closedPr = (over: Partial<PullRequest> = {}) =>
+      pr({ state: "merged", closedAt: CLOSED, ...over });
+    const closeRun = (over: Partial<WorkflowRun> = {}) =>
+      run({ name: "preview", createdAt: AFTER, ...over });
+    const preview = (over: Partial<RunGateFacts> = {}) =>
+      facts({ environment: "preview", run: closeRun(), prs: [closedPr()], ...over });
+
+    it("GivenAnOpenSameRepoPrChangingNoProtectedPath_WhenDecided_ThenApproved", () => {
+      const d = decideRunGate(facts({ environment: "preview" }));
+      expect(d.approved).toBe(true);
+    });
+
+    it("GivenAnOpenPrChangingAProtectedPath_WhenDecided_ThenRefused", () => {
+      const d = decideRunGate(
+        facts({ environment: "preview", range: range([".github/workflows/preview.yml"]) }),
+      );
+      expect(d.approved).toBe(false);
+      expect(d.reason).toContain(".github/workflows/preview.yml");
+    });
+
+    it("GivenAClosedOrMergedPrsCloseRun_WhenDecided_ThenApproved", () => {
+      expect(decideRunGate(preview()).approved).toBe(true);
+      expect(decideRunGate(preview({ prs: [closedPr({ state: "closed" })] })).approved).toBe(true);
+    });
+
+    it("GivenAClosedPrsRunCreatedBeforeItClosed_WhenDecided_ThenRefused", () => {
+      const early = closeRun({ createdAt: "2026-12-28T09:59:59Z" });
+      const d = decideRunGate(preview({ run: early }));
+      expect(d.approved).toBe(false);
+      expect(d.reason).toContain("didn't start after it closed");
+    });
+
+    it("GivenAClosedPrsRunWithNoTimes_WhenDecided_ThenRefused", () => {
+      expect(decideRunGate(preview({ run: closeRun({ createdAt: null }) })).approved).toBe(false);
+      expect(decideRunGate(preview({ run: closeRun({ createdAt: undefined }) })).approved).toBe(
+        false,
+      );
+      expect(decideRunGate(preview({ prs: [closedPr({ closedAt: null })] })).approved).toBe(false);
+    });
+
+    it("GivenAClosedPrsRunFromAnotherTrigger_WhenDecided_ThenRefused", () => {
+      for (const trigger of ["pull_request_target", "workflow_dispatch", "push"]) {
+        expect(decideRunGate(preview({ run: closeRun({ trigger }) })).approved).toBe(false);
+      }
+    });
+
+    it("GivenAClosedPrsRunInAnotherGatedEnvironment_WhenDecided_ThenRefused", () => {
+      for (const environment of ["agent", "review", "plan"]) {
+        const d = decideRunGate(preview({ environment }));
+        expect(d).toEqual({ approved: false, reason: "PR #12 isn't open." });
+      }
+    });
+
+    it("GivenAClosedPrFromAForkMovedOrChangingAProtectedPath_WhenDecided_ThenRefused", () => {
+      expect(decideRunGate(preview({ prs: [closedPr({ fromFork: true })] })).approved).toBe(false);
+      expect(decideRunGate(preview({ run: closeRun({ headRepo: "fork/app" }) })).approved).toBe(
+        false,
+      );
+      const moved = decideRunGate(preview({ prs: [closedPr({ headSha: "b".repeat(40) })] }));
+      expect(moved.reason).toContain("isn't the run's commit");
+      const guarded = decideRunGate(preview({ range: range([".github/workflows/preview.yml"]) }));
+      expect(guarded.approved).toBe(false);
+      const offDefault = closedPr({ intoDefaultBranch: false, baseRef: "feature" });
+      expect(decideRunGate(preview({ prs: [offDefault] })).approved).toBe(false);
+    });
+  });
+
   it("GivenTooManyPrs_WhenDecided_ThenRefused", () => {
     const prs = Array.from({ length: 6 }, (_, i) => pr({ number: i + 1 }));
     expect(decideRunGate(facts({ prs })).approved).toBe(false);
