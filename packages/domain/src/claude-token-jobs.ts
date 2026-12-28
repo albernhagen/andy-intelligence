@@ -2,7 +2,8 @@
  * AI-1274 (ADR-0608): which workflow jobs read the Claude token without naming an environment.
  * The repo secret may go only once a repo has none: those jobs would lose the token. A line
  * reader, not a YAML parser: job keys sit two spaces in under `jobs:`, their own keys four. A job
- * that calls a reusable workflow in this repo (`uses: ./`) is covered by that workflow's jobs.
+ * that calls a reusable workflow in this repo (`uses: ./`), or this repo's own workflow at
+ * `@main` from a managed repo (AI-1322), is covered by that workflow's jobs.
  */
 
 /** Named when the token shows outside every job this reader found: the file is not read. */
@@ -29,6 +30,12 @@ export function workflowJobs(text: string): { id: string; lines: string[] }[] {
 const readsToken = (l: string) =>
   !/^\s*#/.test(l) && (l.includes("CLAUDE_CODE_OAUTH_TOKEN") || /secrets:\s*inherit/.test(l));
 
+/** AI-1322 (ADR-0611): a local workflow, or this repo's own workflow at main, exactly. */
+const callsCoveredWorkflow = (l: string) =>
+  /^ {4}uses:\s*(\.\/|albernhagen\/andy-intelligence\/\.github\/workflows\/[\w.-]+\.ya?ml@main\s*(#.*)?$)/.test(
+    l,
+  );
+
 /**
  * Jobs that read `CLAUDE_CODE_OAUTH_TOKEN` but name no environment and call no workflow. A file
  * that mentions the token outside every job found (other indentation, tabs, a flow mapping) adds
@@ -40,9 +47,10 @@ export function jobsReadingTheTokenBare(text: string): string[] {
   const bare = jobs
     .filter((j) => j.lines.some(readsToken))
     .filter((j) => !j.lines.some((l) => /^ {4}environment:/.test(l)))
-    // A job calling a workflow in this repo is covered by that workflow's jobs; one in another
-    // repo isn't read, so passing it the token keeps the secret.
-    .filter((j) => !j.lines.some((l) => /^ {4}uses:\s*\.\//.test(l)))
+    // A job calling a workflow in this repo, or a platform workflow at main (AI-1322: managed
+    // repos' callers), is covered by that workflow's jobs; one in another repo or at another ref
+    // isn't read, so passing it the token keeps the secret.
+    .filter((j) => !j.lines.some(callsCoveredWorkflow))
     .map((j) => j.id);
   const inJobs = jobs.reduce((n, j) => n + j.lines.filter(readsToken).length, 0);
   // Every mention counts but those under `on:` (`workflow_call.secrets` names the token).
