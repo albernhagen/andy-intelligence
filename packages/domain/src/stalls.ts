@@ -77,16 +77,8 @@ function prNumberOf(runs: readonly Run[]): number | null {
 /**
  * The ticket's stall, or null when something moves it, from its agent tasks (newest first).
  * `movingWithoutReads` must have returned null for it; blocked tickets are added by `withChains`.
- * AI-1327: `linkedOpenPr` is the number of the PR the ticket links when that PR is open (a session
- * PR has no agent task); it wins over an agent task's PR, so a stall never reads as "no PR" while
- * one is open.
  */
-export function stallOf(
-  ticket: Ticket,
-  runs: readonly Run[],
-  now: Date,
-  linkedOpenPr: number | null = null,
-): FoundStall | null {
+export function stallOf(ticket: Ticket, runs: readonly Run[], now: Date): FoundStall | null {
   if (runs.some(isActive)) return null;
   if (waitingRun(runs)) return null;
   const idleSince = idleSinceOf(ticket, runs);
@@ -95,7 +87,7 @@ export function stallOf(
     ticketId: ticket.id,
     ticketKey: ticket.key,
     stage: ticket.stage,
-    prNumber: linkedOpenPr ?? prNumberOf(runs),
+    prNumber: prNumberOf(runs),
     idleSince,
     blocked: [],
   };

@@ -256,6 +256,9 @@ function matchRules(lines: readonly string[], trusted: boolean) {
  *
  * AI-965: edits the task runner refused (`deniedEdits`) come right after the executor's reason,
  * and outrank its "no PR" rejection: `sandbox_blocked`, the platform's.
+ *
+ * AI-1323: a reported blocker that names a cause outranks the "no PR" rejection too, as the
+ * agent's word (not the platform's): a build the sandbox kept from github.com is sandbox blocked.
  */
 export function classifyFailure(input: FailureInput): RunFailure {
   const before = input.platformFailure === true;
@@ -277,6 +280,14 @@ export function classifyFailure(input: FailureInput): RunFailure {
   const denied = input.deniedEdits ?? [];
   if (input.step === "build" && denied.length > 0 && own?.refusal) {
     return result("sandbox_blocked", deniedLine(denied), true);
+  }
+  // AI-1323: a build that opened no PR and reported a blocker naming a cause (MEDI-245: github.com
+  // refused) failed on that blocker, not on a rejected result. Still the agent's word: never the
+  // platform's on its own (ADR-0241).
+  const reported = (input.blockers ?? []).find((b) => BLOCKER_CAUSE[b.kind] !== null);
+  if (input.step === "build" && own?.refusal && reported) {
+    const cause = BLOCKER_CAUSE[reported.kind] ?? "unknown";
+    return { ...result(cause, blockerLine(reported), before), blocker: reported };
   }
   if (own) {
     const platform = !own.ticket && (before || PLATFORM_CAUSES.has(own.cause));
