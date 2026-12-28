@@ -6,6 +6,7 @@ import {
   TaskEvalService,
   TicketService,
   VerificationService,
+  releaseHeldHandOffs,
   reportingOnly,
   subscriptionQuotaLevels,
   weeklyRegressionFiler,
@@ -131,6 +132,11 @@ export function evalsAndVerification(c: TicketContext) {
     }),
   );
   service.setTicketClosed((ticket) => c.platformFixes.closed(ticket));
+  // AI-1286: a closed ticket also releases the held hand-off steps it was the last blocker of;
+  // a failed release fails the queued delivery, so it is retried.
+  service.setHeldRelease(async (ticket) => {
+    await releaseHeldHandOffs(deps.tracker, ticket, now());
+  });
   // AI-1088: a closed ticket's follow-ups and a held accept's repair refine run on the queue, so
   // the move, cancel or accept answers once it is saved.
   service.setFollowUpQueue(c.queue);

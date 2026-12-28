@@ -4,9 +4,9 @@ Paid model calls and agent tasks (M10: Paid models + spend caps, ADR-0129, desig
 
 ## Credentials (planned)
 
-| What              | Grants                                | Where (planned)                                                                                                                                                      |
-| ----------------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Anthropic API key | Spend up to the workspace spend limit | Repo secret `ANTHROPIC_API_KEY`, read by the Claude executor only for `claude-api` runs (AI-260); key and limit: AI-267: M10.16. Risk: [R-AI-260](risks/R-AI-260.md) |
+| What              | Grants                                | Where (planned)                                                                                                                                                                                                                                                           |
+| ----------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Anthropic API key | Spend up to the workspace spend limit | Environment secret `ANTHROPIC_API_KEY` in `agent` and `preview-check` only, never a repo secret (AI-1297, as ADR-0611 for the token), read by the Claude executor only for `claude-api` runs (AI-260); key and limit: AI-267: M10.16. Risk: [R-AI-260](risks/R-AI-260.md) |
 
 Never in the repo, a log, a prompt or the UI. Each provider limit is at or below our monthly cap.
 

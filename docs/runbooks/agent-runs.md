@@ -25,7 +25,7 @@ Runs use repo secret `CLAUDE_CODE_OAUTH_TOKEN` (your subscription; set on 2026-1
 gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo albernhagen/andy-intelligence
 ```
 
-To use a capped API key instead: add secret `ANTHROPIC_API_KEY` and set `claude-sub` to `pay_per_use` in `PROVIDER_BILLING` (`packages/domain/src/provider-billing.ts`, one PR). The run then dispatches with `credential: api_key`.
+To use a capped API key instead: add `ANTHROPIC_API_KEY` to the `agent` environment (and `preview-check`, where it exists), never as a repo secret (`agent-environment.md` step 3), and set `claude-sub` to `pay_per_use` in `PROVIDER_BILLING` (`packages/domain/src/provider-billing.ts`, one PR). The run then dispatches with `credential: api_key`.
 
 ## 3. Start an agent task (done-when demo 1)
 
@@ -65,13 +65,13 @@ Expect **0 to add, 1 to change, 0 to destroy**: `google_cloud_run_v2_service.con
    ```
 
 2. Kill it: Actions → the run → **Cancel workflow** while the `agent` job runs. Two outcomes, both caught:
-   - The `report` job still posts `failed` → a retry starts at once.
+   - The `report` job still posts `cancelled` (AI-1262) → the task ends cancelled with no retry, Needs-you or "Fix platform" ticket; a build's ticket goes to Ideas. This path doesn't demo the retry: use the next one.
    - Nothing reports (cancel again to force-stop `report`) → at the deadline (45 min) the watchdog asks GitHub, marks the run `cancelled`, and starts the retry.
 3. Expect: a comment **Retrying the refine task (attempt 2 of 2)** with the new run's link; the first run `cancelled` or `failed` with its reason in `error`.
 4. Cancel the retry the same way. Expect: no third run; the ticket is flagged **Needs you** (home page) with a comment naming the reason.
 5. The flag stays until cleared; the UI has no toggle yet, so `PATCH /api/projects/ai/tickets/{id}` with `{"needsAttention": false}`.
 
-**Cancelling on purpose:** any cancel in Actions counts as a kill, so the run retries once; cancel the retry too. The ticket is then flagged Needs-you.
+**Cancelling on purpose:** **Cancel workflow** in Actions just stops the task (AI-1262): the `report` job sends `cancelled`, so nothing retries, nothing is flagged and no "Fix platform" ticket is filed. A cancelled build's ticket goes to Ideas with "Its build was cancelled by hand…"; move it to Up next to build it again. Only a cancel that stops `report` too (cancel twice) falls to the watchdog, which still retries once. A job GitHub cancelled on its own (runner shutdown, AI-1252) doesn't cancel the run, so it still reports `failed` and retries.
 
 A check delivered before the deadline answers `503` and Cloud Tasks retries it later; a check for a run that already reported is a no-op.
 

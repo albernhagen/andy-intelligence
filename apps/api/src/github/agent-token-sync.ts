@@ -30,6 +30,7 @@ import type { AuthEnv } from "../auth";
 import type { RouteModule } from "../services";
 import { invokerTokenVerifier, type InvokerTokenVerifier } from "../watchdog";
 import { ConnectedCodeHost } from "./connection";
+import { RunGateSweep } from "./run-gate-sweep";
 import { rolloutRepos } from "./settings-rollout";
 
 /**
@@ -37,7 +38,8 @@ import { rolloutRepos } from "./settings-rollout";
  * `AGENT_TOKEN_SYNC_PATH`; the job writes the Claude token the control plane holds to each
  * managed repo's `CLAUDE_CODE_OAUTH_TOKEN` secret and to each token environment it has (`agent`,
  * `review`, `preview-check`; AI-1268), when the repo has never had this version, a write failed,
- * or a secret went missing (`agentTokenDecision`).
+ * or a secret went missing (`agentTokenDecision`). The same call runs the missed secrets check
+ * sweep (AI-1276, `run-gate-sweep.ts`) beside it.
  *
  * The token is read only when some repo needs it, held in one local variable, sealed by the code
  * host before it leaves, and never logged, returned or stored: the ledger keeps version numbers.
@@ -377,6 +379,8 @@ export class AgentTokenSync {
 
 export interface AgentTokenSyncRouteDeps {
   job: Pick<AgentTokenSync, "run">;
+  /** AI-1276: the missed secrets check sweep, run beside the sync on the same scheduled call. */
+  sweep?: Pick<RunGateSweep, "run">;
   verify: InvokerTokenVerifier;
   now?: () => Date;
 }
@@ -405,15 +409,25 @@ export function registerAgentTokenSync(app: Hono<AuthEnv>, deps: AgentTokenSyncR
     calls += 1;
     if (running) return c.json({ outcome: "busy" as const }, 200);
     running = true;
+    // AI-1276: its own failures are logged and counted; it never fails the sync.
+    const swept = deps.sweep?.run().catch((err: unknown) => {
+      log("ERROR", "secrets check sweep failed", { error: errorText(err) });
+      return null;
+    });
     try {
       const report = await deps.job.run();
+      const runGates = (await swept) ?? null;
       // Counts only: repo names and outcomes are in the log, the token nowhere.
       const wrote = report.results.filter((r) => r.decision.action === "write");
       const written = wrote.filter((r) => r.record?.written).length;
       const failed = wrote.filter((r) => r.record && !r.record.written).length;
-      return c.json({ token: report.token, version: report.version, written, failed }, 200);
+      return c.json(
+        { token: report.token, version: report.version, written, failed, runGates },
+        200,
+      );
     } catch (err) {
       log("ERROR", "agent token sync failed", { error: errorText(err) });
+      await swept;
       return c.json({ error: "agent token copy failed" }, 500);
     } finally {
       running = false;
@@ -435,6 +449,11 @@ export const publicRoutes: RouteModule = (app, s) => {
       tracker: s.deps.tracker,
       source: cfg.source,
       ledger: cfg.ledger,
+      now: s.now,
+    }),
+    sweep: new RunGateSweep({
+      codeHost: new ConnectedCodeHost(s.connection),
+      tracker: s.deps.tracker,
       now: s.now,
     }),
     verify: cfg.verifyInvokerToken ?? invokerTokenVerifier(cfg.publicUrl, cfg.invokerEmail),

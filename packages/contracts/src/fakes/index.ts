@@ -92,6 +92,7 @@ import {
   projectChanged,
   releaseAdrHoldsFrom,
 } from "../ports/work-tracker-support";
+import { FakeRunGate } from "./run-gate";
 import { FakeWorkflowRunLogs } from "./workflow-run-logs";
 
 /** In-memory WorkTracker. Writes are synchronous, so each one is trivially atomic. */
@@ -184,14 +185,13 @@ export class InMemoryWorkTracker implements WorkTracker {
     return [...this.tickets.values()]
       .filter((t) => t.projectId === projectId)
       .filter((t) => filter.stage === undefined || t.stage === filter.stage)
-      .filter(
-        (t) => filter.needsAttention === undefined || t.needsAttention === filter.needsAttention,
-      )
+      .filter((t) => (filter.needsAttention ?? t.needsAttention) === t.needsAttention)
       .filter((t) => filter.archived === undefined || t.archived === filter.archived)
       .filter((t) => !filter.upNext || (t.stage === "backlog" && t.upNextRank !== null))
       .filter((t) => !filter.queued || t.queuedAt != null)
       .filter((t) => filter.parentId === undefined || t.parentId === filter.parentId)
       .filter((t) => filter.milestoneId === undefined || t.milestoneId === filter.milestoneId)
+      .filter((t) => filter.blockedBy === undefined || t.blockedBy.includes(filter.blockedBy))
       .slice(0, TICKET_LIST_READ_MAX)
       .sort((a, b) => compareRanks(a.rank, b.rank))
       .map((t) => structuredClone(t));
@@ -734,29 +734,14 @@ export class InMemoryCodeHost implements CodeHost {
     return structuredClone(entry.run);
   }
 
-  /** AI-1113: secrets check answers, in order. A second answer for one run and environment is refused. */
-  readonly runGateAnswers: {
-    repo: string;
-    runId: string;
-    environment: string;
-    approved: boolean;
-    comment: string;
-  }[] = [];
-
-  async answerRunGate(
-    fullName: string,
-    runId: string,
-    environment: string,
-    approved: boolean,
-    comment: string,
-  ): Promise<boolean> {
-    const repo = await this.getRepo(fullName);
-    if (!repo || !this.workflowRuns.has(runId)) return false;
-    if (this.runGateAnswers.some((a) => a.runId === runId && a.environment === environment))
-      return false;
-    this.runGateAnswers.push({ repo: repo.fullName, runId, environment, approved, comment });
-    return true;
-  }
+  /** AI-1113, AI-1276: secrets check answers and runs waiting on a check (test seams). */
+  readonly runGate = new FakeRunGate(this);
+  readonly runGateAnswers = this.runGate.answers;
+  readonly waitingRuns = this.runGate.waiting;
+  answerRunGate: CodeHost["answerRunGate"] = (...a) => this.runGate.answer(...a);
+  listWaitingRuns: CodeHost["listWaitingRuns"] = (...a) => this.runGate.list(...a);
+  listRunGateEnvironments: CodeHost["listRunGateEnvironments"] = (...a) =>
+    this.runGate.environments(...a);
 
   async cancelWorkflowRun(fullName: string, runId: string): Promise<void> {
     const run = await this.getWorkflowRun(fullName, runId);

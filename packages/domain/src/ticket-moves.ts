@@ -63,7 +63,7 @@ export class TicketMoves extends TicketServiceBase {
    * (`finishClosed`); inline with no queue or when queueing fails. Never throws.
    */
   protected async afterClosed(ticket: Ticket, ownDispatched: boolean): Promise<void> {
-    if (!this.ticketClosed && !this.dispatchNext) return;
+    if (!this.ticketClosed && !this.dispatchNext && !this.heldRelease) return;
     const queued = await queuedSoon(this.followUps, {
       kind: "ticket_closed",
       projectId: ticket.projectId,
@@ -71,7 +71,16 @@ export class TicketMoves extends TicketServiceBase {
       wakeOwn: !ownDispatched,
       at: dispatchCheckAt(this.now()),
     });
-    if (!queued) await this.closedNow(ticket, ownDispatched);
+    if (queued) return;
+    await this.releaseHeld(ticket).catch((err: unknown) =>
+      log("ERROR", "held hand-offs not released", { ticket: ticket.key, error: String(err) }),
+    );
+    await this.closedNow(ticket, ownDispatched);
+  }
+
+  /** AI-1286: the held steps this closed ticket releases; throws when a read or write failed. */
+  private async releaseHeld(ticket: Ticket): Promise<void> {
+    if (this.heldRelease) await this.heldRelease(ticket);
   }
 
   protected async closedNow(ticket: Ticket, ownDispatched: boolean): Promise<void> {
@@ -82,7 +91,9 @@ export class TicketMoves extends TicketServiceBase {
   /**
    * AI-1088: the queued part of a move to Done or a cancel, read from the ticket as stored now: a
    * ticket reopened since is left alone. The follow-ups log their own failures; a failed ticket
-   * read throws, so the queue delivers it again.
+   * read or held-step release (AI-1286) throws, so the queue delivers it again. The release runs
+   * first and is safe to repeat (a flagged step is no longer read), so a retry flags only what
+   * the failed delivery missed, and the other follow-ups run once it succeeds.
    */
   async finishClosed(
     projectId: string,
@@ -92,6 +103,7 @@ export class TicketMoves extends TicketServiceBase {
     const ticket = await this.tracker.getTicket(projectId, ticketId);
     if (!ticket) return "not_found";
     if (ticket.stage !== "done" && ticket.stage !== "cancelled") return "open";
+    await this.releaseHeld(ticket);
     await this.closedNow(ticket, !wakeOwn);
     return ticket.stage;
   }
