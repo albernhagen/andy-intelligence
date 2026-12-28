@@ -62,8 +62,12 @@ run "given_defaults_when_planned_then_preview_deployer_bound_to_pull_request_on_
   command = plan
 
   assert {
-    condition     = google_service_account_iam_member.preview_deployer_wif[0].member == "principalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/attribute.event_name/pull_request"
-    error_message = "The preview deployer must federate only from pull_request runs."
+    condition     = google_service_account_iam_member.preview_deployer_wif[0].member == "principalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/attribute.preview_deploy/yes"
+    error_message = "The preview deployer must federate only through attribute.preview_deploy (ADR-0637)."
+  }
+  assert {
+    condition     = google_iam_workload_identity_pool_provider.github.attribute_mapping["attribute.preview_deploy"] == "assertion.event_name == 'pull_request' && assertion.sub.endsWith(':environment:preview') ? 'yes' : 'no'"
+    error_message = "attribute.preview_deploy must be yes only for pull_request jobs in environment preview, in either subject format (ADR-0637)."
   }
   assert {
     condition     = google_cloud_run_v2_service_iam_member.preview_deployer_run[0].name == "example-preview"

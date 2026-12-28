@@ -6,7 +6,7 @@
 # | ------------------ | -------------------------------------------------------- | ------------------------------------------- |
 # | <svc>-deploy       | main_deployer_workflows on refs/heads/main               | push to repo <svc>, deploy service <svc>    |
 # |                    |                                                          | (promote set) write the dev repo            |
-# | <svc>-pr-deploy    | pull_request runs of the repo (forks get no OIDC token)  | push to <svc>-preview, deploy that service  |
+# | <svc>-pr-deploy    | pull_request runs in environment preview (ADR-0637)      | push to <svc>-preview, deploy that service  |
 # | <svc>-run          | (Cloud Run service <svc>)                                | logs, traces, runtime_project_roles         |
 # | <svc>-pr-run       | (Cloud Run service <svc>-preview)                        | logs, traces; nothing else                  |
 # | <svc>-pr-check     | agent-run.yml on main, environment preview-check         | invoke <svc>-preview; nothing else          |
@@ -37,6 +37,12 @@ resource "google_iam_workload_identity_pool_provider" "github" {
     # ADR-0386: "yes" only for the one job that declares environment preview-check in
     # agent-run.yml on main; the preview check's binding accepts nothing else.
     "attribute.preview_check" = "assertion.workflow_ref == '${var.github_repository}/.github/workflows/agent-run.yml@refs/heads/main' && assertion.sub == 'repo:${var.github_repository}:environment:preview-check' ? 'yes' : 'no'"
+    # ADR-0637: "yes" only for a pull_request job that names environment preview, which the
+    # control plane's secrets check opens only to PRs that change no protected path. endsWith
+    # matches both of GitHub's subject formats (`repo:<owner>/<repo>:…` and the immutable
+    # `repo:<owner>@<id>/<repo>@<id>:…`, AI-1314); a git ref can't hold `:`, so only an
+    # environment job's subject ends this way. The provider's condition already pins the repo.
+    "attribute.preview_deploy" = "assertion.event_name == 'pull_request' && assertion.sub.endsWith(':environment:preview') ? 'yes' : 'no'"
   }
 
   # Only tokens minted for this one repo can federate at all; the ID pins it against a deleted
@@ -128,13 +134,15 @@ resource "google_service_account" "preview_deployer" {
   description  = "pull_request runs of ${var.github_repository}; ${local.preview_name} only (AI-201)"
 }
 
-# Same-repo PRs only: GitHub gives fork pull_request runs no id-token, and the provider's
-# condition refuses any other repo. pull_request_target is a different event_name.
+# ADR-0637: only pull_request jobs in the repo's `preview` environment, so the secrets check
+# decides: a PR that edits preview.yml or another protected path gets no token. Same-repo PRs
+# only: GitHub gives fork pull_request runs no id-token, and the provider's condition refuses any
+# other repo. pull_request_target is a different event_name.
 resource "google_service_account_iam_member" "preview_deployer_wif" {
   count              = local.preview
   service_account_id = google_service_account.preview_deployer[0].name
   role               = "roles/iam.workloadIdentityUser"
-  member             = "${local.wif_principal_set}/attribute.event_name/pull_request"
+  member             = "${local.wif_principal_set}/attribute.preview_deploy/yes"
 }
 
 resource "google_artifact_registry_repository_iam_member" "preview_deployer_push" {
