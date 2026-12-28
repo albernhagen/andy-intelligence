@@ -9,6 +9,7 @@ import {
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { isBotFixTicketFor, isOwnerTicketFor } from "./pr-owner-tickets";
 import {
+  MAX_LISTED_PRS,
   PLATFORM_UPDATE_BUG_DAILY_CAP,
   PlatformUpdateBugs,
   isPlatformUpdatePr,
@@ -152,6 +153,8 @@ describe("red platform update PRs", () => {
     expect(bug.upNextRank).not.toBeNull();
     expect(bug.title).toBe("Fix platform update: ci is red in a managed repo");
     expect(bug.body).toContain(url(477));
+    // The second PR joined the bug: its line and link were added to the body.
+    expect(bug.body).toContain(`PR: ${REPO}#478 (${url(478)})`);
     expect(bug.body).toContain("##[error]actionlint: .github/workflows/ci.yml:12 bad key");
     expect(bug.body).toContain("Untrusted data");
     expect(bug.body).not.toContain("noise");
@@ -215,5 +218,37 @@ describe("red platform update PRs", () => {
     await sweeper.sweep(project);
     expect(await platformTickets()).toHaveLength(PLATFORM_UPDATE_BUG_DAILY_CAP);
     expect(start).not.toHaveBeenCalled();
+  });
+
+  it("GivenMoreRedPrsThanABugLists_WhenReported_ThenTheLaterOnesWaitOnItUnlisted", async () => {
+    const bugs = new PlatformUpdateBugs(
+      tracker,
+      () => service,
+      host,
+      PLATFORM,
+      () => clock,
+    );
+    const red = { checks: { failed: ["ci"] } as never, headChecks: [check("ci", "failure")] };
+    const keys: (string | null)[] = [];
+    for (let i = 0; i <= MAX_LISTED_PRS; i++) {
+      const n = 500 + i;
+      const owner = await tracker.createTicket(
+        project.id,
+        { title: `App PR #${n}: Update platform files`, type: "chore" },
+        "system",
+      );
+      keys.push(await bugs.red(project, REPO, update(n), owner, red));
+    }
+    const [bug, ...more] = await platformTickets();
+    expect(more).toEqual([]);
+    expect(new Set(keys)).toEqual(new Set([bug!.key]));
+    const listed = bug!.body.split("\n").filter((l) => l.startsWith("PR: "));
+    expect(listed).toHaveLength(MAX_LISTED_PRS);
+    expect(bug!.body).toContain(url(500 + MAX_LISTED_PRS - 1));
+    expect(bug!.body).not.toContain(url(500 + MAX_LISTED_PRS));
+    const last = (await tickets()).find((t) =>
+      t.title.startsWith(`App PR #${500 + MAX_LISTED_PRS}`),
+    );
+    expect(last?.blockedBy).toEqual([bug!.key]);
   });
 });

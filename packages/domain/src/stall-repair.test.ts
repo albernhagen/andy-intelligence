@@ -17,6 +17,7 @@ import {
   stallStep,
 } from "./stall-repair";
 import { LADDER_HOLD_MS } from "./stall-ladder";
+import { PLATFORM_UPDATE_BUG_PREFIX, checkSetLine } from "./platform-update-prs";
 
 /** AI-988: the stall repair starts the matching step, or files a platform fix, and records it. */
 
@@ -152,21 +153,73 @@ describe("stall repair", () => {
     expect(fileFix).not.toHaveBeenCalled();
   });
 
-  it("GivenAnOwnerTicketBlockedByAPlatformBug_WhenItStalls_ThenItWaitsOnItOutOfNeedsYou (AI-1323)", async () => {
+  /** An owner ticket of App PR 477, blocked by `blockedBy`, with the repair told the platform's project. */
+  async function waitingOwner(blockedBy: string[]): Promise<Ticket> {
+    repair = new StallRepair({
+      tracker,
+      stalls,
+      runs: { start } as never,
+      runStore,
+      host: { getPullRequest: getPr as never },
+      syncs: { updateOwnedPr: updatePr } as never,
+      fixer: { stalled: fileFix },
+      platformProjectId: "ai",
+      now: () => new Date(clock),
+    });
     const t = await ticket("ready_for_review");
     await tracker.updateTicket(
       "medi",
       t.id,
-      { fields: { title: "App PR: Update platform files", blockedBy: ["AI-1400"] } },
+      { fields: { title: "App PR: Update platform files", blockedBy } },
       "system",
     );
     await linkPr(t, 477);
     await stalled([found(t)]);
+    return t;
+  }
+
+  async function platformTicket(title: string, body: string, stage: Stage = "ready") {
+    if (!(await tracker.getProject("ai"))) {
+      await tracker.createProject({ name: "Andy Intelligence", key: "AI", repos: [] });
+    }
+    const t = await tracker.createTicket("ai", { title, type: "bug", body }, "system");
+    return tracker.updateTicket(
+      "ai",
+      t.id,
+      { stage: { to: stage, forced: true, reason: null } },
+      "system",
+    );
+  }
+  const bugTitle = `${PLATFORM_UPDATE_BUG_PREFIX}ci is red in a managed repo`;
+  const bugBody = `Red.\n\n${checkSetLine(["ci"])}`;
+
+  it("GivenAnOwnerTicketBlockedByAPlatformBug_WhenItStalls_ThenItWaitsOnItOutOfNeedsYou (AI-1323)", async () => {
+    const bug = await platformTicket(bugTitle, bugBody);
+    const t = await waitingOwner([bug.key]);
     await repair.project(await project());
     expect((await tracker.getTicket("medi", t.id))?.needsAttention).toBe(false);
-    expect(await actionOf(t)).toMatchObject({ kind: "filed", fixKey: "AI-1400" });
+    expect(await actionOf(t)).toMatchObject({ kind: "filed", fixKey: bug.key });
     expect(updatePr).not.toHaveBeenCalled();
     expect(fileFix).not.toHaveBeenCalled();
+  });
+
+  it("GivenAnOwnerTicketBlockedByAnotherTicketFirst_WhenItStalls_ThenItWaitsOnThePlatformBugOnly (AI-1323)", async () => {
+    const other = await platformTicket("Fix bot PR #12", "A grouped platform fix.");
+    const bug = await platformTicket(bugTitle, bugBody);
+    const t = await waitingOwner([other.key, bug.key]);
+    await repair.project(await project());
+    expect(await actionOf(t)).toMatchObject({ kind: "filed", fixKey: bug.key });
+  });
+
+  it("GivenAnOwnerTicketBlockedByNoOpenPlatformBug_WhenItStalls_ThenItIsNotSilenced (AI-1323)", async () => {
+    const other = await platformTicket("Fix bot PR #12", "A grouped platform fix.");
+    const closed = await platformTicket(bugTitle, bugBody, "done");
+    const t = await waitingOwner([other.key, closed.key, "MEDI-99"]);
+    await repair.project(await project());
+    const action = await actionOf(t);
+    expect(action?.note).not.toContain("waits on");
+    expect(action).toMatchObject({ kind: "flagged" });
+    expect((await tracker.getTicket("medi", t.id))?.needsAttention).toBe(true);
   });
 
   it("GivenTheStartIsRefused_WhenRepaired_ThenItFilesAFixAndRecordsTheRefusal", async () => {

@@ -18,6 +18,7 @@ import { ladderHolds } from "./stall-ladder";
 import { flagForAndy, flagStartFailed } from "./needs-you-reason";
 import { isNonSessionOwnerTicket, isOwnerTicket } from "./pr-owner-tickets";
 import type { PlatformFixes } from "./platform-fixes";
+import { isPlatformUpdateBug } from "./platform-update-prs";
 import type { RunService } from "./runs";
 import type { SyncRuns } from "./sync-runs";
 import { isSessionHeld } from "./worker";
@@ -64,9 +65,15 @@ export const STALL_COOLDOWN_MS = 24 * 3_600_000;
 export const STALL_REPAIR_MAX = 5;
 
 const DAY_MS = 24 * 3_600_000;
+/** Blockers of one owner ticket read when looking for its platform update bug (ADR-0191). */
+const MAX_BLOCKERS_READ = 5;
+const CLOSED = new Set(["done", "cancelled"]);
 
 export interface StallRepairDeps {
-  tracker: Pick<WorkTracker, "getTicket" | "updateTicket" | "addComment" | "listEvents">;
+  tracker: Pick<
+    WorkTracker,
+    "getTicket" | "getTicketByKey" | "updateTicket" | "addComment" | "listEvents"
+  >;
   stalls: Pick<StallStore, "listOpen" | "setAction" | "listActedSince">;
   runs: Pick<RunService, "start">;
   runStore: Pick<RunStore, "listForTicket">;
@@ -85,6 +92,11 @@ export interface StallRepairDeps {
    * no start and no flag, until every ladder step has run on it or the hold runs out.
    */
   ladder?: boolean;
+  /**
+   * AI-1323: the platform's own project (`ai`), where a red platform update PR files its bug. An
+   * owner ticket blocked by an open one of those bugs waits on it. Absent: no ticket waits.
+   */
+  platformProjectId?: string;
   now: () => Date;
 }
 
@@ -214,7 +226,7 @@ export class StallRepair {
     // AI-1267: a session builds it by hand; no restart, and nothing is raised to Andy.
     if (isSessionHeld(ticket)) return null;
     // AI-1323: a PR's owner ticket waits on the platform bug its red PR filed (`platform-update-prs.ts`).
-    const waitsOn = isOwnerTicket(ticket) ? ticket.blockedBy[0] : undefined;
+    const waitsOn = isOwnerTicket(ticket) ? await this.platformBug(ticket) : null;
     if (waitsOn) {
       const note = `Its PR waits on ${waitsOn}, filed in the platform's project.`;
       return { ...action("filed", null, note), fixKey: waitsOn };
@@ -240,6 +252,17 @@ export class StallRepair {
       if (refused.never) return this.flag(ticket, stall, step, why, action);
     }
     return this.fileOrFlag(ticket, stall, step, why, action);
+  }
+
+  /** AI-1323: the key of an open platform update bug the owner ticket is blocked by, else null. */
+  private async platformBug(ticket: Ticket): Promise<string | null> {
+    const platform = this.deps.platformProjectId;
+    if (!platform) return null;
+    for (const key of ticket.blockedBy.slice(0, MAX_BLOCKERS_READ)) {
+      const bug = await this.deps.tracker.getTicketByKey(platform, key);
+      if (bug && !bug.archived && !CLOSED.has(bug.stage) && isPlatformUpdateBug(bug)) return key;
+    }
+    return null;
   }
 
   /**
