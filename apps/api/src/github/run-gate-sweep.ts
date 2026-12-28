@@ -24,8 +24,13 @@ export const RUN_GATE_SWEEP_RUNS_PER_REPO = 100;
 export const RUN_GATE_SWEEP_RUNS_MAX = 20;
 /** Waiting runs whose environments are read per pass at most (one read each). */
 export const RUN_GATE_SWEEP_READS_MAX = 100;
-/** Runs remembered as waiting only on other environments; past it, the memory starts over. */
+/** Runs remembered as unanswerable here; past it, the memory starts over. */
 export const RUN_GATE_SWEEP_SKIP_MAX = 2000;
+/**
+ * A remembered run is read again after this long, so a run whose `waitingSince` didn't change
+ * when a later job started waiting on a gated environment is still answered.
+ */
+export const RUN_GATE_SWEEP_SKIP_TTL_MS = 2 * 60 * 60 * 1000;
 /** A pass stops starting reads after this long, inside the scheduler's 120 s deadline. */
 export const RUN_GATE_SWEEP_DEADLINE_MS = 50_000;
 
@@ -70,11 +75,12 @@ export class RunGateSweep {
   /** Where the next pass starts when the last one hit the repo cap; kept only in memory. */
   private cursor = 0;
   /**
-   * Runs read as waiting only on other environments, keyed by repo, run and `waitingSince`, so
-   * later passes skip them without a read. A run that starts waiting on another job changes its
-   * `waitingSince`, so it is read again. Kept only in memory.
+   * Runs this sweep can't answer (waiting only on other environments, or a PR run listed with no
+   * PR), keyed by repo, run and `waitingSince`, with when they were remembered, so later passes
+   * skip them without a read. A run is read again when its `waitingSince` changes or after
+   * `RUN_GATE_SWEEP_SKIP_TTL_MS`. Kept only in memory.
    */
-  private readonly otherWaits = new Set<string>();
+  private readonly otherWaits = new Map<string, number>();
 
   constructor(private readonly deps: RunGateSweepDeps) {
     this.now = deps.now ?? (() => new Date());
@@ -122,7 +128,9 @@ export class RunGateSweep {
       for (const run of waiting ?? []) {
         if (Date.parse(run.waitingSince) > cutoff) continue;
         const key = `${repo.toLowerCase()}#${run.id}@${run.waitingSince}`;
-        if (this.otherWaits.has(key)) continue;
+        const remembered = this.otherWaits.get(key);
+        if (remembered !== undefined && started - remembered < RUN_GATE_SWEEP_SKIP_TTL_MS) continue;
+        this.otherWaits.delete(key);
         if (full()) {
           report.capped = true;
           break;
@@ -159,20 +167,22 @@ export class RunGateSweep {
     // Only gated environments: any other one isn't the App's to answer here.
     const gated = (environments ?? []).filter((e) => GATED_ENVIRONMENTS.includes(e));
     if (gated.length === 0) {
-      if (environments) {
-        if (this.otherWaits.size >= RUN_GATE_SWEEP_SKIP_MAX) this.otherWaits.clear();
-        this.otherWaits.add(key);
-      }
+      if (environments) this.remember(key);
       return;
+    }
+    if (prNumbers.length === 0) {
+      const trigger = await this.runTrigger(repo, runId);
+      if (trigger !== "push") {
+        // A PR run the host listed with no PR (a fork PR, or one closed or merged): judging it
+        // would refuse it for good, so the webhook redelivery (runbook github-app.md) answers it
+        // instead. It doesn't count against the run cap; a readable one is remembered.
+        log("WARNING", "waiting PR run lists no PR; left for a redelivery", { repo, runId });
+        if (trigger === "pull_request") this.remember(key);
+        report.notPosted += 1;
+        return;
+      }
     }
     report.runs += 1;
-    if (prNumbers.length === 0 && (await this.isPullRequestRun(repo, runId))) {
-      // A PR run the host listed with no PR: judging it would refuse it for good, so the
-      // webhook redelivery (runbook github-app.md) answers it instead.
-      log("WARNING", "waiting PR run lists no PR; left for a redelivery", { repo, runId });
-      report.notPosted += 1;
-      return;
-    }
     for (const environment of gated) {
       const fields: Record<string, unknown> = { repo, runId, environment };
       try {
@@ -196,13 +206,22 @@ export class RunGateSweep {
     }
   }
 
-  /** True when the run was started by a pull request event, or when the run can't be read. */
-  private async isPullRequestRun(repo: string, runId: string): Promise<boolean> {
+  private remember(key: string): void {
+    if (this.otherWaits.size >= RUN_GATE_SWEEP_SKIP_MAX) this.otherWaits.clear();
+    this.otherWaits.set(key, this.now().getTime());
+  }
+
+  /** Whether a pull request event started the run; `unknown` when the run can't be read. */
+  private async runTrigger(
+    repo: string,
+    runId: string,
+  ): Promise<"pull_request" | "push" | "unknown"> {
     try {
       const run = await this.deps.codeHost.getWorkflowRun(repo, runId);
-      return !run || run.trigger.startsWith("pull_request");
+      if (!run) return "unknown";
+      return run.trigger.startsWith("pull_request") ? "pull_request" : "push";
     } catch {
-      return true;
+      return "unknown";
     }
   }
 }

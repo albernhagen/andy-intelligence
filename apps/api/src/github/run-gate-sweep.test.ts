@@ -4,6 +4,7 @@ import {
   RUN_GATE_SWEEP_REPOS_MAX,
   RUN_GATE_SWEEP_RUNS_MAX,
   RUN_GATE_SWEEP_RUNS_PER_REPO,
+  RUN_GATE_SWEEP_SKIP_TTL_MS,
   RunGateSweep,
 } from "./run-gate-sweep";
 
@@ -212,7 +213,47 @@ describe("RunGateSweep", () => {
     addRun(host, REPO, "77", OLD, ["agent"], { prNumbers: [] });
     const report = await sweep().run();
     expect(host.runGateAnswers).toEqual([]);
-    expect(report).toMatchObject({ runs: 1, notPosted: 1, refused: 0 });
+    expect(report).toMatchObject({ runs: 0, notPosted: 1, refused: 0 });
+  });
+
+  it("GivenMorePrRunsListedWithNoPrThanTheCap_WhenSweptTwice_ThenAnAnswerableRunIsStillJudged", async () => {
+    // Newer PR runs with no listed PR (fork PRs, closed PRs) outnumber the judgement cap.
+    for (let i = 0; i < RUN_GATE_SWEEP_RUNS_MAX + 5; i++) {
+      addRun(host, REPO, String(300 + i), OLD, ["agent"], { prNumbers: [] });
+    }
+    addRun(host, REPO, "77", "2026-12-26T11:00:00.000Z", ["review"]);
+    const s = sweep();
+    const first = await s.run();
+    expect(host.runGateAnswers.map((a) => a.runId)).toEqual(["77"]);
+    expect(first).toMatchObject({ runs: 1, approved: 1, capped: false });
+    // The PR-less runs are remembered, so the next pass reads none of them.
+    const read = vi.spyOn(host, "listRunGateEnvironments");
+    await s.run();
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it("GivenARememberedRunWhoseWaitChanges_WhenSwept_ThenItIsReadAgain", async () => {
+    addRun(host, REPO, "77", OLD, ["production"]);
+    const s = sweep();
+    await s.run();
+    expect(host.runGateAnswers).toEqual([]);
+    // A later job waits on the secrets check and `waitingSince` moves with it.
+    addRun(host, REPO, "77", "2026-12-26T11:46:00.000Z", ["review"]);
+    await s.run();
+    expect(host.runGateAnswers.map((a) => a.runId)).toEqual(["77"]);
+  });
+
+  it("GivenARememberedRunWhoseWaitingSinceStaysTheSame_WhenTheMemoryExpires_ThenItIsReadAgain", async () => {
+    addRun(host, REPO, "88", OLD, ["production"]);
+    let now = NOW;
+    const s = new RunGateSweep({ codeHost: host, tracker, now: () => now });
+    await s.run();
+    addRun(host, REPO, "88", OLD, ["review"]);
+    await s.run();
+    expect(host.runGateAnswers).toEqual([]);
+    now = new Date(NOW.getTime() + RUN_GATE_SWEEP_SKIP_TTL_MS);
+    await s.run();
+    expect(host.runGateAnswers.map((a) => a.runId)).toEqual(["88"]);
   });
 
   it("GivenAPushRunOnTheDefaultBranch_WhenSwept_ThenItIsJudgedWithoutAPr", async () => {
