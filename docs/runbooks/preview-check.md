@@ -12,7 +12,7 @@ Repo → Settings → Environments → New environment → `preview-check`. Depl
 
 ## 3. Give it the model credential
 
-If the repo keeps `CLAUDE_CODE_OAUTH_TOKEN` (or `ANTHROPIC_API_KEY`) in the `agent` environment rather than as a repo secret, add the same secret to `preview-check`. The `preview` job reads it from its own environment, else the repo; without it the task fails at its first step naming the secret.
+If the repo keeps `CLAUDE_CODE_OAUTH_TOKEN` in the `agent` environment rather than as a repo secret, add the same secret to `preview-check`. `ANTHROPIC_API_KEY` (pay-per-use runs only) lives only in environments (AI-1297): add it here too. The `preview` job reads each from its own environment; without it the task fails at its first step naming the secret and environment.
 
 ## 4. Set the repo variables, `PREVIEW_CHECK_SA` last
 

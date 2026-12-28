@@ -374,7 +374,7 @@ jobs:
           }
           case "$CREDENTIAL" in
             subscription) [ "$HAS_OAUTH_TOKEN" = true ] || fail "credential=subscription but CLAUDE_CODE_OAUTH_TOKEN is empty (neither the agent environment nor the repo secret holds it)" ;;
-            api_key) [ "$HAS_API_KEY" = true ] || fail "credential=api_key but ANTHROPIC_API_KEY is empty (neither the agent environment nor the repo secret holds it)" ;;
+            api_key) [ "$HAS_API_KEY" = true ] || fail "credential=api_key but ANTHROPIC_API_KEY is empty: add it to the agent environment (runbook agent-environment.md step 3)" ;;
             *) fail "credential must be subscription or api_key" ;;
           esac
 
@@ -1414,7 +1414,7 @@ jobs:
           }
           case "$CREDENTIAL" in
             subscription) [ "$HAS_OAUTH_TOKEN" = true ] || fail "credential=subscription but CLAUDE_CODE_OAUTH_TOKEN is empty (neither the preview-check environment nor the repo secret holds it)" ;;
-            api_key) [ "$HAS_API_KEY" = true ] || fail "credential=api_key but ANTHROPIC_API_KEY is empty (neither the preview-check environment nor the repo secret holds it)" ;;
+            api_key) [ "$HAS_API_KEY" = true ] || fail "credential=api_key but ANTHROPIC_API_KEY is empty: add it to the preview-check environment (runbook preview-check.md step 3)" ;;
             *) fail "credential must be subscription or api_key" ;;
           esac
 
