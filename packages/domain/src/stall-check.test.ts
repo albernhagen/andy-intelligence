@@ -95,6 +95,40 @@ describe("stall check", () => {
     expect(stall).toMatchObject({ ticketKey: t.key, prNumber: 7, stage: "ready_for_review" });
   });
 
+  it("GivenASessionPrLinkedAndOpen_WhenChecked_ThenTheStallNamesThatPr", async () => {
+    // AI-1327: a session PR has no agent task; the stall must not read as "no PR".
+    const t = await ticket("ready_for_review");
+    await tracker.linkPullRequest(
+      "medi",
+      t.id,
+      { number: 1213, url: `${PR_URL}/1213`, state: "open" },
+      "system",
+    );
+    clock += 2 * HOUR + 60_000;
+
+    await check.pass();
+
+    const [stall] = await stalls.listOpen("medi");
+    expect(stall).toMatchObject({ ticketKey: t.key, prNumber: 1213 });
+  });
+
+  it("GivenTheLinkedPrIsClosed_WhenChecked_ThenTheAgentTaskPrIsKept", async () => {
+    const t = await ticket("ready_for_review");
+    await run(t, { status: "failed", links: { pullRequest: `${PR_URL}/7` } });
+    await tracker.linkPullRequest(
+      "medi",
+      t.id,
+      { number: 9, url: `${PR_URL}/9`, state: "closed" },
+      "system",
+    );
+    clock += 2 * HOUR + 60_000;
+
+    await check.pass();
+
+    const [stall] = await stalls.listOpen("medi");
+    expect(stall).toMatchObject({ ticketKey: t.key, prNumber: 7 });
+  });
+
   it("GivenWorkIdleUnderTwoHours_WhenChecked_ThenNoStall", async () => {
     await ticket("in_progress");
     clock += 2 * HOUR - 60_000;

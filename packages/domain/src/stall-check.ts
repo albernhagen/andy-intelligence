@@ -18,7 +18,7 @@ import { movingWithoutReads, stallOf, withChains } from "./stalls";
  *
  * Reads per project: its tickets and its running or queued agent tasks (one read each), then one
  * agent-task read per open ticket that is idle with nothing running, at most
- * `STALL_CHECK_MAX_TICKETS` (ADR-0191). At the cap it stops reading, logs it, and keeps what it
+ * `STALL_CHECK_MAX_TICKETS` (ADR-0191), and one linked-PR read per stall found (AI-1327). At the cap it stops reading, logs it, and keeps what it
  * found; a stall it didn't reach stays as recorded. The idle tickets are ordered least recently
  * changed first, and the window of them it reads moves by the cap each hour (wrapping), so idle
  * tickets that aren't stalls (a PR waiting for Andy's merge) can't hold the cap and every idle
@@ -53,7 +53,7 @@ export const STALL_CHECK_MINUTES = 60;
 export const STALL_CHECK_OFFSET_MINUTES = 30;
 
 export interface StallCheckDeps {
-  tracker: Pick<WorkTracker, "listProjects" | "listTickets">;
+  tracker: Pick<WorkTracker, "listProjects" | "listTickets" | "getLatestPullRequest">;
   runs: Pick<RunStore, "listActive" | "listForTicket">;
   stalls: Pick<StallStore, "record">;
   /**
@@ -207,9 +207,14 @@ export class StallCheck {
       });
     }
     const stalls = await Promise.all(
-      judged.map(async (t: Ticket) =>
-        stallOf(t, await this.deps.runs.listForTicket(project.id, t.id), now),
-      ),
+      judged.map(async (t: Ticket) => {
+        const runs = await this.deps.runs.listForTicket(project.id, t.id);
+        if (!stallOf(t, runs, now)) return null;
+        // AI-1327: a session PR has no agent task, so read the PR the ticket links (one narrow
+        // read, only for a ticket that is a stall).
+        const linked = await this.deps.tracker.getLatestPullRequest(project.id, t.id);
+        return stallOf(t, runs, now, linked?.state === "open" ? linked.number : null);
+      }),
     );
     const found = stalls.filter((s): s is FoundStall => s !== null);
     return { found: withChains(found, tickets), unjudged };

@@ -128,6 +128,7 @@ export class AutopilotTasks {
       | "addComment"
       | "listEvents"
       | "listQuestions"
+      | "getLatestPullRequest"
     >,
     private readonly store: AutopilotLog,
     private readonly runs: Pick<
@@ -258,6 +259,9 @@ export class AutopilotTasks {
   ): Promise<DoAllOutcome> {
     const flag = moveFlag(ticket);
     if (!flag) return { outcome: "skipped", why: "acted_already" };
+    if (flag.cause === "review_no_pr" && (await this.clearedForOpenPr(projectId, ticket))) {
+      return { outcome: "skipped", why: "has_open_pr" };
+    }
     const flaggedAt = Date.parse(flag.at);
     const at = this.now();
     const id = this.newId();
@@ -600,6 +604,23 @@ export class AutopilotTasks {
         AUTOPILOT_ACTOR,
       );
     }
+  }
+
+  /**
+   * AI-1327: a "no PR" flag is out of date when the ticket's linked PR is open (a session PR
+   * opened after the flag, or one the stall check missed): the flag is cleared, the ticket left in
+   * review for the merge to move on. True when it cleared one.
+   */
+  private async clearedForOpenPr(projectId: string, ticket: Ticket): Promise<boolean> {
+    const pr = await this.tracker.getLatestPullRequest(projectId, ticket.id);
+    if (pr?.state !== "open") return false;
+    await this.tracker.updateTicket(
+      projectId,
+      ticket.id,
+      { fields: { needsAttention: false, needsYouReason: null } },
+      "system",
+    );
+    return true;
   }
 
   private async replace(projectId: string, action: AutopilotAction): Promise<void> {
