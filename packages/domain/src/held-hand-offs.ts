@@ -59,7 +59,8 @@ function stepOf(t: Ticket): string {
  * Runs when a ticket reaches Done or is cancelled: flags each held step in its project that it
  * blocked and whose other blockers are all closed too. A cancelled blocker counts as closed, so
  * a step never waits forever on work that won't happen; the note says it is closed, not done.
- * Logs and goes on when one step's write fails. Returns how many it flagged.
+ * Logs and goes on when one step's write fails, then throws so the caller's queue delivery is
+ * retried (as it does when the read fails). Returns how many it flagged.
  */
 export async function releaseHeldHandOffs(
   tracker: Pick<WorkTracker, "listTickets" | "getTicketByKey" | "updateTicket" | "addComment">,
@@ -75,13 +76,18 @@ export async function releaseHeldHandOffs(
   });
   const held = blocked.filter((t) => !CLOSED.has(t.stage) && t.body.includes(HELD_LINE));
   let flagged = 0;
+  const failed: string[] = [];
   for (const t of held) {
     try {
       if (await releaseIfSettled(tracker, t, at, closed)) flagged += 1;
     } catch (err) {
+      failed.push(t.key);
       log("ERROR", "held hand-off not flagged", { ticket: t.key, error: String(err) });
     }
   }
+  // Thrown after the rest are flagged, so the queue retries the delivery; a flagged step is no
+  // longer read, so the retry flags only the ones that failed.
+  if (failed.length > 0) throw new Error(`held hand-offs not flagged: ${failed.join(", ")}`);
   return flagged;
 }
 

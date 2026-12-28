@@ -131,9 +131,10 @@ export function evalsAndVerification(c: TicketContext) {
       },
     }),
   );
-  // AI-1286: a closed ticket also releases the held hand-off steps it was the last blocker of.
-  service.setTicketClosed(async (ticket) => {
-    await c.platformFixes.closed(ticket);
+  service.setTicketClosed((ticket) => c.platformFixes.closed(ticket));
+  // AI-1286: a closed ticket also releases the held hand-off steps it was the last blocker of;
+  // a failed release fails the queued delivery, so it is retried.
+  service.setHeldRelease(async (ticket) => {
     await releaseHeldHandOffs(deps.tracker, ticket, now());
   });
   // AI-1088: a closed ticket's follow-ups and a held accept's repair refine run on the queue, so

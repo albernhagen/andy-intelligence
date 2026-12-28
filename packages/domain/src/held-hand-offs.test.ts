@@ -157,6 +157,28 @@ describe("AI-1286: a hand-off step held until what it waits for is Done", () => 
     });
   });
 
+  it("GivenOneStepsWriteFails_WhenItsBlockerCloses_ThenTheOthersAreFlaggedAndTheReleaseThrowsForARetry", async () => {
+    const { ticket, run } = await started();
+    await report(run, ticket, { output: { ...buildOutput, handOffs: [secretStep([deploy.key])] } });
+    const step = await handOff(ticket);
+    const moved = await tracker.updateTicket(
+      projectId,
+      deploy.id,
+      { stage: { to: "done", forced: true, reason: null } },
+      "andy",
+    );
+    const update = vi
+      .spyOn(tracker, "updateTicket")
+      .mockRejectedValueOnce(new Error("write failed"));
+    await expect(releaseHeldHandOffs(tracker, moved, NOW)).rejects.toThrow(step.key);
+    update.mockRestore();
+    expect((await handOff(ticket)).needsAttention).toBe(false);
+    // The queue's retry flags it, and a second retry finds nothing left to flag.
+    expect(await releaseHeldHandOffs(tracker, moved, NOW)).toBe(1);
+    expect((await handOff(ticket)).needsYouReason).toMatchObject({ cause: "todo" });
+    expect(await releaseHeldHandOffs(tracker, moved, NOW)).toBe(0);
+  });
+
   it("GivenABlockedTicketThatIsNoHandOff_WhenItsBlockerIsDone_ThenItIsNotFlagged", async () => {
     const plain = await tracker.createTicket(
       projectId,
