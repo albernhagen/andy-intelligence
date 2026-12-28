@@ -148,9 +148,28 @@ describe("claude-token setup", () => {
     expect(g.s.writes).toEqual(["POST /environments/review/deployment_protection_rules"]);
   });
 
+  it("GivenAPreviewCheckEnvironmentWithNoRule_WhenRun_ThenTheAppIsAddedAndTheRepoSecretStillGoes", async () => {
+    // AI-1311: preview-check gets agent's rule, but isn't one of the removal checks (RULED).
+    const g = github();
+    g.s.envs["preview-check"] = { secret: true, ruled: false };
+    expect(await setup({ api: g.api, io: g.io, repo: REPO, rotate: false })).toBe(0);
+    expect(g.s.envs["preview-check"].ruled).toBe(true);
+    expect(g.s.writes).toEqual([
+      "POST /environments/preview-check/deployment_protection_rules",
+      "DELETE /actions/secrets/CLAUDE_CODE_OAUTH_TOKEN",
+    ]);
+  });
+
+  it("GivenNoPreviewCheckEnvironment_WhenRun_ThenItIsNotCreated", async () => {
+    const g = github({ envs: {} });
+    expect(await setup({ api: g.api, io: g.io, repo: REPO, rotate: false })).toBe(0);
+    expect(g.s.envs["preview-check"]).toBeUndefined();
+    expect(g.s.writes.some((w) => w.includes("preview-check"))).toBe(false);
+  });
+
   it("GivenRotateWithTheOldTokenExported_WhenRun_ThenEveryCopyGetsANewOneAndTheRepoSecretStays", async () => {
     const g = github({ interactive: true });
-    g.s.envs["preview-check"] = { secret: true, ruled: false };
+    g.s.envs["preview-check"] = { secret: true, ruled: true };
     expect(await setup({ api: g.api, io: g.io, repo: REPO, rotate: true })).toBe(0);
     expect(g.s.writes).toEqual([
       "secret agent new",

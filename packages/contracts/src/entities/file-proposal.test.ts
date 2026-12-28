@@ -117,6 +117,7 @@ describe("assertSettingWrite (AI-429)", () => {
     ["PUT", "environments/review", {}],
     ["POST", "environments/agent/deployment_protection_rules", { integration_id: 42 }],
     ["POST", "environments/review/deployment_protection_rules", { integration_id: 42 }],
+    ["POST", "environments/preview-check/deployment_protection_rules", { integration_id: 42 }],
   ])("GivenTheBaselineWrite%s %s_WhenChecked_ThenAccepted", (method, subpath, body) => {
     expect(() => assertSettingWrite(method, subpath, body)).not.toThrow();
   });
@@ -135,6 +136,8 @@ describe("assertSettingWrite (AI-429)", () => {
     ["PUT", "environments/agent/secrets/X"],
     ["POST", "environments/review/deployment-branch-policies"],
     ["DELETE", "environments/review"],
+    ["PUT", "environments/preview-check"],
+    ["POST", "environments/preview-check/deployment-branch-policies"],
     ["POST", "environments/production/deployment_protection_rules"],
     ["DELETE", "environments/agent/deployment_protection_rules/1"],
   ])("GivenTheWrite%s %s_WhenChecked_ThenRefused", (method, subpath) => {

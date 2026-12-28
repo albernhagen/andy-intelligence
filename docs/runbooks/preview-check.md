@@ -10,6 +10,8 @@ Apply the project's root (runbook `project-env.md`). For the environment with pr
 
 Repo → Settings → Environments → New environment → `preview-check`. Deployment branches and tags: Selected branches → add `main`. No reviewers (a check runs unattended). The identity only trusts this environment, from `agent-run.yml` on `main`.
 
+The secrets check (the App's protection rule, `secrets-check.md`) guards it as it does `agent` (AI-1311). Nothing to tick: the next platform files merge adds it on a managed repo, and `pnpm claude-token` on this one. Rules you add here yourself stay. Check: Deployment protection rules lists `andy-intelligence-control`.
+
 ## 3. Give it the model credential
 
 If the repo keeps `CLAUDE_CODE_OAUTH_TOKEN` in the `agent` environment rather than as a repo secret, add the same secret to `preview-check`. `ANTHROPIC_API_KEY` (pay-per-use runs only) lives only in environments (AI-1297): add it here too. The `preview` job reads each from its own environment; without it the task fails at its first step naming the secret and environment.

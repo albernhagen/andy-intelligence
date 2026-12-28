@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { AGENT_TOKEN_ENVIRONMENT, REVIEW_TOKEN_ENVIRONMENT } from "./agent-token";
+import {
+  AGENT_TOKEN_ENVIRONMENT,
+  PREVIEW_TOKEN_ENVIRONMENT,
+  REVIEW_TOKEN_ENVIRONMENT,
+} from "./agent-token";
 
 /**
  * What the App's installation on a repo has accepted (AI-563): whether it may write workflow
@@ -62,10 +66,11 @@ const SETTING_WRITES: [RegExp, RepoSettingMethod[]][] = [
   [new RegExp(`^environments/${AGENT_TOKEN_ENVIRONMENT}/deployment-branch-policies$`), ["POST"]],
   // AI-1268 (ADR-0608): the `review` environment, created with no branch rule.
   [new RegExp(`^environments/${REVIEW_TOKEN_ENVIRONMENT}$`), ["PUT"]],
-  // AI-1273 (ADR-0596): the App's secrets check as both token environments' protection rule.
+  // AI-1273 (ADR-0596): the App's secrets check as each token environment's protection rule;
+  // AI-1311 adds `preview-check`, which is only ruled, never created or changed.
   [
     new RegExp(
-      `^environments/(${AGENT_TOKEN_ENVIRONMENT}|${REVIEW_TOKEN_ENVIRONMENT})/deployment_protection_rules$`,
+      `^environments/(${AGENT_TOKEN_ENVIRONMENT}|${REVIEW_TOKEN_ENVIRONMENT}|${PREVIEW_TOKEN_ENVIRONMENT})/deployment_protection_rules$`,
     ),
     ["POST"],
   ],
