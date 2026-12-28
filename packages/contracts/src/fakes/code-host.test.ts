@@ -313,3 +313,58 @@ describe("InMemoryCodeHost.setPullRequestDraft", () => {
     expect(await h.setPullRequestDraft(REPO, 7, true)).toBe("missing");
   });
 });
+
+describe("InMemoryCodeHost waiting runs (AI-1276)", () => {
+  const host = () => {
+    const h = new InMemoryCodeHost([
+      { fullName: REPO, defaultBranch: "main", private: false, url: `https://github.com/${REPO}` },
+    ]);
+    h.workflowRuns.set("7", {
+      repo: REPO,
+      workflow: "agent-run.yml",
+      inputs: {},
+      run: {
+        id: "7",
+        name: "agent",
+        trigger: "pull_request",
+        status: "queued",
+        conclusion: null,
+        headBranch: "x",
+        headSha: A,
+        url: `https://github.com/${REPO}/actions/runs/7`,
+      },
+    });
+    h.waitingRuns.set("7", {
+      repo: REPO,
+      waitingSince: "2026-12-26T00:00:00.000Z",
+      prNumbers: [3],
+      environments: ["agent", "review"],
+    });
+    h.waitingRuns.set("8", {
+      repo: REPO,
+      waitingSince: "2026-12-26T01:00:00.000Z",
+      prNumbers: [],
+      environments: ["agent"],
+    });
+    return h;
+  };
+
+  it("GivenWaitingRuns_WhenListed_ThenNewestFirstUpToTheCap", async () => {
+    const h = host();
+    expect(await h.listWaitingRuns(REPO, 1)).toEqual([
+      { id: "8", waitingSince: "2026-12-26T01:00:00.000Z", prNumbers: [] },
+    ]);
+    expect((await h.listWaitingRuns(REPO, 10))?.map((r) => r.id)).toEqual(["8", "7"]);
+    expect(await h.listWaitingRuns("someone/else", 10)).toBeNull();
+  });
+
+  it("GivenAWaitingRun_WhenEachEnvironmentIsAnswered_ThenItStopsWaiting", async () => {
+    const h = host();
+    expect(await h.listRunGateEnvironments(REPO, "7")).toEqual(["agent", "review"]);
+    await h.answerRunGate(REPO, "7", "agent", true, "ok");
+    expect(await h.listRunGateEnvironments(REPO, "7")).toEqual(["review"]);
+    await h.answerRunGate(REPO, "7", "review", true, "ok");
+    expect(await h.listRunGateEnvironments(REPO, "7")).toBeNull();
+    expect((await h.listWaitingRuns(REPO, 10))?.map((r) => r.id)).toEqual(["8"]);
+  });
+});

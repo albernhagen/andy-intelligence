@@ -20,6 +20,7 @@ import type {
   RepoSettingRead,
   RepoToken,
   RequiredCheck,
+  WaitingWorkflowRun,
   WorkflowDispatch,
   WorkflowRun,
 } from "../entities";
@@ -92,6 +93,16 @@ export interface CodeHost {
     approved: boolean,
     comment: string,
   ): Promise<boolean>;
+  /**
+   * AI-1276: at most `max` (1 to 100) of the repo's runs waiting on a deployment check, newest
+   * first. Null when the repo or the install isn't known.
+   */
+  listWaitingRuns(fullName: string, max: number): Promise<WaitingWorkflowRun[] | null>;
+  /**
+   * AI-1276: the environments a run is waiting on a deployment check for (any check, not only
+   * ours). Null when the run, the repo or the install isn't known.
+   */
+  listRunGateEnvironments(fullName: string, runId: string): Promise<string[] | null>;
   /** Asks the code host to stop the run; a finished or unknown run is a no-op. */
   cancelWorkflowRun(fullName: string, runId: string): Promise<void>;
   /** Null when the pull request or the repo isn't known. */
