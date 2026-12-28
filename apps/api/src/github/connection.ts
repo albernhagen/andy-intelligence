@@ -7,9 +7,10 @@ import type {
   BaselineProposal,
   DocsCommit,
   FileProposal,
+  ProposedPullRequest,
   RepoSettingMethod,
 } from "@andy/contracts";
-import { BASELINE_SOURCE_REPO } from "@andy/domain";
+import { BASELINE_SOURCE_REPO, type AppPrTickets, type AppProposal } from "@andy/domain";
 import { GitHubCodeHost } from "@andy/github";
 import { countGitHubCall, gitHubLimit } from "./call-meter";
 import { commitDocsChecked, prepareBaselineProposal, proposeFileChecked } from "./pre-pr";
@@ -37,6 +38,8 @@ export const gitHubCodeHost: CodeHostFactory = (c) =>
 export class GitHubConnection {
   private cached: { value: CodeHostConnection | null; at: number } | null = null;
   private host: { appId: string; host: CodeHost } | null = null;
+  /** AI-1310: files a ticket for each PR the App opens; wired at startup (`fileAppPrTicketsWith`). */
+  private appPrTickets: Pick<AppPrTickets, "open"> | null = null;
 
   constructor(
     readonly store: CodeHostConnectionStore,
@@ -54,6 +57,21 @@ export class GitHubConnection {
 
   invalidate(): void {
     this.cached = null;
+  }
+
+  /** Wires the App PR tickets in, once at startup; returns this connection. */
+  fileAppPrTicketsWith(tickets: Pick<AppPrTickets, "open">): this {
+    this.appPrTickets = tickets;
+    return this;
+  }
+
+  /** Opens an App PR through `open`, with its ticket's key first in the title once wired. */
+  openAppPr<P extends AppProposal>(
+    repo: string,
+    proposal: P,
+    open: (p: P) => Promise<ProposedPullRequest | null>,
+  ): Promise<ProposedPullRequest | null> {
+    return this.appPrTickets ? this.appPrTickets.open(repo, proposal, open) : open(proposal);
   }
 
   /** A CodeHost for the current App, or null when GitHub isn't connected. */
@@ -125,6 +143,11 @@ export class ConnectedCodeHost implements CodeHost {
       (await (await this.connection.codeHost())?.editPullRequestBody(fullName, number, edit)) ??
       "missing"
     );
+  }
+
+  async retitlePullRequest(fullName: string, number: number, title: string) {
+    const host = await this.connection.codeHost();
+    return (await host?.retitlePullRequest?.(fullName, number, title)) ?? false;
   }
 
   async setPullRequestDraft(fullName: string, number: number, draft: boolean) {
@@ -231,10 +254,16 @@ export class ConnectedCodeHost implements CodeHost {
     return (await this.connection.codeHost())?.listCommitsBetween(fullName, base, head) ?? null;
   }
 
-  /** Formats the proposal's Markdown and adds its release note first (AI-529, pre-pr.ts). */
+  /**
+   * Formats the proposal's Markdown and adds its release note first (AI-529, pre-pr.ts); then
+   * opens it with its ticket's key first in the title (AI-1310, `GitHubConnection.openAppPr`).
+   */
   async proposeFile(fullName: string, proposal: FileProposal) {
     const host = await this.connection.codeHost();
-    return host ? proposeFileChecked(host, fullName, proposal) : null;
+    if (!host) return null;
+    return proposeFileChecked(host, fullName, proposal, (p) =>
+      this.connection.openAppPr(fullName, p, (q) => host.proposeFile(fullName, q)),
+    );
   }
 
   /** Formats the Markdown files as a proposal's are (pre-pr.ts). */
@@ -270,10 +299,16 @@ export class ConnectedCodeHost implements CodeHost {
     return host ? host.closePullRequest(fullName, number, expectedHeadSha, comment) : false;
   }
 
-  /** Adds a release note to the description when it has none (AI-529, pre-pr.ts). */
+  /**
+   * Adds a release note to the description when it has none (AI-529, pre-pr.ts); then opens it
+   * with its ticket's key first in the title (AI-1310).
+   */
   async proposeFiles(fullName: string, proposal: BaselineProposal) {
     const host = await this.connection.codeHost();
-    return host ? host.proposeFiles(fullName, prepareBaselineProposal(proposal)) : null;
+    if (!host) return null;
+    return this.connection.openAppPr(fullName, prepareBaselineProposal(proposal), (q) =>
+      host.proposeFiles(fullName, q),
+    );
   }
 
   async listDependencyAlerts(fullName: string) {

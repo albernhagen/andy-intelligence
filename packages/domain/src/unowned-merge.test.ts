@@ -36,6 +36,7 @@ const open = (n: number, over: Partial<OpenPullRequest> = {}): OpenPullRequest =
   headRef: `dependabot/npm_and_yarn/zod-${n}`,
   headSha: sha(n),
   bodyFirstLine: "Bumps zod.",
+  title: `AI-${n}: Bump zod`,
   author: DEPENDABOT_LOGIN,
   authorKind: "bot",
   createdAt: ago(30 * H),

@@ -10,8 +10,8 @@ import type {
   WorkTracker,
 } from "@andy/contracts";
 import { isImproveBranch } from "./improve-prs";
+import { isOwnerTicketFor } from "./pr-owner-tickets";
 import { unownedKind } from "./unowned-kind";
-import { isOwnerTicketFor } from "./unowned-prs";
 import { isNewer, manifestBumps, versionNumbers } from "./unowned-prs-supersede";
 
 /**

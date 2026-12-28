@@ -191,6 +191,44 @@ describe("GitHubCodeHost", () => {
       expect(edit).not.toHaveBeenCalled();
     });
 
+    describe("retitlePullRequest (AI-1310)", () => {
+      function titleHost(pr: { state: string; title: string; login: string } | null) {
+        const written: string[] = [];
+        const fetch = fakeGitHub({
+          ...installed,
+          [`GET ${R}/pulls/6`]: () =>
+            pr
+              ? json(200, { state: pr.state, title: pr.title, user: { login: pr.login } })
+              : json(404, { message: "Not Found" }),
+          [`PATCH ${R}/pulls/6`]: (init) => {
+            written.push((JSON.parse(init?.body as string) as { title: string }).title);
+            return json(200, {});
+          },
+        });
+        return { gh: host(fetch), written };
+      }
+      const REPO = "albernhagen/andy-intelligence";
+
+      it("GivenAnOpenAppPr_WhenRetitled_ThenOneWriteUnlessItIsAlreadySo", async () => {
+        const app = { state: "open", title: "Security: review", login: "andy-intelligence[bot]" };
+        const { gh, written } = titleHost(app);
+        expect(await gh.retitlePullRequest(REPO, 6, "AI-1: Security: review")).toBe(true);
+        expect(written).toEqual(["AI-1: Security: review"]);
+        expect(await gh.retitlePullRequest(REPO, 6, "Security: review")).toBe(true);
+        expect(written).toHaveLength(1);
+      });
+
+      it.each([
+        { state: "closed", title: "x", login: "andy-intelligence[bot]" },
+        { state: "open", title: "x", login: "albernhagen" },
+        null,
+      ])("GivenPr%o_WhenRetitled_ThenNothingIsWritten", async (pr) => {
+        const { gh, written } = titleHost(pr);
+        expect(await gh.retitlePullRequest(REPO, 6, "AI-1: x")).toBe(false);
+        expect(written).toEqual([]);
+      });
+    });
+
     describe("setPullRequestDraft (AI-881)", () => {
       /** A PR in `state`/`draft`; records each GraphQL call's query and node ID. */
       function draftHost(pr: { state: string; draft: boolean } | null) {
@@ -463,6 +501,7 @@ describe("GitHubCodeHost", () => {
       number,
       html_url: `https://github.com/albernhagen/andy-intelligence/pull/${number}`,
       draft: opts.draft ?? false,
+      title: `Bump x${"y".repeat(300)}`,
       body: `<!-- x -->\nFixes AI-${number}\nmore`,
       user: { login, type },
       created_at: "2026-12-08T10:00:00Z",
@@ -503,6 +542,9 @@ describe("GitHubCodeHost", () => {
         headRef: "branch-4",
         createdAt: "2026-12-08T10:00:00.000Z",
       });
+      // AI-1310: the title, capped, so the sweep can give an App PR its ticket key.
+      expect(listing?.items[0]?.title).toHaveLength(256);
+      expect(listing?.items[0]?.title.startsWith("Bump xy")).toBe(true);
     });
 
     it("GivenTheAppIsNotInstalled_WhenSummarised_ThenNull", async () => {

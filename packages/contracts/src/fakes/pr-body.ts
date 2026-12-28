@@ -45,3 +45,26 @@ export async function listFakeOpenPrs(
   const listing = fakeOpenPrs(host).get(repo.fullName) ?? { items: [], complete: true };
   return structuredClone(listing);
 }
+
+/**
+ * The in-memory `CodeHost.retitlePullRequest` (AI-1310): sets the title of an App PR the
+ * `fakeOpenPrs` listing holds (and of the stored PR, when there is one). False otherwise.
+ */
+export async function retitleFakePr(
+  host: Pick<FakeHost, "getRepo"> & { readonly pullRequests: Map<number, object> },
+  fullName: string,
+  number: number,
+  title: string,
+): Promise<boolean> {
+  const repo = await host.getRepo(fullName);
+  const listed =
+    repo &&
+    fakeOpenPrs(host)
+      .get(repo.fullName)
+      ?.items.find((p) => p.number === number);
+  if (!listed || listed.authorKind !== "app") return false;
+  listed.title = title.slice(0, 256);
+  const stored = host.pullRequests.get(number) as { pullRequest?: { title: string } } | undefined;
+  if (stored?.pullRequest) stored.pullRequest.title = listed.title;
+  return true;
+}

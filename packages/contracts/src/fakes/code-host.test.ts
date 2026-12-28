@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { InMemoryCodeHost } from "./index";
+import { InMemoryCodeHost, fakeOpenPrs } from "./index";
 
 const REPO = "albernhagen/andy-intelligence";
 const A = "a".repeat(40);
@@ -311,5 +311,32 @@ describe("InMemoryCodeHost.setPullRequestDraft", () => {
     expect(await h.setPullRequestDraft(REPO, 8, true)).toBe("missing");
     h.pullRequests.get(7)!.pullRequest.state = "closed";
     expect(await h.setPullRequestDraft(REPO, 7, true)).toBe("missing");
+  });
+});
+
+describe("InMemoryCodeHost.retitlePullRequest (AI-1310)", () => {
+  it("GivenListedPrs_WhenRetitled_ThenOnlyTheAppsChanges", async () => {
+    const h = new InMemoryCodeHost([
+      { fullName: REPO, defaultBranch: "main", private: false, url: `https://github.com/${REPO}` },
+    ]);
+    const listed = (number: number, authorKind: "app" | "bot") => ({
+      number,
+      url: `https://github.com/${REPO}/pull/${number}`,
+      draft: false,
+      fromFork: false,
+      headRef: `b${number}`,
+      headSha: A,
+      bodyFirstLine: "",
+      title: "Security: review",
+      author: authorKind === "app" ? "andy-intelligence[bot]" : "dependabot[bot]",
+      authorKind,
+      createdAt: "2026-12-28T00:00:00.000Z",
+    });
+    fakeOpenPrs(h).set(REPO, { items: [listed(1, "app"), listed(2, "bot")], complete: true });
+    expect(await h.retitlePullRequest(REPO, 1, "AI-1: Security: review")).toBe(true);
+    expect(await h.retitlePullRequest(REPO, 2, "AI-2: x")).toBe(false);
+    expect(await h.retitlePullRequest(REPO, 3, "AI-3: x")).toBe(false);
+    const titles = (await h.listOpenPullRequestSummaries(REPO))!.items.map((p) => p.title);
+    expect(titles).toEqual(["AI-1: Security: review", "Security: review"]);
   });
 });

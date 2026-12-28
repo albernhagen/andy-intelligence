@@ -1,6 +1,6 @@
 import { AGENT_TOKEN_SECRET_PATHS } from "../entities/agent-token";
 import { DocsCommit } from "../entities/sections";
-import { editFakeBody, listFakeOpenPrs, type BodyEditor } from "./pr-body";
+import { editFakeBody, listFakeOpenPrs, retitleFakePr, type BodyEditor } from "./pr-body";
 import * as prClose from "./pr-close";
 import { postFakeCheck, withPostedChecks, type PostedCheck } from "./posted-checks";
 import { fakeMarkDeferred, fakeReviewComment, type FakeComment } from "./pr-comments";
@@ -773,13 +773,13 @@ export class InMemoryCodeHost implements CodeHost {
     return pr ? structuredClone(pr.details ?? { body: "", mergedBy: null, mergedAt: null }) : null;
   }
 
-  /** Seams: body writes `fakeBodyEdits(host)` (AI-665), open PRs `fakeOpenPrs(host)` (AI-730). */
+  /** Seams: body writes (AI-665), open PRs `fakeOpenPrs(host)` (AI-730; App retitles AI-1310). */
   editPullRequestBody = (f: string, n: number, e: BodyEditor) => editFakeBody(this, f, n, e);
   listOpenPullRequestSummaries = (fullName: string) => listFakeOpenPrs(this, fullName);
+  retitlePullRequest = (f: string, n: number, title: string) => retitleFakePr(this, f, n, title);
 
   /** AI-881: flips an open PR's `draft`. */
-  setPullRequestDraft = (f: string, n: number, draft: boolean) =>
-    prClose.setFakeDraft(this, f, n, draft);
+  setPullRequestDraft = (f: string, n: number, d: boolean) => prClose.setFakeDraft(this, f, n, d);
 
   getPullRequest = (f: string, n: number) => prClose.getFakePr(this, f, n);
 

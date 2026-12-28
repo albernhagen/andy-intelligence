@@ -20,8 +20,9 @@
 // new rule never misses existing projects. Changed files come from `git diff HEAD^1 HEAD` on the
 // merge checkout (fetch-depth 2, no token). Managed repos never see either rule.
 //
-// Title (AI-1309): a PR's title starts with its ticket key, `KEY-123: What it does`, in every repo.
-// Bot-opened PRs (App, Dependabot) are skipped for now: the App's own PRs carry no ticket yet.
+// Title (AI-1309): a PR's title starts with its ticket key, `KEY-123: What it does`, in every repo,
+// bot-opened PRs included (AI-1310: the App files a ticket for each PR it opens and starts the
+// title with its key). Dependabot's PRs skip the whole check (`SKIPPED_AUTHORS`).
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { URL, fileURLToPath } from "node:url";
@@ -37,12 +38,8 @@ export const SKIPPED_AUTHORS = ["dependabot[bot]"];
 /** `KEY-123: text`: the ticket key pattern tickets use (one to ten capitals or digits). */
 export const TITLE_PATTERN = /^[A-Z][A-Z0-9]{0,9}-\d+: \S/;
 
-/** A bot opened it (`<slug>[bot]`, or GitHub's own user type): no ticket to name yet. */
-const byBot = (user) => user?.type === "Bot" || /\[bot\]$/.test(user?.login ?? "");
-
-/** The title rule's problems: none for a bot's PR or a title that starts with a ticket key. */
+/** The title rule's problems: none for a title that starts with a ticket key. */
 export function titleProblems(pr) {
-  if (byBot(pr.user)) return [];
   const title = String(pr.title ?? "").trim();
   return TITLE_PATTERN.test(title)
     ? []

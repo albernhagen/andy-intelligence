@@ -10,6 +10,8 @@ import {
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { needsYouAction, needsYouAdvice } from "./needs-you-reason";
+import { appPrTicket } from "./app-pr-tickets";
+import { MAX_RETITLES, isBotFixTicketFor, isOwnerTicketFor } from "./pr-owner-tickets";
 import { TicketService } from "./tickets";
 import { onMainComment, replacedComment } from "./unowned-prs-supersede";
 import {
@@ -18,8 +20,6 @@ import {
   MAX_CLOSES,
   UnownedPullRequests,
   botFixTicket,
-  isBotFixTicketFor,
-  isOwnerTicketFor,
   ownerTicket,
   rulesCloseComment,
   waitingNote,
@@ -43,6 +43,8 @@ const open = (n: number, over: Partial<OpenPullRequest> = {}): OpenPullRequest =
   headRef: `dependabot/npm_and_yarn/minimatch-${n}`,
   headSha: sha(n),
   bodyFirstLine: "Bumps minimatch from 9.0.5 to 10.0.3.",
+  // AI-1310: a keyed title, so only the retitle tests see an App PR retitled.
+  title: `AI-${n}: Bump minimatch`,
   author: "dependabot[bot]",
   authorKind: "bot",
   createdAt: ago(30 * H),
@@ -957,6 +959,116 @@ describe("UnownedPullRequests", () => {
         expect.objectContaining({ pr: 940, error: "GitHub 502" }),
       ]);
       expect(await owner(940)).toMatchObject({ stage: "ready_for_review" });
+    });
+  });
+
+  describe("App PR titles (AI-1310)", () => {
+    const appPr = (n: number, over: Partial<OpenPullRequest> = {}) =>
+      open(n, {
+        createdAt: ago(10 * 60_000),
+        authorKind: "app",
+        author: "andy-intelligence[bot]",
+        headRef: `security/system-review-${n}`,
+        bodyFirstLine: "What changed: Weekly system security review.",
+        title: "Security: system review",
+        ...over,
+      });
+    const title = async (n: number) =>
+      (await host.listOpenPullRequestSummaries(REPO))!.items.find((p) => p.number === n)!.title;
+
+    it("GivenANewAppPrWithNoKey_WhenSwept_ThenItGetsAnOwnerAndItsKeyFirst", async () => {
+      list(appPr(970));
+      const result = await sweeper.sweep(project);
+      expect(result.owned).toEqual([970]);
+      expect(result.retitled).toEqual([970]);
+      const owner = (await tickets()).find((t) => isOwnerTicketFor(t, REPO, 970))!;
+      expect(await title(970)).toBe(`${owner.key}: Security: system review`);
+      expect(owner.stage).toBe("ready_for_review");
+    });
+
+    it("GivenAnAppPrWithItsTicket_WhenSwept_ThenThatTicketsKeyAndNoNewTicket", async () => {
+      const filed = await service.create(
+        project.id,
+        appPrTicket(REPO, { title: "Platform files update", branch: "baseline/u", body: "" }),
+        "system",
+      );
+      await tracker.updateTicket(
+        project.id,
+        filed.id,
+        { fields: { body: `${filed.body}\n\nPR: ${REPO}#971` } },
+        "system",
+      );
+      list(appPr(971, { title: "Platform files update" }));
+      const result = await sweeper.sweep(project);
+      expect(result.owned).toEqual([]);
+      expect(await title(971)).toBe(`${filed.key}: Platform files update`);
+    });
+
+    it("GivenAnAppPrNamingATicketOrKeyedOrABots_WhenSwept_ThenOnlyTheUnkeyedIsRetitled", async () => {
+      list(
+        appPr(972, { headRef: "agent/AI-77/run1" }),
+        appPr(973, { title: "AI-5: Already keyed" }),
+        open(974, { createdAt: ago(10 * 60_000), title: "Bump zod" }),
+      );
+      const result = await sweeper.sweep(project);
+      expect(result.retitled).toEqual([972]);
+      expect(await title(972)).toBe("AI-77: Security: system review");
+      expect(await title(973)).toBe("AI-5: Already keyed");
+      expect(result.owned).toEqual([]);
+    });
+
+    it("GivenAnOldUnkeyedAppPrRedOnItsTitle_WhenSwept_ThenRetitledWithNoFixOrFlag", async () => {
+      list(appPr(975, { createdAt: ago(30 * H) }));
+      setChecks(975, [check("ci", "failure", ago(3 * H))]);
+      const result = await sweeper.sweep(project);
+      expect(result.retitled).toEqual([975]);
+      expect(result.fixes).toEqual([]);
+      expect(result.flagged).toEqual([]);
+      expect(start).not.toHaveBeenCalled();
+      expect((await tickets()).filter((t) => isBotFixTicketFor(t, REPO, 975))).toEqual([]);
+    });
+
+    it("GivenADraftOrRetireAppPrWithNoKey_WhenSwept_ThenNoOwnerIsFiled", async () => {
+      list(appPr(976, { draft: true }), appPr(977, { headRef: "rules-retire/config-c1-0a1b2c3d" }));
+      const result = await sweeper.sweep(project);
+      expect(result.owned).toEqual([]);
+      expect(result.retitled).toEqual([]);
+      expect(await tickets()).toEqual([]);
+    });
+
+    it("GivenManyUnkeyedAppPrs_WhenSwept_ThenRetitlesAreCapped", async () => {
+      list(...Array.from({ length: MAX_RETITLES + 2 }, (_, i) => appPr(980 + i)));
+      const result = await sweeper.sweep(project);
+      expect(result.retitled).toHaveLength(MAX_RETITLES);
+    });
+
+    it("GivenTheRetitleThrows_WhenSwept_ThenItWarnsAndTheSweepGoesOn", async () => {
+      list(appPr(990));
+      vi.spyOn(host, "retitlePullRequest").mockRejectedValue(new Error("GitHub 502"));
+      const result = await sweeper.sweep(project);
+      expect(result.retitled).toEqual([]);
+      expect(result.owned).toEqual([990]);
+    });
+
+    it("GivenAnAppPrTicketsPrMerged_WhenClosed_ThenItsTicketIsDone", async () => {
+      const filed = await service.create(
+        project.id,
+        appPrTicket(REPO, { title: "Platform files update", branch: "baseline/u", body: "" }),
+        "system",
+      );
+      await tracker.updateTicket(
+        project.id,
+        filed.id,
+        {
+          fields: { body: `${filed.body}\n\nPR: ${REPO}#995` },
+          stage: { to: "ready_for_review", forced: true, reason: null },
+        },
+        "system",
+      );
+      await sweeper.closed(project, REPO, 99, true);
+      expect((await tracker.getTicket(project.id, filed.id))!.stage).toBe("ready_for_review");
+      await sweeper.closed(project, REPO, 995, false);
+      expect((await tracker.getTicket(project.id, filed.id))!.stage).toBe("cancelled");
     });
   });
 
