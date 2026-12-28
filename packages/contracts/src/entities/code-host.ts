@@ -68,6 +68,11 @@ export const PullRequest = z.object({
    * `dirty`). False: no conflict; absent or null: not read, or GitHub hasn't computed it yet.
    */
   conflicts: z.boolean().nullable().optional(),
+  /**
+   * AI-1299: when the PR was last closed or merged; absent or null when open or not read. The
+   * secrets check lets a closed PR's `preview` run through only when the run started after it.
+   */
+  closedAt: Timestamp.nullable().optional(),
 });
 export type PullRequest = z.infer<typeof PullRequest>;
 /**
@@ -290,6 +295,11 @@ export const WorkflowRun = z.object({
   onDefaultBranch: z.boolean().optional(),
   /** AI-1113: the repo the run's code comes from (a fork's PR differs); absent or null when not known. */
   headRepo: RepoName.nullable().optional(),
+  /**
+   * AI-1299: when the run was created (a re-run keeps it); absent or null when not known. The
+   * secrets check compares it with a closed PR's `closedAt`.
+   */
+  createdAt: Timestamp.nullable().optional(),
 });
 export type WorkflowRun = z.infer<typeof WorkflowRun>;
 

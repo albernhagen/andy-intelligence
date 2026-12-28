@@ -147,10 +147,16 @@ describe("GitHubCodeHost", () => {
           head_branch: "main",
           head_sha: "abc",
           html_url: "https://github.com/albernhagen/andy-intelligence/actions/runs/123",
+          created_at: "2026-12-28T10:00:00Z",
         }),
     });
     const run = await host(fetch).getWorkflowRun("albernhagen/andy-intelligence", "123");
-    expect(run).toMatchObject({ id: "123", status: "completed", conclusion: "success" });
+    expect(run).toMatchObject({
+      id: "123",
+      status: "completed",
+      conclusion: "success",
+      createdAt: "2026-12-28T10:00:00Z",
+    });
   });
 
   describe("appAccess", () => {

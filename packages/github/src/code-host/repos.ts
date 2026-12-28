@@ -187,6 +187,8 @@ export class ReposHost extends CodeHostBase {
       url: r.html_url,
       // Null for a run whose source repo is gone; the types say it's always there.
       headRepo: (r.head_repository as { full_name: string } | null)?.full_name ?? null,
+      // AI-1299: kept on a re-run, so a re-run of a run from before a PR closed stays before it.
+      createdAt: r.created_at,
     });
   }
 

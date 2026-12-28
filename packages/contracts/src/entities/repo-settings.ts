@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { AGENT_TOKEN_ENVIRONMENT, REVIEW_TOKEN_ENVIRONMENT } from "./agent-token";
+import {
+  AGENT_TOKEN_ENVIRONMENT,
+  PREVIEW_DEPLOY_ENVIRONMENT,
+  REVIEW_TOKEN_ENVIRONMENT,
+} from "./agent-token";
 
 /**
  * What the App's installation on a repo has accepted (AI-563): whether it may write workflow
@@ -62,10 +66,12 @@ const SETTING_WRITES: [RegExp, RepoSettingMethod[]][] = [
   [new RegExp(`^environments/${AGENT_TOKEN_ENVIRONMENT}/deployment-branch-policies$`), ["POST"]],
   // AI-1268 (ADR-0608): the `review` environment, created with no branch rule.
   [new RegExp(`^environments/${REVIEW_TOKEN_ENVIRONMENT}$`), ["PUT"]],
-  // AI-1273 (ADR-0596): the App's secrets check as both token environments' protection rule.
+  // AI-1299 (ADR-0636): the `preview` environment, created empty (no secrets, no branch rule).
+  [new RegExp(`^environments/${PREVIEW_DEPLOY_ENVIRONMENT}$`), ["PUT"]],
+  // AI-1273 (ADR-0596): the App's secrets check as the gated environments' protection rule.
   [
     new RegExp(
-      `^environments/(${AGENT_TOKEN_ENVIRONMENT}|${REVIEW_TOKEN_ENVIRONMENT})/deployment_protection_rules$`,
+      `^environments/(${AGENT_TOKEN_ENVIRONMENT}|${REVIEW_TOKEN_ENVIRONMENT}|${PREVIEW_DEPLOY_ENVIRONMENT})/deployment_protection_rules$`,
     ),
     ["POST"],
   ],
@@ -104,6 +110,10 @@ function assertEnvironmentWrite(subpath: string, body: unknown): void {
   }
   if (subpath === `environments/${REVIEW_TOKEN_ENVIRONMENT}`) {
     if (Object.keys(b).length !== 0) throw new Error("the review environment is created empty");
+    return;
+  }
+  if (subpath === `environments/${PREVIEW_DEPLOY_ENVIRONMENT}`) {
+    if (Object.keys(b).length !== 0) throw new Error("the preview environment is created empty");
     return;
   }
   if (subpath.endsWith("/deployment-branch-policies")) {
