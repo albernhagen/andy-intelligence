@@ -19,6 +19,9 @@
 // projects start from, must name an id or give a reason after "none" ("none: wording only"), so a
 // new rule never misses existing projects. Changed files come from `git diff HEAD^1 HEAD` on the
 // merge checkout (fetch-depth 2, no token). Managed repos never see either rule.
+//
+// Title (AI-1309): a PR's title starts with its ticket key, `KEY-123: What it does`, in every repo.
+// Bot-opened PRs (App, Dependabot) are skipped for now: the App's own PRs carry no ticket yet.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { URL, fileURLToPath } from "node:url";
@@ -30,6 +33,25 @@ import {
 
 /** Authors whose PRs never carry a note (their merges are listed by title, as "no note"). */
 export const SKIPPED_AUTHORS = ["dependabot[bot]"];
+
+/** `KEY-123: text`: the ticket key pattern tickets use (one to ten capitals or digits). */
+export const TITLE_PATTERN = /^[A-Z][A-Z0-9]{0,9}-\d+: \S/;
+
+/** A bot opened it (`<slug>[bot]`, or GitHub's own user type): no ticket to name yet. */
+const byBot = (user) => user?.type === "Bot" || /\[bot\]$/.test(user?.login ?? "");
+
+/** The title rule's problems: none for a bot's PR or a title that starts with a ticket key. */
+export function titleProblems(pr) {
+  if (byBot(pr.user)) return [];
+  const title = String(pr.title ?? "").trim();
+  return TITLE_PATTERN.test(title)
+    ? []
+    : [
+        // Untrusted text on one annotation line: no control characters (no injected `::` lines).
+        // eslint-disable-next-line no-control-regex -- stripping control characters is the point
+        `The title "${title.slice(0, 80).replace(/[\u0000-\u001f\u007f]/g, " ")}" doesn't start with a ticket key.`,
+      ];
+}
 
 const ROOT = new URL("../", import.meta.url);
 
@@ -117,6 +139,7 @@ export function check(event, ctx = null) {
   }
   const { problems } = parseReleaseNote(pr.body ?? "");
   const sections = prSectionProblems(pr.body ?? "");
+  const title = titleProblems(pr);
   // A checkout without the baseline files can't be the source: the catch-up rule is skipped.
   let context = ctx;
   if (!context) {
@@ -133,10 +156,17 @@ export function check(event, ctx = null) {
   const catchUp = inSource
     ? [...catchUpProblems(pr.body, context.catchUpIds), ...templateProblems(pr.body, changed)]
     : [];
-  if (problems.length === 0 && sections.length === 0 && catchUp.length === 0) {
+  if (problems.length === 0 && sections.length === 0 && catchUp.length === 0 && !title.length) {
     return pass("Release note and sections: OK.");
   }
   const lines = [];
+  if (title.length > 0) {
+    lines.push(
+      "Title (AI-1309): start the PR title with its ticket key, then edit it to re-run.",
+      ...title.map((p) => `- ${p}`),
+      'Format: "KEY-123: What it does", e.g. "AI-42: Show cost on tickets".',
+    );
+  }
   if (problems.length > 0) {
     lines.push(
       "Release note (AI-159): fix the block in the PR description, then edit it to re-run.",

@@ -1,0 +1,3 @@
+# 2026-12-28: PR titles start with a ticket key (AI-1309)
+
+Andy asked that every PR title, here and in managed projects, read `KEY-123: What it does`. The rule was in the agent rules but nothing checked it. The `release-note` check (already required in every repo, and re-run on edits) now fails a PR whose title doesn't start with a ticket key. PRs opened by a bot are skipped for now: the App's own PRs (platform files updates, architecture seed, sections, ESLint layers, config proposals, Improve) carry no ticket yet. AI-1310: App files a ticket for every PR it opens adds those tickets, then drops the skip.
