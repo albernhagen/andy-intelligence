@@ -78,12 +78,35 @@ describe("weekly review section fixes (AI-1298)", () => {
     expect(run.findings[0]!.evidence).toBe(`${covered.evidence}\n\n${entry}`);
   });
 
+  it("GivenAWorseCopyOnTheSameSection_WhenTheRunIsStored_ThenTheCopyWinsAndNoMapEntryIsNamed", async () => {
+    const copy = { ...covered, title: "worse", severity: "high" as const, mapTo: null };
+    const output = { summary: "s", findings: [covered, copy] };
+    const sections = sectionsFake();
+    await proposeSectionFixes(sections, "p1", "architecture", output);
+    expect(sections.propose.mock.calls).toEqual([
+      ["p1", "architecture.components", covered.proposedEdit, "worse"],
+    ]);
+    const run = weeklyReviewRun({
+      projectId: "p1",
+      type: "architecture",
+      week: "2026-12-07",
+      runId: null,
+      output,
+      at: "2026-12-07T06:00:00.000Z",
+    });
+    expect(run.findings.map((f) => f.evidence)).toEqual([covered.evidence, covered.evidence]);
+  });
+
   it("GivenEvidenceAtTheCap_WhenItNamesAMapEntry_ThenTheEntryStillFits", () => {
-    const evidence = findingEvidence("architecture", { ...covered, evidence: "x".repeat(2000) });
+    const evidence = findingEvidence(
+      "architecture",
+      { ...covered, evidence: "x".repeat(2000) },
+      true,
+    );
     expect(evidence).toHaveLength(2000);
     expect(evidence.endsWith(entry)).toBe(true);
     // A section of another page is not this review's to map.
-    expect(findingEvidence("product", covered)).toBe(covered.evidence);
+    expect(findingEvidence("product", covered, true)).toBe(covered.evidence);
   });
 
   it("GivenAMapEntryOutsideDocs_WhenTheResultIsChecked_ThenItIsRejected", () => {

@@ -31,7 +31,7 @@ import { DomainError } from "./errors";
 import { milestoneDone, milestoneEpics } from "./milestones";
 import { requireCan } from "./permissions";
 import type { SectionEditService } from "./section-edits";
-import { findingEvidence, proposeSectionFixes } from "./review-section-fixes";
+import { findingEvidence, proposeSectionFixes, sectionClaims } from "./review-section-fixes";
 import { scopeAuditRun } from "./merged-pr-audit";
 
 /**
@@ -283,6 +283,7 @@ export function weeklyReviewRun(input: {
   const notApplicable = input.output.notApplicable ?? null;
   const findings = notApplicable ? [] : worstFirst(input.output.findings);
   const counts = severityCounts(findings);
+  const claims = new Set(sectionClaims(input.type, findings).values());
   const summary = notApplicable
     ? `Not applicable: ${notApplicable}`.slice(0, SYSTEM_REVIEW_LIMITS.summary)
     : input.output.summary;
@@ -300,7 +301,7 @@ export function weeklyReviewRun(input: {
       id: `${input.type}-${i + 1}`,
       severity: f.severity,
       title: f.title,
-      evidence: findingEvidence(input.type, f),
+      evidence: findingEvidence(input.type, f, claims.has(f)),
       status: "open",
       ticketKey: null,
       reason: null,

@@ -42,5 +42,5 @@ End with the structured output the run asks for: `product-review.schema.json`, n
 - `summary`: markdown, at most 150 words: whether the project is on track to its brief, the one or two findings that matter most, last week's findings still open, and what you couldn't check (why).
 - `notApplicable`: null, or what is missing for the review to apply (then `findings` is empty). The control plane already skips projects with no brief; use it only if the brief holds no goals at all ("the brief has no goals: add them on the Product page").
 - `findings`: a drift finding about one product section also sets `section` (`product.overview`, `.users`, `.goals`, `.features`, `.glossary`, `.questions`) and `proposedEdit`: its whole corrected markdown (≤20,000 characters), sent to Andy as a pending change.
-- **Covered elsewhere** (AI-1298): a section missing only because another `docs/` doc covers it gets no copy: set `section` and `mapTo` (`docs/…` file, `file.md#anchor` or `folder/`), no `proposedEdit`. It proposes a `docs/sections.json` entry.
+- A section another `docs/` doc already covers (AI-1298): set `section` and `mapTo` (`docs/…` file, `#anchor` or `folder/`), no `proposedEdit`.
 - `findings`: each `title` (the problem, plain words), `severity`, `evidence` (goal lines, milestones, ticket keys, PR numbers, files you read).
