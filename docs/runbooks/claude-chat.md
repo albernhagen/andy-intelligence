@@ -13,6 +13,16 @@ Chat turns call the Claude API from the control plane (AI-423, ADR-0171). Off un
 
 Max, Ultra and Team plans include monthly API credits ([Anthropic's article](https://support.claude.com/en/articles/17154008)). At [claude.ai Settings → Billing](https://claude.ai/settings/billing), "API credits" → "Link organization", and pick the Console organization that owns the key in `claude-api-key`. One organization per plan; you can't change it yourself afterwards. Leave auto-reload off for a hard stop when the credits run out.
 
+## Replace the key (it's expiring, or you rotate it)
+
+Chat reads the key from the Secret Manager secret `claude-api-key` on every turn, so a swap needs no deploy. If the key expires first, chat turns itself off and each screen says why; builds keep running (they use the Claude token, not this key).
+
+1. [Console → API keys](https://console.anthropic.com/settings/keys): create a key in the same workspace as the old one (keep its spend limit). Copy it.
+2. [Secret `claude-api-key`](https://console.cloud.google.com/security/secret-manager/secret/claude-api-key/versions?project=andy-intelligence-512400) → **New version** → paste the key → **Add new version**.
+3. Send a chat message (for example a ticket's refine chat). It should answer.
+4. On the same secret page, disable the old version (⋮ → **Disable**).
+5. Send another chat message. It answers on the new key, so the swap worked. Then delete the old key in the Console.
+
 **Turn chat off:** switch the Claude API provider off in routing (instant), or disable the secret version.
 
 **Check spend:** each turn is a run (for example `refine-chat`) with its cost; Settings → Spend shows totals against the caps.
