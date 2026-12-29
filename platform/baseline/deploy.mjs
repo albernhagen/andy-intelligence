@@ -7,12 +7,21 @@
 // A step (later tickets add them: AI-1336, AI-1337, AI-1339):
 //   { id, title, folder?: repo-relative folder its commands run in (default the repo root),
 //     check(ctx) => true when done, else false or a string saying what is missing,
-//     action?(ctx) => runs it (no person needed), or
+//     action?(ctx) => runs it (no person needed); a string it returns stops the deploy with that
+//       message, or
 //     person?: { action: what Andy does, link: where } (the CLI waits for him) }
-// ctx: { root, cwd (the step's folder), choices, run(cmd, args) in cwd }.
+// ctx: { root, cwd (the step's folder), choices, run(cmd, args) in cwd, io }.
 import { spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
+import { TERRAFORM_STEPS } from "./deploy-terraform.mjs";
 
 /** The choices file, from the repo root: gitignored, never committed. */
 export const CHOICES_FILE = ".andy/deploy-choices.json";
@@ -35,8 +44,8 @@ export const CHOICES = [
   },
 ];
 
-/** The steps of the first deploy. None yet: AI-1336, AI-1337 and AI-1339 add them. */
-export const DEPLOY_STEPS = [];
+/** The steps of the first deploy: Terraform (AI-1336); AI-1337 and AI-1339 add more. */
+export const DEPLOY_STEPS = [...TERRAFORM_STEPS];
 
 /**
  * The tools the steps need, and how to tell each is installed and signed in. A sign-in check is a
@@ -188,9 +197,9 @@ async function checkStep(step, ctx) {
 
 /** Waits for Andy to do a person step; true once its check passes, false if he stops. */
 async function waitForPerson(step, ctx, io, failed) {
-  io.log(`\nYour turn: ${step.person.action}\n  ${step.person.link}`);
+  io.log(`\nYour turn: ${step.person.action}\n  ${step.person.link}\nNot done yet: ${failed}`);
   if (!io.interactive) {
-    io.log(`Not done yet (${failed}). Do it, then run deploy again.`);
+    io.log("Do it, then run deploy again.");
     return false;
   }
   for (;;) {
@@ -211,7 +220,7 @@ export async function runSteps(steps, { root, choices }, io) {
   for (const [i, step] of steps.entries()) {
     const label = `[${i + 1}/${steps.length}] ${step.id}: ${step.title}`;
     const cwd = stepFolder(root, step);
-    const ctx = { root, cwd, choices, run: (cmd, args) => io.exec(cmd, args, { cwd }) };
+    const ctx = { root, cwd, choices, io, run: (cmd, args) => io.exec(cmd, args, { cwd }) };
     const before = await checkStep(step, ctx);
     if (before === null) {
       io.log(`${label}: already done`);
@@ -224,7 +233,11 @@ export async function runSteps(steps, { root, choices }, io) {
       }
     } else {
       io.log(`${label}: running`);
-      await step.action(ctx);
+      const stop = await step.action(ctx);
+      if (typeof stop === "string" && stop) {
+        io.error(`Stopped at ${label}: ${stop}`);
+        return 1;
+      }
       const after = await checkStep(step, ctx);
       if (after !== null) {
         io.error(`Stopped at ${label}: its check failed after the action: ${after}`);
@@ -263,7 +276,8 @@ export function deployIo(ask) {
   const exec = (cmd, args, { cwd, quiet } = {}) => {
     // Sign-in checks may print a token; it goes nowhere (never captured, never shown).
     const stdio = quiet ? ["ignore", "ignore", "ignore"] : ["ignore", "pipe", "pipe"];
-    const r = spawnSync(cmd, args, { cwd, encoding: "utf8", stdio });
+    // A plan's JSON can pass spawnSync's 1 MB default.
+    const r = spawnSync(cmd, args, { cwd, encoding: "utf8", stdio, maxBuffer: 256 * 1024 * 1024 });
     return { status: r.error ? null : r.status, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
   };
   return {
@@ -277,6 +291,7 @@ export function deployIo(ask) {
       mkdirSync(path.dirname(file), { recursive: true });
       writeFileSync(file, text, { mode: 0o600 });
     },
+    removeFile: (file) => rmSync(file, { force: true }),
     // Repos onboarded before AI-1335 lack the .gitignore line: the clone's own exclude file then.
     ensureIgnored: (root, file) => {
       if (exec("git", ["check-ignore", "-q", file], { cwd: root }).status === 0) return;

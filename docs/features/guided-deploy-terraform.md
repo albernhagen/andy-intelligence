@@ -1,0 +1,23 @@
+# Guided deploy: Terraform steps
+
+AI-1336. The Terraform part of the [guided deploy](guided-deploy.md). It guards against the mistakes of the first managed deploy: a mistyped project ID, an example value applied, `terraform.tfvars` overwritten, and a missing value that silently removed live services.
+
+## Product
+
+All four steps run in `infra/`, the Terraform root of a `cloud-run` project ([deploy scaffold](deploy-scaffold.md)). Without `infra/main.tf` each counts as done.
+
+1. **tfvars-values:** sets `prod_project_id` and `region` from the saved choices in `infra/terraform.tfvars`. An existing file keeps every other line as it was (comments, lists, line endings); a new one starts as a copy of `terraform.tfvars.example`. Git is made to ignore it first.
+2. **tfvars-inputs:** stops before planning while any input the example sets is missing, empty or still the example's value, naming each. Edit the file, press Enter.
+3. **projects:** each project ID (the choice and every `*_project_id` in tfvars) must exist, be visible to the signed-in gcloud account and be `ACTIVE`. Otherwise it names the ID and stops; no Terraform runs.
+4. **terraform-apply:** init (state bucket `<prod project>-tfstate`), plan, then read `terraform show -json`. Any destroy, replace or forget stops the deploy and names each resource and why; a deployed Cloud Run service or domain mapping is called out. Otherwise it shows the plan and applies that saved plan only when Andy types `yes`. Done when a plan has no changes.
+
+An intended destroy or replace is applied by hand ([runbook](../runbooks/project-env.md)).
+
+**How it works:** each step checks before and after it acts, so a rerun resumes. The saved plan `infra/deploy.tfplan` holds sensitive values in plain text, so it is deleted after every run.
+
+**How to use:** run `deploy` in the managed repo ([guided deploy](guided-deploy.md)); after a stop, fix what it names and run it again.
+
+## Architecture
+
+- **Code:** `platform/baseline/deploy-terraform.mjs` (`TERRAFORM_STEPS`; pure `setTfvars`, `inputProblems`, `projectIds`, `riskyChanges`), listed in `DEPLOY_STEPS` in `deploy.mjs`. Tests: `deploy-terraform.test.mjs`, with plan JSON fixtures (a destroy, a replace, a count-0 drop) and a tfvars merge.
+- **Security:** risk [R-AI-1336](../security/risks/R-AI-1336.md).

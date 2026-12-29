@@ -144,6 +144,35 @@ describe("runSteps", () => {
     expect(f.text()).toContain("run deploy again");
   });
 
+  it("GivenAnActionThatReturnsAMessage_WhenRun_ThenStopsWithItAndSkipsTheRest", async () => {
+    const log = [];
+    const stopper = {
+      id: "s",
+      title: "guard",
+      check: () => false,
+      action: (ctx) => {
+        log.push(ctx.io === f.io ? "io" : "no io");
+        return "the plan would destroy x";
+      },
+    };
+    const f = fakeIo();
+    const code = await runSteps(
+      [stopper, fakeStep("b", { log })],
+      { root: ROOT, choices: SAVED },
+      f.io,
+    );
+    expect(code).toBe(1);
+    expect(f.text()).toContain("ERROR Stopped at [1/2] s: guard: the plan would destroy x");
+    expect(log).toEqual(["io"]);
+  });
+
+  it("GivenAPersonStep_WhenShown_ThenSaysWhatIsMissingBeforeAsking", async () => {
+    const person = { action: "Fill in inputs", link: "https://example.test" };
+    const f = fakeIo({ answers: ["q"] });
+    await runSteps([fakeStep("p", { person })], { root: ROOT, choices: SAVED }, f.io);
+    expect(f.text()).toContain("Not done yet: p not there\nPress Enter");
+  });
+
   it("GivenAStepRun_WhenItRunsACommand_ThenItRunsInTheStepsFolder", async () => {
     const step = {
       id: "x",
@@ -312,6 +341,9 @@ describe("deployIo", () => {
     expect(io.exec("git", ["status", "--porcelain"], { cwd: dir }).stdout).not.toContain(".andy");
     expect(io.exec("no-such-tool-ai-1335", []).status).toBeNull();
     expect(io.readFile(path.join(dir, "missing.json"))).toBeNull();
+    io.removeFile(path.join(dir, CHOICES_FILE));
+    io.removeFile(path.join(dir, CHOICES_FILE));
+    expect(io.readFile(path.join(dir, CHOICES_FILE))).toBeNull();
   });
 
   it("GivenAFolderOutsideGit_WhenRootAsked_ThenNull", () => {
