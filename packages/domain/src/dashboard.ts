@@ -28,7 +28,7 @@ import {
 import { round, sumRunDays, type DashboardRunDays } from "./dashboard-days";
 import { factoryTrend } from "./dashboard-factory";
 import { weekOutcomes } from "./dashboard-outcomes";
-import { gradedRuns, scorerPassRates, type GradedRun } from "./dashboard-scorers";
+import { gradedReadFrom, gradedRuns, scorerPassRates, type GradedRun } from "./dashboard-scorers";
 import type { DashboardStageMoves } from "./dashboard-stage-moves";
 import { sumUsage, usageDays, usageFigures } from "./dashboard-usage";
 import type { ProjectReadCache } from "./project-versions";
@@ -257,16 +257,26 @@ function viewKey(window: DashboardWindow): string {
 
 /**
  * One project's data over the window and the factory trend's 12 weeks, and its usage. `graded`:
- * the window's ended tasks with scorer grades (AI-1258); null with no run store.
+ * the window's ended tasks with scorer grades (AI-1258); null with no run store. `gradedFrom`:
+ * when that read was cut, the time from which every task was read.
  */
-type ReadData = DashboardData & { usage: DashboardUsageDay[]; graded: GradedRun[] | null };
+type ReadData = DashboardData & {
+  usage: DashboardUsageDay[];
+  graded: GradedRun[] | null;
+  gradedFrom: string | null;
+};
 
 /** AI-1258: the scorer pass rates of `graded` over the window; null with no run store. */
 const scorers = (
   window: DashboardWindow,
   graded: readonly GradedRun[] | null,
   tickets: readonly Ticket[],
-): ScorerPassRates | null => (graded ? scorerPassRates(window, graded, tickets) : null);
+  readFrom: string | null,
+): ScorerPassRates | null => (graded ? scorerPassRates(window, graded, tickets, readFrom) : null);
+
+/** The later of two cut points: a week counts as read only when every project read all of it. */
+const laterCut = (a: string | null, b: string | null) =>
+  a === null ? b : b === null || a > b ? a : b;
 
 /** The data narrowed to `window`: only its days' records (expensive runs aren't filtered by week). */
 const within = (window: DashboardWindow, data: DashboardData): DashboardData => {
@@ -346,12 +356,14 @@ export class DashboardReader {
 
   /**
    * AI-1258: the project's ended tasks with grades in the window, at most
-   * `SCORER_PASS_RATE_RUNS_MAX` read; `complete` false when cut or unreadable. Null: no run store.
+   * `SCORER_PASS_RATE_RUNS_MAX` read across every project (the store filters by project after
+   * the cap, ADR-0081); `complete` false when cut or unreadable, and `readFrom` then the time
+   * from which every task was read (the window's end when unreadable). Null: no run store.
    */
   private async graded(
     projectId: string,
     window: DashboardWindow,
-  ): Promise<{ graded: GradedRun[]; complete: boolean } | null> {
+  ): Promise<{ graded: GradedRun[]; complete: boolean; readFrom: string | null } | null> {
     const { runs } = this.options;
     if (!runs) return null;
     try {
@@ -361,7 +373,11 @@ export class DashboardReader {
         window.to.toISOString(),
         SCORER_PASS_RATE_RUNS_MAX,
       );
-      return { graded: gradedRuns(read.runs), complete: read.complete };
+      return {
+        graded: gradedRuns(read.runs),
+        complete: read.complete,
+        readFrom: gradedReadFrom(read.runs, read.complete, window.to.toISOString()),
+      };
     } catch (err) {
       console.log(
         JSON.stringify({
@@ -372,7 +388,7 @@ export class DashboardReader {
           error: String(err),
         }),
       );
-      return { graded: [], complete: false };
+      return { graded: [], complete: false, readFrom: window.to.toISOString() };
     }
   }
 
@@ -402,7 +418,7 @@ export class DashboardReader {
         key: project.key,
         ...dashboardFigures(window, within(window, data)),
         usage: data.usage,
-        scorers: scorers(window, data.graded, data.tickets),
+        scorers: scorers(window, data.graded, data.tickets, data.gradedFrom),
         // Only the project's own records measured on itself: the caller may read this project,
         // not necessarily another one a record measures.
         factory: this.factory(
@@ -444,6 +460,7 @@ export class DashboardReader {
       ticketEvents: new Map<string, readonly TicketEvent[]>(),
       runDays: [] as StoredRunDay[],
       graded: [] as GradedRun[],
+      gradedFrom: null as string | null,
       partial: (covered.length < projects.length ? ["projects"] : []) as DashboardFigure[],
     };
     const { activity } = this.options;
@@ -465,13 +482,14 @@ export class DashboardReader {
         key: project.key,
         ...dashboardFigures(window, within(window, data)),
         usage: data.usage,
-        scorers: scorers(window, data.graded, data.tickets),
+        scorers: scorers(window, data.graded, data.tickets, data.gradedFrom),
         factory: null,
       });
       merged.tickets.push(...data.tickets);
       for (const [id, events] of data.ticketEvents) merged.ticketEvents.set(id, events);
       merged.runDays.push(...data.runDays);
       merged.graded.push(...(data.graded ?? []));
+      merged.gradedFrom = laterCut(merged.gradedFrom, data.gradedFrom);
       merged.partial.push(...data.partial);
     }
     const days = usageDays(window.to);
@@ -480,7 +498,9 @@ export class DashboardReader {
     return {
       ...dashboardFigures(window, within(window, merged)),
       usage: sumUsage(perProject.map((p) => p.usage)),
-      scorers: this.options.runs ? scorers(window, merged.graded, merged.tickets) : null,
+      scorers: this.options.runs
+        ? scorers(window, merged.graded, merged.tickets, merged.gradedFrom)
+        : null,
       factory: this.factory(window, merged, records),
       projects: perProject,
       platformUsage: usageFigures(days, [], platform ?? []),
@@ -521,6 +541,7 @@ export class DashboardReader {
       ],
       usage: usageFigures(days, runDays.days, calls ?? []),
       graded: graded?.graded ?? null,
+      gradedFrom: graded?.readFrom ?? null,
     };
   }
 }

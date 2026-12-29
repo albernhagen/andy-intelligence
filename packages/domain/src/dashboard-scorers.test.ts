@@ -12,7 +12,7 @@ import {
 import { describe, expect, it, vi } from "vitest";
 import { DashboardReader, dashboardWindow } from "./dashboard";
 import { DashboardRunDays } from "./dashboard-days";
-import { gradedRuns, scorerPassRates } from "./dashboard-scorers";
+import { gradedReadFrom, gradedRuns, scorerPassRates } from "./dashboard-scorers";
 import { DashboardStageMoves } from "./dashboard-stage-moves";
 
 // A Thursday; with two weeks the window is Mon 2 Nov to now, split at Mon 9 Nov.
@@ -65,24 +65,24 @@ describe("AI-1258: scorer pass rates", () => {
         scorer: "code_quality",
         step: "build",
         weeks: [
-          { graded: 1, passed: 0, rate: 0 },
-          { graded: 0, passed: 0, rate: null },
+          { graded: 1, passed: 0, rate: 0, read: true },
+          { graded: 0, passed: 0, rate: null, read: true },
         ],
       },
       {
         scorer: "efficiency",
         step: "refine",
         weeks: [
-          { graded: 0, passed: 0, rate: null },
-          { graded: 1, passed: 1, rate: 1 },
+          { graded: 0, passed: 0, rate: null, read: true },
+          { graded: 1, passed: 1, rate: 1, read: true },
         ],
       },
       {
         scorer: "efficiency",
         step: "build",
         weeks: [
-          { graded: 2, passed: 1, rate: 0.5 },
-          { graded: 0, passed: 0, rate: null },
+          { graded: 2, passed: 1, rate: 0.5, read: true },
+          { graded: 0, passed: 0, rate: null, read: true },
         ],
       },
     ]);
@@ -91,6 +91,24 @@ describe("AI-1258: scorer pass rates", () => {
       ["r1", "code_quality", "AI-1"],
       ["r2", "efficiency", "AI-1"],
     ]);
+  });
+
+  it("GivenACutRead_WhenComputed_ThenWeeksTheReadDidNotFullyReachAreMarkedNotRead", () => {
+    const runs = gradedRuns([
+      run("r1", { endedAt: WEEK2, scorerGrades: [grade("efficiency", true)] }),
+    ]);
+
+    const rates = scorerPassRates(WINDOW, runs, [], gradedReadFrom(runs, false, NOW.toISOString()));
+
+    expect(rates.rates[0]!.weeks).toEqual([
+      { graded: 0, passed: 0, rate: null, read: false },
+      { graded: 1, passed: 1, rate: 1, read: false },
+    ]);
+    expect(gradedReadFrom(runs, true, NOW.toISOString())).toBeNull();
+    expect(gradedReadFrom([], false, NOW.toISOString())).toBe(NOW.toISOString());
+    // Read back to the start of week 2: week 2 is whole, week 1 is not.
+    const back = scorerPassRates(WINDOW, runs, [], "2026-11-08T23:00:00.000Z");
+    expect(back.rates[0]!.weeks.map((w) => w.read)).toEqual([false, true]);
   });
 
   it("GivenMoreFailedGradesThanTheList_WhenComputed_ThenTheNewestAreListedAndAllCounted", () => {
@@ -196,6 +214,25 @@ describe("AI-1258: scorer pass rates on the dashboard read", () => {
     );
     expect(dash.partial).toContain("scorers");
     expect(dash.scorers).toEqual({ rates: [], failed: [], failedTotal: 0 });
+  });
+
+  it("GivenAnotherProjectFillsTheCap_WhenAProjectIsRead_ThenItsUnreachedWeeksAreNotReadNotBlank", async () => {
+    const { tracker, runs } = await seed();
+    const w = dashboardWindow(new Date(), 2);
+    // The store's cap counts every project's tasks: AI's one task came back, and the read was
+    // cut there, so only from AI's task onward is known to be whole.
+    const all = runs.listEndedBetween.bind(runs);
+    vi.spyOn(runs, "listEndedBetween").mockImplementation(async (...args) => ({
+      ...(await all(...args)),
+      complete: false,
+    }));
+
+    const dash = await reader(tracker, runs).project("ai", w);
+    const merged = await reader(tracker, runs).all(w, async () => true, "user:andy");
+
+    expect(dash.partial).toContain("scorers");
+    expect(dash.scorers!.rates[0]!.weeks.map((wk) => wk.read)).toEqual([false, false]);
+    expect(merged.scorers!.rates[0]!.weeks.map((wk) => wk.read)).toEqual([false, false]);
   });
 
   it("GivenTheRunReadFails_WhenTheDashboardIsRead_ThenThePassRatesArePartialAndTheRestShows", async () => {

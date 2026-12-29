@@ -263,18 +263,24 @@ export type FactoryTrend = z.infer<typeof FactoryTrend>;
 
 /**
  * Ended agent tasks one project's scorer pass rates read at most (AI-1258, ADR-0191); past it
- * the pass rates are partial.
+ * the pass rates are partial. The store counts every project's tasks toward it and filters by
+ * project after (ADR-0081), so older weeks of a busy window may go unread.
  * @public Used by @andy/domain through `exports.gen.ts`, which knip doesn't follow.
  */
 export const SCORER_PASS_RATE_RUNS_MAX = 500;
 /** Failed grades a dashboard lists at most, newest first (AI-1258). */
 export const SCORER_FAILED_GRADES_MAX = 20;
 
-/** One scorer and step's grades in one UTC week; `rate` is passed ÷ graded, null with none. */
+/**
+ * One scorer and step's grades in one UTC week; `rate` is passed ÷ graded, null with none.
+ * `read` false: the capped task read stopped inside or after this week, so its grades may be
+ * missing and a null rate means "not read", not "no grades".
+ */
 export const ScorerWeekRate = z.object({
   graded: z.number().int().nonnegative(),
   passed: z.number().int().nonnegative(),
   rate: z.number().min(0).max(1).nullable(),
+  read: z.boolean().default(true),
 });
 export type ScorerWeekRate = z.infer<typeof ScorerWeekRate>;
 

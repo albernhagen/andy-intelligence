@@ -132,7 +132,12 @@ describe("dashboard parity (AI-295)", () => {
     const rest = (await get("/api/dashboard?weeks=2")).body as { scorers: ScorerPassRates };
     expect(rest.scorers.failed.map((f) => f.projectId)).toEqual(["ai"]);
     expect(rest.scorers.failedTotal).toBe(1);
-    expect(rest.scorers.rates[0]!.weeks.at(-1)).toEqual({ graded: 1, passed: 0, rate: 0 });
+    expect(rest.scorers.rates[0]!.weeks.at(-1)).toEqual({
+      graded: 1,
+      passed: 0,
+      rate: 0,
+      read: true,
+    });
     expect(((await call("dashboard", { weeks: 2 })).data as typeof rest).scorers).toEqual(
       rest.scorers,
     );

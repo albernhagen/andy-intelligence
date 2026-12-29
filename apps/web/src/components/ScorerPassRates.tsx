@@ -23,6 +23,12 @@ const SCORER_LABEL: Record<ScorerId, string> = {
 const weekLabel = (start: string) =>
   new Date(start).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 const percent = (n: number) => `${Math.round(n * 100)}%`;
+const NOT_READ = "Not all of this week's agent tasks were read: the read reached its cap";
+const weekTitle = (w: Rates["rates"][number]["weeks"][number]) => {
+  if (w.rate === null) return w.read ? undefined : NOT_READ;
+  const counts = `${w.passed} of ${w.graded} passed`;
+  return w.read ? counts : `${counts}. ${NOT_READ}`;
+};
 
 export function ScorerPassRates({
   scorers,
@@ -40,7 +46,7 @@ export function ScorerPassRates({
       figures={["scorers"]}
       partial={partial}
       empty={scorers.rates.length ? null : "No agent task was graded in these weeks."}
-      note={`${graded} grades on a sample of agent tasks, by the week the task ended. A blank week had no grades.`}
+      note={`${graded} grades on a sample of agent tasks, by the week the task ended. A blank week had no grades; "not read" marks a week the capped task read didn't reach.`}
     >
       <div className="relative overflow-x-auto">
         <table className="w-full text-sm">
@@ -64,9 +70,15 @@ export function ScorerPassRates({
                   <td
                     key={weeks[i]?.start ?? i}
                     className="text-right tabular-nums"
-                    title={w.rate === null ? undefined : `${w.passed} of ${w.graded} passed`}
+                    title={weekTitle(w)}
                   >
-                    {w.rate === null ? <span className="sr-only">No grades</span> : percent(w.rate)}
+                    {w.rate !== null ? (
+                      percent(w.rate)
+                    ) : w.read ? (
+                      <span className="sr-only">No grades</span>
+                    ) : (
+                      <span className="text-muted-foreground">not read</span>
+                    )}
                   </td>
                 ))}
               </tr>

@@ -126,13 +126,15 @@ export const DASHBOARD: ProjectDashboard = {
         scorer: "code_quality",
         step: "build",
         weeks: weeks.map((_, i) =>
-          i === 2 ? { graded: 0, passed: 0, rate: null } : { graded: 4, passed: 3, rate: 0.75 },
+          i === 2
+            ? { graded: 0, passed: 0, rate: null, read: true }
+            : { graded: 4, passed: 3, rate: 0.75, read: true },
         ),
       },
       {
         scorer: "efficiency",
         step: "refine",
-        weeks: weeks.map(() => ({ graded: 2, passed: 2, rate: 1 })),
+        weeks: weeks.map(() => ({ graded: 2, passed: 2, rate: 1, read: true })),
       },
     ],
     failed: [
