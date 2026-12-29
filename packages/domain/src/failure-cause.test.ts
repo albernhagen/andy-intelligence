@@ -94,6 +94,18 @@ describe("classifyFailure (AI-653)", () => {
   });
 
   it.each([
+    "! 'remote rejected' HEAD -' agent/AI-1336/p6R…",
+    "! [remote rejected] HEAD -> agent/AI-1336/p6R (cannot lock ref 'refs/heads/agent/AI-1336/p6R': is at abc but expected def)",
+    "! [remote rejected] HEAD -> agent/AI-1336/p6R (failed to update ref)",
+  ])("AI-1344: a remote rejection with no permanent reason is retryable: %s", (reason) => {
+    const f = classifyFailure({
+      step: "build",
+      error: `The publish job failure: the change was not pushed or no PR was opened (git push failed (exit 1): To https://github.com/o/r.git ${reason})`,
+    });
+    expect(f).toMatchObject({ cause: "result_rejected", platform: false });
+  });
+
+  it.each([
     "! [remote rejected] HEAD -> branch (refusing to allow a GitHub App to create or update workflow without `workflows` permission)",
     "! [remote rejected] HEAD -> branch (protected branch hook declined)",
     "remote: error: GH013: Repository rule violations found. push declined due to repository rule violations",
