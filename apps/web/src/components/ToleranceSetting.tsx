@@ -13,8 +13,8 @@ import {
  * The Tolerance (AI-1015, ADR-0428), right under Autonomy: the largest start score at which work
  * runs without Andy. Its size part is the largest auto-build size (it replaced that setting's own
  * row), and decides what auto-build starts. Since AI-1364 no part of it decides which recommended
- * answers Autopilot takes (`answerHold`); risk and confidence are still stored and lowered by the
- * Tolerance guard.
+ * answers Autopilot takes (`answerHold`); risk and confidence are stored and shown only, and the
+ * Tolerance guard never lowers them (it lowers size only).
  */
 export function ToleranceSetting({ project }: { project: Project }) {
   const update = useUpdateProject(project.id);

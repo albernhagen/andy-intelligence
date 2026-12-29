@@ -5,7 +5,7 @@ import type { AutopilotAskReason, Confidence, GapCost, Project, Risk, Size } fro
  * without Andy. Its size part is the project's largest auto-build size (`autoBuildMaxSize`,
  * null: any). Since AI-1364 no part of it holds Autopilot's answers, whatever a ticket's scores:
  * an answer waits only on the question itself (`answerHold`). The risk and confidence parts are
- * still stored, shown and lowered by the Tolerance guard, but gate nothing.
+ * stored and shown only: they gate nothing, and the Tolerance guard never lowers them.
  */
 export interface Tolerance {
   /** The largest size; null: any. */
