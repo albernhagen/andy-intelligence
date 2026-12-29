@@ -32,7 +32,6 @@ import { WhyYou } from "@/components/inbox/WhyYou";
 import { ReviewAlertDetail } from "@/components/inbox/ReviewAlerts";
 import { NowStrip } from "@/components/inbox/NowStrip";
 import { MergeDetail, mergeWhy } from "@/components/inbox/MergesWaiting";
-import { ModelPricesToConfirm } from "@/components/models/ModelCatalog";
 import { AutoPlanHolds, EpicsToBreakDown, useAutoPlanHolds } from "@/components/setup/FirstStories";
 import { useAutoPlanOnMount } from "@/lib/auto-plan";
 import { Loading, QueryError } from "@/components/Status";
@@ -257,7 +256,6 @@ export function InboxPage() {
           />
         )}
         {decideBlocks}
-        <ModelPricesToConfirm />
       </section>
     );
 
@@ -331,7 +329,6 @@ export function InboxPage() {
               </section>
             ),
           )}
-          <ModelPricesToConfirm />
         </div>
         {/* AI-1045: the detail stays in view however far the list is scrolled, and opens at its
             top on every pick. */}

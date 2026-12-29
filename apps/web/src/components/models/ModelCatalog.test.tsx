@@ -3,12 +3,12 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { DEFAULT_MODEL_CATALOG, refreshCatalog } from "@andy/domain";
 import { PAGE_LOAD, renderApp } from "@/test/harness";
 import { stubResizeObserver } from "@/test/resize-observer";
-import { ModelPricesToConfirm, parsePrice } from "./ModelCatalog";
+import { parsePrice } from "./ModelCatalog";
 
 // Models renders Radix Switch, which needs ResizeObserver (AI-376).
 stubResizeObserver();
 
-/** AI-477: model versions on Settings → Default models and prices to confirm, against the in-process API. */
+/** AI-477: model versions on Settings → Default models, against the in-process API (AI-1330: nothing to confirm). */
 
 async function modelsPage(moved: boolean, evalRunId?: string, evalsDown = false) {
   const h = renderApp("/settings/models", {
@@ -99,26 +99,34 @@ describe("Model versions", () => {
     expect(within(panel).queryByRole("group")).toBeNull();
   });
 
-  it("GivenAMovedAlias_WhenAndyConfirmsThePrice_ThenItIsStoredAndTheItemGoes", async () => {
+  it("GivenAMovedAlias_ThenItShowsTheCopiedPriceWithNothingToConfirm", async () => {
+    const { panel } = await modelsPage(true);
+    expect(within(panel).getByText("claude-fable-5-3")).toBeTruthy();
+    expect(within(panel).getByText(/price copied from/)).toBeTruthy();
+    expect(within(panel).queryByText(/to confirm/i)).toBeNull();
+    expect(within(panel).queryByRole("group")).toBeNull();
+  });
+
+  it("GivenAMovedAlias_WhenAndyCorrectsThePrice_ThenItIsStoredAsAListPrice", async () => {
     const { h, panel } = await modelsPage(true);
-    expect(within(panel).getByText("price to confirm")).toBeTruthy();
+    const row = within(panel).getByText("claude-fable-5-3").closest("li")!;
+    await h.user.click(within(row as HTMLElement).getByRole("button", { name: "Correct price" }));
     const form = within(panel).getByRole("group", {
-      name: "Confirm the price of claude-fable-5-3",
+      name: "Correct the price of claude-fable-5-3",
     });
-    expect(within(form).getByText(/copied from/)).toBeTruthy();
     const inputPrice = within(form).getByRole("textbox", {
       name: "Input price for claude-fable-5-3, USD per million tokens",
     });
     await h.user.clear(inputPrice);
     await h.user.type(inputPrice, "6");
-    await h.user.click(within(form).getByRole("button", { name: "Confirm price" }));
+    await h.user.click(within(form).getByRole("button", { name: "Save price" }));
     await waitFor(async () =>
       expect((await h.modelCatalogStore.get())?.models["claude-fable-5-3"]).toMatchObject({
-        provisional: false,
+        priceFrom: null,
         price: { inputUsdPerMTok: 6 },
       }),
     );
-    await waitFor(() => expect(within(panel).queryByText("price to confirm")).toBeNull());
+    await waitFor(() => expect(within(panel).queryByText(/price copied from/)).toBeNull());
   });
 });
 
@@ -132,46 +140,19 @@ describe("parsePrice", () => {
   });
 });
 
-describe("ModelPricesToConfirm (Inbox)", () => {
-  it("GivenAPriceToConfirm_ThenTheInboxSectionSaysWhyAndOffersTheForm", async () => {
-    const h = renderApp("/", { ui: <ModelPricesToConfirm /> });
-    const { catalog } = refreshCatalog(DEFAULT_MODEL_CATALOG, ["claude-fable-5-3"], new Date());
-    await h.modelCatalogStore.put(catalog, null);
-    await h.queryClient.invalidateQueries();
-    const section = await screen.findByRole(
-      "region",
-      { name: "Model prices to confirm" },
-      PAGE_LOAD,
-    );
-    expect(within(section).getByText(/what Fable runs now/)).toBeTruthy();
-    expect(within(section).getByRole("button", { name: "Confirm price" })).toBeTruthy();
-  });
-
-  it("GivenNoPriceToConfirm_ThenNothingRenders", async () => {
-    const h = renderApp("/", { ui: <ModelPricesToConfirm /> });
-    await h.queryClient.invalidateQueries();
-    await waitFor(() => expect(h.queryClient.getQueryData(["model-catalog"])).toBeDefined());
-    expect(screen.queryByRole("region", { name: "Model prices to confirm" })).toBeNull();
-  });
-
-  it("GivenTheMovesEvalRunFinished_ThenTheItemShowsItBesideTheRunFromBeforeTheMove", async () => {
+describe("A moved alias's eval run", () => {
+  it("GivenTheMovesEvalRunFinished_ThenTheRowShowsItBesideTheRunFromBeforeTheMove", async () => {
     const { panel } = await modelsPage(true, "e1");
-    const form = within(panel).getByRole("group", {
-      name: "Confirm the price of claude-fable-5-3",
-    });
     expect(
-      await within(form).findByText(
+      await within(panel).findByText(
         /New version: 100% passed, ~\$1\.50 per passed case\. Before the move: 80% passed, ~\$1\.25 per passed case\./,
       ),
     ).toBeTruthy();
   });
 
-  it("GivenTheEvalRunsUnreadable_ThenTheItemSaysNothingAboutTheRun", async () => {
+  it("GivenTheEvalRunsUnreadable_ThenTheRowSaysNothingAboutTheRun", async () => {
     const { h, panel } = await modelsPage(true, "e1", true);
-    const form = within(panel).getByRole("group", {
-      name: "Confirm the price of claude-fable-5-3",
-    });
     await waitFor(() => expect(h.queryClient.getQueryState(["task-evals"])?.status).toBe("error"));
-    expect(within(form).queryByText(/eval run/i)).toBeNull();
+    expect(within(panel).queryByText(/eval run/i)).toBeNull();
   });
 });

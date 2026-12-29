@@ -8,7 +8,7 @@ import {
   type RunStep,
   stepTierOf,
 } from "@andy/contracts";
-import { aliasModel, catalogPrice, DEFAULT_MODEL_CATALOG } from "./model-catalog";
+import { aliasModel, catalogPrice, DEFAULT_MODEL_CATALOG, reservePrice } from "./model-catalog";
 import type { EffectiveRouting } from "./route-resolver";
 import { effortProblem, isClaudeModel } from "./routing-rules";
 import type { SpendPrices } from "./spend-gate";
@@ -106,14 +106,8 @@ function chatModelAndEffort(
 }
 
 /**
- * A provisional price (copied from the model an alias moved from, AI-477) is reserved at this
- * multiple until Andy confirms it, so a pricier successor can't slip past the spend caps.
- */
-export const PROVISIONAL_PRICE_RESERVE_FACTOR = 2;
-
-/**
- * Prices for `claude-api` routes; every other provider is left to `fallback`. A provisional
- * catalog price is raised by PROVISIONAL_PRICE_RESERVE_FACTOR (fail safe, AI-477).
+ * Prices for `claude-api` routes from the catalog; every other provider is left to `fallback`. A
+ * copied price is reserved at its family's highest known price (`reservePrice`, ADR-0642).
  */
 export function withClaudeApiPrices(
   fallback: SpendPrices,
@@ -121,18 +115,8 @@ export function withClaudeApiPrices(
 ): SpendPrices {
   return async (route) => {
     if (route.provider !== "claude-api") return fallback(route);
-    const current = await catalog();
-    const price = catalogPrice(current, route.model);
-    if (!price) return null;
-    const id = aliasModel(current, route.model) ?? route.model;
-    if (!current.models[id]?.provisional) return pricedModelOf(price);
-    const k = PROVISIONAL_PRICE_RESERVE_FACTOR;
-    return pricedModelOf({
-      inputUsdPerMTok: price.inputUsdPerMTok * k,
-      outputUsdPerMTok: price.outputUsdPerMTok * k,
-      cacheReadUsdPerMTok: price.cacheReadUsdPerMTok * k,
-      cacheWriteUsdPerMTok: price.cacheWriteUsdPerMTok * k,
-    });
+    const price = reservePrice(await catalog(), route.model);
+    return price ? pricedModelOf(price) : null;
   };
 }
 

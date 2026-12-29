@@ -12,8 +12,8 @@ import type { RouteModule } from "./services";
 
 /**
  * The model catalog (AI-477), under /api (sign-in + allow-list): which model each alias names now,
- * each model's price, and which prices wait for Andy (provisional). Confirming a price is the
- * owner's (`change_routing`), saved against the `updatedAt` read, and logged as a global
+ * each model's price, and which were copied from the model they replaced (AI-1330: nothing waits
+ * for Andy). Correcting a price is the owner's (`change_routing`), saved against the `updatedAt` read, and logged as a global
  * ConfigChange (entity `model-catalog`). The weekly refresh changes aliases; nothing here does.
  */
 
@@ -27,7 +27,7 @@ const secured = { security: [{ bearer: [] }] };
 export const ModelCatalogView = z
   .object({
     catalog: ModelCatalog,
-    /** `default`: nothing stored yet (the code's catalog); `stored`: refreshed or confirmed. */
+    /** `default`: nothing stored yet (the code's catalog); `stored`: refreshed or corrected. */
     source: z.enum(["default", "stored"]),
     updatedAt: z.string().nullable(),
   })
@@ -52,8 +52,8 @@ const routes = {
       },
     },
     responses: {
-      200: json(ModelCatalogView, "Price stored as confirmed and logged"),
-      403: json(ErrorBody, "Only the owner confirms prices"),
+      200: json(ModelCatalogView, "Price stored and logged"),
+      403: json(ErrorBody, "Only the owner sets prices"),
       404: json(ErrorBody, "The catalog has no such model"),
       409: json(ErrorBody, "Changed since it was read (read again), or no store is configured"),
     },
@@ -81,7 +81,7 @@ export function registerModelCatalogRoutes(
     const { price, ifUpdatedAt } = c.req.valid("json");
     const { modelId } = c.req.valid("param");
     return c.json(
-      await catalog.confirmPrice(modelId, price, ifUpdatedAt, actorOf(c.get("identity"))),
+      await catalog.setPrice(modelId, price, ifUpdatedAt, actorOf(c.get("identity"))),
       200,
     );
   });

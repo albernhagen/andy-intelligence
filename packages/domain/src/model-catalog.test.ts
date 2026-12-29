@@ -2,20 +2,21 @@ import {
   InMemoryConfigChangeStore,
   InMemoryModelCatalogStore,
   MODEL_CATALOG_MAX_MODELS,
+  ModelCatalog as ModelCatalogSchema,
   type ModelCatalog,
 } from "@andy/contracts";
 import { describe, expect, it } from "vitest";
-import { chatModelFor, PROVISIONAL_PRICE_RESERVE_FACTOR, withClaudeApiPrices } from "./chat-route";
+import { chatModelFor, withClaudeApiPrices } from "./chat-route";
 import { costRatesOf, estimateCostUsd } from "./cost";
 import {
   aliasModel,
   catalogPrice,
   claudeVersion,
-  confirmPrice,
   DEFAULT_MODEL_CATALOG,
   mergeCatalog,
-  provisionalModels,
   refreshCatalog,
+  reservePrice,
+  setPrice,
 } from "./model-catalog";
 import { MODEL_CATALOG_ENTITY, ModelCatalogService } from "./model-catalog-service";
 import type { EffectiveRouting } from "./route-resolver";
@@ -44,25 +45,26 @@ describe("refreshCatalog", () => {
     expect(catalog.checkedAt).toBe(at.toISOString());
   });
 
-  it("GivenANewerFable_ThenAliasMovesWithTheOldPriceProvisional", () => {
+  it("GivenANewerFable_ThenAliasMovesWithTheOldPriceCopied_AndNothingToConfirm", () => {
     const { catalog, moves } = refreshCatalog(
       DEFAULT_MODEL_CATALOG,
       [...listed, "claude-fable-5-3"],
       at,
     );
     expect(moves).toEqual([
-      { alias: "fable", from: "claude-fable-5-2", to: "claude-fable-5-3", provisional: true },
+      { alias: "fable", from: "claude-fable-5-2", to: "claude-fable-5-3", priceCopied: true },
     ]);
     expect(catalog.aliases.fable).toBe("claude-fable-5-3");
-    expect(catalog.models["claude-fable-5-3"]).toMatchObject({
-      provisional: true,
+    expect(catalog.models["claude-fable-5-3"]).toEqual({
+      id: "claude-fable-5-3",
+      provider: "anthropic",
+      addedAt: at.toISOString(),
       priceFrom: "claude-fable-5-2",
       eval: null,
       price: DEFAULT_MODEL_CATALOG.models["claude-fable-5-2"]!.price,
     });
     // The old model keeps its price: a route pinned to it still costs out.
-    expect(catalog.models["claude-fable-5-2"]?.provisional).toBe(false);
-    expect(provisionalModels(catalog).map((m) => m.id)).toEqual(["claude-fable-5-3"]);
+    expect(catalog.models["claude-fable-5-2"]?.priceFrom).toBeNull();
   });
 
   it("GivenSeveralNewer_ThenTheNewestWins_AndMajorBeatsMinor", () => {
@@ -84,7 +86,7 @@ describe("refreshCatalog", () => {
   });
 
   it("GivenTheNewerModelAlreadyPriced_ThenItsPriceIsKept", () => {
-    const priced = confirmPrice(
+    const priced = setPrice(
       refreshCatalog(DEFAULT_MODEL_CATALOG, ["claude-fable-5-3"], at).catalog,
       "claude-fable-5-3",
       {
@@ -100,7 +102,7 @@ describe("refreshCatalog", () => {
       aliases: { ...priced.aliases, fable: "claude-fable-5-2" },
     };
     const { moves, catalog } = refreshCatalog(older, ["claude-fable-5-3"], at);
-    expect(moves[0]?.provisional).toBe(false);
+    expect(moves[0]?.priceCopied).toBe(false);
     expect(catalog.models["claude-fable-5-3"]?.price.inputUsdPerMTok).toBe(6);
   });
 
@@ -132,6 +134,69 @@ describe("mergeCatalog", () => {
     const { catalog } = refreshCatalog(DEFAULT_MODEL_CATALOG, ["claude-fable-5-3"], at);
     expect(mergeCatalog(catalog).aliases.fable).toBe("claude-fable-5-3");
   });
+
+  it("GivenAStoredCopiedPrice_AndTheCodeKnowsTheModel_ThenTheCodesListPriceWins", () => {
+    const listPrice = DEFAULT_MODEL_CATALOG.models["claude-fable-5-2"]!.price;
+    const base = mergeCatalog({
+      ...DEFAULT_MODEL_CATALOG,
+      models: {
+        ...DEFAULT_MODEL_CATALOG.models,
+        "claude-fable-5-3": {
+          id: "claude-fable-5-3",
+          provider: "anthropic",
+          price: { ...listPrice, inputUsdPerMTok: 5 },
+          priceFrom: null,
+          eval: null,
+          addedAt: at.toISOString(),
+        },
+      },
+    });
+    const { catalog } = refreshCatalog(DEFAULT_MODEL_CATALOG, ["claude-fable-5-3"], at);
+    const withEval: ModelCatalog = {
+      ...catalog,
+      models: {
+        ...catalog.models,
+        "claude-fable-5-3": {
+          ...catalog.models["claude-fable-5-3"]!,
+          eval: { runId: "r1", note: null },
+        },
+      },
+    };
+    expect(mergeCatalog(withEval, base).models["claude-fable-5-3"]).toMatchObject({
+      price: { inputUsdPerMTok: 5 },
+      priceFrom: null,
+      eval: { runId: "r1", note: null },
+    });
+  });
+
+  it("GivenAStoredCatalogFromBeforeAI1330_WhenParsed_ThenItsProvisionalFlagIsDropped", () => {
+    const old = {
+      ...DEFAULT_MODEL_CATALOG,
+      models: {
+        "claude-opus-5-7": {
+          id: "claude-opus-5-7",
+          provider: "anthropic",
+          price: DEFAULT_MODEL_CATALOG.models["claude-opus-5-5"]!.price,
+          provisional: true,
+          priceFrom: "claude-opus-5-5",
+          eval: null,
+          addedAt: at.toISOString(),
+        },
+      },
+    };
+    const parsed = ModelCatalogSchema.parse(old);
+    expect(parsed.models["claude-opus-5-7"]).not.toHaveProperty("provisional");
+    expect(parsed.models["claude-opus-5-7"]?.priceFrom).toBe("claude-opus-5-5");
+  });
+
+  it("GivenTheCodesCatalog_ThenOpusAndSonnet56CarryTheirListPrices", () => {
+    expect(DEFAULT_MODEL_CATALOG.models["claude-opus-5-6"]?.price).toEqual(
+      DEFAULT_MODEL_CATALOG.models["claude-opus-5-5"]?.price,
+    );
+    expect(DEFAULT_MODEL_CATALOG.models["claude-sonnet-5-6"]?.price).toEqual(
+      DEFAULT_MODEL_CATALOG.models["claude-sonnet-5-5"]?.price,
+    );
+  });
 });
 
 describe("catalog readers", () => {
@@ -153,26 +218,23 @@ describe("catalog readers", () => {
     expect(chatModelFor("strong", routing("claude-fable-5-2"), moved)).toBe("claude-fable-5-2");
   });
 
-  it("GivenAProvisionalPrice_ThenTheSpendGateReservesAtTheSafetyFactor_UntilConfirmed", async () => {
+  it("GivenACopiedPrice_ThenTheSpendGateReservesTheFamilysHighest_UntilAListPriceComes", async () => {
     const prices = withClaudeApiPrices(
       async () => null,
       async () => moved,
     );
     const route = { harness: "direct", provider: "claude-api", model: "fable" } as const;
-    expect(await prices(route)).toMatchObject({
-      priceInPerMTokUsd: 8 * PROVISIONAL_PRICE_RESERVE_FACTOR,
-      priceOutPerMTokUsd: 40 * PROVISIONAL_PRICE_RESERVE_FACTOR,
-    });
-    const confirmed = confirmPrice(
-      moved,
-      "claude-fable-5-3",
-      moved.models["claude-fable-5-3"]!.price,
-    )!;
+    // Fable 5.1 ($10 / $50) is the family's priciest known model.
+    expect(await prices(route)).toMatchObject({ priceInPerMTokUsd: 10, priceOutPerMTokUsd: 50 });
+    expect(reservePrice(moved, "claude-fable-5-3")?.cacheWriteUsdPerMTok).toBe(12.5);
+    const listed = setPrice(moved, "claude-fable-5-3", moved.models["claude-fable-5-3"]!.price)!;
     const after = withClaudeApiPrices(
       async () => null,
-      async () => confirmed,
+      async () => listed,
     );
-    expect(await after(route)).toMatchObject({ priceInPerMTokUsd: 8 });
+    expect(await after(route)).toMatchObject({ priceInPerMTokUsd: 8, priceOutPerMTokUsd: 40 });
+    expect(reservePrice(moved, "claude-opus-5-5")).toEqual(moved.models["claude-opus-5-5"]!.price);
+    expect(reservePrice(moved, "nope")).toBeNull();
   });
 
   it("GivenTheCatalog_ThenSpendPricesAndCostRatesFollowIt", async () => {
@@ -181,11 +243,8 @@ describe("catalog readers", () => {
       async () => moved,
     );
     expect(
-      await prices({ harness: "direct", provider: "claude-api", model: "claude-fable-5-3" }),
-    ).toMatchObject({
-      priceInPerMTokUsd: 8 * PROVISIONAL_PRICE_RESERVE_FACTOR,
-      priceOutPerMTokUsd: 40 * PROVISIONAL_PRICE_RESERVE_FACTOR,
-    });
+      await prices({ harness: "direct", provider: "claude-api", model: "claude-opus-5-5" }),
+    ).toMatchObject({ priceInPerMTokUsd: 4, priceOutPerMTokUsd: 20 });
     const usage = {
       inputTokens: 1_000_000,
       outputTokens: 0,
@@ -222,7 +281,7 @@ describe("ModelCatalogService", () => {
     expect((await svc.read()).catalog).toBe(DEFAULT_MODEL_CATALOG);
   });
 
-  it("GivenANewVersion_WhenRefreshed_ThenStoredAndLogged_ThenAndyConfirmsThePrice", async () => {
+  it("GivenANewVersion_WhenRefreshed_ThenStoredAndLogged_ThenAndyCanCorrectThePrice", async () => {
     const { svc, log } = make();
     const moves = await svc.refresh([...listed, "claude-fable-5-3"]);
     expect(moves).toHaveLength(1);
@@ -233,7 +292,9 @@ describe("ModelCatalogService", () => {
       actor: "scout",
       diff: { fable: { from: "claude-fable-5-2", to: "claude-fable-5-3" } },
     });
-    expect(change?.reason).toContain("until you confirm it");
+    expect(change?.reason).toBe(
+      "claude-fable-5-3 is the newest fable. Its price, $8 / $40 per MTok, is copied from claude-fable-5-2.",
+    );
 
     const price = {
       inputUsdPerMTok: 6,
@@ -241,9 +302,8 @@ describe("ModelCatalogService", () => {
       cacheReadUsdPerMTok: 0.15,
       cacheWriteUsdPerMTok: 7.5,
     };
-    const after = await svc.confirmPrice("claude-fable-5-3", price, read.updatedAt, owner);
-    expect(after.catalog.models["claude-fable-5-3"]).toMatchObject({ price, provisional: false });
-    expect(provisionalModels(after.catalog)).toEqual([]);
+    const after = await svc.setPrice("claude-fable-5-3", price, read.updatedAt, owner);
+    expect(after.catalog.models["claude-fable-5-3"]).toMatchObject({ price, priceFrom: null });
     expect(await svc.changeLog()).toHaveLength(2);
   });
 
@@ -267,19 +327,19 @@ describe("ModelCatalogService", () => {
     expect(catalog.models["claude-nope-1"]).toBeUndefined();
   });
 
-  it("GivenAStaleStampOrUnknownModel_WhenConfirming_ThenRefused", async () => {
+  it("GivenAStaleStampOrUnknownModel_WhenCorrecting_ThenRefused", async () => {
     const { svc } = make();
     await svc.refresh(["claude-fable-5-3"]);
     const price = DEFAULT_MODEL_CATALOG.models["claude-opus-5-5"]!.price;
-    await expect(svc.confirmPrice("claude-fable-5-3", price, null, owner)).rejects.toMatchObject({
+    await expect(svc.setPrice("claude-fable-5-3", price, null, owner)).rejects.toMatchObject({
       code: "conflict",
     });
     const { updatedAt } = await svc.read();
-    await expect(svc.confirmPrice("claude-nope-1", price, updatedAt, owner)).rejects.toMatchObject({
+    await expect(svc.setPrice("claude-nope-1", price, updatedAt, owner)).rejects.toMatchObject({
       code: "not_found",
     });
     await expect(
-      svc.confirmPrice("claude-fable-5-3", price, updatedAt, "agent:run1"),
+      svc.setPrice("claude-fable-5-3", price, updatedAt, "agent:run1"),
     ).rejects.toThrow();
   });
 

@@ -17,7 +17,6 @@ function catalog(fable: string): ModelCatalog {
         id: fable,
         provider: "anthropic",
         price,
-        provisional: false,
         priceFrom: null,
         eval: null,
         addedAt: "2026-12-01T00:00:00.000Z",
