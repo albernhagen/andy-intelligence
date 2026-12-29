@@ -12,7 +12,9 @@ import {
   collectGrades,
   gradeOf,
   logDigest,
+  main,
   passMarkOf,
+  resultOf,
   rubricFile,
   scorerPrompt,
   scorersOf,
@@ -234,6 +236,93 @@ describe("executor-scorers: the commands (AI-1257)", () => {
     const r = run("prompts", { GITHUB_OUTPUT: output, SCORERS: '["style"]', STEP: "build" });
     expect(r.status).not.toBe(0);
     expect(readFileSync(output, "utf8")).toBe("");
+  });
+});
+
+describe("executor-scorers: the commands in-process (AI-1257)", () => {
+  const env = (extra) => ({ PROCEDURES_DIR: PROCEDURES, ...extra });
+
+  it("GivenABuildWithADiff_WhenPromptsAreMade_ThenTheCodeQualityPromptShowsTheDiff", () => {
+    const dir = tmp("scorer-main-prompts-");
+    const output = join(dir, "output");
+    const patch = join(dir, "change.patch");
+    writeFileSync(output, "");
+    writeFileSync(patch, "+const a = 1;\n");
+    main(
+      ["prompts"],
+      env({
+        GITHUB_OUTPUT: output,
+        SCORERS: '["code_quality"]',
+        STEP: "build",
+        REPORT: "not json",
+        EXECUTION_FILE: join(dir, "missing.json"),
+        PATCH_FILE: patch,
+      }),
+    );
+    const text = readFileSync(output, "utf8");
+    expect(text).toMatch(/^code_quality=true$/m);
+    expect(text).toMatch(/^code_quality_prompt<<PROMPT_[0-9a-f]{32}$/m);
+    expect(text).toContain("+const a = 1;");
+    expect(text).toContain("(no result)");
+  });
+
+  it("GivenABadStep_WhenPromptsAreMade_ThenItThrows", () => {
+    expect(() => main(["prompts"], env({ SCORERS: "[]", STEP: "Build; rm" }))).toThrow(
+      "STEP must be a step name",
+    );
+  });
+
+  it("GivenNoRubric_WhenPromptsAreMade_ThenItThrows", () => {
+    const dir = tmp("scorer-main-norubric-");
+    expect(() =>
+      main(
+        ["prompts"],
+        { PROCEDURES_DIR: dir, SCORERS: '["efficiency"]', STEP: "build" },
+        () => {},
+      ),
+    ).toThrow("no rubric for efficiency");
+  });
+
+  it("GivenGraderLogs_WhenGradesAreRead_ThenItPrintsGradesAndMissing", () => {
+    const dir = tmp("scorer-main-grades-");
+    const eff = join(dir, "efficiency.json");
+    writeFileSync(eff, JSON.stringify(graderLog({ label: "lean", score: 1.4, reasoning: "ok" })));
+    let printed = "";
+    main(
+      ["grades"],
+      env({
+        SCORERS: '["efficiency","procedure_compliance"]',
+        EFFICIENCY_FILE: eff,
+        PROCEDURE_COMPLIANCE_FILE: join(dir, "missing.json"),
+      }),
+      (text) => {
+        printed += text;
+      },
+    );
+    const out = JSON.parse(printed);
+    expect(out.grades).toHaveLength(1);
+    expect(out.grades[0]).toMatchObject({ scorer: "efficiency", score: 1 });
+    expect(out.missing).toEqual([
+      { scorer: "procedure_compliance", problem: "the grader left no log" },
+    ]);
+  });
+
+  it("GivenAnUnknownCommand_WhenRun_ThenItThrowsTheUsage", () => {
+    expect(() => main(["other"], env({ SCORERS: "[]" }))).toThrow("usage:");
+  });
+
+  it("GivenAReportThatIsNotAnObject_WhenTheResultIsRead_ThenNoResult", () => {
+    expect(resultOf("null")).toBe("(no result)");
+    expect(resultOf("{")).toBe("(no result)");
+    expect(resultOf('{"status":"succeeded"}')).toContain('"status": "succeeded"');
+  });
+
+  it("GivenOddLogEntries_WhenDigested_ThenTheyAreSkippedOrShownEmpty", () => {
+    const digest = logDigest([
+      { type: "assistant", message: { content: [{ type: "thinking", thinking: "hm" }] } },
+      { type: "user", message: { content: [{ type: "tool_result", content: { a: 1 } }] } },
+    ]);
+    expect(digest).toBe("  output: ");
   });
 });
 

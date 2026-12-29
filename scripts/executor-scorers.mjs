@@ -252,9 +252,13 @@ export function collectGrades(scorers, readRubric, readLog) {
   return { grades, missing };
 }
 
-function main() {
-  const [command] = process.argv.slice(2);
-  const env = process.env;
+/** The two commands; the tests call it in-process with their own args, env and stdout. */
+export function main(
+  args = process.argv.slice(2),
+  env = process.env,
+  write = (text) => process.stdout.write(text),
+) {
+  const [command] = args;
   const scorers = scorersOf(env.SCORERS);
   const rubricOf = (scorer) => readOrEmpty(join(env.PROCEDURES_DIR, "scorers", rubricFile(scorer)));
   if (command === "prompts") {
@@ -284,7 +288,7 @@ function main() {
     appendFileSync(env.GITHUB_OUTPUT, `${lines.join("\n")}\n`);
   } else if (command === "grades") {
     const out = collectGrades(scorers, rubricOf, (scorer) => readMessages(env[FILE_ENV[scorer]]));
-    process.stdout.write(`${JSON.stringify(out)}\n`);
+    write(`${JSON.stringify(out)}\n`);
   } else {
     throw new Error("usage: executor-scorers.mjs prompts | grades");
   }
