@@ -1,0 +1,290 @@
+// `deploy`: the guided first deploy of a managed project (AI-1335). Runs in the managed repo on
+// Andy's machine and works through a list of steps, stopping where only a person can act. Run it
+// again after a stop: steps whose check passes are skipped, so it resumes at the first one that
+// isn't done. Non-secret choices (project ID, region) live in a gitignored file, never in exported
+// shell variables. Pure where it can be; git, the tools and the terminal are passed in as `io`.
+//
+// A step (later tickets add them: AI-1336, AI-1337, AI-1339):
+//   { id, title, folder?: repo-relative folder its commands run in (default the repo root),
+//     check(ctx) => true when done, else false or a string saying what is missing,
+//     action?(ctx) => runs it (no person needed), or
+//     person?: { action: what Andy does, link: where } (the CLI waits for him) }
+// ctx: { root, cwd (the step's folder), choices, run(cmd, args) in cwd }.
+import { spawnSync } from "node:child_process";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+
+/** The choices file, from the repo root: gitignored, never committed. */
+export const CHOICES_FILE = ".andy/deploy-choices.json";
+
+/**
+ * The choices `deploy` asks for once and saves. Each has a strict pattern, so nothing shaped like
+ * a token or key can be saved under it.
+ */
+export const CHOICES = [
+  {
+    key: "projectId",
+    question: "Google Cloud project ID for prod",
+    pattern: /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/,
+  },
+  {
+    key: "region",
+    question: "Cloud Run region",
+    pattern: /^[a-z]+-[a-z]+\d$/,
+    fallback: "us-central1",
+  },
+];
+
+/** The steps of the first deploy. None yet: AI-1336, AI-1337 and AI-1339 add them. */
+export const DEPLOY_STEPS = [];
+
+/**
+ * The tools the steps need, and how to tell each is installed and signed in. A sign-in check is a
+ * command and what its result must show; `quiet` ones may print a token, so nothing is captured.
+ */
+const hasOutput = (r) => r.status === 0 && r.stdout.trim() !== "";
+const exitsZero = (r) => r.status === 0;
+export const TOOLS = [
+  {
+    name: "gcloud",
+    version: ["--version"],
+    signedIn: [
+      {
+        args: ["auth", "list", "--filter=status:ACTIVE", "--format=value(account)"],
+        ok: hasOutput,
+      },
+      { args: ["auth", "application-default", "print-access-token"], quiet: true, ok: exitsZero },
+    ],
+    login: "gcloud auth login && gcloud auth application-default login",
+  },
+  // Terraform signs in through gcloud's application-default login, checked above.
+  { name: "terraform", version: ["version"], signedIn: [], login: null },
+  {
+    name: "gh",
+    version: ["--version"],
+    signedIn: [{ args: ["auth", "status"], ok: exitsZero }],
+    login: "gh auth login",
+  },
+];
+
+const SECRET_SHAPES = [
+  /sk-ant-/i,
+  /\bgh[pousr]_[A-Za-z0-9]{20,}/,
+  /github_pat_/i,
+  /\bAIza[0-9A-Za-z_-]{20,}/,
+  /\bya29\./,
+  /-----BEGIN/,
+];
+
+/** Whether `value` looks like a token, key or other secret. */
+export function looksSecret(value) {
+  return typeof value !== "string" || SECRET_SHAPES.some((re) => re.test(value));
+}
+
+/** Problems with saved `choices`: unknown keys, bad shapes, anything secret-looking. */
+export function choiceProblems(choices, declared = CHOICES) {
+  const problems = [];
+  for (const [key, value] of Object.entries(choices)) {
+    const c = declared.find((d) => d.key === key);
+    if (!c) problems.push(`${key}: not a deploy choice`);
+    else if (looksSecret(value)) problems.push(`${key}: looks like a secret; never saved`);
+    else if (!c.pattern.test(value))
+      problems.push(`${key}: "${value}" isn't a valid ${c.question}`);
+  }
+  return problems;
+}
+
+/** The repo root from `cwd`, or null outside a git repository. */
+export function repoRoot(io, cwd) {
+  const r = io.exec("git", ["rev-parse", "--show-toplevel"], { cwd });
+  return r.status === 0 && r.stdout.trim() ? r.stdout.trim() : null;
+}
+
+/**
+ * The tools that are missing or signed out, one line each (empty when all are ready). Every tool
+ * is checked, so Andy sees the whole list at once.
+ */
+export function preflight(io, tools = TOOLS) {
+  const problems = [];
+  for (const t of tools) {
+    if (io.exec(t.name, t.version).status !== 0) {
+      problems.push(`${t.name}: not installed`);
+      continue;
+    }
+    if (t.signedIn.some((c) => !c.ok(io.exec(t.name, c.args, { quiet: c.quiet }))))
+      problems.push(`${t.name}: signed out (run \`${t.login}\`)`);
+  }
+  return problems;
+}
+
+/** The saved choices, or {} when there is no file yet. Throws on a file it won't trust. */
+export function readChoices(io, root, declared = CHOICES) {
+  const text = io.readFile(path.join(root, CHOICES_FILE));
+  if (text === null) return {};
+  let choices;
+  try {
+    choices = JSON.parse(text);
+  } catch {
+    throw new Error(`${CHOICES_FILE} isn't JSON; fix or delete it and run deploy again`);
+  }
+  if (!choices || typeof choices !== "object" || Array.isArray(choices))
+    throw new Error(`${CHOICES_FILE} must hold one JSON object`);
+  const problems = choiceProblems(choices, declared);
+  if (problems.length) throw new Error(`${CHOICES_FILE}: ${problems.join("; ")}`);
+  return choices;
+}
+
+/** Saves `choices` after checking them; makes sure git ignores the file first. */
+export function saveChoices(io, root, choices, declared = CHOICES) {
+  const problems = choiceProblems(choices, declared);
+  if (problems.length) throw new Error(`not saved: ${problems.join("; ")}`);
+  io.ensureIgnored(root, CHOICES_FILE);
+  io.writeFile(path.join(root, CHOICES_FILE), `${JSON.stringify(choices, null, 2)}\n`);
+}
+
+/** Asks for each missing choice (a blank answer takes its fallback) and saves them. */
+export async function ensureChoices(io, root, declared = CHOICES) {
+  const choices = readChoices(io, root, declared);
+  const missing = declared.filter((c) => choices[c.key] === undefined);
+  if (missing.length === 0) return choices;
+  if (!io.interactive)
+    throw new Error(
+      `no terminal to ask for: ${missing.map((c) => c.question).join(", ")}. Run deploy in a terminal.`,
+    );
+  for (const c of missing) {
+    for (;;) {
+      const hint = c.fallback ? ` [${c.fallback}]` : "";
+      const answer = (await io.ask(`${c.question}${hint}: `)).trim() || c.fallback || "";
+      const problems = choiceProblems({ [c.key]: answer }, declared);
+      if (problems.length === 0) {
+        choices[c.key] = answer;
+        break;
+      }
+      io.log(problems.join("; "));
+    }
+  }
+  saveChoices(io, root, choices, declared);
+  io.log(`Saved to ${CHOICES_FILE} (gitignored); edit or delete it to change them.`);
+  return choices;
+}
+
+/** The step's folder under `root`; throws when it leaves the repo or the step can't run. */
+export function stepFolder(root, step) {
+  const cwd = path.resolve(root, step.folder ?? ".");
+  const rel = path.relative(root, cwd);
+  if (rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel))
+    throw new Error(`step ${step.id}: folder ${step.folder} is outside the repo`);
+  if (!step.person && typeof step.action !== "function")
+    throw new Error(`step ${step.id}: needs an action or a person`);
+  return cwd;
+}
+
+/** A check's result: null when it passes, else what's missing. */
+async function checkStep(step, ctx) {
+  const r = await step.check(ctx);
+  if (r === true) return null;
+  return typeof r === "string" && r ? r : "not done";
+}
+
+/** Waits for Andy to do a person step; true once its check passes, false if he stops. */
+async function waitForPerson(step, ctx, io, failed) {
+  io.log(`\nYour turn: ${step.person.action}\n  ${step.person.link}`);
+  if (!io.interactive) {
+    io.log(`Not done yet (${failed}). Do it, then run deploy again.`);
+    return false;
+  }
+  for (;;) {
+    const answer = await io.ask("Press Enter when done, or type q to stop: ");
+    if (answer.trim().toLowerCase() === "q") return false;
+    const still = await checkStep(step, ctx);
+    if (still === null) return true;
+    io.log(`Still not done: ${still}`);
+  }
+}
+
+/**
+ * Runs the steps in order. A step whose check passes is skipped; one that needs no person runs its
+ * action and must then pass its check; a person step waits for Andy. Returns the exit code: 0
+ * when every step is done, 1 at the first that isn't.
+ */
+export async function runSteps(steps, { root, choices }, io) {
+  for (const [i, step] of steps.entries()) {
+    const label = `[${i + 1}/${steps.length}] ${step.id}: ${step.title}`;
+    const cwd = stepFolder(root, step);
+    const ctx = { root, cwd, choices, run: (cmd, args) => io.exec(cmd, args, { cwd }) };
+    const before = await checkStep(step, ctx);
+    if (before === null) {
+      io.log(`${label}: already done`);
+      continue;
+    }
+    if (step.person) {
+      if (!(await waitForPerson(step, ctx, io, before))) {
+        io.log(`Stopped at ${label}.`);
+        return 1;
+      }
+    } else {
+      io.log(`${label}: running`);
+      await step.action(ctx);
+      const after = await checkStep(step, ctx);
+      if (after !== null) {
+        io.error(`Stopped at ${label}: its check failed after the action: ${after}`);
+        return 1;
+      }
+    }
+    io.log(`${label}: done`);
+  }
+  return 0;
+}
+
+/** `deploy`, end to end: repo root, tools and sign-ins, choices, then the steps. */
+export async function deployCommand(io, { cwd = process.cwd(), steps = DEPLOY_STEPS } = {}) {
+  const root = repoRoot(io, cwd);
+  if (!root) {
+    io.error("deploy must run inside the managed repo: no git repository here.");
+    return 1;
+  }
+  const problems = preflight(io);
+  if (problems.length) {
+    io.error(`Not ready to deploy; fix these, then run deploy again:\n  ${problems.join("\n  ")}`);
+    return 1;
+  }
+  const choices = await ensureChoices(io, root);
+  if (steps.length === 0) {
+    io.log("Tools and choices are ready. No deploy steps yet.");
+    return 0;
+  }
+  const code = await runSteps(steps, { root, choices }, io);
+  if (code === 0) io.log("\nEvery deploy step is done.");
+  return code;
+}
+
+/** Git, the tools, the files and the terminal for `deploy`. `ask` is the terminal prompt. */
+export function deployIo(ask) {
+  const exec = (cmd, args, { cwd, quiet } = {}) => {
+    // Sign-in checks may print a token; it goes nowhere (never captured, never shown).
+    const stdio = quiet ? ["ignore", "ignore", "ignore"] : ["ignore", "pipe", "pipe"];
+    const r = spawnSync(cmd, args, { cwd, encoding: "utf8", stdio });
+    return { status: r.error ? null : r.status, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
+  };
+  return {
+    interactive: Boolean(process.stdin.isTTY && process.stdout.isTTY),
+    exec,
+    ask,
+    log: (s) => console.log(s),
+    error: (s) => console.error(s),
+    readFile: (file) => (existsSync(file) ? readFileSync(file, "utf8") : null),
+    writeFile: (file, text) => {
+      mkdirSync(path.dirname(file), { recursive: true });
+      writeFileSync(file, text, { mode: 0o600 });
+    },
+    // Repos onboarded before AI-1335 lack the .gitignore line: the clone's own exclude file then.
+    ensureIgnored: (root, file) => {
+      if (exec("git", ["check-ignore", "-q", file], { cwd: root }).status === 0) return;
+      const r = exec("git", ["rev-parse", "--git-path", "info/exclude"], { cwd: root });
+      if (r.status !== 0) throw new Error(`can't make git ignore ${file}`);
+      const exclude = path.resolve(root, r.stdout.trim());
+      mkdirSync(path.dirname(exclude), { recursive: true });
+      appendFileSync(exclude, `\n/${file}\n`);
+    },
+  };
+}

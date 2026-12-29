@@ -14,3 +14,4 @@ coverage/
 *plan.txt
 .claude/settings.local.json
 .DS_Store
+.andy/deploy-choices.json

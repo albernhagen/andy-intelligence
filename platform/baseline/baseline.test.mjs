@@ -179,6 +179,12 @@ describe("parseArgs", () => {
     expect(parseArgs(["token", "a/b"])).toMatchObject({ command: "token", repo: "a/b" });
   });
 
+  it("GivenDeploy_WhenParsed_ThenTheDeployCommandWithNoArguments", () => {
+    expect(parseArgs(["deploy"])).toMatchObject({ command: "deploy", repo: undefined });
+    expect(() => parseArgs(["deploy", "a/b"])).toThrow(/deploy takes no arguments/);
+    expect(() => parseArgs(["deploy", "--dry-run"])).toThrow(/deploy takes no arguments/);
+  });
+
   it("GivenOnboardWithRef_WhenParsed_ThenOptions", () => {
     expect(parseArgs(["onboard", "albernhagen/scratch", "--ref", "v1.0.0"])).toMatchObject({
       command: "onboard",
