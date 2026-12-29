@@ -1,0 +1,85 @@
+name: Agent review — re-run after a description fix
+description: >-
+  AI-1240 (ADR-0648): when a PR's description changes after its review failed on the current head,
+  re-run that failed review job once more on the same head (scripts/review-rerun.mjs decides; at most
+  3 attempts per run). The re-run replaces the failed check run, and agent-review-prepare reads the
+  description live, so the re-run judges the new text. Never passes a check: it only starts a review.
+  The caller's job needs actions write for the re-run and must not run PR code (check out
+  the base). Project baseline (ADR-0031, ADR-0038): managed repos pin this action by SHA.
+
+inputs:
+  check-name:
+    description: The review's check run (job) name, e.g. adversarial-review.
+    required: true
+  marker:
+    description: HTML comment that starts this role's sticky PR comment.
+    required: true
+  workflow-path:
+    description: The review workflow whose failed run may be re-run, e.g. .github/workflows/adversarial-review.yml.
+    required: true
+  github-token:
+    description: Token that may re-run workflows and read checks and pull requests.
+    required: true
+
+outputs:
+  rerun:
+    description: '"true" when the failed review was re-run.'
+    value: ${{ steps.decide.outputs.rerun }}
+
+runs:
+  using: composite
+  steps:
+    - name: Decide
+      id: decide
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        PR: ${{ github.event.pull_request.number }}
+        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        CHECK_NAME: ${{ inputs.check-name }}
+        MARKER: ${{ inputs.marker }}
+        WORKFLOW_PATH: ${{ inputs.workflow-path }}
+      run: |
+        # Scripts come from this action's own commit: the base branch here, the pinned baseline in
+        # managed repos; never the PR's copy.
+        baseline=$(cd "$GITHUB_ACTION_PATH/../../.." && pwd)
+        work="$RUNNER_TEMP/review-rerun"
+        mkdir -p "$work/runs"
+        export COMMENT_FILE="$work/comment.md" CHECKS_FILE="$work/checks.json" RUNS_DIR="$work/runs"
+        # The same sticky comment agent-review-finish writes: the first with this marker.
+        : > "$COMMENT_FILE"
+        id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
+          --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$MARKER\"))) | .id" | head -1)
+        if [ -n "$id" ]; then
+          gh api "repos/$GITHUB_REPOSITORY/issues/comments/$id" --jq .body > "$COMMENT_FILE"
+        fi
+        LIVE_HEAD_SHA=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .head.sha)
+        export LIVE_HEAD_SHA
+        gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/check-runs?check_name=$CHECK_NAME&filter=latest&per_page=100" \
+          --jq .check_runs > "$CHECKS_FILE"
+        # The workflow run of each failed Actions check (a few at most), for the script to check.
+        jq -r '.[] | select(.conclusion == "failure") | .details_url // ""' "$CHECKS_FILE" \
+          | sed -nE "s|^https://github\.com/$GITHUB_REPOSITORY/actions/runs/([0-9]+)/job/[0-9]+.*|\1|p" \
+          | sort -u | head -5 | while read -r id; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" > "$RUNS_DIR/$id.json" || rm -f "$RUNS_DIR/$id.json"
+          done
+        out=$(node "$baseline/scripts/review-rerun.mjs")
+        printf '%s\n' "$out" | tee -a "$GITHUB_OUTPUT"
+
+    - name: Re-run the failed review
+      if: steps.decide.outputs.rerun == 'true'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        RUN_ID: ${{ steps.decide.outputs.run-id }}
+      run: |
+        gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/rerun-failed-jobs"
+        echo "::notice title=agent-review::The description changed after the review failed on this head; re-running run $RUN_ID to review the new text."
+
+    - name: Nothing to re-run
+      if: steps.decide.outputs.rerun != 'true'
+      shell: bash
+      env:
+        REASON: ${{ steps.decide.outputs.reason }}
+      run: |
+        echo "::notice title=agent-review::No re-run: $REASON"
