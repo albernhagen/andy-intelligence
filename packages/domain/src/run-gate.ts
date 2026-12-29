@@ -40,15 +40,22 @@ export const SECRETS_CHECK_PATHS = [
 ];
 
 /**
- * The only environments the secrets check may approve: the executor's `agent` environment and the
- * review agents' `review` environment (AI-1114), which hold only the Claude token, and this repo's
+ * The only environments the secrets check may approve: the executor's `agent` environment, the
+ * review agents' `review` environment (AI-1114) and the preview check's `preview-check`
+ * environment (AI-1311), which hold only the model credential, and this repo's
  * `plan` environment (AI-1280), which holds the read-only Terraform plan identity and the plan's
  * variable secrets. Every same-repo PR got those before; the rule only takes them away from a PR
  * that changes a workflow. AI-1299 (ADR-0636): `preview`, the environment PR previews deploy
  * from, created empty in managed repos. Any other environment that lists the App (production
  * deploy credentials, say) is refused, so it can't inherit this rule.
  */
-export const GATED_ENVIRONMENTS = ["agent", "review", "plan", PREVIEW_DEPLOY_ENVIRONMENT];
+export const GATED_ENVIRONMENTS = [
+  "agent",
+  "review",
+  "preview-check",
+  "plan",
+  PREVIEW_DEPLOY_ENVIRONMENT,
+];
 
 /**
  * AI-1299: the trigger of a PR's close run. GitHub's run data names only `pull_request`, not the

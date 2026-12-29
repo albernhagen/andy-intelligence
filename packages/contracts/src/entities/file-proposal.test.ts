@@ -117,6 +117,7 @@ describe("assertSettingWrite (AI-429)", () => {
     ["PUT", "environments/review", {}],
     ["POST", "environments/agent/deployment_protection_rules", { integration_id: 42 }],
     ["POST", "environments/review/deployment_protection_rules", { integration_id: 42 }],
+    ["POST", "environments/preview-check/deployment_protection_rules", { integration_id: 42 }],
     ["PUT", "environments/preview", {}],
     ["POST", "environments/preview/deployment_protection_rules", { integration_id: 42 }],
   ])("GivenTheBaselineWrite%s %s_WhenChecked_ThenAccepted", (method, subpath, body) => {
@@ -137,6 +138,8 @@ describe("assertSettingWrite (AI-429)", () => {
     ["PUT", "environments/agent/secrets/X"],
     ["POST", "environments/review/deployment-branch-policies"],
     ["DELETE", "environments/review"],
+    ["PUT", "environments/preview-check"],
+    ["POST", "environments/preview-check/deployment-branch-policies"],
     ["DELETE", "environments/preview"],
     ["POST", "environments/preview/deployment-branch-policies"],
     ["PUT", "environments/preview/secrets/X"],

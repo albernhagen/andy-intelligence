@@ -431,6 +431,53 @@ describe("NewProjectSetup secrets check rule (AI-1273)", () => {
     ]);
   });
 
+  it("GivenAPreviewCheckEnvironmentWithAndysRule_WhenSetUp_ThenTheAppIsAddedAndHisRuleKept", async () => {
+    // AI-1311: preview-check holds the model credential, so it gets the same rule as agent.
+    host.settings.set(`${KEY}#environments/preview-check`, { status: 200, data: {} });
+    for (const env of ["agent", "review"]) {
+      host.settings.set(`${KEY}#${RULES(env)}`, {
+        status: 200,
+        data: { custom_deployment_protection_rules: [{ app: { id: 42 } }] },
+      });
+    }
+    host.settings.set(`${KEY}#${RULES("preview-check")}`, {
+      status: 200,
+      data: { custom_deployment_protection_rules: [{ app: { id: 7 } }] },
+    });
+
+    const out = await setup("42").baselineMerged(project, WEB, "baseline/abc1234");
+
+    expect(out).toMatchObject({ result: "applied", environment: "set" });
+    // Only a POST adding the App: the environment and Andy's rule (App 7) are left as they are.
+    expect(host.settingWrites).toEqual([
+      { key: `POST ${KEY}#${RULES("preview-check")}`, body: { integration_id: 42 } },
+    ]);
+  });
+
+  it("GivenNoPreviewCheckEnvironment_WhenSetUp_ThenItIsNeitherCreatedNorRuled", async () => {
+    for (const env of ["agent", "review"]) {
+      host.settings.set(`${KEY}#${RULES(env)}`, {
+        status: 200,
+        data: { custom_deployment_protection_rules: [{ app: { id: 42 } }] },
+      });
+    }
+
+    const out = await setup("42").baselineMerged(project, WEB, "baseline/abc1234");
+
+    expect(out).toMatchObject({ result: "applied", environment: "ok" });
+    expect(host.settingWrites).toEqual([]);
+    expect(host.settingReads).not.toContain(`${KEY}#${RULES("preview-check")}`);
+  });
+
+  it("GivenThePreviewCheckReadRefused_WhenSetUp_ThenRefusedNamingIt", async () => {
+    host.settings.set(`${KEY}#environments/preview-check`, { status: 403, data: null });
+
+    const out = await setup("42").baselineMerged(project, WEB, "baseline/abc1234");
+
+    expect(out).toMatchObject({ result: "refused" });
+    expect(JSON.stringify(out)).toContain("read environment preview-check: HTTP 403");
+  });
+
   it("GivenTheAppAlreadyListed_WhenSetUp_ThenNothingIsWritten", async () => {
     for (const env of ["agent", "review", "preview"]) {
       host.settings.set(`${KEY}#${RULES(env)}`, {

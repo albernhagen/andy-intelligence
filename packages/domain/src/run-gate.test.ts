@@ -109,6 +109,27 @@ describe("decideRunGate", () => {
     expect(decideRunGate(facts({ environment: "plan" })).approved).toBe(true); // AI-1280
   });
 
+  it("GivenThePreviewCheckEnvironment_WhenDecided_ThenTheSameRuleAsAgentDecides", () => {
+    // AI-1311: preview-check holds the model credential, so it gets agent's rule, not a looser one.
+    const mainDispatch = run({ headBranch: "main", trigger: "workflow_dispatch" });
+    const identical = { status: "identical" as const, commits: { items: [], complete: true } };
+    const cases: Partial<RunGateFacts>[] = [
+      {},
+      { range: null },
+      { range: range([".github/workflows/x.yml"]) },
+      { prs: [], run: mainDispatch, range: null },
+      { prs: [], run: mainDispatch, range: identical },
+    ];
+    for (const c of cases) {
+      expect(decideRunGate(facts({ ...c, environment: "preview-check" }))).toEqual(
+        decideRunGate(facts({ ...c, environment: "agent" })),
+      );
+    }
+    // The preview job's own run: agent-run.yml dispatched on main.
+    const preview = { prs: [], run: mainDispatch, range: identical, environment: "preview-check" };
+    expect(decideRunGate(facts(preview)).approved).toBe(true);
+  });
+
   it("GivenAForkOrClosedOrOffDefaultPr_WhenDecided_ThenRefused", () => {
     for (const p of [
       pr({ fromFork: true }),

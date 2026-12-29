@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   AGENT_TOKEN_ENVIRONMENT,
   PREVIEW_DEPLOY_ENVIRONMENT,
+  PREVIEW_TOKEN_ENVIRONMENT,
   REVIEW_TOKEN_ENVIRONMENT,
 } from "./agent-token";
 
@@ -68,10 +69,11 @@ const SETTING_WRITES: [RegExp, RepoSettingMethod[]][] = [
   [new RegExp(`^environments/${REVIEW_TOKEN_ENVIRONMENT}$`), ["PUT"]],
   // AI-1299 (ADR-0636): the `preview` environment, created empty (no secrets, no branch rule).
   [new RegExp(`^environments/${PREVIEW_DEPLOY_ENVIRONMENT}$`), ["PUT"]],
-  // AI-1273 (ADR-0596): the App's secrets check as the gated environments' protection rule.
+  // AI-1273 (ADR-0596): the App's secrets check as the gated environments' protection rule;
+  // AI-1311 adds `preview-check`, which is only ruled, never created or changed.
   [
     new RegExp(
-      `^environments/(${AGENT_TOKEN_ENVIRONMENT}|${REVIEW_TOKEN_ENVIRONMENT}|${PREVIEW_DEPLOY_ENVIRONMENT})/deployment_protection_rules$`,
+      `^environments/(${AGENT_TOKEN_ENVIRONMENT}|${REVIEW_TOKEN_ENVIRONMENT}|${PREVIEW_DEPLOY_ENVIRONMENT}|${PREVIEW_TOKEN_ENVIRONMENT})/deployment_protection_rules$`,
     ),
     ["POST"],
   ],

@@ -26,13 +26,17 @@ export const DEFAULT_REPO = "albernhagen/andy-intelligence";
 export const APP_SLUG = "andy-intelligence-control";
 /** Environments the App must rule before the repo secret may go (ADR-0611). */
 export const RULED = ["agent", "review"];
-/** Holds the token only where it exists (preview-check.md); never created here. */
+/**
+ * Gets the token and the App rule only where it exists (preview-check.md); never created here.
+ * AI-1311: not in RULED, so its rule never holds back the repo secret's removal.
+ */
 const OPTIONAL = ["preview-check"];
 const WORKFLOWS = ".github/workflows";
 
 const USAGE = `Usage: pnpm claude-token [owner/repo] [--rotate]
 Sets up the Claude token for ${DEFAULT_REPO} (default): environments agent and review, the App
-protection rule on both, then deletes the repo-level secret once its checks pass.
+protection rule on both and on preview-check where it exists, then deletes the repo-level
+secret once its checks pass.
   --rotate   write a new token everywhere it lives`;
 
 export function parseArgs(argv) {
@@ -148,8 +152,9 @@ async function setUpEnvironments(ctx, rotate) {
   if (ensureReviewEnvironment(api, repo, io) === "set") changed.push("review");
   if ((await ensureEnvToken(ctx, "review", rotate)) === "set") changed.push("review");
   for (const env of OPTIONAL) {
-    if (presence(api("GET", envBase(repo, env)), `environment ${env}`) === "present")
-      await ensureEnvToken(ctx, env, rotate);
+    if (presence(api("GET", envBase(repo, env)), `environment ${env}`) === "absent") continue;
+    await ensureEnvToken(ctx, env, rotate);
+    ensureAppRule(api, repo, env, io);
   }
   for (const env of RULED) if (ensureAppRule(api, repo, env, io) === "set") changed.push(env);
   return [...new Set(changed)];

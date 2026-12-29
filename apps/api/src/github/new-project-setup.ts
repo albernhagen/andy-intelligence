@@ -1,6 +1,7 @@
 import {
   AGENT_TOKEN_ENVIRONMENT,
   PREVIEW_DEPLOY_ENVIRONMENT,
+  PREVIEW_TOKEN_ENVIRONMENT,
   REVIEW_TOKEN_ENVIRONMENT,
   type CodeHost,
   type Project,
@@ -30,12 +31,14 @@ export const setupNeedsYouTitle = (repo: string) => `New repo setup not finished
 const CLOSED = new Set(["done", "cancelled"]);
 const ENV = `environments/${AGENT_TOKEN_ENVIRONMENT}`;
 const POLICIES = `${ENV}/deployment-branch-policies`;
+/** AI-1311: the preview check's environment; Andy creates it (preview-check.md), never this. */
+const PREVIEW_CHECK_ENV = `environments/${PREVIEW_TOKEN_ENVIRONMENT}`;
 /**
  * Environments created empty (any branch, no secret) and never changed after: the review jobs'
  * (AI-1268, ADR-0608) and the PR previews' (AI-1299, ADR-0636).
  */
 const EMPTY_ENVIRONMENTS = [REVIEW_TOKEN_ENVIRONMENT, PREVIEW_DEPLOY_ENVIRONMENT];
-/** The environments the App's secrets check guards (AI-1273, AI-1299). */
+/** The environments the App's secrets check guards (AI-1273, AI-1299); AI-1311 adds `preview-check` when it exists. */
 const CHECKED_ENVIRONMENTS = [AGENT_TOKEN_ENVIRONMENT, ...EMPTY_ENVIRONMENTS];
 const RUNBOOK =
   "https://github.com/albernhagen/andy-intelligence/blob/main/docs/runbooks/github-app.md";
@@ -77,7 +80,7 @@ const errorText = (err: unknown) =>
 /** Optional seams: the time box, the clock, and the settings writer (tests). */
 export interface NewProjectSetupOptions {
   /**
-   * AI-1273: the App's id, named as both token environments' protection rule (the secrets
+   * AI-1273: the App's id, named as each token environment's protection rule (the secrets
    * check, ADR-0596). Null or absent: the rule step is skipped and logged.
    */
   appId?: () => Promise<string | null>;
@@ -263,7 +266,14 @@ export class NewProjectSetup {
     for (const name of EMPTY_ENVIRONMENTS) {
       changed = (await this.ensureEmptyEnvironment(repo, name, stop)) || changed;
     }
-    for (const name of CHECKED_ENVIRONMENTS) {
+    const ruled = [...CHECKED_ENVIRONMENTS];
+    // AI-1311: `preview-check` holds the model credential too, so it gets the same rule when it
+    // exists; it is never created here.
+    const preview = await this.read(repo, PREVIEW_CHECK_ENV);
+    if (preview.status === 200) ruled.push(PREVIEW_TOKEN_ENVIRONMENT);
+    else if (preview.status !== 404)
+      throw this.failure(preview, `read environment ${PREVIEW_TOKEN_ENVIRONMENT}`);
+    for (const name of ruled) {
       changed = (await this.ensureSecretsCheck(repo, name, stop)) || changed;
     }
     return changed ? "set" : "ok";
