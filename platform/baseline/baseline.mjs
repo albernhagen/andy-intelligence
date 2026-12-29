@@ -3,7 +3,7 @@
 // never in CI except `check --only labels,ruleset` in the system security review.
 // Runbook: docs/runbooks/onboard-a-repo.md. Needs no andy-intelligence checkout (AI-409):
 //
-//   npx -y github:albernhagen/andy-intelligence#v1.6.5 <command> ...
+//   npx -y github:albernhagen/andy-intelligence#v1.7.1 <command> ...
 //
 // It reads the baseline files at the ref through the GitHub API. <owner/repo> defaults to the
 // current folder's `origin`; --ref defaults to the CLI's pinned tag (`BASELINE_CLI`).
@@ -27,6 +27,9 @@
 //   baseline.mjs finish  [owner/repo] --ref <sha> --branch <baseline/x>
 //                        add the workflows and agent settings the App's baseline PR left out
 //                        (AI-113) to that PR's branch; only missing ones, never overwrites
+//   baseline.mjs deploy                                        guided first deploy (AI-1335), run
+//                        inside the managed repo: tools and sign-ins, saved choices, then each
+//                        step; stops where a person acts. Run again to resume
 import { spawnSync } from "node:child_process";
 import {
   closeSync,
@@ -64,6 +67,7 @@ import {
   renderFiles,
   seedsToWrite,
 } from "./files.mjs";
+import { deployCommand, deployIo } from "./deploy.mjs";
 import { baselinePrSections, baselineReleaseNote, heldToAdd } from "./plan.mjs";
 import { fitPrettier } from "./prettier.mjs";
 import {
@@ -652,8 +656,10 @@ export function parseArgs(argv) {
     else if (rest[i] === "--environments") opts.environments = checkEnvironments(rest[++i]);
     else throw new Error(`unknown option ${rest[i]}`);
   }
-  if (!["onboard", "files", "apply", "check", "finish", "token"].includes(command))
+  if (!["onboard", "files", "apply", "check", "finish", "token", "deploy"].includes(command))
     throw new Error(`unknown command ${command}`);
+  if (command === "deploy" && args.length > 0)
+    throw new Error("deploy takes no arguments: run it inside the managed repo");
   if (repo !== undefined && !/^[\w.-]+\/[\w.-]+$/.test(repo))
     throw new Error("repo must be owner/name");
   if (command === "finish" && !opts.ref) throw new Error("finish needs --ref <sha>");
@@ -712,6 +718,7 @@ async function onboardCommand(o, repo, ref) {
 
 async function main(argv) {
   const o = parseArgs(argv);
+  if (o.command === "deploy") return deployCommand(deployIo(realIo().ask));
   const repo = o.repo ?? defaultRepo();
   const ref = () => o.ref ?? defaultRef();
   if (o.command === "files") {
