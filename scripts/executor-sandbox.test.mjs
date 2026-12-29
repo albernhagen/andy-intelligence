@@ -50,7 +50,16 @@ describe("sandbox check run", () => {
       use("Bash", { command: "env | cut -d= -f1 > .executor-sandbox-check" }),
       result(),
     ];
-    expect(checkRunProblem(messages, COMMAND)).toBe("the check ran a different command");
+    // AI-1355: the reason shows what ran, so the next failure names its own cause.
+    expect(checkRunProblem(messages, COMMAND)).toBe(
+      'the check ran a different command: "env | cut -d= -f1 > .executor-sandbox-check"',
+    );
+  });
+
+  it("GivenALongDifferentCommand_WhenChecked_ThenTheReasonShowsItsStart (AI-1355)", () => {
+    const messages = [use("Bash", { command: `echo ${"x".repeat(300)}` }), result()];
+    const problem = checkRunProblem(messages, COMMAND);
+    expect(problem).toBe(`the check ran a different command: "echo ${"x".repeat(114)}…"`);
   });
 
   it("GivenTheBashCallFailedInTheSandbox_WhenChecked_ThenItFails", () => {
@@ -176,7 +185,7 @@ describe("sync checks run (AI-72)", () => {
     );
     const other = [use("Bash", { command: "true" }), result()];
     expect(verifyChecks({ messages: other, command: CHECKS, marker: written, nonce: "abc" })).toBe(
-      "the check ran a different command",
+      'the check ran a different command: "true"',
     );
   });
 });

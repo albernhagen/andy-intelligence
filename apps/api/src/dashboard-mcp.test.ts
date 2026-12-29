@@ -4,6 +4,7 @@ import {
   InMemoryRunStore,
   InMemoryWorkTracker,
   type FactoryFigure,
+  type ScorerPassRates,
 } from "@andy/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "./app";
@@ -45,6 +46,27 @@ async function setup(canRead: (projectId: string) => boolean = () => true) {
       actor: "system",
     });
   }
+  // AI-1258: one graded agent task per project, each with a failed grade.
+  const runs = new InMemoryRunStore();
+  for (const projectId of ["ai", "ops"]) {
+    const r = await runs.create({
+      projectId,
+      ticketId: null,
+      step: "build",
+      route: { harness: "claude-code", provider: "claude-sub", model: "sonnet" },
+      tier: null,
+    });
+    const grade = { label: "weak", score: 0.4, passMark: 0.7, passed: false, reasoning: "" };
+    await runs.update(
+      r.id,
+      {
+        status: "succeeded",
+        endedAt: daysAgo(1),
+        scorerGrades: [{ ...grade, scorer: "efficiency" }],
+      },
+      ["queued"],
+    );
+  }
   const grants = new InMemoryOAuthGrantStore();
   const app = createApp({
     projectAccess: { canRead: (_actor, id) => Promise.resolve(canRead(id)) },
@@ -53,7 +75,7 @@ async function setup(canRead: (projectId: string) => boolean = () => true) {
     version: "test",
     webConfig: { firebaseApiKey: "k", firebaseAuthDomain: "d", projectId: "p" },
     tracker,
-    runs: new InMemoryRunStore(),
+    runs,
     deployments,
     mcp: { publicUrl: PUBLIC_URL, grants, clients: new ClientMetadataResolver() },
   });
@@ -103,6 +125,29 @@ describe("dashboard parity (AI-295)", () => {
     const rest = (await get("/api/dashboard")).body as { projects: { key: string }[] };
     expect(rest.projects.map((p) => p.key)).toEqual(["AI"]);
     expect((await call("dashboard", {})).data).toEqual(rest);
+  });
+
+  it("GivenGradedTasksAndAProjectTheCallerMayNotRead_WhenPassRatesAreRead_ThenRestAndMcpMatchWithoutIt", async () => {
+    const { get, call } = await setup((id) => id !== "ops");
+    const rest = (await get("/api/dashboard?weeks=2")).body as { scorers: ScorerPassRates };
+    expect(rest.scorers.failed.map((f) => f.projectId)).toEqual(["ai"]);
+    expect(rest.scorers.failedTotal).toBe(1);
+    expect(rest.scorers.rates[0]!.weeks.at(-1)).toEqual({
+      graded: 1,
+      passed: 0,
+      rate: 0,
+      read: true,
+    });
+    expect(((await call("dashboard", { weeks: 2 })).data as typeof rest).scorers).toEqual(
+      rest.scorers,
+    );
+
+    const own = (await get("/api/projects/ai/dashboard?weeks=2")).body as typeof rest;
+    const tool = (await call("dashboard", { project: "ai", weeks: 2 })).data as {
+      dashboard: typeof rest;
+    };
+    expect(tool.dashboard.scorers).toEqual(own.scorers);
+    expect(own.scorers).toEqual(rest.scorers);
   });
 
   it("GivenAnUnknownProjectOrTooManyWeeks_WhenRead_ThenBothSidesRefuse", async () => {

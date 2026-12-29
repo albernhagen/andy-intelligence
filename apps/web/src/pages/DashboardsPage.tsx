@@ -39,6 +39,7 @@ import { unknownCostText } from "@/lib/dashboard-text";
 import { ProjectActivity } from "@/components/ProjectActivity";
 import { OutcomeLines } from "@/components/OutcomeLines";
 import { ToleranceReview } from "@/components/ToleranceReview";
+import { ScorerPassRates } from "@/components/ScorerPassRates";
 import { durationText } from "@andy/domain";
 
 /**
@@ -193,6 +194,9 @@ function DashboardBody({
       <CostCharts weeks={data.weeks} partial={partial} />
       <CappedChatTurns weeks={data.weeks} partial={partial} />
       <ExpensiveRuns runs={data.expensiveRuns} partial={partial} />
+      {data.scorers && (
+        <ScorerPassRates scorers={data.scorers} weeks={data.weeks} partial={partial} />
+      )}
       {/* AI-1067: replaced the "By project" totals; a project's page shows its own line. */}
       <OutcomeLines lines={projects ?? ("projectId" in data ? [data] : [])} />
       {idle && idle.length > 0 && <ProjectActivity idle={idle} />}

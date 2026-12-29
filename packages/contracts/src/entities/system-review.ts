@@ -372,6 +372,14 @@ export const SYSTEM_REVIEW_SUMMARY_LIMITS = {
   changed: 5,
   risks: 3,
   nextTickets: 3,
+  /** "What you can do now" and "How it's built" lines, each (AI-1361). */
+  growth: 5,
+  /** PR links one growth line carries. */
+  growthLinks: 4,
+  /** The week's release notes the turn sees, newest merge first (AI-1361). */
+  notesIn: 60,
+  /** One note's "What changed" / "How it works" characters the turn sees. */
+  noteTextIn: 240,
   ticketTitle: 200,
   failure: 500,
   /** Earlier summaries the Reviews page and MCP return with the latest. */
@@ -383,7 +391,7 @@ export const SYSTEM_REVIEW_SUMMARY_LIMITS = {
   /** One summary write's spend ceiling, micro-USD ($0.50), below the per-task cap. */
   maxMicroUsd: 500_000,
   /** Short output keeps one turn well inside the pass's 60-second delivery. */
-  maxOutputTokens: 2_000,
+  maxOutputTokens: 3_000,
 } as const;
 
 const SL = SYSTEM_REVIEW_SUMMARY_LIMITS;
@@ -412,6 +420,34 @@ export const SystemReviewSummaryTicket = z.object({
 });
 export type SystemReviewSummaryTicket = z.infer<typeof SystemReviewSummaryTicket>;
 
+/** A PR a growth line names, resolved by the system from the week's release notes. */
+export const SystemReviewSummaryLink = z.object({
+  prNumber: z.number().int().positive(),
+  /** The PR's page: `https://` only, so a poisoned note can't plant another scheme. */
+  href: z.url({ protocol: /^https$/ }).max(300),
+  ticketKey: z.string().max(30).nullable(),
+});
+export type SystemReviewSummaryLink = z.infer<typeof SystemReviewSummaryLink>;
+
+/** One "What you can do now" or "How it's built" line (AI-1361): model text, system links. */
+export const SystemReviewSummaryGrowth = z.object({
+  text: z.string().max(SL.line),
+  links: z.array(SystemReviewSummaryLink).max(SL.growthLinks),
+});
+export type SystemReviewSummaryGrowth = z.infer<typeof SystemReviewSummaryGrowth>;
+
+/**
+ * The project's model spend when the summary was written (AI-1361), read by the system from the
+ * spend ledger: the summary week so far (Monday 00:00 UTC to the write) and the UTC month so far.
+ * Hosting is platform-wide, so it isn't here.
+ */
+export const SystemReviewSummaryCost = z.object({
+  weekMicroUsd: z.number().int().min(0),
+  month: z.string().regex(/^\d{4}-\d{2}$/),
+  monthMicroUsd: z.number().int().min(0),
+});
+export type SystemReviewSummaryCost = z.infer<typeof SystemReviewSummaryCost>;
+
 /**
  * One project's weekly summary (AI-593): stored per week, `projects/{p}/systemReviewSummaries/
  * {week}`. `writing` is the claim a pass takes before its chat turn; `failed` says why (tried
@@ -434,6 +470,24 @@ export const SystemReviewSummary = z.object({
   changed: z.array(z.string().max(SL.line)).max(SL.changed),
   risks: z.array(SystemReviewSummaryRisk).max(SL.risks),
   nextTickets: z.array(SystemReviewSummaryTicket).max(SL.nextTickets),
+  /** AI-1361: what the product can do now that it couldn't; empty on older summaries. */
+  product: z.array(SystemReviewSummaryGrowth).max(SL.growth).default([]),
+  /** AI-1361: what changed in how it's built, and why; empty on older summaries. */
+  architecture: z.array(SystemReviewSummaryGrowth).max(SL.growth).default([]),
+  /**
+   * AI-1361: the merges the turn read and the merges seen that week; `complete` false when the
+   * week's read hit its cap, so `total` is a floor. Null on older summaries.
+   */
+  notes: z
+    .object({
+      read: z.number().int().min(0),
+      total: z.number().int().min(0),
+      complete: z.boolean(),
+    })
+    .nullable()
+    .default(null),
+  /** AI-1361: the project's model spend; null when the ledger couldn't be read or older. */
+  cost: SystemReviewSummaryCost.nullable().default(null),
   /** The review runs it read. */
   reviewRunIds: z.array(SystemReviewRun.shape.id).max(10),
   /** The chat turn's run; null before it starts. */
@@ -443,6 +497,14 @@ export const SystemReviewSummary = z.object({
   digestedAt: Timestamp.nullable().optional(),
 });
 export type SystemReviewSummary = z.infer<typeof SystemReviewSummary>;
+
+const GrowthOutput = z.object({
+  text: z.string().trim().min(1).max(SL.line),
+  refs: z
+    .array(z.string().regex(/^N\d{1,3}$/))
+    .max(SL.growthLinks + 2)
+    .default([]),
+});
 
 /**
  * What the summary turn hands back through its output tool (model output, untrusted). A risk
@@ -464,6 +526,9 @@ export const SystemReviewSummaryOutput = z.object({
     // A little slack: unknown or repeated refs are dropped and the first SL.risks kept.
     .max(SL.risks + 2),
   nextTickets: z.array(SystemReviewSummaryTicket).max(SL.nextTickets),
+  /** AI-1361: each line names its merges by the `N1`… refs it was given; the system links them. */
+  product: z.array(GrowthOutput).max(SL.growth).default([]),
+  architecture: z.array(GrowthOutput).max(SL.growth).default([]),
 });
 export type SystemReviewSummaryOutput = z.infer<typeof SystemReviewSummaryOutput>;
 

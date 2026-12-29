@@ -2,6 +2,8 @@
 
 GCP cost guardrails for the control plane (ADR-0028: GCP cost guardrails, ADR-0029: Billing root plans locally; kill switch split out). Budget and kill switch: Terraform root `infra/billing` (sections 1–4). Usage alerts and caps: `infra/control-plane` (sections 5–6). The config-change alert shares the usage alerts' email (section 7). Managed projects' budgets: section 8.
 
+**Applies run in GitHub** once `pnpm apply-env` has run (AI-1360, [terraform-apply.md](terraform-apply.md)): merge the change and the workflow applies it; the local `terraform apply` steps below are for tests and for that first time.
+
 | Term               | Meaning                                                                                                    |
 | ------------------ | ---------------------------------------------------------------------------------------------------------- |
 | Billing account ID | `XXXXXX-XXXXXX-XXXXXX`, the account that pays for `andy-intelligence-512400`. Kept out of the public repo. |

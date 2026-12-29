@@ -289,6 +289,7 @@ export const PARITY: readonly ParityEntry[] = [
     action: "Dashboards; DORA metrics",
     routes: ["GET /api/dashboard", `GET ${P}/dashboard`, `GET ${P}/dora`],
     tools: ["dashboard"],
+    note: "AI-1258: both answers carry `scorers`, the scorer pass rates Insights → Metrics shows, from the same reader.",
   },
   {
     action: "Upload, read or remove a project's logo (AI-393)",
@@ -300,6 +301,7 @@ export const PARITY: readonly ParityEntry[] = [
     routes: ["GET /api/projects", `GET ${P}`, `PATCH ${P}`, `PUT ${P}/autonomy`],
     tools: ["list_projects", "get_project_settings", "set_setting"],
     settings: [
+      "alertIdentity",
       "autonomy",
       "autoBuild",
       "autoBuildMaxSize",

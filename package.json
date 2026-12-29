@@ -24,6 +24,7 @@
     "test": "node scripts/gen-exports.mjs && vitest run",
     "claude-token": "node scripts/claude-token.mjs",
     "plan-env": "node scripts/plan-environment.mjs",
+    "apply-env": "node scripts/apply-environment.mjs",
     "context:check": "node scripts/context-budget.mjs",
     "ready": "node scripts/ready.mjs",
     "risks": "node scripts/risks.mjs",
