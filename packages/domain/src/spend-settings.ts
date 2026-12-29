@@ -75,10 +75,26 @@ export function spendView(
   };
 }
 
+/** The cloud billing account's time zone: budget reports name their month in it. */
+const BILLING_TIME_ZONE = "America/Los_Angeles";
+
+/** `now`'s month (YYYY-MM) in the billing account's time zone. */
+export function billingMonth(now: Date): string {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: BILLING_TIME_ZONE,
+    year: "numeric",
+    month: "2-digit",
+  }).formatToParts(now);
+  const part = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
+  return `${part("year")}-${part("month")}`;
+}
+
 /**
- * This month's platform cost (AI-1351): model spend for all projects plus the latest hosting
- * report, if it is for this month (UTC). A report from an earlier month counts as none yet, so
- * the first days of a month show "not reported yet" rather than last month's figure or $0.
+ * This month's platform cost (AI-1351): model spend for all projects (UTC month, as the ledger
+ * counts it) plus the latest hosting report, if it is for the current billing month (Pacific, as
+ * the budget counts it). A report from an earlier month counts as none yet, so the first days of
+ * a month show "not reported yet" rather than last month's figure or $0. The total is null while
+ * model spend is unknown: hosting alone would understate it.
  */
 export function platformMonth(
   modelsMicroUsd: number | null,
@@ -86,13 +102,13 @@ export function platformMonth(
   now: Date,
 ): PlatformMonth {
   const month = now.toISOString().slice(0, 7);
-  const current = hosting?.month === month ? hosting : null;
+  const current = hosting?.month === billingMonth(now) ? hosting : null;
   return PlatformMonth.parse({
     month,
     modelsMicroUsd,
     hostingMicroUsd: current?.costMicroUsd ?? null,
     hostingReportedAt: current?.reportedAt ?? null,
-    totalMicroUsd: (modelsMicroUsd ?? 0) + (current?.costMicroUsd ?? 0),
+    totalMicroUsd: modelsMicroUsd === null ? null : modelsMicroUsd + (current?.costMicroUsd ?? 0),
     targetMicroUsd: PLATFORM_MONTHLY_TARGET_MICRO_USD,
   });
 }

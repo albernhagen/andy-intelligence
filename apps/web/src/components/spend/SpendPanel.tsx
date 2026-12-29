@@ -142,7 +142,8 @@ function ByProvider({ via, scope }: { via: string; scope: "project" | "global" }
 /**
  * This month's platform cost against its target (AI-1351): model spend for all projects plus
  * hosting as the cloud billing budget last reported it. Hosting not reported yet this month shows
- * as that, never as $0; unknown model spend shows as unknown.
+ * as that, never as $0; while model spend is unknown the total is too, so the line shows "at
+ * least" the hosting figure, never hosting alone as the month.
  */
 export function PlatformMonthLine({ platform }: { platform: PlatformMonth }) {
   const models = platform.modelsMicroUsd === null ? "unknown" : usd(platform.modelsMicroUsd);
@@ -154,13 +155,20 @@ export function PlatformMonthLine({ platform }: { platform: PlatformMonth }) {
         day: "numeric",
       })
     : null;
-  const over = platform.totalMicroUsd > platform.targetMicroUsd;
+  const total = platform.totalMicroUsd;
+  const over = (total ?? platform.hostingMicroUsd ?? 0) > platform.targetMicroUsd;
+  const headline =
+    total !== null
+      ? usd(total)
+      : platform.hostingMicroUsd !== null
+        ? `at least ${usd(platform.hostingMicroUsd)}`
+        : "unknown";
   return (
     <div role="group" aria-label="Platform cost this month" className="space-y-0.5">
       <p className="text-sm">
         This month:{" "}
         <span className={`font-medium tabular-nums ${over ? "text-destructive" : ""}`}>
-          {usd(platform.totalMicroUsd)}
+          {headline}
         </span>{" "}
         <span className="text-muted-foreground">of {usd(platform.targetMicroUsd)}</span>
       </p>

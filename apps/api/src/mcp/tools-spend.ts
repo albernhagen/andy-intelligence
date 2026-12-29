@@ -38,7 +38,7 @@ export function shown(project: string, v: SpendView, byProvider?: SpendByProvide
     // AI-1351: the web Spend panel's "This month: $X of $20" line, same figures.
     platform: v.platform,
     platformUsd: {
-      thisMonth: usd(v.platform.totalMicroUsd),
+      thisMonth: v.platform.totalMicroUsd === null ? "unknown" : usd(v.platform.totalMicroUsd),
       target: usd(v.platform.targetMicroUsd),
       models: v.platform.modelsMicroUsd === null ? "unknown" : usd(v.platform.modelsMicroUsd),
       hosting:
@@ -56,7 +56,7 @@ export function registerSpendTools(server: McpServer, deps: ToolDeps, run: Run):
     "get_spend",
     {
       description:
-        "A project's spend caps and what it spent: the global caps (code defaults until they can be edited), the project's own caps, the effective caps a paid call is checked against, spend today and this month for the project and all projects, the same split by provider (byProvider: project and global rows per provider; null when the spend ledger can't be read), and `platform` (AI-1351): this month's platform cost, model spend for all projects plus hosting as the cloud billing budget last reported it (null: not reported yet this month), against the $20 a month target, as the Insights spend panel shows it. Spend reads \"unknown\" when the ledger can't be read, never zero. Amounts in micro-dollars (1 USD = 1,000,000), with dollar strings beside them.",
+        "A project's spend caps and what it spent: the global caps (code defaults until they can be edited), the project's own caps, the effective caps a paid call is checked against, spend today and this month for the project and all projects, the same split by provider (byProvider: project and global rows per provider; null when the spend ledger can't be read), and `platform` (AI-1351): this month's platform cost, model spend for all projects plus hosting as the cloud billing budget last reported it (null: not reported yet this month; the total is null while model spend is unknown), against the $20 a month target, as the Insights spend panel shows it. Spend reads \"unknown\" when the ledger can't be read, never zero. Amounts in micro-dollars (1 USD = 1,000,000), with dollar strings beside them.",
       inputSchema: { project: ProjectKey },
       annotations: { readOnlyHint: true, openWorldHint: false },
     },

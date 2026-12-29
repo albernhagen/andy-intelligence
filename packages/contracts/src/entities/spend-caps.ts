@@ -103,14 +103,15 @@ export type HostingCost = z.infer<typeof HostingCost>;
 /**
  * This month's platform cost against the target: model spend (all projects, the spend ledger)
  * plus hosting. `hostingMicroUsd` is null until this month's first hosting report (not zero);
- * `modelsMicroUsd` is null when the ledger can't be read. `totalMicroUsd` sums what is known.
+ * `modelsMicroUsd` is null when the ledger can't be read. `totalMicroUsd` is null then too (hosting alone would understate the month).
  */
 export const PlatformMonth = z.object({
   month: Month,
   modelsMicroUsd: amount.nullable(),
   hostingMicroUsd: amount.nullable(),
   hostingReportedAt: Timestamp.nullable(),
-  totalMicroUsd: amount,
+  /** Null while model spend is unknown: hosting alone would understate the month. */
+  totalMicroUsd: amount.nullable(),
   targetMicroUsd: amount,
 });
 export type PlatformMonth = z.infer<typeof PlatformMonth>;

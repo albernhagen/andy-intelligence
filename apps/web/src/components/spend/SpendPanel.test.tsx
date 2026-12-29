@@ -53,6 +53,15 @@ describe("PlatformMonthLine (AI-1351)", () => {
       "Hosting not reported yet",
     );
   });
+
+  it("GivenUnknownModelSpend_WhenShown_ThenAtLeastTheHostingFigureNotHostingAsTheMonth", () => {
+    render(
+      <PlatformMonthLine platform={{ ...month, modelsMicroUsd: null, totalMicroUsd: null }} />,
+    );
+    const line = screen.getByRole("group", { name: "Platform cost this month" });
+    expect(line.textContent).toContain("This month: at least $4.70 of $20.00");
+    expect(line.textContent).toContain("Models unknown");
+  });
 });
 
 describe("spendRows", () => {

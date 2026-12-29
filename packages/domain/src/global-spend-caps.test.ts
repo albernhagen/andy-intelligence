@@ -8,7 +8,7 @@ import {
   type SpendCapsStore,
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { GlobalSpendCaps, SPEND_CAPS_ENTITY } from "./global-spend-caps";
+import { GlobalSpendCaps, HOSTING_COST_CACHE_MS, SPEND_CAPS_ENTITY } from "./global-spend-caps";
 import { ProjectService } from "./projects";
 import { SpendGate } from "./spend-gate";
 
@@ -38,6 +38,41 @@ describe("GlobalSpendCaps (AI-276)", () => {
     store = new InMemorySpendCapsStore(now);
     changes = new InMemoryConfigChangeStore();
     caps = new GlobalSpendCaps(store, changes, now, () => `change-${++ids}`);
+  });
+
+  describe("hostingCost (AI-1351)", () => {
+    const report = (costMicroUsd: number, reportedAt: string) => ({
+      month: "2026-11",
+      costMicroUsd,
+      budgetMicroUsd: 10_000_000,
+      reportedAt,
+    });
+
+    it("GivenRepeatedReadsWithinTheCacheWindow_WhenRead_ThenTheStoreIsReadOnce", async () => {
+      await store.putHostingCost(report(1_000_000, "2026-11-21T09:00:00.000Z"));
+      const get = vi.spyOn(store, "getHostingCost");
+      for (let i = 0; i < 4; i++) await caps.hostingCost();
+      expect(get).toHaveBeenCalledTimes(1);
+      minute += HOSTING_COST_CACHE_MS / 60_000;
+      await caps.hostingCost();
+      expect(get).toHaveBeenCalledTimes(2);
+    });
+
+    it("GivenACachedRead_WhenANewReportIsRecorded_ThenTheNextReadSeesIt", async () => {
+      await store.putHostingCost(report(1_000_000, "2026-11-21T09:00:00.000Z"));
+      expect((await caps.hostingCost())?.costMicroUsd).toBe(1_000_000);
+      await caps.recordHostingCost(report(2_000_000, "2026-11-21T11:00:00.000Z"));
+      expect((await caps.hostingCost())?.costMicroUsd).toBe(2_000_000);
+    });
+
+    it("GivenAnUnreadableStore_WhenRead_ThenNullAndNotCached", async () => {
+      const failing = new GlobalSpendCaps(unreadable, changes, now);
+      const get = vi.spyOn(unreadable, "getHostingCost");
+      expect(await failing.hostingCost()).toBeNull();
+      expect(await failing.hostingCost()).toBeNull();
+      expect(get).toHaveBeenCalledTimes(2);
+      get.mockRestore();
+    });
   });
 
   it("GivenNothingStored_WhenRead_ThenTheCodeDefaults", async () => {

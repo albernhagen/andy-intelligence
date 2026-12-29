@@ -6,7 +6,13 @@ import {
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfigRevert } from "./config-revert";
 import { ProjectService } from "./projects";
-import { formatMicroUsd, platformMonth, projectCapsRefusal, spendView } from "./spend-settings";
+import {
+  billingMonth,
+  formatMicroUsd,
+  platformMonth,
+  projectCapsRefusal,
+  spendView,
+} from "./spend-settings";
 
 const OWNER = { actor: "user:uid-1" as const, email: "andy@example.com" };
 const AGENT = { actor: "agent:run-1" as const, email: "" };
@@ -75,10 +81,21 @@ describe("platformMonth (AI-1351)", () => {
     }
   });
 
-  it("GivenAnUnreadableLedger_WhenComputed_ThenModelsUnknownAndTotalIsHostingAlone", () => {
+  it("GivenAnUnreadableLedger_WhenComputed_ThenModelsAndTotalUnknownNotHostingAlone", () => {
     const month = platformMonth(null, report("2026-12"), now);
     expect(month.modelsMicroUsd).toBeNull();
-    expect(month.totalMicroUsd).toBe(4_700_000);
+    expect(month.hostingMicroUsd).toBe(4_700_000);
+    expect(month.totalMicroUsd).toBeNull();
+  });
+
+  it("GivenUtcInANewMonthButNotPacific_WhenComputed_ThenTheBillingMonthsReportStillCounts", () => {
+    // 02:00 UTC on Jan 1 is still Dec 31 in the billing account's time zone.
+    const early = new Date("2027-01-01T02:00:00.000Z");
+    expect(billingMonth(early)).toBe("2026-12");
+    expect(platformMonth(0, report("2026-12"), early).hostingMicroUsd).toBe(4_700_000);
+    expect(
+      platformMonth(0, report("2027-01"), new Date("2027-01-01T09:00:00.000Z")).hostingMicroUsd,
+    ).toBe(4_700_000);
   });
 });
 
