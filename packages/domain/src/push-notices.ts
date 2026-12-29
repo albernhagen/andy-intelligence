@@ -21,6 +21,7 @@ import {
   pushGate,
   takeDueGroup,
   takePushSlot,
+  type GroupTake,
   type PushKind,
   type PushNotice,
   type PushPayload,
@@ -186,26 +187,30 @@ export class NeedsYouPushes {
    */
   async queue(
     item: PushGroupItem,
-  ): Promise<{ kind: "queued"; checkAt: string | null } | { kind: "no_device" | "off" }> {
+  ): Promise<
+    { kind: "queued"; checkAt: string | null; full: boolean } | { kind: "no_device" | "off" }
+  > {
     if (!this.deps.sender.enabled) return { kind: "off" };
     const uids = new Set((await this.deps.store.listAll()).map((s) => s.uid));
     if (uids.size === 0) return { kind: "no_device" };
     const now = this.now();
     let checkAt: string | null = null;
+    let full = false;
     for (const uid of uids) {
       const added = await this.deps.store.updateSendState(uid, (s) =>
         addToGroup(s, uid, item, now),
       );
+      if (added.kind === "full") full = true;
       const at =
         added.kind === "opened"
           ? added.endsAt
-          : added.kind === "overdue"
+          : added.kind === "overdue" || (added.kind === "full" && added.overdue)
             ? now.toISOString()
             : null;
       if (at && (checkAt === null || at < checkAt)) checkAt = at;
     }
-    log("INFO", "needs-you item queued for push", { key: item.ticketId, checkAt });
-    return { kind: "queued", checkAt };
+    log("INFO", "needs-you item queued for push", { key: item.ticketId, checkAt, full });
+    return { kind: "queued", checkAt, full };
   }
 
   /**
@@ -234,8 +239,9 @@ export class NeedsYouPushes {
     const covered = new Set<string>();
     let nextAt: string | null = null;
     for (const [uid, subs] of byUid) {
-      const now = this.now();
-      const taken = await this.deps.store.updateSendState(uid, (s) => takeDueGroup(s, uid, now));
+      // One owner's fault must not lose the items already taken from their window, nor stop the
+      // other owners' windows: taken items no push covered go to the per-item email.
+      const taken = await this.takeSafe(uid);
       if (taken.kind === "early" && (nextAt === null || taken.endsAt < nextAt)) {
         nextAt = taken.endsAt;
       }
@@ -246,7 +252,7 @@ export class NeedsYouPushes {
         if (kind) items.push({ item, kind });
       }
       for (const { item } of items) kept.set(itemKey(item), item);
-      const sent = await this.sendGroup(uid, subs, items);
+      const sent = await this.sendGroupSafe(uid, subs, items);
       log("INFO", "needs-you group push", {
         items: taken.items.length,
         kept: items.length,
@@ -258,6 +264,31 @@ export class NeedsYouPushes {
       }
     }
     return { unsent: [...kept].filter(([k]) => !covered.has(k)).map(([, i]) => i), nextAt };
+  }
+
+  /** Takes the owner's window if due; a store fault takes nothing, so it waits for the next flush. */
+  private async takeSafe(uid: string): Promise<GroupTake> {
+    try {
+      const now = this.now();
+      return await this.deps.store.updateSendState(uid, (s) => takeDueGroup(s, uid, now));
+    } catch (err) {
+      log("ERROR", "needs-you group take failed", { error: String(err) });
+      return { kind: "none" };
+    }
+  }
+
+  /** `sendGroup`, with a fault covering nothing: the taken items go to the per-item email. */
+  private async sendGroupSafe(
+    uid: string,
+    subs: PushSubscription[],
+    items: { item: PushGroupItem; kind: PushKind }[],
+  ): Promise<GroupSent> {
+    try {
+      return await this.sendGroup(uid, subs, items);
+    } catch (err) {
+      log("ERROR", "needs-you group push failed: email instead", { error: String(err) });
+      return { outcome: "failed", covered: [] };
+    }
   }
 
   /** One owner's grouped push: the items their category toggles and quiet hours let through. */
@@ -467,7 +498,8 @@ export class NeedsYouNotices {
       const r = await this.push.queue({ projectId: t.projectId, ticketId: t.id, item });
       if (r.kind !== "queued") return false;
       if (r.checkAt) await this.schedule(r.checkAt);
-      return true;
+      // A full window did not take the item: its count push won't cover it, so email it.
+      return !r.full;
     } catch (err) {
       log("ERROR", "needs-you push not queued: email instead", { key: t.key, error: String(err) });
       return false;

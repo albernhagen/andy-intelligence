@@ -269,6 +269,12 @@ export type GroupAdd =
   | { kind: "opened"; endsAt: string }
   | { kind: "queued" }
   | { kind: "duplicate" }
+  /**
+   * The window already holds `PUSH_GROUP_ITEMS_MAX` items and this one is not among them: it
+   * was not added, so the caller must announce it another way (the per-item email).
+   * `overdue`: the window has also ended and no tick took it.
+   */
+  | { kind: "full"; overdue: boolean }
   /** The window ended and no tick took it (a lost flush): take it now. */
   | { kind: "overdue" };
 
@@ -294,7 +300,8 @@ export function addToGroup(
   const overdue = Date.parse(group.endsAt) <= now.getTime();
   const known = group.items.some((i) => sameItem(i, item));
   const full = group.items.length >= PUSH_GROUP_ITEMS_MAX;
-  const next = known || full ? s : { ...s, group: { ...group, items: [...group.items, item] } };
+  if (full && !known) return { state: s, result: { kind: "full", overdue } };
+  const next = known ? s : { ...s, group: { ...group, items: [...group.items, item] } };
   if (overdue) return { state: next, result: { kind: "overdue" } };
   return { state: next, result: { kind: known ? "duplicate" : "queued" } };
 }

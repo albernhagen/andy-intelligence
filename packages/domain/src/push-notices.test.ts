@@ -5,6 +5,7 @@ import {
   InMemoryPushSubscriptionStore,
   InMemoryWorkTracker,
   PushCategory,
+  PUSH_GROUP_ITEMS_MAX,
   type EventActor,
   type Notice,
   type AutopilotAskReason,
@@ -190,6 +191,43 @@ describe("NeedsYouNotices", () => {
     expect(sender.sent).toHaveLength(0);
     await windowEnds();
     expect(sender.sent).toHaveLength(1);
+  });
+
+  it("GivenAFullWindow_WhenAnotherItemIsFlagged_ThenItsPerItemEmailGoes", async () => {
+    const { store, sender, flagAs, queuedEmails } = await setup();
+    const items = Array.from({ length: PUSH_GROUP_ITEMS_MAX }, (_, n) => ({
+      projectId: "ai",
+      ticketId: `other-${n}`,
+      item: "ticket" as const,
+    }));
+    await store.updateSendState("uid-a", (s) => ({
+      state: {
+        uid: "uid-a",
+        hour: "2026-11-10T12",
+        sentThisHour: 0,
+        hourOverflowSent: false,
+        day: "2026-11-10",
+        sentToday: 0,
+        dayOverflowSent: false,
+        ...s,
+        group: { endsAt: WINDOW_END.toISOString(), items },
+      },
+      result: null,
+    }));
+    await flagAs("agent:r1");
+    expect(sender.sent).toHaveLength(0);
+    expect(await queuedEmails()).toBe(1);
+  });
+
+  it("GivenASettingsReadFault_WhenTheWindowEnds_ThenTheTakenItemsGetTheirEmail", async () => {
+    const { store, sender, flagAs, queuedEmails, windowEnds } = await setup();
+    await flagAs("agent:r1", "One");
+    await flagAs("agent:r2", "Two");
+    expect(await queuedEmails()).toBe(0);
+    vi.spyOn(store, "getSettings").mockRejectedValue(new Error("store down"));
+    await windowEnds();
+    expect(sender.sent).toHaveLength(0);
+    expect(await queuedEmails()).toBe(2);
   });
 
   it("GivenAutopilotTakesTheFlagOnItsNextPass_WhenTheWindowEnds_ThenNoPushAndNoEmail", async () => {

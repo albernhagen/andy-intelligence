@@ -246,6 +246,32 @@ export function pushSubscriptionStoreContract(
       expect(await read("uid-b")).toBe(1);
     });
 
+    it("GivenAGroupingWindow_WhenSavedThenRemoved_ThenItRoundTripsAndThenIsAbsent", async () => {
+      const store = await make();
+      const group = {
+        endsAt: at(10),
+        items: [
+          { projectId: "p1", ticketId: "t1", item: "ticket" as const },
+          { projectId: "p1", ticketId: "t2", item: "breakdown" as const },
+        ],
+      };
+      const read = () => store.updateSendState("uid-a", (s) => ({ state: s!, result: s }));
+      await store.updateSendState("uid-a", () => ({
+        state: { ...sendState(1), group },
+        result: null,
+      }));
+      expect(await read()).toEqual({ ...sendState(1), group });
+      // The shape takeDueGroup writes: the key removed, not set to undefined.
+      await store.updateSendState("uid-a", (s) => {
+        const rest: PushSendState = { ...s! };
+        delete rest.group;
+        return { state: rest, result: null };
+      });
+      const after = await read();
+      expect(after).toEqual(sendState(1));
+      expect(after).not.toHaveProperty("group");
+    });
+
     it("GivenAnInvalidOrMisaddressedState_WhenUpdated_ThenRejectedAndNothingChanges", async () => {
       const store = await make();
       await store.updateSendState("uid-a", () => ({ state: sendState(2), result: null }));

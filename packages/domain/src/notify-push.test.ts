@@ -235,8 +235,15 @@ describe("grouping window", () => {
 
   it("GivenAFullWindow_WhenAnotherItemIsAdded_ThenItStaysAtTheCap", () => {
     let s = addToGroup(null, UID, item("t0"), T).state;
-    for (let n = 1; n <= PUSH_GROUP_ITEMS_MAX; n++) s = addToGroup(s, UID, item(`t${n}`), T).state;
-    expect(s.group?.items).toHaveLength(PUSH_GROUP_ITEMS_MAX);
+    for (let n = 1; n < PUSH_GROUP_ITEMS_MAX; n++) s = addToGroup(s, UID, item(`t${n}`), T).state;
+    const over = addToGroup(s, UID, item("t-over"), T);
+    expect(over.result).toEqual({ kind: "full", overdue: false });
+    expect(over.state.group?.items).toHaveLength(PUSH_GROUP_ITEMS_MAX);
+    expect(addToGroup(s, UID, item("t1"), T).result.kind).toBe("duplicate");
+    expect(addToGroup(s, UID, item("t-late"), at(PUSH_GROUP_WINDOW_MS)).result).toEqual({
+      kind: "full",
+      overdue: true,
+    });
   });
 
   it("GivenAWindowWhoseTickWasLost_WhenAnItemIsAdded_ThenOverdue", () => {
