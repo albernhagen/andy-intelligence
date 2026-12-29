@@ -26,6 +26,7 @@ import { OpenAtTop } from "@/components/inbox/OpenAtTop";
 import { InboxBreakdown } from "@/components/inbox/InboxBreakdown";
 import { groupSectionId, InboxDecisions } from "@/components/inbox/InboxDecisions";
 import { PlanChangesWaiting } from "@/pages/PlanChangePage";
+import { useWaitingPlanChanges } from "@/lib/plan-change-queries";
 import { InboxTicketCard } from "@/components/inbox/InboxTicketCard";
 import { WhyYou } from "@/components/inbox/WhyYou";
 import { ReviewAlertDetail } from "@/components/inbox/ReviewAlerts";
@@ -72,6 +73,8 @@ export function InboxPage() {
   // An epic with a drafted breakdown waiting is listed there, not under "to break down".
   const draftedKeys = breakdowns.shown.map((w) => w.epicKey);
   const holds = useAutoPlanHolds(projectId);
+  // AI-1331: plan changes are decisions too (the list's block reads the same query).
+  const planChanges = useWaitingPlanChanges(projectId);
   // AI-546: opening the inbox runs auto-plan for its projects (drafts due since the last pass).
   useAutoPlanOnMount(projectId);
   const phone = useIsPhone();
@@ -141,6 +144,8 @@ export function InboxPage() {
     alertGroups,
     alertProblems: problems,
     reviews,
+    planChanges: planChanges.shown,
+    sectionProposals,
     waitingBehind: needsYou.data.waitingBehind,
     ...(counts ? { counts } : {}),
     labels: new Map(entries.map((e) => [e.id, { label: entryKey(e), title: entryTitle(e) }])),

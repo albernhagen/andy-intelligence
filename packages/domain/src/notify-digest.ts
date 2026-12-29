@@ -155,6 +155,7 @@ function decisionReach(d: NeedsYouDecision): string | null {
  */
 function decisionLines(
   decisions: NeedsYouDecisions,
+  appUrl: string,
   inbox: string,
   safeLink: (link: string) => string,
 ): string[] {
@@ -162,7 +163,12 @@ function decisionLines(
   const lines = ["Decide first", ""];
   for (const [i, d] of decisions.shown.entries()) {
     const first = d.rows[0];
-    const link = first ? `${inbox}?item=${encodeURIComponent(first.id)}` : inbox;
+    // AI-1331: a row decided on its own page (a doc fix, a plan change) links there.
+    const link = d.href
+      ? `${appUrl}${d.href}`
+      : first
+        ? `${inbox}?item=${encodeURIComponent(first.id)}`
+        : inbox;
     const reach = decisionReach(d);
     lines.push(
       `${i + 1}. ${d.halting ? "Blocking all work: " : ""}${decisionLine(d)}`,
@@ -404,7 +410,8 @@ export function composeDigest(
                   : "Nothing waits on you.",
           "",
         ];
-  if (asks.length > 0 && decisions) lines.push(...decisionLines(decisions, inbox, safeLink));
+  if (asks.length > 0 && decisions)
+    lines.push(...decisionLines(decisions, appUrl, inbox, safeLink));
   for (const section of SECTIONS) {
     const inSection = items.filter((i) => sectionOf(i) === section.id);
     if (inSection.length === 0) continue;
