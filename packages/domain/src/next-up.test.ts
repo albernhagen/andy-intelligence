@@ -447,7 +447,7 @@ describe("readySkip", () => {
   });
 
   it("GivenTouchesOnADeniedPath_WhenAsked_ThenDeniedPathsUnlessAndyPickedTheAgent", () => {
-    const t = ticket(1, { touches: [".github/workflows/ci.yml", "README.md"] });
+    const t = ticket(1, { touches: [".github/dependabot.yml", "README.md"] });
     expect(readySkip(t, [t], project)).toBe("denied_paths");
     const picked = ticket(2, { touches: t.touches, overrides: { assignee: "agent" } });
     expect(readySkip(picked, [picked], project)).toBeNull();

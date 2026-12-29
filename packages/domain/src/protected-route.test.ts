@@ -21,13 +21,19 @@ describe("deniedTouches (AI-1253)", () => {
   it("GivenTouches_WhenChecked_ThenOnlyPathsABuildCantEditComeBackOnce", () => {
     expect(
       deniedTouches([
-        ".github/workflows/ci.yml",
+        ".github/dependabot.yml",
         "infra/control-plane/main.tf",
         "scripts/review-adversarial.mjs",
         ".github/workflows/ci.yml",
+        ".github/dependabot.yml",
+        ".github/actions/setup/action.yml",
         "README.md",
       ]),
-    ).toEqual([".github/workflows/ci.yml", "infra/control-plane/main.tf"]);
+    ).toEqual([
+      ".github/dependabot.yml",
+      "infra/control-plane/main.tf",
+      ".github/actions/setup/action.yml",
+    ]);
   });
 
   it("GivenOwnerMergeAndProtectedFilesABuildMayEdit_WhenChecked_ThenNoneComeBack", () => {

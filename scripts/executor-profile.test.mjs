@@ -64,7 +64,17 @@ describe("buildProfile", () => {
   it("GivenAKeptPathTheProfileDenies_WhenBuilt_ThenTheBuildStepStillCantEditIt", () => {
     const { deny } = build("build", "/infra/ @andy\n/.github/ @andy\n").permissions;
     expect(deny).toContain("Edit(//**/infra/**)");
-    expect(deny).toContain("Edit(//**/.github/**)");
+    expect(deny).toContain("Edit(//**/.github/*.*)");
+    expect(deny).toContain("Edit(//**/.github/actions/**)");
+    // AI-1281: a build may edit workflows; the kept `.github/` line holds its PR for Andy.
+    expect(deny.filter((r) => r.includes(".github/**"))).toEqual([]);
+  });
+
+  it("GivenCodeownersKeepsGithub_WhenASyncOrFixStepIsBuilt_ThenWorkflowsStayDenied", () => {
+    for (const step of ["sync", "fix"]) {
+      const { deny } = build(step, "/.github/ @andy\n").permissions;
+      expect(deny.some((r) => r.startsWith("Edit(") && r.includes(".github/**"))).toBe(true);
+    }
   });
 
   it("GivenAnyStep_WhenBuilt_ThenEnvFileReadsAreDenied", () => {
@@ -301,7 +311,8 @@ describe("buildProfile", () => {
   it("GivenAnyStep_WhenBuilt_ThenTrustAnchorEditsAreDenied", () => {
     const { deny } = build("build").permissions;
     for (const rule of [
-      "Edit(//**/.github/**)",
+      "Edit(//**/.github/*.*)",
+      "Edit(//**/.github/actions/**)",
       "Edit(//**/platform/actions/**)",
       "Edit(//**/CODEOWNERS)",
       "Edit(//**/platform/executor/**)",
@@ -697,7 +708,7 @@ describe("denyDirs (AI-661)", () => {
     // AI-677: `//**/infra/**` is anchored at the root for the sandbox, so an absent one is made.
     expect(denyDirs(build("build"), ROOT)).toEqual([
       ".claude",
-      ".github",
+      ".github/actions",
       "infra",
       "platform/actions",
       "platform/executor",
@@ -797,7 +808,7 @@ describe("anchoredRules (AI-677)", () => {
 
   it("GivenTheProfilesEditDenies_WhenAnchored_ThenEachHasARootRuleEvenWhenAbsent", () => {
     for (const rule of [
-      "Edit(//work/proj/.github/**)",
+      "Edit(//work/proj/.github/actions/**)",
       "Edit(//work/proj/CODEOWNERS)",
       "Edit(//work/proj/platform/executor/**)",
       "Edit(//work/proj/platform/actions/**)",

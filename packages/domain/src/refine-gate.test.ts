@@ -858,13 +858,13 @@ describe("RefineGate never routes agent work to Andy (AI-1253)", () => {
     const t = await setup();
     const applied = await t.gate.apply(
       t.run,
-      output([".github/workflows/ci.yml", "packages/domain/src/a.ts"]),
+      output([".github/dependabot.yml", "packages/domain/src/a.ts"]),
     );
     const ticket = await t.ticket();
     expect(ticket.stage).toBe("ready");
     expect(ticket.overrides.assignee).toBeUndefined();
     expect(ticket.needsAttention).toBe(false);
-    expect(JSON.stringify(applied)).toContain(".github/workflows/ci.yml");
+    expect(JSON.stringify(applied)).toContain(".github/dependabot.yml");
     expect(JSON.stringify(applied)).not.toContain("packages/domain/src/a.ts");
   });
 
@@ -872,7 +872,7 @@ describe("RefineGate never routes agent work to Andy (AI-1253)", () => {
     const t = await setup();
     const own = await t.ticket();
     await t.tracker.askQuestions(own.projectId, own.id, [{ text: "Which job?" }], "agent:r0", "r0");
-    await t.gate.apply(t.run, output([".github/workflows/ci.yml"]));
+    await t.gate.apply(t.run, output([".github/dependabot.yml"]));
     const ticket = await t.ticket();
     expect(ticket.overrides.assignee).toBeUndefined();
     expect(ticket.needsYouReason).toMatchObject({ cause: "questions" });

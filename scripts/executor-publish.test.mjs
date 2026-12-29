@@ -103,7 +103,8 @@ describe("executor publish", () => {
   it("GivenTheProfileAndCodeowners_WhenGlobsAreBuilt_ThenTrustAnchorsAndOwnedPathsButNotTheCatchAll", () => {
     expect(globs).toEqual(
       expect.arrayContaining([
-        "**/.github/**",
+        "**/.github/*.*",
+        "**/.github/actions/**",
         "**/platform/actions/**",
         "**/infra/**",
         "**/.terraform-version",
@@ -130,10 +131,17 @@ describe("executor publish", () => {
     expect(checkChange([entry("apps/web/src/a.ts"), entry("README.md")], globs)).toEqual([]);
   });
 
-  it("GivenAWorkflowEditMadeThroughBash_WhenChecked_ThenItIsRefused", () => {
-    expect(checkChange([entry(".github/workflows/ci.yml")], globs)).toEqual([
-      ".github/workflows/ci.yml: protected (**/.github/**); an agent build can't change it, so the ticket must leave it out or Andy makes that change by hand",
+  it("GivenAGithubSettingsEditMadeThroughBash_WhenChecked_ThenItIsRefused", () => {
+    expect(checkChange([entry(".github/dependabot.yml")], globs)).toEqual([
+      ".github/dependabot.yml: protected (**/.github/*.*); an agent build can't change it, so the ticket must leave it out or Andy makes that change by hand",
     ]);
+  });
+
+  it("GivenAWorkflowEdit_WhenABuildOrASyncChecksIt_ThenOnlyTheSyncRefusesIt", () => {
+    // AI-1281: the build checks only the profile's denies; sync and fix add the kept paths.
+    const workflow = [entry(".github/workflows/ci.yml")];
+    expect(checkChange(workflow, deniedGlobs(profile))).toEqual([]);
+    expect(checkChange(workflow, protectedGlobs(profile, "**/.github/** @andy\n"))).toHaveLength(1);
   });
 
   it("GivenCodeThatPrJobsRunWithCredentials_WhenChecked_ThenItIsRefused", () => {
@@ -573,7 +581,7 @@ describe("executor publish job", () => {
     });
 
     it("GivenAKeptPathTheProfileDenies_WhenPublished_ThenItIsStillRefusedBeforeAnyTokenOrPush", async () => {
-      for (const path of [".github/workflows/ci.yml", "infra/main.tf", "CODEOWNERS"]) {
+      for (const path of [".github/dependabot.yml", "infra/main.tf", "CODEOWNERS"]) {
         const h = harness([path, "AGENTS.md"]);
         await expect(h.run({ ...baseEnv, CODEOWNERS: ownersFile() })).rejects.toBeInstanceOf(
           PublishRefused,
@@ -617,7 +625,8 @@ describe("executor publish job", () => {
       "AGENTS.md",
       "src/payments.ts",
     ]);
-    expect(deniedGlobs(profile)).toContain("**/.github/**");
+    expect(deniedGlobs(profile)).toContain("**/.github/actions/**");
+    expect(deniedGlobs(profile)).not.toContain("**/.github/**");
     expect(deniedGlobs(profile)).not.toContain("AGENTS.md");
   });
 
@@ -854,14 +863,14 @@ describe("deleted files beside the patch (AI-652)", () => {
     expect(() => deletedPaths(list)).toThrow(PublishRefused);
   });
 
-  it("GivenADeletedWorkflow_WhenChecked_ThenItIsRefusedLikeAnEdit", () => {
+  it("GivenADeletedGithubSettingsFile_WhenChecked_ThenItIsRefusedLikeAnEdit", () => {
     const gone = {
       srcMode: "100644",
       dstMode: "000000",
       status: "D",
-      path: ".github/workflows/ci.yml",
+      path: ".github/dependabot.yml",
     };
-    expect(checkChange([gone], globs).join(" ")).toContain(".github/workflows/ci.yml: protected");
+    expect(checkChange([gone], globs).join(" ")).toContain(".github/dependabot.yml: protected");
   });
 });
 
