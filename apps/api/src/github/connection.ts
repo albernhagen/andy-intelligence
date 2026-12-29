@@ -99,8 +99,8 @@ export class ConnectedCodeHost implements CodeHost {
     return (await this.connection.codeHost())?.listInstalledRepos() ?? [];
   }
 
-  async issueRepoToken(fullName: string) {
-    return (await this.connection.codeHost())?.issueRepoToken(fullName) ?? null;
+  async issueRepoToken(fullName: string, options?: { workflows?: boolean }) {
+    return (await this.connection.codeHost())?.issueRepoToken(fullName, options) ?? null;
   }
 
   async dispatchWorkflow(fullName: string, workflow: string, inputs: Record<string, string>) {

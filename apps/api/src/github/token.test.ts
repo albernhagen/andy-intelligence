@@ -260,6 +260,43 @@ describe("repo token endpoint: executor publish job (ADR-0063, ADR-0096)", () =>
     expect(await res.json()).toMatchObject({ token: `fake-token-${OTHER}` });
   });
 
+  it("GivenARunWhoseChangeTouchesWorkflows_WhenTheAppAcceptedThem_ThenTheTokenHasWorkflowsWrite", async () => {
+    const t = await setupWith([{ key: "MG", repos: [OTHER] }]);
+    const res = await t.ask(claims(OTHER), {
+      runId: await runFor(t, "MG", OTHER),
+      workflows: true,
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      token: `fake-token-${OTHER}-workflows`,
+      workflows: true,
+    });
+    expect(t.host.issuedTokens.at(-1)).toEqual({ repo: OTHER, workflows: true });
+  });
+
+  it("GivenARunWhoseChangeTouchesWorkflows_WhenTheAppLacksThem_ThenAPlainTokenAndTheInstallationPage", async () => {
+    const t = await setupWith([{ key: "MG", repos: [OTHER] }]);
+    t.host.workflowsRefused.add(OTHER);
+    const res = await t.ask(claims(OTHER), {
+      runId: await runFor(t, "MG", OTHER),
+      workflows: true,
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      token: `fake-token-${OTHER}`,
+      workflows: false,
+      acceptUrl: "https://github.com/settings/installations/1",
+    });
+    expect(t.host.issuedTokens.at(-1)).toEqual({ repo: OTHER, workflows: false });
+  });
+
+  it("GivenARunThatDoesNotAskForWorkflows_WhenIssued_ThenTheTokenNeverHasThem", async () => {
+    const t = await setupWith([{ key: "MG", repos: [OTHER] }]);
+    const res = await t.ask(claims(OTHER), { runId: await runFor(t, "MG", OTHER) });
+    expect(await res.json()).not.toHaveProperty("workflows");
+    expect(t.host.issuedTokens.at(-1)).toEqual({ repo: OTHER, workflows: false });
+  });
+
   it("GivenARunOfProjectBDispatchedToProjectAsRepo_WhenItsExecutorCallsBack_Then403", async () => {
     const t = await setupWith([
       { key: "MG", repos: [OTHER] },

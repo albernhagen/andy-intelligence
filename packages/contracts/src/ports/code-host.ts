@@ -61,9 +61,11 @@ export interface CodeHost {
   listInstalledRepos(): Promise<Repo[]>;
   /**
    * A token for one repo with contents + pull requests write, valid about an hour; null when
-   * the App isn't installed there. Callers decide who may get one (ADR-0043).
+   * the App isn't installed there. Callers decide who may get one (ADR-0043). `workflows`
+   * (AI-1281) adds workflows write, for a build whose change touches a workflow file; the caller
+   * first checks `appAccess` that the installation accepted it.
    */
-  issueRepoToken(fullName: string): Promise<RepoToken | null>;
+  issueRepoToken(fullName: string, options?: { workflows?: boolean }): Promise<RepoToken | null>;
   /**
    * Starts `workflow` (a file name in the repo's workflow directory) on the default branch with
    * string inputs. Null when the App isn't installed on the repo.

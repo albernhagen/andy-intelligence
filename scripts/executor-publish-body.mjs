@@ -136,7 +136,7 @@ export function defuseNoteLabels(text) {
  * structured result) a note from the ticket title. `Needs you` comes from the build's Andy-only
  * hand-off steps (AI-1129, ADR-0452); a result written before them falls back to `note.needsYou`.
  */
-export function releaseNoteBlock({ ticketKey, ticketTitle, note, handOffs }) {
+export function releaseNoteBlock({ ticketKey, ticketTitle, note, handOffs, held }) {
   // The two required lines may not name code (plain-writing rule): rewrite before the word cut.
   let whatChanged = noteField(plainWords(note?.whatChanged), RELEASE_NOTE_CAPS.whatChanged);
   let howItWorks = noteField(plainWords(note?.howItWorks), RELEASE_NOTE_CAPS.howItWorks);
@@ -153,8 +153,13 @@ export function releaseNoteBlock({ ticketKey, ticketTitle, note, handOffs }) {
         .filter((h) => h?.onlyAndy === true && typeof h.step === "string" && h.step.trim())
         .map((h) => h.step.trim().replace(/[.;\s]+$/, ""))
     : [];
+  // AI-1281: held workflow files come first, so the word cut never drops the installation link.
+  const heldStep = held?.files?.length
+    ? `Accept workflows write on ${held.acceptUrl ? `[the App installation](${held.acceptUrl})` : "the App installation"}, then rerun the build: its workflow files were held`
+    : null;
+  const steps = [...(heldStep ? [heldStep] : []), ...andySteps];
   const needsYou = noteField(
-    andySteps.length > 0 ? `${andySteps.join("; ")}.` : note?.needsYou,
+    steps.length > 0 ? `${steps.join("; ")}.` : note?.needsYou,
     RELEASE_NOTE_CAPS.needsYou,
   );
   return [
@@ -261,6 +266,28 @@ function keptNotice(kept) {
 }
 
 /**
+ * AI-1281 (ADR-0643): the notice that publish held a build's workflow files because the GitHub App
+ * lacks workflows write: the PR is incomplete until Andy accepts it and the build runs again.
+ */
+function heldNotice(held) {
+  const files = held?.files ?? [];
+  if (files.length === 0) return [];
+  const name = (f) =>
+    neutralize(f)
+      .replace(/`/g, "'")
+      .replace(/[\r\n]+/g, " ");
+  const page = held.acceptUrl
+    ? `[the App's installation page](${held.acceptUrl})`
+    : "the App's installation page";
+  return [
+    `> **Incomplete: don't merge yet.** GitHub takes workflow files only from a token with workflows write, which the GitHub App hasn't accepted on this repo, so these files were held. Accept it on ${page}, then run the build again. Held files:`,
+    ...files.slice(0, MAX_KEPT_LISTED).map((f) => `> - \`${name(f)}\``),
+    ...(files.length > MAX_KEPT_LISTED ? [`> - and ${files.length - MAX_KEPT_LISTED} more.`] : []),
+    "",
+  ];
+}
+
+/**
  * The PR title and description: the ticket link first, any tooling warning, the release-note
  * block, then the structured summary (§4.1).
  */
@@ -274,6 +301,7 @@ export function pullRequest({
   report,
   tooling = [],
   kept = [],
+  held = { files: [], acceptUrl: null },
 }) {
   const title = `${ticketKey}: ${ticketTitle}`.replace(/[\r\n]+/g, " ").slice(0, 250);
   const output = hasBuildShape(report?.output) ? report.output : null;
@@ -281,6 +309,7 @@ export function pullRequest({
     // First line: the ticket link, which moves the ticket on PR events (ADR-0056).
     `${controlPlaneUrl}/p/${projectId}/t/${ticketKey}`,
     "",
+    ...heldNotice(held),
     ...keptNotice(kept),
     ...(tooling.length > 0
       ? [
@@ -298,6 +327,7 @@ export function pullRequest({
       ticketTitle,
       note: output?.releaseNote,
       handOffs: output?.handOffs,
+      held,
     }),
     "",
   ];

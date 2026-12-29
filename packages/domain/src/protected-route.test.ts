@@ -21,13 +21,24 @@ describe("deniedTouches (AI-1253)", () => {
   it("GivenTouches_WhenChecked_ThenOnlyPathsABuildCantEditComeBackOnce", () => {
     expect(
       deniedTouches([
-        ".github/workflows/ci.yml",
+        ".github/dependabot.yml",
         "infra/control-plane/main.tf",
         "scripts/review-adversarial.mjs",
         ".github/workflows/ci.yml",
+        ".github/dependabot.yml",
+        ".github/actions/setup/action.yml",
         "README.md",
       ]),
-    ).toEqual([".github/workflows/ci.yml", "infra/control-plane/main.tf"]);
+    ).toEqual([
+      ".github/dependabot.yml",
+      "infra/control-plane/main.tf",
+      ".github/actions/setup/action.yml",
+    ]);
+  });
+
+  it("GivenWorkflowsAndALaterGithubSubfolder_WhenChecked_ThenABuildMayEditBoth", () => {
+    // AI-1281 (ADR-0643): on purpose; both stay kept paths, so Andy merges them.
+    expect(deniedTouches([".github/workflows/ci.yml", ".github/scripts/check.sh"])).toEqual([]);
   });
 
   it("GivenOwnerMergeAndProtectedFilesABuildMayEdit_WhenChecked_ThenNoneComeBack", () => {

@@ -28,6 +28,7 @@ import {
   checkChange,
   deniedGlobs,
   keptChanges,
+  WORKFLOW_GLOBS,
   parseRaw,
   toolingFiles,
 } from "./executor-publish-paths.mjs";
@@ -285,7 +286,7 @@ export async function publishImprove({
   applyChange({ env, git, index: true });
   const entries = parseRaw(git(["diff", "--cached", "--raw", "-z", "--no-renames"]));
   const profile = JSON.parse(readFileSync(env.PROFILE, "utf8"));
-  const refused = checkChange(entries, deniedGlobs(profile));
+  const refused = checkChange(entries, [...deniedGlobs(profile), ...WORKFLOW_GLOBS]);
   if (refused.length > 0) throw new PublishRefused(refused);
   const { plan, reasons } = splitFixes(entries, fixes, { repo: env.REPO });
   if (reasons.length > 0) throw new PublishRefused(reasons);

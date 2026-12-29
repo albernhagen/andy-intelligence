@@ -103,7 +103,8 @@ describe("executor publish", () => {
   it("GivenTheProfileAndCodeowners_WhenGlobsAreBuilt_ThenTrustAnchorsAndOwnedPathsButNotTheCatchAll", () => {
     expect(globs).toEqual(
       expect.arrayContaining([
-        "**/.github/**",
+        "**/.github/*.*",
+        "**/.github/actions/**",
         "**/platform/actions/**",
         "**/infra/**",
         "**/.terraform-version",
@@ -130,10 +131,17 @@ describe("executor publish", () => {
     expect(checkChange([entry("apps/web/src/a.ts"), entry("README.md")], globs)).toEqual([]);
   });
 
-  it("GivenAWorkflowEditMadeThroughBash_WhenChecked_ThenItIsRefused", () => {
-    expect(checkChange([entry(".github/workflows/ci.yml")], globs)).toEqual([
-      ".github/workflows/ci.yml: protected (**/.github/**); an agent build can't change it, so the ticket must leave it out or Andy makes that change by hand",
+  it("GivenAGithubSettingsEditMadeThroughBash_WhenChecked_ThenItIsRefused", () => {
+    expect(checkChange([entry(".github/dependabot.yml")], globs)).toEqual([
+      ".github/dependabot.yml: protected (**/.github/*.*); an agent build can't change it, so the ticket must leave it out or Andy makes that change by hand",
     ]);
+  });
+
+  it("GivenAWorkflowEdit_WhenABuildOrASyncChecksIt_ThenOnlyTheSyncRefusesIt", () => {
+    // AI-1281: the build checks only the profile's denies; sync and fix add the kept paths.
+    const workflow = [entry(".github/workflows/ci.yml")];
+    expect(checkChange(workflow, deniedGlobs(profile))).toEqual([]);
+    expect(checkChange(workflow, protectedGlobs(profile, "**/.github/** @andy\n"))).toHaveLength(1);
   });
 
   it("GivenCodeThatPrJobsRunWithCredentials_WhenChecked_ThenItIsRefused", () => {
@@ -484,12 +492,15 @@ describe("executor publish job", () => {
     ACTIONS_ID_TOKEN_REQUEST_URL: "https://actions.example/token?x=1",
     ACTIONS_ID_TOKEN_REQUEST_TOKEN: "req",
   };
-  function harness(paths = ["apps/web/src/a.ts"], { tokenStatus = 200 } = {}) {
+  function harness(
+    paths = ["apps/web/src/a.ts"],
+    { tokenStatus = 200, tokenBody = { token: "ghs_secret" }, staged = "staged\n" } = {},
+  ) {
     const calls = [];
     const git = (args, env = {}) => {
       calls.push({ args, env });
       if (args.includes("--raw")) return raw(...paths);
-      if (args.includes("--name-only")) return "staged\n";
+      if (args.includes("--name-only")) return staged;
       return "";
     };
     const requests = [];
@@ -504,7 +515,7 @@ describe("executor publish job", () => {
       const { origin, pathname } = new URL(url);
       if (origin === "https://actions.example") return reply(200, { value: "oidc-jwt" });
       if (origin === "https://ai.andybernhagen.com" && pathname === "/github/token") {
-        return reply(tokenStatus, { token: "ghs_secret" });
+        return reply(tokenStatus, tokenBody);
       }
       return reply(201, { html_url: "https://github.com/albernhagen/andy-intelligence/pull/90" });
     };
@@ -537,6 +548,68 @@ describe("executor publish job", () => {
     expect(body).toMatchObject({ title: "AI-3: Build run", head: "agent/AI-3/run1", base: "main" });
     expect(body.body.split("\n")[0]).toBe("https://ai.andybernhagen.com/p/ai/t/AI-3");
     expect(h.outputs).toMatchObject({ branch: "agent/AI-3/run1", tooling_files: "[]" });
+  });
+
+  describe("workflow files (AI-1281)", () => {
+    const tokenAsk = (h) =>
+      JSON.parse(h.requests.find((r) => r.url.endsWith("/github/token")).init.body);
+    const resets = (h) => h.calls.filter((c) => c.args.includes("reset"));
+    const ACCEPT = "https://github.com/settings/installations/7";
+
+    it("GivenNoWorkflowFile_WhenPublished_ThenTheTokenAskNamesOnlyTheRun", async () => {
+      const h = harness();
+      await h.run();
+      expect(tokenAsk(h)).toEqual({ runId: "run1" });
+      expect(resets(h)).toEqual([]);
+    });
+
+    it("GivenAWorkflowFileAndTheAppAcceptedWorkflows_WhenPublished_ThenItIsPushedWithThePr", async () => {
+      const h = harness([".github/workflows/ci.yml", "src/a.ts"], {
+        tokenBody: { token: "ghs_secret", workflows: true },
+      });
+      const result = await h.run();
+      expect(tokenAsk(h)).toEqual({ runId: "run1", workflows: true });
+      expect(resets(h)).toEqual([]);
+      expect(result.pullRequest).toContain("/pull/90");
+      expect(JSON.parse(h.requests.at(-1).init.body).body).not.toContain("Incomplete");
+    });
+
+    it("GivenAWorkflowFileButTheAppLacksWorkflows_WhenPublished_ThenItIsHeldAndThePrLinksTheInstallation", async () => {
+      const h = harness([".github/workflows/ci.yml", "src/a.ts"], {
+        tokenBody: { token: "ghs_secret", workflows: false, acceptUrl: ACCEPT },
+      });
+      await h.run();
+      for (const r of resets(h))
+        expect(r.args.slice(-2)).toEqual(["--", ".github/workflows/ci.yml"]);
+      expect(resets(h).length).toBeGreaterThan(0);
+      expect(pushed(h.calls)).toBeDefined();
+      const { body } = JSON.parse(h.requests.at(-1).init.body);
+      expect(body).toContain("Incomplete: don't merge yet.");
+      expect(body).toContain("`.github/workflows/ci.yml`");
+      expect(body).toMatch(
+        new RegExp(
+          `^Needs you: Accept workflows write on \\[the App installation\\]\\(${ACCEPT}\\)`,
+          "m",
+        ),
+      );
+    });
+
+    it("GivenOnlyWorkflowFilesAndTheAppLacksWorkflows_WhenPublished_ThenItIsRefusedWithTheInstallationPage", async () => {
+      const h = harness([".github/workflows/ci.yml"], {
+        tokenBody: { token: "ghs_secret", workflows: false, acceptUrl: ACCEPT },
+        staged: "",
+      });
+      await expect(h.run()).rejects.toThrow(PublishRefused);
+      expect(pushed(h.calls)).toBeUndefined();
+    });
+
+    it("GivenAnInstallationUrlOffGitHub_WhenHeld_ThenThePrLinksNothing", async () => {
+      const h = harness([".github/workflows/ci.yml", "src/a.ts"], {
+        tokenBody: { token: "ghs_secret", workflows: false, acceptUrl: "https://evil.example/x" },
+      });
+      await h.run();
+      expect(JSON.parse(h.requests.at(-1).init.body).body).not.toContain("evil.example");
+    });
   });
 
   it("GivenAProtectedPath_WhenPublished_ThenItIsRefusedBeforeAnyTokenOrPush", async () => {
@@ -573,7 +646,7 @@ describe("executor publish job", () => {
     });
 
     it("GivenAKeptPathTheProfileDenies_WhenPublished_ThenItIsStillRefusedBeforeAnyTokenOrPush", async () => {
-      for (const path of [".github/workflows/ci.yml", "infra/main.tf", "CODEOWNERS"]) {
+      for (const path of [".github/dependabot.yml", "infra/main.tf", "CODEOWNERS"]) {
         const h = harness([path, "AGENTS.md"]);
         await expect(h.run({ ...baseEnv, CODEOWNERS: ownersFile() })).rejects.toBeInstanceOf(
           PublishRefused,
@@ -617,7 +690,8 @@ describe("executor publish job", () => {
       "AGENTS.md",
       "src/payments.ts",
     ]);
-    expect(deniedGlobs(profile)).toContain("**/.github/**");
+    expect(deniedGlobs(profile)).toContain("**/.github/actions/**");
+    expect(deniedGlobs(profile)).not.toContain("**/.github/**");
     expect(deniedGlobs(profile)).not.toContain("AGENTS.md");
   });
 
@@ -854,14 +928,14 @@ describe("deleted files beside the patch (AI-652)", () => {
     expect(() => deletedPaths(list)).toThrow(PublishRefused);
   });
 
-  it("GivenADeletedWorkflow_WhenChecked_ThenItIsRefusedLikeAnEdit", () => {
+  it("GivenADeletedGithubSettingsFile_WhenChecked_ThenItIsRefusedLikeAnEdit", () => {
     const gone = {
       srcMode: "100644",
       dstMode: "000000",
       status: "D",
-      path: ".github/workflows/ci.yml",
+      path: ".github/dependabot.yml",
     };
-    expect(checkChange([gone], globs).join(" ")).toContain(".github/workflows/ci.yml: protected");
+    expect(checkChange([gone], globs).join(" ")).toContain(".github/dependabot.yml: protected");
   });
 });
 

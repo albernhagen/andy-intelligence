@@ -81,6 +81,15 @@ export async function json(res, what) {
 
 /** The run's one repo token from the control plane (ADR-0063), masked in the log. */
 export async function repoToken({ env, fetchImpl, emit }) {
+  return (await repoGrant({ env, fetchImpl, emit })).token;
+}
+
+/**
+ * The run's one push grant (ADR-0063). `workflows` (AI-1281): the change touches a workflow file,
+ * so the control plane adds workflows write when the App's installation accepted it; otherwise
+ * `workflows` is false and `acceptUrl` names the installation page (an https GitHub URL or null).
+ */
+export async function repoGrant({ env, fetchImpl, emit, workflows = false }) {
   const audience = encodeURIComponent(env.CONTROL_PLANE_URL);
   const oidc = (
     await json(
@@ -91,18 +100,24 @@ export async function repoToken({ env, fetchImpl, emit }) {
     )
   ).value;
   emit(`::add-mask::${oidc}`);
-  const { token } = await json(
+  const granted = await json(
     await fetchImpl(`${env.CONTROL_PLANE_URL}/github/token`, {
       method: "POST",
       headers: { authorization: `Bearer ${oidc}`, "content-type": "application/json" },
-      body: JSON.stringify({ runId: env.RUN_ID }),
+      body: JSON.stringify({ runId: env.RUN_ID, ...(workflows ? { workflows: true } : {}) }),
     }),
     "POST /github/token",
   );
+  const token = granted?.token;
   if (typeof token !== "string" || token === "")
     throw new Error("POST /github/token gave no token");
   emit(`::add-mask::${token}`);
-  return token;
+  const url = granted?.acceptUrl;
+  return {
+    token,
+    workflows: workflows && granted?.workflows === true,
+    acceptUrl: typeof url === "string" && url.startsWith("https://github.com/") ? url : null,
+  };
 }
 
 /**

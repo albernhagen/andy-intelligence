@@ -10,13 +10,19 @@ import { codeownersPatterns } from "./executor-profile.mjs";
 export const MAX_CHANGED_FILES = 200;
 
 /**
- * Protected path globs (repo-relative): every any-depth Edit deny of the profile (rules like Edit of //, two stars, /x), and every
+ * Protected path globs (repo-relative): every any-depth Edit deny of the profile (rules like Edit of //, two stars, /x), the workflows, and every
  * pattern CODEOWNERS lists (the kept paths, ADR-0124); a catch-all `*` line, if a repo still has
  * one, is skipped, since it would protect every file.
  */
 export function protectedGlobs(profile, codeowners) {
-  return [...new Set([...deniedGlobs(profile), ...keptGlobs(codeowners)])];
+  return [...new Set([...deniedGlobs(profile), ...WORKFLOW_GLOBS, ...keptGlobs(codeowners)])];
 }
+
+/**
+ * AI-1281: only a build (and its PR, which Andy merges) may change workflows. Sync, fix, improve
+ * and agent deletes refuse them, even in a repo whose CODEOWNERS dropped its `.github/` line.
+ */
+export const WORKFLOW_GLOBS = ["**/.github/workflows/**"];
 
 /**
  * The profile's any-depth Edit denies as globs: refused at every publish, kept or not (AI-873).
@@ -50,6 +56,14 @@ export function keptGlobs(codeowners) {
 export function keptChanges(entries, codeowners) {
   const patterns = keptGlobs(codeowners).map(globToRegExp);
   return entries.map((e) => e.path).filter((p) => patterns.some((re) => re.test(p)));
+}
+
+/**
+ * The changed GitHub Actions workflow files (AI-1281): GitHub refuses a push that changes one
+ * unless the token has workflows write. Only the repo root's `.github/workflows/` counts.
+ */
+export function workflowChanges(entries) {
+  return entries.map((e) => e.path).filter((p) => p.startsWith(".github/workflows/"));
 }
 
 /** A gitignore-style glob as a regex over repo-relative paths: double-star slash = any dirs, `*` within one. */

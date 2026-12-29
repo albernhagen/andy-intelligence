@@ -100,14 +100,14 @@ describe("executor delete (AI-655)", () => {
     const reasons = checkDeletions(
       new Map([
         [".idea", [".idea/workspace.xml"]],
-        [".github", [".github/workflows/ci.yml"]],
+        [".github", [".github/actions/setup/action.yml"]],
         ["payments", ["payments/a.ts"]],
         ["nope", []],
       ]),
       globs,
     );
     expect(reasons).toEqual([
-      ".github/workflows/ci.yml: protected (**/.github/**)",
+      ".github/actions/setup/action.yml: protected (**/.github/actions/**)",
       "payments/a.ts: protected (payments/**)",
       "nope: not tracked",
     ]);
@@ -125,8 +125,8 @@ describe("executor delete (AI-655)", () => {
   });
 
   it("GivenOneProtectedPath_WhenRun_ThenNothingIsDeletedAndTheReasonIsOutput", () => {
-    const dir = repo({ ".idea/a.xml": "x", ".github/workflows/ci.yml": "on: push" });
-    const out = runIn(dir, { deletePaths: [".idea", ".github/workflows"] });
+    const dir = repo({ ".idea/a.xml": "x", ".github/dependabot.yml": "version: 2" });
+    const out = runIn(dir, { deletePaths: [".idea", ".github/dependabot.yml"] });
     expect(out).toMatch(/^error=The agent's deletePaths were refused: .*protected/);
     expect(existsSync(join(dir, ".idea/a.xml"))).toBe(true);
   });
