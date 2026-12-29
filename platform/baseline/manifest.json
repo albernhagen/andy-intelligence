@@ -29,6 +29,11 @@
       "pin": true
     },
     {
+      "path": ".github/workflows/adversarial-review-rerun.yml",
+      "from": ".github/workflows/adversarial-review-rerun.yml",
+      "pin": true
+    },
+    {
       "path": ".github/workflows/dependabot-auto-merge.yml",
       "from": ".github/workflows/dependabot-auto-merge.yml",
       "pin": true
