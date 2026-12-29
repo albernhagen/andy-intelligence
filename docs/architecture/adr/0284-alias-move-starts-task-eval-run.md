@@ -1,6 +1,6 @@
 ---
 title: A model alias move starts one task eval run, shown on the new version's price-confirm item
-status: proposed
+status: proposed, amended by 0642 (the eval shows on the model's row; no price-confirm item)
 date: 2026-12-11
 amends: 0245 (only the owner starts a task eval run)
 ---
