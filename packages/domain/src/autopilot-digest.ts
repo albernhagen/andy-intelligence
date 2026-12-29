@@ -22,7 +22,8 @@ export const AUTOPILOT_KIND_TEXT: Record<AutopilotAction["kind"], string> = {
   fresh_build: "Closed the PR and built fresh from main",
   deploy_fix_build: "Started a fix build for a failed deploy",
   eval_fix_build: "Started a fix build for an eval score drop",
-  accept_recommendation: "Took the recommended answers, within the Tolerance",
+  accept_recommendation:
+    "Took the recommended answers, none about spend, access, merge rules or goals",
   file_review_ticket: "Filed a review finding or recommended ticket in Ideas",
   answer_recommended: "Answered a question with its recommended option, on your Take recommended",
   revert_change: "Opened a PR reverting a change that made things worse",

@@ -97,27 +97,18 @@ export function crossingText(c: OutcomeCrossing): string {
   return `${label} was ${fmt(c.value, share)}, past its line of ${bound} ${fmt(c.line, share)}`;
 }
 
-/** Each part's levels, loosest first. */
+/** The size part's levels, loosest first. */
 const SIZE_LADDER: readonly ToleranceLevel["size"][] = [null, "L", "M", "S"];
-const RISK_LADDER: readonly ToleranceLevel["risk"][] = ["high", "medium", "low"];
-const CONFIDENCE_LADDER: readonly ToleranceLevel["confidence"][] = ["low", "medium", "high"];
-
-const tighter = <T>(ladder: readonly T[], v: T): T | null => {
-  const i = ladder.indexOf(v);
-  return i >= 0 && i < ladder.length - 1 ? (ladder[i + 1] as T) : null;
-};
 
 /**
- * One level lower: the size part first, then risk, then confidence, one step of the first part
- * not yet at its tightest. Null: already at the lowest (size S, low risk, confident).
+ * One level lower: one step of the size part, the only part that still limits anything (auto-build
+ * size). Since AI-1364 (ADR-0663) risk and confidence hold no answers, so a drop never lowers them.
+ * Null: the size part is already at its tightest (S).
  */
 export function lowerTolerance(t: ToleranceLevel): ToleranceLevel | null {
-  const size = tighter(SIZE_LADDER, t.size);
-  if (size) return { ...t, size };
-  const risk = tighter(RISK_LADDER, t.risk);
-  if (risk) return { ...t, risk };
-  const confidence = tighter(CONFIDENCE_LADDER, t.confidence);
-  return confidence ? { ...t, confidence } : null;
+  const i = SIZE_LADDER.indexOf(t.size);
+  const size = i >= 0 && i < SIZE_LADDER.length - 1 ? SIZE_LADDER[i + 1] : undefined;
+  return size ? { ...t, size } : null;
 }
 
 /** The project fields that hold a Tolerance. */

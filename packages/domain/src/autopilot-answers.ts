@@ -28,14 +28,15 @@ import { AUTOPILOT_ACTOR } from "./permissions";
 import { rankBetween } from "./ranks";
 import type { RunService } from "./runs";
 import type { TicketService } from "./tickets";
-import { answerHold, toleranceHold, toleranceOf, type Tolerance } from "./tolerance";
+import { answerHold } from "./tolerance";
 
 /**
- * Autopilot takes recommended answers (AI-1015, ADR-0428). On a ticket within the project's
- * Tolerance (size, risk and confidence at or under it), it answers each open question and accepts
- * each held question whose recommended answer a wrong guess can't make costly: refine rated it
- * `reversible` or `direction`. Scope, trust and spend questions, unrated ones and tickets above
- * the Tolerance wait for Andy and say which of those is why. One action per ticket, logged with
+ * Autopilot takes recommended answers (AI-1015, ADR-0428; widened by AI-1364). On any ticket,
+ * whatever its size, risk or confidence and scored or not, it answers each open question and
+ * accepts each held question that has a recommendation, unless the question is about spend or
+ * trust (refine's cost `spend` or `trust`, or the keyword guard: security, spend, merge rules,
+ * goals), needs facts only Andy has, or has no cost rating; those wait for Andy and say which
+ * of those is why. One action per ticket, logged with
  * Undo, which opens every answer it took again. Its own daily cap (`answersPerDay`), apart from
  * the shared one, so a pile of held questions never waits on it.
  */
@@ -102,7 +103,6 @@ export function itemHold(item: AnswerItem): AutopilotAskReason | null {
 }
 
 export interface AnswersContext extends AutopilotContext {
-  tolerance: Tolerance;
   /** Tickets Autopilot answered in the last 24 hours (`answersPerDay`). */
   answersLastDay: number;
 }
@@ -126,9 +126,10 @@ function inScope(ticket: AnswersTicket): boolean {
 
 /**
  * The act-or-ask rule (null: the ticket has nothing to answer, or isn't one the rule reads). Ask
- * when Autopilot is off, Andy undid an earlier answer on it, the ticket is above the Tolerance
- * (named by the score), every answer waits (named by the first one's reason), or the daily cap is
- * used. Otherwise act on every answer that may be taken; the rest stay Andy's.
+ * when Autopilot is off, Andy undid an earlier answer on it, every answer waits (named by the
+ * first one's reason), or the daily cap is used. The ticket's size, risk and confidence, scored or
+ * not, never hold it (AI-1364). Otherwise act on every answer that may be taken; the rest stay
+ * Andy's.
  */
 export function answersChoice(
   ticket: AnswersTicket,
@@ -138,11 +139,6 @@ export function answersChoice(
   if (items.length === 0 || !inScope(ticket)) return null;
   if (!ctx.enabled) return { act: false, why: "off" };
   if (ctx.undone.has(ticket.id)) return { act: false, why: "undone" };
-  const above = toleranceHold(
-    { size: ticket.size ?? null, risk: ticket.risk ?? null, confidence: ticket.confidence ?? null },
-    ctx.tolerance,
-  );
-  if (above) return { act: false, why: above };
   const takeable = items.filter((i) => itemHold(i) === null);
   if (takeable.length === 0)
     return { act: false, why: (items[0] && itemHold(items[0])) ?? "no_rule" };
@@ -150,7 +146,7 @@ export function answersChoice(
     return { act: false, why: "daily_cap" };
   }
   const reason =
-    `Took the recommended answer on ${takeable.length} question(s), within the project's Tolerance: ` +
+    `Took the recommended answer on ${takeable.length} question(s), none about spend, access, merge rules or goals: ` +
     takeable.map((i) => `"${i.answer}"`).join("; ");
   return { act: true, items: takeable, reason: reason.slice(0, 500) };
 }
@@ -160,7 +156,6 @@ const DAY_MS = 86_400_000;
 /** The rule's context for a project, from its stored log. */
 export function answersContext(
   state: Pick<AutopilotLogState, "actions"> | null,
-  tolerance: Tolerance,
   now: Date,
 ): AnswersContext {
   const since = now.getTime() - DAY_MS;
@@ -168,7 +163,6 @@ export function answersContext(
     enabled: true,
     undone: undoneSubjects(state),
     lastDay: 0,
-    tolerance,
     answersLastDay: (state?.actions ?? []).filter(
       (a) => a.kind === "accept_recommendation" && !a.askedBy && Date.parse(a.at) > since,
     ).length,
@@ -219,14 +213,13 @@ export class AutopilotAnswers {
   ) {}
 
   /**
-   * Takes the recommended answers on the project's flagged tickets within its Tolerance, oldest
+   * Takes the recommended answers on the project's flagged tickets, oldest
    * flag first, at most `answersPerPass` tickets. Never throws.
    */
   async pass(projectId: string): Promise<AutopilotAction[]> {
     try {
       const project = await this.tracker.getProject(projectId);
       if (!project?.autopilot || project.paused) return [];
-      const tolerance = toleranceOf(project);
       const flagged = (await this.tracker.listTickets(projectId, { needsAttention: true }))
         .filter((t) => inScope(t))
         .sort((a, b) => flaggedAt(a).localeCompare(flaggedAt(b)))
@@ -241,7 +234,7 @@ export class AutopilotAnswers {
           open.filter((q) => q.ticketId === ticket.id),
         );
         if (items.length === 0) continue;
-        const action = await this.actOn(projectId, ticket, items, tolerance);
+        const action = await this.actOn(projectId, ticket, items);
         if (action) taken.push(action);
       }
       return taken;
@@ -255,7 +248,6 @@ export class AutopilotAnswers {
     projectId: string,
     ticket: Ticket,
     items: AnswerItem[],
-    tolerance: Tolerance,
   ): Promise<AutopilotAction | null> {
     const at = this.now();
     const id = configChangeId();
@@ -268,7 +260,7 @@ export class AutopilotAnswers {
       const current = state ?? { actions: [] };
       // Once per flag: a concurrent pass that already acted on it leaves it alone.
       if (actedSince(current, ticket.id, since)) return { state: current, result: null };
-      const choice = answersChoice(ticket, items, answersContext(current, tolerance, at));
+      const choice = answersChoice(ticket, items, answersContext(current, at));
       if (!choice?.act) return { state: current, result: null };
       const action = AutopilotAction.parse({
         id,
