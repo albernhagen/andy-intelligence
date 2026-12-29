@@ -31,10 +31,16 @@ export const MAX_SETTING_LINES = 30;
 const sameManaged = (want, have, source) =>
   normalizePins(want, source).text === normalizePins(have, source).text;
 
+/** Whether `have` pins a platform action at a commit other than `sha` (AI-1345). */
+const stalePins = (have, source, sha) =>
+  [...normalizePins(have, source).shas].some((s) => s !== sha);
+
 /**
  * Plans the platform files PR. `rendered` is `renderFiles(...)`; `target` maps each path the plan
  * asks about to the repo's text or null (missing). Returns { files, applied, differs, skipped,
- * held }: files to commit ({ path, content }), and report entries ({ path, note }). Throws when
+ * held, repin }: files to commit ({ path, content }), and report entries ({ path, note }).
+ * `repin` lists managed files that match but pin platform actions at an older commit (AI-1345):
+ * not drift, but an update PR rewrites them so their checks run the new action code. Throws when
  * a project extension file reuses a platform job or hook name (AI-772).
  */
 export function planBaselinePr(
@@ -66,6 +72,7 @@ export function planBaselinePr(
   const differs = [];
   const skipped = [];
   const held = [];
+  const repin = [];
 
   for (const f of forRepo(rendered.managed, (p) => read(p) !== null)) {
     if (left.has(f.path)) continue;
@@ -81,6 +88,11 @@ export function planBaselinePr(
       applied.push({ path: f.path, note: "added" });
     } else if (!sameManaged(f.content, have, source)) {
       differs.push({ path: f.path, note: "differs from the platform files; left unchanged" });
+    } else if (stalePins(have, source, sha)) {
+      repin.push({
+        path: f.path,
+        note: `pins an older platform commit; moves to ${sha.slice(0, 7)}`,
+      });
     }
   }
 
@@ -157,7 +169,7 @@ export function planBaselinePr(
     }
   }
 
-  return { files, applied, differs, skipped, held };
+  return { files, applied, differs, skipped, held, repin };
 }
 
 /**
