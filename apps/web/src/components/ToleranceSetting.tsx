@@ -41,7 +41,7 @@ export function ToleranceSetting({ project }: { project: Project }) {
       />
       <PickerRow
         label={SETTING_LABELS.toleranceRisk}
-        description="Kept for the weekly Tolerance check; it no longer limits Autopilot's answers."
+        description="Limits nothing now: not Autopilot's answers, and the weekly Tolerance drop no longer lowers it."
         value={project.toleranceRisk}
         options={TOLERANCE_RISK_OPTIONS}
         disabled={update.isPending}
@@ -50,7 +50,7 @@ export function ToleranceSetting({ project }: { project: Project }) {
       />
       <PickerRow
         label={SETTING_LABELS.toleranceConfidence}
-        description="Kept for the weekly Tolerance check; it no longer limits Autopilot's answers."
+        description="Limits nothing now: not Autopilot's answers, and the weekly Tolerance drop no longer lowers it."
         value={project.toleranceConfidence}
         options={TOLERANCE_CONFIDENCE_OPTIONS}
         disabled={update.isPending}

@@ -96,18 +96,10 @@ export const AUTOPILOT_ASK_TEXT: Record<AutopilotAskReason, string> = {
     "Starting it again now would fail the same way; Autopilot starts it again once, after the next deploy or commit on main, unless you do first.",
   platform_fault:
     "The platform is at fault, so starting it again won't help until the platform is fixed.",
-  above_tolerance_size:
-    "The ticket is larger than the project's Tolerance, so its questions are yours; raise the Tolerance in Settings → Automation to let Autopilot answer tickets this size.",
-  above_tolerance_risk:
-    "The ticket's risk is above the project's Tolerance, so its questions are yours; raise the Tolerance in Settings → Automation to let Autopilot answer them.",
-  below_tolerance_confidence:
-    "Refine's confidence in the ticket is below the project's Tolerance, so its questions are yours; lower the Tolerance in Settings → Automation to let Autopilot answer them.",
-  unscored:
-    "Refine hasn't scored the ticket's size, risk and confidence yet, so Autopilot treats it as above the Tolerance and leaves its questions to you.",
   costly_answer:
     "A wrong answer would spend money or touch access or security, so only you decide it.",
   sensitive_answer:
-    "It is about security, spending, merge rules or the project's goal, so only you decide it.",
+    "It is about security, access, spending, merge rules, the project's goal or a milestone, so only you decide it.",
   facts_needed:
     "Only you have the answer (data, an account or something you saw), so taking the recommendation would settle it with nothing.",
   no_cost_rating:

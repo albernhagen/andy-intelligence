@@ -11,14 +11,14 @@ AI-1364. In the week to Dec 29, not-ready tickets and questions were 115 of abou
 
 ## Decision Outcome
 
-| What          | Decision                                                                                                                                                                                                                       |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Ticket scores | The ticket's size, risk and confidence, scored or not, no longer hold an answer. `toleranceHold` is removed; the `above_tolerance_*` and `unscored` reasons are no longer produced.                                            |
-| Costs         | Taken: `reversible`, `direction` and now `scope`. Held: `spend` and `trust` (`costly_answer`), `facts` and answers that are a task for Andy (`facts_needed`), and no cost rating (`no_cost_rating`).                           |
-| Keyword guard | The existing guard (security, credentials, spend, merge rules, goals) gains `access` and `milestones`. With `scope` taken, it is what keeps a goal or milestone change with Andy.                                              |
-| Unrated       | Questions with no cost rating still wait. Only refine sets a cost, so a question an agent asks through MCP or the ask route is never answered on its own (ADR-0570). "Unscored" in AI-1364 means the ticket's score, not this. |
-| Tolerance     | Its size part still limits auto-build. Its risk and confidence parts stay stored, shown and lowered by the weekly Tolerance check, but gate nothing; removing them is a follow-up.                                             |
-| Unchanged     | The `answersPerDay` cap, once per flag, Undo, the log format, epic breakdowns.                                                                                                                                                 |
+| What          | Decision                                                                                                                                                                                                                               |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Ticket scores | The ticket's size, risk and confidence, scored or not, no longer hold an answer. `toleranceHold` is removed, and so are the `above_tolerance_*` and `unscored` reasons.                                                                |
+| Costs         | Taken: `reversible`, `direction` and now `scope`. Held: `spend` and `trust` (`costly_answer`), `facts` and answers that are a task for Andy (`facts_needed`), and no cost rating (`no_cost_rating`).                                   |
+| Keyword guard | The existing guard (security, credentials, spend, merge rules, goals) gains `access` and `milestones`. With `scope` taken, it is what keeps a goal or milestone change with Andy.                                                      |
+| Unrated       | Questions with no cost rating still wait. Only refine sets a cost, so a question an agent asks through MCP or the ask route is never answered on its own (ADR-0570). "Unscored" in AI-1364 means the ticket's score, not this.         |
+| Tolerance     | Its size part still limits auto-build, and is the only part the weekly Tolerance check lowers (stopping at S). Risk and confidence stay stored and shown but gate nothing and are never lowered; removing the settings is a follow-up. |
+| Unchanged     | The `answersPerDay` cap, once per flag, Undo, the log format, epic breakdowns.                                                                                                                                                         |
 
 ### Consequences
 
