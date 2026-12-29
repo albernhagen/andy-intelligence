@@ -1,6 +1,6 @@
 # Scorer grades
 
-**How good are everyday agent tasks?** (AI-1256, AI-1257, ADR-0606.) A sample of agent tasks is graded by scorers: rubric docs a cheap model applies to a task's work right after it ends. The grades are stored on the run; nothing shows them yet.
+**How good are everyday agent tasks?** (AI-1256, AI-1257, ADR-0606.) A sample of agent tasks is graded by scorers: rubric docs a cheap model applies to a task's work right after it ends. The grades are stored on the run; failed ones feed [Find repeated problems](config-proposals.md) (AI-1259).
 
 **How it works:** when a task starts, the platform rolls against its project's sample rate (25% unless set) and, under a cap of 20 graded tasks per project a day, lists the scorers for its step. The list reaches the executor in the task's context. After the agent, the executor makes one no-tools call per scorer and adds the grades to the run report; only the grades leave the job.
 
@@ -11,6 +11,7 @@
 - **Scorers.** `code_quality` (build and fix tasks), `efficiency` and `procedure_compliance` (every step). Each rubric is in `platform/procedures/scorers/` and lists its labels and pass mark.
 - **Grade.** A label, a score from 0 to 1, the rubric's pass mark, passed, and reasoning of at most 500 characters.
 - **Cap.** Past 20 tasks with scorers in 24 hours, a sampled task gets none and its run records `capped`.
+- **Repeated failures.** 3 tasks of one step failing the same scorer in 30 days become a repeated problem for the next Improve run, with up to 3 of the grades' reasoning as plain-text examples (one line, 200 characters each). Turning them into procedure changes is out of scope.
 - **No grade.** A grader that fails, times out or returns a bad grade gives none: its scorer is missing from the run's grades and the job log has a warning. The task's own result is never changed. Projects billed by API key get no grades for now (subscription only, as the eval judge).
 
 ## Architecture

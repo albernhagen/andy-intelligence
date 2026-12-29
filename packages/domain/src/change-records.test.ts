@@ -32,6 +32,7 @@ function run(id: string, endedDay: number, over: Partial<Run> = {}): Run {
     step: "build",
     status: "succeeded",
     endedAt: at(endedDay),
+    scorerGrades: [],
     ...over,
   } as unknown as Run;
 }
@@ -188,6 +189,34 @@ describe("ChangeRecords.merged", () => {
     const { records } = setup({ runs, changes: [accepted("c2", taskDiff)] });
     const [record] = await records.merged({ id: "web" }, "o/r", rulesPr, null, MERGED);
     expect(record?.signal).toEqual({ kind: "task_cause", step: "build", cause: "timed-out" });
+    expect(record?.before).toMatchObject({ count: 1, total: 2 });
+  });
+
+  it("GivenAScorerProposal_WhenItsPrMerges_ThenOnlyTasksThatScorerGradedAreCounted", async () => {
+    const taskDiff = {
+      source: "agent_tasks",
+      file: "AGENTS.md",
+      kind: "build-failed-efficiency",
+      step: "build",
+      cause: "failed-efficiency",
+      proposedText: "Plan before acting.",
+      tasks: [{ runId: "r1", ticketKey: null }],
+    };
+    const grade = (scorer: string, passed: boolean) => ({ scorer, passed, reasoning: "r" });
+    const runs = [
+      run("a", -1, { scorerGrades: [grade("efficiency", false)] as never }),
+      run("b", -2, { scorerGrades: [grade("efficiency", true)] as never }),
+      run("c", -3, { scorerGrades: [grade("code_quality", false)] as never }),
+      run("d", -4), // not sampled
+      run("e", -5), // not sampled
+    ];
+    const { records } = setup({ runs, changes: [accepted("c9", taskDiff)] });
+    const [record] = await records.merged({ id: "web" }, "o/r", rulesPr, null, MERGED);
+    expect(record?.signal).toEqual({
+      kind: "task_cause",
+      step: "build",
+      cause: "failed-efficiency",
+    });
     expect(record?.before).toMatchObject({ count: 1, total: 2 });
   });
 

@@ -10,13 +10,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   CONFIG_PROPOSAL_LIMITS,
   ConfigProposals,
-  flattenUntrusted,
   proposalKey,
   lookupPage,
   proposeFromFindings,
   type ConfigProposalLimits,
 } from "./config-proposals";
 import { OverBudget } from "./errors";
+import { flattenUntrusted } from "./untrusted-text";
 
 const NOW = new Date("2026-11-12T12:00:00.000Z");
 

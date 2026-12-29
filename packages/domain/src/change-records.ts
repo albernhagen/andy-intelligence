@@ -23,7 +23,7 @@ import {
 import { changeVerdict } from "./change-verdict";
 import { ticketKeyFor } from "./pull-requests";
 import { RULES_BRANCH_PREFIX } from "./config-proposals-pr";
-import { isAgentTask, taskCauses } from "./config-proposals-tasks";
+import { isAgentTask, scorerOfCause, taskCauses } from "./config-proposals-tasks";
 import { isPlatformFix, platformSignature, projectLine, signatureLine } from "./platform-fixes";
 import { improveBranchOf, isImproveBranch } from "./improve-prs";
 import { improveRecordOf } from "./improve-weekly";
@@ -449,7 +449,14 @@ export class ChangeRecords {
     );
     const tasks = read.runs.filter((r) => r.projectId === projectId && isAgentTask(r));
     if (signal.kind === "task_cause") {
-      const ofStep = tasks.filter((r) => r.step === signal.step);
+      // A scorer cause (AI-1259) is measured over the tasks that scorer graded: only a sample is
+      // graded, so counting every task would dilute the share and drift with the sample rate.
+      const scorer = scorerOfCause(signal.cause);
+      const ofStep = tasks.filter(
+        (r) =>
+          r.step === signal.step &&
+          (scorer === null || r.scorerGrades.some((g) => g.scorer === scorer)),
+      );
       const none = new Map<string, never>();
       const count = ofStep.filter((r) =>
         taskCauses(r, none, none, 1).includes(signal.cause),
