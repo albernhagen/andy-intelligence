@@ -429,15 +429,22 @@ describe("stall repair", () => {
     expect(await actionOf(t)).toMatchObject({ kind: "started", step: "build" });
   });
 
-  it("GivenTheDailyCap_WhenMoreStallsWait_ThenTheRestAreFiledNotStarted", async () => {
+  it("GivenTheDailyCap_WhenMoreStallsWait_ThenTheRestWaitWithoutAFixOrFlag", async () => {
     const tickets = await Promise.all(
       Array.from({ length: STALL_STARTS_DAILY_CAP + 1 }, () => ticket("in_progress")),
     );
     await stalled(tickets.map((t) => found(t)));
     await repair.project(await project());
     expect(start).toHaveBeenCalledTimes(STALL_STARTS_DAILY_CAP);
-    expect(fileFix).toHaveBeenCalledTimes(1);
-    expect((fileFix.mock.calls[0]![1] as { why: string }).why).toContain("daily cap");
+    expect(fileFix).not.toHaveBeenCalled();
+    const last = tickets[STALL_STARTS_DAILY_CAP]!;
+    expect(await actionOf(last)).toBeNull();
+    expect((await tracker.getTicket("medi", last.id))?.needsAttention).toBeFalsy();
+    // The next pass, once a day's start has aged out, starts it.
+    clock += 25 * HOUR;
+    await stalled([found(last)]);
+    await repair.project(await project());
+    expect(start).toHaveBeenCalledTimes(STALL_STARTS_DAILY_CAP + 1);
   });
 
   it("GivenStartsEarlierToday_WhenANewStallWaits_ThenTheCapCountsThem", async () => {
@@ -452,7 +459,8 @@ describe("stall repair", () => {
     await stalled([found(late)]);
     await repair.project(await project());
     expect(start).toHaveBeenCalledTimes(STALL_STARTS_DAILY_CAP);
-    expect(await actionOf(late)).toMatchObject({ kind: "filed" });
+    expect(await actionOf(late)).toBeNull();
+    expect(fileFix).not.toHaveBeenCalled();
   });
 
   it("GivenTheActionReadIsCut_WhenRepaired_ThenTheDayCountsAsUsed", async () => {
@@ -464,6 +472,7 @@ describe("stall repair", () => {
     await repair.project(await project());
     expect(start).not.toHaveBeenCalled();
     expect(await actionOf(t)).toMatchObject({ kind: "filed" });
+    expect((fileFix.mock.calls[0]![1] as { why: string }).why).toContain("can't be counted");
   });
 
   it("GivenAStallInItsCooldown_WhenRepairedAgain_ThenNothingMoreStarts", async () => {
