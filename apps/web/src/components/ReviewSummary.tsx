@@ -1,5 +1,9 @@
 import { Link } from "@tanstack/react-router";
-import type { SystemReviewHealth, SystemReviewSummary } from "@andy/contracts";
+import type {
+  SystemReviewHealth,
+  SystemReviewSummary,
+  SystemReviewSummaryGrowth,
+} from "@andy/contracts";
 import { Markdown } from "@/components/Markdown";
 import { Badge } from "@/components/ui/badge";
 import { dateOnly } from "@/lib/format";
@@ -97,10 +101,69 @@ export function WeeklySummary({
   );
 }
 
+/** Whole cents; under a cent reads "under $0.01", never "$0.00". */
+function usd(micro: number): string {
+  if (micro > 0 && micro < 10_000) return "under $0.01";
+  return `$${(Math.floor(micro / 10_000) / 100).toFixed(2)}`;
+}
+
+/**
+ * AI-1361: "What you can do now" or "How it's built": model lines, each followed by the week's
+ * PRs it rests on (links the system built from release notes, never the model's).
+ */
+function GrowthList({
+  title,
+  lines,
+}: {
+  title: string;
+  lines: readonly SystemReviewSummaryGrowth[];
+}) {
+  if (lines.length === 0) return null;
+  return (
+    <div>
+      <h4 className="heading-group">{title}</h4>
+      <ul className="list-disc space-y-1 pl-5" aria-label={title}>
+        {lines.map((l, i) => (
+          <li key={i}>
+            {l.text}
+            {l.links.length > 0 && (
+              <span className="text-muted-foreground">
+                {" · "}
+                {l.links.map((k, j) => (
+                  <span key={k.prNumber}>
+                    {j > 0 && ", "}
+                    <a
+                      href={k.href}
+                      target="_blank"
+                      rel="noreferrer noopener"
+                      className="underline underline-offset-2"
+                    >
+                      PR #{k.prNumber}
+                    </a>
+                  </span>
+                ))}
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function SummaryBody({ projectId, summary }: { projectId: string; summary: SystemReviewSummary }) {
+  const cost = summary.cost;
   return (
     <div className="space-y-2 text-sm">
       {summary.headline && <p className="font-medium">{summary.headline}</p>}
+      <GrowthList title="What you can do now" lines={summary.product} />
+      <GrowthList title="How it's built" lines={summary.architecture} />
+      {cost && (
+        <p className="text-xs text-muted-foreground" data-summary-cost>
+          Model calls: {usd(cost.weekMicroUsd)} this week so far, {usd(cost.monthMicroUsd)} in{" "}
+          {cost.month} so far
+        </p>
+      )}
       {summary.overview && (
         <Markdown className="text-sm text-muted-foreground">{summary.overview}</Markdown>
       )}

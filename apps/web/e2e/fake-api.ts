@@ -477,6 +477,10 @@ async function seedSystemReviewSummaries() {
       },
     ],
     nextTickets: [{ title: "Scope the restore job to its bucket", why: "Closes R-OPS-1." }],
+    product: [],
+    architecture: [],
+    notes: null,
+    cost: null,
     reviewRunIds: ["security-ops-infra-12"],
     runId: null,
     failure: null,
@@ -490,7 +494,30 @@ async function seedSystemReviewSummaries() {
       writtenAt: minutesAgo(60 * 24 * 9),
     }),
   );
-  await store.update("ops", "2026-11-02", () => summary("2026-11-02", {}));
+  // AI-1361: this week's summary says what the product and its architecture gained, and the cost.
+  const pr = (n: number, key: string) => ({
+    prNumber: n,
+    href: `https://github.com/acme/ops/pull/${n}`,
+    ticketKey: key,
+  });
+  await store.update("ops", "2026-11-02", () =>
+    summary("2026-11-02", {
+      product: [
+        {
+          text: "You can restore one table from last night's backup without restoring the whole database.",
+          links: [pr(41, "OPS-12"), pr(43, "OPS-14")],
+        },
+      ],
+      architecture: [
+        {
+          text: "Backups moved from a nightly cron on the VM to a scheduled job, so they no longer stop when the VM restarts.",
+          links: [pr(42, "OPS-13")],
+        },
+      ],
+      notes: { read: 6, total: 6 },
+      cost: { weekMicroUsd: 420_000, month: "2026-11", monthMicroUsd: 420_000 },
+    }),
+  );
   return store;
 }
 

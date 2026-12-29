@@ -14,6 +14,10 @@ import {
   type ChatOutputTool,
   type Project,
   type ProjectSystemReviews,
+  type ReleaseNote,
+  type ReleaseNoteStore,
+  type SpendLedger,
+  type SystemReviewSummaryCost,
   type ReviewFindingSeverity,
   type RunStore,
   type SystemReviewFinding,
@@ -29,6 +33,7 @@ import { DomainError } from "./errors";
 import { projectSystemReviews } from "./system-reviews-page";
 import { projectSkipReason, weekOf } from "./weekly-reviews";
 import { PLAIN_WRITING_RULE } from "./plain-writing";
+import { growthOf, summaryNotes, weekCost, type NoteRef } from "./system-review-summary-growth";
 
 /**
  * The weekly "state of the system" summary (AI-593, ADR-0230, epic AI-580): once a project's
@@ -155,6 +160,10 @@ export function claimSummary(
     changed: [],
     risks: [],
     nextTickets: [],
+    product: [],
+    architecture: [],
+    notes: null,
+    cost: null,
     reviewRunIds: [],
     runId: null,
     failure: null,
@@ -264,7 +273,7 @@ export function summaryInput(
 export const REVIEW_SUMMARY_TOOL: ChatOutputTool = {
   name: "write_summary",
   description:
-    "Hand back the week's state-of-the-system summary: health, headline, overview, what changed, the top risks by finding ref and the recommended next tickets. Call it once.",
+    "Hand back the week's state-of-the-system summary: health, headline, overview, what changed, the top risks by finding ref, the recommended next tickets, and what the product and its architecture gained this week by merge ref. Call it once.",
   inputSchema: systemReviewSummaryJsonSchema(),
 };
 
@@ -282,6 +291,10 @@ export const REVIEW_SUMMARY_SYSTEM = [
   `- changed: up to ${SL.changed} short lines on what changed since lastWeek (verdicts, findings opened and closed, from lastTwoWeeks). With no lastWeek, say it is the first summary.`,
   `- risks: the top ${SL.risks} open findings that matter most now, each by its ref from openFindings (never invent one) with one line on why. Fewer when fewer matter; none when none are open.`,
   `- nextTickets: up to ${SL.nextTickets} tickets you recommend Andy create next, each a plain title (what changes) and one line on why; tied to the risks where it helps.`,
+  "- product and architecture come from merges: the week's merged PRs, each with a ref (N1…), group (product, tech, both, or other: code that touched no product or architecture doc) and its release note. Andy no longer reads single PRs; these lines are how he keeps up with what the system has become.",
+  `- product: up to ${SL.growth} lines on what someone can do now that they couldn't last week, by capability, not by PR. Group related merges into one line. Leave out fixes and chores nobody would notice. Each line names the refs it rests on.`,
+  `- architecture: up to ${SL.growth} lines on what changed in how it's built (components, data, infrastructure, decisions, removals) and why, from the merges' "how it works". Each line names its refs. None when nothing structural changed.`,
+  "- With no merges, product and architecture are empty.",
   `- ${PLAIN_WRITING_RULE}`,
   "- Plain, specific, brief. No secrets, tokens or personal data. No links: the system adds them.",
 ].join("\n");
@@ -305,11 +318,19 @@ export function resolveSummary(
   output: unknown,
   refs: ReadonlyMap<string, SummaryRef>,
   projectId: string,
+  noteRefs: ReadonlyMap<string, NoteRef> = new Map(),
 ):
   | {
       fields: Pick<
         SystemReviewSummary,
-        "health" | "headline" | "overview" | "changed" | "risks" | "nextTickets"
+        | "health"
+        | "headline"
+        | "overview"
+        | "changed"
+        | "risks"
+        | "nextTickets"
+        | "product"
+        | "architecture"
       >;
     }
   | { problem: string } {
@@ -348,6 +369,8 @@ export function resolveSummary(
       changed: o.changed,
       risks: worstFirst(risks),
       nextTickets: o.nextTickets,
+      product: growthOf(o.product, noteRefs),
+      architecture: growthOf(o.architecture, noteRefs),
     },
   };
 }
@@ -364,6 +387,8 @@ function noLinks(o: SystemReviewSummaryOutput): SystemReviewSummaryOutput {
     changed: o.changed.map(unlink),
     risks: o.risks.map((r) => ({ ...r, why: unlink(r.why) })),
     nextTickets: o.nextTickets.map((t) => ({ title: unlink(t.title), why: unlink(t.why) })),
+    product: o.product.map((l) => ({ ...l, text: unlink(l.text) })),
+    architecture: o.architecture.map((l) => ({ ...l, text: unlink(l.text) })),
   };
 }
 
@@ -401,6 +426,10 @@ export class SystemReviewSummaryService {
       reviews: Pick<SystemReviewStore, "list">;
       summaries: SystemReviewSummaryStore;
       runs: Pick<RunStore, "listActive">;
+      /** AI-1361: the week's merges; absent or null: no product or architecture lines. */
+      notes?: Pick<ReleaseNoteStore, "listForProject"> | null;
+      /** AI-1361: the project's model spend; absent or null: no cost. */
+      spend?: Pick<SpendLedger, "totals"> | null;
       /** Null: no chat gateway in this deployment; nothing is written. */
       writer: SummaryWriter | null;
       now: () => Date;
@@ -476,6 +505,42 @@ export class SystemReviewSummaryService {
     );
   }
 
+  /**
+   * The summary week's merges, newest first: one capped read (RELEASE_NOTE_LIST_MAX). `total` is
+   * what the read returned; `read` false when there is no store or the read failed (logged).
+   */
+  private async weekNotes(
+    projectId: string,
+    week: string,
+    now: Date,
+  ): Promise<{ notes: ReleaseNote[]; total: number; read: boolean }> {
+    if (!this.deps.notes) return { notes: [], total: 0, read: false };
+    try {
+      const notes = await this.deps.notes.listForProject(projectId, {
+        since: `${week}T00:00:00.000Z`,
+        until: now.toISOString(),
+        limit: 200,
+      });
+      return { notes, total: notes.length, read: true };
+    } catch (err) {
+      log("WARNING", "weekly summary couldn't read the week's merges", {
+        projectId,
+        error: errorText(err),
+      });
+      return { notes: [], total: 0, read: false };
+    }
+  }
+
+  private async cost(projectId: string, week: string): Promise<SystemReviewSummaryCost | null> {
+    if (!this.deps.spend) return null;
+    try {
+      return await weekCost(this.deps.spend, projectId, week, this.deps.now());
+    } catch (err) {
+      log("WARNING", "weekly summary couldn't read spend", { projectId, error: errorText(err) });
+      return null;
+    }
+  }
+
   private async one(project: Project, passFull: boolean): Promise<SummaryPassResult> {
     const writer = this.deps.writer;
     const base = { projectId: project.id };
@@ -513,6 +578,10 @@ export class SystemReviewSummaryService {
       ) ?? null;
     const page = projectSystemReviews(project, runs, now.getTime());
     const { data, refs, runIds } = summaryInput(page, previous, week);
+    const merged = await this.weekNotes(project.id, week, now);
+    const { data: noteData, refs: noteRefs } = summaryNotes(merged.notes);
+    data.merges = noteData;
+    data.mergesTotal = merged.total;
 
     const finish = (change: Partial<SystemReviewSummary>) =>
       this.deps.summaries.update(project.id, week, (s) =>
@@ -550,10 +619,14 @@ export class SystemReviewSummaryService {
     if (turn.kind === "off") return fail(turn.reason, null, false);
     if (turn.kind === "failed") return fail(turn.reason, turn.runId);
     if (turn.cutOff) return fail("the summary was cut off at its output cap", turn.runId);
-    const resolved = resolveSummary(turn.toolInput, refs, project.id);
+    const resolved = resolveSummary(turn.toolInput, refs, project.id, noteRefs);
     if ("problem" in resolved) return fail(resolved.problem, turn.runId);
+    // Read after the turn, so the week's cost includes this summary's own call.
+    const cost = await this.cost(project.id, week);
     const written = await finish({
       ...resolved.fields,
+      notes: merged.read ? { read: noteData.length, total: merged.total } : null,
+      cost,
       status: "done",
       writtenAt: this.deps.now().toISOString(),
       reviewRunIds: runIds,
