@@ -501,6 +501,26 @@ describe("template preview.yml", () => {
     );
   });
 
+  it.each(["preview", "remove"])(
+    "GivenThe%sJob_WhenRead_ThenItNamesThePreviewEnvironmentAndSkipsWhenThePrChangesAProtectedPath",
+    (name) => {
+      // ADR-0637: the preview deployer federates only from environment preview, which the
+      // secrets check opens only to PRs that change no protected path.
+      const text = job(name);
+      expect(text).toMatch(/^ {4}environment: preview$/m);
+      expect(text).toContain("needs: preview-scope");
+      expect(text).toContain("needs.preview-scope.outputs.owner != 'true'");
+    },
+  );
+
+  it("GivenTheScopeJob_WhenRead_ThenItGetsNoEnvironmentNoIdTokenAndUsesTheSecretsCheckList", () => {
+    const text = job("preview-scope");
+    expect(text).not.toMatch(/environment:|id-token|secrets\./);
+    expect(text).toContain("uses: ./platform/actions/review-owner-check");
+    expect(text).toContain("mode: scope");
+    expect(text).toContain("owner: ${{ steps.scope.outputs.owner }}");
+  });
+
   it("GivenTheWorkflow_WhenRead_ThenEveryThirdPartyActionIsPinnedToASha", () => {
     const uses = [...PREVIEW.matchAll(/uses:\s+(\S+)/g)].map((m) => m[1]);
     for (const u of uses.filter((u) => !u.startsWith("./"))) expect(u).toMatch(/@[0-9a-f]{40}$/);

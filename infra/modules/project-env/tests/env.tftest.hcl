@@ -62,8 +62,12 @@ run "given_defaults_when_planned_then_preview_deployer_bound_to_pull_request_on_
   command = plan
 
   assert {
-    condition     = google_service_account_iam_member.preview_deployer_wif[0].member == "principalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/attribute.event_name/pull_request"
-    error_message = "The preview deployer must federate only from pull_request runs."
+    condition     = google_service_account_iam_member.preview_deployer_wif[0].member == "principalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/attribute.preview_deploy/yes"
+    error_message = "The preview deployer must federate only through attribute.preview_deploy (ADR-0637)."
+  }
+  assert {
+    condition     = google_iam_workload_identity_pool_provider.github.attribute_mapping["attribute.preview_deploy"] == "assertion.event_name == 'pull_request' && (assertion.sub == 'repo:example-owner/example-app:environment:preview' || assertion.sub == 'repo:example-owner@' + assertion.repository_owner_id + '/example-app@123456789:environment:preview') ? 'yes' : 'no'"
+    error_message = "attribute.preview_deploy must compare the whole subject, in both formats, for pull_request jobs in environment preview; a suffix match lets an environment named x:environment:preview in (ADR-0637)."
   }
   assert {
     condition     = google_cloud_run_v2_service_iam_member.preview_deployer_run[0].name == "example-preview"
@@ -165,8 +169,8 @@ run "given_defaults_when_planned_then_preview_check_invokes_the_preview_only" {
     error_message = "The preview check gets run.invoker on the preview service only."
   }
   assert {
-    condition     = google_iam_workload_identity_pool_provider.github.attribute_mapping["attribute.preview_check"] == "assertion.workflow_ref == 'example-owner/example-app/.github/workflows/agent-run.yml@refs/heads/main' && assertion.sub == 'repo:example-owner/example-app:environment:preview-check' ? 'yes' : 'no'"
-    error_message = "attribute.preview_check must be yes only for agent-run.yml on main in environment preview-check."
+    condition     = google_iam_workload_identity_pool_provider.github.attribute_mapping["attribute.preview_check"] == "assertion.workflow_ref == 'example-owner/example-app/.github/workflows/agent-run.yml@refs/heads/main' && (assertion.sub == 'repo:example-owner/example-app:environment:preview-check' || assertion.sub == 'repo:example-owner@' + assertion.repository_owner_id + '/example-app@123456789:environment:preview-check') ? 'yes' : 'no'"
+    error_message = "attribute.preview_check must be yes only for agent-run.yml on main in environment preview-check, in either subject format (AI-1316)."
   }
 }
 

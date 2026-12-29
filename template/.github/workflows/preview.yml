@@ -7,7 +7,11 @@ name: Preview
 # URL. Then smoke test it with deploy.yml's checks: the `preview` job fails on a failed check and the
 # comment names the path (AI-889). Then, with the preview-check identity set up, report the preview
 # to the control plane, which may start a preview check of an agent PR's head (AI-879). On close:
-# remove the tag. Forks and Dependabot PRs never run a job, so they never get a GCP credential. Repo variables: docs/features/deploy-caller.md in andy-intelligence.
+# remove the tag. Forks and Dependabot PRs never run a job, so they never get a GCP credential.
+# Both cloud jobs name the `preview` environment, which the control plane's secrets check opens only
+# to a PR that changes no protected path (ADR-0637): the preview deployer accepts no other job. A PR
+# that changes one gets no preview; `preview-scope` sees that first, so the jobs skip, not fail.
+# Repo variables: docs/features/deploy-caller.md in andy-intelligence.
 on:
   pull_request:
     types: [opened, synchronize, reopened, closed]
@@ -28,19 +32,51 @@ env:
   CONTROL_PLANE_URL: https://ai.andybernhagen.com
 
 jobs:
+  # ADR-0637: does the PR change a file the secrets check protects? Then the check would refuse the
+  # `preview` environment, so the jobs below skip instead of failing. No environment, no secrets
+  # and no id-token, so nothing here is worth tampering with: the control plane decides for real.
+  preview-scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]' &&
+      (vars.GCP_PREVIEW_SERVICE != '' || vars.GCP_DEV_PREVIEW_SERVICE != '')
+    outputs:
+      owner: ${{ steps.scope.outputs.owner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - id: scope
+        uses: ./platform/actions/review-owner-check
+        with:
+          mode: scope
+          base-sha: ${{ github.event.pull_request.base.sha }}
+          head-sha: ${{ github.event.pull_request.head.sha }}
+
   # The job id is the PR's check name: `preview` fails when the deploy or its smoke test does (AI-889).
   preview:
+    needs: preview-scope
+    # ADR-0637: the preview deployer federates only from jobs in this environment; the secrets
+    # check opens it only to an open same-repo PR that changes no protected path.
+    environment: preview
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: read
-      id-token: write # OIDC → the preview deployer, which federates only from pull_request runs
+      id-token: write # OIDC → the preview deployer, which federates only from environment preview
       pull-requests: write # the one preview comment
     # Same-repo PRs only, checked before any step: GitHub gives fork runs no id-token anyway, and
     # Dependabot runs get a read-only token, so neither could deploy. Previews are opt-in
     # (project-env `preview_enabled`): without a preview service variable the job skips, not fails.
     if: >-
       github.event.action != 'closed' &&
+      needs.preview-scope.outputs.owner != 'true' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.user.login != 'dependabot[bot]' &&
       (vars.GCP_PREVIEW_SERVICE != '' || vars.GCP_DEV_PREVIEW_SERVICE != '')
@@ -118,6 +154,11 @@ jobs:
           url: ${{ steps.preview.outputs.url }}
 
   remove:
+    needs: preview-scope
+    # ADR-0637: the secrets check approves a closed PR's run here only when it started after the
+    # PR closed (AI-1299), and never when the PR changes a protected path: such a PR got no
+    # preview after that change, and any earlier tag goes when the 10-tag cap trims it.
+    environment: preview
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -125,6 +166,7 @@ jobs:
       pull-requests: write # marks the comment removed
     if: >-
       github.event.action == 'closed' &&
+      needs.preview-scope.outputs.owner != 'true' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.user.login != 'dependabot[bot]' &&
       (vars.GCP_PREVIEW_SERVICE != '' || vars.GCP_DEV_PREVIEW_SERVICE != '')

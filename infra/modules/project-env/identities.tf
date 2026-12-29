@@ -6,7 +6,7 @@
 # | ------------------ | -------------------------------------------------------- | ------------------------------------------- |
 # | <svc>-deploy       | main_deployer_workflows on refs/heads/main               | push to repo <svc>, deploy service <svc>    |
 # |                    |                                                          | (promote set) write the dev repo            |
-# | <svc>-pr-deploy    | pull_request runs of the repo (forks get no OIDC token)  | push to <svc>-preview, deploy that service  |
+# | <svc>-pr-deploy    | pull_request runs in environment preview (ADR-0637)      | push to <svc>-preview, deploy that service  |
 # | <svc>-run          | (Cloud Run service <svc>)                                | logs, traces, runtime_project_roles         |
 # | <svc>-pr-run       | (Cloud Run service <svc>-preview)                        | logs, traces; nothing else                  |
 # | <svc>-pr-check     | agent-run.yml on main, environment preview-check         | invoke <svc>-preview; nothing else          |
@@ -35,8 +35,15 @@ resource "google_iam_workload_identity_pool_provider" "github" {
     "attribute.ref"           = "assertion.ref"
     "attribute.workflow_ref"  = "assertion.workflow_ref"
     # ADR-0386: "yes" only for the one job that declares environment preview-check in
-    # agent-run.yml on main; the preview check's binding accepts nothing else.
-    "attribute.preview_check" = "assertion.workflow_ref == '${var.github_repository}/.github/workflows/agent-run.yml@refs/heads/main' && assertion.sub == 'repo:${var.github_repository}:environment:preview-check' ? 'yes' : 'no'"
+    # agent-run.yml on main; the preview check's binding accepts nothing else. The whole subject
+    # in either GitHub format (AI-1316: repos made after 15 July 2026 get the immutable one).
+    "attribute.preview_check" = "assertion.workflow_ref == '${var.github_repository}/.github/workflows/agent-run.yml@refs/heads/main' && (assertion.sub == 'repo:${var.github_repository}:environment:preview-check' || assertion.sub == 'repo:${local.repo_owner}@' + assertion.repository_owner_id + '/${local.repo_name}@${var.github_repository_id}:environment:preview-check') ? 'yes' : 'no'"
+    # ADR-0637: "yes" only for a pull_request job that names environment preview, which the
+    # control plane's secrets check opens only to PRs that change no protected path. The whole
+    # subject is compared, in both of GitHub's formats (`repo:<owner>/<repo>:…` and the immutable
+    # `repo:<owner>@<owner id>/<repo>@<repo id>:…`, AI-1314), never a suffix: an environment
+    # named `x:environment:preview` (unguarded, created by the PR) must not match.
+    "attribute.preview_deploy" = "assertion.event_name == 'pull_request' && (assertion.sub == 'repo:${var.github_repository}:environment:preview' || assertion.sub == 'repo:${local.repo_owner}@' + assertion.repository_owner_id + '/${local.repo_name}@${var.github_repository_id}:environment:preview') ? 'yes' : 'no'"
   }
 
   # Only tokens minted for this one repo can federate at all; the ID pins it against a deleted
@@ -49,6 +56,8 @@ resource "google_iam_workload_identity_pool_provider" "github" {
 }
 
 locals {
+  repo_owner        = split("/", var.github_repository)[0]
+  repo_name         = split("/", var.github_repository)[1]
   wif_principal_set = "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.github.name}"
 }
 
@@ -128,13 +137,15 @@ resource "google_service_account" "preview_deployer" {
   description  = "pull_request runs of ${var.github_repository}; ${local.preview_name} only (AI-201)"
 }
 
-# Same-repo PRs only: GitHub gives fork pull_request runs no id-token, and the provider's
-# condition refuses any other repo. pull_request_target is a different event_name.
+# ADR-0637: only pull_request jobs in the repo's `preview` environment, so the secrets check
+# decides: a PR that edits preview.yml or another protected path gets no token. Same-repo PRs
+# only: GitHub gives fork pull_request runs no id-token, and the provider's condition refuses any
+# other repo. pull_request_target is a different event_name.
 resource "google_service_account_iam_member" "preview_deployer_wif" {
   count              = local.preview
   service_account_id = google_service_account.preview_deployer[0].name
   role               = "roles/iam.workloadIdentityUser"
-  member             = "${local.wif_principal_set}/attribute.event_name/pull_request"
+  member             = "${local.wif_principal_set}/attribute.preview_deploy/yes"
 }
 
 resource "google_artifact_registry_repository_iam_member" "preview_deployer_push" {
