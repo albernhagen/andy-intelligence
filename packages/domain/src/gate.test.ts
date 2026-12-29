@@ -10,7 +10,9 @@ import {
   outsideDocs,
   protectedFiles,
   type GateFacts,
+  withoutAutopilotKept,
 } from "./gate";
+import { KEPT_UNLESS_AUTOPILOT_PATHS } from "./merge-paths";
 import { revertedPullRequest } from "./gate-service";
 
 const file = (path: string, previousPath: string | null = null) => ({ path, previousPath });
@@ -339,6 +341,46 @@ describe("codeownersGlobs", () => {
     expect(hit("db/schema.sql")).toBe(true);
     expect(hit("apps/secrets/key.ts")).toBe(true);
     expect(hit("apps/web/billing.ts")).toBe(false);
+  });
+});
+
+describe("ADR-0659: CODEOWNERS lines kept only off Autopilot", () => {
+  const owners = codeownersGlobs(
+    readFileSync(fileURLToPath(new URL("../../../.github/CODEOWNERS", import.meta.url)), "utf8"),
+  );
+  const held = (path: string, autopilot: boolean) =>
+    decideGate(
+      facts({ files: { items: [file(path)], complete: true }, codeowners: owners, autopilot }),
+    ).reasons.includes("protected_path");
+
+  it("GivenTheRealCodeowners_WhenFiltered_ThenEveryAutopilotOnlyLineIsDropped", () => {
+    const left = withoutAutopilotKept(owners);
+    for (const p of KEPT_UNLESS_AUTOPILOT_PATHS) {
+      expect(left).not.toContain(p);
+      expect(left).not.toContain(`${p}/**`);
+    }
+    expect(left.length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    "platform/procedures/build.md",
+    "platform/procedures/verify.md",
+    "platform/procedures/sync.md",
+  ])("GivenAutopilot_When%sChanges_ThenOnlyOffAutopilotIsItHeld", (path) => {
+    expect(held(path, true)).toBe(false);
+    expect(held(path, false)).toBe(true);
+  });
+
+  it.each([
+    ".github/workflows/ci.yml",
+    "packages/domain/src/gate.ts",
+    "platform/procedures/security-review.md",
+    "infra/control-plane/main.tf",
+    "AGENTS.md",
+    // The gate's own core still holds the baseline engine (ADR-0329): only the merge rule frees it.
+    "platform/baseline/manifest.json",
+  ])("GivenAutopilot_When%sChanges_ThenItIsStillHeld", (path) => {
+    expect(held(path, true)).toBe(true);
   });
 });
 

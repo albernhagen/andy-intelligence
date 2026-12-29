@@ -112,6 +112,7 @@ describe("waiting merges", () => {
         queue: null,
         evidence: null,
         protectedFiles: [],
+        protectedAsk: { groups: [], more: 0 },
       },
     ]);
     expect(details).toHaveBeenCalledWith("albernhagen/andy-intelligence", 1);
@@ -124,6 +125,11 @@ describe("waiting merges", () => {
     const { merges } = await reader.read();
 
     expect(merges.map((m) => m.protectedFiles)).toEqual([["infra/a.tf", ".github/x.yml"]]);
+    // ADR-0659: grouped by kind, each with what to check.
+    expect(merges[0]!.protectedAsk!.groups.map((g) => [g.kind, g.files])).toEqual([
+      ["workflow", [".github/x.yml"]],
+      ["infra", ["infra/a.tf"]],
+    ]);
   });
 
   it("GivenAPrInItsRepoMergeQueue_WhenRead_ThenItShowsItsPlaceAndWhatTheQueueWaitsFor", async () => {

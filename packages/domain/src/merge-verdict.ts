@@ -10,6 +10,7 @@ import {
   DOCS_ONLY_HIGH_RISK_PATHS,
   HIGH_RISK_PATHS,
   KEPT_PATHS,
+  KEPT_UNLESS_AUTOPILOT_PATHS,
   NPM_CLASS_HIGH_RISK_PATHS,
 } from "./merge-paths";
 
@@ -106,6 +107,11 @@ export interface MergeFacts {
    * lockfile changes aren't high risk. Absent or false for every other PR.
    */
   dependabotNpm?: boolean;
+  /**
+   * ADR-0659: the project's Autopilot is on, so only the short kept list holds the PR
+   * (`keptFiles`). Absent or false: the longer list, as before.
+   */
+  autopilot?: boolean;
 }
 
 export interface MergeVerdict {
@@ -127,6 +133,7 @@ export interface MergeVerdict {
 
 const toRegExps = (globs: readonly string[]) => globs.map(globToRegExp);
 const KEPT = toRegExps(KEPT_PATHS);
+const KEPT_UNLESS_AUTOPILOT = toRegExps(KEPT_UNLESS_AUTOPILOT_PATHS);
 const HIGH_RISK = toRegExps(HIGH_RISK_PATHS);
 const DOCS_ONLY_HIGH_RISK = toRegExps(DOCS_ONLY_HIGH_RISK_PATHS);
 const NPM_CLASS_HIGH_RISK = toRegExps(NPM_CLASS_HIGH_RISK_PATHS);
@@ -141,9 +148,12 @@ const matching = (paths: string[], patterns: RegExp[]) => [
 
 const cap = (paths: string[]) => paths.slice(0, 50).map((p) => p.slice(0, 300));
 
-/** Changed paths on the kept list (ADR-0124 kept kinds). */
-export function keptFiles(files: readonly ChangedFile[]): string[] {
-  return matching(pathsOf(files), KEPT);
+/**
+ * Changed paths on the kept list (ADR-0124 kept kinds). Off Autopilot, or unknown, the longer
+ * list (ADR-0659).
+ */
+export function keptFiles(files: readonly ChangedFile[], autopilot = false): string[] {
+  return matching(pathsOf(files), autopilot ? KEPT : [...KEPT, ...KEPT_UNLESS_AUTOPILOT]);
 }
 
 /** Changed paths on the high-risk list (ADR-0092), with the docs-only rows for docs-only PRs. */
@@ -202,7 +212,7 @@ export function mergeVerdict(
   if (!facts.gateClean) reasons.push("gate_not_clean");
   if (!facts.readyForReview) reasons.push("not_ready_for_review");
   if (!facts.files.complete) reasons.push("files_incomplete");
-  const kept = keptFiles(facts.files.items);
+  const kept = keptFiles(facts.files.items, facts.autopilot === true);
   if (kept.length > 0) reasons.push("kept_path");
   const risky =
     mode === "low-risk" ? highRiskFiles(facts.files.items, facts.dependabotNpm === true) : [];

@@ -16,6 +16,7 @@ import {
 import type { MergeQueue } from "./merge-queue";
 import { readyForAndysMerge } from "./merge-hold-flags";
 import { ANDYS_MERGE_REASONS } from "./merge-verdict";
+import { protectedFileList } from "./protected-file-list";
 import type { MergeEvidenceReader } from "./pr-evidence";
 import { parseReleaseNote } from "./release-note";
 import { ProjectTickets } from "./ticket-snapshots";
@@ -140,6 +141,7 @@ export class WaitingMergesReader {
       queue: await this.queuedAt(ref, queues),
       evidence: await this.evidenceFor(ticket, url, ref),
       protectedFiles: run.protectedFiles,
+      protectedAsk: protectedFileList(run.protectedFiles),
     };
   }
 

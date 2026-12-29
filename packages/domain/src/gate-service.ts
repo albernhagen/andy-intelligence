@@ -399,6 +399,8 @@ export class PullRequestGate {
           run.prFix?.deferral?.headSha === pr.headSha && run.prFix.deferral.tickets.length > 0,
         ),
         readyForReview: ticket.stage === "ready_for_review",
+        // ADR-0659: on Autopilot only the short kept list holds it.
+        autopilot: fresh.autopilot === true,
         // AI-596 (ADR-0219): main's checks, and whether this head fixes a red main.
         ...(await mainFactsFor(this.host, repo, pr, baseSha, head, "gate")),
       },

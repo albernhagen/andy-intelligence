@@ -1,4 +1,4 @@
-# Kept kinds (ADR-0124, narrowed by ADR-0224 and ADR-0296): the paths only Andy merges, in every merge mode. The gate and MCP
+# Kept kinds (ADR-0124, narrowed by ADR-0224, ADR-0296 and ADR-0659): the paths only Andy merges, in every merge mode. The gate and MCP
 # merge_pr refuse them in code (KEPT_PATHS). The `protect-main` ruleset asks for a code owner's
 # review on them, but GitHub does not enforce it here: every PR is authored by the only code
 # owner (AI-380, runbook onboard-a-repo.md §1b). Every other PR needs no approval.
@@ -6,6 +6,9 @@
 # there with no leading `**/`); merge-paths.test.ts fails if they differ. Change both together.
 # Build agents can't edit any path listed here (executor profile), and the gate never
 # auto-merges one (ARCHITECTURE §4.5). No `*` line: it would require approval on every PR.
+
+# ADR-0659: on Autopilot, the baseline engine and lists and the write steps' prompts below
+# (KEPT_UNLESS_AUTOPILOT_PATHS) merge on green checks and both reviews; off it, Andy merges them.
 
 # Who merges.
 **/AGENTS.md @albernhagen

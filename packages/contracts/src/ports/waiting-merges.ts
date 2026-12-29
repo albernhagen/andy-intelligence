@@ -117,6 +117,27 @@ export const WaitingMerge = z.object({
    * build's agent task, capped. The card groups them with `protectedFileList`.
    */
   protectedFiles: z.array(z.string().max(300)).max(50).default([]),
+  /**
+   * ADR-0659: `protectedFiles` grouped by kind, each kind with what it controls and what Andy
+   * checks (the domain's `protectedFileList`), so every surface asks the same question. Absent
+   * only from a reader older than ADR-0659.
+   */
+  protectedAsk: z
+    .object({
+      groups: z
+        .array(
+          z.object({
+            kind: z.string().max(40),
+            label: z.string().max(80),
+            controls: z.string().max(300),
+            check: z.string().max(300),
+            files: z.array(z.string().max(300)).max(50),
+          }),
+        )
+        .max(20),
+      more: z.number().int().nonnegative(),
+    })
+    .optional(),
 });
 export type WaitingMerge = z.infer<typeof WaitingMerge>;
 
