@@ -158,6 +158,32 @@ describe("alert push endpoint", () => {
     expect(await tickets()).toHaveLength(0);
   });
 
+  it("GivenAStrangerUsedItsRateLimit_WhenTheProjectsIdentityPosts_ThenNotRateLimited", async () => {
+    const stranger = await sign({ ...who, email: "x-push@other-proj.iam.gserviceaccount.com" });
+    for (let i = 0; i < ALERT_PUSH_RATE_LIMIT; i += 1) {
+      expect((await post(push(incident()), stranger)).status).toBe(403);
+    }
+    expect((await post(push(incident()), stranger)).status).toBe(429);
+    expect((await post(push(incident()))).status).toBe(200);
+    expect(await tickets()).toHaveLength(1);
+  });
+
+  it("GivenAnotherDeliveryIsOpeningTheTicket_WhenPosted_Then503SoPubSubRedelivers", async () => {
+    const app = new Hono<AuthEnv>();
+    registerAlertPush(app, {
+      verify: async () => IDENTITY,
+      tracker,
+      alerts: { received: async () => "busy" },
+    });
+    const res = await app.request(ALERT_PUSH_PATH, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer t" },
+      body: JSON.stringify(push(incident())),
+    });
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ outcome: "busy" });
+  });
+
   it("GivenARepeatAndAClose_WhenPosted_ThenCommentsOnTheOneTicket", async () => {
     await post(push(incident()));
     expect(await (await post(push(incident()))).json()).toEqual({ outcome: "commented" });

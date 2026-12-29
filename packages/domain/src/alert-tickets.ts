@@ -219,9 +219,11 @@ export class AlertTickets {
       case "reserved":
         return this.create(project, incident, policy, claim.at, claim.lastUnderCap);
       case "capped":
+        // Dropped on purpose (ADR-0657): the push is acked, and no ticket opens later for it.
         log("WARNING", "alert ticket capped", fields);
         return "capped";
       case "busy":
+        log("INFO", "alert ticket busy: another delivery is opening it", fields);
         return "busy";
       case "none":
         return "ignored";

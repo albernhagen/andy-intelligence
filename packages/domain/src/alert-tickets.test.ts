@@ -105,6 +105,78 @@ describe("AlertTickets", () => {
     expect(await all()).toHaveLength(2);
   });
 
+  it.each(["done", "cancelled"] as const)(
+    "GivenTheTicketMovedTo%s_WhenThePolicyFiresAgain_ThenANewTicket",
+    async (to) => {
+      await alerts.received(project, incident());
+      const first = (await all())[0]!;
+      await tracker.updateTicket(
+        project.id,
+        first.id,
+        { stage: { to, forced: true, reason: null } },
+        "system",
+      );
+      expect(await alerts.received(project, incident())).toBe("created");
+      expect(await all()).toHaveLength(2);
+    },
+  );
+
+  it("GivenTheTicketCanNoLongerBeRead_WhenThePolicyFiresAgain_ThenANewTicket", async () => {
+    await alerts.received(project, incident());
+    vi.spyOn(tracker, "getTicket").mockResolvedValueOnce(null);
+    expect(await alerts.received(project, incident())).toBe("created");
+    expect(await all()).toHaveLength(2);
+  });
+
+  it("GivenTheTicketIsOpen_WhenThePolicyFiresAgain_ThenACommentNotASecondTicket", async () => {
+    await alerts.received(project, incident());
+    const first = (await all())[0]!;
+    await tracker.updateTicket(
+      project.id,
+      first.id,
+      { stage: { to: "in_progress", forced: true, reason: null } },
+      "system",
+    );
+    expect(await alerts.received(project, incident())).toBe("commented");
+    expect(await all()).toHaveLength(1);
+  });
+
+  it("GivenTheTicketClosesAfterTheRead_WhenTheClaimRuns_ThenTheNewerTicketStillHoldsThePolicy", async () => {
+    // The pre-read saw ticket A ended, but the ledger already points at a newer open ticket B.
+    await alerts.received(project, incident());
+    const a = (await all())[0]!;
+    await tracker.updateTicket(project.id, a.id, { fields: { archived: true } }, "system");
+    const realGet = ledger.get.bind(ledger);
+    vi.spyOn(ledger, "get").mockImplementationOnce(async (id) => {
+      const before = await realGet(id);
+      // Another delivery opens ticket B between this read and the claim.
+      expect(
+        await new AlertTickets({ ledger, tracker, tickets, now: () => new Date(clock) }).received(
+          project,
+          incident(),
+        ),
+      ).toBe("created");
+      return before;
+    });
+    expect(await alerts.received(project, incident())).toBe("commented");
+    expect(await all()).toHaveLength(2);
+  });
+
+  it("GivenAFreshReservation_WhenARepeatArrives_ThenBusyAndNoTicket", async () => {
+    await ledger.update(project.id, () => ({
+      state: {
+        records: [
+          { policy: "api 5xx", ticketId: null, ticketKey: null, at: new Date(clock).toISOString() },
+        ],
+      },
+      result: null,
+    }));
+    expect(await alerts.received(project, incident())).toBe("busy");
+    expect(await all()).toHaveLength(0);
+    clock += 10 * 60_000;
+    expect(await alerts.received(project, incident())).toBe("created");
+  });
+
   it("GivenTwoDeliveriesAtOnce_WhenBothArrive_ThenAtMostOneTicket", async () => {
     const outcomes = await Promise.all([
       alerts.received(project, incident()),

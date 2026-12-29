@@ -10,7 +10,7 @@ import type { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
 import type { AuthEnv } from "./auth";
-import { FixedWindowLimiter } from "./mcp/rate-limit";
+import { KeyedWindowLimiter } from "./mcp/rate-limit";
 import type { RouteModule } from "./services";
 import { GOOGLE_ISSUERS } from "./watchdog";
 
@@ -23,8 +23,10 @@ import { GOOGLE_ISSUERS } from "./watchdog";
  */
 
 export const ALERT_PUSH_PATH = "/alerts/incidents";
-/** Verified pushes per instance per minute (max 2 instances; ADR-0028). */
+/** Verified pushes per caller email per instance per minute (max 2 instances; ADR-0028). */
 export const ALERT_PUSH_RATE_LIMIT = 30;
+/** Caller emails whose counts each instance keeps; a new one drops the oldest. */
+const ALERT_PUSH_KEPT_CALLERS = 100;
 const GOOGLE_JWKS = "https://www.googleapis.com/oauth2/v3/certs";
 
 /** The verified service account email of a Google ID token for `audience`; throws otherwise. */
@@ -81,7 +83,14 @@ export interface AlertPushDeps {
 
 export function registerAlertPush(app: Hono<AuthEnv>, deps: AlertPushDeps): void {
   const now = deps.now ?? (() => new Date());
-  const limiter = new FixedWindowLimiter(ALERT_PUSH_RATE_LIMIT, 60_000, () => now().getTime());
+  // Keyed by the verified email: any Google service account can mint a token for this audience,
+  // so one shared count would let a stranger's calls starve a project's real pushes.
+  const limiter = new KeyedWindowLimiter(
+    ALERT_PUSH_RATE_LIMIT,
+    60_000,
+    ALERT_PUSH_KEPT_CALLERS,
+    () => now().getTime(),
+  );
   const limit = bodyLimit({
     maxSize: ALERT_PUSH_MAX_BYTES,
     onError: (c) => c.json({ error: "request body too large" }, 413),
@@ -98,7 +107,7 @@ export function registerAlertPush(app: Hono<AuthEnv>, deps: AlertPushDeps): void
       return c.json({ error: "unauthenticated" }, 401);
     }
     // After verification, so unauthenticated floods can't use up the cap.
-    if (!limiter.tryTake()) return c.json({ error: "rate limited" }, 429);
+    if (!limiter.tryTake(email)) return c.json({ error: "rate limited" }, 429);
     const incident = decodeAlertPush(await c.req.json().catch(() => null));
     if (!incident) return c.json({ error: "invalid request" }, 400);
     const project = projectForAlertIdentity(await deps.tracker.listProjects(), email);
@@ -107,6 +116,9 @@ export function registerAlertPush(app: Hono<AuthEnv>, deps: AlertPushDeps): void
       return c.json({ error: "forbidden" }, 403);
     }
     const outcome: AlertOutcome = await deps.alerts.received(project, incident);
+    // Busy: another delivery is opening this policy's ticket. 503 makes Pub/Sub redeliver, so the
+    // incident still lands (as a comment) if that create fails.
+    if (outcome === "busy") return c.json({ outcome }, 503);
     return c.json({ outcome }, 200);
   });
 }
