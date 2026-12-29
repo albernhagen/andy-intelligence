@@ -895,13 +895,6 @@ resource "google_pubsub_topic" "budget" {
   depends_on                 = [google_project_service.apis]
 }
 
-# Cloud Billing publishes budget status as this Google-managed identity.
-resource "google_pubsub_topic_iam_member" "billing_publishes" {
-  topic  = google_pubsub_topic.budget.id
-  role   = "roles/pubsub.publisher"
-  member = "serviceAccount:billing-budget-alert@system.gserviceaccount.com"
-}
-
 resource "google_pubsub_subscription" "budget_push" {
   name  = "budget-notifications-to-api"
   topic = google_pubsub_topic.budget.id

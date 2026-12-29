@@ -89,16 +89,25 @@ resource "google_billing_budget" "control_plane" {
     disable_default_iam_recipients = false
   }
 
-  depends_on = [google_project_service.billingbudgets]
+  depends_on = [google_project_service.billingbudgets, google_pubsub_topic_iam_member.billing_publishes]
 }
 
 # ── Budget status topic (AI-1351) ─────────────────────────────────────────────
-# Always on. infra/control-plane owns the topic `budget-notifications`, Cloud Billing's publisher
-# grant on it and the Pub/Sub API, and pushes it to the API (hosting cost on Insights → Spend);
-# the opt-in kill switch (kill-switch.tf) also triggers on it. terraform-apply.yml applies
-# infra/control-plane before this root, so the topic exists when the budget names it.
+# Always on. infra/control-plane owns the topic `budget-notifications` and the Pub/Sub API, and
+# pushes it to the API (hosting cost on Insights → Spend); the opt-in kill switch
+# (kill-switch.tf) also triggers on it.
 locals {
   budget_topic = "projects/${var.project_id}/topics/budget-notifications"
+}
+
+# Cloud Billing publishes budget status as this Google-managed identity. The grant lives here,
+# not with the topic: an access change sends this root to terraform-apply.yml's approval lane,
+# which applies infra/control-plane (the topic) first. In the auto lane the budget would apply
+# before the topic exists.
+resource "google_pubsub_topic_iam_member" "billing_publishes" {
+  topic  = local.budget_topic
+  role   = "roles/pubsub.publisher"
+  member = "serviceAccount:billing-budget-alert@system.gserviceaccount.com"
 }
 
 # One budget (and opt-in kill switch) per managed project environment (AI-162: M6.14).

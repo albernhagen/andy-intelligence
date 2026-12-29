@@ -22,5 +22,5 @@ Reading cost from the Billing API would need a billing-account role for the runt
 ## Consequences
 
 - New entry point: `/jobs/budget-notification` (internet-reachable; OIDC-checked; ≤ 30 calls an hour per instance; 16 KB body; stores three numbers). R-AI-1351.
-- `infra/control-plane` owns the topic, Cloud Billing's publisher grant and the subscription; `infra/billing` names the topic by its id. `terraform-apply.yml` applies `infra/control-plane` first, so the topic exists when the budget names it.
+- `infra/control-plane` owns the topic and the subscription; `infra/billing` names the topic by its id and holds Cloud Billing's publisher grant. The grant is an access change, so both roots apply in `terraform-apply.yml`'s approval run, `infra/control-plane` first, and the topic exists when the budget names it.
 - A rollback reaches the newest 10 images, or 7 days back if more.
