@@ -39,7 +39,8 @@ import { isSessionHeld } from "./worker";
  *   sweep works that PR), so it is flagged on its PR; one blocked by a platform bug its red
  *   update PR filed records that it waits on it and stays out of Needs-you.
  *
- * At the daily start cap a stall just waits for the next check (AI-1333). When no step fits or
+ * At the daily start cap a stall just waits for the next check, with a WARN log (AI-1333); a cut
+ * acted-stalls read can't be counted, so it files or flags. When no step fits or
  * the start is refused, it files or
  * reuses a platform fix with the evidence (`PlatformFixes.stalled`: same dedupe and daily cap)
  * and the ticket waits on it. Past that fix cap it flags the ticket Needs-you with the plan in the
@@ -144,6 +145,7 @@ export class StallRepair {
     const now = this.deps.now();
     let open: Stall[];
     let startsToday: number;
+    let cut: boolean;
     try {
       const since = new Date(now.getTime() - DAY_MS).toISOString();
       const [stalls, acted] = await Promise.all([
@@ -152,10 +154,10 @@ export class StallRepair {
       ]);
       open = stalls;
       // A read cut at its cap can't rule out more starts: count the day as used (fail closed).
-      startsToday =
-        acted.length >= STALL_ACTED_READ_MAX
-          ? STALL_STARTS_DAILY_CAP
-          : acted.filter((s) => s.action?.kind === "started").length;
+      cut = acted.length >= STALL_ACTED_READ_MAX;
+      startsToday = cut
+        ? STALL_STARTS_DAILY_CAP
+        : acted.filter((s) => s.action?.kind === "started").length;
     } catch (err) {
       log("ERROR", "stall repair read failed", { projectId: project.id, error: errorText(err) });
       return [];
@@ -174,7 +176,7 @@ export class StallRepair {
         const action = await this.repair(
           project,
           stall,
-          startsToday < STALL_STARTS_DAILY_CAP,
+          startsToday < STALL_STARTS_DAILY_CAP ? null : cut ? "cut" : "cap",
           () => {
             made.tried = true;
           },
@@ -207,7 +209,7 @@ export class StallRepair {
   private async repair(
     project: Project,
     recorded: Stall,
-    mayStart: boolean,
+    blocked: "cap" | "cut" | null,
     tried: () => void,
   ): Promise<StallAction | null> {
     const at = this.deps.now();
@@ -242,10 +244,19 @@ export class StallRepair {
       // Andy gets the flag at once, with the move out of the stage as its action.
       why = "no automatic step fits a ticket in this stage with no PR";
       return this.flag(ticket, stall, step, why, action);
-    } else if (!mayStart) {
+    } else if (blocked === "cap") {
       // The daily start cap clears on its own as starts age out of the 24 hours: no platform fix
       // can change that, so nothing is recorded and the next check tries again (AI-1333).
+      log("WARNING", "stall start waits: daily cap reached", {
+        projectId: project.id,
+        ticket: stall.ticketKey,
+        cap: STALL_STARTS_DAILY_CAP,
+      });
       return null;
+    } else if (blocked === "cut") {
+      // The acted-stalls read was cut, so the day's starts can't be counted and may never clear:
+      // someone must see it, so it files or flags as before.
+      why = `the day's automatic starts can't be counted (over ${STALL_ACTED_READ_MAX} acted stalls)`;
     } else {
       const started = action("started", step, `Started its ${STEP_WORDS[step]}: nothing moved it.`);
       await this.deps.stalls.setAction(project.id, stall.ticketId, started);

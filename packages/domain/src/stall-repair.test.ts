@@ -471,8 +471,8 @@ describe("stall repair", () => {
     await stalled([found(t)]);
     await repair.project(await project());
     expect(start).not.toHaveBeenCalled();
-    expect(await actionOf(t)).toBeNull();
-    expect(fileFix).not.toHaveBeenCalled();
+    expect(await actionOf(t)).toMatchObject({ kind: "filed" });
+    expect((fileFix.mock.calls[0]![1] as { why: string }).why).toContain("can't be counted");
   });
 
   it("GivenAStallInItsCooldown_WhenRepairedAgain_ThenNothingMoreStarts", async () => {
