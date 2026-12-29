@@ -177,7 +177,7 @@ describe("card markers keep a word beside their colour (design-status-markers.md
     const ticket = {
       ...made,
       stage: "ready" as const,
-      touches: [".github/workflows/ci.yml", "README.md"],
+      touches: [".github/dependabot.yml", "README.md"],
     };
     const props = {
       openQuestions: 0,
@@ -194,7 +194,7 @@ describe("card markers keep a word beside their colour (design-status-markers.md
       <Markers ticket={ticket} worker="agent" deniedHold={deniedHold(ticket, null)} {...props} />,
     );
     const badge = screen.getByText("Can't auto-build yet");
-    expect(badge.getAttribute("title")).toContain(".github/workflows/ci.yml");
+    expect(badge.getAttribute("title")).toContain(".github/dependabot.yml");
     unmount();
     // Its epic's pick of the agent builds it, so there's nothing to say.
     expect(deniedHold(ticket, { overrides: { assignee: "agent" } })).toBeNull();
