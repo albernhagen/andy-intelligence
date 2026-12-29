@@ -245,6 +245,8 @@ function previousAttemptAdvice(previous: PreviousAttempt): string {
         return "It changed a protected path, which no agent build may change: leave that path out; don't retry the same change.";
       if (/publish job cancelled/i.test(previous.evidence ?? ""))
         return "Its publish step was cancelled by the platform; nothing was refused and its result was fine: redo the change normally.";
+      if (/git push failed/i.test(previous.evidence ?? ""))
+        return "Its push was refused by the remote and nothing was wrong with its result: start from the latest default branch and redo the change.";
       return "Its result didn't match the result schema: return output that matches it exactly.";
     default:
       return "Find why it failed from what it reported, and do that part differently.";
