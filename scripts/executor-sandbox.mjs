@@ -52,7 +52,12 @@ export function checkRunProblem(messages, command) {
     String(c ?? "")
       .trim()
       .replace(/[ \t]+/g, " ");
-  if (norm(use.input?.command) !== norm(command)) return "the check ran a different command";
+  const ran = norm(use.input?.command);
+  if (ran !== norm(command)) {
+    // AI-1355: what ran (its start, on one line) names the slip in the task's reason.
+    const shown = ran.length > 120 ? `${ran.slice(0, 119)}…` : ran;
+    return `the check ran a different command: ${JSON.stringify(shown)}`;
+  }
   const result = blocks(messages, "user").find(
     (b) => b.type === "tool_result" && b.tool_use_id === use.id,
   );

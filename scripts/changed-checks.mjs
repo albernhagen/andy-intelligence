@@ -14,7 +14,14 @@
 // (the self-review re-run); `--dry-run` prints the plan as JSON and runs nothing.
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import {
+  accessSync,
+  constants,
+  lstatSync,
+  readFileSync,
+  readdirSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -204,8 +211,38 @@ export function parseNameStatus(text) {
 export const hidesChanges = (lsFilesV) => /^(S|[a-z]) /m.test(lsFilesV);
 
 /**
- * Files changed between `base` and the working tree, untracked ones included; null if git fails
- * or the index hides a file from diff.
+ * True when an untracked entry is a placeholder Claude Code's sandbox binds at a protected path
+ * the repo lacks (`.bash_profile`, `.vscode`, ...; AI-1355): `stat` (its lstat, or null) shows a
+ * device rather than a file or symlink, or an empty file the task can't read. Not a change.
+ */
+export function sandboxPlaceholder(stat, readable) {
+  if (!stat) return false;
+  if (!stat.isFile()) return !stat.isSymbolicLink();
+  return stat.size === 0 && !readable;
+}
+
+function isPlaceholder(root, file) {
+  const full = path.join(root, file);
+  let stat;
+  try {
+    stat = lstatSync(full);
+  } catch {
+    return false;
+  }
+  let readable = true;
+  if (stat.isFile() && stat.size === 0) {
+    try {
+      accessSync(full, constants.R_OK);
+    } catch {
+      readable = false;
+    }
+  }
+  return sandboxPlaceholder(stat, readable);
+}
+
+/**
+ * Files changed between `base` and the working tree, untracked ones included (sandbox
+ * placeholders left out); null if git fails or the index hides a file from diff.
  */
 export function changedFiles(root, base) {
   const flags = git(root, ["ls-files", "-v"]);
@@ -216,7 +253,8 @@ export function changedFiles(root, base) {
   const changes = parseNameStatus(diff);
   const seen = new Set(changes.map((c) => c.file));
   for (const file of untracked.split("\0")) {
-    if (file !== "" && !seen.has(file)) changes.push({ status: "A", file });
+    if (file !== "" && !seen.has(file) && !isPlaceholder(root, file))
+      changes.push({ status: "A", file });
   }
   return changes;
 }
