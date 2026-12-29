@@ -194,6 +194,26 @@ function capModels(
   return Object.fromEntries(all.filter((m) => !drop.has(m.id)).map((m) => [m.id, m]));
 }
 
+/**
+ * The price the spend gate reserves for a model id or alias. A list price is used as is. A price
+ * the refresh copied (`priceFrom` set) is raised, field by field, to the highest price of any
+ * model in the catalog of the same family (ADR-0642), so a pricier successor can't slip past the
+ * spend caps while nobody confirms it. Null when the catalog can't price it.
+ */
+export function reservePrice(catalog: ModelCatalog, model: string): ModelPrice | null {
+  const id = aliasModel(catalog, model) ?? model;
+  const own = Object.hasOwn(catalog.models, id) ? catalog.models[id] : undefined;
+  if (!own) return null;
+  const family = claudeVersion(id)?.family;
+  if (!own.priceFrom || !family) return own.price;
+  const max = { ...own.price };
+  for (const m of Object.values(catalog.models)) {
+    if (claudeVersion(m.id)?.family !== family) continue;
+    for (const k of Object.keys(max) as (keyof ModelPrice)[]) max[k] = Math.max(max[k], m.price[k]);
+  }
+  return max;
+}
+
 /** The catalog with `id`'s price set by Andy (a correction): no longer copied. Null if unknown. */
 export function setPrice(catalog: ModelCatalog, id: string, p: ModelPrice): ModelCatalog | null {
   const model = Object.hasOwn(catalog.models, id) ? catalog.models[id] : undefined;

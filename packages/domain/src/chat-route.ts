@@ -8,7 +8,7 @@ import {
   type RunStep,
   stepTierOf,
 } from "@andy/contracts";
-import { aliasModel, catalogPrice, DEFAULT_MODEL_CATALOG } from "./model-catalog";
+import { aliasModel, catalogPrice, DEFAULT_MODEL_CATALOG, reservePrice } from "./model-catalog";
 import type { EffectiveRouting } from "./route-resolver";
 import { effortProblem, isClaudeModel } from "./routing-rules";
 import type { SpendPrices } from "./spend-gate";
@@ -105,14 +105,17 @@ function chatModelAndEffort(
   return { model: CHAT_MODEL_BY_TIER[tier] };
 }
 
-/** Prices for `claude-api` routes from the catalog; every other provider is left to `fallback`. */
+/**
+ * Prices for `claude-api` routes from the catalog; every other provider is left to `fallback`. A
+ * copied price is reserved at its family's highest known price (`reservePrice`, ADR-0642).
+ */
 export function withClaudeApiPrices(
   fallback: SpendPrices,
   catalog: () => Promise<ModelCatalog> = async () => DEFAULT_MODEL_CATALOG,
 ): SpendPrices {
   return async (route) => {
     if (route.provider !== "claude-api") return fallback(route);
-    const price = catalogPrice(await catalog(), route.model);
+    const price = reservePrice(await catalog(), route.model);
     return price ? pricedModelOf(price) : null;
   };
 }

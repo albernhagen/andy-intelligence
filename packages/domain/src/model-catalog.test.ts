@@ -15,6 +15,7 @@ import {
   DEFAULT_MODEL_CATALOG,
   mergeCatalog,
   refreshCatalog,
+  reservePrice,
   setPrice,
 } from "./model-catalog";
 import { MODEL_CATALOG_ENTITY, ModelCatalogService } from "./model-catalog-service";
@@ -217,13 +218,23 @@ describe("catalog readers", () => {
     expect(chatModelFor("strong", routing("claude-fable-5-2"), moved)).toBe("claude-fable-5-2");
   });
 
-  it("GivenACopiedPrice_ThenTheSpendGateUsesItAsIs", async () => {
+  it("GivenACopiedPrice_ThenTheSpendGateReservesTheFamilysHighest_UntilAListPriceComes", async () => {
     const prices = withClaudeApiPrices(
       async () => null,
       async () => moved,
     );
     const route = { harness: "direct", provider: "claude-api", model: "fable" } as const;
-    expect(await prices(route)).toMatchObject({ priceInPerMTokUsd: 8, priceOutPerMTokUsd: 40 });
+    // Fable 5.1 ($10 / $50) is the family's priciest known model.
+    expect(await prices(route)).toMatchObject({ priceInPerMTokUsd: 10, priceOutPerMTokUsd: 50 });
+    expect(reservePrice(moved, "claude-fable-5-3")?.cacheWriteUsdPerMTok).toBe(12.5);
+    const listed = setPrice(moved, "claude-fable-5-3", moved.models["claude-fable-5-3"]!.price)!;
+    const after = withClaudeApiPrices(
+      async () => null,
+      async () => listed,
+    );
+    expect(await after(route)).toMatchObject({ priceInPerMTokUsd: 8, priceOutPerMTokUsd: 40 });
+    expect(reservePrice(moved, "claude-opus-5-5")).toEqual(moved.models["claude-opus-5-5"]!.price);
+    expect(reservePrice(moved, "nope")).toBeNull();
   });
 
   it("GivenTheCatalog_ThenSpendPricesAndCostRatesFollowIt", async () => {
@@ -232,8 +243,8 @@ describe("catalog readers", () => {
       async () => moved,
     );
     expect(
-      await prices({ harness: "direct", provider: "claude-api", model: "claude-fable-5-3" }),
-    ).toMatchObject({ priceInPerMTokUsd: 8, priceOutPerMTokUsd: 40 });
+      await prices({ harness: "direct", provider: "claude-api", model: "claude-opus-5-5" }),
+    ).toMatchObject({ priceInPerMTokUsd: 4, priceOutPerMTokUsd: 20 });
     const usage = {
       inputTokens: 1_000_000,
       outputTokens: 0,
