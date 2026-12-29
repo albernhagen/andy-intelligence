@@ -20,6 +20,11 @@ export const AGENT_TOKEN_ENVIRONMENT = "agent";
 export const REVIEW_TOKEN_ENVIRONMENT = "review";
 /** The environment preview checks read their token from (ADR-0386), when a repo has one. */
 export const PREVIEW_TOKEN_ENVIRONMENT = "preview-check";
+/**
+ * AI-1299 (ADR-0636): the environment PR previews deploy from. It holds no token (not in
+ * `AGENT_TOKEN_ENVIRONMENTS`); new-project setup creates it empty with the secrets check as its rule.
+ */
+export const PREVIEW_DEPLOY_ENVIRONMENT = "preview";
 /** Every environment the sync writes the token to, when the repo has it (AI-1268). */
 export const AGENT_TOKEN_ENVIRONMENTS = [
   AGENT_TOKEN_ENVIRONMENT,

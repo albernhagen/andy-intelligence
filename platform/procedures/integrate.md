@@ -18,7 +18,7 @@ Procedure for the integrate step (AI-857, ADR-0352). When every ticket of an epi
 | Input              | What                                                                                        |
 | ------------------ | ------------------------------------------------------------------------------------------- |
 | `<integrate-data>` | `project`, `epic` (key and title), `tickets` (the merged ones: key and title), `e2eCommand` |
-| Working tree       | The project's repo at the latest default branch; read-only for you                          |
+| Working tree       | The project's repo at the latest default branch; never change it                            |
 
 ## Steps
 

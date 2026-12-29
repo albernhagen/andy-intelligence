@@ -1,4 +1,10 @@
-import type { CodeHost, CommitRange, PullRequest, WorkflowRun } from "@andy/contracts";
+import {
+  PREVIEW_DEPLOY_ENVIRONMENT,
+  type CodeHost,
+  type CommitRange,
+  type PullRequest,
+  type WorkflowRun,
+} from "@andy/contracts";
 import { globToRegExp } from "./gate";
 
 /**
@@ -6,8 +12,9 @@ import { globToRegExp } from "./gate";
  * control plane answers; the answer decides whether the job may read that environment's secrets.
  * It approves only a run whose files nobody could have changed without Andy's merge in a way that
  * matters: a run on the default branch's own commits, or a run on an open, same-repo PR into the
- * default branch whose changes touch no file a gated job runs (`SECRETS_CHECK_PATHS`). Every
- * other case, and every failed or partial read, refuses.
+ * default branch whose changes touch no file a gated job runs (`SECRETS_CHECK_PATHS`). In
+ * `preview` only, a closed PR's close run passes on the same terms (AI-1299). Every other case, and
+ * every failed or partial read, refuses.
  *
  * The changed files come from a compare of the default branch with the run's own commit, not from
  * the PR's file list: that list follows the PR's head, which can move while the gate reads it.
@@ -38,10 +45,24 @@ export const SECRETS_CHECK_PATHS = [
  * environment (AI-1311), which hold only the model credential, and this repo's
  * `plan` environment (AI-1280), which holds the read-only Terraform plan identity and the plan's
  * variable secrets. Every same-repo PR got those before; the rule only takes them away from a PR
- * that changes a workflow. Any other environment that lists the App (deploy credentials, say) is
- * refused, so it can't inherit this rule.
+ * that changes a workflow. AI-1299 (ADR-0636): `preview`, the environment PR previews deploy
+ * from, created empty in managed repos. Any other environment that lists the App (production
+ * deploy credentials, say) is refused, so it can't inherit this rule.
  */
-export const GATED_ENVIRONMENTS = ["agent", "review", "preview-check", "plan"];
+export const GATED_ENVIRONMENTS = [
+  "agent",
+  "review",
+  "preview-check",
+  "plan",
+  PREVIEW_DEPLOY_ENVIRONMENT,
+];
+
+/**
+ * AI-1299: the trigger of a PR's close run. GitHub's run data names only `pull_request`, not the
+ * action, so a closed PR's run counts as its close run only when it was created after the PR
+ * closed (a re-run keeps its creation time, so a run from before the close stays refused).
+ */
+export const CLOSED_PR_TRIGGER = "pull_request";
 
 /** Triggers whose run on the default branch uses only that branch's own files. */
 export const DEFAULT_BRANCH_TRIGGERS = ["push", "workflow_dispatch", "schedule"];
@@ -85,10 +106,30 @@ function judgeDefaultBranchRun(facts: RunGateFacts): RunGateDecision {
   return { approved: true, reason: "The run uses the default branch's own files." };
 }
 
+/**
+ * AI-1299: a closed PR's run passes only in `preview` (so the preview's cleanup runs), only for a
+ * `pull_request` run created at or after the PR closed. Null: it may go on to the other checks.
+ */
+function judgeClosedPr(facts: RunGateFacts, pr: PullRequest): RunGateDecision | null {
+  const { run } = facts;
+  const closed = refuse(`PR #${pr.number} isn't open.`);
+  if (facts.environment !== PREVIEW_DEPLOY_ENVIRONMENT) return closed;
+  if (run.trigger !== CLOSED_PR_TRIGGER) return closed;
+  const closedAt = Date.parse(pr.closedAt ?? "");
+  const createdAt = Date.parse(run.createdAt ?? "");
+  if (Number.isNaN(closedAt) || Number.isNaN(createdAt) || createdAt < closedAt) {
+    return refuse(`PR #${pr.number} isn't open, and the run didn't start after it closed.`);
+  }
+  return null;
+}
+
 function judgePr(facts: RunGateFacts, pr: PullRequest): RunGateDecision | null {
   const { run } = facts;
   if (pr.fromFork) return refuse(`PR #${pr.number} comes from a fork.`);
-  if (pr.state !== "open") return refuse(`PR #${pr.number} isn't open.`);
+  if (pr.state !== "open") {
+    const refused = judgeClosedPr(facts, pr);
+    if (refused) return refused;
+  }
   if (!pr.intoDefaultBranch || pr.baseRef !== facts.defaultBranch)
     return refuse(`PR #${pr.number} doesn't target the default branch.`);
   if (pr.headSha !== run.headSha || pr.headRef !== run.headBranch)

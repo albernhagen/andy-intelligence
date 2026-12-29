@@ -7,10 +7,10 @@ When every ticket of an epic has merged, the system starts one integrator task o
 - **Skipped:** no e2e command set, builds off, or one already running for the epic. Logged as `integrator skipped` (component `runs`).
 - **On fail** (AI-858, ADR-0367): one bug ticket per cause in the epic's Backlog, "E2E fails: <tests>", with the log and the run's link; at most 10. The epic can't close until a later run passes (moving it to Done is refused with the run's link; you can force it once its tickets are Done); that run starts when the bug tickets merge.
 - **On pass:** the epic is marked Done, even one waiting for your check.
-- **Limits:** read-only, 30 turns, 45 minutes, never retried. A failed task flags the epic Needs-you with its reason.
+- **Limits:** no edit tools, 30 turns, 45 minutes, never retried. A failed task flags the epic Needs-you with its reason.
 
-**How it works:** when an epic's last ticket reaches Done, the API starts one read-only integrator agent task. It runs the project's `e2eCommand` on the default branch and comments the result on the epic.
+**How it works:** when an epic's last ticket reaches Done, the API starts one integrator agent task. It runs the project's `e2eCommand` on the default branch and comments the result on the epic. The command runs in the same sandbox as a build (AI-1307, ADR-0638): no network but the package registries, no credentials, nothing pushed. The executor checks the command again before the task starts and installs dependencies as for a build.
 
 **How to use:** set the project's E2E command (Project settings → Defaults, or MCP `set_setting` `e2eCommand`); nothing else to do.
 
-**Not yet:** the executor gives the `integrate` step no shell until its profile and workflow list it (kept paths, Andy's change), so for now each task reports "didn't run" with a `missing_tool` blocker.
+**Limits of the sandbox:** the e2e command can't download anything but packages from the registries, so a suite that fetches browsers or calls other hosts during the run fails. The task then reports "didn't run" with a blocker naming what was missing, rather than opening bug tickets.

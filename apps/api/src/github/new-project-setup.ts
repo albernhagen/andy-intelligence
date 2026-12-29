@@ -1,5 +1,6 @@
 import {
   AGENT_TOKEN_ENVIRONMENT,
+  PREVIEW_DEPLOY_ENVIRONMENT,
   PREVIEW_TOKEN_ENVIRONMENT,
   REVIEW_TOKEN_ENVIRONMENT,
   type CodeHost,
@@ -15,7 +16,7 @@ import { ROLLOUT_DEADLINE_MS, SettingsRollout } from "./settings-rollout";
  * A new project's repo setup when its platform files PR merges (AI-564, ADR-0216): the App applies the
  * platform GitHub settings (rulesets, Actions permissions with reusable workflows, labels,
  * security) and creates the `agent` environment, deployment branches `main` only, and the empty
- * `review` environment (AI-1268), so Andy runs
+ * `review` (AI-1268) and `preview` (AI-1299) environments, so Andy runs
  * neither `apply` nor `token`. The agent token sync (AI-565) then writes the environment's secret.
  * A refusal flags one Needs-you ticket per project naming the missing permission and where it is
  * granted; the next platform files PR merge retries while it is open, and closes it once all is set.
@@ -30,10 +31,15 @@ export const setupNeedsYouTitle = (repo: string) => `New repo setup not finished
 const CLOSED = new Set(["done", "cancelled"]);
 const ENV = `environments/${AGENT_TOKEN_ENVIRONMENT}`;
 const POLICIES = `${ENV}/deployment-branch-policies`;
-/** AI-1268 (ADR-0608): the review jobs' environment, created empty (any branch, no rule). */
-const REVIEW_ENV = `environments/${REVIEW_TOKEN_ENVIRONMENT}`;
 /** AI-1311: the preview check's environment; Andy creates it (preview-check.md), never this. */
-const PREVIEW_ENV = `environments/${PREVIEW_TOKEN_ENVIRONMENT}`;
+const PREVIEW_CHECK_ENV = `environments/${PREVIEW_TOKEN_ENVIRONMENT}`;
+/**
+ * Environments created empty (any branch, no secret) and never changed after: the review jobs'
+ * (AI-1268, ADR-0608) and the PR previews' (AI-1299, ADR-0636).
+ */
+const EMPTY_ENVIRONMENTS = [REVIEW_TOKEN_ENVIRONMENT, PREVIEW_DEPLOY_ENVIRONMENT];
+/** The environments the App's secrets check guards (AI-1273, AI-1299); AI-1311 adds `preview-check` when it exists. */
+const CHECKED_ENVIRONMENTS = [AGENT_TOKEN_ENVIRONMENT, ...EMPTY_ENVIRONMENTS];
 const RUNBOOK =
   "https://github.com/albernhagen/andy-intelligence/blob/main/docs/runbooks/github-app.md";
 /** Where Andy grants Administration write (runbook github-app.md §8). */
@@ -255,21 +261,15 @@ export class NewProjectSetup {
       if (add.status !== 200) throw this.failure(add, "add branch rule main");
       changed = true;
     }
-    // AI-1268: the review jobs' environment. Only created, never changed: protections Andy
-    // adds there stay. The agent token sync then writes its secret.
-    const review = await this.read(repo, REVIEW_ENV);
-    if (review.status === 404) {
-      const put = await this.write(repo, "PUT", REVIEW_ENV, {}, stop);
-      if (put.status !== 200)
-        throw this.failure(put, `create environment ${REVIEW_TOKEN_ENVIRONMENT}`);
-      changed = true;
-    } else if (review.status !== 200) {
-      throw this.failure(review, `read environment ${REVIEW_TOKEN_ENVIRONMENT}`);
+    // AI-1268, AI-1299: `review` and `preview`. Only created, never changed: protections Andy
+    // adds there stay. The agent token sync then writes `review`'s secret; `preview` holds none.
+    for (const name of EMPTY_ENVIRONMENTS) {
+      changed = (await this.ensureEmptyEnvironment(repo, name, stop)) || changed;
     }
-    const ruled = [AGENT_TOKEN_ENVIRONMENT, REVIEW_TOKEN_ENVIRONMENT];
+    const ruled = [...CHECKED_ENVIRONMENTS];
     // AI-1311: `preview-check` holds the model credential too, so it gets the same rule when it
     // exists; it is never created here.
-    const preview = await this.read(repo, PREVIEW_ENV);
+    const preview = await this.read(repo, PREVIEW_CHECK_ENV);
     if (preview.status === 200) ruled.push(PREVIEW_TOKEN_ENVIRONMENT);
     else if (preview.status !== 404)
       throw this.failure(preview, `read environment ${PREVIEW_TOKEN_ENVIRONMENT}`);
@@ -277,6 +277,21 @@ export class NewProjectSetup {
       changed = (await this.ensureSecretsCheck(repo, name, stop)) || changed;
     }
     return changed ? "set" : "ok";
+  }
+
+  /** Creates environment `name` with no settings when the repo lacks it; true when it did. */
+  private async ensureEmptyEnvironment(
+    repo: string,
+    name: string,
+    stop: { expired: boolean },
+  ): Promise<boolean> {
+    const path = `environments/${name}`;
+    const env = await this.read(repo, path);
+    if (env.status === 200) return false;
+    if (env.status !== 404) throw this.failure(env, `read environment ${name}`);
+    const put = await this.write(repo, "PUT", path, {}, stop);
+    if (put.status !== 200) throw this.failure(put, `create environment ${name}`);
+    return true;
   }
 
   /**

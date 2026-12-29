@@ -92,6 +92,8 @@ export abstract class RunCallbacks extends RunPreviewChecks {
       previewCheck: run.step === "preview-check" ? run.previewCheck : null,
       // AI-670 (ADR-0240): what the executor runs itself before it pushes a sync or fix.
       ...(EDITING_STEPS.has(run.step) ? { checks: await this.checksFor(run.projectId) } : {}),
+      // AI-1307: the command the integrator runs, which the executor checks again (R-AI-857).
+      ...(run.step === "integrate" ? { e2eCommand: await this.e2eCommandFor(run) } : {}),
       // AI-675: the route's effort level, as Claude Code's --effort.
       effort: run.route.effort ?? null,
       // AI-729: the procedure and schema this control plane checks results against.
@@ -216,6 +218,19 @@ export abstract class RunCallbacks extends RunPreviewChecks {
   }
 
   /** The project's check commands (AI-670), read when the task starts; the default when unset. */
+  /**
+   * AI-1307: the project's e2e command for its integrate task, read now. A project that cleared
+   * it since the task started has nothing to run: the task is refused rather than started.
+   */
+  private async e2eCommandFor(run: Run): Promise<string> {
+    const project = await this.tracker.getProject(run.projectId);
+    const command = project?.e2eCommand ?? "";
+    if (!command) {
+      throw new DomainError("run_finished", `run ${run.id}: the project has no e2e command now`);
+    }
+    return command;
+  }
+
   protected async checksFor(projectId: string): Promise<string[]> {
     const project = await this.tracker.getProject(projectId);
     return checkCommandsOf(project ?? {});

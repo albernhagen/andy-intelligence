@@ -9,8 +9,8 @@
 # Add lines for paths this project always wants Andy to merge (auth, payments, migrations).
 
 # Who merges.
-/AGENTS.md @albernhagen
-/CLAUDE.md @albernhagen
+**/AGENTS.md @albernhagen
+**/CLAUDE.md @albernhagen
 /packages/domain/src/merge-* @albernhagen
 
 # What judges a PR.

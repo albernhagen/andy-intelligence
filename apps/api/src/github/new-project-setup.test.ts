@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { InMemoryCodeHost, InMemoryWorkTracker, type Project } from "@andy/contracts";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CONFIG_FILES } from "../../../../platform/baseline/github.mjs";
 import { ADMIN_GRANT_URL, NewProjectSetup, setupNeedsYouTitle } from "./new-project-setup";
 import { BASELINE_SOURCE } from "./registration";
@@ -69,6 +69,7 @@ describe("NewProjectSetup (AI-564)", () => {
       { key: `PUT ${KEY}#${ENV}`, body: { deployment_branch_policy: CUSTOM } },
       { key: `POST ${KEY}#${POLICIES}`, body: { name: "main", type: "branch" } },
       { key: `PUT ${KEY}#environments/review`, body: {} },
+      { key: `PUT ${KEY}#environments/preview`, body: {} },
     ]);
     expect(await flagged()).toEqual([]);
   });
@@ -83,6 +84,29 @@ describe("NewProjectSetup (AI-564)", () => {
     await setup().baselineMerged(project, WEB, "baseline/abc1234");
 
     expect(host.settingWrites.map((w) => w.key)).not.toContain(`PUT ${KEY}#environments/review`);
+  });
+
+  it("GivenAPreviewEnvironmentAndyChanged_WhenSetUp_ThenItIsLeftAsItIs", async () => {
+    // AI-1299: protections Andy added to `preview` stay.
+    host.settings.set(`${KEY}#${POLICIES}`, { status: 200, data: { branch_policies: [] } });
+    host.settings.set(`${KEY}#environments/preview`, {
+      status: 200,
+      data: { protection_rules: [{ type: "wait_timer", wait_timer: 5 }] },
+    });
+
+    await setup().baselineMerged(project, WEB, "baseline/abc1234");
+
+    expect(host.settingWrites.map((w) => w.key)).not.toContain(`PUT ${KEY}#environments/preview`);
+  });
+
+  it("GivenThePreviewEnvironmentCreateRefused_WhenSetUp_ThenRefusedNamingIt", async () => {
+    host.settings.set(`${KEY}#${POLICIES}`, { status: 200, data: { branch_policies: [] } });
+    host.writeAnswers.set(`${KEY}#environments/preview`, { status: 403, data: null });
+
+    const out = await setup().baselineMerged(project, WEB, "baseline/abc1234");
+
+    expect(out).toMatchObject({ result: "refused" });
+    expect(JSON.stringify(out)).toContain("create environment preview: HTTP 403");
   });
 
   it("GivenABranchNamingAnOlderCommit_WhenSetUp_ThenTheSourcesMainSettingsAreUsed", async () => {
@@ -118,6 +142,7 @@ describe("NewProjectSetup (AI-564)", () => {
       data: { branch_policies: [{ name: "main", type: "branch" }] },
     });
     host.settings.set(`${KEY}#environments/review`, { status: 200, data: {} });
+    host.settings.set(`${KEY}#environments/preview`, { status: 200, data: {} });
 
     const out = await setup().baselineMerged(project, WEB, "baseline/abc1234");
 
@@ -345,7 +370,10 @@ describe("NewProjectSetup (AI-564)", () => {
 
     expect(out).toMatchObject({ result: "applied", environment: "set" });
     expect(applied).toBe(0); // the settings are the update merge's own job
-    expect(host.settingWrites).toEqual([{ key: `PUT ${KEY}#environments/review`, body: {} }]);
+    expect(host.settingWrites).toEqual([
+      { key: `PUT ${KEY}#environments/review`, body: {} },
+      { key: `PUT ${KEY}#environments/preview`, body: {} },
+    ]);
   });
 
   it.each([
@@ -379,13 +407,14 @@ describe("NewProjectSetup secrets check rule (AI-1273)", () => {
       data: { branch_policies: [{ name: "main", type: "branch" }] },
     });
     host.settings.set(`${KEY}#environments/review`, { status: 200, data: {} });
+    host.settings.set(`${KEY}#environments/preview`, { status: 200, data: {} });
   });
 
   const setup = (appId: string | null) =>
     new NewProjectSetup(host, tracker, { settings: settingsOk, appId: async () => appId });
 
-  it("GivenNoRuleOnEitherEnvironment_WhenSetUp_ThenTheAppIsAddedToBoth", async () => {
-    for (const env of ["agent", "review"]) {
+  it("GivenNoRuleOnAnyEnvironment_WhenSetUp_ThenTheAppIsAddedToEach", async () => {
+    for (const env of ["agent", "review", "preview"]) {
       host.settings.set(`${KEY}#${RULES(env)}`, {
         status: 200,
         data: { custom_deployment_protection_rules: [{ app: { id: 7 } }] },
@@ -398,6 +427,7 @@ describe("NewProjectSetup secrets check rule (AI-1273)", () => {
     expect(host.settingWrites).toEqual([
       { key: `POST ${KEY}#${RULES("agent")}`, body: { integration_id: 42 } },
       { key: `POST ${KEY}#${RULES("review")}`, body: { integration_id: 42 } },
+      { key: `POST ${KEY}#${RULES("preview")}`, body: { integration_id: 42 } },
     ]);
   });
 
@@ -449,7 +479,7 @@ describe("NewProjectSetup secrets check rule (AI-1273)", () => {
   });
 
   it("GivenTheAppAlreadyListed_WhenSetUp_ThenNothingIsWritten", async () => {
-    for (const env of ["agent", "review"]) {
+    for (const env of ["agent", "review", "preview"]) {
       host.settings.set(`${KEY}#${RULES(env)}`, {
         status: 200,
         data: { custom_deployment_protection_rules: [{ app: { id: 42 } }] },
@@ -483,6 +513,7 @@ describe("NewProjectSetup secrets check rule (AI-1273)", () => {
     async (status) => {
       host.settings.set(`${KEY}#${RULES("agent")}`, { status, data: null });
       host.settings.set(`${KEY}#${RULES("review")}`, { status, data: null });
+      host.settings.set(`${KEY}#${RULES("preview")}`, { status, data: null });
 
       const out = await setup("42").baselineMerged(project, WEB, "baseline/abc1234");
 
@@ -491,7 +522,7 @@ describe("NewProjectSetup secrets check rule (AI-1273)", () => {
   );
 
   it("GivenTheRuleWriteAnswers422_WhenSetUp_ThenFailedNamingTheStep", async () => {
-    for (const env of ["agent", "review"]) {
+    for (const env of ["agent", "review", "preview"]) {
       host.settings.set(`${KEY}#${RULES(env)}`, {
         status: 200,
         data: { custom_deployment_protection_rules: [] },
@@ -505,10 +536,39 @@ describe("NewProjectSetup secrets check rule (AI-1273)", () => {
     expect(JSON.stringify(out)).toContain("add the secrets check to agent: HTTP 422");
   });
 
-  it("GivenOnlyAgentListed_WhenSetUpAgainAfterAFailure_ThenOnlyReviewIsWritten", async () => {
+  it("GivenOnlyPreviewUnsupported_WhenSetUp_ThenItIsLoggedAndTheRestIsApplied", async () => {
+    // AI-1299: GitHub refusing `preview`'s rule (unsupported plan) doesn't stop the setup.
+    for (const env of ["agent", "review"]) {
+      host.settings.set(`${KEY}#${RULES(env)}`, {
+        status: 200,
+        data: { custom_deployment_protection_rules: [] },
+      });
+    }
+    host.settings.set(`${KEY}#${RULES("preview")}`, { status: 422, data: null });
+    const logs: string[] = [];
+    const spy = vi.spyOn(console, "log").mockImplementation((line: string) => logs.push(line));
+
+    const out = await setup("42").baselineMerged(project, WEB, "baseline/abc1234");
+    spy.mockRestore();
+
+    expect(out).toMatchObject({ result: "applied", environment: "set" });
+    expect(host.settingWrites.map((w) => w.key)).toEqual([
+      `POST ${KEY}#${RULES("agent")}`,
+      `POST ${KEY}#${RULES("review")}`,
+    ]);
+    expect(
+      logs.some((l) => l.includes("secrets check rule unsupported") && l.includes("preview")),
+    ).toBe(true);
+  });
+
+  it("GivenOnlyAgentListed_WhenSetUpAgainAfterAFailure_ThenOnlyTheOthersAreWritten", async () => {
     host.settings.set(`${KEY}#${RULES("agent")}`, {
       status: 200,
       data: { custom_deployment_protection_rules: [{ app: { id: 42 } }] },
+    });
+    host.settings.set(`${KEY}#${RULES("preview")}`, {
+      status: 200,
+      data: { custom_deployment_protection_rules: [{ app: { id: 7 } }] },
     });
     host.settings.set(`${KEY}#${RULES("review")}`, {
       status: 200,
@@ -519,6 +579,7 @@ describe("NewProjectSetup secrets check rule (AI-1273)", () => {
 
     expect(host.settingWrites).toEqual([
       { key: `POST ${KEY}#${RULES("review")}`, body: { integration_id: 42 } },
+      { key: `POST ${KEY}#${RULES("preview")}`, body: { integration_id: 42 } },
     ]);
   });
 });

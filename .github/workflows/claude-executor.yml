@@ -59,6 +59,7 @@ jobs:
       max_turns: ${{ steps.context.outputs.max_turns }}
       effort: ${{ steps.context.outputs.effort }}
       read_only: ${{ steps.context.outputs.read_only }}
+      e2e_command: ${{ steps.context.outputs.e2e_command }}
       no_tools: ${{ steps.context.outputs.no_tools }}
       prompt: ${{ steps.context.outputs.prompt }}
       ticket_key: ${{ steps.context.outputs.ticket_key }}
@@ -194,6 +195,10 @@ jobs:
             and ((.checks // []) | type == "array" and length <= $max_checks and all(.[];
               type == "string" and length <= 200 and test("\\A[A-Za-z0-9][A-Za-z0-9 ._/:=@+,-]*\\z")))
             and ((.step == "build" or .step == "sync" or .step == "fix") or ((.checks // []) | length == 0))
+            # AI-1307 (R-AI-857, R-AI-670): the integrate e2e command, by the check-command rules.
+            and (if .step == "integrate" then
+                (.e2eCommand | type == "string" and length <= 200 and test("\\A[A-Za-z0-9][A-Za-z0-9 ._/:=@+,-]*\\z"))
+              else ((.e2eCommand // null) == null) end)
             and ((.eval // null) == null or (
               (.step == "build" or .step == "refine" or .step == "fix" or .step == "review")
               and (.eval.baseSha | type == "string" and test("^[0-9a-f]{40}$"))
@@ -234,6 +239,7 @@ jobs:
           # verify (AI-188, ADR-0159) is read-only too, plus WebFetch of the deployed host alone:
           # the host and commit were checked above; no Bash, so it can't write or reach elsewhere.
           no_tools=false
+          e2e_command=""
           verify_host=""
           verify_sha=""
           preview_host="" preview_url="" preview_sha="" preview_pr="" preview_service=""
@@ -276,6 +282,16 @@ jobs:
               preview_sha=$(jq -r .previewCheck.gitSha "$body")
               ;;
             build | sync | fix | improve) read_only=false ;;
+            integrate)
+              # AI-1307 (R-AI-857): read-only (it edits nothing and nothing is collected or pushed),
+              # but with Bash in build's sandbox to run the e2e command. Its command passed the jq
+              # check above; bash checks it again, as the prepare step does a project's check
+              # commands (R-AI-670).
+              read_only=true
+              e2e_command=$(jq -r .e2eCommand "$body")
+              [[ ${#e2e_command} -le 200 && "$e2e_command" =~ ^[A-Za-z0-9][A-Za-z0-9\ ._/:=@+,-]*$ ]] \
+                || fail "the integrate task's e2e command isn't one plain command (R-AI-670)"
+              ;;
             *) read_only=true ;;
           esac
           {
@@ -308,6 +324,8 @@ jobs:
             echo "head_sha=$(jq -r '.sync.headSha // ""' "$body")"
             # AI-670 (ADR-0240): the project's check commands, checked above; one line of JSON.
             echo "checks=$(jq -c '.checks // []' "$body")"
+            # AI-1307: the integrate task's e2e command, checked above; empty for every other step.
+            echo "e2e_command=$e2e_command"
             # AI-700 (ADR-0245): an eval task's commit (checked above); empty for every other run.
             echo "eval_sha=$(jq -r '.eval.baseSha // ""' "$body")"
             # AI-701: the graders' inputs (checked above); one line of JSON each.
@@ -336,7 +354,7 @@ jobs:
     # AI-1144: a preview check runs in `preview`, the one job that may hold its ID token.
     if: needs.context.outputs.step != 'preview-check'
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ needs.context.outputs.step == 'build' && (needs.context.outputs.eval_sha != '' && 95 || 65) || ((needs.context.outputs.step == 'sync' || needs.context.outputs.step == 'fix') && 80) || (needs.context.outputs.step == 'improve' && 65) || 30 }}
+    timeout-minutes: ${{ needs.context.outputs.step == 'build' && (needs.context.outputs.eval_sha != '' && 95 || 65) || ((needs.context.outputs.step == 'sync' || needs.context.outputs.step == 'fix') && 80) || (needs.context.outputs.step == 'improve' && 65) || (needs.context.outputs.step == 'integrate' && 40) || 30 }}
     # AI-106 (ADR-0096): the model credential lives in the calling repo's `agent` environment,
     # deployable from `main` only, so a workflow on another branch can't read it. An environment
     # secret wins over the repo secret of the same name the caller passes; with none set (an
@@ -550,9 +568,11 @@ jobs:
             echo "The PR head's install inputs match $main_sha."
           fi
 
-      # Whether the agent edits (build, a sync with something to merge, or a fix: everything below
-      # that sandboxes Bash keys on this) and whether it runs at all (an already-current sync, or
-      # a sync or fix whose install inputs differ from the default branch's, doesn't).
+      # Whether the agent edits (build, a sync with something to merge, or a fix: collecting the
+      # change keys on this), whether its Bash runs in the sandbox (every editing step and the
+      # integrator, AI-1307: everything below that prepares and checks the sandbox and installs
+      # the toolchain keys on this), and whether it runs at all (an already-current sync, or a
+      # sync or fix whose install inputs differ from the default branch's, doesn't).
       - name: Decide the agent's mode
         id: mode
         env:
@@ -579,8 +599,11 @@ jobs:
               fi
               ;;
           esac
-          { echo "edits=$edits"; echo "skip_agent=$skip_agent"; } >> "$GITHUB_OUTPUT"
-          echo "Step $STEP: edits $edits, agent skipped $skip_agent."
+          sandboxed=$edits
+          # AI-1307 (R-AI-857): the integrator runs the e2e command in the same sandbox, editing nothing.
+          [ "$STEP" = integrate ] && sandboxed=true
+          { echo "edits=$edits"; echo "sandboxed=$sandboxed"; echo "skip_agent=$skip_agent"; } >> "$GITHUB_OUTPUT"
+          echo "Step $STEP: edits $edits, sandboxed $sandboxed, agent skipped $skip_agent."
 
       # The step's procedure (platform/procedures/<step>.md, ADR-0032) and result schema
       # (<step>.schema.json) come from the platform commit too (ADR-0054). The procedure goes
@@ -592,7 +615,7 @@ jobs:
       # diagnoses the runner: "Check the sandbox" below proves Claude Code's own sandbox works.
       - name: Prepare the sandbox (build)
         id: prepare
-        if: steps.mode.outputs.edits == 'true'
+        if: steps.mode.outputs.sandboxed == 'true'
         env:
           CHECKS: ${{ needs.context.outputs.checks }}
         run: |
@@ -647,7 +670,7 @@ jobs:
       # `HELPER_CALLS` in packages/domain/src/runs.ts). Fixed prompt: no ticket text, no nonce.
       - name: Check the sandbox (build)
         id: sandbox_check
-        if: steps.mode.outputs.edits == 'true'
+        if: steps.mode.outputs.sandboxed == 'true'
         continue-on-error: true # the next step fails the job with the reason
         timeout-minutes: 5
         uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
@@ -672,7 +695,7 @@ jobs:
 
       - name: Verify the sandbox check (build)
         id: sandbox_verify
-        if: always() && steps.mode.outputs.edits == 'true' && steps.prepare.outcome == 'success'
+        if: always() && steps.mode.outputs.sandboxed == 'true' && steps.prepare.outcome == 'success'
         env:
           EXECUTION_FILE: ${{ steps.sandbox_check.outputs.execution_file }}
           COMMAND: ${{ steps.prepare.outputs.check_command }}
@@ -713,12 +736,12 @@ jobs:
       # pnpm goes to the tool cache, not ~/setup-pnpm: the sandbox can't read /home
       # (blockReadsOutsideWorkingDirectories) and can't write the tool cache (AI-51).
       - name: Set up pnpm (build)
-        if: steps.mode.outputs.edits == 'true' && hashFiles('pnpm-lock.yaml') != ''
+        if: steps.mode.outputs.sandboxed == 'true' && hashFiles('pnpm-lock.yaml') != ''
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           dest: ${{ runner.tool_cache }}/setup-pnpm
       - name: Set up Node (build)
-        if: steps.mode.outputs.edits == 'true' && hashFiles('.nvmrc') != ''
+        if: steps.mode.outputs.sandboxed == 'true' && hashFiles('.nvmrc') != ''
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
@@ -731,7 +754,7 @@ jobs:
       # The store is under runner temp, which sandboxed commands can't read, so the agent can't
       # alter the files behind node_modules' hardlinks. A failed install fails the job.
       - name: Install dependencies (build)
-        if: steps.mode.outputs.edits == 'true' && hashFiles('pnpm-lock.yaml') != ''
+        if: steps.mode.outputs.sandboxed == 'true' && hashFiles('pnpm-lock.yaml') != ''
         run: pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile --store-dir "$RUNNER_TEMP/pnpm-store"
 
       # AI-655 (ADR-0235): Go modules, as ADR-0072 does for pnpm. The sandbox can't reach the Go
@@ -742,7 +765,7 @@ jobs:
       # go from fetching another toolchain, so no module or project code runs in this job.
       - name: Find Go modules (build)
         id: go
-        if: steps.mode.outputs.edits == 'true'
+        if: steps.mode.outputs.sandboxed == 'true'
         run: GIT_DIR="$RUNNER_TEMP/pristine.git" node "$RUNNER_TEMP/platform/scripts/executor-go.mjs" dirs
       - name: Set up Go (build)
         if: steps.go.outputs.found == 'true'
@@ -889,18 +912,18 @@ jobs:
         id: claude
         if: steps.mode.outputs.skip_agent != 'true'
         continue-on-error: true # a failed agent is reported as a failed run, not a crashed job
-        timeout-minutes: ${{ needs.context.outputs.step == 'build' && 55 || ((needs.context.outputs.step == 'sync' || needs.context.outputs.step == 'fix' || needs.context.outputs.step == 'improve') && 40) || (needs.context.outputs.step == 'summarize' && 10) || (needs.context.outputs.step == 'verify' && 20) || 25 }}
+        timeout-minutes: ${{ needs.context.outputs.step == 'build' && 55 || ((needs.context.outputs.step == 'sync' || needs.context.outputs.step == 'fix' || needs.context.outputs.step == 'improve') && 40) || (needs.context.outputs.step == 'summarize' && 10) || (needs.context.outputs.step == 'verify' && 20) || (needs.context.outputs.step == 'integrate' && 30) || 25 }}
         uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
         env:
-          # Build, sync and fix: strip credentials from every subprocess and give Bash its own PID
+          # Build, sync, fix and integrate: strip credentials from every subprocess and give Bash its own PID
           # namespace, so `cat /proc/<pid>/environ` can't reach the model credential (ADR-0063).
-          CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: ${{ steps.mode.outputs.edits == 'true' && '1' || '0' }}
+          CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: ${{ steps.mode.outputs.sandboxed == 'true' && '1' || '0' }}
           # Inside the sandbox's writable paths (profile: filesystem.allowWrite).
-          TMPDIR: ${{ steps.mode.outputs.edits == 'true' && '/tmp/agent' || '' }}
-          npm_config_store_dir: ${{ steps.mode.outputs.edits == 'true' && '/tmp/agent/pnpm-store' || '' }}
+          TMPDIR: ${{ steps.mode.outputs.sandboxed == 'true' && '/tmp/agent' || '' }}
+          npm_config_store_dir: ${{ steps.mode.outputs.sandboxed == 'true' && '/tmp/agent/pnpm-store' || '' }}
           # pnpm's cache and state default to ~/.cache and ~/.local/state, unreadable in the sandbox.
-          npm_config_cache_dir: ${{ steps.mode.outputs.edits == 'true' && '/tmp/agent/pnpm-cache' || '' }}
-          npm_config_state_dir: ${{ steps.mode.outputs.edits == 'true' && '/tmp/agent/pnpm-state' || '' }}
+          npm_config_cache_dir: ${{ steps.mode.outputs.sandboxed == 'true' && '/tmp/agent/pnpm-cache' || '' }}
+          npm_config_state_dir: ${{ steps.mode.outputs.sandboxed == 'true' && '/tmp/agent/pnpm-state' || '' }}
           # AI-655 (ADR-0235): Go offline from the module cache downloaded above (read-only here);
           # its build cache and GOPATH in the writable /tmp/agent; no go env file or telemetry
           # (both under ~/.config, which the sandbox hides).
@@ -925,7 +948,8 @@ jobs:
           # model, max_turns, effort (AI-675) and max_budget_usd (pay_per_use only, AI-260) were validated in `context`. The managed profile already holds
           # the step's allow/deny rules (allowManagedPermissionRulesOnly ignores --allowedTools);
           # the flags repeat them for read-only steps as a second layer (summarize: no tools at all,
-          # AI-323; verify: WebFetch of the deployed host only, AI-188). With a schema, the run
+          # AI-323; verify: WebFetch of the deployed host only, AI-188; integrate: sandboxed Bash and
+          # no edit tool, AI-1307). With a schema, the run
           # must end in structured output matching it (the report sends it as `output`).
           claude_args: |
             --model ${{ needs.context.outputs.model }}
@@ -933,7 +957,7 @@ jobs:
             ${{ needs.context.outputs.effort != '' && format('--effort {0}', needs.context.outputs.effort) || '' }}
             ${{ needs.context.outputs.max_budget_usd != '' && format('--max-budget-usd {0}', needs.context.outputs.max_budget_usd) || '' }}
             ${{ steps.procedure.outputs.schema_args }}
-            ${{ needs.context.outputs.no_tools == 'true' && '--disallowedTools "Read,Glob,Grep,Bash,Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch,Task"' || (needs.context.outputs.step == 'verify' && format('--allowedTools "Read,Glob,Grep,WebFetch(domain:{0})" --disallowedTools "Bash,Edit,Write,MultiEdit,NotebookEdit,WebSearch,Task"', needs.context.outputs.verify_host) || (needs.context.outputs.read_only == 'true' && '--allowedTools "Read,Glob,Grep" --disallowedTools "Bash,Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch"' || '')) }}
+            ${{ needs.context.outputs.no_tools == 'true' && '--disallowedTools "Read,Glob,Grep,Bash,Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch,Task"' || (needs.context.outputs.step == 'verify' && format('--allowedTools "Read,Glob,Grep,WebFetch(domain:{0})" --disallowedTools "Bash,Edit,Write,MultiEdit,NotebookEdit,WebSearch,Task"', needs.context.outputs.verify_host) || (needs.context.outputs.step == 'integrate' && '--allowedTools "Read,Glob,Grep,Bash" --disallowedTools "Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch,Task"' || (needs.context.outputs.read_only == 'true' && '--allowedTools "Read,Glob,Grep" --disallowedTools "Bash,Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch"' || ''))) }}
 
       # AI-655 (ADR-0235): the tracked paths the sandbox kept read-only (IDE folders) that the
       # agent listed in `deletePaths`, deleted here, outside the sandbox, from the platform's

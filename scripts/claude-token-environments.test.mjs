@@ -14,6 +14,11 @@ import {
 } from "../platform/actions/review-owner-check/bare-jobs.mjs";
 
 const DIR = join(import.meta.dirname, "../.github/workflows");
+// The workflow files managed repos get (AI-1322): their callers of this repo's workflows.
+const TEMPLATE_DIR = join(import.meta.dirname, "../template/.github/workflows");
+const PLATFORM_CALL =
+  /^ {4}uses:\s*albernhagen\/andy-intelligence\/\.github\/workflows\/([\w.-]+\.ya?ml)@main\s*$/m;
+const yml = (dir) => readdirSync(dir).filter((f) => f.endsWith(".yml"));
 
 describe("Claude token environments", () => {
   it("GivenAJobReadingTheTokenWithNoEnvironment_WhenChecked_ThenItIsNamed", () => {
@@ -43,6 +48,28 @@ describe("Claude token environments", () => {
       .flatMap((f) => unguardedJobs(readFileSync(join(DIR, f), "utf8")).map((j) => `${f}: ${j}`));
     expect(bad).toEqual([]);
   });
+
+  it("GivenTheManagedRepoWorkflows_WhenChecked_ThenNoJobReadsTheTokenBare", () => {
+    const files = yml(TEMPLATE_DIR);
+    expect(files).toEqual(expect.arrayContaining(["agent-run.yml", "system-security-review.yml"]));
+    const bad = files.flatMap((f) =>
+      unguardedJobs(readFileSync(join(TEMPLATE_DIR, f), "utf8")).map((j) => `${f}: ${j}`),
+    );
+    expect(bad).toEqual([]);
+  });
+
+  it("GivenAPlatformWorkflowManagedReposCall_WhenChecked_ThenEveryJobReadingTheTokenNamesAnEnvironment", () => {
+    const called = yml(TEMPLATE_DIR).flatMap((f) => {
+      const m = PLATFORM_CALL.exec(readFileSync(join(TEMPLATE_DIR, f), "utf8"));
+      return m?.[1] ? [m[1]] : [];
+    });
+    expect(called).toEqual(
+      expect.arrayContaining(["claude-executor.yml", "system-security-review-run.yml"]),
+    );
+    for (const f of called) {
+      expect(unguardedJobs(readFileSync(join(DIR, f), "utf8")), f).toEqual([]);
+    }
+  });
 });
 
 describe("the review check's copy of the reader (AI-1274)", () => {
@@ -58,6 +85,16 @@ describe("the review check's copy of the reader (AI-1274)", () => {
       'jobs:\n  a:\n    environment: agent\n  "b":\n    steps:\n      - run: echo ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}\n',
     crossRepo:
       "jobs:\n  a:\n    uses: other/repo/.github/workflows/x.yml@main\n    secrets: inherit\n",
+    platform:
+      "jobs:\n  a:\n    uses: albernhagen/andy-intelligence/.github/workflows/x.yml@main\n    secrets:\n      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}\n  b:\n    uses: albernhagen/andy-intelligence/.github/workflows/x.yml@main # pinned\n    secrets: inherit\n",
+    platformOtherRef:
+      "jobs:\n  a:\n    uses: albernhagen/andy-intelligence/.github/workflows/x.yml@feature\n    secrets: inherit\n",
+    platformFork:
+      "jobs:\n  a:\n    uses: albernhagen/andy-intelligence-fork/.github/workflows/x.yml@main\n    secrets: inherit\n",
+    platformPrefix:
+      "jobs:\n  a:\n    uses: evil/albernhagen/andy-intelligence/.github/workflows/x.yml@main\n    secrets: inherit\n",
+    platformRefSuffix:
+      "jobs:\n  a:\n    uses: albernhagen/andy-intelligence/.github/workflows/x.yml@main-old\n    secrets: inherit\n",
     topEnv:
       "env:\n  T: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}\njobs:\n  a:\n    environment: agent\n",
   };
@@ -66,6 +103,16 @@ describe("the review check's copy of the reader (AI-1274)", () => {
     expect(unguardedJobs(layouts.plain)).toEqual(["a"]);
     expect(unguardedJobs(layouts.called)).toEqual([]);
     expect(unguardedJobs(layouts.crossRepo)).toEqual(["a"]);
+    // AI-1322: this repo's workflow at main is read here; any other repo or ref is not.
+    expect(unguardedJobs(layouts.platform)).toEqual([]);
+    for (const text of [
+      layouts.platformOtherRef,
+      layouts.platformFork,
+      layouts.platformPrefix,
+      layouts.platformRefSuffix,
+    ]) {
+      expect(unguardedJobs(text)).toEqual(["a"]);
+    }
     for (const text of [
       layouts.fourSpaces,
       layouts.tabs,
@@ -80,9 +127,8 @@ describe("the review check's copy of the reader (AI-1274)", () => {
   it("GivenEveryLayoutAndRepoWorkflow_WhenBothCopiesRead_ThenTheyAgree", () => {
     const texts = [
       ...Object.values(layouts),
-      ...readdirSync(DIR)
-        .filter((f) => f.endsWith(".yml"))
-        .map((f) => readFileSync(join(DIR, f), "utf8")),
+      ...yml(DIR).map((f) => readFileSync(join(DIR, f), "utf8")),
+      ...yml(TEMPLATE_DIR).map((f) => readFileSync(join(TEMPLATE_DIR, f), "utf8")),
     ];
     for (const text of texts) expect(checkCopy(text)).toEqual(unguardedJobs(text));
     expect(CHECK_UNREAD).toBe(UNREAD_JOBS);

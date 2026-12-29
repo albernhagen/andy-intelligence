@@ -31,7 +31,30 @@ describe("GitHubCodeHost", () => {
         intoDefaultBranch: true,
         headSha: "abc",
         size: null,
+        closedAt: null,
       });
+    });
+
+    it("GivenAClosedPr_WhenRead_ThenItCarriesWhenItClosed", async () => {
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/pulls/5`]: () =>
+          json(200, {
+            number: 5,
+            state: "closed",
+            merged: false,
+            draft: false,
+            title: "AI-1: x",
+            body: null,
+            head: { ref: "b", sha: "abc", repo: { full_name: "a/b" } },
+            base: { ref: "main", repo: { full_name: "a/b", default_branch: "main" } },
+            html_url: "https://github.com/a/b/pull/5",
+            closed_at: "2026-12-28T10:00:00Z",
+          }),
+      });
+      expect((await host(fetch).getPullRequest("albernhagen/andy-intelligence", 5))?.closedAt).toBe(
+        "2026-12-28T10:00:00Z",
+      );
     });
 
     it("GivenAMergedPr_WhenRead_ThenItCarriesTheMergeCommit", async () => {

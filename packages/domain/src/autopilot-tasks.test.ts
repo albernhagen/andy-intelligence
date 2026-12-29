@@ -754,6 +754,71 @@ describe("AutopilotTasks", () => {
         needsYouReason: { kind: "system", cause: "review_no_pr" },
       });
     });
+
+    it("GivenANoPrFlagButAnOpenLinkedPr_WhenPassedOrAsked_ThenNotMovedAndTheFlagCleared", async () => {
+      // AI-1327: a session PR (no agent task) was open while the ticket was flagged "no PR".
+      await tracker.updateTicket(
+        "ai",
+        ticket.id,
+        {
+          fields: { needsYouReason: systemReasonOf("review_no_pr", "No PR.", now()) },
+          stage: { to: "ready_for_review", forced: true, reason: null },
+        },
+        OWNER,
+      );
+      await tracker.linkPullRequest(
+        "ai",
+        ticket.id,
+        { number: 1213, url: "https://github.com/o/r/pull/1213", state: "open" },
+        "system",
+      );
+      expect(await tasks.pass("ai", null)).toEqual([]);
+      expect(await current()).toMatchObject({
+        stage: "ready_for_review",
+        needsAttention: false,
+        needsYouReason: null,
+      });
+      expect((await autopilot.view("ai")).actions).toEqual([]);
+    });
+
+    it("GivenTheLinkedPrReadFails_WhenPassed_ThenThatTicketWaitsAndThePassGoesOn", async () => {
+      await tracker.updateTicket(
+        "ai",
+        ticket.id,
+        {
+          fields: { needsYouReason: systemReasonOf("review_no_pr", "No PR.", now()) },
+          stage: { to: "ready_for_review", forced: true, reason: null },
+        },
+        OWNER,
+      );
+      vi.spyOn(tracker, "getLatestPullRequest").mockRejectedValueOnce(new Error("read failed"));
+      expect(await tasks.pass("ai", null)).toEqual([]);
+      expect(await current()).toMatchObject({ stage: "ready_for_review", needsAttention: true });
+      expect(await tasks.moveNow("ai", ticket.id, OWNER)).toMatchObject({ outcome: "done" });
+    });
+
+    it("GivenANoPrFlagAndAnOpenLinkedPr_WhenAndyAsksWithDoAll_ThenSkippedAsHasOpenPr", async () => {
+      await tracker.updateTicket(
+        "ai",
+        ticket.id,
+        {
+          fields: { needsYouReason: systemReasonOf("review_no_pr", "No PR.", now()) },
+          stage: { to: "ready_for_review", forced: true, reason: null },
+        },
+        OWNER,
+      );
+      await tracker.linkPullRequest(
+        "ai",
+        ticket.id,
+        { number: 1220, url: "https://github.com/o/r/pull/1220", state: "open" },
+        "system",
+      );
+      expect(await tasks.moveNow("ai", ticket.id, OWNER)).toEqual({
+        outcome: "skipped",
+        why: "has_open_pr",
+      });
+      expect(await current()).toMatchObject({ stage: "ready_for_review" });
+    });
   });
 
   describe("a flag of the removed plan approval (AI-899)", () => {
