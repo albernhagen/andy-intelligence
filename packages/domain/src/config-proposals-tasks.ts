@@ -102,6 +102,11 @@ export const SCORER_CAUSE: Record<ScorerId, TaskCause> = {
   procedure_compliance: "failed-procedure",
 };
 
+/** The scorer whose failed grade a cause counts; null for a cause that isn't a scorer's. */
+export function scorerOfCause(cause: TaskCause): ScorerId | null {
+  return (Object.keys(SCORER_CAUSE) as ScorerId[]).find((s) => SCORER_CAUSE[s] === cause) ?? null;
+}
+
 /** The scorers that failed the task, once each; none for older or unsampled tasks. */
 function failedScorers(run: Run): ScorerId[] {
   return [...new Set(run.scorerGrades.filter((g) => !g.passed).map((g) => g.scorer))];
@@ -278,7 +283,7 @@ export const CAUSE_TEXT: Record<TaskCause, { what: string; rule: string }> = {
  * other cause.
  */
 export function scorerExamples(cause: TaskCause, runs: readonly Run[]): string[] {
-  const scorer = (Object.keys(SCORER_CAUSE) as ScorerId[]).find((s) => SCORER_CAUSE[s] === cause);
+  const scorer = scorerOfCause(cause);
   if (!scorer) return [];
   return runs
     .flatMap((r) => r.scorerGrades.filter((g) => g.scorer === scorer && !g.passed))
