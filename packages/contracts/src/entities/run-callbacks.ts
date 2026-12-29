@@ -101,6 +101,11 @@ export const RunContextResponse = z.object({
    * whether the scorer cap stopped them. Null or absent: run no scorer.
    */
   scorers: ScorerSampling.nullable().optional(),
+  /**
+   * AI-1257: the model the scorers run on: the project's first cheap-tier subscription route on
+   * Claude Code, as the eval judge's. Null or absent (no scorers, or no such route): no scorer runs.
+   */
+  scorerModel: z.string().regex(JUDGE_MODEL_ID).nullable().optional(),
 });
 export type RunContextResponse = z.infer<typeof RunContextResponse>;
 

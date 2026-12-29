@@ -283,9 +283,9 @@ describe("executor workflow: eval graders as written (AI-701)", () => {
 
   it("GivenTheAgentJob_WhenRead_ThenTheGradedReportWinsAndBuildsGetRoomForTheChecks", () => {
     expect(WORKFLOW).toContain(
-      "report: ${{ steps.eval_grade.outputs.report || steps.settle.outputs.report || steps.report.outputs.report }}",
+      "report: ${{ steps.scorer_grades.outputs.report || steps.eval_grade.outputs.report || steps.settle.outputs.report || steps.report.outputs.report }}",
     );
-    expect(WORKFLOW).toContain("(needs.context.outputs.eval_sha != '' && 95 || 65)");
+    expect(WORKFLOW).toContain("(needs.context.outputs.eval_sha != '' && 95 || 75)");
     expect(stepBlock("Prepare the checks (sync)").join("\n")).toContain(
       "steps.eval_tests.outputs.grade_checks == 'true'",
     );

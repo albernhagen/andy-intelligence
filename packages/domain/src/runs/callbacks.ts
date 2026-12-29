@@ -100,6 +100,8 @@ export abstract class RunCallbacks extends RunPreviewChecks {
       procedureSha: this.procedureSha,
       // AI-1256: whether the task was sampled and the scorers its executor runs.
       scorers: run.scorerSampling,
+      // AI-1257: the cheap-tier model the executor's scorers run on; read only when there are any.
+      scorerModel: hadScorers(run) ? await this.judgeModelFor(run.projectId) : null,
     };
   }
 

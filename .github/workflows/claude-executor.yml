@@ -87,6 +87,8 @@ jobs:
       eval_hidden_tests: ${{ steps.context.outputs.eval_hidden_tests }}
       eval_criteria: ${{ steps.context.outputs.eval_criteria }}
       eval_judge_model: ${{ steps.context.outputs.eval_judge_model }}
+      scorers: ${{ steps.context.outputs.scorers }}
+      scorer_model: ${{ steps.context.outputs.scorer_model }}
       error: ${{ steps.context.outputs.error }}
     steps:
       - name: Validate inputs and fetch the run context
@@ -216,6 +218,14 @@ jobs:
               and ((.eval.criteria // []) | type == "array" and length <= 20 and all(.[]; type == "string" and length <= 1000))
               and (((.eval.criteria // []) | length == 0) or (.step != "fix" and .step != "review"))
               and ((.eval.judgeModel // null) == null or (.eval.judgeModel | type == "string" and test("^[a-z0-9][a-z0-9.-]{0,99}$")))))
+            # AI-1257 (ADR-0606): the sampling decision and the model of the scorers. Known scorers only,
+            # each once; an eval task is never sampled (it has its own graders).
+            and ((.scorers // null) == null or (.scorers | type == "object"
+              and (.sampled | type == "boolean") and (.capped | type == "boolean")
+              and (.scorers | type == "array" and length <= 3 and (unique | length) == length
+                and all(.[]; IN("code_quality", "efficiency", "procedure_compliance")))))
+            and ((.eval // null) == null or ((.scorers.scorers // []) | length == 0))
+            and ((.scorerModel // null) == null or (.scorerModel | type == "string" and test("^[a-z0-9][a-z0-9.-]{0,99}$")))
           ' "$body" > /dev/null || fail "GET /runs/$RUN_ID/context: unexpected response shape"
 
           # AI-260: the credential must match the run's billing: a pay_per_use run uses the API
@@ -333,6 +343,9 @@ jobs:
             echo "eval_hidden_tests=$(jq -c '.eval.hiddenTests // []' "$body")"
             echo "eval_criteria=$(jq -c '.eval.criteria // []' "$body")"
             echo "eval_judge_model=$(jq -r '.eval.judgeModel // ""' "$body")"
+            # AI-1257: a sampled task's scorers (checked above; [] when not sampled) and their model.
+            echo "scorers=$(jq -c 'if (.scorers.sampled // false) then .scorers.scorers else [] end' "$body")"
+            echo "scorer_model=$(jq -r '.scorerModel // ""' "$body")"
             # One line: the title can't hold a newline here, and the delimiter is random.
             echo "ticket_title=$(jq -r '.ticket.title // "" | gsub("[\\r\\n]+"; " ")' "$body")"
             delimiter="PROMPT_$(openssl rand -hex 16)"
@@ -354,7 +367,9 @@ jobs:
     # AI-1144: a preview check runs in `preview`, the one job that may hold its ID token.
     if: needs.context.outputs.step != 'preview-check'
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ needs.context.outputs.step == 'build' && (needs.context.outputs.eval_sha != '' && 95 || 65) || ((needs.context.outputs.step == 'sync' || needs.context.outputs.step == 'fix') && 80) || (needs.context.outputs.step == 'improve' && 65) || (needs.context.outputs.step == 'integrate' && 40) || 30 }}
+    # AI-1257: 10 more minutes than the steps need, for a sampled task's scorers (3 × 3 minutes),
+    # so a slow grader can't time the job out and lose the task's report.
+    timeout-minutes: ${{ needs.context.outputs.step == 'build' && (needs.context.outputs.eval_sha != '' && 95 || 75) || ((needs.context.outputs.step == 'sync' || needs.context.outputs.step == 'fix') && 90) || (needs.context.outputs.step == 'improve' && 75) || (needs.context.outputs.step == 'integrate' && 50) || 40 }}
     # AI-106 (ADR-0096): the model credential lives in the calling repo's `agent` environment,
     # deployable from `main` only, so a workflow on another branch can't read it. An environment
     # secret wins over the repo secret of the same name the caller passes; with none set (an
@@ -365,7 +380,7 @@ jobs:
       contents: read
     outputs:
       credential_error: ${{ steps.credential.outputs.error }}
-      report: ${{ steps.eval_grade.outputs.report || steps.settle.outputs.report || steps.report.outputs.report }}
+      report: ${{ steps.scorer_grades.outputs.report || steps.eval_grade.outputs.report || steps.settle.outputs.report || steps.report.outputs.report }}
       base_sha: ${{ steps.change.outputs.base_sha }}
       has_change: ${{ steps.change.outputs.has_change }}
       change_error: ${{ steps.change.outputs.change_error }}
@@ -1391,6 +1406,155 @@ jobs:
           report=$(jq -c --argjson checks "$checks" --argjson criteria "$criteria" --argjson problem "$problem" \
             '.evalGrade = {checks: $checks, criteria: $criteria, problem: $problem}' <<<"$REPORT")
           echo "Grade: $(jq -c .evalGrade <<<"$report" | cut -c1-500)"
+          delimiter="REPORT_$(openssl rand -hex 16)"
+          printf 'report<<%s\n%s\n%s\n' "$delimiter" "$report" "$delimiter" >> "$GITHUB_OUTPUT"
+
+      # AI-1257 (ADR-0606): a sampled task is graded by its scorers (rubric docs in
+      # platform/procedures/scorers/, from the platform's own checkout of main), one cheap-tier,
+      # no-tools, schema-bound call each, while the agent's execution log still exists. The log is
+      # untrusted agent-written text: it reaches the graders only as fenced data in their prompt,
+      # capped, and never leaves the job; only the checked grades join the report. The workspace
+      # goes back to its clean commit first, so nothing the agent wrote (a CLAUDE.md, settings)
+      # reaches a grader. Subscription only, as the eval judge: no API key spend. Every step here
+      # continues on error, so a grader can't change the task's own result or report.
+      - name: Prepare the scorers (sampled)
+        id: scorers_prepare
+        if: always() && needs.context.outputs.scorers != '' && needs.context.outputs.scorers != '[]' && needs.context.outputs.scorer_model != '' && needs.context.outputs.eval_sha == '' && inputs.credential == 'subscription' && steps.report.outcome == 'success' && steps.claude.outputs.execution_file != ''
+        continue-on-error: true
+        env:
+          SCORERS: ${{ needs.context.outputs.scorers }}
+          STEP: ${{ needs.context.outputs.step }}
+          MAX_TURNS: ${{ needs.context.outputs.max_turns }}
+          REPORT: ${{ steps.settle.outputs.report || steps.report.outputs.report }}
+          EXECUTION_FILE: ${{ steps.claude.outputs.execution_file }}
+          PATCH_FILE: ${{ runner.temp }}/change/change.patch
+          PROCEDURES_DIR: ${{ runner.temp }}/platform/platform/procedures
+        run: |
+          if [ -d "$RUNNER_TEMP/pristine.git" ]; then
+            export GIT_DIR="$RUNNER_TEMP/pristine.git" GIT_WORK_TREE="$GITHUB_WORKSPACE"
+            export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+            git() { command git -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.untrackedCache=false "$@"; }
+            rm -rf "$GITHUB_WORKSPACE/.git"
+            cp -a "$GIT_DIR" "$GITHUB_WORKSPACE/.git"
+            git reset -q --hard HEAD
+            git clean -q -ffdx
+          fi
+          node "$RUNNER_TEMP/platform/scripts/executor-scorers.mjs" prompts
+          # Each grader's execution file lands where the agent's was: removed now, and each grader's
+          # moved aside after it, so a grader that wrote none can't be credited with another's.
+          rm -f "$EXECUTION_FILE"
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - name: "Scorer: code quality (sampled)"
+        id: score_code_quality
+        if: always() && steps.scorers_prepare.outputs.code_quality == 'true'
+        continue-on-error: true # the grades step reads its grade, or records that none was given
+        timeout-minutes: 3
+        uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
+        env:
+          CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
+        with:
+          claude_code_oauth_token: ${{ inputs.credential == 'subscription' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
+          github_token: ${{ github.token }}
+          allowed_bots: andy-intelligence-control
+          settings: '{"disableAllHooks": true}'
+          prompt: ${{ steps.scorers_prepare.outputs.code_quality_prompt }}
+          claude_args: |
+            --model ${{ needs.context.outputs.scorer_model }}
+            --max-turns 2
+            ${{ steps.scorers_prepare.outputs.schema_args }}
+            --disallowedTools "Read,Glob,Grep,Bash,Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch,Task"
+
+      - name: "Keep the grade: code quality (sampled)"
+        if: always() && steps.scorers_prepare.outputs.code_quality == 'true'
+        continue-on-error: true
+        env:
+          EXECUTION_FILE: ${{ steps.score_code_quality.outputs.execution_file }}
+        run: |
+          if [ -n "$EXECUTION_FILE" ] && [ -f "$EXECUTION_FILE" ]; then mv "$EXECUTION_FILE" "$RUNNER_TEMP/scorer-code_quality.json"; fi
+
+      - name: "Scorer: efficiency (sampled)"
+        id: score_efficiency
+        if: always() && steps.scorers_prepare.outputs.efficiency == 'true'
+        continue-on-error: true # the grades step reads its grade, or records that none was given
+        timeout-minutes: 3
+        uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
+        env:
+          CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
+        with:
+          claude_code_oauth_token: ${{ inputs.credential == 'subscription' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
+          github_token: ${{ github.token }}
+          allowed_bots: andy-intelligence-control
+          settings: '{"disableAllHooks": true}'
+          prompt: ${{ steps.scorers_prepare.outputs.efficiency_prompt }}
+          claude_args: |
+            --model ${{ needs.context.outputs.scorer_model }}
+            --max-turns 2
+            ${{ steps.scorers_prepare.outputs.schema_args }}
+            --disallowedTools "Read,Glob,Grep,Bash,Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch,Task"
+
+      - name: "Keep the grade: efficiency (sampled)"
+        if: always() && steps.scorers_prepare.outputs.efficiency == 'true'
+        continue-on-error: true
+        env:
+          EXECUTION_FILE: ${{ steps.score_efficiency.outputs.execution_file }}
+        run: |
+          if [ -n "$EXECUTION_FILE" ] && [ -f "$EXECUTION_FILE" ]; then mv "$EXECUTION_FILE" "$RUNNER_TEMP/scorer-efficiency.json"; fi
+
+      - name: "Scorer: procedure compliance (sampled)"
+        id: score_procedure_compliance
+        if: always() && steps.scorers_prepare.outputs.procedure_compliance == 'true'
+        continue-on-error: true # the grades step reads its grade, or records that none was given
+        timeout-minutes: 3
+        uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
+        env:
+          CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
+        with:
+          claude_code_oauth_token: ${{ inputs.credential == 'subscription' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
+          github_token: ${{ github.token }}
+          allowed_bots: andy-intelligence-control
+          settings: '{"disableAllHooks": true}'
+          prompt: ${{ steps.scorers_prepare.outputs.procedure_compliance_prompt }}
+          claude_args: |
+            --model ${{ needs.context.outputs.scorer_model }}
+            --max-turns 2
+            ${{ steps.scorers_prepare.outputs.schema_args }}
+            --disallowedTools "Read,Glob,Grep,Bash,Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch,Task"
+
+      - name: "Keep the grade: procedure compliance (sampled)"
+        if: always() && steps.scorers_prepare.outputs.procedure_compliance == 'true'
+        continue-on-error: true
+        env:
+          EXECUTION_FILE: ${{ steps.score_procedure_compliance.outputs.execution_file }}
+        run: |
+          if [ -n "$EXECUTION_FILE" ] && [ -f "$EXECUTION_FILE" ]; then mv "$EXECUTION_FILE" "$RUNNER_TEMP/scorer-procedure_compliance.json"; fi
+
+      # AI-1257: the checked grades join the report as `scorerGrades`; the control plane keeps only
+      # the run's own scorers' and drops a malformed list. A scorer with no grade is a warning here
+      # and simply absent there; with no grade at all, or a failure, the report is left as it was.
+      - name: Add the scorer grades (sampled)
+        id: scorer_grades
+        if: always() && steps.scorers_prepare.outputs.ready == 'true'
+        continue-on-error: true
+        env:
+          SCORERS: ${{ needs.context.outputs.scorers }}
+          REPORT: ${{ steps.settle.outputs.report || steps.report.outputs.report }}
+          PROCEDURES_DIR: ${{ runner.temp }}/platform/platform/procedures
+          CODE_QUALITY_FILE: ${{ runner.temp }}/scorer-code_quality.json
+          EFFICIENCY_FILE: ${{ runner.temp }}/scorer-efficiency.json
+          PROCEDURE_COMPLIANCE_FILE: ${{ runner.temp }}/scorer-procedure_compliance.json
+        run: |
+          if ! out=$(node "$RUNNER_TEMP/platform/scripts/executor-scorers.mjs" grades); then
+            echo "::warning title=claude-executor::The scorer grades couldn't be read; the report goes without them."
+            exit 0
+          fi
+          jq -r '.missing[] | "No grade from \(.scorer): \(.problem)."' <<<"$out" | while IFS= read -r line; do
+            echo "::warning title=claude-executor::$line"
+          done
+          grades=$(jq -c '.grades' <<<"$out")
+          [ "$grades" != "[]" ] || { echo "No scorer gave a grade; the report goes without grades."; exit 0; }
+          report=$(jq -c --argjson grades "$grades" '.scorerGrades = $grades' <<<"$REPORT")
+          echo "Scorer grades: $(jq -c '[.scorerGrades[] | {scorer, label, score, passed}]' <<<"$report")"
           delimiter="REPORT_$(openssl rand -hex 16)"
           printf 'report<<%s\n%s\n%s\n' "$delimiter" "$report" "$delimiter" >> "$GITHUB_OUTPUT"
 

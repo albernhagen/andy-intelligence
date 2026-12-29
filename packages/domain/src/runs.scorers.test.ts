@@ -208,6 +208,14 @@ describe("AI-1256: RunService sampling at task start", () => {
     service.setRandom(() => 0);
     const { context } = await startBuild();
     expect(context.scorers).toEqual({ sampled: false, scorers: [], capped: false });
+    expect(context.scorerModel).toBeNull();
+  });
+
+  it("GivenASampledBuild_WhenItsContextIsRead_ThenItNamesTheCheapTierModelTheScorersRunOn", async () => {
+    service.setRandom(() => 0.1);
+    const { context } = await startBuild();
+    expect(context.scorerModel).toEqual(expect.stringMatching(/^[a-z0-9][a-z0-9.-]{0,99}$/));
+    expect(RunContextResponse.safeParse(context).success).toBe(true);
   });
 
   it("GivenTheScorerCapReached_WhenASampledBuildStarts_ThenNoScorersAndTheCapIsRecorded", async () => {
