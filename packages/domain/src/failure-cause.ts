@@ -132,6 +132,16 @@ const RULES: readonly {
     pattern: /git push failed[^\n]*(![ ]*[['"[]rejected[\]'"]|non-fast-forward|fetch first)/i,
     trusted: true,
   },
+  // AI-1344: GitHub refused the ref update ("remote rejected") with no permanent reason in the
+  // text (a ref lock lost to a concurrent push, or a reason the log cut off). Nothing in the
+  // ticket or the sandbox caused it, so a fresh task retries. A named policy refusal (workflow
+  // permission, protected branch, hook, repository rule) stays an executor limit.
+  {
+    cause: "result_rejected",
+    pattern:
+      /git push failed(?![^\n]*(workflow|protected|declined|hook|GH\d+|rule violation|permission|denied))[^\n]*![ ]*[['"[]remote rejected[\]'"]/i,
+    trusted: true,
+  },
   // AI-971: the PR was closed, merged or pushed to while a fix task ran. A fresh task, started
   // from the PR's new head, answers there (or finds the PR gone): not a platform limit.
   {
