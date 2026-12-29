@@ -174,7 +174,7 @@ export abstract class RunAgentTasks extends RunQueuedStarts {
         .some((r) => r.id === run.id) &&
       inProject.find(sameStep)?.id === run.id;
     if (!won) {
-      await this.fail(run.id, "another agent task started at the same time");
+      await this.dropDuplicate(run.id);
       throw new SlotFull(`project ${project.key} has no free agent task slot`);
     }
     const budget = await this.reserveSpend(run);
@@ -264,7 +264,7 @@ export abstract class RunAgentTasks extends RunQueuedStarts {
         .some((r) => r.id === run.id) &&
       inProject.find(sameStep)?.id === run.id;
     if (!won) {
-      await this.fail(run.id, "another agent task started at the same time");
+      await this.dropDuplicate(run.id);
       throw new DomainError("run_limit", `project ${project.key} has no free agent task slot`);
     }
     const budget = await this.reserveSpend(run);
@@ -352,7 +352,7 @@ export abstract class RunAgentTasks extends RunQueuedStarts {
         .some((r) => r.id === run.id) &&
       inProject.find((r) => r.ticketId === epic.id && r.step === "plan-epic")?.id === run.id;
     if (!won) {
-      await this.fail(run.id, "another agent task started at the same time");
+      await this.dropDuplicate(run.id);
       throw new DomainError("run_limit", `project ${project.key} has no free agent task slot`);
     }
     const budget = await this.reserveSpend(run);
@@ -435,7 +435,7 @@ export abstract class RunAgentTasks extends RunQueuedStarts {
         .some((r) => r.id === run.id) &&
       inProject.find((r) => r.step === step)?.id === run.id;
     if (!won) {
-      await this.fail(run.id, "another agent task started at the same time");
+      await this.dropDuplicate(run.id);
       throw new DomainError("run_limit", `project ${project.key} has no free agent task slot`);
     }
     const budget = await this.reserveSpend(run).catch(async (err: unknown) => {
@@ -522,7 +522,7 @@ export abstract class RunAgentTasks extends RunQueuedStarts {
         .some((r) => r.id === run.id) &&
       inProject.find(sameStep)?.id === run.id;
     if (!won) {
-      await this.fail(run.id, "another agent task started at the same time");
+      await this.dropDuplicate(run.id);
       throw new DomainError("run_limit", `project ${project.key} has no free agent task slot`);
     }
     const budget = await this.reserveSpend(run);
@@ -629,7 +629,7 @@ export abstract class RunAgentTasks extends RunQueuedStarts {
         .some((r) => r.id === run.id) &&
       inProject.find(sameStep)?.id === run.id;
     if (!won) {
-      await this.fail(run.id, "another agent task started at the same time");
+      await this.dropDuplicate(run.id);
       throw new DomainError("run_limit", `project ${project.key} has no free agent task slot`);
     }
     const budget = await this.reserveSpend(run);

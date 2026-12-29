@@ -27,6 +27,7 @@ import {
   STEP_LIMITS,
   SYNC_RUN_LIMITS,
   FIX_RUN_LIMITS,
+  tryOf,
   countsForDial,
   skippedNote,
   type RouteFallback,
@@ -239,7 +240,7 @@ export abstract class RunStarts extends RunTicketChecks {
       throw new DomainError("run_limit", `${ticket.key} overlaps a build that just started`);
     }
     if (!won) {
-      await this.fail(run.id, "another agent task started at the same time");
+      await this.dropDuplicate(run.id);
       throw new SlotFull(`project ${project.key} has no free agent task slot`, [
         `dial: ${project.runsAtOnce}`,
         `global cap: ${cap}`,
@@ -429,7 +430,7 @@ export abstract class RunStarts extends RunTicketChecks {
           .slice(0, project.runsAtOnce)
           .some((r) => r.id === run.id));
     if (!won) {
-      await this.fail(run.id, "another agent task started at the same time");
+      await this.dropDuplicate(run.id);
       throw new DomainError("run_limit", `project ${project.key} has no free agent task slot`);
     }
     return this.dispatchRun(run, null, repo, `Started an eval task (${run.route.model})`);
@@ -506,8 +507,9 @@ export abstract class RunStarts extends RunTicketChecks {
    * A sync run on an open agent PR (AI-72, ADR-0083): the `SyncRuns` dispatcher checked the caps.
    * Counts against the global cap, not the project's dial; one run per ticket at a time; builds
    * must be on (it runs in the build sandbox). The oldest run wins a race, as for `start`.
+   * `again` (AI-1365): the update from main this one tries again, after the branch moved.
    */
-  async startSync(projectId: string, ticketId: string, target: SyncTarget): Promise<Run> {
+  async startSync(projectId: string, ticketId: string, target: SyncTarget, again?: Run) {
     if (!this.executor) {
       throw new DomainError("executor_unavailable", "nowhere to run it: connect GitHub first");
     }
@@ -547,8 +549,7 @@ export abstract class RunStarts extends RunTicketChecks {
       ).toISOString(),
       prompt,
       maxTurns: SYNC_RUN_LIMITS.maxTurns,
-      attempt: 1,
-      retryOf: null,
+      ...tryOf(again),
       syncRun: {
         ...target,
         outcome: null,
@@ -562,7 +563,7 @@ export abstract class RunStarts extends RunTicketChecks {
     const firstOnTicket =
       after.find((r) => r.projectId === projectId && r.ticketId === ticketId)?.id === run.id;
     if (!firstOnTicket || !after.slice(0, cap).some((r) => r.id === run.id)) {
-      await this.fail(run.id, "another agent task started at the same time");
+      await this.dropDuplicate(run.id);
       throw new DomainError(
         "run_limit",
         firstOnTicket
@@ -691,7 +692,7 @@ export abstract class RunStarts extends RunTicketChecks {
       after.slice(0, cap).some((r) => r.id === run.id) &&
       after.find((r) => r.projectId === projectId && r.ticketId === ticketId)?.id === run.id;
     if (!won) {
-      await this.fail(run.id, "another agent task started at the same time");
+      await this.dropDuplicate(run.id);
       throw new DomainError("run_limit", "the cap on agent tasks across all projects is reached");
     }
     const budget = await this.reserveSpend(run);

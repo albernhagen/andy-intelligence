@@ -16,13 +16,13 @@ import {
 } from "./shared";
 import { limitQueuedText } from "./queued";
 import { handleOf } from "./result-checks";
-import { RunCallbacks } from "./callbacks";
+import { RunSecondRoutes } from "./second-route";
 
 const isStartable = (step: string): step is StartableStep =>
   (STARTABLE_STEPS as readonly string[]).includes(step);
 
 /** Heartbeats, lease and deadline checks, retries, and cancelling a ticket's runs. */
-export abstract class RunWatchdog extends RunCallbacks {
+export abstract class RunWatchdog extends RunSecondRoutes {
   /** The ticket's runs queued or running (ADR-0163: a session's backward move waits for them). */
   async activeForTicket(projectId: string, ticketId: string): Promise<Run[]> {
     return (await this.runs.listActive(projectId)).filter((r) => r.ticketId === ticketId);
@@ -170,6 +170,8 @@ export abstract class RunWatchdog extends RunCallbacks {
     // without a verdict flags Needs-you.
     if (run.step === "preview-check") return this.flagFailedPreviewCheck(run, reason);
     let why = `The ${run.step} task ${reason}`;
+    // AI-1365: what a second route did, kept on the ticket's reason too.
+    let second = "";
     // AI-654 (ADR-0237): a cloud build the platform failed waits on a platform fix ticket
     // instead of a retry that repeats the failure; null when none was filed: flagged below.
     // AI-669 (ADR-0241): a reported blocker groups there only when another ticket repeats it.
@@ -201,7 +203,11 @@ export abstract class RunWatchdog extends RunCallbacks {
       why += "; integrator tasks aren't retried";
     } else if (run.step === "sync") {
       // No automatic retry (ADR-0083): the next move of main, or a run ending, queues another.
-      why += "; update-from-main tasks aren't retried";
+      // AI-1365: but a push refused because the branch moved runs once more on the new head.
+      const again = await this.syncAgain(run);
+      if (again === null) return "retried";
+      second = again;
+      why += again || "; update-from-main tasks aren't retried";
     } else if (run.step === "fix") {
       // No retry (ADR-0178): each fix task counts against the PR's cap of fix tasks.
       why += "; fix tasks aren't retried";
@@ -243,7 +249,7 @@ export abstract class RunWatchdog extends RunCallbacks {
     const stored = needsYouReasonOf(
       run,
       platformFailure ? "platform_failed" : "task_failed",
-      run.error ?? run.summary,
+      second ? `${run.error ?? ""}${second}` : (run.error ?? run.summary),
       this.now(),
     );
     // AI-653: an executor limit or sandbox block the executor reported is the platform's fault,

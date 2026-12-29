@@ -312,7 +312,7 @@ export abstract class RunPreviewChecks extends RunImproveTasks {
         .some((r) => r.id === run.id) &&
       inProject.find((r) => isPreviewCheckOf(r, ticket.id))?.id === run.id;
     if (!won) {
-      await this.fail(run.id, "another agent task started at the same time");
+      await this.dropDuplicate(run.id);
       throw new SlotFull(`project ${project.key} has no free agent task slot`);
     }
   }

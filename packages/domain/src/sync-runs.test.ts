@@ -436,18 +436,20 @@ describe("SyncRuns", () => {
     expect(await syncRunsOf(pr.ticket.id)).toHaveLength(2);
   });
 
-  it("GivenChecksFailedAfterTheMerge_WhenReported_ThenItStopsLikeAConflict", async () => {
+  it("GivenChecksFailedAfterTheMerge_WhenReported_ThenTheHeadStopsAndAFixTaskStartsInsteadOfAFlag", async () => {
+    // AI-1365: the second route before Andy: one fix task with the failing checks.
     const pr = await agentPr(40, sha("a"));
     host.conflictsWithDefault.add(sha("a"));
     await sync.defaultBranchMoved(projectId);
     const [run] = await syncRunsOf(pr.ticket.id);
     await reportSync(run!, { output: syncOutput("checks_failed") });
-    expect((await tracker.getTicket(projectId, pr.ticket.id))!.needsAttention).toBe(true);
+    expect((await tracker.getTicket(projectId, pr.ticket.id))!.needsAttention).toBe(false);
     expect((await store.get(pr.build.id))!.prSync?.stoppedHeadSha).toBe(sha("a"));
-    expect((await tracker.getTicket(projectId, pr.ticket.id))!.needsYouReason).toMatchObject({
-      cause: "sync_stopped",
-      note: expect.stringContaining("(checks failed after merging main)"),
-    });
+    const fixes = (await store.listForTicket(projectId, pr.ticket.id)).filter(
+      (r) => r.step === "fix",
+    );
+    expect(fixes).toHaveLength(1);
+    expect(fixes[0]!.fixRun).toMatchObject({ headSha: sha("a"), afterSync: run!.id });
   });
 
   it("GivenAStoppedAgentPrThatNoLongerConflicts_WhenATickReadsIt_ThenTheFlagClears", async () => {
@@ -455,7 +457,7 @@ describe("SyncRuns", () => {
     host.conflictsWithDefault.add(sha("a"));
     await sync.defaultBranchMoved(projectId);
     const [run] = await syncRunsOf(pr.ticket.id);
-    await reportSync(run!, { output: syncOutput("checks_failed") });
+    await reportSync(run!, { output: syncOutput("conflict_unresolved") });
 
     // Stopped and still conflicting: the flag stays.
     await sync.defaultBranchMoved(projectId);
@@ -703,7 +705,7 @@ describe("SyncRuns", () => {
       host.conflictsWithDefault.add(sha("a"));
       await sync.defaultBranchMoved(projectId);
       const [run] = await syncRunsOf(pr.ticket.id);
-      await reportSync(run!, { output: syncOutput("checks_failed") });
+      await reportSync(run!, { output: syncOutput("conflict_unresolved") });
       expect((await tracker.getTicket(projectId, pr.ticket.id))!.needsAttention).toBe(true);
 
       // Still conflicting: the flag stays.

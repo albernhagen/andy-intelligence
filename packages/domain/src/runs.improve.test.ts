@@ -191,7 +191,7 @@ describe("the weekly Improve task's runs (AI-1117)", () => {
     });
   });
 
-  it("GivenARivalStartedAtTheSameTime_WhenTheTaskIsRequested_ThenItsOwnRunFails", async () => {
+  it("GivenARivalStartedAtTheSameTime_WhenTheTaskIsRequested_ThenItsOwnRunEndsCancelled", async () => {
     const create = runs.create.bind(runs);
     const created: string[] = [];
     vi.spyOn(runs, "create").mockImplementation(async (input) => {
@@ -207,7 +207,8 @@ describe("the weekly Improve task's runs (AI-1117)", () => {
     await expect(service.requestImprove(project.id, "p")).rejects.toMatchObject({
       code: "run_limit",
     });
-    expect((await runs.get(created[0]!))?.status).toBe("failed");
+    // AI-1365: a duplicate start is no failed task.
+    expect((await runs.get(created[0]!))?.status).toBe("cancelled");
     expect(await improveRuns()).toHaveLength(1);
   });
 

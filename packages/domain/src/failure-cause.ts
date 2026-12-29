@@ -4,6 +4,7 @@ import {
   type BuildCheck,
   type FailureCause,
   type RunBlocker,
+  type Run,
   type RunFailure,
   type RunStep,
 } from "@andy/contracts";
@@ -58,6 +59,22 @@ const BLOCKER_KIND_LABEL: Record<BlockerKind, string> = {
 
 /** A blocker as one evidence line: "Sandbox network: proxy.golang.org refused". */
 export const blockerLine = (b: RunBlocker) => `${BLOCKER_KIND_LABEL[b.kind]}: ${b.detail}`;
+
+/** AI-1001: git refused the push because the branch moved while the task ran. */
+const BRANCH_MOVED_PUSH =
+  /git push failed[^\n]*(![ ]*[['"[]rejected[\]'"]|non-fast-forward|fetch first)/i;
+
+/**
+ * AI-1365: whether the run ended only because git refused its push after the branch moved
+ * ("fetch first", "non-fast-forward"). A policy refusal (protected branch, hook, rule) never
+ * matches: it names no moved branch.
+ */
+export function isBranchMovedPush(run: Pick<Run, "error" | "failure">): boolean {
+  return (
+    run.failure?.cause === "result_rejected" &&
+    BRANCH_MOVED_PUSH.test(`${run.error ?? ""}\n${run.failure.evidence}`)
+  );
+}
 
 /**
  * Causes that are the platform's fault, not the ticket's, when the executor itself says so: a
@@ -129,7 +146,7 @@ const RULES: readonly {
   // from the new head, publishes: not a platform limit, and not the ticket's fault.
   {
     cause: "result_rejected",
-    pattern: /git push failed[^\n]*(![ ]*[['"[]rejected[\]'"]|non-fast-forward|fetch first)/i,
+    pattern: BRANCH_MOVED_PUSH,
     trusted: true,
   },
   // AI-1344: GitHub refused the ref update ("remote rejected") with no permanent reason in the
