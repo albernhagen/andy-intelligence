@@ -252,12 +252,12 @@ describe("composeDigest", () => {
     expect(body.indexOf("Decide first")).toBeLessThan(body.indexOf("To merge (1)"));
   });
 
-  // AI-1331: a doc edit is decided on its own page, so its line links there.
+  // AI-1331: a doc fix is decided on its own page, so its line links there.
   it("GivenADecisionWithItsOwnPage_WhenComposed_ThenItLinksToThatPage", () => {
     const decisions: NeedsYouDecisions = {
       shown: [
         decision("doc-edits:ai", {
-          text: "1 proposed doc edit: Goals and non-goals",
+          text: "1 proposed doc fix: Goals and non-goals",
           href: "/p/ai/product#goals",
         }),
       ],

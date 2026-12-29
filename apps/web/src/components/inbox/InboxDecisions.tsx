@@ -119,7 +119,7 @@ function Decision({
               Take recommended
             </button>
           )}
-          {/* AI-1331: a row decided on its own page (a doc edit, a plan change) opens it. */}
+          {/* AI-1331: a row decided on its own page (a doc fix, a plan change) opens it. */}
           {d.href ? (
             <Link
               to={pathOf(d.href)}

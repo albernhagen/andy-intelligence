@@ -46,7 +46,7 @@ export interface DecisionSources {
   reviews: readonly SystemReviewAlert[];
   /** AI-1331: plan changes waiting (one per project), as the inbox lists them. */
   planChanges?: readonly Pick<WaitingPlanChange, "projectId" | "projectKey" | "status">[];
-  /** AI-1331: weekly-review doc edits waiting (one row per project). */
+  /** AI-1331: weekly-review doc fixes waiting (one row per project). */
   sectionProposals?: readonly SectionProposalRow[];
   /** Tickets waiting behind each flagged ticket (`needsYou().waitingBehind`). */
   waitingBehind?: WaitingBehind;
@@ -76,7 +76,7 @@ const BLOCKER_LABEL: Record<string, string> = {
 
 /**
  * AI-1331: rows decided on their own page, not in the inbox's detail: one per project with a
- * plan change waiting, and one per project with weekly-review doc edits waiting.
+ * plan change waiting, and one per project with weekly-review doc fixes waiting.
  */
 function ownPageRows(s: DecisionSources): Row[] {
   const inScope = (projectId: string) => !s.projectId || projectId === s.projectId;
@@ -110,7 +110,7 @@ function ownPageRows(s: DecisionSources): Row[] {
 
 /**
  * The inbox list's rows as decisions read them, in its order: by group (blockers, merges,
- * breakdowns, plan changes, doc edits, alerts, reviews, then ticket cards, each kept in its own
+ * breakdowns, plan changes, doc fixes, alerts, reviews, then ticket cards, each kept in its own
  * order), stale cards last. To merge rows are outside the Needs-you number (AI-872): only a
  * halting merge is a row here. Every other kind the Needs-you total counts has a row, or a routine
  * cluster's count (`countedClusters`), so no counted ask is missing here (AI-1331).

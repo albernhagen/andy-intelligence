@@ -17,7 +17,7 @@ export function sectionProposalRow(
 }
 
 /**
- * AI-1331: where Andy decides a project's doc edits: the first proposed section on its Product or
+ * AI-1331: where Andy decides a project's doc fixes: the first proposed section on its Product or
  * Architecture page, as the inbox list's own link opens it.
  */
 export function sectionProposalHref(row: Pick<SectionProposalRow, "projectId" | "sections">) {
@@ -27,9 +27,9 @@ export function sectionProposalHref(row: Pick<SectionProposalRow, "projectId" | 
   return `/p/${row.projectId}/${SECTIONS[first.id].page}#${hash}`;
 }
 
-/** AI-1331: a doc-edits decision's title: how many, and which sections. */
+/** AI-1331: a doc-fixes decision's title: how many, and which sections. */
 export function sectionProposalTitle(row: Pick<SectionProposalRow, "sections">) {
   const n = row.sections.length;
   const names = row.sections.map((s) => SECTIONS[s.id].title).join(", ");
-  return `${n} proposed doc ${n === 1 ? "edit" : "edits"}: ${names}`;
+  return `${n} proposed doc ${n === 1 ? "fix" : "fixes"}: ${names}`;
 }

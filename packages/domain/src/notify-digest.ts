@@ -163,7 +163,7 @@ function decisionLines(
   const lines = ["Decide first", ""];
   for (const [i, d] of decisions.shown.entries()) {
     const first = d.rows[0];
-    // AI-1331: a row decided on its own page (a doc edit, a plan change) links there.
+    // AI-1331: a row decided on its own page (a doc fix, a plan change) links there.
     const link = d.href
       ? `${appUrl}${d.href}`
       : first

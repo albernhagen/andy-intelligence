@@ -240,8 +240,8 @@ describe("inboxDecisions", () => {
     });
     expect(decisions.shown.map((d) => [d.label, d.text, d.href])).toEqual([
       ["AI", "Plan change: answer and approve", "/p/ai/plan"],
-      ["AI", "1 proposed doc edit: Goals and non-goals", "/p/ai/product#goals"],
-      ["MEDI", "2 proposed doc edits: Data, Features", "/p/medi/architecture#data"],
+      ["AI", "1 proposed doc fix: Goals and non-goals", "/p/ai/product#goals"],
+      ["MEDI", "2 proposed doc fixes: Data, Features", "/p/medi/architecture#data"],
     ]);
     // One project's inbox lists its own only.
     const ai = inboxDecisions({

@@ -112,20 +112,20 @@ describe("InboxDecisions", () => {
     expect(container.innerHTML).toBe("");
   });
 
-  // AI-1331: a doc edit or plan change is decided on its own page: Open goes there.
+  // AI-1331: a doc fix or plan change is decided on its own page: Open goes there.
   it("GivenADecisionWithItsOwnPage_WhenShown_ThenOpenLinksToIt", () => {
     const own = needsYouDecisions([
       row("doc-edits:ai", {
         ticketId: null,
         label: "AI",
-        title: "1 proposed doc edit: Goals and non-goals",
+        title: "1 proposed doc fix: Goals and non-goals",
         group: "decide",
         href: "/p/ai/product#goals",
       }),
     ]);
     render(<InboxDecisions decisions={own} onPick={vi.fn()} />);
     const open = screen.getByRole("link", {
-      name: "Open AI: 1 proposed doc edit: Goals and non-goals",
+      name: "Open AI: 1 proposed doc fix: Goals and non-goals",
     });
     expect(open.getAttribute("href")).toBe("/p/ai/product#goals");
   });
