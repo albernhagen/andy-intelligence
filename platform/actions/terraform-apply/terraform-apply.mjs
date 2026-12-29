@@ -17,7 +17,7 @@
 // written to terraform.tfvars for the run and deleted after.
 import { Buffer } from "node:buffer";
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { scryptSync } from "node:crypto";
 import {
   appendFileSync,
   existsSync,
@@ -29,6 +29,9 @@ import {
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
+
+/** Fixed: the check and apply jobs must get the same digest for the same plan. */
+const DIGEST_SALT = "andy-intelligence/terraform-apply/plan-digest";
 
 /**
  * Resource types whose change alters who can do what: these always wait for approval. Sign-in
@@ -188,9 +191,9 @@ export function classify(plan) {
     reasons,
     text,
     // Compared, never printed: the masked text alone can't tell two emails in an address apart.
-    digest: createHash("sha256")
-      .update([summary, ...full, ...reasons].join("\n"))
-      .digest("hex"),
+    // scrypt, not a plain hash: an address can hold an email, and the digest leaves the runner
+    // as a job output, so it must not be cheap to match against guesses.
+    digest: scryptSync([summary, ...full, ...reasons].join("\n"), DIGEST_SALT, 32).toString("hex"),
   };
 }
 
