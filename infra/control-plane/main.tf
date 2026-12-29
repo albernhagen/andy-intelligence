@@ -61,6 +61,7 @@ resource "google_project_service" "apis" {
     "identitytoolkit.googleapis.com",
     "logging.googleapis.com",
     "monitoring.googleapis.com", # usage alerts (ADR-0028)
+    "pubsub.googleapis.com",     # budget status topic (AI-1351)
     "run.googleapis.com",
     "secretmanager.googleapis.com", # used from M1 (GitHub App key, OAuth tokens)
   ])
@@ -877,8 +878,8 @@ resource "google_cloud_scheduler_job" "agent_token_sync" {
 }
 
 # ── Hosting cost (AI-1351) ────────────────────────────────────────────────────
-# The billing budget (infra/billing, applied first) publishes this month's cost to
-# `budget-notifications` several times a day. This subscription pushes each message to
+# The billing budget (infra/billing, applied after this root) publishes this month's cost to the
+# topic below several times a day. This subscription pushes each message to
 # /jobs/budget-notification with an OIDC token for this account; the API checks the token's
 # email and audience, then stores the cost for Insights → Spend ("This month: $X of $20").
 # The account has no roles: it only proves "this push came from our subscription".
@@ -887,9 +888,23 @@ resource "google_service_account" "budget_push" {
   display_name = "Pub/Sub push invoker (budget status, AI-1351)"
 }
 
+resource "google_pubsub_topic" "budget" {
+  name = "budget-notifications" # infra/billing names it in the budget and the kill switch
+  # Messages are only useful while fresh; a day covers a short outage of a subscriber.
+  message_retention_duration = "86400s"
+  depends_on                 = [google_project_service.apis]
+}
+
+# Cloud Billing publishes budget status as this Google-managed identity.
+resource "google_pubsub_topic_iam_member" "billing_publishes" {
+  topic  = google_pubsub_topic.budget.id
+  role   = "roles/pubsub.publisher"
+  member = "serviceAccount:billing-budget-alert@system.gserviceaccount.com"
+}
+
 resource "google_pubsub_subscription" "budget_push" {
   name  = "budget-notifications-to-api"
-  topic = "projects/${var.project_id}/topics/budget-notifications"
+  topic = google_pubsub_topic.budget.id
 
   # A status is only useful while fresh; the next one comes within hours.
   message_retention_duration = "86400s"

@@ -5,15 +5,18 @@ import {
   InMemoryPushSubscriptionStore,
   InMemoryWorkTracker,
   PushCategory,
+  PUSH_GROUP_ITEMS_MAX,
   type EventActor,
   type Notice,
+  type AutopilotAskReason,
+  type NeedsYouReason,
   type PushSubscription,
   type Question,
   type TicketChange,
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { EmailNotifications, notifyOnNeedsYou } from "./notify-email";
-import { PUSH_HOURLY_CAP, PUSH_OVERFLOW_PHRASE } from "./notify-push";
+import { PUSH_GROUP_WINDOW_MS, PUSH_HOURLY_CAP, PUSH_OVERFLOW_PHRASE } from "./notify-push";
 import { NeedsYouNotices, NeedsYouPushes, needsYouPushKind } from "./push-notices";
 
 // 12:00 UTC: outside the default quiet hours (22:00 to 07:00 UTC).
@@ -29,19 +32,34 @@ const sub = (n: number, uid = "uid-a"): PushSubscription => ({
   lastUsedAt: null,
 });
 
-const flag = (note: string): TicketChange => ({
-  fields: {
-    needsAttention: true,
-    needsYouReason: {
-      kind: "system",
-      cause: "todo",
-      note,
-      at: "2026-01-01T00:00:00.000Z",
-    },
-  },
+const reasonOf = (
+  cause: "todo" | "merge_hold" | "main_red_fix",
+  note = "Test flag.",
+): NeedsYouReason => ({
+  kind: "system",
+  cause,
+  note,
+  at: "2026-01-01T00:00:00.000Z",
 });
 
-async function setup(opts: { devices?: number; status?: number; enabled?: boolean } = {}) {
+const flag = (
+  note: string,
+  cause: "todo" | "merge_hold" | "main_red_fix" = "todo",
+): TicketChange => ({
+  fields: { needsAttention: true, needsYouReason: reasonOf(cause, note) },
+});
+
+/** Just past a grouping window opened at T0. */
+const WINDOW_END = new Date(T0.getTime() + PUSH_GROUP_WINDOW_MS);
+
+async function setup(
+  opts: {
+    devices?: number;
+    status?: number;
+    enabled?: boolean;
+    autopilot?: (ticketId: string) => AutopilotAskReason | null;
+  } = {},
+) {
   const tracker = new InMemoryWorkTracker();
   await tracker.createProject({ key: "AI", name: "AI", repos: ["o/r"], autonomy: "gated" });
   const store = new InMemoryPushSubscriptionStore();
@@ -59,14 +77,29 @@ async function setup(opts: { devices?: number; status?: number; enabled?: boolea
     appUrl: APP,
     now: () => now,
   });
-  const notices = new NeedsYouNotices(tracker, push, email);
+  const queue = new InMemoryNotifyFlushQueue();
+  const notices = new NeedsYouNotices(tracker, push, email, {
+    queue,
+    now: () => now,
+    ...(opts.autopilot ? { autopilotReason: async (t) => opts.autopilot!(t.id) } : {}),
+  });
   const flagged = notifyOnNeedsYou(tracker, (t) => notices.ticketNeedsYou(t));
   const newTicket = (title = "One") =>
     tracker.createTicket("ai", { type: "feature", title }, "andy");
-  const flagAs = async (actor: EventActor, title = "One", note = "Test flag.") => {
+  const flagAs = async (
+    actor: EventActor,
+    title = "One",
+    note = "Test flag.",
+    cause: "todo" | "merge_hold" | "main_red_fix" = "todo",
+  ) => {
     const t = await newTicket(title);
-    await flagged.updateTicket("ai", t.id, flag(note), actor);
-    return t;
+    await flagged.updateTicket("ai", t.id, flag(note, cause), actor);
+    return (await tracker.getTicket("ai", t.id))!;
+  };
+  /** The grouping window ends: its tick runs the flush path. */
+  const windowEnds = async (at = WINDOW_END) => {
+    now = at;
+    await notices.flushPushes();
   };
   /** Items waiting in the email window. */
   const queuedEmails = async () => (await ledger.get())?.pending.length ?? 0;
@@ -78,6 +111,8 @@ async function setup(opts: { devices?: number; status?: number; enabled?: boolea
     notices,
     flagAs,
     queuedEmails,
+    queue,
+    windowEnds,
     setNow: (d: Date) => (now = d),
   };
 }
@@ -121,67 +156,194 @@ describe("needsYouPushKind", () => {
 });
 
 describe("NeedsYouNotices", () => {
-  it("GivenTwoDevices_WhenAnAgentFlagsATicket_ThenEachGetsAPushThatOpensItAndNoEmail", async () => {
-    const { sender, store, flagAs, queuedEmails } = await setup({ devices: 2 });
-    const t = await flagAs("agent:r1");
+  it("GivenTwoFlagsInOneWindow_WhenItEnds_ThenEachDeviceGetsOneCountPushThatOpensTheInbox", async () => {
+    const { sender, store, flagAs, queuedEmails, queue, windowEnds } = await setup({ devices: 2 });
+    await flagAs("agent:r1", "One");
+    await flagAs("agent:r2", "Two");
+    expect(sender.sent).toHaveLength(0);
+    expect([...queue.scheduled]).toEqual([WINDOW_END.toISOString()]);
+    await windowEnds();
     expect(sender.sent).toHaveLength(2);
-    const p = payloadOf(sender.sent[0]!);
-    expect(p.notification).toMatchObject({
-      title: `${t.key} · Needs you`,
-      body: "Project AI",
-      navigate: `${APP}/p/ai/t/${t.key}?chat=1`,
+    expect(payloadOf(sender.sent[0]!).notification).toMatchObject({
+      title: "2 things need you",
+      body: "Open the inbox",
+      navigate: `${APP}/all/inbox`,
     });
     expect(await queuedEmails()).toBe(0);
-    expect((await store.listAll()).every((s) => s.lastUsedAt === T0.toISOString())).toBe(true);
+    expect((await store.listAll()).every((s) => s.lastUsedAt === WINDOW_END.toISOString())).toBe(
+      true,
+    );
   });
 
-  it("GivenAgentWrittenTitleAndNote_WhenPushed_ThenNeitherAppearsInThePush", async () => {
-    const { sender, flagAs } = await setup();
-    await flagAs("agent:r1", "SECRET TITLE https://evil.example", "SECRET NOTE");
-    const raw = sender.sent[0]!.message.payload;
-    expect(raw).not.toContain("SECRET");
-    expect(raw).not.toContain("evil");
+  it("GivenTheWindowWasTaken_WhenItsTickComesAgain_ThenNothingMoreIsPushed", async () => {
+    const { sender, flagAs, windowEnds } = await setup();
+    await flagAs("agent:r1");
+    await windowEnds();
+    await windowEnds();
+    expect(sender.sent).toHaveLength(1);
+    expect(payloadOf(sender.sent[0]!).notification.title).toBe("1 thing needs you");
   });
 
-  it("GivenAnOpenQuestion_WhenFlagged_ThenThePushSaysQuestionWaitingWithoutItsText", async () => {
-    const { tracker, sender, notices } = await setup();
-    const t = await tracker.createTicket("ai", { type: "feature", title: "One" }, "andy");
-    await tracker.askQuestion("ai", t.id, { text: "SECRET QUESTION", options: [] }, "agent:r1");
-    await notices.ticketNeedsYou(t);
-    expect(payloadOf(sender.sent[0]!).notification.title).toBe(`${t.key} · Question waiting`);
-    expect(sender.sent[0]!.message.payload).not.toContain("SECRET");
-  });
-
-  it("GivenTheOwnerFlagsATicket_WhenUpdated_ThenNoPushAndNoEmail", async () => {
-    const { sender, flagAs, queuedEmails } = await setup();
-    await flagAs("user:uid-a");
+  it("GivenATickBeforeTheWindowEnds_WhenFlushed_ThenNothingIsPushedYet", async () => {
+    const { sender, flagAs, windowEnds } = await setup();
+    await flagAs("agent:r1");
+    await windowEnds(new Date(T0.getTime() + 60_000));
     expect(sender.sent).toHaveLength(0);
-    expect(await queuedEmails()).toBe(0);
+    await windowEnds();
+    expect(sender.sent).toHaveLength(1);
   });
 
-  it("GivenTheHourlyCapIsReached_WhenMoreAreFlagged_ThenOneMoreItemsPushThenNothingUntilTheNextHour", async () => {
-    const { sender, flagAs, queuedEmails, setNow } = await setup();
-    for (let n = 0; n < PUSH_HOURLY_CAP + 3; n++) await flagAs("agent:r1", `T${n}`);
-    expect(sender.sent).toHaveLength(PUSH_HOURLY_CAP + 1);
-    const overflow = payloadOf(sender.sent[PUSH_HOURLY_CAP]!).notification;
-    expect(overflow).toMatchObject({ title: PUSH_OVERFLOW_PHRASE, navigate: `${APP}/all/inbox` });
-    // Held by the cap with a device subscribed: still no per-item email.
-    expect(await queuedEmails()).toBe(0);
-    setNow(new Date("2026-11-10T13:00:00.000Z"));
-    await flagAs("agent:r1", "Next hour");
-    expect(sender.sent).toHaveLength(PUSH_HOURLY_CAP + 2);
-  });
-
-  it("GivenDefaultQuietHours_WhenFlagged_ThenNoPushButThePerItemEmailGoes", async () => {
-    const { sender, flagAs, queuedEmails, setNow } = await setup();
-    setNow(new Date("2026-11-10T23:00:00.000Z"));
+  it("GivenAFullWindow_WhenAnotherItemIsFlagged_ThenItsPerItemEmailGoes", async () => {
+    const { store, sender, flagAs, queuedEmails } = await setup();
+    const items = Array.from({ length: PUSH_GROUP_ITEMS_MAX }, (_, n) => ({
+      projectId: "ai",
+      ticketId: `other-${n}`,
+      item: "ticket" as const,
+    }));
+    await store.updateSendState("uid-a", (s) => ({
+      state: {
+        uid: "uid-a",
+        hour: "2026-11-10T12",
+        sentThisHour: 0,
+        hourOverflowSent: false,
+        day: "2026-11-10",
+        sentToday: 0,
+        dayOverflowSent: false,
+        ...s,
+        group: { endsAt: WINDOW_END.toISOString(), items },
+      },
+      result: null,
+    }));
     await flagAs("agent:r1");
     expect(sender.sent).toHaveLength(0);
     expect(await queuedEmails()).toBe(1);
   });
 
-  it("GivenOneUserInQuietHoursAndAnotherWhosePushFails_WhenFlagged_ThenThePerItemEmailGoes", async () => {
-    const { store, flagAs, queuedEmails } = await setup({ status: 500 });
+  it("GivenASettingsReadFault_WhenTheWindowEnds_ThenTheTakenItemsGetTheirEmail", async () => {
+    const { store, sender, flagAs, queuedEmails, windowEnds } = await setup();
+    await flagAs("agent:r1", "One");
+    await flagAs("agent:r2", "Two");
+    expect(await queuedEmails()).toBe(0);
+    vi.spyOn(store, "getSettings").mockRejectedValue(new Error("store down"));
+    await windowEnds();
+    expect(sender.sent).toHaveLength(0);
+    expect(await queuedEmails()).toBe(2);
+  });
+
+  it("GivenAutopilotTakesTheFlagOnItsNextPass_WhenTheWindowEnds_ThenNoPushAndNoEmail", async () => {
+    const { tracker, sender, notices, queuedEmails, windowEnds } = await setup({
+      autopilot: () => "next_pass",
+    });
+    const t = await tracker.createTicket("ai", { type: "feature", title: "One" }, "andy");
+    await tracker.updateTicket(
+      "ai",
+      t.id,
+      { fields: { needsAttention: true, needsYouReason: reasonOf("todo") } },
+      "agent:r1",
+    );
+    await notices.ticketNeedsYou((await tracker.getTicket("ai", t.id))!);
+    await windowEnds();
+    expect(sender.sent).toHaveLength(0);
+    expect(await queuedEmails()).toBe(0);
+  });
+
+  it("GivenAutopilotSettlesTheFlagBeforeTheWindowEnds_WhenItEnds_ThenNoPush", async () => {
+    const { tracker, sender, flagAs, windowEnds } = await setup();
+    const t = await flagAs("agent:r1");
+    await tracker.updateTicket(
+      "ai",
+      t.id,
+      { fields: { needsAttention: false, needsYouReason: null } },
+      "system",
+    );
+    await windowEnds();
+    expect(sender.sent).toHaveLength(0);
+  });
+
+  it("GivenAFlagAutopilotWontTake_WhenTheWindowEnds_ThenItCountsAndTheOneItTakesDoesNot", async () => {
+    let taken = "";
+    const { sender, flagAs, windowEnds } = await setup({
+      autopilot: (id) => (id === taken ? "next_pass" : "waits_for_change"),
+    });
+    taken = (await flagAs("agent:r1", "Autopilot's")).id;
+    await flagAs("agent:r1", "Andy's");
+    await windowEnds();
+    expect(payloadOf(sender.sent[0]!).notification.title).toBe("1 thing needs you");
+  });
+
+  it("GivenAReadyPrToMerge_WhenFlaggedAndTheWindowEnds_ThenNoPushAndNoPerItemEmail", async () => {
+    const { sender, flagAs, queuedEmails, windowEnds } = await setup();
+    await flagAs("agent:r1", "One", "Merge it.", "merge_hold");
+    await windowEnds();
+    expect(sender.sent).toHaveLength(0);
+    expect(await queuedEmails()).toBe(0);
+  });
+
+  it("GivenATicketThatBlocksAllWork_WhenFlaggedInQuietHours_ThenItPushesAtOnce", async () => {
+    const { sender, flagAs, setNow, queuedEmails } = await setup();
+    setNow(new Date("2026-11-10T23:00:00.000Z"));
+    const t = await flagAs("agent:r1", "Fix main", "Main is red.", "main_red_fix");
+    expect(sender.sent).toHaveLength(1);
+    expect(payloadOf(sender.sent[0]!).notification).toMatchObject({
+      title: `${t.key} · Blocking all work`,
+      navigate: `${APP}/p/ai/t/${t.key}?chat=1`,
+    });
+    expect(await queuedEmails()).toBe(0);
+  });
+
+  it("GivenAgentWrittenTitleAndNote_WhenPushed_ThenNeitherAppearsInThePush", async () => {
+    const { sender, flagAs, windowEnds } = await setup();
+    await flagAs("agent:r1", "SECRET TITLE https://evil.example", "SECRET NOTE");
+    await flagAs("agent:r1", "SECRET TITLE", "SECRET", "main_red_fix");
+    await windowEnds();
+    expect(sender.sent).toHaveLength(2);
+    for (const s of sender.sent) {
+      expect(s.message.payload).not.toContain("SECRET");
+      expect(s.message.payload).not.toContain("evil");
+    }
+  });
+
+  it("GivenTheOwnerFlagsATicket_WhenUpdated_ThenNoPushAndNoEmail", async () => {
+    const { sender, flagAs, queuedEmails, windowEnds } = await setup();
+    await flagAs("user:uid-a");
+    await windowEnds();
+    expect(sender.sent).toHaveLength(0);
+    expect(await queuedEmails()).toBe(0);
+  });
+
+  it("GivenTheHourIsFull_WhenAWindowEnds_ThenTheMoreItemsPushOpensTheInbox", async () => {
+    const { sender, store, flagAs, windowEnds } = await setup();
+    await store.updateSendState("uid-a", () => ({
+      state: {
+        uid: "uid-a",
+        hour: WINDOW_END.toISOString().slice(0, 13),
+        sentThisHour: PUSH_HOURLY_CAP,
+        hourOverflowSent: false,
+        day: WINDOW_END.toISOString().slice(0, 10),
+        sentToday: PUSH_HOURLY_CAP,
+        dayOverflowSent: false,
+      },
+      result: null,
+    }));
+    await flagAs("agent:r1");
+    await windowEnds();
+    expect(payloadOf(sender.sent[0]!).notification).toMatchObject({
+      title: PUSH_OVERFLOW_PHRASE,
+      navigate: `${APP}/all/inbox`,
+    });
+  });
+
+  it("GivenDefaultQuietHours_WhenTheWindowEnds_ThenNoPushButThePerItemEmailGoes", async () => {
+    const { sender, flagAs, queuedEmails, setNow, windowEnds } = await setup();
+    setNow(new Date("2026-11-10T23:00:00.000Z"));
+    await flagAs("agent:r1");
+    await windowEnds(new Date("2026-11-10T23:10:00.000Z"));
+    expect(sender.sent).toHaveLength(0);
+    expect(await queuedEmails()).toBe(1);
+  });
+
+  it("GivenOneUserInQuietHoursAndAnotherWhosePushFails_WhenTheWindowEnds_ThenThePerItemEmailGoes", async () => {
+    const { store, flagAs, queuedEmails, windowEnds } = await setup({ status: 500 });
     await store.save(sub(9, "uid-b"));
     await store.putSettings({
       uid: "uid-a",
@@ -190,11 +352,12 @@ describe("NeedsYouNotices", () => {
       updatedAt: T0.toISOString(),
     });
     await flagAs("agent:r1");
+    await windowEnds();
     expect(await queuedEmails()).toBe(1);
   });
 
-  it("GivenTheCategoryIsTurnedOff_WhenFlagged_ThenNoPushButThePerItemEmailGoes", async () => {
-    const { sender, store, flagAs, queuedEmails } = await setup();
+  it("GivenTheCategoryIsTurnedOff_WhenTheWindowEnds_ThenNoPushButThePerItemEmailGoes", async () => {
+    const { sender, store, flagAs, queuedEmails, windowEnds } = await setup();
     await store.putSettings({
       uid: "uid-a",
       quietHours: null,
@@ -202,21 +365,24 @@ describe("NeedsYouNotices", () => {
       updatedAt: T0.toISOString(),
     });
     await flagAs("agent:r1");
+    await windowEnds();
     expect(sender.sent).toHaveLength(0);
     expect(await queuedEmails()).toBe(1);
   });
 
-  it("GivenAnEndedSubscription_WhenFlagged_ThenItIsDeletedTheEmailGoesAndTheWriteCompletes", async () => {
-    const { tracker, store, flagAs, queuedEmails } = await setup({ status: 410 });
+  it("GivenAnEndedSubscription_WhenTheWindowEnds_ThenItIsDeletedAndTheEmailGoes", async () => {
+    const { tracker, store, flagAs, queuedEmails, windowEnds } = await setup({ status: 410 });
     const t = await flagAs("agent:r1");
+    await windowEnds();
     expect(await store.listAll()).toEqual([]);
     expect(await queuedEmails()).toBe(1);
     expect((await tracker.getTicket("ai", t.id))?.needsAttention).toBe(true);
   });
 
-  it("GivenThePushServiceFails_WhenFlagged_ThenTheDeviceStaysAndTheEmailGoes", async () => {
-    const { store, flagAs, queuedEmails } = await setup({ status: 500 });
+  it("GivenThePushServiceFails_WhenTheWindowEnds_ThenTheDeviceStaysAndTheEmailGoes", async () => {
+    const { store, flagAs, queuedEmails, windowEnds } = await setup({ status: 500 });
     await flagAs("agent:r1");
+    await windowEnds();
     expect(await store.listAll()).toHaveLength(1);
     expect(await queuedEmails()).toBe(1);
   });
@@ -229,7 +395,7 @@ describe("NeedsYouNotices", () => {
     expect(await queuedEmails()).toBe(1);
   });
 
-  it("GivenNoDevice_WhenFlagged_ThenThePerItemEmailGoes", async () => {
+  it("GivenNoDevice_WhenFlagged_ThenThePerItemEmailGoesAtOnce", async () => {
     const { sender, flagAs, queuedEmails } = await setup({ devices: 0 });
     await flagAs("agent:r1");
     expect(sender.sent).toHaveLength(0);
@@ -242,22 +408,34 @@ describe("NeedsYouNotices", () => {
     expect(await queuedEmails()).toBe(1);
   });
 
-  it("GivenADraftedBreakdownWaits_WhenNoticed_ThenAPlanWaitingPushAndNoEmail", async () => {
-    const { tracker, sender, notices, queuedEmails } = await setup();
+  it("GivenABreakdownWithRequiredQuestions_WhenTheWindowEnds_ThenItCountsAndNoEmail", async () => {
+    const { tracker, sender, notices, queuedEmails, windowEnds } = await setup();
     const epic = await tracker.createTicket("ai", { type: "feature", title: "Epic" }, "andy");
+    await tracker.askQuestion("ai", epic.id, { text: "Which?", options: [] }, "agent:r1");
     await notices.breakdownNeedsYou(epic, { tickets: 3, required: 1, optional: 0 });
-    expect(payloadOf(sender.sent[0]!).notification.title).toBe(`${epic.key} · Plan waiting`);
+    await windowEnds();
+    expect(payloadOf(sender.sent[0]!).notification.title).toBe("1 thing needs you");
     expect(await queuedEmails()).toBe(0);
   });
 
-  it("GivenATicketInAnotherProject_WhenFlagged_ThenItIsPushedWithThatProjectsKey", async () => {
-    const { tracker, sender, notices } = await setup();
+  it("GivenABreakdownThatOnlyWaitsForApproval_WhenNoticed_ThenNoPushAndNoPerItemEmail", async () => {
+    const { tracker, sender, notices, queuedEmails, windowEnds } = await setup();
+    const epic = await tracker.createTicket("ai", { type: "feature", title: "Epic" }, "andy");
+    await notices.breakdownNeedsYou(epic, { tickets: 3, required: 0, optional: 1 });
+    await windowEnds();
+    expect(sender.sent).toHaveLength(0);
+    expect(await queuedEmails()).toBe(0);
+  });
+
+  it("GivenFlagsInTwoProjects_WhenTheWindowEnds_ThenOnePushCountsBoth", async () => {
+    const { tracker, sender, notices, flagAs, windowEnds } = await setup();
     await tracker.createProject({ key: "SHOP", name: "Shop", repos: ["o/s"], autonomy: "gated" });
     const t = await tracker.createTicket("shop", { type: "bug", title: "x" }, "andy");
-    await notices.ticketNeedsYou(t);
-    expect(payloadOf(sender.sent[0]!).notification).toMatchObject({
-      title: `${t.key} · Needs you`,
-      body: "Project SHOP",
-    });
+    await tracker.updateTicket("shop", t.id, flag("n"), "agent:r1");
+    await notices.ticketNeedsYou((await tracker.getTicket("shop", t.id))!);
+    await flagAs("agent:r1");
+    await windowEnds();
+    expect(sender.sent).toHaveLength(1);
+    expect(payloadOf(sender.sent[0]!).notification.title).toBe("2 things need you");
   });
 });

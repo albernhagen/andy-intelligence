@@ -40,6 +40,9 @@ export function reviewServices({ deps, late, now, service, chat }: PlanContext) 
           reviews: deps.systemReviews,
           summaries: deps.systemReviewSummaries,
           runs: deps.runs,
+          // AI-1361: the week's merges and the project's model spend, both optional.
+          notes: deps.releaseNotes ?? null,
+          spend: deps.spendLedger ?? null,
           writer: chatSummaryWriter(chat),
           now,
         })

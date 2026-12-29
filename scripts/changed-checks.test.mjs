@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -11,6 +11,7 @@ import {
   plan,
   planFor as planForInEnv,
   recursive,
+  sandboxPlaceholder,
   sinceLastPass,
   vitestRoot,
 } from "./changed-checks.mjs";
@@ -276,6 +277,36 @@ describe("changed-checks in a checkout (AI-983)", () => {
     writeFileSync(join(root, "packages/domain/src/a.ts"), "export const a = 2;\n");
     sh("update-index", "--skip-worktree", "packages/domain/src/a.ts");
     expect(planFor(root, { since: false }).plan.mode).toBe("full");
+  });
+
+  // AI-1355: Claude Code's sandbox binds placeholders (a /dev/null device, or an empty unreadable
+  // file) at protected paths the repo lacks, such as .bash_profile. They aren't the task's change.
+  // Root reads any file, so the unreadable placeholder can't be made there.
+  it.skipIf(process.getuid?.() === 0)(
+    "GivenSandboxPlaceholdersAtTheRoot_WhenPlanned_ThenOnlyTheRealChangeIsChecked (AI-1355)",
+    () => {
+      const { root } = gitRepo();
+      writeFileSync(join(root, "docs.md"), "x\n");
+      writeFileSync(join(root, ".bash_profile"), "");
+      chmodSync(join(root, ".bash_profile"), 0o000);
+      const { plan: p, record } = planFor(root, { since: false });
+      expect(p.reason).toBe("docs only");
+      expect(Object.keys(record.data.files)).toEqual(["docs.md"]);
+    },
+  );
+
+  it("GivenAnUntrackedEntry_WhenJudged_ThenOnlyADeviceOrAnEmptyUnreadableFileIsAPlaceholder (AI-1355)", () => {
+    const stat = (kind, size) => ({
+      isFile: () => kind === "file",
+      isSymbolicLink: () => kind === "link",
+      size,
+    });
+    expect(sandboxPlaceholder(stat("device", 0), false)).toBe(true);
+    expect(sandboxPlaceholder(stat("file", 0), false)).toBe(true);
+    expect(sandboxPlaceholder(stat("file", 0), true)).toBe(false);
+    expect(sandboxPlaceholder(stat("file", 5), false)).toBe(false);
+    expect(sandboxPlaceholder(stat("link", 0), false)).toBe(false);
+    expect(sandboxPlaceholder(null, false)).toBe(false);
   });
 
   it("GivenGitHookVariablesPointAtAnotherRepo_WhenPlanned_ThenThatRepoIsUntouched (AI-1196)", () => {

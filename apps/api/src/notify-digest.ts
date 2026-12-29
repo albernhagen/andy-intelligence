@@ -22,6 +22,7 @@ import {
   needsYouWeekCounts,
   needsYouWeekHeadline,
   renderWhatChangedLines,
+  summaryGrowthLines,
   requireCan,
   type DailyDigest,
   type DigestItem,
@@ -224,6 +225,8 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
   );
   for (const [i, { projectId, projectKey, summary }] of summaries.entries()) {
     const week = changes[i];
+    // AI-1361: the summary's own product and architecture lines lead when it has them.
+    const growth = summaryGrowthLines(summary);
     items.push({
       kind: "summary",
       project: projectKey,
@@ -231,7 +234,11 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
       line: summary.headline ?? "This week's state of the system is written",
       link: at(projectId, "/reviews#summary"),
       summary: { projectId, week: summary.week },
-      ...(week ? { extra: renderWhatChangedLines(week, WEEK_CHANGES_SHOWN) } : {}),
+      ...(growth.length
+        ? { extra: growth }
+        : week
+          ? { extra: renderWhatChangedLines(week, WEEK_CHANGES_SHOWN) }
+          : {}),
     });
   }
   for (const { p, entries } of choices) {

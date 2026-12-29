@@ -26,6 +26,7 @@ Severity: `critical` (exploitable now, big blast radius) · `high` (exploitable 
 | Allow-list and alert emails       | `TF_VAR_ALLOWED_EMAILS`, `TF_VAR_ALERT_EMAIL` Actions secrets, gitignored tfvars                                                                       | Personal data in a public repo                                                                                                                  |
 | DNS zone `andybernhagen.com`      | Cloudflare (Andy's account); records for the control plane in `infra/dns` (ADR-0044)                                                                   | Controls where `ai.andybernhagen.com` points, so who receives sign-ins, MCP tokens, webhooks and Actions OIDC tokens (R20)                      |
 | Terraform state                   | GCS bucket in the project                                                                                                                              | Holds resource attributes                                                                                                                       |
+| Alert ticket ledger               | Firestore `config/alertTickets-{projectId}` (server only)                                                                                              | Holds one open ticket per alert policy and the 5-a-day cap for alert tickets (AI-1347, [R-AI-1347](risks/R-AI-1347.md))                         |
 
 ## Area detail
 

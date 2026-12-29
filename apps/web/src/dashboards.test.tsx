@@ -167,6 +167,38 @@ describe("dashboards page", () => {
     expect(rows.map((r) => within(r).getByRole("link").textContent)).toEqual(["AI"]);
   });
 
+  it("GivenGradedAgentTasks_WhenTheProjectDashboardOpens_ThenPassRatesShowPerWeekAndFailedGradesLinkToTheirTask", async () => {
+    const { seeded } = await open("/p/ai/insights/metrics", async (h) => {
+      const { build, ticket } = await seedProject(h, "AI", 1.5);
+      const grade = { score: 0.8, passMark: 0.7, reasoning: "" };
+      const graded = await finish(h, "ai", ticket.id, "build", {
+        scorerGrades: [
+          { ...grade, scorer: "efficiency", label: "lean", passed: true },
+          { ...grade, scorer: "code_quality", label: "messy", score: 0.4, passed: false },
+        ],
+      });
+      return { build, graded };
+    });
+    const { graded } = seeded as { graded: { id: string } };
+
+    const section = await region("Scorer pass rates");
+    const rows = within(section).getAllByRole("row").slice(1);
+    expect(rows.map((r) => within(r).getAllByRole("cell")[0]!.textContent)).toEqual([
+      "Code quality",
+      "Efficiency",
+    ]);
+    const cells = within(rows[1]!).getAllByRole("cell");
+    expect(cells.at(-1)!.textContent).toBe("100%");
+    // A week with no grades shows no value, not 0%.
+    expect(cells.at(-2)!.textContent).toBe("No grades");
+    expect(within(rows[0]!).getAllByRole("cell").at(-1)!.textContent).toBe("0%");
+
+    const failed = within(section).getByRole("region", { name: "Failed grades" });
+    const link = within(failed).getByRole("link", { name: "Agent task · build" });
+    expect(link.getAttribute("href")).toBe(`/p/ai/runs/${graded.id}`);
+    expect(failed.textContent).toContain("Code quality: messy, 40% against 70%");
+  });
+
   it("GivenMoreTicketsThanTheOldReadCap_WhenTheDashboardOpens_ThenTheChartIsComplete", async () => {
     // AI-625: past the old 200-history cap; the 2,000 cap is covered by the domain tests.
     await open("/p/ai/insights/metrics", async (h) => {

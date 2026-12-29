@@ -109,7 +109,7 @@ resource "google_eventarc_trigger" "kill_switch" {
   }
   transport {
     pubsub {
-      topic = google_pubsub_topic.budget.id
+      topic = local.budget_topic
     }
   }
   destination {

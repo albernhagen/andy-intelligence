@@ -304,6 +304,41 @@ describe("readDigestItems", () => {
     ]);
   });
 
+  it("GivenASummaryWithGrowthLines_WhenRead_ThenTheyAndTheCostReplaceTheRawChanges", async () => {
+    // AI-1361: the summary's own lines lead; the raw week list is the fallback for older ones.
+    const items = await readDigestItems(
+      sources({
+        needsYou: async () => ({ questions: [], tickets: [] }),
+        summaries: async () => [
+          {
+            projectId: "ai",
+            projectKey: "AI",
+            summary: {
+              week: "2026-12-07",
+              health: "good",
+              headline: "All clear.",
+              product: [
+                {
+                  text: "You can export a board.",
+                  links: [{ prNumber: 7, href: "https://github.com/o/r/pull/7", ticketKey: null }],
+                },
+              ],
+              architecture: [],
+              cost: { weekMicroUsd: 250_000, month: "2026-12", monthMicroUsd: 1_000_000 },
+            } as never,
+          },
+        ],
+        weekChanges: async () => ({ product: [changeEntry(1)], tech: [], drift: [] }),
+      }),
+      APP,
+    );
+    expect(items.find((i) => i.kind === "summary")?.extra).toEqual([
+      "What you can do now",
+      "- You can export a board. (PR #7)",
+      "Model calls: $0.25 this week so far, $1.00 in 2026-12 so far",
+    ]);
+  });
+
   it("GivenTheWeekChangesReadFails_WhenRead_ThenTheSummaryStillListsWithoutThem", async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
     const items = await readDigestItems(

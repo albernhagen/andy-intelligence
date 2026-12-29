@@ -52,3 +52,4 @@ Pushed when an agent or the system flags a ticket (the tracker hook skips the ow
 - **Recipients:** every stored subscription (`listAll`, at most 50), grouped by uid; every allow-listed signed-in user is an owner today. Each uid's own settings and caps apply.
 - **Caps (ADR-0028):** 6 an hour and 30 a day per user, then one overflow push per window (`takePushSlot` inside `updateSendState`, a transaction); the sender's 60 an hour per instance stays on top.
 - **Failure:** never throws into the ticket write; a 404/410 deletes the subscription; any other failure is logged and the per-item email goes instead.
+- **Grouping (AI-1363):** items wait 10 minutes on the user's send state (ids only, at most 50), then one push with a count and fixed words, linked to the inbox (`buildGroupPayload`). The check runs on the invoker-only email flush path. A blocking-all-work ticket pushes at once: key and a fixed phrase.

@@ -47,9 +47,9 @@ As the shared rules, except:
 As the shared rules, except:
 
 - **Entry points:** none of its own: the weekly review pass (`POST /system-reviews/weekly-pass`, the watchdog queue's OIDC token) runs it. Read through `GET /api/projects/:id/system-reviews`, `GET /api/system-reviews` and MCP `system_reviews`.
-- **Sent:** the project's stored review runs (verdicts, summaries cut at 1,200 characters, open findings ≤ 30 with evidence cut at 300), trends and last week's summary: escaped, untrusted. No repo access, no fetch.
-- **Output tool:** `write_summary`: checked with `SystemReviewSummaryOutput`; risks are refs resolved to stored findings and linked by the system. A failing or cut-off answer stores `failed` with why.
-- **Automatic spend:** one per project a week, 2 tries, 1 per pass, $0.50 and 2,000 output tokens per turn, under the spend caps.
+- **Sent:** the project's stored review runs (verdicts, summaries cut at 1,200 characters, open findings ≤ 30 with evidence cut at 300), trends, last week's summary and (AI-1361) the week's release notes, newest 60, each cut to 240 characters: escaped, untrusted. No repo access, no fetch.
+- **Output tool:** `write_summary`: checked with `SystemReviewSummaryOutput`; risks are refs resolved to stored findings and linked by the system; product and architecture lines are `N…` refs resolved to the week's PRs (`https://` only), URLs in text removed. A failing or cut-off answer stores `failed` with why.
+- **Automatic spend:** one per project a week, 2 tries, 1 per pass, $0.50 and 3,000 output tokens per turn, under the spend caps.
 
 ## New work draft (AI-916, R-AI-916)
 

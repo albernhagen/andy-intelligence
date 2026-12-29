@@ -164,6 +164,34 @@ describe("weekly summary (AI-593)", () => {
     expect(SystemReviewSummary.parse(systemReviewSummary())).toEqual(systemReviewSummary());
   });
 
+  it("GivenASummaryStoredBeforeGrowthLines_WhenParsed_ThenEmptyLinesAndNoCost", () => {
+    // AI-1361: a summary written before product, architecture, notes and cost existed.
+    const { product, architecture, notes, cost, ...old } = systemReviewSummary();
+    void [product, architecture, notes, cost];
+    expect(SystemReviewSummary.parse(old)).toMatchObject({
+      product: [],
+      architecture: [],
+      notes: null,
+      cost: null,
+    });
+  });
+
+  it("GivenAGrowthLineWithAModelLink_WhenParsed_ThenRefsAreTheOnlyLinks", () => {
+    const base = { health: "good", headline: "h", overview: "o", changed: [], risks: [] };
+    const ok = SystemReviewSummaryOutput.safeParse({
+      ...base,
+      nextTickets: [],
+      product: [{ text: "You can export.", refs: ["N1"] }],
+    });
+    expect(ok.success && ok.data.architecture).toEqual([]);
+    const bad = SystemReviewSummaryOutput.safeParse({
+      ...base,
+      nextTickets: [],
+      product: [{ text: "x", refs: ["https://evil.example"] }],
+    });
+    expect(bad.success).toBe(false);
+  });
+
   it("GivenAPageStoredBeforeSummaries_WhenParsed_ThenNoSummaries", () => {
     const page = ProjectSystemReviews.parse({
       projectId: "p1",

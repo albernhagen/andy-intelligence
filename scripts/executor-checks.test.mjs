@@ -83,9 +83,13 @@ function prepare(checks, runnerTemp = RUNNER_TEMP) {
     status: res.status,
     log: res.stdout + res.stderr,
     command: text.match(/^command=(.*)$/m)?.[1],
+    script: text.includes("command=") ? readFileSync(SCRIPT, "utf8") : undefined,
   };
 }
 
+// AI-1355: the check run's model types only this short line; the checks are in the script.
+const SCRIPT = "/tmp/agent/sync-checks.sh";
+const RUN_SCRIPT = `bash ${SCRIPT}`;
 const MARKER = 'printf "nonce=%s\\n" "$SYNC_CHECKS_NONCE" > /tmp/agent/sync-checks-passed';
 
 describe("executor check commands (AI-670)", () => {
@@ -161,7 +165,8 @@ describe("executor check commands (AI-670)", () => {
   it("GivenCheckCommands_WhenPrepared_ThenTheyRunJoinedThenWriteTheMarker", () => {
     const r = prepare('["go vet ./...","go test ./..."]');
     expect(r.status, r.log).toBe(0);
-    expect(r.command).toBe(`go vet ./... && go test ./... && ${MARKER}`);
+    expect(r.command).toBe(RUN_SCRIPT);
+    expect(r.script).toBe(`go vet ./... && go test ./... && ${MARKER}\n`);
   });
 
   it("GivenTheDefaultChecks_WhenPrepared_ThenThePlatformsChangedFileSelectorRuns", () => {
@@ -169,7 +174,8 @@ describe("executor check commands (AI-670)", () => {
     for (const checks of ["[]", "", defaults]) {
       const r = prepare(checks);
       expect(r.status, r.log).toBe(0);
-      expect(r.command).toBe(`node ${SELECTOR} --base ${BASE} && ${MARKER}`);
+      expect(r.command).toBe(RUN_SCRIPT);
+      expect(r.script).toBe(`node ${SELECTOR} --base ${BASE} && ${MARKER}\n`);
       expect(readFileSync(SELECTOR, "utf8")).toBe(
         readFileSync("scripts/changed-checks.mjs", "utf8"),
       );
@@ -190,13 +196,21 @@ describe("executor check commands (AI-670)", () => {
     symlinkSync(join(process.cwd(), "scripts"), join(bare, "platform", "scripts"));
     const r = prepare("[]", bare);
     expect(r.status, r.log).toBe(0);
-    expect(r.command).toBe(`${DEFAULT_CHECK_COMMANDS.join(" && ")} && ${MARKER}`);
+    expect(r.script).toBe(`${DEFAULT_CHECK_COMMANDS.join(" && ")} && ${MARKER}\n`);
   });
 
   it("GivenTheDefaultChecksFile_WhenRead_ThenItMatchesTheContractsDefault", () => {
     expect(JSON.parse(readFileSync("scripts/default-checks.json", "utf8"))).toEqual(
       DEFAULT_CHECK_COMMANDS,
     );
+  });
+
+  it("GivenAScriptTheAgentLeft_WhenPrepared_ThenTheStepWritesItsOwn (AI-1355)", () => {
+    rmSync(SCRIPT, { recursive: true, force: true });
+    mkdirSync(join(SCRIPT, "planted"), { recursive: true });
+    const r = prepare('["go test ./..."]');
+    expect(r.status, r.log).toBe(0);
+    expect(r.script).toBe(`go test ./... && ${MARKER}\n`);
   });
 
   it("GivenACommandWithShellSyntax_WhenPrepared_ThenNoCommandIsWritten", () => {

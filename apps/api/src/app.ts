@@ -4,6 +4,7 @@ import {
   type BaselineConfigStore,
   type AgentTokenSource,
   type AgentTokenSyncLedger,
+  type AlertTicketLedger,
   WorkTrackerError,
   type ChatModel,
   type CodeEventLog,
@@ -65,6 +66,7 @@ import * as apiRoutes from "./api-routes";
 import type { PushDeps } from "./push";
 import { requireAllowedUser, type AuthEnv, type TokenVerifier } from "./auth";
 import type { CodeHostFactory } from "./github/connection";
+import type { AlertTokenVerifier } from "./alert-tickets";
 import type { ActionsTokenVerifier } from "./github/token";
 import type { ClientMetadataResolver } from "./mcp";
 import { requireProjectAccess, type ProjectAccess } from "./project-access";
@@ -332,6 +334,20 @@ export interface AppDeps {
         invokerEmail: string;
         /** Test seam; defaults to Google's ID token verification. */
         verifyInvokerToken?: InvokerTokenVerifier;
+      }
+    | undefined;
+  /**
+   * Production alerts to tickets (AI-1347, ADR-0657): a managed project's alert push posts each
+   * incident to `/alerts/incidents` with a Google ID token whose email is that project's alert
+   * identity. Off (route absent) when not configured, e.g. local dev.
+   */
+  alertTickets?:
+    | {
+        ledger: AlertTicketLedger;
+        /** The OIDC audience is `PUBLIC_URL` plus the route's path. */
+        publicUrl: string;
+        /** Test seam; defaults to Google's ID token verification. */
+        verifyAlertToken?: AlertTokenVerifier;
       }
     | undefined;
   /** MCP endpoint + its OAuth server; off (routes absent) when not configured. */

@@ -1,5 +1,7 @@
 # Runbook: serve the control plane at `ai.andybernhagen.com`
 
+**Applies run in GitHub** once `pnpm apply-env` has run ([terraform-apply.md](terraform-apply.md), ADR-0658): put a changed value in your local `terraform.tfvars`, run `pnpm apply-env` again to copy it, and let it run the workflow, instead of the local `terraform apply` below for `infra/control-plane`.
+
 How Andy moves the control plane from `https://control-plane-662512537397.us-central1.run.app` to `https://ai.andybernhagen.com` (ADR-0044: Custom domain before M6). Done once. Terms:
 
 - **Domain mapping**: Cloud Run's built-in custom domain (Preview, $0). Google issues and renews the certificate.

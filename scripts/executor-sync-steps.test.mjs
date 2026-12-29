@@ -275,12 +275,21 @@ describe("sync steps of the executor workflow", () => {
     expect(passed.outputs.sync_publish).toBe("true");
     expect(settled(passed).outcome).toBe("fixed");
 
-    const failed = settle({ HAS_CHANGE: "true", CHECKS_PASSED: "" });
+    const failed = settle({
+      HAS_CHANGE: "true",
+      CHECKS_PASSED: "",
+      RUN_ID: "run7",
+      ACTIONS_RUN_URL: "https://github.com/o/r/actions/runs/42",
+    });
     expect(failed.outputs.sync_publish).toBeUndefined();
     expect(settled(failed)).toMatchObject({
       outcome: "not_fixed",
       reason: expect.stringContaining("the checks didn't all pass"),
     });
+    // AI-1355: the agent's work isn't lost; the reason says where its patch is kept.
+    expect(settled(failed).reason).toContain(
+      "The agent's change is kept as the change-run7 artifact of https://github.com/o/r/actions/runs/42",
+    );
 
     const empty = settle({ HAS_CHANGE: "", CHECKS_PASSED: "true" });
     expect(empty.outputs.sync_publish).toBeUndefined();
