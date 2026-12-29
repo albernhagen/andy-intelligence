@@ -36,7 +36,7 @@ A new session gets the MCP connector's current tools. A long-lived one keeps the
 - **Budgets:** architecture detail goes in the topic files (ADR-0061); a worker replaces the as-built lines it supersedes. A budget is raised only when Andy agrees, in a PR he merges.
 - **After each merge:** `gh run list --branch main` for the checks on `main`; message every open worker; send the upkeep worker any ticket the PR event did not move.
 - **Workers waiting on Andy** (a permission prompt inside the session) are named to him and left alone.
-- **Infra:** a PR that needs `terraform apply` or a deploy sequence says so in its description; Andy applies locally, per root, with the expected counts (`infra/AGENTS.md`).
+- **Infra:** a PR that needs `terraform apply` or a deploy sequence says so in its description; GitHub applies `infra/control-plane` and `infra/billing` after merge, and a destroy, replace or access change waits for Andy's approval (ADR-0658). Andy applies `infra/bootstrap` and `infra/dns` locally. The PR gives the expected counts (`infra/AGENTS.md`).
 - **Sessions start only on Andy's turns.** The app refuses a session start on a turn a worker's note began; there the coordinator can only propose. Start the next batch while Andy is in the conversation.
 - **Give the next ticket before merging.** A worker is archived the moment its PR merges (auto-archive). Anything more for that worker (a follow-up, a fix) goes to it before the merge; after it, a new worker.
 - **Pushes:** the pre-push hook runs typecheck and only the tests the push affects (ADR-0113), on at most a quarter of the cores (AI-219); CI runs the full suite. Still release workers' pushes a few at a time, and run `host-check` when pushes slow down.
