@@ -423,7 +423,8 @@ export type SystemReviewSummaryTicket = z.infer<typeof SystemReviewSummaryTicket
 /** A PR a growth line names, resolved by the system from the week's release notes. */
 export const SystemReviewSummaryLink = z.object({
   prNumber: z.number().int().positive(),
-  href: z.url().max(300),
+  /** The PR's page: `https://` only, so a poisoned note can't plant another scheme. */
+  href: z.url({ protocol: /^https$/ }).max(300),
   ticketKey: z.string().max(30).nullable(),
 });
 export type SystemReviewSummaryLink = z.infer<typeof SystemReviewSummaryLink>;

@@ -125,7 +125,14 @@ export function growthOf(
     const links: SystemReviewSummaryGrowth["links"] = [];
     for (const r of l.refs) {
       const note = noteRefs.get(r);
-      if (!note || seen.has(r) || links.length >= SL.growthLinks) continue;
+      // A PR URL that isn't https (a poisoned note) is dropped, never linked.
+      if (
+        !note ||
+        !note.prUrl.startsWith("https://") ||
+        seen.has(r) ||
+        links.length >= SL.growthLinks
+      )
+        continue;
       seen.add(r);
       links.push({ prNumber: note.prNumber, href: note.prUrl, ticketKey: note.ticketKey });
     }

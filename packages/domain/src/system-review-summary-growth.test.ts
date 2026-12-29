@@ -291,3 +291,25 @@ describe("SystemReviewSummaryService with merges and spend", () => {
     expect((await summaries.get("p1", WEEK))?.cost).toBeNull();
   });
 });
+
+describe("growth links scheme", () => {
+  it("GivenANoteWhosePrUrlIsNotHttps_WhenResolved_ThenItIsNotLinked", () => {
+    const { refs } = summaryNotes([note(9, { prUrl: "http://github.com/o/r/pull/9" })]);
+    const out = resolveSummary(
+      {
+        health: "good",
+        headline: "h",
+        overview: "o",
+        changed: [],
+        risks: [],
+        nextTickets: [],
+        product: [{ text: "x", refs: ["N1"] }],
+      },
+      new Map(),
+      "p1",
+      refs,
+    );
+    if ("problem" in out) throw new Error(out.problem);
+    expect(out.fields.product[0]?.links).toEqual([]);
+  });
+});
