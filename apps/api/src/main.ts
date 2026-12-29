@@ -42,6 +42,7 @@ import {
   FirestoreSpendLedger,
   FirestoreSpendNoticeLedger,
   FirestoreDependencyBumpLedger,
+  FirestoreAlertTicketLedger,
   FirestoreCatchUpLedger,
   FirestoreItemChatStore,
   FirestoreAutopilotLog,
@@ -229,6 +230,8 @@ async function main() {
             invokerEmail: process.env.AGENT_TOKEN_SYNC_INVOKER_EMAIL,
           }
         : undefined,
+    // Production alerts to tickets (AI-1347, ADR-0657): each project opts in with its alert identity.
+    alertTickets: publicUrl ? { ledger: new FirestoreAlertTicketLedger(db), publicUrl } : undefined,
     mcp: publicUrl
       ? {
           publicUrl,

@@ -141,6 +141,7 @@ describe("get_project_settings", () => {
       emailNotifications: false,
       environments: "dev-and-prod",
       deployKind: "cloud-run",
+      alertIdentity: null,
       checkCommands: [],
       checksRun: [...DEFAULT_CHECK_COMMANDS],
       checksSource: "default",

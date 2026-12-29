@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { DefaultWorker } from "./worker";
 import { HarnessKey, Id, Route, TierKey, Timestamp } from "./common";
+import { projectAlertFields } from "./alert-tickets";
 import { projectDispatchFields } from "./dispatch-caps";
 import { projectCheckCommandFields } from "./check-commands";
 import { projectAutoPlanFields } from "./auto-plan";
@@ -112,6 +113,8 @@ export const Project = z.object({
    */
   logoUpdatedAt: Timestamp.nullable().default(null),
   // Feature field fragments (AI-1207): one per line, sorted by name; a new feature adds its own line.
+  /** The service account whose pushes open alert tickets (AI-1347, ADR-0657); null: none. */
+  ...projectAlertFields,
   /**
    * Auto-plan (AI-546, ADR-0209): the current approved milestone's epics and their breakdowns
    * are drafted on their own, capped per day; drafts wait for Andy. On for new projects.
