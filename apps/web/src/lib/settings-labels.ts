@@ -21,6 +21,8 @@ import { count } from "@/lib/format";
  * same words, so "autoRefine: false → true" reads "Auto-refine: off → on".
  */
 export const SETTING_LABELS: Record<keyof ProjectSettings, string> = {
+  // AI-1347: set over MCP for now; the change log shows it by this name.
+  alertIdentity: "Alert identity",
   autoBuild: "Auto-build",
   // AI-1015: the size part of the Tolerance, which also limits what auto-build starts.
   autoBuildMaxSize: "Tolerance: size",
