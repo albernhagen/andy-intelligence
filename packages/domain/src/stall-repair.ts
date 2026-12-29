@@ -39,7 +39,8 @@ import { isSessionHeld } from "./worker";
  *   sweep works that PR), so it is flagged on its PR; one blocked by a platform bug its red
  *   update PR filed records that it waits on it and stays out of Needs-you.
  *
- * When no step fits, the start is refused, or the project's daily cap is reached, it files or
+ * At the daily start cap a stall just waits for the next check (AI-1333). When no step fits or
+ * the start is refused, it files or
  * reuses a platform fix with the evidence (`PlatformFixes.stalled`: same dedupe and daily cap)
  * and the ticket waits on it. Past that fix cap it flags the ticket Needs-you with the plan in the
  * note, under the cause whose action settles it (`flag`). An agent PR's stall never files a fix:
@@ -242,7 +243,9 @@ export class StallRepair {
       why = "no automatic step fits a ticket in this stage with no PR";
       return this.flag(ticket, stall, step, why, action);
     } else if (!mayStart) {
-      why = `the daily cap of ${STALL_STARTS_DAILY_CAP} automatic stall starts is reached`;
+      // The daily start cap clears on its own as starts age out of the 24 hours: no platform fix
+      // can change that, so nothing is recorded and the next check tries again (AI-1333).
+      return null;
     } else {
       const started = action("started", step, `Started its ${STEP_WORDS[step]}: nothing moved it.`);
       await this.deps.stalls.setAction(project.id, stall.ticketId, started);
