@@ -474,9 +474,16 @@ export const SystemReviewSummary = z.object({
   product: z.array(SystemReviewSummaryGrowth).max(SL.growth).default([]),
   /** AI-1361: what changed in how it's built, and why; empty on older summaries. */
   architecture: z.array(SystemReviewSummaryGrowth).max(SL.growth).default([]),
-  /** AI-1361: the merges the turn read, and how many the week had. Absent on older summaries. */
+  /**
+   * AI-1361: the merges the turn read and the merges seen that week; `complete` false when the
+   * week's read hit its cap, so `total` is a floor. Null on older summaries.
+   */
   notes: z
-    .object({ read: z.number().int().min(0), total: z.number().int().min(0) })
+    .object({
+      read: z.number().int().min(0),
+      total: z.number().int().min(0),
+      complete: z.boolean(),
+    })
     .nullable()
     .default(null),
   /** AI-1361: the project's model spend; null when the ledger couldn't be read or older. */

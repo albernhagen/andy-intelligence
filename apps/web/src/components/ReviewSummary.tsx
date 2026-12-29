@@ -4,6 +4,7 @@ import type {
   SystemReviewSummary,
   SystemReviewSummaryGrowth,
 } from "@andy/contracts";
+import { summaryCostLine } from "@andy/domain";
 import { Markdown } from "@/components/Markdown";
 import { Badge } from "@/components/ui/badge";
 import { dateOnly } from "@/lib/format";
@@ -101,12 +102,6 @@ export function WeeklySummary({
   );
 }
 
-/** Whole cents; under a cent reads "under $0.01", never "$0.00". */
-function usd(micro: number): string {
-  if (micro > 0 && micro < 10_000) return "under $0.01";
-  return `$${(Math.floor(micro / 10_000) / 100).toFixed(2)}`;
-}
-
 /**
  * AI-1361: "What you can do now" or "How it's built": model lines, each followed by the week's
  * PRs it rests on (links the system built from release notes, never the model's).
@@ -152,7 +147,8 @@ function GrowthList({
 }
 
 function SummaryBody({ projectId, summary }: { projectId: string; summary: SystemReviewSummary }) {
-  const cost = summary.cost;
+  // One formatter with the digest and MCP text (domain), so the amounts never drift apart.
+  const cost = summaryCostLine(summary);
   return (
     <div className="space-y-2 text-sm">
       {summary.headline && <p className="font-medium">{summary.headline}</p>}
@@ -160,8 +156,7 @@ function SummaryBody({ projectId, summary }: { projectId: string; summary: Syste
       <GrowthList title="How it's built" lines={summary.architecture} />
       {cost && (
         <p className="text-xs text-muted-foreground" data-summary-cost>
-          Model calls: {usd(cost.weekMicroUsd)} this week so far, {usd(cost.monthMicroUsd)} in{" "}
-          {cost.month} so far
+          {cost}
         </p>
       )}
       {summary.overview && (

@@ -273,7 +273,7 @@ describe("SystemReviewSummaryService with merges and spend", () => {
     expect(content).not.toContain("PR 5");
     const stored = await summaries.get("p1", WEEK);
     expect(stored?.product[0]?.links.map((l) => l.prNumber)).toEqual([7]);
-    expect(stored?.notes).toEqual({ read: 1, total: 1 });
+    expect(stored?.notes).toEqual({ read: 1, total: 1, complete: true });
     expect(stored?.cost).toEqual({
       weekMicroUsd: 150_000,
       month: "2026-12",

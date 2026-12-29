@@ -514,7 +514,7 @@ async function seedSystemReviewSummaries() {
           links: [pr(42, "OPS-13")],
         },
       ],
-      notes: { read: 6, total: 6 },
+      notes: { read: 6, total: 6, complete: true },
       cost: { weekMicroUsd: 420_000, month: "2026-11", monthMicroUsd: 420_000 },
     }),
   );

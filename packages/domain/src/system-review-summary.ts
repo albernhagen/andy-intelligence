@@ -1,6 +1,7 @@
 import {
   ACTIVE_RUN_STATUSES,
   LIVE_WEEKLY_REVIEW_TYPES,
+  RELEASE_NOTE_LIST_MAX,
   SYSTEM_REVIEW_LIST_MAX,
   SYSTEM_REVIEW_SUMMARY_LIMITS,
   SystemReviewSummaryOutput,
@@ -292,6 +293,7 @@ export const REVIEW_SUMMARY_SYSTEM = [
   `- risks: the top ${SL.risks} open findings that matter most now, each by its ref from openFindings (never invent one) with one line on why. Fewer when fewer matter; none when none are open.`,
   `- nextTickets: up to ${SL.nextTickets} tickets you recommend Andy create next, each a plain title (what changes) and one line on why; tied to the risks where it helps.`,
   "- product and architecture come from merges: the week's merged PRs, each with a ref (N1…), group (product, tech, both, or other: code that touched no product or architecture doc) and its release note. Andy no longer reads single PRs; these lines are how he keeps up with what the system has become.",
+  '- mergesTotal counts the week\'s merges; when mergesComplete is false it is a floor, so say "at least".',
   `- product: up to ${SL.growth} lines on what someone can do now that they couldn't last week, by capability, not by PR. Group related merges into one line. Leave out fixes and chores nobody would notice. Each line names the refs it rests on.`,
   `- architecture: up to ${SL.growth} lines on what changed in how it's built (components, data, infrastructure, decisions, removals) and why, from the merges' "how it works". Each line names its refs. None when nothing structural changed.`,
   "- With no merges, product and architecture are empty.",
@@ -513,21 +515,27 @@ export class SystemReviewSummaryService {
     projectId: string,
     week: string,
     now: Date,
-  ): Promise<{ notes: ReleaseNote[]; total: number; read: boolean }> {
-    if (!this.deps.notes) return { notes: [], total: 0, read: false };
+  ): Promise<{ notes: ReleaseNote[]; total: number; complete: boolean; read: boolean }> {
+    if (!this.deps.notes) return { notes: [], total: 0, complete: true, read: false };
     try {
       const notes = await this.deps.notes.listForProject(projectId, {
         since: `${week}T00:00:00.000Z`,
         until: now.toISOString(),
-        limit: 200,
+        limit: RELEASE_NOTE_LIST_MAX,
       });
-      return { notes, total: notes.length, read: true };
+      // A full read may have left older merges out: the total is then a floor.
+      return {
+        notes,
+        total: notes.length,
+        complete: notes.length < RELEASE_NOTE_LIST_MAX,
+        read: true,
+      };
     } catch (err) {
       log("WARNING", "weekly summary couldn't read the week's merges", {
         projectId,
         error: errorText(err),
       });
-      return { notes: [], total: 0, read: false };
+      return { notes: [], total: 0, complete: true, read: false };
     }
   }
 
@@ -582,6 +590,7 @@ export class SystemReviewSummaryService {
     const { data: noteData, refs: noteRefs } = summaryNotes(merged.notes);
     data.merges = noteData;
     data.mergesTotal = merged.total;
+    data.mergesComplete = merged.complete;
 
     const finish = (change: Partial<SystemReviewSummary>) =>
       this.deps.summaries.update(project.id, week, (s) =>
@@ -625,7 +634,9 @@ export class SystemReviewSummaryService {
     const cost = await this.cost(project.id, week);
     const written = await finish({
       ...resolved.fields,
-      notes: merged.read ? { read: noteData.length, total: merged.total } : null,
+      notes: merged.read
+        ? { read: noteData.length, total: merged.total, complete: merged.complete }
+        : null,
       cost,
       status: "done",
       writtenAt: this.deps.now().toISOString(),
