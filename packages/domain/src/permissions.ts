@@ -71,8 +71,9 @@ export const AUTOPILOT_ACTIONS: ReadonlySet<OwnerAction> = new Set<OwnerAction>(
   "decide_breakdown",
   // AI-865: press an `epic_sync` flag's button once: the epic's stage recomputed from its tickets.
   "recompute_epic_stage",
-  // AI-1015 (ADR-0428): take the recommended answer on a ticket within the project's Tolerance,
-  // an open question answered or a held question accepted. Undo reopens it.
+  // AI-1015 (ADR-0428), AI-1364: take the recommended answer on a ticket's question unless it is
+  // about spend, trust, merge rules or goals: an open question answered or a held question
+  // accepted. Undo reopens it.
   "answer_question",
   "accept_assumption",
 ]);

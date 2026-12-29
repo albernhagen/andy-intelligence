@@ -12,8 +12,9 @@ import {
 /**
  * The Tolerance (AI-1015, ADR-0428), right under Autonomy: the largest start score at which work
  * runs without Andy. Its size part is the largest auto-build size (it replaced that setting's own
- * row), and decides what auto-build starts; with risk and confidence it decides which tickets'
- * recommended answers Autopilot takes. Scope, trust and spend questions always wait for Andy.
+ * row), and decides what auto-build starts. Since AI-1364 no part of it decides which recommended
+ * answers Autopilot takes (`answerHold`); risk and confidence are still stored and lowered by the
+ * Tolerance guard.
  */
 export function ToleranceSetting({ project }: { project: Project }) {
   const update = useUpdateProject(project.id);
@@ -24,14 +25,14 @@ export function ToleranceSetting({ project }: { project: Project }) {
         <span className="text-muted-foreground">{toleranceText(toleranceOf(project))}</span>
       </p>
       <p className="text-xs text-muted-foreground">
-        Work at or under it runs without you: auto-build starts tickets up to this size, and while
-        Autopilot is on it takes the recommended answer on these tickets&apos; questions, logged
-        with Undo. A question whose wrong answer would change scope, trust or spend always waits for
-        you, and so does a ticket refine hasn&apos;t scored.
+        Auto-build starts tickets up to this size without you. While Autopilot is on it takes the
+        recommended answer on any ticket&apos;s questions, whatever its size, risk or confidence,
+        logged with Undo. A question about spend, access or security, merge rules or the goal, or
+        one only you can answer, always waits for you.
       </p>
       <PickerRow
         label={SETTING_LABELS.autoBuildMaxSize}
-        description="The largest ticket that builds, and has its questions answered, without you."
+        description="The largest ticket that builds without you."
         value={project.autoBuildMaxSize ?? "any"}
         options={AUTO_BUILD_SIZE_OPTIONS}
         disabled={update.isPending}
@@ -40,7 +41,7 @@ export function ToleranceSetting({ project }: { project: Project }) {
       />
       <PickerRow
         label={SETTING_LABELS.toleranceRisk}
-        description="The highest risk at which Autopilot answers a ticket's questions."
+        description="Kept for the weekly Tolerance check; it no longer limits Autopilot's answers."
         value={project.toleranceRisk}
         options={TOLERANCE_RISK_OPTIONS}
         disabled={update.isPending}
@@ -49,7 +50,7 @@ export function ToleranceSetting({ project }: { project: Project }) {
       />
       <PickerRow
         label={SETTING_LABELS.toleranceConfidence}
-        description="The lowest confidence at which Autopilot answers a ticket's questions."
+        description="Kept for the weekly Tolerance check; it no longer limits Autopilot's answers."
         value={project.toleranceConfidence}
         options={TOLERANCE_CONFIDENCE_OPTIONS}
         disabled={update.isPending}

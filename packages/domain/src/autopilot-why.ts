@@ -260,7 +260,6 @@ function answersReason(
   if (!ctx.tolerance || (openQuestions > 0 && !questions)) return null;
   const choice = answersChoice(ticket, answerItems(ticket, questions ?? []), {
     ...ctx,
-    tolerance: ctx.tolerance,
     answersLastDay: ctx.answersLastDay ?? 0,
   });
   if (!choice) return null;

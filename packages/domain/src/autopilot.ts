@@ -105,9 +105,9 @@ export const AUTOPILOT_ASK_TEXT: Record<AutopilotAskReason, string> = {
   unscored:
     "Refine hasn't scored the ticket's size, risk and confidence yet, so Autopilot treats it as above the Tolerance and leaves its questions to you.",
   costly_answer:
-    "A wrong answer would change scope, trust or spend, so only you decide it, whatever the Tolerance.",
+    "A wrong answer would spend money or touch access or security, so only you decide it.",
   sensitive_answer:
-    "It is about security, spending, merge rules or the project's goal, so only you decide it, whatever the Tolerance.",
+    "It is about security, spending, merge rules or the project's goal, so only you decide it.",
   facts_needed:
     "Only you have the answer (data, an account or something you saw), so taking the recommendation would settle it with nothing.",
   no_cost_rating:

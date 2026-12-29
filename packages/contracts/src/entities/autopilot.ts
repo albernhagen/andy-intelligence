@@ -249,7 +249,10 @@ export const AutopilotAskReason = z.enum([
   "below_tolerance_confidence",
   /** AI-1015: the ticket has no size, risk or confidence yet, so it counts as above the Tolerance. */
   "unscored",
-  /** AI-1015: a wrong answer would change scope, trust or spend, which only Andy decides. */
+  /**
+   * AI-1015: a wrong answer would cost money or touch trust (refine's cost `spend` or `trust`),
+   * which only Andy decides. Until AI-1364, `scope` held too.
+   */
   "costly_answer",
   /** AI-1015: a question asked before refine's cost rating was kept, so Autopilot can't judge it. */
   "no_cost_rating",

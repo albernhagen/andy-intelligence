@@ -114,11 +114,10 @@ describe("inbox v2", () => {
   it("GivenAutopilotOn_WhenATicketWithQuestionsIsPicked_ThenItsDetailSaysWhyYou", async () => {
     await twoTickets();
     await card("AI-1: Board");
-    // AI-1015: an unscored ticket counts as above the Tolerance, and the line says so.
-    const why = await screen.findByText(
-      /Refine hasn't scored the ticket's size, risk and confidence/,
-    );
-    expect(why.closest("[data-why-you]")?.getAttribute("data-why-you")).toBe("unscored");
+    // AI-1364: an unscored ticket no longer holds its answers; its questions have no cost rating,
+    // so the line names that.
+    const why = await screen.findByText(/It was asked before refine's cost of a wrong guess/);
+    expect(why.closest("[data-why-you]")?.getAttribute("data-why-you")).toBe("no_cost_rating");
   });
 
   it("GivenAutopilotOff_WhenATicketIsPicked_ThenNoWhyYouLine", async () => {
