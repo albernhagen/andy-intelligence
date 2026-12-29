@@ -1,12 +1,18 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   applyRefusal,
   changesIdentity,
+  ALLOWED_PROVIDERS,
   classify,
+  configReasons,
   decodePlans,
+  disallowedProviders,
+  disallowedSelections,
+  SAFE_DATA,
+  SAFE_TYPES,
   encodePlans,
   errorHeadlines,
   main,
@@ -83,15 +89,15 @@ describe("classify", () => {
 
   it("sends a change of the identity a resource runs as to approval", () => {
     const job = (before, after) => ({
-      address: "google_cloud_scheduler_job.j",
-      type: "google_cloud_scheduler_job",
+      address: "google_cloud_run_v2_service.j",
+      type: "google_cloud_run_v2_service",
       change: { actions: before ? ["update"] : ["create"], before, after },
     });
     const sa = (email) => ({ http_target: [{ oidc_token: [{ service_account_email: email }] }] });
     expect(changesIdentity(job(sa("a"), sa("a")))).toBe(false);
     expect(route(classify({ resource_changes: [job(sa("a"), sa("b"))] }))).toBe("approval");
     expect(classify({ resource_changes: [job(null, sa("a"))] }).reasons).toEqual([
-      "google_cloud_scheduler_job.j changes the identity it runs as",
+      "google_cloud_run_v2_service.j changes the identity it runs as",
     ]);
     const plain = job({ schedule: "1" }, { schedule: "2" });
     expect(route(classify({ resource_changes: [plain] }))).toBe("auto");
@@ -178,8 +184,128 @@ describe("classify", () => {
   });
 });
 
+describe("allowlist (AI-1374)", () => {
+  it.each(["terraform_data", "null_resource", "google_cloud_scheduler_job", "google_new_thing"])(
+    "sends a type outside the allowlist (%s) to approval, even an add",
+    (type) => {
+      const r = classify({ resource_changes: [rc(`${type}.x`, type, ["create"])] });
+      expect(route(r)).toBe("approval");
+      expect(r.reasons).toEqual([`${type}.x isn't a type that applies by itself`]);
+    },
+  );
+
+  it("sends a provisioner or an unknown data source, in the root or a module, to approval", () => {
+    const configuration = {
+      root_module: {
+        resources: [
+          { address: "data.google_project.this", mode: "data", type: "google_project" },
+          {
+            address: "google_pubsub_topic.t",
+            mode: "managed",
+            type: "google_pubsub_topic",
+            provisioners: [{ type: "local-exec" }],
+          },
+        ],
+        module_calls: {
+          m: {
+            source: "../modules/m",
+            module: {
+              module_calls: {
+                n: {
+                  source: "./n",
+                  module: {
+                    resources: [
+                      { address: "data.external.x", mode: "data", type: "external" },
+                      {
+                        address: "ephemeral.google_service_account_access_token.t",
+                        mode: "ephemeral",
+                        type: "google_service_account_access_token",
+                      },
+                    ],
+                  },
+                },
+                r: { source: "github.com/x/y", module: {} },
+              },
+            },
+          },
+        },
+      },
+    };
+    expect(configReasons(configuration)).toEqual([
+      "google_pubsub_topic.t has a provisioner",
+      "module.m.module.n.data.external.x isn't a data source that applies by itself",
+      "module.m.module.n.ephemeral.google_service_account_access_token.t is a ephemeral resource",
+      "module.m.module.r comes from outside this repo",
+    ]);
+    const r = classify({
+      configuration,
+      resource_changes: [rc("google_pubsub_topic.u", "google_pubsub_topic", ["update"])],
+    });
+    expect(route(r)).toBe("approval");
+    expect(
+      route(classify({ configuration: { root_module: {} }, resource_changes: [] })),
+    ).toBeNull();
+  });
+
+  it("allows only the Google providers", () => {
+    const lock = [...ALLOWED_PROVIDERS, "registry.terraform.io/hashicorp/external"]
+      .map((p) => `provider "${p}" {\n  version = "1"\n}`)
+      .join("\n");
+    expect(disallowedProviders(lock)).toEqual(["registry.terraform.io/hashicorp/external"]);
+    expect(disallowedProviders('  provider  "registry.terraform.io/hashicorp/null" {')).toEqual([
+      "registry.terraform.io/hashicorp/null",
+    ]);
+    expect(
+      disallowedSelections(
+        JSON.stringify({
+          provider_selections: {
+            "registry.terraform.io/hashicorp/google": "7.0.0",
+            "registry.terraform.io/hashicorp/local": "2.0.0",
+          },
+        }),
+      ),
+    ).toEqual(["registry.terraform.io/hashicorp/local"]);
+    expect(disallowedSelections("nope")).toEqual(["(terraform version gave no JSON)"]);
+  });
+
+  it("covers every type the applied roots use: safe, or waiting by design", () => {
+    const modules = readdirSync(join(root, "infra/modules")).map((m) => `infra/modules/${m}`);
+    const text = ["infra/control-plane", "infra/billing", ...modules]
+      .flatMap((dir) =>
+        readdirSync(join(root, dir))
+          .filter((f) => f.endsWith(".tf"))
+          .map((f) => readFileSync(join(root, dir, f), "utf8")),
+      )
+      .join("\n");
+    const found = [...text.matchAll(/^\s*(resource|data|ephemeral)\s+"([a-z0-9_]+)"/gm)];
+    // Types that wait on purpose: access types (their own reason) and these, which run things.
+    const byDesign = new Set([
+      "google_cloud_scheduler_job",
+      "google_eventarc_trigger",
+      "google_workflows_workflow",
+    ]);
+    const accessType = (type) =>
+      !classify({ resource_changes: [rc(`${type}.x`, type, ["update"])] }).reasons[0]?.endsWith(
+        "isn't a type that applies by itself",
+      );
+    const unsorted = found
+      .filter(([, mode, type]) =>
+        mode === "data"
+          ? !SAFE_DATA.has(type)
+          : mode !== "resource" ||
+            (!SAFE_TYPES.has(type) && !byDesign.has(type) && !accessType(type)),
+      )
+      .map(([, mode, type]) => `${mode} ${type}`);
+    // A new type here: add it to SAFE_TYPES if it runs no code and mints no identity, else to byDesign.
+    expect(unsorted).toEqual([]);
+    for (const type of byDesign) expect(SAFE_TYPES.has(type)).toBe(false);
+  });
+});
+
 describe("applyRefusal", () => {
-  const safe = classify({ resource_changes: [rc("a.b", "a", ["update"])] });
+  const safe = classify({
+    resource_changes: [rc("google_pubsub_topic.b", "google_pubsub_topic", ["update"])],
+  });
   const risky = classify({ resource_changes: [rc("a.b", "a", ["delete"])] });
 
   it("applies only the checked plan", () => {
@@ -215,7 +341,22 @@ describe("helpers", () => {
 });
 
 /** A fake terraform: `show` answers with the given plan per root; records every call. */
-function fakeIo(plans, { env = {}, fail = null, exists = () => false } = {}) {
+const GOOGLE_LOCK = 'provider "registry.terraform.io/hashicorp/google" {\n}\n';
+
+const GOOGLE_SELECTED = JSON.stringify({
+  provider_selections: { "registry.terraform.io/hashicorp/google": "7.0.0" },
+});
+
+function fakeIo(
+  plans,
+  {
+    env = {},
+    fail = null,
+    exists = () => false,
+    lock = GOOGLE_LOCK,
+    selected = GOOGLE_SELECTED,
+  } = {},
+) {
   const calls = [];
   const outputs = {};
   const files = new Map();
@@ -229,12 +370,14 @@ function fakeIo(plans, { env = {}, fail = null, exists = () => false } = {}) {
     terraform(cwd, args) {
       calls.push([cwd, args[0]]);
       if (fail && fail === args[0]) return { status: 1, stdout: "", stderr: '│ Error: no "v"\n' };
+      if (args[0] === "version") return { status: 0, stdout: selected, stderr: "" };
       if (args[0] === "show") return { status: 0, stdout: JSON.stringify(plans[cwd]), stderr: "" };
       if (args[0] === "apply")
         return { status: 0, stdout: "Apply complete! Resources: 1 added.", stderr: "" };
       return { status: 0, stdout: "", stderr: "" };
     },
     exists,
+    read: () => lock,
     write: (p, v) => files.set(p, v),
     remove: (p) => files.delete(p),
     tempDir: () => "/tmp/x",
@@ -252,7 +395,9 @@ describe("main", () => {
   it("check sorts roots into auto and approval and cleans up tfvars", () => {
     const io = fakeIo(
       {
-        [CP]: { resource_changes: [rc("a.b", "a", ["update"])] },
+        [CP]: {
+          resource_changes: [rc("google_pubsub_topic.b", "google_pubsub_topic", ["update"])],
+        },
         [BILL]: { resource_changes: [rc("c.d", "google_project_iam_member", ["create"])] },
       },
       { env },
@@ -267,7 +412,11 @@ describe("main", () => {
 
   it("check still writes the outputs of the roots that planned when one fails", () => {
     const io = fakeIo(
-      { [CP]: { resource_changes: [rc("a.b", "a", ["update"])] } },
+      {
+        [CP]: {
+          resource_changes: [rc("google_pubsub_topic.b", "google_pubsub_topic", ["update"])],
+        },
+      },
       { env: { TFVARS_CONTROL_PLANE: "a = 1" } },
     );
     expect(main(["check", CP, BILL], io)).toBe(1);
@@ -294,14 +443,18 @@ describe("main", () => {
     const approved = { [CP]: classify(plan).digest };
     const io = fakeIo({ [CP]: plan }, { env: { ...env, APPROVED_PLANS: encodePlans(approved) } });
     expect(main(["apply", "--auto", CP], io)).toBe(0);
-    expect(io.calls.map((c) => c[1])).toEqual(["init", "plan", "show", "apply"]);
+    expect(io.calls.map((c) => c[1])).toEqual(["init", "version", "plan", "show", "apply"]);
     expect(io.outputs.settings).toBe("true");
     expect(io.files.size).toBe(0);
   });
 
   it("apply stops before applying a changed plan", () => {
     const io = fakeIo(
-      { [CP]: { resource_changes: [rc("a.b", "a", ["update"])] } },
+      {
+        [CP]: {
+          resource_changes: [rc("google_pubsub_topic.b", "google_pubsub_topic", ["update"])],
+        },
+      },
       { env: { ...env, APPROVED_PLANS: encodePlans({ [CP]: classify({}).digest }) } },
     );
     expect(main(["apply", CP], io)).toBe(1);
@@ -323,6 +476,77 @@ describe("main", () => {
     expect(main(["check", CP], io)).toBe(1);
     expect(io.logs.join("\n")).toContain('Error: no "..."');
     expect(io.files.size).toBe(0);
+  });
+
+  it("stops before init when the lock file names another provider", () => {
+    const io = fakeIo(
+      {},
+      { env, lock: 'provider "registry.terraform.io/hashicorp/external" {\n}\n' },
+    );
+    expect(main(["check", CP], io)).toBe(1);
+    expect(io.calls).toEqual([]);
+    expect(io.logs.join("\n")).toMatch(/hashicorp\/external, which may not load here/);
+  });
+
+  it("stops with no lock file, an indented provider, or a plugin folder in the checkout", () => {
+    for (const opts of [
+      { lock: null },
+      { lock: '  provider "registry.terraform.io/hashicorp/external" {\n}\n' },
+      { exists: (p) => p.endsWith("terraform.d") },
+    ]) {
+      const io = fakeIo({}, { env, ...opts });
+      expect(main(["check", CP], io)).toBe(1);
+      expect(io.calls).toEqual([]);
+      expect(io.logs.join("\n")).toMatch(/plan and apply it locally/);
+    }
+  });
+
+  it("stops before plan when init selected another provider", () => {
+    const io = fakeIo(
+      {},
+      {
+        env,
+        selected: JSON.stringify({
+          provider_selections: { "registry.terraform.io/hashicorp/external": "2.0.0" },
+        }),
+      },
+    );
+    expect(main(["check", CP], io)).toBe(1);
+    expect(io.calls.map(([, a]) => a)).toEqual(["init", "version"]);
+  });
+
+  it("doesn't force approval unless FORCE_APPROVAL is exactly true", () => {
+    for (const value of ["", "false", "TRUE"]) {
+      const io = fakeIo(
+        {
+          [CP]: {
+            resource_changes: [rc("google_pubsub_topic.b", "google_pubsub_topic", ["update"])],
+          },
+        },
+        { env: { ...env, FORCE_APPROVAL: value } },
+      );
+      expect(main(["check", CP], io)).toBe(0);
+      expect(io.outputs).toMatchObject({ auto: CP, approval: "" });
+    }
+  });
+
+  it("sends every changed root to approval when the push changed the apply code", () => {
+    const io = fakeIo(
+      {
+        [CP]: {
+          resource_changes: [rc("google_pubsub_topic.b", "google_pubsub_topic", ["update"])],
+        },
+        [BILL]: { resource_changes: [] },
+      },
+      { env: { ...env, FORCE_APPROVAL: "true" } },
+    );
+    expect(main(["check", CP, BILL], io)).toBe(0);
+    expect(io.outputs).toMatchObject({ auto: "", approval: CP });
+    // The approval job's plan, with no forced reason, still matches the checked digest.
+    const plan = {
+      resource_changes: [rc("google_pubsub_topic.b", "google_pubsub_topic", ["update"])],
+    };
+    expect(decodePlans(io.outputs.plans)[CP]).toBe(classify(plan).digest);
   });
 
   it("rejects bad arguments", () => {

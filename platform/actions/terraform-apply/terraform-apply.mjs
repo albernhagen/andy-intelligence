@@ -22,6 +22,7 @@ import {
   appendFileSync,
   existsSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
@@ -39,6 +40,100 @@ const DIGEST_SALT = "andy-intelligence/terraform-apply/plan-digest";
  */
 const ACCESS_TYPE =
   /(_iam_|_iam$|^google_service_account$|^google_service_account_key$|iam_custom_role|workload_identity|organization_policy|^google_identity_platform_|^google_firebaserules_)/;
+
+/**
+ * AI-1374: the only resource types that may apply without approval. None of them runs code at
+ * plan or apply or mints an identity; everything else (terraform_data, null_resource, scheduler
+ * jobs, workflows, Eventarc triggers, any new type) waits for Andy. Add a type here only when it
+ * can't do either.
+ */
+export const SAFE_TYPES = new Set([
+  "google_artifact_registry_repository",
+  "google_billing_budget",
+  "google_cloud_run_domain_mapping",
+  "google_cloud_run_v2_service",
+  "google_cloud_tasks_queue",
+  "google_firebase_project",
+  "google_firebase_web_app",
+  "google_firestore_backup_schedule",
+  "google_firestore_database",
+  "google_firestore_field",
+  "google_logging_metric",
+  "google_logging_project_exclusion",
+  "google_monitoring_alert_policy",
+  "google_monitoring_notification_channel",
+  "google_monitoring_uptime_check_config",
+  "google_project_service",
+  "google_pubsub_topic",
+  "google_secret_manager_secret",
+  "google_secret_manager_secret_version",
+]);
+
+/** AI-1374: data sources a root may read with the plan still applying by itself. */
+export const SAFE_DATA = new Set(["google_project", "google_firebase_web_app_config"]);
+
+/**
+ * AI-1374: the providers a root may load. Checked in the lock file before `terraform init`, so
+ * no provider that runs local code (external, null, local, http) loads, even during plan.
+ */
+export const ALLOWED_PROVIDERS = new Set([
+  "registry.terraform.io/hashicorp/google",
+  "registry.terraform.io/hashicorp/google-beta",
+]);
+
+/** The lock file's providers that aren't allowed. Indented blocks count too. Pure. */
+export function disallowedProviders(lockText) {
+  const names = [...(lockText ?? "").matchAll(/^\s*provider\s+"([^"]+)"/gm)].map((m) => m[1]);
+  return names.filter((n) => !ALLOWED_PROVIDERS.has(n));
+}
+
+/** The providers `terraform version -json` says init selected that aren't allowed. Pure. */
+export function disallowedSelections(versionJson) {
+  let names;
+  try {
+    names = Object.keys(JSON.parse(versionJson).provider_selections ?? {});
+  } catch {
+    return ["(terraform version gave no JSON)"];
+  }
+  return names.filter((n) => !ALLOWED_PROVIDERS.has(n));
+}
+
+/** Folders in a root from which Terraform loads provider binaries by itself. */
+const LOCAL_PLUGIN_DIRS = ["terraform.d", ".terraform"];
+
+/** A module source in this repo: anything else is fetched by init from outside review. */
+const LOCAL_SOURCE = /^\.\.?\//;
+
+/** Why one configured resource needs approval, or null. Pure. */
+function resourceConfigReason(r, at) {
+  if ((r.provisioners ?? []).length > 0) return `${at} has a provisioner`;
+  if (r.mode === "data")
+    return SAFE_DATA.has(r.type) ? null : `${at} isn't a data source that applies by itself`;
+  // Ephemeral resources (and any later mode) run at plan and apply, outside the allowlists.
+  return r.mode === "managed" ? null : `${at} is a ${r.mode ?? "unknown"} resource`;
+}
+
+/**
+ * Why the configuration needs approval, whatever changes: a provisioner (runs local code at
+ * apply), a data source outside SAFE_DATA, an ephemeral resource, or a module from outside this
+ * repo, in the root or any module. Pure.
+ */
+export function configReasons(configuration) {
+  const out = [];
+  const walk = (mod, prefix) => {
+    for (const r of mod?.resources ?? []) {
+      const reason = resourceConfigReason(r, `${prefix}${r.address ?? `${r.type}.${r.name}`}`);
+      if (reason) out.push(reason);
+    }
+    for (const [name, call] of Object.entries(mod?.module_calls ?? {})) {
+      if (!LOCAL_SOURCE.test(call.source ?? ""))
+        out.push(`${prefix}module.${name} comes from outside this repo`);
+      walk(call.module, `${prefix}module.${name}.`);
+    }
+  };
+  walk(configuration?.root_module, "");
+  return out.sort();
+}
 
 /** A field naming the identity a resource runs as or signs tokens with. */
 const IDENTITY_FIELD = /^(service_account(_email|_name)?|serviceAccount)$/;
@@ -146,6 +241,7 @@ function approvalReason(rc, address, what) {
   if (rc.change?.importing) return `${address} imported`;
   if (ACCESS_TYPE.test(rc.type ?? "")) return `${address} changes access`;
   if (changesIdentity(rc)) return `${address} changes the identity it runs as`;
+  if (!SAFE_TYPES.has(rc.type)) return `${address} isn't a type that applies by itself`;
   return null;
 }
 
@@ -169,6 +265,7 @@ export function classify(plan) {
     const reason = approvalReason(rc, address, what);
     if (reason) reasons.push(reason);
   }
+  reasons.push(...configReasons(plan.configuration));
   const outputs = Object.values(plan.output_changes ?? {}).some(
     (o) => !(o.actions ?? []).every((x) => x === "no-op"),
   );
@@ -260,6 +357,7 @@ export function realIo(env = process.env) {
       return { status: r.status ?? 1, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
     },
     exists: existsSync,
+    read: (p) => (existsSync(p) ? readFileSync(p, "utf8") : null),
     write: writeFileSync,
     remove: (p) => rmSync(p, { force: true, recursive: true }),
     tempDir: () => mkdtempSync(join(tmpdir(), "tf-apply-")),
@@ -295,7 +393,18 @@ function planRoot(io, root, mode, tmp) {
     }
     return r;
   };
+  const local = `which may not load here; plan and apply it locally`;
+  const lockText = io.read(join(root, ".terraform.lock.hcl"));
+  if (lockText === null) throw new Stop(`${root}: there is no .terraform.lock.hcl; ${local}`);
+  const providers = disallowedProviders(lockText);
+  if (providers.length)
+    throw new Stop(`${root}: the lock file names ${providers.join(", ")}, ${local}`);
+  for (const dir of LOCAL_PLUGIN_DIRS)
+    if (io.exists(join(root, dir))) throw new Stop(`${root}: ${dir}/ is in the checkout; ${local}`);
   run(["init", "-input=false", "-no-color", "-lockfile=readonly"], "init");
+  // Init downloads but runs no provider; check what it selected before plan starts any.
+  const selected = disallowedSelections(run(["version", "-json"], "version").stdout);
+  if (selected.length) throw new Stop(`${root}: init selected ${selected.join(", ")}, ${local}`);
   const lock = mode === "apply" ? ["-lock-timeout=5m"] : ["-lock=false"];
   run(["plan", "-input=false", "-no-color", ...lock, `-out=${planFile}`], "plan");
   const shown = run(["show", "-json", planFile], "show");
@@ -341,8 +450,13 @@ export function check(io, roots) {
       const { result, tfvarsFile } = planned;
       io.remove(tfvarsFile);
       plans[root] = result.digest;
-      const lane = route(result);
+      // AI-1374: a push that changed this workflow or action can't vouch for itself. Kept out of
+      // `reasons`, so the approval job's plan still matches this digest.
+      const forced = io.env.FORCE_APPROVAL === "true" && result.needed;
+      const lane = forced ? "approval" : route(result);
       if (lane) lanes[lane].push(root);
+      if (forced)
+        io.log(`${root}: waits for approval: this push changed the apply workflow or action`);
       io.log(`::notice title=Terraform plan (${root})::${result.summary}`);
       for (const l of result.lines.slice(0, 30)) io.log(l);
       io.summary(markdown(root, "plan", result));
