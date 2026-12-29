@@ -351,4 +351,78 @@ describe("second routes", () => {
       });
     });
   });
+
+  describe("a duplicate start (lost the race to an older task on the ticket)", () => {
+    // The store creates a rival a moment older right before this task, as two starts at once do.
+    function rivalBefore(step: Run["step"]) {
+      const create = store.create.bind(store);
+      const lost: string[] = [];
+      vi.spyOn(store, "create").mockImplementation(async (input) => {
+        if (input.step !== step || lost.length > 0) return create(input);
+        const at = now;
+        now = new Date(at.getTime() - 1000);
+        await create(input);
+        now = at;
+        const own = await create(input);
+        lost.push(own.id);
+        return own;
+      });
+      return lost;
+    }
+
+    async function expectQuiet(ticketId: string, lostId: string) {
+      const lostRun = (await store.get(lostId))!;
+      expect(lostRun.status).toBe("cancelled");
+      expect(lostRun.failure ?? null).toBeNull();
+      const all = await store.listForTicket(projectId, ticketId);
+      expect(all.filter((r) => r.status === "failed")).toEqual([]);
+      // No retry of the lost task either.
+      expect(all.filter((r) => r.retryOf === lostId)).toEqual([]);
+      const ticket = await ticketOf(ticketId);
+      expect(ticket.needsAttention).toBe(false);
+      expect(ticket.needsYouReason ?? null).toBeNull();
+    }
+
+    it("GivenABuildStartRacedOnOneTicket_WhenTheNewerLoses_ThenItEndsCancelledUnflagged", async () => {
+      const ticket = await tracker.createTicket(
+        projectId,
+        {
+          type: "feature",
+          title: "Raced build",
+          body: "Andy can't see it.",
+          acceptanceCriteria: ["WHEN Andy looks THE SYSTEM SHALL show it"],
+          size: "S",
+          sizeReason: "small",
+        },
+        "andy",
+      );
+      await tracker.updateTicket(
+        projectId,
+        ticket.id,
+        { stage: { to: "ready", forced: false, reason: null } },
+        "andy",
+      );
+      const lost = rivalBefore("build");
+
+      await expect(runs.start(projectId, ticket.id, "build")).rejects.toMatchObject({
+        code: "run_limit",
+      });
+
+      expect(lost).toHaveLength(1);
+      await expectQuiet(ticket.id, lost[0]!);
+    });
+
+    it("GivenAnUpdateFromMainRacedOnOneTicket_WhenTheNewerLoses_ThenItEndsCancelledUnflagged", async () => {
+      const pr = await agentPr(40, sha("a"));
+      const lost = rivalBefore("sync");
+
+      await sync.defaultBranchMoved(projectId).catch(() => {});
+
+      expect(lost).toHaveLength(1);
+      expect(
+        (await runsOf(pr.ticket.id, "sync")).filter((r) => r.status !== "cancelled"),
+      ).toHaveLength(1);
+      await expectQuiet(pr.ticket.id, lost[0]!);
+    });
+  });
 });
