@@ -1,0 +1,3 @@
+# 2026-12-28: New model versions need no price confirmation (AI-1330)
+
+Andy asked that version bumps within a model family update automatically for all projects, with nothing for him to confirm. The weekly refresh already moved the aliases (Opus 5.6 and Sonnet 5.6 had been running everywhere since the Dec 28 refresh); what was left was a "Model prices to confirm" inbox item per new version and a 2× spend reserve on the copied price. Both are gone: a copied price is settled, the code catalog's list price replaces a copy, and Andy can still correct a price on Settings → Default models. Opus 5.6 and Sonnet 5.6 are in the code catalog at their list prices (same as 5.5), so the two waiting items clear on the first read after deploy. ADR-0642.

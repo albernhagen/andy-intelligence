@@ -14,11 +14,11 @@ import {
 } from "@andy/contracts";
 import { CONFIG_CHANGE_NOT_RECORDED, changeActor } from "./config-changes";
 import {
-  confirmPrice,
   DEFAULT_MODEL_CATALOG,
   formatModelPrice,
   mergeCatalog,
   refreshCatalog,
+  setPrice,
   type AliasMove,
 } from "./model-catalog";
 import { requireCan } from "./permissions";
@@ -43,8 +43,8 @@ export const MODEL_CATALOG_CACHE_MS = 60_000;
 /**
  * The model catalog (AI-477): stored over the code's default (`mergeCatalog`). Reads never fail:
  * an unreadable store logs and gives the code's catalog, whose prices are the shipped ones. The
- * weekly refresh moves aliases (actor `scout`); Andy confirms provisional prices (owner only,
- * `change_routing`). Each change appends a global ConfigChange (entity `model-catalog`).
+ * weekly refresh moves aliases (actor `scout`), copying a new version's price with nothing to
+ * confirm (AI-1330); Andy may correct a price (owner only, `change_routing`). Each change appends a global ConfigChange (entity `model-catalog`).
  */
 export class ModelCatalogService {
   private cached: { at: number; read: CatalogRead } | null = null;
@@ -93,9 +93,9 @@ export class ModelCatalogService {
   }
 
   /**
-   * Applies a provider's listed model ids (the weekly refresh): moves aliases, adds provisional
-   * prices, stamps `checkedAt`, and logs one change per moved alias. A conflicting save (Andy
-   * confirmed a price meanwhile) is retried once on a fresh read. An unreadable store throws:
+   * Applies a provider's listed model ids (the weekly refresh): moves aliases, copies prices for
+   * new versions, stamps `checkedAt`, and logs one change per moved alias. A conflicting save (Andy
+   * corrected a price meanwhile) is retried once on a fresh read. An unreadable store throws:
    * the refresh never writes over the stored catalog from a fallback read.
    */
   async refresh(listedIds: readonly string[]): Promise<AliasMove[]> {
@@ -115,8 +115,8 @@ export class ModelCatalogService {
         await this.record(
           { [m.alias]: { from: m.from, to: m.to } },
           "scout",
-          m.provisional && priced
-            ? `${m.to} is the newest ${m.alias}. Its price, ${formatModelPrice(priced.price)}, is copied from ${m.from} until you confirm it.`
+          m.priceCopied && priced
+            ? `${m.to} is the newest ${m.alias}. Its price, ${formatModelPrice(priced.price)}, is copied from ${m.from}.`
             : `${m.to} is the newest ${m.alias}.`,
         );
       }
@@ -151,10 +151,10 @@ export class ModelCatalogService {
   }
 
   /**
-   * Andy's price for `modelId`: stored as confirmed. `ifUpdatedAt` is the stamp the caller read;
+   * Andy's correction of `modelId`'s price: stored as its list price. `ifUpdatedAt` is the stamp the caller read;
    * another save since is a `conflict` (409) and nothing changes.
    */
-  async confirmPrice(
+  async setPrice(
     modelId: string,
     price: ModelPrice,
     ifUpdatedAt: string | null,
@@ -170,13 +170,13 @@ export class ModelCatalogService {
     const old = Object.hasOwn(before.catalog.models, modelId)
       ? before.catalog.models[modelId]
       : undefined;
-    const next = confirmPrice(before.catalog, modelId, parsed);
+    const next = setPrice(before.catalog, modelId, parsed);
     if (!old || !next) throw notFound("model", modelId);
     const saved = await store.put(next, ifUpdatedAt);
     this.cached = null;
     const { updatedAt, ...catalog } = saved;
     await this.record(
-      { [modelId]: { from: { ...old.price, provisional: old.provisional }, to: parsed } },
+      { [modelId]: { from: old.price, to: parsed } },
       actor,
       `Price for ${modelId}: ${formatModelPrice(parsed)}.`,
     );

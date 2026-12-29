@@ -439,7 +439,7 @@ export const PARITY: readonly ParityEntry[] = [
     settings: ["spendCaps", "globalSpendCaps"],
   },
   {
-    action: "Model catalog: read (aliases, prices, prices to confirm), confirm a price, history",
+    action: "Model catalog: read (aliases, prices, copied prices), correct a price, history",
     routes: [
       "GET /api/models/catalog",
       "PUT /api/models/catalog/:modelId/price",

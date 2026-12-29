@@ -10,8 +10,10 @@ import {
  * The model catalog's rules (AI-477), pure. The catalog says which model each alias names now and
  * what each priced model costs; chat, the spend gate and run costs read it. The weekly model
  * refresh (`refreshCatalog`) moves an alias to its family's newest listed version on its own
- * (Andy 2026-12-02). Providers list no prices, so the new model carries the price of the one it
- * replaced, marked provisional, until Andy confirms it (`confirmPrice`): a Needs-you item.
+ * (Andy 2026-12-02). Providers list no prices, so a new version carries the price of the one it
+ * replaced (`priceFrom` names it), with nothing for Andy to confirm (Andy 2026-12-28, AI-1330,
+ * ADR-0642). A release that ships the real price in DEFAULT_MODEL_CATALOG replaces a copied one;
+ * Andy can still correct a price (`setPrice`).
  *
  * Only aliases move. A route that names a full id (`claude-fable-5-2`) stays pinned to it.
  */
@@ -27,13 +29,12 @@ const confirmed = (id: string, p: ModelPrice): CatalogModel => ({
   id,
   provider: "anthropic",
   price: p,
-  provisional: false,
   priceFrom: null,
   eval: null,
   addedAt: SEEDED_AT,
 });
 
-/** Anthropic's list prices as of 2026-12-02: what the catalog holds before any refresh. */
+/** Anthropic's list prices (2026-12-28): what the catalog holds before any refresh. */
 export const DEFAULT_MODEL_CATALOG: ModelCatalog = ModelCatalog.parse({
   aliases: {
     opus: "claude-opus-5-5",
@@ -44,7 +45,9 @@ export const DEFAULT_MODEL_CATALOG: ModelCatalog = ModelCatalog.parse({
   models: Object.fromEntries(
     [
       confirmed("claude-opus-5-5", price(4, 20, 0.2)),
+      confirmed("claude-opus-5-6", price(4, 20, 0.2)),
       confirmed("claude-sonnet-5-5", price(2, 10, 0.1)),
+      confirmed("claude-sonnet-5-6", price(2, 10, 0.1)),
       confirmed("claude-haiku-5-5", price(0.1, 0.5, 0.01)),
       confirmed("claude-fable-5-2", price(8, 40, 0.2)),
       confirmed("claude-fable-5-1", price(10, 50, 0.25)),
@@ -81,8 +84,9 @@ export function catalogPrice(catalog: ModelCatalog, model: string): ModelPrice |
 }
 
 /**
- * A stored catalog over the code's: models the code knows and the store lacks are added, and an
- * alias takes the newer of the two versions, so a code release can move it too.
+ * A stored catalog over the code's: models the code knows and the store lacks are added, a stored
+ * price copied by the refresh (`priceFrom` set) gives way to the code's list price for that model,
+ * and an alias takes the newer of the two versions, so a code release can move it too.
  */
 export function mergeCatalog(
   stored: ModelCatalog | null,
@@ -98,7 +102,21 @@ export function mergeCatalog(
     const b = theirs ? claudeVersion(theirs)?.version : undefined;
     aliases[alias] = theirs && b && (!a || newer(b, a)) ? theirs : mine;
   }
-  return { aliases, models: { ...base.models, ...stored.models }, checkedAt: stored.checkedAt };
+  return { aliases, models: mergeModels(stored.models, base.models), checkedAt: stored.checkedAt };
+}
+
+/** Stored models over the code's; a copied stored price gives way to the code's list price. */
+function mergeModels(
+  stored: ModelCatalog["models"],
+  base: ModelCatalog["models"],
+): ModelCatalog["models"] {
+  const models = { ...base, ...stored };
+  for (const [id, mine] of Object.entries(stored)) {
+    const known = Object.hasOwn(base, id) ? base[id] : undefined;
+    if (known && mine.priceFrom)
+      models[id] = { ...mine, price: { ...known.price }, priceFrom: null };
+  }
+  return models;
 }
 
 /** One alias the refresh moved. */
@@ -106,14 +124,14 @@ export interface AliasMove {
   alias: CatalogAlias;
   from: string;
   to: string;
-  /** The new model's price is copied from `from` and waits for Andy. */
-  provisional: boolean;
+  /** The new model's price was copied from `from` (no list price known for it). */
+  priceCopied: boolean;
 }
 
 /**
  * The catalog after reading a provider's listed model ids at `at`: each alias moves to the newest
- * listed version of its family when that is newer than the one it names. A newly priced model
- * copies the replaced model's price, provisional. Never moves an alias back, never drops the
+ * listed version of its family when that is newer than the one it names. A model with no known
+ * price copies the replaced model's (`priceFrom`), settled: nothing waits for Andy. Never moves an alias back, never drops the
  * model an alias names. `checkedAt` is stamped either way.
  */
 export function refreshCatalog(
@@ -143,7 +161,6 @@ export function refreshCatalog(
         id: best.id,
         provider: "anthropic",
         price: { ...from.price },
-        provisional: true,
         priceFrom: current,
         eval: null,
         addedAt: at.toISOString(),
@@ -151,7 +168,7 @@ export function refreshCatalog(
       models[best.id] = target;
     }
     aliases[alias] = best.id;
-    moves.push({ alias, from: current, to: best.id, provisional: target.provisional });
+    moves.push({ alias, from: current, to: best.id, priceCopied: target.priceFrom === current });
   }
   return {
     catalog: { aliases, models: capModels(models, aliases), checkedAt: at.toISOString() },
@@ -177,26 +194,15 @@ function capModels(
   return Object.fromEntries(all.filter((m) => !drop.has(m.id)).map((m) => [m.id, m]));
 }
 
-/** Models whose price waits for Andy, newest first. */
-export function provisionalModels(catalog: ModelCatalog): CatalogModel[] {
-  return Object.values(catalog.models)
-    .filter((m) => m.provisional)
-    .sort((a, b) => b.addedAt.localeCompare(a.addedAt));
-}
-
-/** The catalog with `id`'s price set by Andy: confirmed, no longer provisional. Null if unknown. */
-export function confirmPrice(
-  catalog: ModelCatalog,
-  id: string,
-  p: ModelPrice,
-): ModelCatalog | null {
+/** The catalog with `id`'s price set by Andy (a correction): no longer copied. Null if unknown. */
+export function setPrice(catalog: ModelCatalog, id: string, p: ModelPrice): ModelCatalog | null {
   const model = Object.hasOwn(catalog.models, id) ? catalog.models[id] : undefined;
   if (!model) return null;
   return {
     ...catalog,
     models: {
       ...catalog.models,
-      [id]: { ...model, price: { ...p }, provisional: false, priceFrom: null },
+      [id]: { ...model, price: { ...p }, priceFrom: null },
     },
   };
 }

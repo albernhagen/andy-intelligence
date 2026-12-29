@@ -142,7 +142,8 @@ export class TaskEvalService {
   /**
    * AI-703: the weekly model refresh moved aliases to new versions: one run of every case (up to
    * the cap), started by the system, the rule's own permission (no owner action). Returns what
-   * the price-confirm item shows: the run's id, or why none started; null when nothing moved.
+   * the new version shows on Settings → Default models: the run's id, or why none started; null
+   * when nothing moved.
    * Never throws for a refused start: the refresh has already saved its moves.
    */
   async startOnAliasMoves(

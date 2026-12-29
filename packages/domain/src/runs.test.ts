@@ -11,7 +11,7 @@ import {
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_ROUTE, MAX_REFINE_RUNS_PER_TICKET, RunService, refinePrompt } from "./runs";
 import { questionsReason, systemReasonOf } from "./needs-you-reason";
-import { confirmPrice, DEFAULT_MODEL_CATALOG, refreshCatalog } from "./model-catalog";
+import { DEFAULT_MODEL_CATALOG, refreshCatalog, setPrice } from "./model-catalog";
 import { MAX_ACTIVE_RUNS_GLOBAL, MAX_ACTIVE_RUNS_QUOTA_UNKNOWN } from "./dispatch-caps";
 import { WorkflowExecutor } from "./test-executor";
 import { TicketService, type DomainError } from "./tickets";
@@ -388,7 +388,7 @@ describe("RunService", () => {
 
   it("GivenAMovedOpusAlias_WhenARunOnOpusReportsUsage_ThenItIsPricedFromTheCatalog", async () => {
     // AI-477: the weekly refresh moved `opus` to a newer model whose price Andy set at $1 / $5.
-    const moved = confirmPrice(
+    const moved = setPrice(
       refreshCatalog(DEFAULT_MODEL_CATALOG, ["claude-opus-5-6"], NOW).catalog,
       "claude-opus-5-6",
       {

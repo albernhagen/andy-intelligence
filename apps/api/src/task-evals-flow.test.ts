@@ -137,7 +137,7 @@ describe("Task evals over MCP and REST (AI-700)", () => {
     expect((await mcp("task_evals", {})).data).toEqual(viaRest);
   });
 
-  it("GivenAMovedVersionWithItsEvalRun_WhenTheCatalogIsReadOverMcp_ThenItsItemCarriesTheWebsComparison", async () => {
+  it("GivenAMovedVersionWithItsEvalRun_WhenTheCatalogIsReadOverMcp_ThenItsModelCarriesTheWebsComparison", async () => {
     const { t, mcp, modelCatalogStore } = await setup();
     const res = await t.call("/api/task-evals", {
       method: "POST",
@@ -155,8 +155,10 @@ describe("Task evals over MCP and REST (AI-700)", () => {
 
     const web = (await (await t.call("/api/task-evals")).json()) as { runs: never[] };
     const { data } = await mcp("get_model_catalog", {});
-    expect(data.toConfirm[0].eval).toEqual(aliasEvalView(note, web.runs[0]!));
-    expect(data.toConfirm[0].eval).toMatchObject({
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- assertions read the JSON freely
+    const fable = (data.models as any[]).find((m) => m.id === "claude-fable-5-3");
+    expect(fable.eval).toEqual(aliasEvalView(note, web.runs[0]!));
+    expect(fable.eval).toMatchObject({
       state: "running",
       line: "Eval run in progress: 0 of 1 cases done.",
     });

@@ -35,7 +35,7 @@ async function setup() {
   await tracker.createProject({ name: "AI", key: "AI" });
   const grants = new InMemoryOAuthGrantStore();
   const modelCatalogStore = new InMemoryModelCatalogStore();
-  // A refresh already moved fable to 5.3, its price provisional.
+  // A refresh already moved fable to 5.3, its price copied from 5.2.
   const moved = refreshCatalog(DEFAULT_MODEL_CATALOG, ["claude-fable-5-3"], new Date());
   await modelCatalogStore.put(moved.catalog, null);
   const app = createApp({
@@ -68,19 +68,19 @@ describe("model catalog routes (AI-477)", () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
-  it("GivenAMovedAlias_WhenRead_ThenItAndTheProvisionalPriceShow", async () => {
+  it("GivenAMovedAlias_WhenRead_ThenItAndTheCopiedPriceShow", async () => {
     const { call } = await setup();
     const res = await call("GET", "/api/models/catalog");
     expect(res.status).toBe(200);
     expect(res.json.catalog.aliases.fable).toBe("claude-fable-5-3");
     expect(res.json.catalog.models["claude-fable-5-3"]).toMatchObject({
-      provisional: true,
       priceFrom: "claude-fable-5-2",
       eval: null,
     });
+    expect(res.json.catalog.models["claude-fable-5-3"]).not.toHaveProperty("provisional");
   });
 
-  it("GivenThePriceConfirmed_ThenStoredLoggedAndAStaleSaveRefused", async () => {
+  it("GivenThePriceCorrected_ThenStoredLoggedAndAStaleSaveRefused", async () => {
     const { call } = await setup();
     const { updatedAt } = (await call("GET", "/api/models/catalog")).json;
     const saved = await call("PUT", "/api/models/catalog/claude-fable-5-3/price", {
@@ -90,7 +90,7 @@ describe("model catalog routes (AI-477)", () => {
     expect(saved.status).toBe(200);
     expect(saved.json.catalog.models["claude-fable-5-3"]).toMatchObject({
       price: newPrice,
-      provisional: false,
+      priceFrom: null,
     });
     const stale = await call("PUT", "/api/models/catalog/claude-fable-5-3/price", {
       price: newPrice,
@@ -101,7 +101,7 @@ describe("model catalog routes (AI-477)", () => {
     expect(changes[0]).toMatchObject({ entity: "model-catalog", status: "applied" });
   });
 
-  it("GivenAnUnknownModel_WhenConfirmed_Then404", async () => {
+  it("GivenAnUnknownModel_WhenCorrected_Then404", async () => {
     const { call } = await setup();
     const { updatedAt } = (await call("GET", "/api/models/catalog")).json;
     const res = await call("PUT", "/api/models/catalog/claude-nope-9/price", {
@@ -111,20 +111,26 @@ describe("model catalog routes (AI-477)", () => {
     expect(res.status).toBe(404);
   });
 
-  it("GivenMcp_WhenReadAndConfirmed_ThenTheSameAsTheWeb", async () => {
+  it("GivenMcp_WhenReadAndCorrected_ThenTheSameAsTheWeb", async () => {
     const { mcp } = await setup();
     const caller = await mcp();
     const { data } = await caller("get_model_catalog");
-    expect(data.toConfirm).toMatchObject([
-      { id: "claude-fable-5-3", copiedFrom: "claude-fable-5-2" },
-    ]);
+    expect(data).not.toHaveProperty("toConfirm");
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- assertions read the JSON freely
+    const fable = (data.models as any[]).find((m) => m.id === "claude-fable-5-3");
+    expect(fable).toMatchObject({ priceFrom: "claude-fable-5-2", aliases: ["fable"], eval: null });
     const confirmed = await caller("confirm_model_price", {
       model: "claude-fable-5-3",
       ...newPrice,
       ifUpdatedAt: data.updatedAt,
     });
     expect(confirmed.isError).toBe(false);
-    expect((await caller("get_model_catalog")).data.toConfirm).toEqual([]);
+    const after = (await caller("get_model_catalog")).data;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- assertions read the JSON freely
+    expect((after.models as any[]).find((m) => m.id === "claude-fable-5-3")).toMatchObject({
+      priceFrom: null,
+      price: newPrice,
+    });
   });
 });
 
@@ -161,7 +167,7 @@ describe("weekly model refresh (AI-477)", () => {
       provider: "anthropic",
       outcome: "refreshed",
       listed: 3,
-      moves: [{ alias: "fable", to: "claude-fable-5-3", provisional: true }],
+      moves: [{ alias: "fable", to: "claude-fable-5-3", priceCopied: true }],
     });
     expect((await store.get())?.aliases.fable).toBe("claude-fable-5-3");
   });

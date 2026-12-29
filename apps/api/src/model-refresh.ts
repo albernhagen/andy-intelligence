@@ -12,8 +12,8 @@ import { thenWeeklyEval } from "./weekly-eval";
  * UTC) with a Google OIDC token for its own service account (ADR-0273: its own job since the
  * model check that used to carry it was removed).
  * Each configured provider's adapter lists its model ids; the catalog moves each alias to its
- * family's newest version (Andy 2026-12-02: automatically, the price provisional until he
- * confirms it). A provider that can't be read changes nothing and is reported.
+ * family's newest version (Andy 2026-12-02: automatically; AI-1330: the replaced model's price
+ * is copied with nothing to confirm). A provider that can't be read changes nothing and is reported.
  *
  * Only Anthropic today: `GET /v1/models` with the Claude API key, which lists ids, names and
  * limits but no prices. The list is untrusted data: only ids are kept, bounded in count and
@@ -83,7 +83,7 @@ export type ProviderRefresh =
 
 /**
  * AI-703: after a refresh moved aliases, one task eval run of the case set (ADR-0245), and its id
- * or why none started noted on each moved-to model for the price-confirm item. Never throws: the
+ * or why none started noted on each moved-to model for Settings → Default models. Never throws: the
  * moves are already saved, and a failed note is logged.
  */
 export async function evalOnAliasMoves(

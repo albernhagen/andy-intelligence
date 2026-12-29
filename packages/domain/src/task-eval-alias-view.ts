@@ -1,8 +1,8 @@
 import type { CatalogModelEval, TaskEvalRun } from "@andy/contracts";
 
-// Split from task-evals.ts (AI-884: max-lines): the price-confirm item's eval line.
+// Split from task-evals.ts (AI-884: max-lines): a new model version's eval line.
 
-/** AI-703: an alias move's eval, as the price-confirm item (web and MCP) shows it. */
+/** AI-703: an alias move's eval, as Settings → Default models and MCP get_model_catalog show it. */
 export interface AliasEvalView {
   state: "not_started" | "running" | "stopped" | "finished" | "gone";
   runId: string | null;
@@ -18,7 +18,7 @@ const perPassed = (n: number | null) =>
   n === null ? "no case passed" : `~$${n.toFixed(2)} per passed case`;
 
 /**
- * The price-confirm item's eval line (AI-703) from the note the refresh stored and the run it
+ * A new model version's eval line (AI-703) from the note the refresh stored and the run it
  * names (null when the run is gone from the recent list). Null when the move started nothing.
  */
 export function aliasEvalView(

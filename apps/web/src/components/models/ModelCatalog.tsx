@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CatalogAlias, type CatalogModel, type ModelPrice } from "@andy/contracts";
-import { aliasEvalView, aliasesOf, formatModelPrice, provisionalModels } from "@andy/domain";
+import { aliasEvalView, formatModelPrice } from "@andy/domain";
 import { useTaskEvals } from "@/components/evals/TaskEvals";
 import { QueryError } from "@/components/Status";
 import { ActionButton } from "@/components/ui/action-button";
@@ -11,10 +11,10 @@ import { dateTime } from "@/lib/format";
 import { useLivePoll } from "@/lib/live";
 
 /**
- * The model catalog (AI-477) on Settings → Default models, and its prices to confirm in the Inbox. Once a
- * week the model refresh moves each alias (opus, sonnet, haiku, fable) to its family's newest
- * version on its own; a new model's price is copied from the one it replaced until Andy confirms
- * it here. Routes naming a full model id stay pinned.
+ * The model catalog (AI-477) on Settings → Default models. Once a week the model refresh moves
+ * each alias (opus, sonnet, haiku, fable) to its family's newest version on its own, in every
+ * project, copying the replaced model's price with nothing to confirm (AI-1330). Andy can correct
+ * a price here. Routes naming a full model id stay pinned.
  */
 
 export function useModelCatalog() {
@@ -67,65 +67,69 @@ export function ModelCatalogSection() {
     <section aria-label="Model versions" className="space-y-2">
       <h3 className="heading-section">Model versions</h3>
       <p className="text-xs text-muted-foreground">
-        Each week the newest version of each model family is picked up on its own, so routes using
-        opus, sonnet, haiku or fable follow it. A route naming a full model id stays on that
-        version. Last checked: {c.checkedAt ? dateTime(c.checkedAt) : "not yet"}.
+        Each week the newest version of each model family is picked up on its own, so every
+        project's routes using opus, sonnet, haiku or fable follow it. A new version keeps the price
+        of the one it replaced until a release ships its list price; nothing waits for you. A route
+        naming a full model id stays on that version. Last checked:{" "}
+        {c.checkedAt ? dateTime(c.checkedAt) : "not yet"}.
       </p>
       <ul className="divide-y divide-border rounded-md border border-border text-sm">
         {CatalogAlias.options.map((alias) => {
           const id = c.aliases[alias];
           const model = id ? c.models[id] : undefined;
           return (
-            <li key={alias} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-3 py-2">
-              <span className="w-16 font-medium">{ALIAS_LABEL[alias]}</span>
-              <span className="font-mono text-xs">{id ?? "none"}</span>
-              {model && (
-                <span className="text-xs text-muted-foreground tabular-nums">
-                  {formatModelPrice(model.price)}
-                </span>
-              )}
-              {model?.provisional && (
-                <span className="rounded bg-attention/20 px-1.5 text-xs">price to confirm</span>
-              )}
-            </li>
+            <AliasRow key={alias} alias={alias} id={id} model={model} ifUpdatedAt={updatedAt} />
           );
         })}
       </ul>
-      {provisionalModels(c).map((m) => (
-        <ConfirmPrice key={m.id} model={m} ifUpdatedAt={updatedAt} aliases={aliasesOf(c, m.id)} />
-      ))}
     </section>
   );
 }
 
-/**
- * Inbox (AI-473: a reason and an action): each model whose price waits for Andy, with the form
- * to confirm it. Nothing when none waits.
- */
-export function ModelPricesToConfirm() {
-  const catalog = useModelCatalog();
-  if (!catalog.data) return null;
-  const { catalog: c, updatedAt } = catalog.data;
-  const waiting = provisionalModels(c);
-  if (waiting.length === 0) return null;
-  return (
-    <section aria-label="Model prices to confirm" className="space-y-2">
-      <h3 className="px-2 heading-group">
-        Model prices to confirm <span className="tabular-nums">{waiting.length}</span>
-      </h3>
-      {waiting.map((m) => (
-        <ConfirmPrice key={m.id} model={m} ifUpdatedAt={updatedAt} aliases={aliasesOf(c, m.id)} />
-      ))}
-    </section>
-  );
-}
-
-function ConfirmPrice(props: {
-  model: CatalogModel;
+function AliasRow(props: {
+  alias: CatalogAlias;
+  id: string | undefined;
+  model: CatalogModel | undefined;
   ifUpdatedAt: string | null;
-  aliases: CatalogAlias[];
 }) {
-  const { model, ifUpdatedAt, aliases } = props;
+  const { alias, id, model, ifUpdatedAt } = props;
+  const [editing, setEditing] = useState(false);
+  return (
+    <li className="space-y-2 px-3 py-2">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <span className="w-16 font-medium">{ALIAS_LABEL[alias]}</span>
+        <span className="font-mono text-xs">{id ?? "none"}</span>
+        {model && (
+          <span className="text-xs text-muted-foreground tabular-nums">
+            {formatModelPrice(model.price)}
+          </span>
+        )}
+        {model?.priceFrom && (
+          <span className="text-xs text-muted-foreground">
+            price copied from <span className="font-mono">{model.priceFrom}</span>
+          </span>
+        )}
+        {model && !editing && (
+          <button
+            type="button"
+            className="text-xs underline max-sm:min-h-11"
+            onClick={() => setEditing(true)}
+          >
+            Correct price
+          </button>
+        )}
+      </div>
+      {model?.eval && <AliasEval note={model.eval} />}
+      {model && editing && (
+        <PriceForm model={model} ifUpdatedAt={ifUpdatedAt} onDone={() => setEditing(false)} />
+      )}
+    </li>
+  );
+}
+
+/** Andy's correction of a model's price (USD per million tokens). */
+function PriceForm(props: { model: CatalogModel; ifUpdatedAt: string | null; onDone: () => void }) {
+  const { model, ifUpdatedAt, onDone } = props;
   const api = useApi();
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState<Partial<Record<keyof ModelPrice, string>>>({});
@@ -137,26 +141,24 @@ function ConfirmPrice(props: {
           body: { price, ifUpdatedAt },
         }),
       ),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["model-catalog"] }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["model-catalog"] });
+      onDone();
+    },
   });
   const text = (f: keyof ModelPrice) => draft[f] ?? String(model.price[f]);
   const parsed = Object.fromEntries(FIELDS.map(({ field }) => [field, parsePrice(text(field))]));
   const invalid = FIELDS.filter(({ field }) => parsed[field] === undefined);
-  const named = aliases.map((a) => ALIAS_LABEL[a]).join(", ");
   return (
     <div
       role="group"
-      aria-label={`Confirm the price of ${model.id}`}
+      aria-label={`Correct the price of ${model.id}`}
       className="space-y-2 rounded-md border border-border bg-raised p-3"
     >
       <p className="text-sm">
-        <span className="font-mono">{model.id}</span> is new
-        {named ? ` and is what ${named} runs now` : ""}. Its price was copied from{" "}
-        <span className="font-mono">{model.priceFrom ?? "the model it replaced"}</span>, because the
-        provider's model list has no prices. Check Anthropic's pricing page, then confirm or correct
-        it (USD per million tokens).
+        The price of <span className="font-mono">{model.id}</span> in USD per million tokens, as
+        Anthropic's pricing page lists it. Chat spend checks and run costs use it within a minute.
       </p>
-      {model.eval && <AliasEval note={model.eval} />}
       <div className="flex flex-wrap gap-3">
         {FIELDS.map(({ field, label }) => (
           <label key={field} className="flex items-center gap-1 text-sm">
@@ -181,15 +183,18 @@ function ConfirmPrice(props: {
         <ActionButton
           mutation={save}
           variables={parsed as ModelPrice}
-          pending="Confirming…"
+          pending="Saving…"
           done={false}
           variant="outline"
           size="sm"
           className={button}
           disabled={invalid.length > 0}
         >
-          Confirm price
+          Save price
         </ActionButton>
+        <button type="button" className="text-xs underline max-sm:min-h-11" onClick={onDone}>
+          Cancel
+        </button>
       </div>
     </div>
   );
