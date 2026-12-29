@@ -325,7 +325,7 @@ describe("SystemReviewSummaryService", () => {
     const { service, summaries, turn } = await setup();
     expect(await service.pass()).toEqual([{ projectId: "p1", outcome: "written" }]);
     expect(turn).toHaveBeenCalledTimes(1);
-    expect(turn.mock.calls[0]?.[0]).toMatchObject({ maxMicroUsd: 500_000, maxOutputTokens: 2_000 });
+    expect(turn.mock.calls[0]?.[0]).toMatchObject({ maxMicroUsd: 500_000, maxOutputTokens: 3_000 });
     const stored = await summaries.get("p1", WEEK);
     expect(stored).toMatchObject({ status: "done", health: "good", runId: "run-9", attempts: 1 });
     expect(stored?.reviewRunIds).toHaveLength(4);

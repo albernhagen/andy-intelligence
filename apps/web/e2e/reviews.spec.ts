@@ -60,6 +60,19 @@ test.describe("desktop", () => {
     await expect(summary).toContainText("Week of 2026-11-02");
     await expect(summary).toContainText("Backups are sound; one high security risk is still open.");
     await expect(summary.getByText("Security: the snapshot expiry risk closed.")).toBeVisible();
+    // AI-1361: what the product and its architecture gained, linked to their PRs, and the cost.
+    const product = summary.getByRole("list", { name: "What you can do now" });
+    await expect(product).toContainText("restore one table");
+    await expect(product.getByRole("link", { name: "PR #41" })).toHaveAttribute(
+      "href",
+      "https://github.com/acme/ops/pull/41",
+    );
+    await expect(summary.getByRole("list", { name: "How it's built" })).toContainText(
+      "scheduled job",
+    );
+    await expect(summary).toContainText(
+      "Model calls: $0.42 this week so far, $0.42 in 2026-11 so far",
+    );
     const risk = summary
       .getByRole("list", { name: "Top risks" })
       .getByRole("link", { name: "Restore job can read every bucket" });
