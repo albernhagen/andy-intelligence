@@ -252,6 +252,21 @@ describe("composeDigest", () => {
     expect(body.indexOf("Decide first")).toBeLessThan(body.indexOf("To merge (1)"));
   });
 
+  // AI-1331: a doc edit is decided on its own page, so its line links there.
+  it("GivenADecisionWithItsOwnPage_WhenComposed_ThenItLinksToThatPage", () => {
+    const decisions: NeedsYouDecisions = {
+      shown: [
+        decision("doc-edits:ai", {
+          text: "1 proposed doc edit: Goals and non-goals",
+          href: "/p/ai/product#goals",
+        }),
+      ],
+      more: 0,
+    };
+    const body = composeDigest([ticket(1), summaryItem], APP, decisions)!.body;
+    expect(body).toContain(`  ${APP}/p/ai/product#goals`);
+  });
+
   it("GivenMoreDecisionsThanShown_WhenComposed_ThenTheRestAreOneLineLinkedToTheInbox", () => {
     const shown = Array.from({ length: 10 }, (_, i) => decision(`AI-${i + 1}`));
     const halting = decision("quota_paused", { halting: true, group: "critical", label: "Quota" });

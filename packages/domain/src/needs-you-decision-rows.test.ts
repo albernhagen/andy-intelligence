@@ -210,4 +210,48 @@ describe("inboxDecisions", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]!.cluster).toBeNull();
   });
+
+  // AI-1331: every kind the Needs-you total counts has a decision, linked to where it's decided.
+  it("GivenDocEditsAndAPlanChange_WhenDecided_ThenEachIsADecisionLinkedToItsPage", () => {
+    const sectionProposals = [
+      {
+        projectId: "ai",
+        projectKey: "AI",
+        projectName: "Andy Intelligence",
+        sections: [{ id: "product.goals" as const, reason: "Out of date" }],
+      },
+      {
+        projectId: "medi",
+        projectKey: "MEDI",
+        projectName: "Medi",
+        sections: [
+          { id: "architecture.data" as const, reason: null },
+          { id: "product.features" as const, reason: null },
+        ],
+      },
+    ];
+    const planChanges = [{ projectId: "ai", projectKey: "AI", status: "proposed" as const }];
+    const decisions = inboxDecisions({
+      ...empty,
+      inbox: { questions: [], tickets: [] },
+      reviews: [],
+      planChanges,
+      sectionProposals,
+    });
+    expect(decisions.shown.map((d) => [d.label, d.text, d.href])).toEqual([
+      ["AI", "Plan change: answer and approve", "/p/ai/plan"],
+      ["AI", "1 proposed doc edit: Goals and non-goals", "/p/ai/product#goals"],
+      ["MEDI", "2 proposed doc edits: Data, Features", "/p/medi/architecture#data"],
+    ]);
+    // One project's inbox lists its own only.
+    const ai = inboxDecisions({
+      ...empty,
+      inbox: { questions: [], tickets: [] },
+      reviews: [],
+      planChanges,
+      sectionProposals,
+      projectId: "medi",
+    });
+    expect(ai.shown.map((d) => d.label)).toEqual(["MEDI"]);
+  });
 });

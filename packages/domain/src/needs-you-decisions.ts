@@ -42,6 +42,11 @@ export interface DecisionRow {
   recommended?: number;
   /** AI-1053: that is every open question it has, so the questions decision settles it. */
   allRecommended?: boolean;
+  /**
+   * AI-1331: the app path where Andy decides it, for a row the inbox list doesn't pick (a doc
+   * edit, a plan change): Open, the digest and MCP go there.
+   */
+  href?: string;
 }
 
 export interface NeedsYouDecision {
@@ -59,6 +64,8 @@ export interface NeedsYouDecision {
   group: NeedsYouGroup | "stale";
   /** Its rows in the list; empty for a cluster the list doesn't show row by row. */
   rows: DecisionRow[];
+  /** AI-1331: a judgement row's `href`: where Andy decides it. */
+  href?: string;
   /** How many rows it settles. */
   count: number;
   /** Projects its rows are in. */
@@ -129,6 +136,7 @@ const judgementDecision = (r: DecisionRow, behind: WaitingBehind): NeedsYouDecis
   label: r.label,
   group: r.group,
   count: 1,
+  ...(r.href ? { href: r.href } : {}),
   ...reachOf([r], behind),
 });
 

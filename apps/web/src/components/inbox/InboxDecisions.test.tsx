@@ -3,6 +3,14 @@ import { describe, expect, it, vi } from "vitest";
 import { needsYouDecisions, type DecisionRow } from "@andy/domain";
 import { groupSectionId, InboxDecisions } from "./InboxDecisions";
 
+vi.mock("@tanstack/react-router", () => ({
+  Link: ({ children, to, hash, ...rest }: { children: string; to: string; hash?: string }) => (
+    <a href={hash ? `${to}#${hash}` : to} {...rest}>
+      {children}
+    </a>
+  ),
+}));
+
 const row = (id: string, over: Partial<DecisionRow> = {}): DecisionRow => ({
   id,
   projectId: "ai",
@@ -102,5 +110,23 @@ describe("InboxDecisions", () => {
       <InboxDecisions decisions={needsYouDecisions([])} onPick={vi.fn()} />,
     );
     expect(container.innerHTML).toBe("");
+  });
+
+  // AI-1331: a doc edit or plan change is decided on its own page: Open goes there.
+  it("GivenADecisionWithItsOwnPage_WhenShown_ThenOpenLinksToIt", () => {
+    const own = needsYouDecisions([
+      row("doc-edits:ai", {
+        ticketId: null,
+        label: "AI",
+        title: "1 proposed doc edit: Goals and non-goals",
+        group: "decide",
+        href: "/p/ai/product#goals",
+      }),
+    ]);
+    render(<InboxDecisions decisions={own} onPick={vi.fn()} />);
+    const open = screen.getByRole("link", {
+      name: "Open AI: 1 proposed doc edit: Goals and non-goals",
+    });
+    expect(open.getAttribute("href")).toBe("/p/ai/product#goals");
   });
 });

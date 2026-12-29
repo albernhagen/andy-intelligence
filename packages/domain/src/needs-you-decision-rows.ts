@@ -2,9 +2,11 @@ import type {
   CriticalBlocker,
   DependencyAlertGroup,
   DependencyAlertProblem,
+  SectionProposalRow,
   SystemReviewAlert,
   WaitingEpicBreakdown,
   WaitingMerge,
+  WaitingPlanChange,
 } from "@andy/contracts";
 import { isHaltingMerge } from "./critical-blockers";
 import {
@@ -20,6 +22,7 @@ import type { WaitingBehind } from "./needs-you-decisions-behind";
 import { NEEDS_YOU_GROUPS, type NeedsYouGroup } from "./needs-you-group";
 import { blockerRoutine, type RoutineCluster } from "./needs-you-summary";
 import { recommendedOn } from "./needs-you-batch-questions";
+import { sectionProposalHref, sectionProposalTitle } from "./section-proposals";
 
 /**
  * The inbox's decisions read on the server (AI-1052): the daily digest email and MCP
@@ -41,6 +44,10 @@ export interface DecisionSources {
   alertGroups: readonly DependencyAlertGroup[];
   alertProblems: readonly DependencyAlertProblem[];
   reviews: readonly SystemReviewAlert[];
+  /** AI-1331: plan changes waiting (one per project), as the inbox lists them. */
+  planChanges?: readonly Pick<WaitingPlanChange, "projectId" | "projectKey" | "status">[];
+  /** AI-1331: weekly-review doc edits waiting (one row per project). */
+  sectionProposals?: readonly SectionProposalRow[];
   /** Tickets waiting behind each flagged ticket (`needsYou().waitingBehind`). */
   waitingBehind?: WaitingBehind;
   /** The Needs-you counts: routine clusters the list doesn't show row by row come from them. */
@@ -68,9 +75,45 @@ const BLOCKER_LABEL: Record<string, string> = {
 };
 
 /**
+ * AI-1331: rows decided on their own page, not in the inbox's detail: one per project with a
+ * plan change waiting, and one per project with weekly-review doc edits waiting.
+ */
+function ownPageRows(s: DecisionSources): Row[] {
+  const inScope = (projectId: string) => !s.projectId || projectId === s.projectId;
+  const base = { group: "decide" as const, ticketId: null, cluster: null, since: null };
+  return [
+    ...(s.planChanges ?? [])
+      .filter((w) => inScope(w.projectId))
+      .map((w) => ({
+        ...base,
+        id: `plan-change:${w.projectId}`,
+        label: w.projectKey,
+        title:
+          w.status === "failed"
+            ? "Plan change: drafting stopped"
+            : "Plan change: answer and approve",
+        projectId: w.projectId,
+        href: `/p/${w.projectId}/plan`,
+      })),
+    ...(s.sectionProposals ?? [])
+      .filter((p) => inScope(p.projectId))
+      .map((p) => ({
+        ...base,
+        id: `doc-edits:${p.projectId}`,
+        label: p.projectKey,
+        title: sectionProposalTitle(p),
+        projectId: p.projectId,
+        href: sectionProposalHref(p),
+      })),
+  ];
+}
+
+/**
  * The inbox list's rows as decisions read them, in its order: by group (blockers, merges,
- * breakdowns, alerts, reviews, then ticket cards, each kept in its own order), stale cards last.
- * To merge rows are outside the Needs-you number (AI-872): only a halting merge is a row here.
+ * breakdowns, plan changes, doc edits, alerts, reviews, then ticket cards, each kept in its own
+ * order), stale cards last. To merge rows are outside the Needs-you number (AI-872): only a
+ * halting merge is a row here. Every other kind the Needs-you total counts has a row, or a routine
+ * cluster's count (`countedClusters`), so no counted ask is missing here (AI-1331).
  */
 export function inboxDecisionRows(s: DecisionSources): DecisionRow[] {
   const cards = inboxCards(s.inbox, s.projectId);
@@ -131,6 +174,7 @@ export function inboxDecisionRows(s: DecisionSources): DecisionRow[] {
         since: flaggedAt(cardOf(w.epicId)),
       }),
     ),
+    ...ownPageRows(s),
     ...s.alertGroups.map((g) =>
       row({
         id: `alerts:${g.id}`,

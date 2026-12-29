@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "@tanstack/react-router";
 import type { DoAllCluster } from "@andy/contracts";
 import { doAllLabel, type NeedsYouDecision, type NeedsYouDecisions } from "@andy/domain";
 import { scrollIntoViewGently } from "@/lib/motion";
@@ -20,6 +21,13 @@ function reach(d: NeedsYouDecision): string {
     );
   return parts.join(" · ");
 }
+
+/** A decision's `href` as the router takes it: the path, and its `#section` when it has one. */
+const pathOf = (href: string) => href.split("#")[0] ?? href;
+const hashOf = (href: string) => {
+  const hash = href.split("#")[1];
+  return hash ? { hash } : {};
+};
 
 const SMALL_BUTTON =
   "rounded-md border border-border bg-background px-1.5 py-0.5 text-xs font-medium text-foreground hover:bg-muted max-sm:min-h-11 max-sm:px-3";
@@ -111,16 +119,28 @@ function Decision({
               Take recommended
             </button>
           )}
-          {canOpen && (
-            <button
-              type="button"
+          {/* AI-1331: a row decided on its own page (a doc edit, a plan change) opens it. */}
+          {d.href ? (
+            <Link
+              to={pathOf(d.href)}
+              {...hashOf(d.href)}
               aria-label={`Open ${name}`}
-              aria-expanded={d.rows.length > 0 ? open : undefined}
               className={SMALL_BUTTON}
-              onClick={() => (d.rows.length > 0 ? setOpen((o) => !o) : jump())}
             >
               Open
-            </button>
+            </Link>
+          ) : (
+            canOpen && (
+              <button
+                type="button"
+                aria-label={`Open ${name}`}
+                aria-expanded={d.rows.length > 0 ? open : undefined}
+                className={SMALL_BUTTON}
+                onClick={() => (d.rows.length > 0 ? setOpen((o) => !o) : jump())}
+              >
+                Open
+              </button>
+            )
           )}
         </span>
       </div>

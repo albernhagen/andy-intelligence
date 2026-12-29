@@ -169,6 +169,8 @@ export function decisionsOf(waiting: Awaited<ReturnType<typeof readWaiting>>) {
     alertGroups: waiting.dependencyAlerts.groups,
     alertProblems: waiting.dependencyAlerts.problems,
     reviews: waiting.systemReviewAlerts,
+    planChanges: waiting.planChanges,
+    sectionProposals: waiting.sectionProposals,
     waitingBehind: waiting.inbox.waitingBehind,
     counts: waiting.counts,
   });
