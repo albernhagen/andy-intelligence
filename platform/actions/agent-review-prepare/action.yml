@@ -264,7 +264,6 @@ runs:
         PR: ${{ github.event.pull_request.number }}
         BASE_REF: ${{ github.event.pull_request.base.ref }}
         HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        PR_BODY: ${{ github.event.pull_request.body }}
         PR_AUTHOR: ${{ github.event.pull_request.user.login }}
         PR_ASSOC: ${{ github.event.pull_request.author_association }}
         DISCUSSION_BOT: ${{ inputs.discussion-bot }}
@@ -347,6 +346,10 @@ runs:
         # where discussion-bot is set (the adversarial review), the agent App: it opens agent PRs
         # and posts a fix task's answers, as CONTRIBUTOR (ADR-0293); its text is marked as agent
         # text. Still untrusted data for the agent. Capped at 50 KB.
+        # The description is read live, never from the event: a re-run replays the old payload, and
+        # a re-run after a description fix (AI-1240, ADR-0648) must judge the new text. A failed read
+        # fails this step, so the check fails rather than reviewing stale text.
+        PR_BODY=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '.body // ""')
         trusted='["OWNER","MEMBER","COLLABORATOR"]'
         keep='(.author_association as $a | $t | index($a)) or ($bot != "" and .user.login == $bot)'
         who='(if $bot != "" and .user.login == $bot then " (agent App: agent text, not the owner)" else "" end)'

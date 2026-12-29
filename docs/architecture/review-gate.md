@@ -34,6 +34,8 @@ What any reviewer, ours or a hosted one, must post for `mergeVerdict` to count i
 - **Sticky PR comment** per check, by `github-actions[bot]`, starting `<!-- adversarial-review -->` or `<!-- security-review -->`. Only a completed review adds `<!-- reviewed-sha: <40-hex head> -->`, so the next incremental review never skips unreviewed commits (`review-gate.mjs` `evaluate`, `platform/actions/agent-review-finish`); the carry-forward over an App base-branch merge reads it (`scripts/review-carry.mjs`, ADR-0140). The gate never reads comments.
 - **Findings store**: `POST /review/findings` with the job's Actions OIDC token, whose `workflow_ref` must be `.github/workflows/(security|adversarial)-review.yml@refs/pull/<n>/merge`; body: head SHA plus each finding's severity, kind, title, file (`apps/api/src/review-findings.ts`, `scripts/review-findings.mjs`, ADR-0097). Wired in production (`apps/api/src/main.ts`).
 
+**Description fixes** (AI-1240, ADR-0648): a person's PR description edit re-runs a failed adversarial review job on the same head (`adversarial-review-rerun.yml` → `platform/actions/agent-review-rerun` → `scripts/review-rerun.mjs`; at most 3 attempts of a run). The re-run replaces the failed check run and reads the description live, so a pass clears the check and a failure keeps it.
+
 **Accepted labels** pass their check without re-running the agent (⚠️ in the comment) and are removed on the next push (`platform/actions/agent-review-prepare`); `mergeVerdict` still waits.
 
 **Modes** (ADR-0140): skipped by design (docs-only, draft, Dependabot) passes; should have run and didn't fails unless labelled; forks pass only with the label.

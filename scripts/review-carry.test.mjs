@@ -271,13 +271,14 @@ describe("agent-review-prepare: Carry step", () => {
 
 // Runs the "Prepare review inputs" step as written for a merge review (ADR-0281), `gh` stubbed to
 // return `previous` as this role's earlier comment.
+const LIVE_BODY = "Fixed description, read live";
 describe("agent-review-prepare: Prepare step, merge review", () => {
   function prepStep(r, head, previous) {
     const tmp = mkdtempSync(join(tmpdir(), "prep-step-"));
     writeFileSync(join(tmp, "previous.md"), previous);
     writeFileSync(
       join(tmp, "gh"),
-      `#!/bin/sh\ncase "$*" in *github-actions*) cat "${join(tmp, "previous.md")}" ;; esac\n`,
+      `#!/bin/sh\ncase "$*" in *github-actions*) cat "${join(tmp, "previous.md")}" ;; *pulls/1\\ *) echo "${LIVE_BODY}" ;; esac\n`,
     );
     chmodSync(join(tmp, "gh"), 0o755);
     const output = join(tmp, "output");
@@ -335,6 +336,14 @@ describe("agent-review-prepare: Prepare step, merge review", () => {
     const diff = readFileSync(join(dir, "merge-resolution.diff"), "utf8");
     expect(diff).toContain("resolved by the App");
     expect(existsSync(join(dir, "new-commits.diff"))).toBe(false);
+  });
+
+  it("GivenTheDescriptionWasEdited_WhenPrepared_ThenTheLiveDescriptionIsReviewed", () => {
+    // AI-1240 (ADR-0648): a re-run replays the old event, so the description is read live.
+    const r = repo();
+    const { head } = conflictMerge(r);
+    const dir = prepStep(r, head, verdict(r.reviewed));
+    expect(readFileSync(join(dir, "discussion.md"), "utf8")).toContain(LIVE_BODY);
   });
 
   it("GivenTheLastReviewWasOfAnotherCommit_WhenPrepared_ThenTheWholePrIsReviewed", () => {

@@ -103,6 +103,23 @@ describe("previousAttempt", () => {
     expect(text).not.toContain("result schema");
   });
 
+  it("AI-1344: a refused push tells the retry to redo the change, not that the schema broke", () => {
+    const previous = previousAttempt(
+      failed({
+        step: "build",
+        failure: {
+          cause: "result_rejected",
+          evidence:
+            "git push failed (exit 1): ! [remote rejected] HEAD -> agent/x (cannot lock ref)",
+          platform: false,
+        },
+      }),
+    );
+    const text = previousAttemptLines("build", previous).join("\n");
+    expect(text).toContain("push was refused by the remote");
+    expect(text).not.toContain("result schema");
+  });
+
   it("GivenARefineAttempt_WhenItsStepRunsAgain_ThenItsPromptEndsWithTheBlock", () => {
     const previous = previousAttempt(failed());
     const refine = refinePrompt(ticket, "o/r", [], [], previous);

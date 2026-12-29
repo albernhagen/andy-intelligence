@@ -1,0 +1,52 @@
+name: Adversarial review re-run
+
+# AI-1240 (ADR-0648): a PR description edit starts no review, so a review that failed over the PR's
+# text stayed failed until the next push. When the description changes, re-run the failed
+# `adversarial-review` job on the same head (agent-review-rerun decides: the head's last verdict
+# failed, nothing is running, under 3 attempts). The re-run replaces the failed check run and reads
+# the description live, so it judges the new text; a re-run that still finds a blocker keeps the
+# check failed. This job's own name is not a required check, so skipping it passes nothing.
+# Never `pull_request_target`: secrets stay away from fork code, and this job has none.
+
+on:
+  pull_request:
+    types: [edited]
+
+permissions: {}
+
+concurrency:
+  group: adversarial-review-rerun-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  adversarial-review-rerun:
+    # Only a person's description change, on a same-repo PR that is ready for review: a fork's
+    # token can't re-run anything, a draft's review runs when it is marked ready, and bots' edits
+    # (the App's PR summary card and preview table, Dependabot's notes) never fix a finding, so
+    # they'd only spend quota.
+    if: >-
+      github.event.changes.body != null &&
+      !endsWith(github.actor, '[bot]') &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write # re-run the failed review job
+      checks: read
+      contents: read
+      pull-requests: read
+    steps:
+      # Holds a write token, so it runs only the base branch's action and scripts, never the PR's.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+
+      - name: Re-run the failed review
+        uses: ./platform/actions/agent-review-rerun
+        with:
+          check-name: adversarial-review
+          marker: "<!-- adversarial-review -->"
+          workflow-path: .github/workflows/adversarial-review.yml
+          github-token: ${{ github.token }}

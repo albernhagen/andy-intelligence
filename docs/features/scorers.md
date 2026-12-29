@@ -1,6 +1,6 @@
 # Scorers
 
-**How good are everyday agent tasks?** (AI-1256, AI-1257, ADR-0606.) A sample of agent tasks is graded by scorers: rubric docs a cheap model applies to a task's work right after it ends. The grades are stored on the run. Insights → Metrics and MCP `dashboard` show each scorer's pass rate per step and UTC week, and the failed grades (AI-1258).
+**How good are everyday agent tasks?** (AI-1256, AI-1257, ADR-0606.) A sample of agent tasks is graded by scorers: rubric docs a cheap model applies to a task's work right after it ends. The grades are stored on the run; failed ones feed [Find repeated problems](config-proposals.md) (AI-1259). Insights → Metrics and MCP `dashboard` show each scorer's pass rate per step and UTC week, and the failed grades (AI-1258).
 
 **How it works:** when a task starts, the platform rolls against its project's sample rate (25% unless set) and, under a cap of 20 graded tasks per project a day, lists the scorers for its step. The list reaches the executor in the task's context. After the agent, the executor makes one no-tools call per scorer and adds the grades to the run report; only the grades leave the job.
 
@@ -11,6 +11,7 @@
 - **Scorers.** `code_quality` (build and fix tasks), `efficiency` and `procedure_compliance` (every step). Each rubric is in `platform/procedures/scorers/` and lists its labels and pass mark.
 - **Grade.** A label, a score from 0 to 1, the rubric's pass mark, passed, and reasoning of at most 500 characters.
 - **Cap.** Past 20 tasks with scorers in 24 hours, a sampled task gets none and its run records `capped`.
+- **Repeated failures.** 3 tasks of one step failing the same scorer in 30 days become a repeated problem for the next Improve run, with up to 3 of the grades' reasoning as plain-text examples (one line, 200 characters each). Turning them into procedure changes is out of scope.
 - **No grade.** A grader that fails, times out or returns a bad grade gives none: its scorer is missing from the run's grades and the job log has a warning. The task's own result is never changed. Projects billed by API key get no grades for now (subscription only, as the eval judge).
 
 - **Pass rates** (AI-1258). A section of Insights → Metrics, not a screen of its own: one row per scorer and step with a grade in the picked weeks, one column per UTC week. A cell is grades passed ÷ grades given for tasks that ended that week; a week with no grades is blank, never 0%. Below it, the failed grades, newest first (at most 20; the heading says how many there were), each with a link to the agent task it graded, its ticket, the label, the score and the pass mark. **Partial** shows when the read of ended agent tasks reached its cap or failed. The cap is 500 tasks across every project, filtered to the project after the read (ADR-0081: a project filter would need a new index), so in a busy window it can stop short of the older weeks. Each week the read didn't fully reach shows "not read" (MCP: `read: false`) instead of a blank, so a cut week is never mistaken for one with no grades.
