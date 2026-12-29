@@ -53,6 +53,11 @@ output "alert_policy_names" {
   value       = var.prod_alerts_enabled ? module.prod_alerts[0].alert_policy_names : []
 }
 
+output "alert_identity" {
+  description = "Service account that signs prod alert pushes (AI-1348): the project's alert identity in andy-intelligence. Null when alert_push_endpoint or prod_alerts_enabled is off."
+  value       = local.alert_channel_enabled ? module.alert_channel[0].service_account_email : null
+}
+
 output "preview_check_email" {
   description = "Preview check (agent-run.yml preview-check job on main): invokes the preview only; null without previews."
   value       = var.preview_enabled ? google_service_account.preview_check[0].email : null
