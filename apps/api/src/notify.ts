@@ -8,6 +8,7 @@ import {
   type DailyDigest,
   type DigestRunOutcome,
   type EmailNotifications,
+  type NeedsYouNotices,
 } from "@andy/domain";
 import type { Hono } from "hono";
 import { actorOf, type AuthEnv } from "./auth";
@@ -156,6 +157,8 @@ export function registerNotifyFlush(
     digest?: DailyDigest | null;
     /** AI-901: the blocker sweep, run on every call (it queues the next one itself). */
     critical?: CriticalNotices | null;
+    /** AI-1363: ends the push grouping windows that are due (it queues the next check itself). */
+    pushes?: NeedsYouNotices | null;
   },
 ): void {
   const limiter = new FixedWindowLimiter(NOTIFY_FLUSH_RATE_LIMIT, 60_000, () =>
@@ -182,6 +185,8 @@ export function registerNotifyFlush(
     // AI-901: never throws; a blocker emailed here skips the batching window below.
     const critical = deps.critical ? await deps.critical.sweep() : null;
     const outcome = await deps.email.flush();
+    // AI-1363: never throws; its per-item emails for held pushes open their own window.
+    if (deps.pushes) await deps.pushes.flushPushes();
     // The digest's outcome only when it ran (sent, nothing pending or failed), or is mid-send.
     const ran = digest !== null && ["sent", "nothing", "failed", "busy"].includes(digest);
     // A failed digest queues its own retry 15 minutes later, an in-flight one at its claim's
@@ -245,5 +250,6 @@ export const publicRoutes: RouteModule = (app, s) => {
     now: s.now,
     digest: s.dailyDigest ?? null,
     critical: s.criticalNotices,
+    pushes: s.needsYouNotices,
   });
 };

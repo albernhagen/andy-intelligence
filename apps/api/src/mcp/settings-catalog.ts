@@ -1,4 +1,5 @@
 import {
+  AlertIdentity,
   BASELINE_REASON_MAX,
   BaselineItemKind,
   BaselineItemState,
@@ -307,6 +308,13 @@ export const SETTINGS = {
     "deployKind",
     DeployKind.describe("none or cloud-run."),
     "How the project ships; cloud-run turns on Post-deploy check, promote and rollback.",
+  ),
+  alertIdentity: field(
+    "alertIdentity",
+    AlertIdentity.nullable().describe(
+      "A service account email (name@project.iam.gserviceaccount.com), or null for none.",
+    ),
+    "The service account whose alert pushes open bug tickets in this project's Up next (AI-1347); null refuses every alert push.",
   ),
   checkCommands: field(
     "checkCommands",

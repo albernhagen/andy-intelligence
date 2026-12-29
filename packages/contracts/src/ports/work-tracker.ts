@@ -39,6 +39,7 @@ import {
   projectRefineChatPatch,
   projectOnboardingPatch,
 } from "../entities";
+import { projectAlertPatch } from "../entities/alert-tickets";
 import { projectAutoPlanPatch } from "../entities/auto-plan";
 import { projectSectionPatch } from "../entities/sections";
 import { projectSectionChatPatch } from "../entities/section-chat";
@@ -292,6 +293,7 @@ export const ProjectPatch = z.strictObject({
   environments: EnvironmentPolicy.optional(),
   deployKind: DeployKind.optional(),
   ...projectCheckCommandPatch,
+  ...projectAlertPatch,
   spendCaps: ProjectSpendCaps.optional(),
   /** Set only by the logo service (AI-393), never through ProjectSettings. */
   logoUpdatedAt: Timestamp.nullable().optional(),
@@ -326,6 +328,7 @@ export const ProjectSettings = ProjectPatch.pick({
   deployKind: true,
   checkCommands: true,
   e2eCommand: true,
+  alertIdentity: true,
   spendCaps: true,
 });
 export type ProjectSettings = z.infer<typeof ProjectSettings>;

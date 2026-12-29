@@ -1,5 +1,7 @@
 # Weekly model refresh — runbook (Andy)
 
+**Applies run in GitHub** once `pnpm apply-env` has run ([terraform-apply.md](terraform-apply.md), ADR-0658): put a changed value in your local `terraform.tfvars`, run `pnpm apply-env` again to copy it, and let it run the workflow, instead of the local `terraform apply` below for `infra/control-plane`.
+
 One Terraform apply and one deploy after AI-766: Remove unused agent tools and providers merges (ADR-0273). It moves the weekly Claude model refresh onto its own scheduler job and removes what the model check and chat on the Claude subscription left in GCP.
 
 | Term                   | Meaning                                                                                                                                                                                      |

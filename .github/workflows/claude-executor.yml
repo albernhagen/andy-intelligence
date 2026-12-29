@@ -1146,9 +1146,9 @@ jobs:
           echo "grade_checks=true" >> "$GITHUB_OUTPUT"
 
       # Sync only (AI-72, ADR-0083): the agent's word that the checks pass isn't enough to push.
-      # The executor runs them itself, as the sandbox check runs its command: one command, the
-      # project's check commands joined with && (AI-670, ADR-0240; the default ones: the
-      # changed-file selector, AI-983),
+      # The executor runs them itself, as the sandbox check runs its command: one command
+      # (`bash` on a script holding the project's check commands joined with &&; AI-670,
+      # ADR-0240, AI-1355; the default ones: the changed-file selector, AI-983),
       # through Claude Code's sandbox (same managed settings, scrub and env as the agent; Haiku,
       # 3 turns), judged from the execution log (that exact command, one Bash call, no error) and a
       # marker only the command's success writes, holding a nonce the agent never saw. Every
@@ -1199,8 +1199,15 @@ jobs:
             # that failed. Informational only: the nonce marker below is still the verdict.
             if [ -n "$EVAL_SHA" ]; then joined="${joined}echo $n >> /tmp/agent/eval-checks-progress && "; fi
           done
+          # AI-1355: the commands go in a script the step writes afresh (nothing the agent left
+          # there stands in for it); the model types only `bash <script>`, a line too short to
+          # drop a clause from or mangle an escape in. The nonce marker is still the verdict.
+          script=/tmp/agent/sync-checks.sh
+          mkdir -p /tmp/agent
+          rm -rf "$script"
           # shellcheck disable=SC2016
-          command="$joined"'printf "nonce=%s\n" "$SYNC_CHECKS_NONCE" > /tmp/agent/sync-checks-passed'
+          (set -C; printf '%s\n' "$joined"'printf "nonce=%s\n" "$SYNC_CHECKS_NONCE" > /tmp/agent/sync-checks-passed' > "$script")
+          command="bash $script"
           {
             echo "nonce=$(openssl rand -hex 16)"
             echo "command=$command"
@@ -1288,6 +1295,9 @@ jobs:
           AGENT_SYNCED: ${{ steps.report.outputs.agent_synced }}
           CHECKS_PASSED: ${{ steps.checks_verify.outputs.passed }}
           CHECKS_PROBLEM: ${{ steps.checks_verify.outputs.problem || 'the checks did not run' }}
+          # AI-1355: where a fix whose checks failed keeps its patch ("Upload the change").
+          RUN_ID: ${{ inputs.run_id }}
+          ACTIONS_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           report="$REPORT"
           # AI-831 (ADR-0293): answers alone change nothing; the publish job posts them, no push.
@@ -1309,7 +1319,9 @@ jobs:
             elif [ "$AGENT_SYNCED" = true ] && [ "$CHECKS_PASSED" = true ]; then
               echo "sync_publish=true" >> "$GITHUB_OUTPUT"
             elif [ "$AGENT_SYNCED" = true ]; then
-              report=$(jq -c '.output.outcome = "not_fixed" | .output.reason = ("The executor ran the project'"'"'s checks after the agent and they did not pass (" + env.CHECKS_PROBLEM + "); nothing was pushed.")' <<<"$REPORT")
+              # AI-1355: the change was uploaded before this step; the reason says where, so a
+              # person or the next task goes on from the agent's work.
+              report=$(jq -c '.output.outcome = "not_fixed" | .output.reason = ("The executor ran the project'"'"'s checks after the agent and they did not pass (" + env.CHECKS_PROBLEM + "); nothing was pushed. The agent'"'"'s change is kept as the change-" + env.RUN_ID + " artifact of " + env.ACTIONS_RUN_URL + " for 7 days: download it and apply it with git apply.")' <<<"$REPORT")
             fi
           elif [ "$AGENT_SYNCED" = true ] && [ "$CHECKS_PASSED" = true ]; then
             echo "sync_publish=true" >> "$GITHUB_OUTPUT"

@@ -301,6 +301,7 @@ export const PARITY: readonly ParityEntry[] = [
     routes: ["GET /api/projects", `GET ${P}`, `PATCH ${P}`, `PUT ${P}/autonomy`],
     tools: ["list_projects", "get_project_settings", "set_setting"],
     settings: [
+      "alertIdentity",
       "autonomy",
       "autoBuild",
       "autoBuildMaxSize",

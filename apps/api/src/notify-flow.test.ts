@@ -480,7 +480,7 @@ describe("notify flow with push (AI-793)", () => {
     await server.close();
   });
 
-  it("GivenADeviceSubscribed_WhenARefineQuestionFlagsATicket_ThenOnePushOpensItAndNoEmail", async () => {
+  it("GivenADeviceSubscribed_WhenARefineQuestionFlagsATicketAndTheWindowEnds_ThenOneCountPushOpensTheInboxAndNoEmail", async () => {
     const sender = new InMemoryPushSender();
     const store = new InMemoryPushSubscriptionStore();
     await store.save({
@@ -493,14 +493,16 @@ describe("notify flow with push (AI-793)", () => {
     });
     const ledger = new InMemoryNotifyLedger();
     const t = await setup(server, ledger, undefined, { sender, store });
-    const ticket = await t.flagged("Board", "Which board?");
+    await t.flagged("Board", "Which board?");
+    // AI-1363: nothing until the grouping window ends; its check is queued on the flush path.
+    expect(sender.sent).toHaveLength(0);
+    expect(t.queue.scheduled.size).toBeGreaterThan(0);
+    t.endWindow();
+    expect((await t.flush()).status).toBe(200);
     expect(sender.sent).toHaveLength(1);
     const payload = sender.sent[0]!.message.payload;
     expect(JSON.parse(payload)).toMatchObject({
-      notification: {
-        title: `${ticket.key} · Question waiting`,
-        navigate: `${PUBLIC_URL}/p/ai/t/${ticket.key}?chat=1`,
-      },
+      notification: { title: "1 thing needs you", navigate: `${PUBLIC_URL}/all/inbox` },
     });
     expect(payload).not.toContain("Which board?");
     expect((await ledger.get())?.pending ?? []).toEqual([]);

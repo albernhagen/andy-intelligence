@@ -1,5 +1,7 @@
 # Phone notifications — runbook (Andy)
 
+**Applies run in GitHub** once `pnpm apply-env` has run ([terraform-apply.md](terraform-apply.md), ADR-0658): put a changed value in your local `terraform.tfvars`, run `pnpm apply-env` again to copy it, and let it run the workflow, instead of the local `terraform apply` below for `infra/control-plane`.
+
 Turns on phone notifications (Web Push, AI-792, ADR-0052). Until every step is done the control plane sends nothing: it logs `push not configured: Web Push is off` once at start, and Settings → Notifications says "Phone notifications are not set up yet" with a link here.
 
 | Term                | Meaning                                                                                                                                 |

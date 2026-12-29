@@ -21,7 +21,7 @@ Overview and reading map: [ARCHITECTURE.md](ARCHITECTURE.md). Section numbers ma
 | Prod alerts (AI-209: M6.19) | `cloud-run` prod services: uptime check on `/health` (every 5 min, 3 regions) and a 5xx alert, to `alert_email`; ~$0.20/month per service. Alert → ticket: Later. No error budgets (Andy, 2026-12-29). |
 | Kill switch (opt-in, M1.14: Cost kill switch, ADR-0036) | Budget → Pub/Sub → Eventarc → Cloud Workflow. At 150% of budget: Cloud Run to manual scaling at 0 instances, pause every Cloud Tasks queue, plus a 150% budget email. Never disables billing. `kill_switch_enabled` in `infra/billing`, off by default; Needs-you item after M1.3: UI: tickets + inbox. |
 
-Budgets live in their own Terraform root, `infra/billing`, planned and applied locally by Andy; CI only runs fmt/validate there (ADR-0029). Current caps and manual steps: `docs/runbooks/billing.md`. Model spend caps are separate: [`spend-and-caps.md`](spend-and-caps.md) (ADR-0129).
+Budgets live in their own Terraform root, `infra/billing`, applied by `terraform-apply.yml` after merge (ADR-0658; a destroy or access change waits for Andy) and never planned on PRs (ADR-0029). Current caps and manual steps: `docs/runbooks/billing.md`. Model spend caps are separate: [`spend-and-caps.md`](spend-and-caps.md) (ADR-0129).
 
 ### 10.2 Local quality gates (ADR-0027)
 

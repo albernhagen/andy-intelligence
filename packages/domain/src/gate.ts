@@ -175,6 +175,7 @@ export const PROTECTED_UNLESS_AUTOPILOT_GLOBS = [
   "apps/api/src/security-headers.ts",
   "packages/domain/src/watchdog.ts",
   "packages/domain/src/runs/watchdog.ts",
+  "apps/api/src/alert-tickets.ts",
   "apps/api/src/deployments.ts",
   "apps/api/src/model-refresh.ts",
   "apps/api/src/notify.ts",

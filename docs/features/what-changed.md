@@ -4,15 +4,15 @@ Since Andy last looked, what was built, in two groups: **Product** (features and
 
 **How it works:** each PR merged into the default branch already stores a release note (ADR-0121). The note now also records which Product and Architecture section files the PR changed (`docs/features/`, `docs/product/`, `docs/architecture/`, decision records) and which infra files (`infra/**/*.tf`), and whether it is drift: a feature ticket's PR that changed code but no section file. What changed is computed on read from those notes, with no model call: a PR that changed a Product file is a product entry; one that changed an Architecture file, a decision or infra is a tech entry (a PR can be both). Each entry is the note's "What changed", its "How it works" under it (without any `Catch-up:` tail that older notes stored, AI-1006), and a link to the section. "Last looked" and each section's "last opened" are kept in the browser's storage, so no store is added; a first visit counts the last 7 days.
 
-| Where                                  | What                                                                                                       |
-| -------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| Insights → State, first card           | What changed since your last visit; switch to 7 or 30 days. Opening it sets "last looked" to now           |
-| Product and Architecture, top of page  | One line: "Since you last looked: 4 product changes, 3 tech changes", and See what changed                 |
-| Product and Architecture, each section | "Changed Dec 9" while a merge changed its file after you last opened it; press it to mark the section read |
-| Daily digest, weekly summary item      | The week's product and tech changes, three of each and a count of the rest, then drift                     |
-| Daily digest, What changed item        | Per project, the last 24 hours' product and tech changes, three of each and a count of the rest (AI-794)   |
-| MCP `whats_new`                        | The same groups and drift, in `changes` and in the text                                                    |
-| Old `/p/<project>/whats-new` URL       | Opens Insights' State view                                                                                 |
+| Where                                  | What                                                                                                                                                                                     |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Insights → State, first card           | What changed since your last visit; switch to 7 or 30 days. Opening it sets "last looked" to now                                                                                         |
+| Product and Architecture, top of page  | One line: "Since you last looked: 4 product changes, 3 tech changes", and See what changed                                                                                               |
+| Product and Architecture, each section | "Changed Dec 9" while a merge changed its file after you last opened it; press it to mark the section read                                                                               |
+| Daily digest, weekly summary item      | The summary's own What you can do now / How it's built lines and cost (AI-1361); older summaries: the week's product and tech changes, three of each and a count of the rest, then drift |
+| Daily digest, What changed item        | Per project, the last 24 hours' product and tech changes, three of each and a count of the rest (AI-794)                                                                                 |
+| MCP `whats_new`                        | The same groups and drift, in `changes` and in the text                                                                                                                                  |
+| Old `/p/<project>/whats-new` URL       | Opens Insights' State view                                                                                                                                                               |
 
 **How to use:** pick a project, open **Insights** in the sidebar; What changed is the first card. Each entry links to its section on Product or Architecture. Over MCP: `whats_new` with `project` and optional `since`.
 
