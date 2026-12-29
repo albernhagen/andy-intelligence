@@ -37,11 +37,10 @@ Non-goals are ARCHITECTURE §1, plus: multi-tenant SaaS; hand review of agent co
 - Security: agents read-only, writes as PRs, public-repo hygiene, continuous review (ARCHITECTURE §9).
 - Ticketing and UI: Shortcut's simplicity as the starting point (ADR-0058, ADR-0059, ADR-0070), not a clone: a modern, minimalist design of its own, biased toward Andy's real use (deciding, not operating). Feature, chore and bug; order on the board is the priority; tickets in markdown; simple lanes. Automatic by default, editable everywhere, never complicated or over-engineered.
 - **Design:** the design file is `apps/web/design.md` (ADR-0059); every ticket that changes the UI follows it.
-- **Quality bar for anything called shipped**, here and in managed projects: tests, CI green, security and adversarial review passed, docs current, **and production monitoring** (alerts and an error budget per project). The code itself is simple, clear, efficient and scalable: a change that adds complexity, duplication or an unbounded cost is not done (Andy, 2026-12-10).
+- **Quality bar for anything called shipped**, here and in managed projects: tests, CI green, security and adversarial review passed, docs current, **and production monitoring** (an uptime check and a 5xx alert per prod service; no error budget, Andy, 2026-12-29). The code itself is simple, clear, efficient and scalable: a change that adds complexity, duplication or an unbounded cost is not done (Andy, 2026-12-10).
 - Spend: no fixed ceiling yet; minimize. Today: the Claude subscription (Ultra, may be cut) plus a $25/month GCP budget. Revisit once runs record their cost (M1.8: Build + gate).
 
 ## Open questions
 
 - Spend ceiling, once run costs are measured.
-- Production monitoring as part of "shipped": per-project alerts and an error budget belong in M6: Dev → prod releases (the prod monitoring agent that opens tickets stays deferred). Add when M6 is split into tickets.
 - Whether and when to open the devkit to others (ADR-0032 phase 1).
