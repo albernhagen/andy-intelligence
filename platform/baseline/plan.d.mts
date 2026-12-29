@@ -21,6 +21,8 @@ export interface BaselinePlan {
   differs: ReportEntry[];
   skipped: ReportEntry[];
   held: ReportEntry[];
+  /** AI-1345: managed files that match but pin platform actions at an older commit. */
+  repin?: ReportEntry[];
 }
 export function planBaselinePr(
   rendered: Rendered,

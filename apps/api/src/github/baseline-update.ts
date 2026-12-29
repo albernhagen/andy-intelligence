@@ -27,7 +27,11 @@ import {
   type Rendered,
 } from "../../../../platform/baseline/files.mjs";
 import { workflowCheckNames } from "../../../../platform/baseline/extensions.mjs";
-import { RECORD_PATH, type BaselinePlan } from "../../../../platform/baseline/plan.mjs";
+import {
+  HELD_BY_APP,
+  RECORD_PATH,
+  type BaselinePlan,
+} from "../../../../platform/baseline/plan.mjs";
 import { BASELINE_REF, BASELINE_SOURCE } from "./registration";
 
 /**
@@ -150,7 +154,8 @@ export function driftOf(plan: BaselinePlan, rendered: Rendered): BaselineDrift[]
 
 /**
  * The files an update PR commits: what the plan adds (missing files, lines, seeds), the managed
- * files that differ at the platform files' content, and the record at the new version. Never a held
+ * files that differ at the platform files' content, those that only pin older platform actions
+ * (AI-1345, only alongside another workflow write), and the record at the new version. Never a held
  * path: the plan keeps those out, and `BaselineProposal` refuses them again.
  */
 export function updateFiles(
@@ -178,6 +183,15 @@ export function updateFiles(
     plan.applied.some((e) => e.path === RECORD_PATH) ||
     plan.differs.some((e) => e.path === RECORD_PATH && /deploy kind|overrides/.test(e.note));
   if (files.size === 0 && !recordDrift) return [];
+  // AI-1345: a file that matches but pins older action code moves when the update already
+  // rewrites a workflow (so Andy merges it anyway), and its checks then run this version's
+  // actions. Stale pins alone never open an update or make one Andy's to merge.
+  if ([...files.keys()].some((p) => HELD_BY_APP.test(p))) {
+    for (const e of plan.repin ?? []) {
+      const content = managed.get(e.path);
+      if (content !== undefined && !files.has(e.path)) files.set(e.path, content);
+    }
+  }
   files.set(
     RECORD_PATH,
     baselineRecord({ ...record, deployKind: record.deployKind as Project["deployKind"] }),

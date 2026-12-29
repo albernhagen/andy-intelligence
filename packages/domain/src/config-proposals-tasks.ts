@@ -1,8 +1,11 @@
 import {
+  CONFIG_PROPOSAL_MAX_EXAMPLES,
   CONFIG_PROPOSAL_MAX_TASKS,
+  TASK_PROPOSAL_EXAMPLE_CHARS,
   TaskProposalDiff,
   type Run,
   type RunStep,
+  type ScorerId,
   type Size,
   type TaskCause,
   type TaskImpact,
@@ -10,14 +13,16 @@ import {
 import { CHAT_STEPS } from "./chat-route";
 import { RETIRED_STEPS } from "./step-groups";
 import { taskImpact } from "./config-proposals-impact";
+import { flattenUntrusted } from "./untrusted-text";
 
 /**
  * Config proposals from agent tasks (AI-459): a cause that repeats on `minTasks` or more of a
  * project's recently ended agent tasks, on the same step, yields one pending proposal to add a
  * rule to the project's `AGENTS.md`. Causes come from each task record's structured fields
- * (status, metrics, cost); the error text only picks between fixed causes and is never copied,
- * and summaries, prompts and transcripts are not read. No model is called: the rule text per
- * cause is fixed here. Nothing applies a proposal.
+ * (status, metrics, cost, scorer grades); the error text only picks between fixed causes and is
+ * never copied, and summaries, prompts and transcripts are not read. A failed scorer grade's
+ * reasoning (AI-1259) is quoted only in the proposal's examples, flattened and capped, never in its
+ * text. No model is called: the rule text per cause is fixed here. Nothing applies a proposal.
  */
 
 /** Caps and thresholds (ADR-0028). */
@@ -31,10 +36,11 @@ export const TASK_PROPOSAL_LIMITS = {
   /** Tickets read per sweep, for their key and size (one read each, newest tasks first). */
   maxTicketReads: 100,
   /**
-   * Decisions looked up per sweep (one read each). At least steps × causes, so every repeated
-   * kind is looked up each sweep and none waits behind a page (a test checks the product).
+   * Decisions looked up per sweep (one read each, only for kinds on `minTasks`+ tasks). At least
+   * steps × causes, so every repeated kind is looked up each sweep and none waits behind a page
+   * (a test checks the product).
    */
-  maxDecisionLookups: 108,
+  maxDecisionLookups: 162,
   /** Model calls per sweep: none, causes and rule text are fixed. */
   maxModelCalls: 0,
   /** A task costs "well above the norm" at this many times its step and size's median. */
@@ -89,6 +95,23 @@ function failureCause(run: Run): TaskCause | null {
   return null;
 }
 
+/** The cause a failed grade from each scorer counts as (AI-1259). */
+export const SCORER_CAUSE: Record<ScorerId, TaskCause> = {
+  code_quality: "failed-code-quality",
+  efficiency: "failed-efficiency",
+  procedure_compliance: "failed-procedure",
+};
+
+/** The scorer whose failed grade a cause counts; null for a cause that isn't a scorer's. */
+export function scorerOfCause(cause: TaskCause): ScorerId | null {
+  return (Object.keys(SCORER_CAUSE) as ScorerId[]).find((s) => SCORER_CAUSE[s] === cause) ?? null;
+}
+
+/** The scorers that failed the task, once each; none for older or unsampled tasks. */
+function failedScorers(run: Run): ScorerId[] {
+  return [...new Set(run.scorerGrades.filter((g) => !g.passed).map((g) => g.scorer))];
+}
+
 function median(values: number[]): number {
   const sorted = [...values].sort((a, b) => a - b);
   const mid = Math.floor(sorted.length / 2);
@@ -133,6 +156,7 @@ export function taskCauses(
   if (norm !== undefined && norm > 0 && run.costUsd !== null && run.costUsd >= norm * costFactor) {
     causes.push("cost-above-norm");
   }
+  for (const scorer of failedScorers(run)) causes.push(SCORER_CAUSE[scorer]);
   return causes;
 }
 
@@ -239,7 +263,34 @@ export const CAUSE_TEXT: Record<TaskCause, { what: string; rule: string }> = {
     what: "cost well above the norm for their ticket size",
     rule: "Load only the files the task needs, search instead of reading whole files, and stop and ask when the work grows past the ticket's size.",
   },
+  "failed-code-quality": {
+    what: "failed the code quality scorer",
+    rule: "Before finishing, read your diff as a reviewer would: keep it small, follow the code's existing patterns, and test the behavior it changes.",
+  },
+  "failed-efficiency": {
+    what: "failed the efficiency scorer",
+    rule: "Plan before acting: read only what the task needs, don't repeat a step that already worked, and stop once the acceptance criteria are met.",
+  },
+  "failed-procedure": {
+    what: "failed the procedure compliance scorer",
+    rule: "Follow the step's procedure in order: run every step it names, including the checks and the self-review, before returning the result.",
+  },
 };
+
+/**
+ * The failed grades' reasoning for a scorer cause, newest task first: untrusted model text, each
+ * flattened to one plain line and capped, at most `CONFIG_PROPOSAL_MAX_EXAMPLES`. Empty for any
+ * other cause.
+ */
+export function scorerExamples(cause: TaskCause, runs: readonly Run[]): string[] {
+  const scorer = scorerOfCause(cause);
+  if (!scorer) return [];
+  return runs
+    .flatMap((r) => r.scorerGrades.filter((g) => g.scorer === scorer && !g.passed))
+    .map((g) => flattenUntrusted(g.reasoning, TASK_PROPOSAL_EXAMPLE_CHARS))
+    .filter((t) => t.length > 0)
+    .slice(0, CONFIG_PROPOSAL_MAX_EXAMPLES);
+}
 
 function proposal(
   projectId: string,
@@ -274,6 +325,7 @@ function proposal(
       proposedText,
       tasks,
       impact,
+      examples: scorerExamples(cause, runs),
     }),
     reason: impact.problem,
   };
