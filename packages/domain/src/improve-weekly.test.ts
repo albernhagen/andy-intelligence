@@ -698,6 +698,30 @@ describe("improvePrompt within RUN_PROMPT_MAX (AI-1186)", () => {
     expect(prompt.endsWith("</improve-data>")).toBe(true);
   });
 
+  it("GivenATaskProblemWithScorerExamples_WhenMapped_ThenTheExamplesGoWithIt", () => {
+    const change = {
+      id: "cc-1",
+      scope: "project",
+      diff: {
+        source: "agent_tasks",
+        file: "AGENTS.md",
+        kind: "build-failed-efficiency",
+        step: "build",
+        cause: "failed-efficiency",
+        proposedText: "## A rule",
+        tasks: [1, 2, 3].map((n) => ({ runId: `r${n}`, ticketKey: null })),
+        examples: ["Read the same file four times."],
+      },
+    } as unknown as ConfigChange;
+    expect(repeatedProblemInputs([change]).problems).toEqual([
+      expect.objectContaining({
+        kind: "build-failed-efficiency",
+        count: 3,
+        examples: ["Read the same file four times."],
+      }),
+    ]);
+  });
+
   it("GivenAStoredDiffThatDoesntParse_WhenMapped_ThenItIsLeftOut", () => {
     const bad = { id: "cc-9", diff: { nope: true }, scope: "project" } as unknown as ConfigChange;
     expect(repeatedProblemInputs([bad])).toEqual({

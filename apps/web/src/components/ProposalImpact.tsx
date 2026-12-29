@@ -12,7 +12,7 @@ import { TicketKey } from "@/components/TicketKey";
  * A config proposal's problem, measured impact, evidence and the system's recommendation
  * (AI-631), so Andy can judge it without opening the PRs first. `problem` and `recommendation`
  * are system text built from numbers (rendered as Markdown); examples quote agent-written
- * review findings and stay plain text. Proposals stored before AI-631 have no impact block until
+ * review findings or scorer reasoning and stay plain text. Proposals stored before AI-631 have no impact block until
  * the next sweep: they show the evidence only.
  */
 export function ProposalImpact({
@@ -141,19 +141,33 @@ function FindingEvidence({ diff }: { diff: FindingProposalDiff }) {
   );
 }
 
-/** The tasks' tickets as links. */
+/** The tasks' tickets as links, and failed scorer grades' reasoning as plain text (untrusted). */
 function TaskEvidence({ diff, projectId }: { diff: TaskProposalDiff; projectId: string | null }) {
   const keys = [...new Set(diff.tasks.flatMap((t) => (t.ticketKey ? [t.ticketKey] : [])))];
-  if (keys.length === 0) return null;
+  if (keys.length === 0 && diff.examples.length === 0) return null;
   return (
-    <p className="text-xs">
-      <span className="text-muted-foreground">Tickets: </span>
-      {keys.map((k, i) => (
-        <span key={k}>
-          {i > 0 && ", "}
-          <TicketKey ticketKey={k} projectId={projectId ?? undefined} />
-        </span>
-      ))}
-    </p>
+    <div className="space-y-1 text-xs">
+      {keys.length > 0 && (
+        <p>
+          <span className="text-muted-foreground">Tickets: </span>
+          {keys.map((k, i) => (
+            <span key={k}>
+              {i > 0 && ", "}
+              <TicketKey ticketKey={k} projectId={projectId ?? undefined} />
+            </span>
+          ))}
+        </p>
+      )}
+      {diff.examples.length > 0 && (
+        <div>
+          <p className="text-muted-foreground">Examples (scorer reasoning, unverified):</p>
+          <ul className="list-disc pl-5">
+            {diff.examples.map((e) => (
+              <li key={e}>{e}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
   );
 }

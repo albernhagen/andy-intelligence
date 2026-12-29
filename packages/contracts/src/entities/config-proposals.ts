@@ -245,11 +245,14 @@ export type FindingProposalDiff = z.infer<typeof FindingProposalDiff>;
 
 /** Caps on agent-task proposals (ADR-0028, AI-459). */
 export const CONFIG_PROPOSAL_MAX_TASKS = 20;
+/** A quoted scorer reasoning in a task proposal's examples, in characters (AI-1259). */
+export const TASK_PROPOSAL_EXAMPLE_CHARS = 200;
 
 /**
  * Why an agent task counts as a lesson (AI-459), read from its record's structured fields only
- * (status, metrics, cost), never from its transcript or summary. A task that failed for any
- * other reason (no credential, an outage) has no cause: a rule in `AGENTS.md` can't fix it.
+ * (status, metrics, cost, scorer grades), never from its transcript or summary. A task that
+ * failed for any other reason (no credential, an outage) has no cause: a rule in `AGENTS.md`
+ * can't fix it. `failed-*` (AI-1259): a scorer grade with `passed` false, one cause per scorer.
  */
 export const TaskCause = z.enum([
   "timed-out",
@@ -258,13 +261,18 @@ export const TaskCause = z.enum([
   "review-blocked",
   "reworked",
   "cost-above-norm",
+  "failed-code-quality",
+  "failed-efficiency",
+  "failed-procedure",
 ]);
 export type TaskCause = z.infer<typeof TaskCause>;
 
 /**
  * `ConfigChange.diff` for a proposal from repeated agent-task causes (AI-459): the target file,
  * the text to add (a fixed rule per cause; no agent-written text), and the tasks behind it.
- * `kind` is `<step>-<cause>`.
+ * `kind` is `<step>-<cause>`. `examples` (AI-1259): for a `failed-*` cause, the failed grades'
+ * reasoning as a scorer model wrote it (untrusted text, already stripped to one plain line each);
+ * never part of `proposedText`.
  */
 export const TaskProposalDiff = z.object({
   source: z.literal("agent_tasks"),
@@ -279,6 +287,10 @@ export const TaskProposalDiff = z.object({
     .max(CONFIG_PROPOSAL_MAX_TASKS),
   /** AI-631; proposals stored before it have none until the next sweep refreshes them. */
   impact: TaskImpact.nullable().default(null),
+  examples: z
+    .array(z.string().max(TASK_PROPOSAL_EXAMPLE_CHARS))
+    .max(CONFIG_PROPOSAL_MAX_EXAMPLES)
+    .default([]),
 });
 export type TaskProposalDiff = z.infer<typeof TaskProposalDiff>;
 

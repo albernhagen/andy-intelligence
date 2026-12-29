@@ -77,7 +77,10 @@ const errorText = (err: unknown) => (err instanceof Error ? err.message : String
 /** The repeated problems' hand-off (`ConfigProposals`, AI-1118): read, then take after a start. */
 export type ImproveRepeatedProblems = Pick<ConfigProposals, "listForImprove" | "takeForImprove">;
 
-/** One waiting repeated problem as the prompt carries it; `examples` are untrusted PR titles. */
+/**
+ * One waiting repeated problem as the prompt carries it; `examples` are untrusted text: review
+ * finding titles, or failed scorer grades' reasoning (AI-1259), each one flattened plain line.
+ */
 export interface RepeatedProblemData {
   id: string;
   source: "review_findings" | "agent_tasks";
@@ -123,7 +126,7 @@ export function repeatedProblemInputs(waiting: readonly ConfigChange[]): {
       file: d.file,
       count,
       scope: change.scope,
-      ...(d.source === "review_findings" && d.examples.length > 0 ? { examples: d.examples } : {}),
+      ...(d.examples.length > 0 ? { examples: d.examples } : {}),
     });
   }
   return { candidates, problems, reviewFindingKinds };

@@ -32,6 +32,7 @@ function run(id: string, endedDay: number, over: Partial<Run> = {}): Run {
     step: "build",
     status: "succeeded",
     endedAt: at(endedDay),
+    scorerGrades: [],
     ...over,
   } as unknown as Run;
 }
