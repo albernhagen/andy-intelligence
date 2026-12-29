@@ -2,7 +2,13 @@
 
 Push notifications on Andy's phone from the installed web app (AI-792, ADR-0052). Slice 1 turns push on for a device and sends a test.
 
-**Needs-you pushes (AI-793):** when an agent or the system flags a ticket in any project, or an epic's draft waits, each subscribed device gets one push: ticket key, a fixed phrase (Question waiting, Plan waiting, PR waiting, Run failed, Needs you) and the project key (no agent text); a tap opens the ticket. Your own writes push nothing. Caps: 6 an hour, 30 a day, then one "More items need you" push to the inbox until the window ends. The per-item email goes when no device takes the push, or quiet hours or a turned-off category drop it; the daily digest stays (`packages/domain/src/push-notices.ts`).
+**Which items push (AI-1363):** only what stops work until Andy acts, in every project; your own writes push nothing.
+
+- **Blocking all work** (a red main, failed deploy or platform fix ticket): at once, even in quiet hours: ticket key and "Blocking all work"; a tap opens the ticket.
+- **Other flags** (questions, failed runs, to-dos, an epic draft with required questions) wait 10 minutes. Then each is checked again and counts only if still flagged, not only a PR to merge, and not taken by Autopilot's next pass (Why you). One push, "3 things need you", opens the inbox.
+- **No push:** a ready PR to merge, a draft waiting for approval, results, review rows: the daily digest lists them.
+
+Category toggles and quiet hours apply per counted item. Caps: 6 an hour, 30 a day, then one "More items need you" push. The per-item email goes when no device has push working, or nothing delivered a counted ticket. The window's end is checked on the email flush path and the 15-minute blocker sweep (`packages/domain/src/push-notices.ts`).
 
 **How it works:** Settings → Notifications asks the browser for permission, subscribes this device with the VAPID public key and stores it for the signed-in user (`POST /api/push/subscribe`), then sends a test push. The payload is Declarative Web Push (Safari shows it without the service worker); `sw.js` shows the same fields elsewhere. A device the push service reports gone (404/410) is deleted. Off until the VAPID keys are set: the section says so and links the runbook.
 

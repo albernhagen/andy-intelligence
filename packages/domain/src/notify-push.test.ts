@@ -1,13 +1,23 @@
-import { PushCategory, type PushSendState, type PushSettings } from "@andy/contracts";
+import {
+  PUSH_GROUP_ITEMS_MAX,
+  PushCategory,
+  PushSendState as PushSendStateSchema,
+  type PushSendState,
+  type PushSettings,
+} from "@andy/contracts";
 import { describe, expect, it } from "vitest";
 import {
   PUSH_DAILY_CAP,
+  PUSH_GROUP_WINDOW_MS,
   PUSH_HOURLY_CAP,
+  addToGroup,
+  buildGroupPayload,
   buildOverflowPayload,
   buildPushPayload,
   defaultPushSettings,
   inQuietHours,
   pushGate,
+  takeDueGroup,
   takePushSlot,
   type PushKind,
   type PushNotice,
@@ -201,5 +211,63 @@ describe("takePushSlot", () => {
       sentToday: 1,
       dayOverflowSent: false,
     });
+  });
+});
+
+describe("grouping window", () => {
+  const T = new Date("2026-11-20T12:00:00Z");
+  const item = (ticketId: string) => ({ projectId: "ai", ticketId, item: "ticket" as const });
+  const at = (ms: number) => new Date(T.getTime() + ms);
+
+  it("GivenNoWindow_WhenAnItemIsAdded_ThenOneOpensEndingAfterTheWindow", () => {
+    const { state, result } = addToGroup(null, UID, item("t1"), T);
+    expect(result).toEqual({ kind: "opened", endsAt: at(PUSH_GROUP_WINDOW_MS).toISOString() });
+    expect(PushSendStateSchema.parse(state).group?.items).toEqual([item("t1")]);
+  });
+
+  it("GivenAnOpenWindow_WhenTheSameAndAnotherItemAreAdded_ThenItHoldsEachOnce", () => {
+    let s = addToGroup(null, UID, item("t1"), T).state;
+    const dup = addToGroup(s, UID, item("t1"), at(1000));
+    expect(dup.result.kind).toBe("duplicate");
+    s = addToGroup(dup.state, UID, item("t2"), at(2000)).state;
+    expect(s.group?.items).toEqual([item("t1"), item("t2")]);
+  });
+
+  it("GivenAFullWindow_WhenAnotherItemIsAdded_ThenItStaysAtTheCap", () => {
+    let s = addToGroup(null, UID, item("t0"), T).state;
+    for (let n = 1; n <= PUSH_GROUP_ITEMS_MAX; n++) s = addToGroup(s, UID, item(`t${n}`), T).state;
+    expect(s.group?.items).toHaveLength(PUSH_GROUP_ITEMS_MAX);
+  });
+
+  it("GivenAWindowWhoseTickWasLost_WhenAnItemIsAdded_ThenOverdue", () => {
+    const s = addToGroup(null, UID, item("t1"), T).state;
+    expect(addToGroup(s, UID, item("t2"), at(PUSH_GROUP_WINDOW_MS)).result.kind).toBe("overdue");
+  });
+
+  it("GivenAnOpenWindow_WhenTakenEarlyThenAtItsEnd_ThenEarlyThenItsItemsAndNoWindowLeft", () => {
+    const s = addToGroup(null, UID, item("t1"), T).state;
+    expect(takeDueGroup(s, UID, at(60_000)).result.kind).toBe("early");
+    // The queue may deliver a minute early: still the window's end.
+    const due = takeDueGroup(s, UID, at(PUSH_GROUP_WINDOW_MS - 30_000));
+    expect(due.result).toEqual({ kind: "due", items: [item("t1")] });
+    expect("group" in due.state).toBe(false);
+    expect(takeDueGroup(due.state, UID, at(PUSH_GROUP_WINDOW_MS)).result.kind).toBe("none");
+  });
+
+  it("GivenACount_WhenTheGroupPushIsBuilt_ThenFixedWordsAndTheInbox", () => {
+    expect(buildGroupPayload(3, APP)).toEqual({
+      title: "3 things need you",
+      body: "Open the inbox",
+      link: `${APP}/all/inbox`,
+      tag: "needs-you-group",
+    });
+    expect(buildGroupPayload(1, APP).title).toBe("1 thing needs you");
+    expect(() => buildGroupPayload(0, APP)).toThrow();
+  });
+
+  it("GivenQuietHours_WhenABlockingAllWorkPushIsGated_ThenAllowed", () => {
+    const night = new Date("2026-11-20T06:00:00Z"); // 23:00 in Denver
+    expect(pushGate("blocks_all_work", settings(), UID, night)).toBe("allowed");
+    expect(pushGate("needs_you", settings(), UID, night)).toBe("quiet_hours");
   });
 });

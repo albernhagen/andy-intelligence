@@ -1,5 +1,8 @@
 import type {
+  AutopilotAskReason,
   NeedsYouCause,
+  NotifyFlushQueue,
+  PushGroupItem,
   PushSender,
   PushSubscription,
   PushSubscriptionStore,
@@ -7,11 +10,16 @@ import type {
   Ticket,
   WorkTracker,
 } from "@andy/contracts";
+import { isHaltingTicket } from "./critical-blockers";
+import { onlyToMerge } from "./needs-you-reason";
 import type { EmailNotifications } from "./notify-email";
 import {
+  addToGroup,
+  buildGroupPayload,
   buildOverflowPayload,
   buildPushPayload,
   pushGate,
+  takeDueGroup,
   takePushSlot,
   type PushKind,
   type PushNotice,
@@ -19,11 +27,14 @@ import {
 } from "./notify-push";
 
 /**
- * Needs-you pushes (AI-792 slice 2, AI-793, ADR-0052). When a ticket or an epic's breakdown starts
- * to need the owner, each signed-in owner's devices get a push built only from keys and a fixed
- * phrase (`buildPushPayload`), under their quiet hours, category toggles and the hourly and daily
- * caps. The per-item email is the fallback: it goes out only when no device has push working.
- * Every project's tickets come through the same tracker hook, so managed projects get it too.
+ * Needs-you pushes (AI-792 slice 2, AI-793, ADR-0052; AI-1363 grouping). A ticket that stops all
+ * work pushes at once, through quiet hours. Every other flagged item waits in a 10-minute
+ * grouping window; when it ends, each item is checked again and only those that still stop work
+ * until the owner acts (still flagged, not a merge-only flag, not taken by Autopilot's next pass)
+ * count toward one "N things need you" push that opens the inbox. Pushes hold only keys, counts
+ * and fixed phrases, under quiet hours, category toggles and the hourly and daily caps. The
+ * per-item email is the fallback when no device has push working. Every project's tickets come
+ * through the same tracker hook, so managed projects get it too.
  */
 
 const log = (severity: "INFO" | "WARNING" | "ERROR", message: string, fields: object = {}) =>
@@ -119,7 +130,16 @@ export interface NeedsYouPushesDeps {
   now?: () => Date;
 }
 
-/** Sends one Needs-you push to every owner's devices, under each owner's settings and caps. */
+/** What a grouping window's end decided for one owner. */
+interface GroupSent {
+  outcome: NeedsYouPushOutcome;
+  /** The items that counted toward this owner's push (or that a cap held). */
+  covered: PushGroupItem[];
+}
+
+const itemKey = (i: PushGroupItem) => `${i.item}:${i.projectId}:${i.ticketId}`;
+
+/** Sends Needs-you pushes to every owner's devices, under each owner's settings and caps. */
 export class NeedsYouPushes {
   private readonly now: () => Date;
 
@@ -151,6 +171,117 @@ export class NeedsYouPushes {
       log("ERROR", "needs-you push failed", { key: notice.ticketKey, error: String(err) });
       return "failed";
     }
+  }
+
+  /** Whether push is on and at least one device is subscribed. */
+  async hasDevice(): Promise<boolean> {
+    if (!this.deps.sender.enabled) return false;
+    return (await this.deps.store.listAll()).length > 0;
+  }
+
+  /**
+   * Puts a flagged item in each owner's grouping window. Returns when the earliest window wants
+   * its end checked (a new window's end, or now for one whose tick was lost), or the reason no
+   * window took it. Throws on a store fault; the caller falls back to email.
+   */
+  async queue(
+    item: PushGroupItem,
+  ): Promise<{ kind: "queued"; checkAt: string | null } | { kind: "no_device" | "off" }> {
+    if (!this.deps.sender.enabled) return { kind: "off" };
+    const uids = new Set((await this.deps.store.listAll()).map((s) => s.uid));
+    if (uids.size === 0) return { kind: "no_device" };
+    const now = this.now();
+    let checkAt: string | null = null;
+    for (const uid of uids) {
+      const added = await this.deps.store.updateSendState(uid, (s) =>
+        addToGroup(s, uid, item, now),
+      );
+      const at =
+        added.kind === "opened"
+          ? added.endsAt
+          : added.kind === "overdue"
+            ? now.toISOString()
+            : null;
+      if (at && (checkAt === null || at < checkAt)) checkAt = at;
+    }
+    log("INFO", "needs-you item queued for push", { key: item.ticketId, checkAt });
+    return { kind: "queued", checkAt };
+  }
+
+  /**
+   * Ends every owner's grouping window that is due: `decide` names each item's push kind now,
+   * or null to drop it. Each owner gets one push counting the items their settings let through.
+   * Returns the kept items no owner's device took, for the per-item email, and the earliest
+   * window still open. Idempotent: a second call finds the windows empty.
+   */
+  async flushGroups(
+    decide: (item: PushGroupItem) => Promise<PushKind | null>,
+  ): Promise<{ unsent: PushGroupItem[]; nextAt: string | null }> {
+    if (!this.deps.sender.enabled) return { unsent: [], nextAt: null };
+    const byUid = new Map<string, PushSubscription[]>();
+    for (const sub of await this.deps.store.listAll()) {
+      byUid.set(sub.uid, [...(byUid.get(sub.uid) ?? []), sub]);
+    }
+    const decided = new Map<string, Promise<PushKind | null>>();
+    const kindOf = (i: PushGroupItem) => {
+      const key = itemKey(i);
+      // A read fault counts the item: better a push too many than a stop Andy never hears of.
+      const known = decided.get(key) ?? decide(i).catch(() => "needs_you" as const);
+      decided.set(key, known);
+      return known;
+    };
+    const kept = new Map<string, PushGroupItem>();
+    const covered = new Set<string>();
+    let nextAt: string | null = null;
+    for (const [uid, subs] of byUid) {
+      const now = this.now();
+      const taken = await this.deps.store.updateSendState(uid, (s) => takeDueGroup(s, uid, now));
+      if (taken.kind === "early" && (nextAt === null || taken.endsAt < nextAt)) {
+        nextAt = taken.endsAt;
+      }
+      if (taken.kind !== "due") continue;
+      const items: { item: PushGroupItem; kind: PushKind }[] = [];
+      for (const item of taken.items) {
+        const kind = await kindOf(item);
+        if (kind) items.push({ item, kind });
+      }
+      for (const { item } of items) kept.set(itemKey(item), item);
+      const sent = await this.sendGroup(uid, subs, items);
+      log("INFO", "needs-you group push", {
+        items: taken.items.length,
+        kept: items.length,
+        counted: sent.covered.length,
+        outcome: sent.outcome,
+      });
+      if (sent.outcome === "pushed" || sent.outcome === "held") {
+        for (const i of sent.covered) covered.add(itemKey(i));
+      }
+    }
+    return { unsent: [...kept].filter(([k]) => !covered.has(k)).map(([, i]) => i), nextAt };
+  }
+
+  /** One owner's grouped push: the items their category toggles and quiet hours let through. */
+  private async sendGroup(
+    uid: string,
+    subs: PushSubscription[],
+    items: { item: PushGroupItem; kind: PushKind }[],
+  ): Promise<GroupSent> {
+    const now = this.now();
+    const settings = await this.deps.store.getSettings(uid);
+    const allowed = items
+      .filter((i) => pushGate(i.kind, settings, uid, now) === "allowed")
+      .map((i) => i.item);
+    if (allowed.length === 0) return { outcome: "skipped", covered: [] };
+    const slot = await this.deps.store.updateSendState(uid, (s) => takePushSlot(s, uid, now));
+    if (slot.kind === "held") return { outcome: "held", covered: allowed };
+    const payload = pushPayloadJson(
+      slot.kind === "send"
+        ? buildGroupPayload(allowed.length, this.deps.appUrl)
+        : buildOverflowPayload(this.deps.appUrl),
+    );
+    const sends = await Promise.all(subs.map((sub) => this.sendOne(sub, payload, now)));
+    if (sends.includes("sent")) return { outcome: "pushed", covered: allowed };
+    return { outcome: sends.every((s) => s === "gone") ? "no_device" : "failed", covered: [] };
   }
 
   private async notifyUser(
@@ -209,66 +340,163 @@ export class NeedsYouPushes {
 }
 
 /**
- * Whether the per-item email still goes out after this push outcome: not when a device took
- * the push or a cap held it (the "More items need you" push points at the inbox). Quiet hours
- * and a turned-off category drop the push, not the item, so its email goes (`pushGate`).
+ * Whether the per-item email still goes out after an at-once push: not when a device took the
+ * push or a cap held it (the "More items need you" push points at the inbox). Quiet hours and a
+ * turned-off category drop the push, not the item, so its email goes (`pushGate`).
  */
 const emailAfter = (outcome: NeedsYouPushOutcome) => outcome !== "pushed" && outcome !== "held";
 
+/** Autopilot reasons that mean the item is not the owner's to settle now (AI-1363). */
+const AUTOPILOT_TAKES: ReadonlySet<AutopilotAskReason> = new Set<AutopilotAskReason>([
+  "next_pass",
+  "acted_already",
+]);
+
+export interface NeedsYouNoticesOptions {
+  /** Where a grouping window's end is checked (the email flush path); null: an in-process timer. */
+  queue?: NotifyFlushQueue | null;
+  /**
+   * The flagged ticket's "Why you" reason now (`autopilot-why.ts`), or null while its project's
+   * Autopilot is off or the reason can't be read. Absent: no item counts as Autopilot's.
+   */
+  autopilotReason?: (
+    ticket: Ticket,
+    open: readonly Question[],
+  ) => Promise<AutopilotAskReason | null>;
+  now?: () => Date;
+}
+
 /**
- * Needs-you notices: push first, the per-item email only when no device has push working
- * (AI-793). The daily digest is separate and unchanged. Never throws.
+ * Needs-you notices (AI-793, AI-1363): a ticket that stops all work pushes at once; everything
+ * else waits for the grouping window's end, then one count push. The per-item email goes only
+ * when no device has push working, or quiet hours or a turned-off category held the push. A
+ * merge-only flag, an item Autopilot takes, and a settled one push nothing and send no per-item
+ * email: the daily digest carries what is left. Never throws.
  */
 export class NeedsYouNotices {
+  private readonly now: () => Date;
+
   constructor(
     private readonly tracker: WorkTracker,
     private readonly push: NeedsYouPushes | null,
     private readonly email: EmailNotifications | null,
-  ) {}
+    private readonly opts: NeedsYouNoticesOptions = {},
+  ) {
+    this.now = opts.now ?? (() => new Date());
+  }
 
   /** A ticket started to need the owner (the tracker hook skips the owner's own writes). */
   async ticketNeedsYou(ticket: Ticket): Promise<void> {
-    const outcome = await this.pushTicket(ticket);
-    if (this.email && emailAfter(outcome)) await this.email.ticketNeedsYou(ticket);
+    if (this.push && !ticket.archived && isHaltingTicket(ticket)) {
+      const outcome = await this.push.notify({
+        kind: "blocks_all_work",
+        projectKey: projectKeyOf(ticket.key),
+        ticketKey: ticket.key,
+        path: ticketPushPath(ticket.projectId, ticket.key),
+      });
+      if (this.email && emailAfter(outcome)) await this.email.ticketNeedsYou(ticket);
+      return;
+    }
+    const queued = await this.queue(ticket, "ticket");
+    if (this.email && !queued) await this.email.ticketNeedsYou(ticket);
   }
 
-  /** An epic's drafted tickets wait for the owner (AI-536): a plan-waiting push to the epic. */
+  /**
+   * An epic's drafted tickets wait for the owner (AI-536). Only required questions stop it until
+   * he answers; a draft that waits for approval is Autopilot's after its grace period, or the
+   * digest's. With no device, the per-item email goes as before.
+   */
   async breakdownNeedsYou(
     epic: Pick<Ticket, "projectId" | "id" | "key" | "title" | "archived">,
     waiting: { tickets: number; required: number; optional: number },
   ): Promise<void> {
-    const outcome =
-      this.push && !epic.archived
-        ? await this.push.notify({
-            kind: "plan_waiting",
-            projectKey: projectKeyOf(epic.key),
-            ticketKey: epic.key,
-            path: ticketPushPath(epic.projectId, epic.key),
-          })
-        : "off";
-    if (this.email && emailAfter(outcome)) await this.email.breakdownNeedsYou(epic, waiting);
+    const queued =
+      waiting.required > 0 ? await this.queue(epic, "breakdown") : await this.deviceSafe();
+    if (this.email && !queued) await this.email.breakdownNeedsYou(epic, waiting);
   }
 
-  private async pushTicket(ticket: Ticket): Promise<NeedsYouPushOutcome> {
-    if (!this.push || ticket.archived) return "off";
-    let open: Question[] = [];
+  /**
+   * Ends the grouping windows that are due: run on each flush-path call (the email window's
+   * flush, the blocker sweep's tick, a window's own tick). Never throws.
+   */
+  async flushPushes(): Promise<void> {
+    if (!this.push) return;
     try {
-      open = await this.tracker.listQuestions({
-        projectId: ticket.projectId,
-        ticketId: ticket.id,
-        status: "open",
-      });
+      const { unsent, nextAt } = await this.push.flushGroups((i) => this.decide(i));
+      if (nextAt) await this.schedule(nextAt);
+      if (!this.email) return;
+      for (const item of unsent) {
+        if (item.item !== "ticket") continue;
+        const t = await this.tracker.getTicket(item.projectId, item.ticketId);
+        if (t) await this.email.ticketNeedsYou(t);
+      }
     } catch (err) {
-      log("WARNING", "questions not read: push kind from the reason", {
-        key: ticket.key,
-        error: String(err),
-      });
+      log("ERROR", "needs-you group push failed", { error: String(err) });
     }
-    return this.push.notify({
-      kind: needsYouPushKind(open, ticket),
-      projectKey: projectKeyOf(ticket.key),
-      ticketKey: ticket.key,
-      path: ticketPushPath(ticket.projectId, ticket.key),
+  }
+
+  /**
+   * The push kind an item counts as now, or null when it no longer stops work until the owner
+   * acts: settled or archived, a merge-only flag (the To merge list and digest carry it), or a
+   * flag Autopilot takes on its next pass.
+   */
+  async decide(item: PushGroupItem): Promise<PushKind | null> {
+    const t = await this.tracker.getTicket(item.projectId, item.ticketId);
+    if (!t || t.archived) return null;
+    const open = await this.tracker.listQuestions({
+      projectId: t.projectId,
+      ticketId: t.id,
+      status: "open",
     });
+    if (item.item === "breakdown") return open.length > 0 ? "plan_waiting" : null;
+    if (!t.needsAttention) return null;
+    if (isHaltingTicket(t)) return "blocks_all_work";
+    if (open.length === 0 && onlyToMerge(t)) return null;
+    const reason = this.opts.autopilotReason ? await this.opts.autopilotReason(t, open) : null;
+    if (reason && AUTOPILOT_TAKES.has(reason)) return null;
+    return needsYouPushKind(open, t);
+  }
+
+  /** Queues the item for a group push; false when no device has push working (email instead). */
+  private async queue(
+    t: Pick<Ticket, "projectId" | "id" | "key" | "archived">,
+    item: PushGroupItem["item"],
+  ): Promise<boolean> {
+    if (!this.push || t.archived) return false;
+    try {
+      const r = await this.push.queue({ projectId: t.projectId, ticketId: t.id, item });
+      if (r.kind !== "queued") return false;
+      if (r.checkAt) await this.schedule(r.checkAt);
+      return true;
+    } catch (err) {
+      log("ERROR", "needs-you push not queued: email instead", { key: t.key, error: String(err) });
+      return false;
+    }
+  }
+
+  /** Whether a device has push working; a store fault counts as none, so the email goes. */
+  private async deviceSafe(): Promise<boolean> {
+    try {
+      return this.push ? await this.push.hasDevice() : false;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Queues the window's check. If the queue refuses, an in-process timer tries instead (best
+   * effort), and the next flagged item after the window's end, or the blocker sweep's 15-minute
+   * tick, takes it regardless.
+   */
+  private async schedule(at: string): Promise<void> {
+    if (this.opts.queue) {
+      try {
+        return await this.opts.queue.schedule(at);
+      } catch (err) {
+        log("ERROR", "push window check not queued: timer instead", { at, error: String(err) });
+      }
+    }
+    const ms = Math.max(0, Date.parse(at) - this.now().getTime());
+    setTimeout(() => void this.flushPushes(), ms).unref();
   }
 }

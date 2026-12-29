@@ -87,6 +87,20 @@ export const PushSettings = z.object({
 });
 export type PushSettings = z.infer<typeof PushSettings>;
 
+/** Most items one grouping window remembers (ADR-0028); past it the push counts no more. */
+export const PUSH_GROUP_ITEMS_MAX = 50;
+
+/**
+ * One flagged item waiting in a grouping window (AI-1363): which ticket, and whether it is the
+ * ticket itself or its epic's waiting breakdown. Ids only: no title or agent text.
+ */
+export const PushGroupItem = z.object({
+  projectId: z.string().min(1).max(128),
+  ticketId: z.string().min(1).max(128),
+  item: z.enum(["ticket", "breakdown"]),
+});
+export type PushGroupItem = z.infer<typeof PushGroupItem>;
+
 /**
  * A user's send counts, for the hourly and daily caps (ADR-0028). Windows are UTC; a new hour
  * or day starts its count at zero (the policy resets it). Each window sends at most one
@@ -102,6 +116,16 @@ export const PushSendState = z.object({
   day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   sentToday: z.number().int().min(0),
   dayOverflowSent: z.boolean(),
+  /**
+   * AI-1363: the open grouping window: items flagged since it opened, checked again when it
+   * ends and pushed as one "N things need you" push. Absent: no window is open.
+   */
+  group: z
+    .object({
+      endsAt: z.string().datetime(),
+      items: z.array(PushGroupItem).max(PUSH_GROUP_ITEMS_MAX),
+    })
+    .optional(),
 });
 export type PushSendState = z.infer<typeof PushSendState>;
 

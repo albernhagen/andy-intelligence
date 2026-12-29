@@ -4,6 +4,7 @@ import type {
   CiFixRuns,
   FreshBuilds,
   CriticalNotices,
+  NeedsYouNotices,
   DeployFixes,
   UnownedPullRequests,
   PlatformFixes,
@@ -121,6 +122,8 @@ export interface Services extends Required<ToolServices> {
   criticalBlockers: CriticalBlockersReader;
   /** AI-901: the at-once email for blockers that stop all work; null while email is off. */
   criticalNotices: CriticalNotices | null;
+  /** AI-1363: Needs-you pushes and email; its grouped pushes end on the email flush path. */
+  needsYouNotices: NeedsYouNotices | null;
   /** Weekly summaries (AI-593); null without the record, its summary store or chat. */
   systemReviewSummaries: SystemReviewSummaryService | null;
   /** AI-626: each PR's failed checks and merge, for the dashboards; null without GitHub. */

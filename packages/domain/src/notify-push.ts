@@ -1,4 +1,10 @@
-import { PushCategory, type PushSendState, type PushSettings } from "@andy/contracts";
+import {
+  PUSH_GROUP_ITEMS_MAX,
+  PushCategory,
+  type PushGroupItem,
+  type PushSendState,
+  type PushSettings,
+} from "@andy/contracts";
 
 /**
  * Push policy (M7.8, ADR-0052, ADR-0115 Q3 and Q4). Pure rules for one push: what it says, whether
@@ -31,7 +37,9 @@ export type PushKind =
   | "release_ready"
   | "dev_verification"
   /** AI-793: a ticket flagged for a cause that is no question, plan, PR or failure (a to-do). */
-  | "needs_you";
+  | "needs_you"
+  /** AI-1363: a ticket that stops all work (a red main, failed deploy or platform fix). */
+  | "blocks_all_work";
 
 const KINDS: Record<PushKind, { category: PushCategory; phrase: string }> = {
   question_asked: { category: "question_asked", phrase: "Question waiting" },
@@ -43,10 +51,11 @@ const KINDS: Record<PushKind, { category: PushCategory; phrase: string }> = {
   quota_paused: { category: "quota", phrase: "Auto-build paused for quota" },
   release_ready: { category: "release_ready", phrase: "Release ready" },
   dev_verification: { category: "dev_verification", phrase: "Dev verification finished" },
+  blocks_all_work: { category: "run_failed", phrase: "Blocking all work" },
 };
 
 /** Kinds that still push inside quiet hours. */
-const BREAKS_QUIET: ReadonlySet<PushKind> = new Set(["quota_paused"]);
+const BREAKS_QUIET: ReadonlySet<PushKind> = new Set(["quota_paused", "blocks_all_work"]);
 
 export const pushCategoryOf = (kind: PushKind): PushCategory => KINDS[kind].category;
 
@@ -117,6 +126,20 @@ export function buildOverflowPayload(appUrl: string): PushPayload {
     body: "Open the inbox",
     link: sameOriginLink(appUrl, INBOX_PATH),
     tag: "overflow",
+  };
+}
+
+/**
+ * AI-1363: the grouped push. Fixed words and a count only: "3 things need you", a tap opens the
+ * inbox. The tag lets a newer group replace an older one on the device.
+ */
+export function buildGroupPayload(count: number, appUrl: string): PushPayload {
+  if (!Number.isInteger(count) || count < 1) throw new Error("a group push needs a count");
+  return {
+    title: count === 1 ? "1 thing needs you" : `${count} things need you`,
+    body: "Open the inbox",
+    link: sameOriginLink(appUrl, INBOX_PATH),
+    tag: "needs-you-group",
   };
 }
 
@@ -232,4 +255,67 @@ export function takePushSlot(
     state: { ...s, sentThisHour: s.sentThisHour + 1, sentToday: s.sentToday + 1 },
     result: { kind: "send" },
   };
+}
+
+/**
+ * AI-1363: how long flagged items wait before one grouped push. Long enough for Autopilot's pass
+ * (queued within a minute or two of the flag) to settle what it takes, so those never push.
+ */
+export const PUSH_GROUP_WINDOW_MS = 10 * 60_000;
+/** A window's own tick may arrive this early (the queue's slack) and still count as its end. */
+const GROUP_EARLY_SLACK_MS = 60_000;
+
+export type GroupAdd =
+  | { kind: "opened"; endsAt: string }
+  | { kind: "queued" }
+  | { kind: "duplicate" }
+  /** The window ended and no tick took it (a lost flush): take it now. */
+  | { kind: "overdue" };
+
+const sameItem = (a: PushGroupItem, b: PushGroupItem) =>
+  a.projectId === b.projectId && a.ticketId === b.ticketId && a.item === b.item;
+
+/** Puts an item in the user's grouping window, opening one if none is open. Pure. */
+export function addToGroup(
+  state: PushSendState | null,
+  uid: string,
+  item: PushGroupItem,
+  now: Date,
+): { state: PushSendState; result: GroupAdd } {
+  const s = rollWindows(state, uid, now);
+  const group = s.group;
+  if (!group) {
+    const endsAt = new Date(now.getTime() + PUSH_GROUP_WINDOW_MS).toISOString();
+    return {
+      state: { ...s, group: { endsAt, items: [item] } },
+      result: { kind: "opened", endsAt },
+    };
+  }
+  const overdue = Date.parse(group.endsAt) <= now.getTime();
+  const known = group.items.some((i) => sameItem(i, item));
+  const full = group.items.length >= PUSH_GROUP_ITEMS_MAX;
+  const next = known || full ? s : { ...s, group: { ...group, items: [...group.items, item] } };
+  if (overdue) return { state: next, result: { kind: "overdue" } };
+  return { state: next, result: { kind: known ? "duplicate" : "queued" } };
+}
+
+export type GroupTake =
+  { kind: "none" } | { kind: "early"; endsAt: string } | { kind: "due"; items: PushGroupItem[] };
+
+/** Empties the user's window if it has ended (within the queue's slack). Pure. */
+export function takeDueGroup(
+  state: PushSendState | null,
+  uid: string,
+  now: Date,
+): { state: PushSendState; result: GroupTake } {
+  const s = rollWindows(state, uid, now);
+  const group = s.group;
+  if (!group) return { state: s, result: { kind: "none" } };
+  if (Date.parse(group.endsAt) > now.getTime() + GROUP_EARLY_SLACK_MS) {
+    return { state: s, result: { kind: "early", endsAt: group.endsAt } };
+  }
+  // Built without the key, not with it undefined: stores refuse undefined fields.
+  const rest: PushSendState = { ...s };
+  delete rest.group;
+  return { state: rest, result: { kind: "due", items: group.items } };
 }
