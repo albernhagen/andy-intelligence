@@ -1,6 +1,6 @@
 ---
 title: Billing root plans locally; default alert recipients; kill switch, usage alerts sliced
-status: accepted
+status: accepted, amended by 0658
 date: 2026-10-27
 ---
 

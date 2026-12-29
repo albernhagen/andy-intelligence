@@ -1,0 +1,31 @@
+name: Wait for a running deploy
+description: >-
+  AI-1360. A deploy or rollback changes the Cloud Run service a Terraform apply may update, so this
+  waits up to 40 minutes for running Deploy and Release runs to finish, then fails without applying.
+  Needs `actions: read` on the job token.
+
+inputs:
+  workflows:
+    description: Workflow files to wait for, space-separated.
+    default: deploy.yml release.yml
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        WORKFLOWS: ${{ inputs.workflows }}
+      run: |
+        read -r -a files <<<"$WORKFLOWS"
+        for _ in $(seq 40); do
+          running=0
+          for f in "${files[@]}"; do
+            n="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$f/runs?status=in_progress" --jq .total_count)"
+            running=$((running + n))
+          done
+          [ "$running" != 0 ] || exit 0
+          sleep 60
+        done
+        echo "::error::A deploy has been running for 40 minutes. Nothing was applied. Run Terraform apply again when it is done."
+        exit 1

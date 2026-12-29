@@ -1,0 +1,59 @@
+name: Terraform apply
+description: >-
+  AI-1360 (ADR-0658). Plans Terraform roots against what is live after a merge to main and applies
+  them. `check` sorts each changed root into `auto` (applies by itself) or `approval` (destroys,
+  replaces, forgets or changes access: waits for Andy in the apply-approval environment). `apply`
+  plans again and applies only the plan the check showed. Prints counts and resource addresses
+  only, never a value. Each root's terraform.tfvars text comes from the env var TFVARS_<ROOT>.
+  Run after actions/checkout and the Google sign-in.
+
+inputs:
+  mode:
+    description: check | apply.
+    required: true
+  roots:
+    description: Root folders, space-separated (infra/control-plane infra/billing).
+    required: true
+  auto:
+    description: "apply: `true` for the job that applies without approval; refuses a plan that now needs it."
+    default: "false"
+  approved-plans:
+    description: "apply: the check job's `plans` output."
+    default: ""
+
+outputs:
+  plans:
+    description: "check: JSON, root → plan text (summary and changed addresses)."
+    value: ${{ steps.run.outputs.plans }}
+  auto:
+    description: "check: roots that change and may apply by themselves, space-separated."
+    value: ${{ steps.run.outputs.auto }}
+  approval:
+    description: "check: roots that change and wait for approval, space-separated."
+    value: ${{ steps.run.outputs.approval }}
+  settings:
+    description: "apply: `true` when a runtime settings secret changed (ship it with a deploy)."
+    value: ${{ steps.run.outputs.settings }}
+
+runs:
+  using: composite
+  steps:
+    - id: version
+      shell: bash
+      run: echo "terraform=$(cat .terraform-version)" >> "$GITHUB_OUTPUT"
+    - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+      with:
+        terraform_version: ${{ steps.version.outputs.terraform }}
+        terraform_wrapper: false
+    - id: run
+      shell: bash
+      env:
+        MODE: ${{ inputs.mode }}
+        ROOTS: ${{ inputs.roots }}
+        AUTO: ${{ inputs.auto }}
+        APPROVED_PLANS: ${{ inputs.approved-plans }}
+      run: |
+        args=("$MODE")
+        [ "$AUTO" != "true" ] || args+=(--auto)
+        read -r -a roots <<<"$ROOTS"
+        node "$GITHUB_ACTION_PATH/terraform-apply.mjs" "${args[@]}" "${roots[@]}"
