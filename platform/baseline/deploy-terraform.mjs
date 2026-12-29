@@ -148,6 +148,8 @@ function init(ctx) {
   const r = ctx.run("terraform", [
     "init",
     "-input=false",
+    // A corrected project ID changes the state bucket; without this, init stops on the change.
+    "-reconfigure",
     `-backend-config=bucket=${prod}-tfstate`,
   ]);
   return r.status === 0 ? null : `terraform init failed:\n  ${tail(r)}`;
@@ -222,7 +224,9 @@ const projectsStep = {
   // Nothing to run: stop, naming each ID, so Andy fixes it before any Terraform runs.
   action: (ctx) =>
     `no Terraform ran. Check these project IDs:\n  ${projectProblems(ctx).join("\n  ")}\n` +
-    `Fix the ID in .andy/deploy-choices.json or ${INFRA}/${TFVARS}, or create or restore the project, then run deploy again.`,
+    // prod_project_id and region come from the choices file: the tfvars-values step rewrites them.
+    `Fix the chosen project ID in .andy/deploy-choices.json (the deploy copies it into ${TFVARS}), ` +
+    `fix any other *_project_id in ${INFRA}/${TFVARS}, or create or restore the project, then run deploy again.`,
 };
 
 /** Plans, refuses anything destructive, shows the plan and applies it once Andy types yes. */
@@ -264,8 +268,10 @@ const applyStep = {
       if (!io.interactive) return "no terminal to approve the plan; run deploy in a terminal.";
       const answer = await io.ask("Apply this plan? Type yes to apply: ");
       if (answer.trim() !== "yes") return "plan not approved; nothing was applied.";
-      const applied = ctx.run("terraform", ["apply", "-input=false", "-no-color", PLAN_FILE]);
-      io.log(applied.stdout);
+      // Live: a first apply takes minutes, and a silent terminal invites a Ctrl-C mid-apply.
+      const applied = ctx.run("terraform", ["apply", "-input=false", "-no-color", PLAN_FILE], {
+        live: true,
+      });
       if (applied.status !== 0) return `terraform apply failed:\n  ${tail(applied)}`;
     } finally {
       // The saved plan holds sensitive values in plain text.

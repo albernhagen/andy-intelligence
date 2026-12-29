@@ -220,7 +220,13 @@ export async function runSteps(steps, { root, choices }, io) {
   for (const [i, step] of steps.entries()) {
     const label = `[${i + 1}/${steps.length}] ${step.id}: ${step.title}`;
     const cwd = stepFolder(root, step);
-    const ctx = { root, cwd, choices, io, run: (cmd, args) => io.exec(cmd, args, { cwd }) };
+    const ctx = {
+      root,
+      cwd,
+      choices,
+      io,
+      run: (cmd, args, opts) => io.exec(cmd, args, { ...opts, cwd }),
+    };
     const before = await checkStep(step, ctx);
     if (before === null) {
       io.log(`${label}: already done`);
@@ -273,9 +279,14 @@ export async function deployCommand(io, { cwd = process.cwd(), steps = DEPLOY_ST
 
 /** Git, the tools, the files and the terminal for `deploy`. `ask` is the terminal prompt. */
 export function deployIo(ask) {
-  const exec = (cmd, args, { cwd, quiet } = {}) => {
-    // Sign-in checks may print a token; it goes nowhere (never captured, never shown).
-    const stdio = quiet ? ["ignore", "ignore", "ignore"] : ["ignore", "pipe", "pipe"];
+  const exec = (cmd, args, { cwd, quiet, live } = {}) => {
+    // Sign-in checks may print a token; it goes nowhere (never captured, never shown). A `live`
+    // command (terraform apply) prints as it runs; only its stderr is kept, for the failure message.
+    const stdio = quiet
+      ? ["ignore", "ignore", "ignore"]
+      : live
+        ? ["ignore", "inherit", "pipe"]
+        : ["ignore", "pipe", "pipe"];
     // A plan's JSON can pass spawnSync's 1 MB default.
     const r = spawnSync(cmd, args, { cwd, encoding: "utf8", stdio, maxBuffer: 256 * 1024 * 1024 });
     return { status: r.error ? null : r.status, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };

@@ -148,7 +148,7 @@ const ctxFor = (w) => ({
   cwd: INFRA,
   choices: CHOICES,
   io: w.io,
-  run: (cmd, args) => w.io.exec(cmd, args, { cwd: INFRA }),
+  run: (cmd, args, opts) => w.io.exec(cmd, args, { ...opts, cwd: INFRA }),
 });
 const step = (id) => TERRAFORM_STEPS.find((s) => s.id === id);
 const root = {
@@ -293,6 +293,34 @@ describe("the Terraform steps", () => {
     expect(s.check(ctxFor(w))).toBe(true);
   });
 
+  it("GivenTfvarsWithAnotherProjectIdAndRegion_WhenValuesStepRuns_ThenTheChoicesWinAndTheRestIsKept", () => {
+    const tfvars = FILLED.replace('"widgets-prod"', '"widgts-prod"').replace(
+      '"europe-west1"',
+      '"us-central1"',
+    );
+    const w = world({ files: ready({ [`${INFRA}/terraform.tfvars`]: tfvars }) });
+    const s = step("tfvars-values");
+    expect(s.check(ctxFor(w))).toBe(
+      'prod_project_id isn\'t "widgets-prod"; region isn\'t "europe-west1"',
+    );
+    s.action(ctxFor(w));
+    expect(w.files[`${INFRA}/terraform.tfvars`]).toBe(FILLED);
+  });
+
+  it("GivenAMissingChosenProject_WhenRun_ThenSaysToFixItInTheChoicesFile", async () => {
+    const w = world({ files: ready(), projects: {} });
+    expect(await runSteps(TERRAFORM_STEPS, { root: ROOT, choices: CHOICES }, w.io)).toBe(1);
+    expect(w.text()).toContain("Fix the chosen project ID in .andy/deploy-choices.json");
+  });
+
+  it("GivenAnyRun_WhenTerraformInits_ThenItReconfiguresSoACorrectedBucketDoesNotStopIt", async () => {
+    const w = world({ files: ready(), projects: active, planStatus: 0 });
+    expect(await runSteps(TERRAFORM_STEPS, { root: ROOT, choices: CHOICES }, w.io)).toBe(0);
+    expect(w.calls).toContain(
+      `${INFRA}: terraform init -input=false -reconfigure -backend-config=bucket=widgets-prod-tfstate`,
+    );
+  });
+
   it("GivenAnInputStillTheExample_WhenRun_ThenStopsBeforePlanningAndNamesIt", async () => {
     const tfvars = FILLED.replace('"widgets"', '"example"');
     const w = world({
@@ -335,9 +363,13 @@ describe("the Terraform steps", () => {
   it("GivenASafePlan_WhenAndyTypesYes_ThenShowsItAndAppliesTheSavedPlan", async () => {
     let applied = false;
     const w = world({ files: ready(), projects: active, answers: ["yes"] });
+    let applyOpts;
     const exec = w.io.exec;
     w.io.exec = (cmd, args, opts) => {
-      if (args[0] === "apply") applied = true;
+      if (args[0] === "apply") {
+        applied = true;
+        applyOpts = opts;
+      }
       if (args.includes("-detailed-exitcode"))
         return { status: applied ? 0 : 2, stdout: "", stderr: "" };
       return exec(cmd, args, opts);
@@ -345,9 +377,11 @@ describe("the Terraform steps", () => {
     expect(await runSteps(TERRAFORM_STEPS, { root: ROOT, choices: CHOICES }, w.io)).toBe(0);
     expect(w.text()).toContain("Plan: 1 to add, 1 to change, 0 to destroy.");
     expect(w.calls).toContain(
-      `${INFRA}: terraform init -input=false -backend-config=bucket=widgets-prod-tfstate`,
+      `${INFRA}: terraform init -input=false -reconfigure -backend-config=bucket=widgets-prod-tfstate`,
     );
     expect(w.calls).toContain(`${INFRA}: terraform apply -input=false -no-color ${PLAN_FILE}`);
+    // Apply prints as it runs, not after minutes of silence.
+    expect(applyOpts).toMatchObject({ live: true, cwd: INFRA });
     expect(w.removed).toEqual([`${INFRA}/${PLAN_FILE}`]);
   });
 

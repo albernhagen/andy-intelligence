@@ -340,6 +340,11 @@ describe("deployIo", () => {
     expect(exclude.split(`/${CHOICES_FILE}`).length).toBe(2);
     expect(io.exec("git", ["status", "--porcelain"], { cwd: dir }).stdout).not.toContain(".andy");
     expect(io.exec("no-such-tool-ai-1335", []).status).toBeNull();
+    // A live command keeps only stderr (its stdout went to the terminal as it ran).
+    const live = io.exec("git", ["no-such-command"], { cwd: dir, live: true });
+    expect(live.status).not.toBe(0);
+    expect(live.stdout).toBe("");
+    expect(live.stderr).toContain("no-such-command");
     expect(io.readFile(path.join(dir, "missing.json"))).toBeNull();
     io.removeFile(path.join(dir, CHOICES_FILE));
     io.removeFile(path.join(dir, CHOICES_FILE));
