@@ -1,4 +1,10 @@
-import { SpendCaps, StoredSpendCaps, nextSpendCapsStamp } from "../entities/spend-caps";
+import {
+  HostingCost,
+  SpendCaps,
+  StoredSpendCaps,
+  nextSpendCapsStamp,
+  replacesHostingCost,
+} from "../entities/spend-caps";
 import { WorkTrackerError } from "../ports";
 import type { SpendCapsStore } from "../ports/spend-caps";
 
@@ -8,6 +14,7 @@ import type { SpendCapsStore } from "../ports/spend-caps";
  */
 export class InMemorySpendCapsStore implements SpendCapsStore {
   private global: StoredSpendCaps | null = null;
+  private hosting: HostingCost | null = null;
 
   constructor(private readonly now: () => Date = () => new Date()) {}
 
@@ -26,5 +33,16 @@ export class InMemorySpendCapsStore implements SpendCapsStore {
       updatedAt: nextSpendCapsStamp(current, this.now()),
     });
     return structuredClone(this.global);
+  }
+
+  async getHostingCost(): Promise<HostingCost | null> {
+    return this.hosting ? structuredClone(this.hosting) : null;
+  }
+
+  async putHostingCost(cost: HostingCost): Promise<boolean> {
+    const parsed = HostingCost.parse(cost);
+    if (!replacesHostingCost(this.hosting, parsed)) return false;
+    this.hosting = parsed;
+    return true;
   }
 }

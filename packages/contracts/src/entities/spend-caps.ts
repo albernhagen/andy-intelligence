@@ -74,3 +74,50 @@ const Window = z.object({
 });
 export const SpendSoFar = z.object({ project: Window, global: Window });
 export type SpendSoFar = z.infer<typeof SpendSoFar>;
+
+// ── Platform cost (AI-1351) ──────────────────────────────────────────────────
+
+/**
+ * What the whole platform should cost a month (Andy, 2026-12-29): hosting plus every model call
+ * the platform makes, development agent work on the subscription excluded. A target shown against
+ * this month's total, not a cap: the model caps and the hosting budget hold it.
+ * @public Used by @andy/domain through `exports.gen.ts`, which knip doesn't follow.
+ */
+export const PLATFORM_MONTHLY_TARGET_MICRO_USD = 20_000_000;
+
+/** A calendar month, `YYYY-MM`. */
+const Month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
+
+/**
+ * This month's hosting cost so far, as the cloud billing budget last reported it (several times a
+ * day, net of credits). Stored as the latest report; an older month's report never replaces it.
+ */
+export const HostingCost = z.object({
+  month: Month,
+  costMicroUsd: amount,
+  budgetMicroUsd: amount,
+  reportedAt: Timestamp,
+});
+export type HostingCost = z.infer<typeof HostingCost>;
+
+/**
+ * This month's platform cost against the target: model spend (all projects, the spend ledger)
+ * plus hosting. `hostingMicroUsd` is null until this month's first hosting report (not zero);
+ * `modelsMicroUsd` is null when the ledger can't be read. `totalMicroUsd` sums what is known.
+ */
+export const PlatformMonth = z.object({
+  month: Month,
+  modelsMicroUsd: amount.nullable(),
+  hostingMicroUsd: amount.nullable(),
+  hostingReportedAt: Timestamp.nullable(),
+  totalMicroUsd: amount,
+  targetMicroUsd: amount,
+});
+export type PlatformMonth = z.infer<typeof PlatformMonth>;
+
+/** Whether `next` should replace `stored` as the latest hosting report: a later month, or later in the same one. */
+export function replacesHostingCost(stored: HostingCost | null, next: HostingCost): boolean {
+  if (stored === null) return true;
+  if (next.month !== stored.month) return next.month > stored.month;
+  return Date.parse(next.reportedAt) >= Date.parse(stored.reportedAt);
+}

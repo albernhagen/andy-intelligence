@@ -1,5 +1,5 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
-import type { EffectiveSpendCaps, SpendSoFar } from "@andy/contracts";
+import type { EffectiveSpendCaps, PlatformMonth, SpendSoFar } from "@andy/contracts";
 import { useProjects } from "@/lib/queries";
 import { unwrap, useApi } from "@/lib/api";
 import { useLivePoll } from "@/lib/live";
@@ -10,6 +10,7 @@ import { usd } from "./SpendCaps";
  * projects, against the caps in force (AI-249's read route over the spend ledger). Unknown spend
  * (ledger unreadable) shows as unknown, never as $0. Read-only: caps are set in project settings.
  * Below, the same spend by provider (AI-280's ledger totals): the project's, or all projects'.
+ * On top, the whole platform's cost this month against its $20 target (AI-1351).
  */
 
 /** Projects read on the all-projects view (ADR-0028): one spend read each. */
@@ -138,6 +139,44 @@ function ByProvider({ via, scope }: { via: string; scope: "project" | "global" }
   );
 }
 
+/**
+ * This month's platform cost against its target (AI-1351): model spend for all projects plus
+ * hosting as the cloud billing budget last reported it. Hosting not reported yet this month shows
+ * as that, never as $0; unknown model spend shows as unknown.
+ */
+export function PlatformMonthLine({ platform }: { platform: PlatformMonth }) {
+  const models = platform.modelsMicroUsd === null ? "unknown" : usd(platform.modelsMicroUsd);
+  const hosting =
+    platform.hostingMicroUsd === null ? "not reported yet" : usd(platform.hostingMicroUsd);
+  const reported = platform.hostingReportedAt
+    ? new Date(platform.hostingReportedAt).toLocaleDateString(undefined, {
+        month: "short",
+        day: "numeric",
+      })
+    : null;
+  const over = platform.totalMicroUsd > platform.targetMicroUsd;
+  return (
+    <div role="group" aria-label="Platform cost this month" className="space-y-0.5">
+      <p className="text-sm">
+        This month:{" "}
+        <span className={`font-medium tabular-nums ${over ? "text-destructive" : ""}`}>
+          {usd(platform.totalMicroUsd)}
+        </span>{" "}
+        <span className="text-muted-foreground">of {usd(platform.targetMicroUsd)}</span>
+      </p>
+      <p className="text-xs text-muted-foreground">
+        Models {models} · Hosting {hosting}
+        {reported ? ` (as of ${reported})` : ""}. Agent work on the subscription isn't counted.
+      </p>
+    </div>
+  );
+}
+
+/** Every project's view carries the same platform month; any read one will do. */
+function firstPlatform(views: ({ platform: PlatformMonth } | undefined)[]): PlatformMonth | null {
+  return views.find((v) => v !== undefined)?.platform ?? null;
+}
+
 export function SpendPanel({ projectId }: { projectId?: string }) {
   const api = useApi();
   const poll = useLivePoll("slow");
@@ -169,10 +208,12 @@ export function SpendPanel({ projectId }: { projectId?: string }) {
       : { key: p.key, effective: null, spent: null };
   });
   const failed = reads.filter((r) => r.isError).length;
+  const platform = firstPlatform(reads.map((r) => r.data));
 
   return (
     <section aria-label="Paid spend" className="space-y-2 rounded-md border border-border p-3">
       <h3 className="heading-section">Paid spend</h3>
+      {platform && <PlatformMonthLine platform={platform} />}
       <p className="text-xs text-muted-foreground">
         Pay-per-use models only, in UTC days and months, against the caps in force. Subscription
         usage is in the quota banner.

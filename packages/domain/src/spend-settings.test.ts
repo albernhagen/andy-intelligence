@@ -6,7 +6,7 @@ import {
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfigRevert } from "./config-revert";
 import { ProjectService } from "./projects";
-import { formatMicroUsd, projectCapsRefusal, spendView } from "./spend-settings";
+import { formatMicroUsd, platformMonth, projectCapsRefusal, spendView } from "./spend-settings";
 
 const OWNER = { actor: "user:uid-1" as const, email: "andy@example.com" };
 const AGENT = { actor: "agent:run-1" as const, email: "" };
@@ -46,6 +46,42 @@ describe("projectCapsRefusal", () => {
   });
 });
 
+describe("platformMonth (AI-1351)", () => {
+  const now = new Date("2026-12-29T19:00:00.000Z");
+  const report = (month: string) => ({
+    month,
+    costMicroUsd: 4_700_000,
+    budgetMicroUsd: 10_000_000,
+    reportedAt: "2026-12-29T08:00:00.000Z",
+  });
+
+  it("GivenModelsAndThisMonthsHosting_WhenComputed_ThenTotalAgainstTheTwentyDollarTarget", () => {
+    expect(platformMonth(6_420_000, report("2026-12"), now)).toEqual({
+      month: "2026-12",
+      modelsMicroUsd: 6_420_000,
+      hostingMicroUsd: 4_700_000,
+      hostingReportedAt: "2026-12-29T08:00:00.000Z",
+      totalMicroUsd: 11_120_000,
+      targetMicroUsd: 20_000_000,
+    });
+  });
+
+  it("GivenNoReportOrLastMonthsReport_WhenComputed_ThenHostingNotReportedYetNotZero", () => {
+    for (const hosting of [null, report("2026-11")]) {
+      const month = platformMonth(1_000_000, hosting, now);
+      expect(month.hostingMicroUsd).toBeNull();
+      expect(month.hostingReportedAt).toBeNull();
+      expect(month.totalMicroUsd).toBe(1_000_000);
+    }
+  });
+
+  it("GivenAnUnreadableLedger_WhenComputed_ThenModelsUnknownAndTotalIsHostingAlone", () => {
+    const month = platformMonth(null, report("2026-12"), now);
+    expect(month.modelsMicroUsd).toBeNull();
+    expect(month.totalMicroUsd).toBe(4_700_000);
+  });
+});
+
 describe("spendView", () => {
   it("GivenOwnCapsAndSpend_WhenViewed_ThenGlobalIsTheDefaultAndEffectiveTakesTheLower", () => {
     const spent = {
@@ -63,6 +99,7 @@ describe("spendView", () => {
         global_monthly: 50_000_000,
       },
       spent,
+      platform: expect.objectContaining({ modelsMicroUsd: 4, hostingMicroUsd: null }),
     });
   });
 

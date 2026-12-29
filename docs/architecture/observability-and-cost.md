@@ -6,6 +6,7 @@ Overview and reading map: [ARCHITECTURE.md](ARCHITECTURE.md). Section numbers ma
 
 - OTel traces/logs → Cloud Trace / Cloud Logging.
 - Run records (tokens, cost, outcome, quota snapshot) in Firestore drive the UI; rollups via aggregation queries (§5).
+- Platform cost target (ADR-0654): $20 a month for hosting plus every model call the platform makes (development agents on the subscription left out); shown on Insights → Spend and MCP `get_spend`.
 - Paid cost from Claude API usage; subscription runs record **API-equivalent cost estimates** (labelled as estimates) alongside quota %.
 - Cost per run and ticket (AI-67): `packages/domain/src/cost.ts`; a run without usage is unknown, counted but not priced. Totals split paid (pay-per-use providers) from subscription-equivalent and carry tokens; each ticket's are stored for roll-ups (AI-455, ADR-0183): the epic panel, board cards, roadmap epics and milestones, and the milestone map (AI-456). Estimates (AI-457, `cost-estimate.ts`): an unfinished ticket's likely cost is the 25th to 75th percentile of what Done tickets of its size cost (at least 3; the project's own, else every project the caller can read); an epic or milestone sums each unfinished ticket's range less what it has spent. Computed on read, nothing stored.
 - Dashboards (AI-102): `domain/src/dashboard.ts`; lead time: Done from its cycle's first Ready.
@@ -15,8 +16,8 @@ Overview and reading map: [ARCHITECTURE.md](ARCHITECTURE.md). Section numbers ma
 
 | Layer | What |
 |---|---|
-| Caps on usage | Cloud Run max instances, timeout, concurrency; Cloud Tasks max rate/concurrency; image cleanup; log retention and exclusions |
-| Budget alerts | Billing budget per GCP project (control plane starts at $25/month); email at 50%, 90%, 100% actual and 100% forecast, to the billing account's admins/users (Google default, no addresses in config) |
+| Caps on usage | Cloud Run max instances, timeout, concurrency; Cloud Tasks max rate/concurrency; image cleanup (control plane: newest 10 images, rest deleted after 7 days); log retention and exclusions |
+| Budget alerts | Billing budget per GCP project (control plane $10/month, hosting's half of the platform's $20 target, ADR-0654; its status is pushed to the API for Insights → Spend); email at 50%, 90%, 100% actual and 100% forecast, to the billing account's admins/users (Google default, no addresses in config) |
 | Usage alerts (M1.15: Usage alerts) | Cloud Monitoring alerts within minutes on Cloud Run request rate, internet egress, Firestore operations and log volume. Budgets lag by hours and nothing in GCP caps egress, Firestore ops or log volume. |
 | Prod alerts (AI-209: M6.19) | `cloud-run` prod services: uptime check on `/health` (every 5 min, 3 regions) and a 5xx alert, to `alert_email`; ~$0.20/month per service. Alert → ticket: Later. No error budgets (Andy, 2026-12-29). |
 | Kill switch (opt-in, M1.14: Cost kill switch, ADR-0036) | Budget → Pub/Sub → Eventarc → Cloud Workflow. At 150% of budget: Cloud Run to manual scaling at 0 instances, pause every Cloud Tasks queue, plus a 150% budget email. Never disables billing. `kill_switch_enabled` in `infra/billing`, off by default; Needs-you item after M1.3: UI: tickets + inbox. |

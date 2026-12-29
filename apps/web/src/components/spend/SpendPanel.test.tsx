@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import type { EffectiveSpendCaps } from "@andy/contracts";
 import { PAGE_LOAD, renderApp } from "@/test/harness";
-import { SpendUsed, providerRows, spendRows } from "./SpendPanel";
+import { PlatformMonthLine, SpendUsed, providerRows, spendRows } from "./SpendPanel";
 
 /** AI-257: M10.9: the Paid spend panel on Dashboards. */
 
@@ -20,6 +20,40 @@ const spent = (pd: number, pm: number, gd: number, gm: number) => ({
 });
 
 afterEach(() => window.localStorage.clear());
+
+describe("PlatformMonthLine (AI-1351)", () => {
+  const month = {
+    month: "2026-12",
+    modelsMicroUsd: 6_420_000,
+    hostingMicroUsd: 4_700_000,
+    hostingReportedAt: "2026-12-29T12:00:00.000Z",
+    totalMicroUsd: 11_120_000,
+    targetMicroUsd: 20 * USD,
+  };
+
+  it("GivenModelsAndHosting_WhenShown_ThenTheTotalAgainstTwentyDollarsWithBothParts", () => {
+    render(<PlatformMonthLine platform={month} />);
+    const line = screen.getByRole("group", { name: "Platform cost this month" });
+    expect(line.textContent).toContain("This month: $11.12 of $20.00");
+    expect(line.textContent).toContain("Models $6.42 · Hosting $4.70");
+  });
+
+  it("GivenNoHostingReportYet_WhenShown_ThenSaysSoInsteadOfZero", () => {
+    render(
+      <PlatformMonthLine
+        platform={{
+          ...month,
+          hostingMicroUsd: null,
+          hostingReportedAt: null,
+          totalMicroUsd: 6_420_000,
+        }}
+      />,
+    );
+    expect(screen.getByRole("group", { name: "Platform cost this month" }).textContent).toContain(
+      "Hosting not reported yet",
+    );
+  });
+});
 
 describe("spendRows", () => {
   it("GivenTwoProjects_WhenRowsBuilt_ThenOneEachThenAllProjectsFromTheGlobalTotals", () => {

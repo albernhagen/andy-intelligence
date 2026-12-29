@@ -19,6 +19,8 @@ const AGENT = "agent:run-1" as const;
 const unreadable: SpendCapsStore = {
   getGlobal: () => Promise.reject(new Error("firestore unavailable")),
   putGlobal: () => Promise.reject(new Error("firestore unavailable")),
+  getHostingCost: () => Promise.reject(new Error("firestore unavailable")),
+  putHostingCost: () => Promise.reject(new Error("firestore unavailable")),
 };
 
 describe("GlobalSpendCaps (AI-276)", () => {

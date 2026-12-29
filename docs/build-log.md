@@ -38,6 +38,7 @@ Generated from tickets, never edited here (AI-148). Every ticket sits under a mi
 - What's new: `release-note` as a required check.
 - AI-627: after deploy, add the deviations fetch to `system-security-review-run.yml` (kept path; runbook `security-review.md`).
 - AI-792: runbook `push-notifications.md`.
+- AI-1351: after merge, apply `infra/billing` then `infra/control-plane` (runbook `billing.md` §3).
 - AI-876, AI-878, AI-879, AI-881, AI-1144: per project with previews, runbook `preview-check.md`: apply the identity, create the `preview-check` environment, set `PREVIEW_SERVICE_URL`, then `PREVIEW_CHECK_SA` last.
 - AI-1060: apply `infra/control-plane` (1 to add: `codeHostCallDays` TTL).
 - AI-851: Merge queue ordered by dependencies and board order: the order logic (`queue-order.ts`) is wired into `merge-queue.ts`, `gate-service.ts` and `merge.ts` (kept paths: Andy merges).

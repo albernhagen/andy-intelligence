@@ -22,6 +22,23 @@ run "given_no_managed_projects_when_planned_then_no_managed_budgets" {
   }
 }
 
+run "given_defaults_when_planned_then_ten_dollar_budget_publishes_its_status" {
+  command = plan
+
+  assert {
+    condition     = google_billing_budget.control_plane.amount[0].specified_amount[0].units == "10"
+    error_message = "The control plane budget should default to $10/month, hosting's half of the platform's $20 (AI-1351)."
+  }
+  assert {
+    condition     = length(google_billing_budget.control_plane.all_updates_rule) == 1
+    error_message = "The budget should always publish its status, so the API can show this month's hosting cost."
+  }
+  assert {
+    condition     = length(google_service_account.kill_switch) == 0
+    error_message = "The kill switch should stay off by default."
+  }
+}
+
 run "given_two_managed_projects_when_planned_then_one_budget_each" {
   command = plan
 

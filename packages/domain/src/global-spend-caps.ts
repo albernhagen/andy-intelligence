@@ -9,6 +9,7 @@ import {
   notFound,
   type ConfigChangeLog,
   type EventActor,
+  type HostingCost,
   type SpendCapsStore,
 } from "@andy/contracts";
 import { CONFIG_CHANGE_NOT_RECORDED, changeActor, revertReason } from "./config-changes";
@@ -62,6 +63,30 @@ export class GlobalSpendCaps {
     if (!stored) return { caps: DEFAULT_SPEND_CAPS, source: "default", updatedAt: null };
     const { updatedAt, ...caps } = stored;
     return { caps: SpendCaps.parse(caps), source: "stored", updatedAt };
+  }
+
+  /**
+   * The latest hosting cost report (AI-1351), for the platform month on the Spend panel. Unlike
+   * the caps, nothing is gated on it, so an unreadable store reads as "not reported yet" (null).
+   */
+  async hostingCost(): Promise<HostingCost | null> {
+    if (!this.store) return null;
+    try {
+      return await this.store.getHostingCost();
+    } catch (err) {
+      log("WARNING", "hosting cost unreadable", { error: String(err) });
+      return null;
+    }
+  }
+
+  /** Stores a hosting cost report from the billing budget (AI-1351); false when an older one. */
+  async recordHostingCost(cost: HostingCost): Promise<boolean> {
+    const kept = await this.requireStore().putHostingCost(cost);
+    log("INFO", kept ? "hosting cost recorded" : "hosting cost report older than stored", {
+      month: cost.month,
+      costMicroUsd: cost.costMicroUsd,
+    });
+    return kept;
   }
 
   /** The caps alone, for the spend gate and the project cap check. Throws like `read`. */

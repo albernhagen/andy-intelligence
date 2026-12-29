@@ -10,7 +10,12 @@ output "budget_amount_usd" {
 
 output "kill_switch_topic" {
   description = "Topic the budget publishes to; publish a fake message here to test the switch (billing runbook §4)."
-  value       = var.kill_switch_enabled ? google_pubsub_topic.budget[0].id : null
+  value       = var.kill_switch_enabled ? google_pubsub_topic.budget.id : null
+}
+
+output "budget_topic" {
+  description = "Topic the budget publishes its status to; infra/control-plane pushes it to the API (AI-1351)."
+  value       = google_pubsub_topic.budget.id
 }
 
 output "managed_project_kill_switch_topics" {

@@ -55,7 +55,7 @@ export const METERED_READS = {
   releaseRequests: ["get", "list"],
   routing: ["getGlobal", "getProject"],
   spendLedger: ["get", "totals", "totalsByProvider"],
-  spendCapsStore: ["getGlobal"],
+  spendCapsStore: ["getGlobal", "getHostingCost"],
   modelCatalogStore: ["get"],
   ticketCosts: ["list", "listUpdatedSince", "getBuild"],
   dashboardDays: ["list"],

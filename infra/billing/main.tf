@@ -80,18 +80,55 @@ resource "google_billing_budget" "control_plane" {
   }
 
   # Threshold emails go to Google's default recipients (the billing account's Billing Account
-  # Administrators and Users), so no address is in config. With the kill switch on, the budget
-  # also publishes its status to the kill switch topic; default emails stay on.
-  dynamic "all_updates_rule" {
-    for_each = var.kill_switch_enabled ? [1] : []
-    content {
-      pubsub_topic                   = google_pubsub_topic.budget[0].id
-      schema_version                 = "1.0"
-      disable_default_iam_recipients = false
-    }
+  # Administrators and Users), so no address is in config. The budget also publishes its status
+  # (this month's cost so far) to the topic below several times a day: the control plane's
+  # hosting cost line reads it (AI-1351), and so does the kill switch when on. Emails stay on.
+  all_updates_rule {
+    pubsub_topic                   = google_pubsub_topic.budget.id
+    schema_version                 = "1.0"
+    disable_default_iam_recipients = false
   }
 
   depends_on = [google_project_service.billingbudgets]
+}
+
+# ── Budget status topic (AI-1351) ─────────────────────────────────────────────
+# Always on: infra/control-plane pushes it to the API (hosting cost on Insights → Spend), and the
+# opt-in kill switch (kill-switch.tf) triggers on it. Apply this root before infra/control-plane.
+resource "google_project_service" "pubsub" {
+  service            = "pubsub.googleapis.com"
+  disable_on_destroy = false
+}
+
+resource "google_pubsub_topic" "budget" {
+  name = "budget-notifications"
+  # Messages are only useful while fresh; a day covers a short outage of a subscriber.
+  message_retention_duration = "86400s"
+  depends_on                 = [google_project_service.pubsub]
+}
+
+# Pub/Sub was enabled with the kill switch's APIs before AI-1351.
+moved {
+  from = google_project_service.kill_switch["pubsub.googleapis.com"]
+  to   = google_project_service.pubsub
+}
+
+# The topic was the kill switch's alone (count = 1 when on) before AI-1351.
+moved {
+  from = google_pubsub_topic.budget[0]
+  to   = google_pubsub_topic.budget
+}
+
+# Cloud Billing publishes budget status as this Google-managed identity.
+resource "google_pubsub_topic_iam_member" "billing_publishes" {
+  topic  = google_pubsub_topic.budget.id
+  role   = "roles/pubsub.publisher"
+  member = "serviceAccount:billing-budget-alert@system.gserviceaccount.com"
+}
+
+moved {
+  from = google_pubsub_topic_iam_member.billing_publishes[0]
+  to   = google_pubsub_topic_iam_member.billing_publishes
 }
 
 # One budget (and opt-in kill switch) per managed project environment (AI-162: M6.14).
