@@ -1,10 +1,10 @@
-# Scorer grades
+# Scorers
 
-**How good are everyday agent tasks?** (AI-1256, AI-1257, ADR-0606.) A sample of agent tasks is graded by scorers: rubric docs a cheap model applies to a task's work right after it ends. The grades are stored on the run; nothing shows them yet.
+**How good are everyday agent tasks?** (AI-1256, AI-1257, ADR-0606.) A sample of agent tasks is graded by scorers: rubric docs a cheap model applies to a task's work right after it ends. The grades are stored on the run. Insights → Metrics and MCP `dashboard` show each scorer's pass rate per step and UTC week, and the failed grades (AI-1258).
 
 **How it works:** when a task starts, the platform rolls against its project's sample rate (25% unless set) and, under a cap of 20 graded tasks per project a day, lists the scorers for its step. The list reaches the executor in the task's context. After the agent, the executor makes one no-tools call per scorer and adds the grades to the run report; only the grades leave the job.
 
-**How to use:** nothing to do: sampling is on by default. A project's rate is the `scorerSampleRate` field on its record (0 to 100). It isn't yet among the settings a person can change (Settings page, API, MCP): until then every project uses 25%.
+**How to use:** nothing to do: sampling is on by default. To see how agents do, open Insights → Metrics (`/p/AI/insights/metrics`, or `/all/insights/metrics` for every project you can read) and find **Scorer pass rates**, or call MCP `dashboard` (optional `project`, `weeks`) and read `scorers`. A project's rate is the `scorerSampleRate` field on its record (0 to 100). It isn't yet among the settings a person can change (Settings page, API, MCP): until then every project uses 25%.
 
 ## Product
 
@@ -13,6 +13,10 @@
 - **Cap.** Past 20 tasks with scorers in 24 hours, a sampled task gets none and its run records `capped`.
 - **No grade.** A grader that fails, times out or returns a bad grade gives none: its scorer is missing from the run's grades and the job log has a warning. The task's own result is never changed. Projects billed by API key get no grades for now (subscription only, as the eval judge).
 
+- **Pass rates** (AI-1258). A section of Insights → Metrics, not a screen of its own: one row per scorer and step with a grade in the picked weeks, one column per UTC week. A cell is grades passed ÷ grades given for tasks that ended that week; a week with no grades is blank, never 0%. Below it, the failed grades, newest first (at most 20; the heading says how many there were), each with a link to the agent task it graded, its ticket, the label, the score and the pass mark. **Partial** shows when the read of ended agent tasks reached its cap (500 per project) or failed.
+- **MCP output.** `dashboard` returns the same `scorers` the page reads, from the same reader: `rates` (each `scorer`, `step` and `weeks`, lined up with the answer's `weeks`, each `graded`, `passed` and `rate`, null with no grades), `failed` (`runId`, `projectId`, `ticketKey`, `step`, `scorer`, `label`, `score`, `passMark`, `endedAt`) and `failedTotal`; `partial` lists `scorers` when the read was cut. With `project` it is under `dashboard`.
+- **Access.** All projects covers only the projects the caller can read (the dashboard's access check, before its 20-project cap), so rates, counts and failed grades leave the others out. A project's view needs read access to it, as the rest of its dashboard.
+
 ## Architecture
 
 - Contracts (`entities/scorers.ts`): `ScorerGrade`, `ScorerSampling`, `ScorerSampleRate`, `Run.scorerSampling` and `Run.scorerGrades`; `Project.scorerSampleRate` (`dispatch-caps.ts`); `RunContextResponse.scorers` and `RunReportRequest.scorerGrades` (`run-callbacks.ts`).
@@ -20,3 +24,4 @@
 - Context (AI-1257): `RunContextResponse.scorerModel`, the project's first cheap-tier subscription route on Claude Code (as the eval judge's), set only when the run has scorers.
 - Executor (`claude-executor.yml`, `scripts/executor-scorers.mjs`): the context job checks and outputs the scorers and model. After the report, `Prepare the scorers` resets the workspace to its clean commit and builds one prompt per scorer: the rubric (platform checkout of main), the step, the step's procedure (procedure compliance) or the diff (code quality), the result, and a digest of the execution log (one line per text, call or output), capped at 110,000 bytes to fit one environment variable. One `claude-code-action` step per scorer: `--model` the scorer model, `--max-turns 2`, a schema of label, score and reasoning, every tool disallowed, 3 minutes. `Add the scorer grades` reads each grader's execution file, clamps the score to 0 to 1, caps label and reasoning, sets the pass mark from the rubric and `passed`, and adds `scorerGrades` to the report. Every step continues on error; the agent job has 10 more minutes for them.
 - Caps (ADR-0191): one count per sampled start: the project's active tasks and at most 200 ended in the last 24 hours. A cut or failed read counts as the cap reached.
+- Pass rates (AI-1258): `ScorerPassRates` and its parts in `entities/dashboard.ts`, the `scorers` field on both dashboard answers and the `scorers` partial figure. Domain `dashboard-scorers.ts`: `gradedRuns` keeps only an ended task's id, project, ticket, step, end and grades; `scorerPassRates` buckets them by the week the task ended. `DashboardReader` reads the window's ended tasks per project (`RunStore.listEndedBetween`, at most `SCORER_PASS_RATE_RUNS_MAX`, 500) beside its other reads, inside the same per-project cache (a run write bumps the project's counter); a failed read is logged and shows partial. Nothing is stored; no index is added.

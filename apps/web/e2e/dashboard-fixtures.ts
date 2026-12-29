@@ -119,6 +119,37 @@ export const DASHBOARD: ProjectDashboard = {
     codeHostCalls: [5, 6].includes(i % 7) ? 120 : 900 + i * 40,
     agentMinutes: [5, 6].includes(i % 7) ? 4 : 60 + (i % 5) * 15,
   })),
+  // AI-1258: scorer pass rates, a week with no grades, and one failed grade.
+  scorers: {
+    rates: [
+      {
+        scorer: "code_quality",
+        step: "build",
+        weeks: weeks.map((_, i) =>
+          i === 2 ? { graded: 0, passed: 0, rate: null } : { graded: 4, passed: 3, rate: 0.75 },
+        ),
+      },
+      {
+        scorer: "efficiency",
+        step: "refine",
+        weeks: weeks.map(() => ({ graded: 2, passed: 2, rate: 1 })),
+      },
+    ],
+    failed: [
+      {
+        runId: "run-1",
+        projectId: "ai",
+        ticketKey: "AI-7",
+        step: "build",
+        scorer: "code_quality",
+        label: "messy",
+        score: 0.4,
+        passMark: 0.7,
+        endedAt: new Date(Date.UTC(2026, 10, 3)).toISOString(),
+      },
+    ],
+    failedTotal: 1,
+  },
   // AI-942: the factory trend, one figure each way, and two improvements.
   factory: {
     from: new Date(Date.UTC(2026, 7, 10)).toISOString(),

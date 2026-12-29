@@ -3,6 +3,7 @@ import {
   FACTORY_TREND_WEEKS,
   DASHBOARD_DEFAULT_WEEKS,
   DASHBOARD_MAX_WEEKS,
+  SCORER_PASS_RATE_RUNS_MAX,
   Stage,
   notFound,
   type CodeHostCallDay,
@@ -17,6 +18,8 @@ import {
   type DashboardWeek,
   type Project,
   type ProjectDashboard,
+  type RunStore,
+  type ScorerPassRates,
   type StoredRunDay,
   type Ticket,
   type TicketEvent,
@@ -25,6 +28,7 @@ import {
 import { round, sumRunDays, type DashboardRunDays } from "./dashboard-days";
 import { factoryTrend } from "./dashboard-factory";
 import { weekOutcomes } from "./dashboard-outcomes";
+import { gradedRuns, scorerPassRates, type GradedRun } from "./dashboard-scorers";
 import type { DashboardStageMoves } from "./dashboard-stage-moves";
 import { sumUsage, usageDays, usageFigures } from "./dashboard-usage";
 import type { ProjectReadCache } from "./project-versions";
@@ -251,8 +255,18 @@ function viewKey(window: DashboardWindow): string {
   return `dashboard:${window.weeks}:${window.from.toISOString()}:factory`;
 }
 
-/** One project's data over the window and the factory trend's 12 weeks, and its usage. */
-type ReadData = DashboardData & { usage: DashboardUsageDay[] };
+/**
+ * One project's data over the window and the factory trend's 12 weeks, and its usage. `graded`:
+ * the window's ended tasks with scorer grades (AI-1258); null with no run store.
+ */
+type ReadData = DashboardData & { usage: DashboardUsageDay[]; graded: GradedRun[] | null };
+
+/** AI-1258: the scorer pass rates of `graded` over the window; null with no run store. */
+const scorers = (
+  window: DashboardWindow,
+  graded: readonly GradedRun[] | null,
+  tickets: readonly Ticket[],
+): ScorerPassRates | null => (graded ? scorerPassRates(window, graded, tickets) : null);
 
 /** The data narrowed to `window`: only its days' records (expensive runs aren't filtered by week). */
 const within = (window: DashboardWindow, data: DashboardData): DashboardData => {
@@ -282,6 +296,8 @@ export class DashboardReader {
       activity?: ProjectActivityReads | undefined;
       /** AI-942: change records for the factory trend's improvements. Absent: none listed. */
       changeRecords?: Pick<ChangeRecordStore, "listForSource"> | null | undefined;
+      /** AI-1258: ended agent tasks for the scorer pass rates. Absent: `scorers` is null. */
+      runs?: Pick<RunStore, "listEndedBetween"> | null | undefined;
     } = {},
   ) {}
 
@@ -328,6 +344,38 @@ export class DashboardReader {
     }
   }
 
+  /**
+   * AI-1258: the project's ended tasks with grades in the window, at most
+   * `SCORER_PASS_RATE_RUNS_MAX` read; `complete` false when cut or unreadable. Null: no run store.
+   */
+  private async graded(
+    projectId: string,
+    window: DashboardWindow,
+  ): Promise<{ graded: GradedRun[]; complete: boolean } | null> {
+    const { runs } = this.options;
+    if (!runs) return null;
+    try {
+      const read = await runs.listEndedBetween(
+        projectId,
+        window.from.toISOString(),
+        window.to.toISOString(),
+        SCORER_PASS_RATE_RUNS_MAX,
+      );
+      return { graded: gradedRuns(read.runs), complete: read.complete };
+    } catch (err) {
+      console.log(
+        JSON.stringify({
+          severity: "ERROR",
+          message: "ended agent tasks not read; scorer pass rates show partial",
+          component: "dashboard",
+          projectId,
+          error: String(err),
+        }),
+      );
+      return { graded: [], complete: false };
+    }
+  }
+
   /** AI-942: the factory trend over its 12 weeks from data read for both windows. */
   private factory(window: DashboardWindow, data: DashboardData, improvements: ChangeRecord[]) {
     const trend = dashboardWindow(window.to, FACTORY_TREND_WEEKS);
@@ -354,6 +402,7 @@ export class DashboardReader {
         key: project.key,
         ...dashboardFigures(window, within(window, data)),
         usage: data.usage,
+        scorers: scorers(window, data.graded, data.tickets),
         // Only the project's own records measured on itself: the caller may read this project,
         // not necessarily another one a record measures.
         factory: this.factory(
@@ -394,6 +443,7 @@ export class DashboardReader {
       tickets: [] as Ticket[],
       ticketEvents: new Map<string, readonly TicketEvent[]>(),
       runDays: [] as StoredRunDay[],
+      graded: [] as GradedRun[],
       partial: (covered.length < projects.length ? ["projects"] : []) as DashboardFigure[],
     };
     const { activity } = this.options;
@@ -415,11 +465,13 @@ export class DashboardReader {
         key: project.key,
         ...dashboardFigures(window, within(window, data)),
         usage: data.usage,
+        scorers: scorers(window, data.graded, data.tickets),
         factory: null,
       });
       merged.tickets.push(...data.tickets);
       for (const [id, events] of data.ticketEvents) merged.ticketEvents.set(id, events);
       merged.runDays.push(...data.runDays);
+      merged.graded.push(...(data.graded ?? []));
       merged.partial.push(...data.partial);
     }
     const days = usageDays(window.to);
@@ -428,6 +480,7 @@ export class DashboardReader {
     return {
       ...dashboardFigures(window, within(window, merged)),
       usage: sumUsage(perProject.map((p) => p.usage)),
+      scorers: this.options.runs ? scorers(window, merged.graded, merged.tickets) : null,
       factory: this.factory(window, merged, records),
       projects: perProject,
       platformUsage: usageFigures(days, [], platform ?? []),
@@ -446,10 +499,11 @@ export class DashboardReader {
     // AI-1060: usage covers the last 14 days, which a 1-week window doesn't.
     const days = usageDays(window.to);
     const first = new Date(Math.min(start, ...days.map((d) => Date.parse(d))));
-    const [tickets, runDays, calls] = await Promise.all([
+    const [tickets, runDays, calls, graded] = await Promise.all([
       this.tickets.list(project.id),
       this.runDays.forDays(project.id, first, window.to),
       this.callDays(project.id, days),
+      this.graded(project.id, window),
     ]);
     // A ticket unchanged since the window began has no stage moves in it to replay.
     const changed = tickets
@@ -463,8 +517,10 @@ export class DashboardReader {
       partial: [
         ...partialFigures({ ticketsCapped: !moves.complete, runsCapped: !runDays.complete }),
         ...(calls === null || !runDays.complete ? (["usage"] as const) : []),
+        ...(graded && !graded.complete ? (["scorers"] as const) : []),
       ],
       usage: usageFigures(days, runDays.days, calls ?? []),
+      graded: graded?.graded ?? null,
     };
   }
 }

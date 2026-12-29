@@ -3,6 +3,7 @@ import { ChangeRecord } from "./change-records";
 import { Id, RunStep, Size, Stage, Timestamp } from "./common";
 import { QuotaDelta } from "./cost";
 import { DispatchDecision, GuardedOutcome } from "./dispatch-caps";
+import { ScorerGrade, ScorerId } from "./scorers";
 import { STALL_LINES_MAX, StallLine } from "./stall";
 
 /**
@@ -30,6 +31,8 @@ export const DashboardFigure = z.enum([
   "expensiveRuns",
   /** AI-1060: a day's code host calls couldn't be read, or its agent task minutes are stale. */
   "usage",
+  /** AI-1258: the read of the window's ended agent tasks reached its cap, or failed. */
+  "scorers",
 ]);
 export type DashboardFigure = z.infer<typeof DashboardFigure>;
 
@@ -258,6 +261,60 @@ export const FactoryTrend = z.object({
 });
 export type FactoryTrend = z.infer<typeof FactoryTrend>;
 
+/**
+ * Ended agent tasks one project's scorer pass rates read at most (AI-1258, ADR-0191); past it
+ * the pass rates are partial.
+ * @public Used by @andy/domain through `exports.gen.ts`, which knip doesn't follow.
+ */
+export const SCORER_PASS_RATE_RUNS_MAX = 500;
+/** Failed grades a dashboard lists at most, newest first (AI-1258). */
+export const SCORER_FAILED_GRADES_MAX = 20;
+
+/** One scorer and step's grades in one UTC week; `rate` is passed ÷ graded, null with none. */
+export const ScorerWeekRate = z.object({
+  graded: z.number().int().nonnegative(),
+  passed: z.number().int().nonnegative(),
+  rate: z.number().min(0).max(1).nullable(),
+});
+export type ScorerWeekRate = z.infer<typeof ScorerWeekRate>;
+
+/** One scorer's pass rate on one step's agent tasks, per week of the dashboard's `weeks`. */
+export const ScorerStepRates = z.object({
+  scorer: ScorerId,
+  step: RunStep,
+  /** Lines up with the dashboard's `weeks`, oldest first. */
+  weeks: z.array(ScorerWeekRate).max(DASHBOARD_MAX_WEEKS),
+});
+export type ScorerStepRates = z.infer<typeof ScorerStepRates>;
+
+/** A grade that didn't reach its pass mark, with the agent task it graded. */
+export const ScorerFailedGrade = z.object({
+  runId: Id,
+  projectId: Id,
+  ticketKey: z.string().nullable(),
+  step: RunStep,
+  scorer: ScorerId,
+  label: ScorerGrade.shape.label,
+  score: ScorerGrade.shape.score,
+  passMark: ScorerGrade.shape.passMark,
+  endedAt: Timestamp,
+});
+export type ScorerFailedGrade = z.infer<typeof ScorerFailedGrade>;
+
+/**
+ * Scorer pass rates (AI-1258): computed on read from the grades stored on the window's ended
+ * agent tasks. A task counts in the week it ended.
+ */
+export const ScorerPassRates = z.object({
+  /** Each scorer and step with a grade in the window, by scorer then step. */
+  rates: z.array(ScorerStepRates),
+  /** The window's failed grades, newest first. */
+  failed: z.array(ScorerFailedGrade).max(SCORER_FAILED_GRADES_MAX),
+  /** Failed grades in the window, listed or not. */
+  failedTotal: z.number().int().nonnegative(),
+});
+export type ScorerPassRates = z.infer<typeof ScorerPassRates>;
+
 const figures = {
   from: Timestamp,
   to: Timestamp,
@@ -271,6 +328,8 @@ const figures = {
   usage: z.array(DashboardUsageDay).default([]),
   /** AI-942: the factory trend; null in answers cached before it. */
   factory: FactoryTrend.nullable().default(null),
+  /** AI-1258: scorer pass rates; null in answers cached before it, or with no run store. */
+  scorers: ScorerPassRates.nullable().default(null),
 };
 
 export const ProjectDashboard = z.object({ projectId: Id, key: z.string(), ...figures });
