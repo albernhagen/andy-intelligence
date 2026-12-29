@@ -10,8 +10,8 @@ import { checkDor, type DorResult } from "./dor";
 import { recomputeEpicStage } from "./epic-state";
 import { e2eCloseRefusal } from "./integrate";
 import { DomainError } from "./errors";
-import { systemReasonOf } from "./needs-you-reason";
-import { requireCan } from "./permissions";
+import { CAUSE_RULES, systemReasonOf } from "./needs-you-reason";
+import { can, requireCan } from "./permissions";
 import { isDispatchable, isSessionHeld } from "./worker";
 import { dispatchCheckAt, queuedSoon } from "./dispatch-soon";
 import {
@@ -510,10 +510,9 @@ export class TicketMoves extends TicketServiceBase {
     const ticket = await this.findByKey(key);
     // ADR-0164: backward moves skip `move`, so the epic rule is checked here too.
     if (ticket.type === "epic") checkEpicMove(ticket, to, actor);
-    else if (ticket.stage === "in_progress" && (to === "ready_for_review" || to === "done")) {
-      return this.finishWithoutPr(ticket, to, actor);
-    }
+    else if (finishesWithoutPr(ticket, to)) return this.finishWithoutPr(ticket, to, actor);
     if (isForwardMove(ticket.stage, to)) return this.move(ticket.projectId, ticket.id, to, actor);
+    if (closesFromNeedsYou(ticket, to, actor)) return this.doneFromNeedsYou(ticket, actor);
     if (to === ticket.stage) {
       throw new DomainError("invalid_transition", `${key} is already in ${to}`);
     }
@@ -542,6 +541,32 @@ export class TicketMoves extends TicketServiceBase {
       if (!dor.met) throw new DomainError("dor_not_met", "Ready checklist not met", dor.missing);
     }
     return this.writeMove(ticket, to, actor, false, null);
+  }
+
+  /**
+   * AI-1340: the web Needs-you box's Move to Done, over MCP. A ticket whose flag is settled by a
+   * move to Done (a finished hand step, `todo`, sits in Backlog) moves there forced, as the web
+   * button does, once no PR is open and no agent task is in flight, so neither is orphaned.
+   */
+  protected async doneFromNeedsYou(ticket: Ticket, actor: EventActor): Promise<Ticket> {
+    const pr = await this.tracker.getLatestPullRequest(ticket.projectId, ticket.id);
+    if (pr?.state === "open") {
+      throw new DomainError(
+        "invalid_transition",
+        `can't move ${ticket.key} to done: PR #${pr.number} is open; its merge moves it`,
+      );
+    }
+    const active = (await this.runs?.activeForTicket?.(ticket.projectId, ticket.id)) ?? [];
+    if (active.length > 0) {
+      throw new DomainError(
+        "invalid_transition",
+        `can't move ${ticket.key} to done: agent task ${active[0]?.id} is in flight`,
+      );
+    }
+    return this.move(ticket.projectId, ticket.id, "done", actor, {
+      force: true,
+      reason: "Moved to Done: its Needs-you step is settled",
+    });
   }
 
   /**
@@ -594,6 +619,23 @@ export class TicketMoves extends TicketServiceBase {
       );
     }
   }
+}
+
+/** AI-1012: an In progress ticket finished by a session, with or without its PR. */
+function finishesWithoutPr(ticket: Ticket, to: Stage): boolean {
+  return ticket.stage === "in_progress" && (to === "ready_for_review" || to === "done");
+}
+
+/**
+ * AI-1340: the owner's move to Done of an open ticket whose system Needs-you flag a move to Done
+ * settles (`CAUSE_RULES`), as the web box's Move to Done. Agents and the system never force.
+ */
+function closesFromNeedsYou(ticket: Ticket, to: Stage, actor: EventActor): boolean {
+  if (to !== "done" || !ticket.needsAttention) return false;
+  if (ticket.stage === "done" || ticket.stage === "cancelled") return false;
+  const r = ticket.needsYouReason;
+  if (r?.kind !== "system" || CAUSE_RULES[r.cause].action.kind !== "move") return false;
+  return can(actor, "force_move", ticket.projectId);
 }
 
 /**
