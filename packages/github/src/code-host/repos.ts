@@ -116,7 +116,10 @@ export class ReposHost extends CodeHostBase {
     return repos.sort((a, b) => a.fullName.localeCompare(b.fullName)).slice(0, MAX_REPOS);
   }
 
-  async issueRepoToken(fullName: string): Promise<RepoToken | null> {
+  async issueRepoToken(
+    fullName: string,
+    options: { workflows?: boolean } = {},
+  ): Promise<RepoToken | null> {
     const installationId = await this.installationFor(fullName);
     if (installationId === null) return null;
     const res = await this.octokit.request(
@@ -124,7 +127,12 @@ export class ReposHost extends CodeHostBase {
       {
         installation_id: installationId,
         repositories: [fullName.split("/")[1]!],
-        permissions: { contents: "write", pull_requests: "write" },
+        permissions: {
+          contents: "write",
+          pull_requests: "write",
+          // AI-1281: only for a build whose change touches a workflow file.
+          ...(options.workflows ? { workflows: "write" as const } : {}),
+        },
       },
     );
     return RepoToken.parse({

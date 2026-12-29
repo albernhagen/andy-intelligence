@@ -690,11 +690,18 @@ export class InMemoryCodeHost implements CodeHost {
       .sort((a, b) => a.fullName.localeCompare(b.fullName));
   }
 
-  async issueRepoToken(fullName: string): Promise<RepoToken | null> {
+  /** Test seam: each issued token's repo and whether it carried workflows write (AI-1281). */
+  readonly issuedTokens: { repo: string; workflows: boolean }[] = [];
+
+  async issueRepoToken(
+    fullName: string,
+    options: { workflows?: boolean } = {},
+  ): Promise<RepoToken | null> {
     const repo = await this.getRepo(fullName);
     if (!repo) return null;
+    this.issuedTokens.push({ repo: repo.fullName, workflows: options.workflows === true });
     return {
-      token: `fake-token-${repo.fullName}`,
+      token: `fake-token-${repo.fullName}${options.workflows ? "-workflows" : ""}`,
       expiresAt: new Date(this.now().getTime() + 60 * 60 * 1000).toISOString(),
       actor: "fake-app[bot]",
     };

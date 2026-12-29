@@ -17,7 +17,10 @@ import { RepoIndex } from "./webhooks";
  * token with contents + pull requests write on their own repo. No secret is stored in GitHub.
  * The executor's rule is narrower (ADR-0063, ADR-0096): a registered project's caller running the
  * platform executor gets one token per build run in flight, for the workflow run it was
- * dispatched to; the body names the run (`{"runId": "..."}`). A registered repo's system security
+ * dispatched to; the body names the run (`{"runId": "..."}`). With `"workflows": true` (AI-1281,
+ * ADR-0643) the run's change touches a workflow file: the token adds workflows write when the
+ * installation has accepted it, and otherwise the answer says `workflows: false` with the
+ * installation page, so publish holds the workflow files. A registered repo's system security
  * review gets one through the platform's reusable workflow (ADR-0197).
  */
 
@@ -115,7 +118,10 @@ export async function systemReviewEntry(
 /** Claims a build run's one push grant; throws DomainError when refused. */
 export type RunGrant = (runId: string, caller: RunExecutor) => Promise<unknown>;
 
-const RunGrantBody = z.strictObject({ runId: z.string().regex(/^[A-Za-z0-9-]{1,64}$/) });
+const RunGrantBody = z.strictObject({
+  runId: z.string().regex(/^[A-Za-z0-9-]{1,64}$/),
+  workflows: z.boolean().optional(),
+});
 
 /** Verifies signature (GitHub's JWKS, cached by jose), issuer, audience and expiry. */
 export function actionsTokenVerifier(
@@ -191,6 +197,7 @@ export function registerGitHubToken(app: Hono<AuthEnv>, deps: TokenDeps): void {
       // After verification, so unauthenticated floods can't use up the cap.
       if (!limiter.tryTake()) return c.json({ error: "rate limited" }, 429);
 
+      let workflows = false;
       if (entry.runGrant) {
         const body = RunGrantBody.safeParse(await c.req.json().catch(() => null));
         if (!body.success || !deps.claimRunGrant || !claims.run_id || !claims.job_workflow_ref) {
@@ -215,19 +222,47 @@ export function registerGitHubToken(app: Hono<AuthEnv>, deps: TokenDeps): void {
             err instanceof DomainError ? 403 : err.code === "not_found" ? 404 : 409,
           );
         }
+        workflows = body.data.workflows === true;
       }
 
-      return issue(c, claims.repository, { ...claims });
+      return issue(c, claims.repository, { ...claims }, workflows);
     },
   );
 
-  async function issue(c: Context, repository: string, fields: Record<string, unknown>) {
+  async function issue(
+    c: Context,
+    repository: string,
+    fields: Record<string, unknown>,
+    workflows = false,
+  ) {
     const host = await deps.connection.codeHost();
     if (!host) return c.json({ error: "GitHub is not connected" }, 503);
-    const token = await host.issueRepoToken(repository);
+    if (!workflows) {
+      const token = await host.issueRepoToken(repository);
+      if (!token) return c.json({ error: "GitHub App is not installed on the repo" }, 403);
+      log("INFO", "repo token issued", { ...fields, repository, expiresAt: token.expiresAt });
+      return c.json(token, 200);
+    }
+    // AI-1281: workflows write only when the installation accepted it; a read that fails counts
+    // as not accepted, so publish holds the workflow files rather than the push failing.
+    const access = await host.appAccess(repository).catch(() => null);
+    const granted = access?.workflows === true;
+    const token = await host.issueRepoToken(repository, { workflows: granted });
     if (!token) return c.json({ error: "GitHub App is not installed on the repo" }, 403);
-    log("INFO", "repo token issued", { ...fields, repository, expiresAt: token.expiresAt });
-    return c.json(token, 200);
+    log("INFO", "repo token issued", {
+      ...fields,
+      repository,
+      expiresAt: token.expiresAt,
+      workflows: granted,
+    });
+    return c.json(
+      {
+        ...token,
+        workflows: granted,
+        ...(access && !granted ? { acceptUrl: access.acceptUrl } : {}),
+      },
+      200,
+    );
   }
 }
 
