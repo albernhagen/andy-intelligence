@@ -1,5 +1,7 @@
 # Needs-you email — runbook (Andy)
 
+**Applies run in GitHub** once `pnpm apply-env` has run ([terraform-apply.md](terraform-apply.md), ADR-0658): put a changed value in your local `terraform.tfvars`, run `pnpm apply-env` again to copy it, and let it run the workflow, instead of the local `terraform apply` below for `infra/control-plane`.
+
 Turns on email for the Needs-you inbox (AI-77: Email notifications for the inbox, ADR-0060). Until every step is done the control plane sends nothing: it logs `email not configured` once at start, and Settings → Notifications says email is not configured, with a link to this runbook (AI-476).
 
 | Term             | Meaning                                                                                                                                                                                              |

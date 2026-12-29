@@ -12,7 +12,7 @@ Check: the run's `terraform-check` job shows a plan for both roots, and nothing 
 
 1. Merge the PR. Its **Terraform plan** check shows what would change in `infra/control-plane` (`infra/billing` isn't planned on PRs, ADR-0029).
 2. **Adds and in-place updates apply by themselves** in `terraform-apply`. You need do nothing.
-3. **A destroy, replace, forget, or access change** (IAM grant, service account, custom role, key, identity federation) waits in `terraform-apply-approval`. GitHub emails you. Open the run, read the `terraform-check` summary (counts and addresses; the values are in the PR), then **Review deployments → Approve and deploy**, or **Reject**. An open approval holds back later applies, so reject one you don't want.
+3. **A destroy, replace, forget or import, or an access change** (IAM grant, service account, custom role, key, identity federation, sign-in settings, Firestore rules, the identity a resource runs as, or who may sign in to the app) waits in `terraform-apply-approval`. GitHub emails you. Open the run, read the `terraform-check` summary (counts and addresses; the values are in the PR), then **Review deployments → Approve and deploy**, or **Reject**. An open approval holds back later applies, so reject one you don't want.
 
 Each apply plans again and stops if the plan changed since the check: run the workflow again to see the new one. A changed runtime settings secret starts a deploy by itself.
 
@@ -22,6 +22,6 @@ Each apply plans again and stops if the plan changed since the check: run the wo
 
 ## When it fails
 
-The run prints Terraform's error headlines without quoted values. A permission error on a managed project's kill switch (`managed_projects` with `kill_switch_enabled`) means `tf-apply` has no rights in that project: apply `infra/billing` locally for that change. A deploy running for 40 minutes stops the apply before it starts; run it again later.
+The run prints Terraform's error headlines without quoted values. A root that fails to plan fails `terraform-check` but the other root still applies. `tf-check` and `tf-apply` have no rights in managed projects' own GCP projects, so a `managed_projects` entry with `kill_switch_enabled` fails `infra/billing`'s plan: apply that root locally (and say so in the PR). A deploy running for 40 minutes stops the apply before it starts; run it again later. A run waiting for your approval holds back later applies (one at a time); reject it if you don't want it.
 
 **Turn it off:** delete the repo variable `GCP_TF_APPLY_SA`; the workflow then skips. **Undo fully:** also apply `infra/bootstrap` at the commit before AI-1360.

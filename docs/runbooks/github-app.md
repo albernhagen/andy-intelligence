@@ -1,5 +1,7 @@
 # Runbook: connect GitHub and register projects
 
+**Applies run in GitHub** once `pnpm apply-env` has run ([terraform-apply.md](terraform-apply.md), ADR-0658): put a changed value in your local `terraform.tfvars`, run `pnpm apply-env` again to copy it, and let it run the workflow, instead of the local `terraform apply` below for `infra/control-plane`.
+
 How Andy connects the control plane to GitHub from the UI, installs the App on repos and registers project #1 (ADR-0041: GitHub App credentials and webhook intake, amended by ADR-0043: GitHub App setup from the UI). Done once per control plane; §6 covers rotation.
 
 You never handle the App's private key or webhook secret: GitHub hands them to the API, which writes them to Secret Manager.

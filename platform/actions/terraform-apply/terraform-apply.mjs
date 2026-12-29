@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // AI-1360 (ADR-0658): plan and apply Terraform roots from GitHub Actions after a merge to main.
 //
-//   check <root>...  plan each root against what is live; write the job outputs `plans` (JSON:
-//                    root → plan text), `auto` and `approval` (space-separated roots that change)
+//   check <root>...  plan each root against what is live; write the job outputs `plans` (root →
+//                    plan digest), `auto` and `approval` (space-separated roots that change)
 //   apply <root>...  plan each root again and apply it, only if its plan text still equals the
-//                    one in APPROVED_PLANS (the check job's `plans`). With --auto it also refuses a
+//                    one in APPROVED_PLANS (the check job's `plans`: base64 JSON, root → digest). With --auto it also refuses a
 //                    plan that now needs approval. Sets `settings=true` when a root's runtime
 //                    settings secret changed, so the caller ships them with a deploy.
 //
@@ -15,7 +15,9 @@
 // The repo is public, so only counts and resource addresses are printed, never a value. Each
 // root's settings come from TFVARS_<ROOT> (the root's folder name, upper case, `-` as `_`),
 // written to terraform.tfvars for the run and deleted after.
+import { Buffer } from "node:buffer";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   appendFileSync,
   existsSync,
@@ -28,9 +30,47 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-/** Resource types whose change alters who can do what: these always wait for approval. */
+/**
+ * Resource types whose change alters who can do what: these always wait for approval. Sign-in
+ * (Identity Platform) and Firestore rules count: they decide who reads what.
+ */
 const ACCESS_TYPE =
-  /(_iam_|_iam$|^google_service_account$|^google_service_account_key$|iam_custom_role|workload_identity|^google_organization_policy|^google_project_organization_policy)/;
+  /(_iam_|_iam$|^google_service_account$|^google_service_account_key$|iam_custom_role|workload_identity|organization_policy|^google_identity_platform_|^google_firebaserules_)/;
+
+/** A field naming the identity a resource runs as or signs tokens with. */
+const IDENTITY_FIELD = /^(service_account(_email|_name)?|serviceAccount)$/;
+
+/** The runtime settings that decide access: who may sign in, which identities and secrets. */
+const ACCESS_SETTING =
+  /^(env\.ALLOWED_EMAILS|env\.[A-Z_]*_INVOKER_EMAIL|serviceAccount|secrets(\..*)?)$/;
+
+/** Every value under a key `match` accepts, as `path=value` lines, sorted. Pure. */
+export function collect(value, match, path = "") {
+  const out = [];
+  const walk = (v, p, key) => {
+    if (key !== null && match(key, p)) out.push(`${p}=${JSON.stringify(v ?? null)}`);
+    else if (Array.isArray(v)) v.forEach((x, i) => walk(x, `${p}[${i}]`, null));
+    else if (v && typeof v === "object")
+      for (const [k, x] of Object.entries(v)) walk(x, p ? `${p}.${k}` : k, k);
+  };
+  walk(value, path, null);
+  return out.sort();
+}
+
+/** Whether a change sets or changes the identity a resource runs as. Pure; prints nothing. */
+export function changesIdentity(rc) {
+  const pick = (v) => collect(v, (k) => IDENTITY_FIELD.test(k));
+  return pick(rc.change?.before).join("\n") !== pick(rc.change?.after).join("\n");
+}
+
+/** The access-deciding runtime settings in a settings secret's `secret_data`; null if unreadable. */
+function accessSettings(data) {
+  try {
+    return collect(JSON.parse(data), (_, p) => ACCESS_SETTING.test(p)).join("\n");
+  } catch {
+    return null;
+  }
+}
 
 /**
  * A settings secret's new version, made before the old one goes (create_before_destroy): a
@@ -47,6 +87,16 @@ export function settingsVersion(rc) {
   );
 }
 
+/**
+ * Whether a settings version change alters who may sign in, the runtime identity, the invoker
+ * identities or which secrets it reads. Unreadable before or after counts as a change.
+ */
+export function settingsChangeAccess(rc) {
+  const before = accessSettings(rc.change?.before?.secret_data);
+  const after = accessSettings(rc.change?.after?.secret_data);
+  return before === null || after === null || before !== after;
+}
+
 /** A key in an address can be an email (google_x.a["me@example.com"]): never print it. */
 export function maskAddress(address) {
   return address.replace(/"[^"]*@[^"]*"/g, '"..."');
@@ -60,8 +110,10 @@ export function tfvarsVar(root) {
 }
 
 /** What one resource change does, in Terraform's words; null for a no-op or a read. */
-function verb(actions) {
+function verb(actions, rc = {}) {
   const a = [...actions].sort().join(",");
+  if (a === "no-op" && rc.change?.importing) return "imported";
+  if (a === "no-op" && rc.previous_address) return "moved";
   if (a === "create") return "created";
   if (a === "update") return "updated in-place";
   if (a === "delete") return "destroyed";
@@ -78,13 +130,19 @@ const COUNT_KEY = {
   replaced: "replace",
   "replaced (old copy kept)": "replace",
   "removed from state": "forget",
+  imported: "import",
+  moved: "move",
 };
 
 /** Why one change needs approval, or null when it may apply by itself. Pure. */
 function approvalReason(rc, address, what) {
-  if (settingsVersion(rc)) return null; // counted as replaced, needs no approval
+  if (settingsVersion(rc))
+    return settingsChangeAccess(rc) ? `${address} changes access settings` : null;
+  if (what === "moved") return null; // state only
   if (what !== "created" && what !== "updated in-place") return `${address} ${what}`;
+  if (rc.change?.importing) return `${address} imported`;
   if (ACCESS_TYPE.test(rc.type ?? "")) return `${address} changes access`;
+  if (changesIdentity(rc)) return `${address} changes the identity it runs as`;
   return null;
 }
 
@@ -94,14 +152,16 @@ function approvalReason(rc, address, what) {
  * actions, never values.
  */
 export function classify(plan) {
-  const counts = { add: 0, change: 0, destroy: 0, replace: 0, forget: 0 };
+  const counts = { add: 0, change: 0, destroy: 0, replace: 0, forget: 0, import: 0, move: 0 };
   const lines = [];
+  const full = [];
   const reasons = [];
   for (const rc of plan.resource_changes ?? []) {
-    const what = verb(rc.change?.actions ?? []);
+    const what = verb(rc.change?.actions ?? [], rc);
     if (!what) continue;
     const address = maskAddress(rc.address ?? "?");
     lines.push(`${address} will be ${what}`);
+    full.push(`${rc.previous_address ?? ""}>${rc.address} ${what}`);
     counts[COUNT_KEY[what]]++;
     const reason = approvalReason(rc, address, what);
     if (reason) reasons.push(reason);
@@ -112,15 +172,25 @@ export function classify(plan) {
   const resources = lines.length > 0;
   let summary = "No changes.";
   if (resources)
-    summary = `Plan: ${counts.add} to add, ${counts.change} to change, ${counts.destroy} to destroy, ${counts.replace} to replace, ${counts.forget} to forget.`;
+    summary =
+      `Plan: ${counts.add} to add, ${counts.change} to change, ${counts.destroy} to destroy, ${counts.replace} to replace, ${counts.forget} to forget` +
+      (counts.import || counts.move
+        ? `, ${counts.import} to import, ${counts.move} to move.`
+        : ".");
   else if (outputs) summary = "Only outputs change.";
   lines.sort();
+  full.sort();
+  const text = [summary, ...lines].join("\n");
   return {
     needed: resources || outputs,
     summary,
     lines,
     reasons,
-    text: [summary, ...lines].join("\n"),
+    text,
+    // Compared, never printed: the masked text alone can't tell two emails in an address apart.
+    digest: createHash("sha256")
+      .update([summary, ...full, ...reasons].join("\n"))
+      .digest("hex"),
   };
 }
 
@@ -134,10 +204,9 @@ export function route(result) {
  * Whether the apply job may apply a fresh plan: it must equal the checked one, and in the `auto`
  * job still need no approval. Returns null when it may, else the reason. Pure.
  */
-export function applyRefusal(result, approvedText, auto) {
-  if (approvedText === undefined)
-    return "the check job didn't plan this root, so nothing was applied";
-  if (result.text !== approvedText)
+export function applyRefusal(result, approved, auto) {
+  if (approved === undefined) return "the check job didn't plan this root, so nothing was applied";
+  if (result.digest !== approved)
     return "the plan is no longer the one the check job showed, so nothing was applied. Run Terraform apply again to see the new one";
   if (auto && result.reasons.length > 0)
     return `the plan now needs approval (${result.reasons.join("; ")}), so nothing was applied`;
@@ -236,16 +305,39 @@ function planRoot(io, root, mode, tmp) {
   return { result: classify(json), planFile, json, tfvarsFile: file };
 }
 
-/** `check`: plans every root and sorts the changed ones into `auto` and `approval`. */
+/** The `plans` output: base64 JSON, so no line of it can match a masked secret line. */
+export const encodePlans = (plans) => Buffer.from(JSON.stringify(plans)).toString("base64");
+export function decodePlans(text) {
+  try {
+    return JSON.parse(Buffer.from(text || "", "base64").toString("utf8") || "{}");
+  } catch {
+    throw new Stop("APPROVED_PLANS isn't the check job's plans output");
+  }
+}
+
+/**
+ * `check`: plans every root and sorts the changed ones into `auto` and `approval`. A root that
+ * fails to plan doesn't hold back the others: their outputs are written, then the job fails.
+ */
 export function check(io, roots) {
   const tmp = io.tempDir();
   const plans = {};
   const lanes = { auto: [], approval: [] };
+  const failed = [];
   try {
     for (const root of roots) {
-      const { result, tfvarsFile } = planRoot(io, root, "check", tmp);
+      let planned;
+      try {
+        planned = planRoot(io, root, "check", tmp);
+      } catch (e) {
+        if (!(e instanceof Stop)) throw e;
+        io.log(`::error::${e.message}`);
+        failed.push(root);
+        continue;
+      }
+      const { result, tfvarsFile } = planned;
       io.remove(tfvarsFile);
-      plans[root] = result.text;
+      plans[root] = result.digest;
       const lane = route(result);
       if (lane) lanes[lane].push(root);
       io.log(`::notice title=Terraform plan (${root})::${result.summary}`);
@@ -256,20 +348,17 @@ export function check(io, roots) {
     for (const root of roots) io.remove(join(root, "terraform.tfvars"));
     io.remove(tmp);
   }
-  io.output("plans", JSON.stringify(plans));
+  io.output("plans", encodePlans(plans));
   io.output("auto", lanes.auto.join(" "));
   io.output("approval", lanes.approval.join(" "));
+  if (failed.length)
+    throw new Stop(`couldn't plan ${failed.join(", ")}; the other roots still apply`);
   return lanes;
 }
 
 /** `apply`: plans each root again and applies it only when it is the checked plan. */
 export function apply(io, roots, { auto }) {
-  let approved;
-  try {
-    approved = JSON.parse(io.env.APPROVED_PLANS || "{}");
-  } catch {
-    throw new Stop("APPROVED_PLANS isn't JSON");
-  }
+  const approved = decodePlans(io.env.APPROVED_PLANS);
   const tmp = io.tempDir();
   let settings = false;
   try {
