@@ -41,12 +41,26 @@ const build = (step, codeowners = "") =>
 
 describe("buildProfile", () => {
   it("GivenTheSyncStep_WhenBuilt_ThenItGetsExactlyTheBuildsToolsAndSandbox", () => {
-    expect(build("sync")).toEqual(build("build"));
+    // But the workflows deny (AI-1281).
+    const { permissions, ...rest } = build("sync");
+    const { permissions: buildPermissions, ...buildRest } = build("build");
+    expect(rest).toEqual(buildRest);
+    expect(permissions.allow).toEqual(buildPermissions.allow);
+    expect(permissions.deny.filter((r) => !r.endsWith("/.github/workflows/**)"))).toEqual(
+      buildPermissions.deny,
+    );
     expect(build("sync").sandbox).toMatchObject({ enabled: true, failIfUnavailable: true });
   });
 
   it("GivenTheFixStep_WhenBuilt_ThenItGetsExactlyTheBuildsToolsAndSandbox", () => {
-    expect(build("fix")).toEqual(build("build"));
+    // But the workflows deny (AI-1281).
+    const { permissions, ...rest } = build("fix");
+    const { permissions: buildPermissions, ...buildRest } = build("build");
+    expect(rest).toEqual(buildRest);
+    expect(permissions.allow).toEqual(buildPermissions.allow);
+    expect(permissions.deny.filter((r) => !r.endsWith("/.github/workflows/**)"))).toEqual(
+      buildPermissions.deny,
+    );
     expect(build("fix").sandbox).toMatchObject({ enabled: true, failIfUnavailable: true });
   });
 
@@ -68,6 +82,13 @@ describe("buildProfile", () => {
     expect(deny).toContain("Edit(//**/.github/actions/**)");
     // AI-1281: a build may edit workflows; the kept `.github/` line holds its PR for Andy.
     expect(deny.filter((r) => r.includes(".github/**"))).toEqual([]);
+  });
+
+  it("GivenAnyWriteStepButBuild_WhenBuilt_ThenWorkflowsAreDeniedEvenWithoutCodeowners", () => {
+    for (const step of ["sync", "fix", "improve"]) {
+      expect(build(step).permissions.deny).toContain("Edit(//**/.github/workflows/**)");
+    }
+    expect(build("build").permissions.deny).not.toContain("Edit(//**/.github/workflows/**)");
   });
 
   it("GivenCodeownersKeepsGithub_WhenASyncOrFixStepIsBuilt_ThenWorkflowsStayDenied", () => {

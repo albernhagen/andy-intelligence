@@ -36,6 +36,11 @@ describe("deniedTouches (AI-1253)", () => {
     ]);
   });
 
+  it("GivenWorkflowsAndALaterGithubSubfolder_WhenChecked_ThenABuildMayEditBoth", () => {
+    // AI-1281 (ADR-0643): on purpose; both stay kept paths, so Andy merges them.
+    expect(deniedTouches([".github/workflows/ci.yml", ".github/scripts/check.sh"])).toEqual([]);
+  });
+
   it("GivenOwnerMergeAndProtectedFilesABuildMayEdit_WhenChecked_ThenNoneComeBack", () => {
     expect(
       deniedTouches([
