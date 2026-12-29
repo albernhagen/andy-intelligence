@@ -487,8 +487,11 @@ export abstract class RunStarts extends RunTicketChecks {
     };
   }
 
-  /** AI-701: the eval judge's model, the project's first cheap-tier subscription route on Claude Code. */
-  private async judgeModelFor(projectId: string): Promise<string | null> {
+  /**
+   * AI-701: the eval judge's model, the project's first cheap-tier subscription route on Claude
+   * Code. AI-1257: the scorers run on it too.
+   */
+  protected async judgeModelFor(projectId: string): Promise<string | null> {
     const routing = await this.routingOf(projectId);
     const route = routing.tiers.cheap.find(
       (r) =>
