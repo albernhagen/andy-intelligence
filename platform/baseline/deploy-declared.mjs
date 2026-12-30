@@ -16,7 +16,8 @@ export const DONE_FILE = ".andy/deploy-done.json";
 export const PHASES = ["before-terraform", "end"];
 
 const ID = /^[a-z][a-z0-9-]{0,62}$/;
-const SECRET_NAME = /^[A-Za-z0-9_-]{1,255}$/;
+// Never starts with "-": gcloud would read the name as a flag.
+const SECRET_NAME = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,254}$/;
 const DOMAIN = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 const ZONE_INPUT = /^[a-z][a-z0-9_]{0,55}_zone_id$/;
 const ZONE_ID = /^[0-9a-f]{32}$/;
@@ -41,6 +42,8 @@ const KINDS = {
       input: ZONE_INPUT,
       project: null,
     },
+    // Terraform reads the ID it writes, so it only makes sense before Terraform.
+    phases: ["before-terraform"],
     build: cloudflareZoneStep,
   },
   person: {
@@ -66,11 +69,33 @@ function stepProblems(s, i) {
     if (typeof s[key] !== "string" || !re.test(s[key]))
       problems.push(`${at}: bad or missing ${key}`);
   }
-  if (s.phase !== undefined && !PHASES.includes(s.phase))
-    problems.push(`${at}: phase must be one of ${PHASES.join(", ")}`);
-  if (s.project !== undefined && !["prod", "dev"].includes(s.project))
-    problems.push(`${at}: project must be prod or dev`);
+  const allowed = { phase: kind.phases ?? PHASES, project: ["prod", "dev"] };
+  for (const [key, values] of Object.entries(allowed))
+    if (s[key] !== undefined && !values.includes(s[key]))
+      problems.push(`${at}: ${key} must be ${values.join(" or ")}`);
   return problems;
+}
+
+/** The phase a valid step runs in: its own, else its kind's only phase, else `end`. */
+const phaseOf = (s) => s.phase ?? KINDS[s.kind].phases?.[0] ?? "end";
+
+/** One problem per zone step whose token this file stores only after the step needs it. */
+function tokenOrderProblems(steps) {
+  const stores = (s, zone) =>
+    s.kind === "secret" &&
+    s.secret === zone.tokenSecret &&
+    (s.project ?? "prod") === (zone.project ?? "prod");
+  return steps.flatMap((zone, i) => {
+    if (zone.kind !== "cloudflare-zone" || !steps.some((s) => stores(s, zone))) return [];
+    const inTime = steps
+      .slice(0, i)
+      .some((s) => stores(s, zone) && phaseOf(s) === "before-terraform");
+    return inTime
+      ? []
+      : [
+          `step ${i + 1}: the secret step for ${zone.tokenSecret} must come before it, with phase before-terraform`,
+        ];
+  });
 }
 
 /**
@@ -102,8 +127,9 @@ export function loadDeclaredSteps(io, root, taken = []) {
     if (seen.has(s.id)) problems.push(`step id ${s.id} is used twice or by a shared step`);
     seen.add(s.id);
   }
+  if (problems.length === 0) problems.push(...tokenOrderProblems(file.steps));
   if (problems.length) throw new Error(`${STEPS_FILE}: ${problems.join("; ")}`);
-  for (const s of file.steps) none[s.phase ?? "end"].push(KINDS[s.kind].build(s));
+  for (const s of file.steps) none[phaseOf(s)].push(KINDS[s.kind].build(s));
   return none;
 }
 
@@ -227,7 +253,8 @@ export async function lookUpZone(io, domain, token) {
 
 /**
  * A Cloudflare zone ID, looked up by domain with the API token Andy already put in Secret Manager
- * (an earlier secret step), and written as a `*_zone_id` input in infra/terraform.tfvars.
+ * (an earlier secret step), and written as a `*_zone_id` input in infra/terraform.tfvars. The repo's
+ * file picks the secret, so Andy confirms its name before it is read and sent to Cloudflare.
  */
 function cloudflareZoneStep(s) {
   const file = (ctx) => path.join(ctx.root, INFRA, TFVARS);
@@ -241,6 +268,13 @@ function cloudflareZoneStep(s) {
     async action(ctx) {
       const project = projectOf(s, ctx);
       if (!project) return noProject(s);
+      if (!ctx.io.interactive)
+        return `needs a terminal to confirm sending secret ${s.tokenSecret} to Cloudflare; run deploy in one`;
+      const answer = await ctx.io.ask(
+        `Send the value of secret ${s.tokenSecret} in ${project} to Cloudflare (api.cloudflare.com) to look up ${s.domain}? Say yes only if it is a Cloudflare API token. [y/N] `,
+      );
+      if (!/^y(es)?$/i.test(answer.trim()))
+        return `secret ${s.tokenSecret} was not read or sent; check ${STEPS_FILE}, then run deploy again`;
       // The token stays in memory: captured from gcloud, sent only in Cloudflare's auth header.
       const read = ctx.run("gcloud", [
         "secrets",

@@ -105,6 +105,15 @@ describe("loadDeclaredSteps", () => {
     expect(ids.slice(-2)).toEqual(["resend-key", "invite"]);
   });
 
+  it("GivenAZoneStepWithNoPhase_WhenLoaded_ThenItRunsBeforeTerraformAfterItsToken", () => {
+    const { phase, ...noPhase } = zone;
+    const token = { ...secret, secret: "cf-token", phase };
+    const ids = load(fakeIo({ files: stepFile(token, noPhase) }))["before-terraform"].map(
+      (s) => s.id,
+    );
+    expect(ids).toEqual(["resend-key", "cf-zone"]);
+  });
+
   it.each([
     ["not JSON", "{", "isn't JSON"],
     ["no steps list", JSON.stringify({ step: [] }), 'only a "steps" list'],
@@ -122,6 +131,33 @@ describe("loadDeclaredSteps", () => {
       "a bad secret name",
       JSON.stringify({ steps: [{ ...secret, secret: "a b" }] }),
       "bad or missing secret",
+    ],
+    [
+      "a secret name gcloud would read as a flag",
+      JSON.stringify({ steps: [{ ...secret, secret: "--log-http" }] }),
+      "bad or missing secret",
+    ],
+    [
+      "a token secret gcloud would read as a flag",
+      JSON.stringify({ steps: [{ ...zone, tokenSecret: "-q" }] }),
+      "bad or missing tokenSecret",
+    ],
+    [
+      "a zone lookup after Terraform",
+      JSON.stringify({ steps: [{ ...zone, phase: "end" }] }),
+      "phase must be before-terraform",
+    ],
+    [
+      "the token's secret step at the end",
+      JSON.stringify({ steps: [{ ...secret, secret: "cf-token" }, zone] }),
+      "step 2: the secret step for cf-token must come before it",
+    ],
+    [
+      "the token's secret step after the lookup",
+      JSON.stringify({
+        steps: [zone, { ...secret, secret: "cf-token", phase: "before-terraform" }],
+      }),
+      "step 1: the secret step for cf-token must come before it",
     ],
     [
       "an input not *_zone_id",
@@ -233,6 +269,7 @@ describe("cloudflare-zone step", () => {
     const f = fakeIo({
       files: { ...stepFile(zone), [TFVARS]: 'region = "us-central1"\n' },
       tools: token,
+      answers: ["y"],
       zones: ok({ id: ZONE, name: "medi.example" }),
     });
     expect(await run(f)).toBe(0);
@@ -270,7 +307,7 @@ describe("cloudflare-zone step", () => {
   ])(
     "GivenCloudflareReturns%s_WhenRun_ThenPausesWithTheReasonAndWritesNothing",
     async (_, zones, reason) => {
-      const f = fakeIo({ files: stepFile(zone), tools: token, zones });
+      const f = fakeIo({ files: stepFile(zone), tools: token, zones, answers: ["yes"] });
       expect(await run(f)).toBe(1);
       expect(f.text()).toContain(reason);
       expect(f.files[TFVARS]).toBeUndefined();
@@ -278,9 +315,25 @@ describe("cloudflare-zone step", () => {
   );
 
   it("GivenNoStoredToken_WhenRun_ThenPausesWithoutCallingCloudflare", async () => {
-    const f = fakeIo({ files: stepFile(zone), tools: { [ACCESS]: { status: 1 } } });
+    const f = fakeIo({
+      files: stepFile(zone),
+      tools: { [ACCESS]: { status: 1 } },
+      answers: ["y"],
+    });
     expect(await run(f)).toBe(1);
     expect(f.text()).toContain("couldn't read the Cloudflare token from secret cf-token");
+    expect(f.fetches).toEqual([]);
+  });
+
+  it.each([
+    ["Enter", { answers: [""] }, "was not read or sent"],
+    ["no", { answers: ["n"] }, "was not read or sent"],
+    ["no terminal", { interactive: false }, "needs a terminal to confirm"],
+  ])("GivenAndyAnswers%s_WhenAskedToSendTheSecret_ThenItIsNeverRead", async (_, opts, reason) => {
+    const f = fakeIo({ files: stepFile(zone), tools: token, ...opts });
+    expect(await run(f)).toBe(1);
+    expect(f.text()).toContain(reason);
+    expect(f.calls.some((c) => c.line === ACCESS)).toBe(false);
     expect(f.fetches).toEqual([]);
   });
 

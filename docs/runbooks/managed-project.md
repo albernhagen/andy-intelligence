@@ -48,7 +48,7 @@ npx -y github:albernhagen/andy-intelligence#v1.10.0 apply <owner>/<name>
 npx -y github:albernhagen/andy-intelligence#v1.10.0 check <owner>/<name>
 
 # 4a. cloud-run only, in a clone of the repo: the guided deploy (project-env.md)
-npx -y github:albernhagen/andy-intelligence#v1.9.0 deploy
+npx -y github:albernhagen/andy-intelligence#v1.10.0 deploy
 
 # 6 and 7. Without onboard: the repo secret and the agent environment (asks for the token hidden)
 npx -y github:albernhagen/andy-intelligence#v1.10.0 token <owner>/<name>
