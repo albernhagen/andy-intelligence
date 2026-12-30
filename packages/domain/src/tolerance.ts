@@ -60,11 +60,13 @@ const KEY = String.raw`[A-Z][A-Z0-9]{0,9}-\d+`;
 const MERGES = String.raw`(?:to\s+merge|merges|(?:has\s+|have\s+|is\s+|are\s+|be\s+|been\s+)*merged)`;
 /** An ordering phrase ends at "first", "before" or the clause's end: "on red CI" or "by Andy" don't. */
 const ENDS = String.raw`(?:\s+(?:first|before)\b|(?=\s*(?:[?.,;:)\n]|$)))`;
+/** One character of the text between key and merge word; no other merge word may sit there. */
+const SPAN = String.raw`(?:(?![Mm]erg)[^?.\n])`;
 const ORDERING = new RegExp(
   [
-    String.raw`\b(?:[Ww]ait|[Bb]lock|[Hh]old)\w*\s+(?:for|on|until)\s+${KEY}\b[^?.\n]{0,100}?\b${MERGES}${ENDS}`,
-    String.raw`\b(?:[Uu]ntil|[Oo]nce|[Aa]fter)\s+${KEY}\b[^?.\n]{0,100}?\b${MERGES}${ENDS}`,
-    String.raw`\b${KEY}(?:\s*\([^)]{0,120}\))?\s+(?:must\s+)?${MERGES}${ENDS}`,
+    String.raw`\b(?:[Ww]ait|[Bb]lock|[Hh]old)\w*\s+(?:for|on|until)\s+${KEY}\b${SPAN}{0,100}?\b${MERGES}${ENDS}`,
+    String.raw`\b(?:[Uu]ntil|[Oo]nce|[Aa]fter)\s+${KEY}\b${SPAN}{0,100}?\b${MERGES}${ENDS}`,
+    String.raw`\b${KEY}(?:\s*\((?:(?![Mm]erg)[^)]){0,120}\))?\s+(?:must\s+)?${MERGES}${ENDS}`,
   ].join("|"),
   "g",
 );
