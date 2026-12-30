@@ -89,7 +89,12 @@ describe("stand-ins through the sandbox check (AI-1417)", () => {
     const settings = {
       permissions: { deny: [`Edit(${anchor}/CODEOWNERS)`, `Edit(${anchor}/infra/**)`] },
     };
-    expect(makeDirs({ settings, root, standIns: list })).toEqual(["infra", "CODEOWNERS"]);
+    const lines = [];
+    expect(makeDirs({ settings, root, standIns: list, emit: (l) => lines.push(l) })).toEqual([
+      "infra",
+      "CODEOWNERS",
+    ]);
+    expect(lines).toEqual(["infra\n", "CODEOWNERS\n"]);
     expect(readFileSync(list, "utf8")).toBe("CODEOWNERS\0");
     expect(makeDirs({ settings, root, standIns: list })).toEqual([]);
     expect(readFileSync(list, "utf8")).toBe("");

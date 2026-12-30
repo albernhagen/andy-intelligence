@@ -795,25 +795,25 @@ function scanCheckout(root) {
 
 /**
  * `--make-dirs`: makes the absent denied folders and files under `root` (AI-661, AI-1405) and
- * returns them, folders first. AI-1417: git ignores the stand-in files, so the pre-agent manifest
+ * returns them, folders first, each also passed to `emit` as a line. AI-1417: git ignores the stand-in files, so the pre-agent manifest
  * (`git ls-files`) misses them and the placeholder drop after the sandbox check would delete a
  * listed name (`CODEOWNERS`); with `standIns`, the files are also written there, NUL-separated,
  * for the workflow to add to the manifest.
  */
-export function makeDirs({ settings, root, standIns }) {
+export function makeDirs({ settings, root, standIns, emit = () => {} }) {
   const dirs = makeDenyDirs(root, denyDirs(settings, root));
   const files = makeDenyFiles(root, denyFiles(settings, root));
   if (standIns) writeFileSync(standIns, files.map((f) => `${f}\0`).join(""));
-  return [...dirs, ...files];
+  const made = [...dirs, ...files];
+  for (const path of made) emit(`${path}\n`);
+  return made;
 }
 
 function makeDirsMain(values) {
   if (!values.settings) throw new Error("--make-dirs needs --settings");
   const settings = JSON.parse(readFileSync(values.settings, "utf8"));
   const root = values.root ?? process.cwd();
-  for (const path of makeDirs({ settings, root, standIns: values["stand-ins"] })) {
-    process.stdout.write(`${path}\n`);
-  }
+  makeDirs({ settings, root, standIns: values["stand-ins"], emit: (p) => process.stdout.write(p) });
 }
 
 function main() {
