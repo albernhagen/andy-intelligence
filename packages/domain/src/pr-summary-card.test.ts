@@ -78,6 +78,17 @@ const input = (over: Partial<PrCardInput> = {}): PrCardInput => ({
   ...over,
 });
 
+describe("the model shown (AI-1420)", () => {
+  it("GivenATaskOnAFamilyName_WhenTheCardIsWritten_ThenItNamesTheVersionThatRan", () => {
+    const opus = { harness: "claude-code", provider: "claude-sub", model: "opus" } as const;
+    const card = renderPrCard(
+      input({ runs: [run({ route: opus, modelVersion: "claude-opus-5-6" })] }),
+    );
+    expect(card).toContain("claude-opus-5-6 · strong tier");
+    expect(card).toContain("| build | claude-opus-5-6 |");
+  });
+});
+
 describe("cell", () => {
   it("GivenHostileText_WhenEscaped_ThenNoTableBreakMentionHtmlOrNewline", () => {
     const out = cell("a | b\n<img src=x> @andy [x](y) `c`");

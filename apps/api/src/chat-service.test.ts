@@ -117,7 +117,7 @@ describe("ChatService", () => {
       { type: "text", text: "lo" },
     ]);
     const sent = model.calls[0]!;
-    expect(sent.model).toBe("claude-opus-5-5");
+    expect(sent.model).toBe("claude-opus-5-6");
     expect(sent.fetchHosts).toEqual(["example.com"]);
     expect(sent.maxFetches).toBe(3);
     expect(sent.maxOutputTokens).toBe(4_000);
@@ -127,7 +127,7 @@ describe("ChatService", () => {
       step: "plan-chat",
       ticketId: null,
       status: "succeeded",
-      route: { harness: "direct", provider: "claude-api", model: "claude-opus-5-5" },
+      route: { harness: "direct", provider: "claude-api", model: "claude-opus-5-6" },
       usage: { inputTokens: 1_000, outputTokens: 200, turns: 1 },
     });
     // $4/M in, $20/M out: 1,000 × 4 + 200 × 20 = 8,000 micro-USD.
@@ -152,7 +152,7 @@ describe("ChatService", () => {
   it("GivenTheStepOnFast_WhenATurnRuns_ThenSonnet", async () => {
     await claudeApiOn("fast");
     await service().turn(call());
-    expect(model.calls[0]!.model).toBe("claude-sonnet-5-5");
+    expect(model.calls[0]!.model).toBe("claude-sonnet-5-6");
   });
 
   it("GivenNoHosts_WhenATurnRuns_ThenNoFetches", async () => {
@@ -317,9 +317,9 @@ describe("ChatService", () => {
 });
 
 describe("affordableTurn", () => {
-  const opus = CLAUDE_API_PRICES["claude-opus-5-5"]!;
+  const opus = CLAUDE_API_PRICES["claude-opus-5-6"]!;
   const request: ChatTurnRequest = {
-    model: "claude-opus-5-5",
+    model: "claude-opus-5-6",
     system: "s",
     messages: [{ role: "user", content: "hi" }],
     maxOutputTokens: CHAT_LIMITS.maxOutputTokens,

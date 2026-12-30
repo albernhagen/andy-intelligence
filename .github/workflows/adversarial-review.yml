@@ -91,6 +91,7 @@ jobs:
         with:
           label: review-accepted
           marker: "<!-- adversarial-review -->"
+          model: sonnet # its current version (ADR-0692)
           procedure: platform/procedures/adversarial-review.md
           schema: platform/procedures/adversarial-review.schema.json
           incremental: "true"
@@ -121,7 +122,7 @@ jobs:
           claude_args: |
             --allowedTools "Read,Glob,Grep"
             --disallowedTools "Bash,Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch"
-            --model sonnet
+            --model ${{ steps.prep.outputs.model }}
             --max-turns 40
             --json-schema '${{ steps.prep.outputs.schema }}'
 

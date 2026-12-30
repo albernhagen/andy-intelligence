@@ -26,7 +26,7 @@ import type { LoadedCase } from "./task-eval-case-files";
 export const REVIEW_EVAL_LIMITS = { maxTurns: 40, timeoutMinutes: 45 } as const;
 
 /**
- * The model the live review workflows pin (`--model sonnet` in `adversarial-review.yml` and
+ * The model the live review workflows name (`model: sonnet` in `adversarial-review.yml` and
  * `security-review.yml`; a test holds them equal), so a review case scores the procedure as PRs
  * get it. On the subscription and Claude Code, as every case. A comparison's review route wins.
  */

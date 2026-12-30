@@ -14,6 +14,7 @@ import {
   claudeVersion,
   DEFAULT_MODEL_CATALOG,
   mergeCatalog,
+  modelIdFor,
   refreshCatalog,
   reservePrice,
   setPrice,
@@ -204,8 +205,11 @@ describe("catalog readers", () => {
 
   it("GivenAliases_ThenTheyResolveThroughTheCatalog", () => {
     expect(aliasModel(moved, "fable")).toBe("claude-fable-5-3");
-    expect(aliasModel(moved, "opusplan")).toBe("claude-opus-5-5");
+    expect(aliasModel(moved, "opusplan")).toBe("claude-opus-5-6");
     expect(aliasModel(moved, "claude-fable-5-2")).toBeNull();
+    // AI-1420: what a harness is told to run. A full id stays pinned.
+    expect(modelIdFor(moved, "fable")).toBe("claude-fable-5-3");
+    expect(modelIdFor(moved, "claude-fable-5-2")).toBe("claude-fable-5-2");
     expect(catalogPrice(moved, "nope")).toBeNull();
   });
 

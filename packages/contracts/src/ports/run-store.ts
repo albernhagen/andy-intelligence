@@ -41,6 +41,7 @@ export const RunPatch = Run.pick({
   tokensOut: true,
   costUsd: true,
   costIsEstimate: true,
+  modelVersion: true,
   usage: true,
   quotaDelta: true,
   links: true,

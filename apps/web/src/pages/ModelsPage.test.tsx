@@ -256,7 +256,7 @@ describe("Models settings page", () => {
     expect(within(picks).getByRole("button", { name: "Fable" }).getAttribute("aria-pressed")).toBe(
       "true",
     );
-    expect(within(sheet).getByText(/Fable 5\.2: the most capable/)).toBeTruthy();
+    expect(within(sheet).getByText(/Newest Fable: the most capable/)).toBeTruthy();
     await h.user.click(within(sheet).getByRole("button", { name: "Done" }));
 
     await h.user.click(within(bar()!).getByRole("button", { name: /^Save/ }));

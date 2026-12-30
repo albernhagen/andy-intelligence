@@ -342,10 +342,10 @@ export const HARNESS_LABELS: Record<HarnessKey, RoutingLabel> = {
 
 /** Claude Code's model aliases, offered as quick picks on a Claude route (AI-471). */
 export const CLAUDE_MODEL_PICKS: readonly { model: string; description: string }[] = [
-  { model: "opus", description: "Opus 5.5: the default for hard work" },
-  { model: "sonnet", description: "Sonnet 5.5: fast, everyday work" },
-  { model: "haiku", description: "Haiku 5.5: the cheapest" },
-  { model: "fable", description: "Fable 5.2: the most capable, about twice Opus's price" },
+  { model: "opus", description: "Newest Opus: the default for hard work" },
+  { model: "sonnet", description: "Newest Sonnet: fast, everyday work" },
+  { model: "haiku", description: "Newest Haiku: the cheapest" },
+  { model: "fable", description: "Newest Fable: the most capable, about twice Opus's price" },
 ];
 
 /** A model id as a name: "opus" reads "Opus", "gemini-2.5-flash" reads "Gemini 2.5 flash". */

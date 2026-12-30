@@ -317,6 +317,7 @@ describe("agent task page helpers", () => {
     const base = {
       step: "build" as const,
       route: DEFAULT_ROUTE,
+      modelVersion: null,
       createdAt: "2026-11-04T14:00:00.000Z",
       startedAt: "2026-11-04T14:00:00.000Z",
       endedAt: null,
@@ -334,6 +335,10 @@ describe("agent task page helpers", () => {
     expect(runSummary({ ...base, status: "running" }, "AI-7", now)).toBe(
       `Building AI-7 for 12 min on ${m}.`,
     );
+    // AI-1420: once it starts, the version that runs, not the family's name.
+    expect(
+      runSummary({ ...base, status: "running", modelVersion: "claude-opus-5-6" }, "AI-7", now),
+    ).toBe("Building AI-7 for 12 min on claude-opus-5-6.");
     const ended = { ...base, endedAt: "2026-11-04T14:10:00.000Z" };
     expect(
       runSummary(

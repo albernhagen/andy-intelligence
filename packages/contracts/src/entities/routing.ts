@@ -394,6 +394,12 @@ export type RouteSkip = z.infer<typeof RouteSkip>;
 
 /** Spread into `Run`. The default keeps older documents readable (no schema version bump). */
 export const runRouteFields = {
+  /**
+   * AI-1420: the exact model version (e.g. `claude-opus-5-6`) behind the route's `model`: the
+   * catalog's id when the task starts, then the one its harness reports it ran. Null before it
+   * starts, and on older runs.
+   */
+  modelVersion: z.string().min(1).max(100).nullable().default(null),
   /** A pin plus a tier's routes: at most one more than a tier holds. */
   routeSkips: z
     .array(RouteSkip)

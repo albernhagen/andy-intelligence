@@ -82,6 +82,7 @@ jobs:
         with:
           label: security-accepted
           marker: "<!-- security-review -->"
+          model: sonnet # its current version (ADR-0692)
           procedure: platform/procedures/security-review.md
           schema: platform/procedures/security-review.schema.json
           context-files: |
@@ -113,7 +114,7 @@ jobs:
           claude_args: |
             --allowedTools "Read,Glob,Grep"
             --disallowedTools "Bash,Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch"
-            --model sonnet
+            --model ${{ steps.prep.outputs.model }}
             --max-turns 25
             --json-schema '${{ steps.prep.outputs.schema }}'
 

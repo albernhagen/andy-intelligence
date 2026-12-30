@@ -1,4 +1,5 @@
 import {
+  type ModelCatalog,
   InMemoryCodeHost,
   InMemoryExecutor,
   InMemoryQuotaStore,
@@ -342,7 +343,12 @@ describe("RunService", () => {
   it("GivenTheDispatchedRun_WhenItAsksForContext_ThenItGetsItsInstructionsAndIsRunning", async () => {
     const run = await service.start(projectId, ticketId, "refine");
     const context = await service.context(run.id, await callerOf(run.id));
-    expect(context).toMatchObject({ runId: run.id, step: "refine", model: "opus", maxTurns: 30 });
+    expect(context).toMatchObject({
+      runId: run.id,
+      step: "refine",
+      model: "claude-opus-5-6",
+      maxTurns: 30,
+    });
     expect(context.prompt).toContain('"key": "AI-1"');
     expect((await runs.get(run.id))?.status).toBe("running");
     // A retried context call is fine while running.
@@ -434,6 +440,66 @@ describe("RunService", () => {
       },
     });
     expect(await runs.get(run.id)).toMatchObject({ costUsd: 1, costIsEstimate: true });
+  });
+
+  describe("the exact model version (AI-1420)", () => {
+    const withCatalog = (catalog: () => ModelCatalog) =>
+      new RunService(
+        tracker,
+        runs,
+        new WorkflowExecutor(host),
+        () => NOW,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        async () => catalog(),
+      );
+    const newer = refreshCatalog(DEFAULT_MODEL_CATALOG, ["claude-opus-7"], NOW).catalog;
+    const ended = {
+      status: "failed",
+      summary: "x",
+      tokensIn: 1,
+      tokensOut: 1,
+      costUsd: 0,
+    } as const;
+
+    it("GivenTheCatalogMoved_WhenATaskStarts_ThenItIsSentTheNewVersionAndKeepsItOnARepeatedRead", async () => {
+      let catalog = newer;
+      const s = withCatalog(() => catalog);
+      const run = await s.start(projectId, ticketId, "refine");
+      const caller = await callerOf(run.id);
+      expect((await s.context(run.id, caller)).model).toBe("claude-opus-7");
+      expect(await runs.get(run.id)).toMatchObject({
+        route: { model: "opus" },
+        modelVersion: "claude-opus-7",
+      });
+      catalog = refreshCatalog(newer, ["claude-opus-7-1"], NOW).catalog;
+      expect((await s.context(run.id, caller)).model).toBe("claude-opus-7");
+    });
+
+    it("GivenTheHarnessReportsAnotherVersion_WhenTheTaskEnds_ThenTheOneThatRanIsKept", async () => {
+      const s = withCatalog(() => newer);
+      const run = await s.start(projectId, ticketId, "refine");
+      const caller = await callerOf(run.id);
+      await s.context(run.id, caller);
+      await s.report(run.id, caller, { ...ended, model: "claude-opus-5-5" });
+      expect((await runs.get(run.id))?.modelVersion).toBe("claude-opus-5-5");
+    });
+
+    it("GivenNoReportedModel_WhenTheTaskEnds_ThenTheVersionItWasSentIsKept", async () => {
+      const s = withCatalog(() => newer);
+      const run = await s.start(projectId, ticketId, "refine");
+      const caller = await callerOf(run.id);
+      await s.context(run.id, caller);
+      await s.report(run.id, caller, ended);
+      expect((await runs.get(run.id))?.modelVersion).toBe("claude-opus-7");
+    });
   });
 
   it("GivenARunningRun_WhenItReports_ThenTheResultIsRecordedAndCommentedByTheAgent", async () => {
