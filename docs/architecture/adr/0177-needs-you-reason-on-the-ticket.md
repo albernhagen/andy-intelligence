@@ -1,6 +1,6 @@
 ---
 title: A failed agent task stores why its ticket needs Andy; the executor says when the platform failed
-status: proposed; amended by 0189 (every system flag stores its cause and note; none without one) and 0265 (a new refine or plan task clears the flag with its reason)
+status: proposed; amended by 0189 (every system flag stores its cause and note; none without one), 0265 (a new refine or plan task clears the flag with its reason) and 0693 (a failed fix task's reason keeps its PR's link)
 date: 2026-12-01
 ---
 

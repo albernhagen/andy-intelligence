@@ -15,7 +15,7 @@ import {
   improveFixSignal,
   type ChangeRecordDeps,
 } from "./change-records";
-import { platformSignature } from "./platform-fixes";
+import { platformSignature } from "./platform-signature";
 
 const MERGED = "2026-12-15T00:00:00.000Z";
 const DAY = 86_400_000;

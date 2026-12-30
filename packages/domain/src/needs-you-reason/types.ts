@@ -44,6 +44,8 @@ export interface NeedsYouAdvice {
   step: RunStep | null;
   runId: string | null;
   logUrl: string | null;
+  /** A failed fix task's PR (AI-1390), where Andy finishes the fix; absent or null otherwise. */
+  fixPr?: NeedsYouLink | null | undefined;
   /** The ticket is an epic: it has no Refine with Claude chat (AI-656). */
   epic: boolean;
   /** A not_ready ticket's held questions (AI-1000); empty for any other cause. */
