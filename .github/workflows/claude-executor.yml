@@ -662,12 +662,13 @@ jobs:
           # unreadable placeholder in the sandbox, which lint fails on (AI-661). Made empty first,
           # it is bound read-only instead: readable, still not writable. git ignores empty folders.
           node "$RUNNER_TEMP/platform/scripts/executor-profile.mjs" --make-dirs \
-            --settings /etc/claude-code/managed-settings.json --root "$GITHUB_WORKSPACE"
+            --settings /etc/claude-code/managed-settings.json --root "$GITHUB_WORKSPACE" --stand-ins "$RUNNER_TEMP/stand-ins"
           git status --porcelain > /dev/null
           # git runs after the agent from this copy, never from the checkout's own .git.
           cp -a .git "$RUNNER_TEMP/pristine.git"
           # The files there before the agent: collection drops only new empty sandbox placeholders.
-          git ls-files -z --cached --others --exclude-standard > "$RUNNER_TEMP/workspace-before.manifest"
+          # The empty stand-ins are git-ignored but there too, so the drop keeps them (AI-1417).
+          { git ls-files -z --cached --others --exclude-standard; cat "$RUNNER_TEMP/stand-ins"; } > "$RUNNER_TEMP/workspace-before.manifest"
           # The one command the sandbox check must run, unchanged (single-quoted: it expands inside
           # the sandbox). It writes facts the verify step asserts; the nonce reaches it only through
           # its environment, never the prompt.

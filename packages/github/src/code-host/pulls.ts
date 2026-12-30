@@ -474,6 +474,46 @@ export class PullsHost extends ChecksHost {
     return true;
   }
 
+  async reopenPullRequest(fullName: string, number: number, comment: string) {
+    const client = await this.repoClient(fullName);
+    if (!client) return "missing" as const;
+    const pr = await this.notFoundAsNull(() =>
+      client.octokit.request("GET /repos/{owner}/{repo}/pulls/{pull_number}", {
+        ...client.repo,
+        pull_number: number,
+      }),
+    );
+    if (!pr) return "missing" as const;
+    if (pr.data.merged) return "merged" as const;
+    if (pr.data.state === "open") return "open" as const;
+    try {
+      await client.octokit.request("PATCH /repos/{owner}/{repo}/pulls/{pull_number}", {
+        ...client.repo,
+        pull_number: number,
+        state: "open",
+      });
+    } catch (err) {
+      // GitHub refuses (422) a reopen whose head branch was deleted or whose base moved away.
+      if ((err as { status?: number }).status === 422) return "branch_missing" as const;
+      throw err;
+    }
+    // Best effort: the PR is open either way.
+    try {
+      await client.octokit.request("POST /repos/{owner}/{repo}/issues/{issue_number}/comments", {
+        ...client.repo,
+        issue_number: number,
+        body: comment,
+      });
+    } catch (err) {
+      hostLog("WARNING", "reopened PR comment failed", {
+        repo: fullName,
+        pr: number,
+        error: (err instanceof Error ? err.message : String(err)).slice(0, 300),
+      });
+    }
+    return "reopened" as const;
+  }
+
   async revertPullRequest(
     fullName: string,
     number: number,

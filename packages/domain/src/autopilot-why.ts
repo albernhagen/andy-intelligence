@@ -10,6 +10,7 @@ import type {
 import { freshBuildChoice } from "./autopilot-fresh-build";
 import { deployFixChoice } from "./autopilot-deploy-fix";
 import { evalFixChoice } from "./autopilot-eval-fix";
+import { unownedCloseChoice } from "./autopilot-unowned";
 import {
   AUTOPILOT_ASK_TEXT,
   AUTOPILOT_LIMITS,
@@ -218,6 +219,9 @@ function ticketReason(
   // AI-1181: a weekly eval score drop gets one fix build.
   const evalFix = evalFixChoice(ticket, { ...ctx, evalFixed: ctx.evalFixed ?? new Set() });
   if (evalFix) return evalFix.act ? "next_pass" : evalFix.why;
+  // AI-1413: an unowned PR whose note recommends closing it is closed; any other stays Andy's.
+  const unowned = unownedCloseChoice(ticket, ctx);
+  if (unowned) return unowned.act ? "next_pass" : unowned.why;
   const r = ticket.needsYouReason;
   if (r?.kind === "platform_failed" || (r?.kind === "task_failed" && r.failure?.platform)) {
     return "platform_fault";

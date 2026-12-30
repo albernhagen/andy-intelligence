@@ -9,10 +9,12 @@ import {
   AutopilotReviewFiling,
   AutopilotRoutine,
   AutopilotTasks,
+  AutopilotUnownedClose,
   ChangeFollowUps,
   ChangeRecords,
   isRoutineKind,
 } from "@andy/domain";
+import type { AutopilotAction } from "@andy/contracts";
 import { noReviewFindings } from "../config-proposals";
 import type { ReleaseContext, projectReads } from "./releases";
 
@@ -54,7 +56,10 @@ export function autopilotServices(c: ReadsContext) {
           ).outcome === "done"
       : null,
   );
-  const slices = { routine: autopilotRoutine, ...autopilotSlices(c) };
+  // AI-1413 (ADR-0687): Autopilot closes an unowned PR whose note recommends closing, on its pass.
+  const unownedClose =
+    autopilot && c.host ? new AutopilotUnownedClose(deps.tracker, log, c.host, now) : null;
+  const slices = { routine: autopilotRoutine, unownedClose, ...autopilotSlices(c) };
   if (autopilot && autopilotTasks) wireTicketUndo(autopilot, autopilotTasks, slices);
   const changeRecords = changeRecordServices(c);
   const autopilotDrafts = draftServices(c);
@@ -114,6 +119,7 @@ interface Slices {
   deployFix: AutopilotDeployFix | null;
   evalFix: AutopilotEvalFix | null;
   answers: AutopilotAnswers | null;
+  unownedClose: AutopilotUnownedClose | null;
 }
 
 type UndoSlice = Pick<AutopilotTasks, "putBack">;
@@ -134,6 +140,7 @@ function wireTicketUndo(
     fresh_build: s.freshBuild,
     deploy_fix_build: s.deployFix,
     eval_fix_build: s.evalFix,
+    close_unowned_pr: s.unownedClose,
   };
   autopilot.onTicketUndo((projectId, action, actor) => {
     const slice = byKind[action.kind];
@@ -215,34 +222,36 @@ function wirePass(
   },
 ) {
   const { routine, epicSync, freshBuild, deployFix, evalFix, answers, drafts, config } = s;
-  const any = [routine, drafts, epicSync, freshBuild, deployFix, evalFix, answers, config];
+  const { unownedClose } = s;
+  const any = [
+    routine,
+    drafts,
+    epicSync,
+    freshBuild,
+    deployFix,
+    evalFix,
+    answers,
+    config,
+    unownedClose,
+  ];
   if (!any.some(Boolean)) return;
+  // In order, each within what is left of the pass's budget. AI-865: an `epic_sync` flag
+  // Autopilot didn't press when raised; AI-866: a `fix_cap` flag likewise; AI-867: a
+  // `deploy_failed` flag's one fix build; AI-1181: an `eval_regressed` flag's; AI-1413: an
+  // unowned PR whose `pr_unowned` note recommends closing it; then drafts and config proposals.
+  type Pass = (projectId: string, budget: number) => Promise<AutopilotAction[]>;
+  const budgeted: Pass[] = [epicSync, freshBuild, deployFix, evalFix, unownedClose, drafts].flatMap(
+    (slice) => (slice ? [(p: string, b: number) => slice.pass(p, b)] : []),
+  );
+  if (config) budgeted.push((p, b) => config.decideConfigChanges(p, b));
   tasks?.onPass(async (projectId, budget) => {
     // AI-1015: recommended answers first, under their own caps (they spend none of `budget`);
     // a held question accepted may free the repair refine below.
     const answered = answers ? await answers.pass(projectId) : [];
     const taken = routine ? await routine.pass(projectId, budget) : [];
-    // AI-865: an `epic_sync` flag Autopilot didn't press when it was raised.
-    if (epicSync && budget - taken.length > 0) {
-      taken.push(...(await epicSync.pass(projectId, budget - taken.length)));
-    }
-    // AI-866: a `fix_cap` flag Autopilot didn't press when it was raised.
-    if (freshBuild && budget - taken.length > 0) {
-      taken.push(...(await freshBuild.pass(projectId, budget - taken.length)));
-    }
-    // AI-867: a `deploy_failed` flag's one fix build.
-    if (deployFix && budget - taken.length > 0) {
-      taken.push(...(await deployFix.pass(projectId, budget - taken.length)));
-    }
-    // AI-1181: an `eval_regressed` flag's one fix build.
-    if (evalFix && budget - taken.length > 0) {
-      taken.push(...(await evalFix.pass(projectId, budget - taken.length)));
-    }
-    if (drafts && budget - taken.length > 0) {
-      taken.push(...(await drafts.pass(projectId, budget - taken.length)));
-    }
-    if (config && budget - taken.length > 0) {
-      taken.push(...(await config.decideConfigChanges(projectId, budget - taken.length)));
+    for (const pass of budgeted) {
+      if (budget - taken.length <= 0) break;
+      taken.push(...(await pass(projectId, budget - taken.length)));
     }
     return [...answered, ...taken];
   });

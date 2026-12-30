@@ -115,7 +115,8 @@ const REASONS = {
 };
 
 /**
- * The resources a plan (`terraform show -json`) would destroy, replace or forget, one line each
+ * The drift in a plan (`terraform show -json`): each resource it would change, destroy, replace or
+ * forget (only adds are expected, AI-1337), one line each
  * naming the address, what happens and why; a live service or domain mapping is called out.
  */
 export function riskyChanges(plan) {
@@ -129,7 +130,9 @@ export function riskyChanges(plan) {
         ? "replace"
         : actions.includes("delete")
           ? "destroy"
-          : null;
+          : actions.includes("update")
+            ? "change in place"
+            : null;
     if (!what) continue;
     const live = LIVE_TYPES[rc.type] ? `, a ${LIVE_TYPES[rc.type]}` : "";
     const why = REASONS[rc.action_reason] ? ` (${REASONS[rc.action_reason]})` : "";
@@ -137,6 +140,9 @@ export function riskyChanges(plan) {
   }
   return lines;
 }
+
+/** The Terraform state bucket of a prod project (created by the cloud-run steps, AI-1337). */
+export const stateBucket = (prodProjectId) => `${prodProjectId}-tfstate`;
 
 const hasRoot = (ctx) => ctx.io.readFile(path.join(ctx.cwd, "main.tf")) !== null;
 const tail = (r) => (r.stderr || r.stdout).trim().split("\n").slice(-5).join("\n  ");
@@ -150,13 +156,27 @@ function init(ctx) {
     "-input=false",
     // A corrected project ID changes the state bucket; without this, init stops on the change.
     "-reconfigure",
-    `-backend-config=bucket=${prod}-tfstate`,
+    `-backend-config=bucket=${stateBucket(prod)}`,
   ]);
   return r.status === 0 ? null : `terraform init failed:\n  ${tail(r)}`;
 }
 
+/** The tfvars inputs each saved choice sets; the cloud-run choices only when chosen (AI-1337). */
+const FROM_CHOICES = {
+  prod_project_id: "projectId",
+  region: "region",
+  dev_project_id: "devProjectId",
+  billing_account_id: "billingAccount",
+  alert_email: "alertEmail",
+};
+
 /** The tfvars values the deploy sets from the saved choices. */
-const wanted = (ctx) => ({ prod_project_id: ctx.choices.projectId, region: ctx.choices.region });
+const wanted = (ctx) =>
+  Object.fromEntries(
+    Object.entries(FROM_CHOICES)
+      .filter(([, choice]) => ctx.choices[choice] !== undefined)
+      .map(([input, choice]) => [input, ctx.choices[choice]]),
+  );
 
 /** Writes the chosen project ID and region into tfvars, keeping every other line. */
 const tfvarsStep = {
@@ -229,7 +249,7 @@ const projectsStep = {
     `fix any other *_project_id in ${INFRA}/${TFVARS}, or create or restore the project, then run deploy again.`,
 };
 
-/** Plans, refuses anything destructive, shows the plan and applies it once Andy types yes. */
+/** Plans, refuses any change or destroy, shows the plan and applies it once Andy types yes. */
 const applyStep = {
   id: "terraform-apply",
   title: "Plan and apply the Terraform root",
@@ -261,10 +281,15 @@ const applyStep = {
       const risky = riskyChanges(json);
       if (risky.length)
         return (
-          `the plan would remove or replace these, so nothing was applied:\n  ${risky.join("\n  ")}\n` +
-          `Check ${TFVARS} and the config; if this is intended, apply it by hand (runbook project-env.md).`
+          `the plan would change, remove or replace these (drift), so nothing was applied:\n  ${risky.join("\n  ")}\n` +
+          `Check ${TFVARS} and the config; if this is intended, apply it by hand (runbook project-env.md), then run deploy again: a plan with no changes lets the later steps, such as the repo variables, run.`
         );
       io.log(ctx.run("terraform", ["show", "-no-color", PLAN_FILE]).stdout);
+      // Terraform hides alert_email (sensitive); show it and the region before Andy approves.
+      const inputs = tfvarsValues(io.readFile(path.join(ctx.cwd, TFVARS)));
+      const shownInputs = ["region", "alert_email"].filter((k) => inputs.has(k));
+      if (shownInputs.length)
+        io.log(`Inputs: ${shownInputs.map((k) => `${k} = ${inputs.get(k)}`).join(", ")}`);
       if (!io.interactive) return "no terminal to approve the plan; run deploy in a terminal.";
       const answer = await io.ask("Apply this plan? Type yes to apply: ");
       if (answer.trim() !== "yes") return "plan not approved; nothing was applied.";
