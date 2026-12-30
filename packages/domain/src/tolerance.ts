@@ -50,19 +50,29 @@ const SENSITIVE =
   /\b(secrets?|credentials?|tokens?|passwords?|api keys?|iam|permissions?|auth\w*|security|encrypt\w*|spend\w*|budgets?|billing|costs?|pric\w*|paid|merg\w*|kept paths?|protected paths?|branch protection|rulesets?|goals?|milestones?|access)\b/i;
 
 /**
- * Phrases that only order work by another ticket's merge (AI-1379): "wait for X to merge",
- * "until it has merged", "must it be merged before", "merge first". They are removed before the
- * keyword check, so a merge word left anywhere else still holds the question.
+ * Phrases that only order work by another ticket's merge (AI-1379): a ticket key as what merges,
+ * as in "wait for MEDI-275 to merge", "until MEDI-275 has merged", "MEDI-336 be merged before".
+ * They are removed before the keyword check, so a merge word left anywhere else, or one with no
+ * ticket key ("wait for review to merge", "be merged without review"), still holds the question.
  */
-const ORDERING =
-  /\b(?:wait\w*|block\w*|hold\w*)\s+(?:for|on|until)\s+[^?.\n]{0,80}?\b(?:to\s+merge|merges|merged)\b|\b(?:until|once|after)\s+[^?.\n]{0,60}?\b(?:merges|merged)\b|\b(?:has|have|is|are|be|been|was|were)\s+merged\s+(?:first|before)\b|\b(?:to\s+merge|merges?|merged)\s+(?:first|before)\b/gi;
+const KEY = String.raw`[A-Z][A-Z0-9]{0,9}-\d+`;
+const MERGES = String.raw`(?:to\s+merge|merges|(?:has\s+|have\s+|is\s+|are\s+|be\s+|been\s+)*merged)`;
+const ORDERING = new RegExp(
+  [
+    String.raw`\b(?:[Ww]ait|[Bb]lock|[Hh]old)\w*\s+(?:for|on|until)\s+${KEY}\b[^?.\n]{0,40}?\b${MERGES}(?:\s+(?:first|before))?\b`,
+    String.raw`\b(?:[Uu]ntil|[Oo]nce|[Aa]fter)\s+${KEY}\b[^?.\n]{0,40}?\b${MERGES}\b`,
+    String.raw`\b${KEY}\s+(?:must\s+)?${MERGES}(?:\s+(?:first|before))?\b`,
+  ].join("|"),
+  "g",
+);
 
 /**
  * Merge rules that hold a question even inside an ordering phrase (AI-1379): merge mode, rules,
- * queue, gate, policy, settings or checks; auto-merge; who merges.
+ * queue, gate, policy, settings or checks; auto-merge; who merges; a merge by hand, without a
+ * review or before checks pass.
  */
 const MERGE_RULES =
-  /\b(?:merge[\s-]+(?:modes?|rules?|queues?|gates?|polic(?:y|ies)|settings?|checks?|verdicts?|buttons?)|auto[\s-]?merg\w*|who\s+merges)\b/i;
+  /\b(?:merge[\s-]+(?:modes?|rules?|queues?|gates?|polic(?:y|ies)|settings?|checks?|verdicts?|buttons?)|auto[\s-]?merg\w*|who\s+merges|hand[\s-]?merg\w*|merg\w*\s+(?:it\s+|them\s+)?(?:by\s+hand|without|before\s+(?:review|checks)))\b/i;
 
 /**
  * A recommended answer that is a task for Andy, not an answer (AI-1199): "Paste the card's rows

@@ -58,6 +58,11 @@ describe("answerHold", () => {
       "Should Dependabot PRs be merged on green?",
       "Require two approvals before merging?",
       "Should the agent merge PRs itself?",
+      "Should agent PRs be merged without review?",
+      "Can the PR be merged on red CI?",
+      "Should kept-path PRs be merged by Andy only?",
+      "Should we wait for review to merge?",
+      "Should agents wait for green CI, then be allowed to merge?",
     ]) {
       expect(answerHold("direction", text)).toBe("sensitive_answer");
     }
@@ -67,7 +72,6 @@ describe("answerHold", () => {
     for (const text of [
       "Should MEDI-334 wait until MEDI-275 has merged?\nWait for MEDI-275 to merge first",
       "Must MEDI-336 be merged before MEDI-356 is built?\nWait for MEDI-336 to merge first",
-      "Which tickets store the scores, and must they merge first?\nBlock on the score-store tickets",
       "Should this ticket wait for MEDI-338 to merge and reuse its factor?",
     ]) {
       expect(answerHold("scope", text)).toBeNull();
