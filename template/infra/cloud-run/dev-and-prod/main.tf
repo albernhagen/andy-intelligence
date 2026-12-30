@@ -1,8 +1,9 @@
 # Deploy environments for this project: `cloud-run` deploy kind, `dev-and-prod` (ADR-0114; seeded
 # by the andy-intelligence baseline, AI-109: M6.22). Two environments, <app>-dev (first: deploys on
 # push to main, PR previews) and <app>-prod (promote ships dev's image digest), each with a monthly
-# budget. This file is the project's own once written: the baseline never rewrites it. Nothing in
-# CI applies it; Andy applies it locally (andy-intelligence runbook docs/runbooks/project-env.md).
+# budget. This file is the project's own once written: the baseline never rewrites it. After the
+# first local apply (andy-intelligence runbook docs/runbooks/project-env.md), terraform-apply.yml
+# applies merged changes from GitHub; risky ones wait for Andy (AI-1370, ADR-0658).
 # Real IDs go in the gitignored terraform.tfvars, never here.
 
 terraform {
@@ -70,6 +71,12 @@ module "prod" {
     project_id = var.dev_project_id
     location   = var.region
     repository = var.service_name
+  }
+
+  # terraform-apply.yml's identities (AI-1370), for both projects; the state is in prod.
+  terraform_apply = {
+    state_bucket      = "${var.prod_project_id}-tfstate"
+    other_project_ids = [var.dev_project_id]
   }
 
   depends_on = [module.dev]

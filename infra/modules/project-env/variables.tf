@@ -223,3 +223,17 @@ variable "prod_error_threshold_per_5m" {
   description = "Prod alert when the main service returns more than this many 5xx responses in 5 minutes (1 to 1000)."
   default     = 5
 }
+
+variable "terraform_apply" {
+  type = object({
+    state_bucket      = string
+    other_project_ids = optional(list(string), [])
+  })
+  description = "AI-1370: set on the one environment whose project holds the root's state (prod). Creates <service>-tf-check and <service>-tf-apply for terraform-apply.yml on main, with read and owner on this project and other_project_ids (dev, for dev-and-prod). Null: no apply identities."
+  default     = null
+
+  validation {
+    condition     = var.terraform_apply == null || can(regex("^[a-z0-9][a-z0-9._-]{1,61}[a-z0-9]$", var.terraform_apply.state_bucket))
+    error_message = "terraform_apply.state_bucket must be a bucket name, e.g. <prod project>-tfstate."
+  }
+}

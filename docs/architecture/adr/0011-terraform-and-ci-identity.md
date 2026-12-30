@@ -1,6 +1,6 @@
 ---
 title: Terraform layout and CI identity
-status: accepted, amended by 0029, 0658
+status: accepted, amended by 0029, 0658, 0670
 date: 2026-10-21
 ---
 

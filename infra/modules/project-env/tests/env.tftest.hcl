@@ -314,3 +314,48 @@ run "given_prod_alerts_off_when_planned_then_no_alert_ticket_channel" {
     error_message = "A dev environment (prod_alerts_enabled = false) must not get the alert-ticket channel."
   }
 }
+
+run "given_defaults_when_planned_then_no_apply_identities" {
+  command = plan
+
+  assert {
+    condition     = length(google_service_account.tf_apply) == 0 && length(google_service_account.tf_check) == 0
+    error_message = "Without terraform_apply the module must create no apply identities (AI-1370)."
+  }
+}
+
+run "given_terraform_apply_when_planned_then_identities_bound_to_the_apply_workflow_only" {
+  command = plan
+
+  variables {
+    terraform_apply = {
+      state_bucket      = "example-prod-000000-tfstate"
+      other_project_ids = ["example-dev-000000"]
+    }
+  }
+
+  assert {
+    condition     = google_service_account_iam_member.tf_apply_wif[0].member == "principalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/attribute.applies/yes"
+    error_message = "tf-apply must federate only through attribute.applies."
+  }
+  assert {
+    condition     = google_service_account_iam_member.tf_check_wif[0].member == "principalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github/attribute.apply_check/yes"
+    error_message = "tf-check must federate only through attribute.apply_check."
+  }
+  assert {
+    condition     = toset(keys(google_project_iam_member.tf_apply)) == toset(["example-prod-000000", "example-dev-000000"])
+    error_message = "tf-apply must be owner of this project and the other projects the root manages, nothing else."
+  }
+  assert {
+    condition     = alltrue([for g in google_project_iam_member.tf_check : !contains(["roles/owner", "roles/editor"], g.role)]) && length(google_project_iam_member.tf_check) == 8
+    error_message = "tf-check must hold the four read roles on both projects and no write role."
+  }
+  assert {
+    condition     = google_storage_bucket_iam_member.tf_check_state[0].role == "roles/storage.objectViewer" && google_storage_bucket_iam_member.tf_apply_state[0].bucket == "example-prod-000000-tfstate"
+    error_message = "tf-check reads the state; tf-apply writes it, in the named bucket."
+  }
+  assert {
+    condition     = google_iam_workload_identity_pool_provider.github.attribute_mapping["attribute.applies"] == "assertion.workflow_ref == 'example-owner/example-app/.github/workflows/terraform-apply.yml@refs/heads/main' && (assertion.sub == 'repo:example-owner/example-app:environment:apply' || assertion.sub == 'repo:example-owner@' + assertion.repository_owner_id + '/example-app@123456789:environment:apply' || assertion.sub == 'repo:example-owner/example-app:environment:apply-approval' || assertion.sub == 'repo:example-owner@' + assertion.repository_owner_id + '/example-app@123456789:environment:apply-approval') ? 'yes' : 'no'"
+    error_message = "attribute.applies must compare the whole subject in both formats, for terraform-apply.yml on main."
+  }
+}
