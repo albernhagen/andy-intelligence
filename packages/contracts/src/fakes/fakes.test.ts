@@ -20,13 +20,13 @@ import {
   InMemoryReviewFindingSource,
   InMemoryCodeHost,
   InMemoryEvaluator,
-  InMemoryExecutor,
-  InMemoryQuotaStore,
   InMemoryRunStore,
-  InMemoryWatchdogQueue,
-  InMemoryWorkTracker,
   InMemoryProjectVersions,
 } from "./index";
+import { InMemoryExecutor } from "./executor";
+import { InMemoryQuotaStore } from "./quota-store";
+import { InMemoryWatchdogQueue } from "./watchdog-queue";
+import { InMemoryWorkTracker } from "./work-tracker";
 
 workTrackerContract("in-memory", async () => new InMemoryWorkTracker());
 
