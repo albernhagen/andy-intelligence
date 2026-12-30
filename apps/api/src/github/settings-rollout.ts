@@ -28,6 +28,7 @@ import { parseRecord } from "./baseline-drift";
 import { BASELINE_REF, BASELINE_SOURCE, DATA_NOTE } from "./registration";
 import { SOURCE_NEEDS_YOU_TITLE, SOURCE_RULESET_FILE, sourceRulesetSteps } from "./source-ruleset";
 import { requiredChecks, withPinnedChecks, type Ruleset } from "./settings-checks";
+import { openUpdateVersions } from "./update-pr-version";
 import {
   limitedAnswer,
   limitedError,
@@ -94,6 +95,12 @@ const isSettingsTicket = (title: string) =>
 const CLOSED = new Set(["done", "cancelled"]);
 
 type Unfinished = { repo: string; error: string; limited?: boolean };
+
+/**
+ * An update PR at source commit `sha`; `recorded`: the version the repo's `.andy/baseline.json`
+ * records (null: none, so nothing is retired).
+ */
+type OpenedUpdate = { repo: string; sha: string; recorded: string | null };
 
 const limitedFlag = (limited: boolean | undefined) => (limited ? { limited: true } : {});
 
@@ -584,16 +591,13 @@ export class SettingsRollout {
    * closed: until the update PR merges, other PRs wait on checks only its workflows run; nothing
    * is left unrequired, so a PR that closes unmerged weakens nothing (adversarial review). A
    * project that keeps its own required checks (AI-585) is left alone. Failures go on the
-   * project's Needs-you ticket. The write is the merge's own (custom required checks go then
-   * too, unless the project keeps its rule). Returns null when it isn't a managed repo or has no
-   * recorded version. Never throws.
+   * project's Needs-you ticket, except a timeout or GitHub's API limit, which queues the
+   * project's settings retry (AI-1409; `retryUpdateOpened` runs it). The write is the merge's own
+   * (custom required checks go then too, unless the project keeps its rule). `attempt`: a queued
+   * try's number; absent when the PR just opened. Returns null when it isn't a managed repo or
+   * has no recorded version. Never throws.
    */
-  async beforeUpdateMerge(pr: {
-    repo: string;
-    sha: string;
-    /** The version the repo's `.andy/baseline.json` records; null: none, so nothing is retired. */
-    recorded: string | null;
-  }): Promise<RepoRollout | null> {
+  async beforeUpdateMerge(pr: OpenedUpdate, attempt?: number): Promise<RepoRollout | null> {
     if (pr.repo.toLowerCase() === BASELINE_SOURCE.toLowerCase()) return null;
     const recorded = pr.recorded ?? "";
     if (!/^[0-9a-f]{40}$/.test(recorded) || recorded === pr.sha) return null;
@@ -630,9 +634,23 @@ export class SettingsRollout {
       log("INFO", "retired required checks replaced", { ...pr, retired });
       return applySections(gh, pr.repo, config, ["ruleset"]);
     });
-    if (outcome.result === "applied") return outcome;
-    const ticket = (await this.needsYou(projects, label, [outcome])).get(outcome.repo) ?? null;
-    return { ...outcome, ticket };
+    // The first try's success leaves the ticket as it is: the merge's apply settles it. So does a
+    // queued try that wrote nothing: the repo's row may be another apply's, which this step
+    // didn't redo (adversarial review).
+    if (outcome.result === "applied" && (attempt === undefined || !outcome.changed?.length))
+      return outcome;
+    return this.settle(projects, label, outcome, attempt ?? 1);
+  }
+
+  /**
+   * AI-1409: a queued settings try (`attempt`) reached `repo` while its update PR on `branch` is
+   * open: the same step as when it opened, for that PR's version (`openUpdateVersions`). A write
+   * takes the repo off the Needs-you ticket (nothing to write leaves it); a timeout or GitHub's limit queues the next try.
+   * Null when nothing runs. Throws when a record can't be read (the caller retries a limited read).
+   */
+  async retryUpdateOpened(repo: string, defaultBranch: string, branch: string, attempt: number) {
+    const pr = await openUpdateVersions(this.codeHost, repo, defaultBranch, branch);
+    return pr ? this.beforeUpdateMerge({ repo, ...pr }, attempt) : null;
   }
 
   /** Settings calls limited to `repo`; no write once `stop.expired` is set. */
