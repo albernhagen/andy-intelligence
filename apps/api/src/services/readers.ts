@@ -141,6 +141,8 @@ export function baselineReads({ deps, now, host, connection, ...c }: MergeReadCo
               deps.tracker,
               BEFORE_MERGE_DEADLINE_MS,
               baselineConfigs,
+              // AI-1409: a timeout or GitHub's limit queues a retry instead of Needs-you.
+              settingsRetry,
             ).beforeUpdateMerge({ repo, sha, recorded })
         : null,
       // AI-1059: an automatic update stopped by GitHub's limit or a red main is retried once.
