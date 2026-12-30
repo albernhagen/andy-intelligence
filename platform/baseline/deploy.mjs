@@ -199,8 +199,15 @@ export async function ensureChoices(io, root, declared = CHOICES) {
       `no terminal to ask for: ${missing.map((c) => c.question).join(", ")}. Run deploy in a terminal.`,
     );
   for (const c of missing) {
-    const options = c.options ? c.options(io) : [];
-    const fallback = fallbackFor(c, io);
+    // The lists only help Andy pick; a failed gcloud call falls back to typing the value.
+    let options = [];
+    let fallback = "";
+    try {
+      options = c.options ? c.options(io) : [];
+      fallback = fallbackFor(c, io);
+    } catch (e) {
+      io.log(`Couldn't list choices for ${c.question}: ${e.message}. Type the value instead.`);
+    }
     if (options.length)
       io.log(
         `\n${c.question}, from gcloud:\n${options.map((o, i) => `  ${i + 1}. ${o.label}`).join("\n")}`,

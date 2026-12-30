@@ -282,7 +282,7 @@ const applyStep = {
       if (risky.length)
         return (
           `the plan would change, remove or replace these (drift), so nothing was applied:\n  ${risky.join("\n  ")}\n` +
-          `Check ${TFVARS} and the config; if this is intended, apply it by hand (runbook project-env.md).`
+          `Check ${TFVARS} and the config; if this is intended, apply it by hand (runbook project-env.md), then run deploy again: a plan with no changes lets the later steps, such as the repo variables, run.`
         );
       io.log(ctx.run("terraform", ["show", "-no-color", PLAN_FILE]).stdout);
       // Terraform hides alert_email (sensitive); show it and the region before Andy approves.

@@ -396,6 +396,7 @@ describe("the Terraform steps", () => {
     expect(await runSteps(TERRAFORM_STEPS, { root: ROOT, choices: CHOICES }, w.io)).toBe(1);
     expect(w.text()).toContain(named);
     expect(w.text()).toContain("nothing was applied");
+    expect(w.text()).toContain("then run deploy again");
     expect(w.calls.some((c) => c.includes("terraform apply"))).toBe(false);
     expect(w.removed).toEqual([`${INFRA}/${PLAN_FILE}`]);
   });

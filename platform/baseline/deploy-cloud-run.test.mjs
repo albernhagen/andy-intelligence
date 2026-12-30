@@ -303,9 +303,16 @@ describe("the cloud-run choices", () => {
     ]);
   });
 
-  it("GivenGcloudCannotList_WhenAsked_ThenStopsWithItsError", async () => {
-    const w = cloud({ fail: { "gcloud projects list": "auth expired" } });
-    await expect(ensureChoices(w.io, ROOT)).rejects.toThrow(/auth expired/);
+  it("GivenGcloudCannotList_WhenAsked_ThenPrintsItsErrorAndTakesATypedAnswer", async () => {
+    const w = cloud({
+      fail: { "gcloud projects list": "auth expired" },
+      answers: ["widgets-prod", BILLING, "", ""],
+    });
+    const choices = await ensureChoices(w.io, ROOT);
+    expect(choices.projectId).toBe("widgets-prod");
+    expect(choices.billingAccount).toBe(BILLING);
+    expect(w.text()).toContain("auth expired");
+    expect(w.text()).toContain("Type the value instead");
   });
 
   it("GivenAnswers_WhenPicked_ThenANumberPicksABlankTakesTheFallbackTextIsKept", () => {
