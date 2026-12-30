@@ -352,7 +352,7 @@ function packageLines(packument, now) {
 /** The package's registry document, or why there is none. */
 async function readPackument(name, fetcher) {
   try {
-    const found = await getTwice(new URL(name.replace("/", "%2f"), REGISTRY).href, fetcher);
+    const found = await getTwice(new URL(name.replaceAll("/", "%2f"), REGISTRY).href, fetcher);
     if (found === null) return { problem: "not on the npm registry" };
     if (found.name !== name) return { problem: "the registry answered another name" };
     return { found };

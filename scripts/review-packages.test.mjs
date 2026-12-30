@@ -51,7 +51,7 @@ function registry(packages, { downloads = () => new Response('{"downloads":12345
   const fetcher = async (url) => {
     asked.push(url);
     if (url.startsWith("https://api.npmjs.org/")) return downloads(url);
-    const name = url.slice("https://registry.npmjs.org/".length).replace("%2f", "/");
+    const name = url.slice("https://registry.npmjs.org/".length).replaceAll("%2f", "/");
     const found = packages[name];
     if (!found) return new Response("{}", { status: 404 });
     if (found instanceof Response) return found.clone();
