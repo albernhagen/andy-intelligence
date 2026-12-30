@@ -38,7 +38,10 @@ const sync = (over = {}) => ({
 const RUNNER_TEMP = mkdtempSync(join(tmpdir(), "checks-runner-"));
 mkdirSync(join(RUNNER_TEMP, "platform"));
 symlinkSync(join(process.cwd(), "scripts"), join(RUNNER_TEMP, "platform", "scripts"));
-const SELECTOR = "/tmp/agent/changed-checks.mjs";
+// The step writes into /tmp/agent; the test points it at its own folder. Inside an executor
+// check run /tmp/agent holds the live script running this test, which must not change (AI-1416).
+const AGENT = mkdtempSync(join(tmpdir(), "checks-agent-"));
+const SELECTOR = `${AGENT}/changed-checks.mjs`;
 const BASE = (() => {
   const repo = mkdtempSync(join(tmpdir(), "checks-repo-"));
   // A git hook's GIT_DIR would point these at the pushing repo (AI-20): commit there, move its
@@ -66,7 +69,7 @@ function prepare(checks, runnerTemp = RUNNER_TEMP) {
   const dir = mkdtempSync(join(tmpdir(), "checks-step-"));
   const script = join(dir, "step.sh");
   const output = join(dir, "output");
-  writeFileSync(script, stepScript("Prepare the checks (sync)"));
+  writeFileSync(script, stepScript("Prepare the checks (sync)").replaceAll("/tmp/agent", AGENT));
   writeFileSync(output, "");
   const res = spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", script], {
     encoding: "utf8",
@@ -88,9 +91,9 @@ function prepare(checks, runnerTemp = RUNNER_TEMP) {
 }
 
 // AI-1355: the check run's model types only this short line; the checks are in the script.
-const SCRIPT = "/tmp/agent/sync-checks.sh";
+const SCRIPT = `${AGENT}/sync-checks.sh`;
 const RUN_SCRIPT = `bash ${SCRIPT}`;
-const MARKER = 'printf "nonce=%s\\n" "$SYNC_CHECKS_NONCE" > /tmp/agent/sync-checks-passed';
+const MARKER = `printf "nonce=%s\\n" "$SYNC_CHECKS_NONCE" > ${AGENT}/sync-checks-passed`;
 
 describe("executor check commands (AI-670)", () => {
   it("GivenAProjectsCheckCommands_WhenTheContextIsRead_ThenTheyAreAnOutput", () => {
