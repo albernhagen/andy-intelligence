@@ -205,6 +205,13 @@ variable "prod_alerts_enabled" {
   default     = true
 }
 
+variable "alert_push_endpoint" {
+  type        = string
+  description = "Andy Intelligence's alert route: prod alerts also open bug tickets there (AI-1348, module project-alert-channel; prod_alerts_enabled only). null: email only. The project's alert identity must be set to output alert_identity, or pushes are refused."
+  default     = "https://ai.andybernhagen.com/alerts/incidents"
+  nullable    = true
+}
+
 variable "health_path" {
   type        = string
   description = "Path the prod uptime check expects a 2xx from."

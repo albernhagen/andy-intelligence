@@ -272,6 +272,47 @@ run "given_prod_alerts_disabled_when_planned_then_no_prod_alerts" {
   }
 }
 
+run "given_defaults_when_planned_then_prod_alerts_also_go_to_the_alert_ticket_channel" {
+  command = plan
+
+  assert {
+    condition     = length(module.alert_channel) == 1 && module.alert_channel[0].service_account_email == output.alert_identity
+    error_message = "Prod must get the alert-ticket channel by default (AI-1348), with its account as output alert_identity."
+  }
+  assert {
+    condition     = length(module.prod_alerts[0].alert_policy_names) == 2
+    error_message = "Prod keeps its uptime and 5xx alerts."
+  }
+}
+
+run "given_no_push_endpoint_when_planned_then_no_alert_ticket_channel" {
+  command = plan
+
+  variables {
+    alert_push_endpoint = null
+  }
+
+  assert {
+    condition     = length(module.alert_channel) == 0 && output.alert_identity == null
+    error_message = "alert_push_endpoint = null must create none of project-alert-channel's resources."
+  }
+  assert {
+    condition     = length(module.prod_alerts) == 1
+    error_message = "Prod alerts still go to the email channel."
+  }
+}
+
+run "given_prod_alerts_off_when_planned_then_no_alert_ticket_channel" {
+  command = plan
+
+  variables {
+    prod_alerts_enabled = false
+  }
+
+  assert {
+    condition     = length(module.alert_channel) == 0 && output.alert_identity == null
+    error_message = "A dev environment (prod_alerts_enabled = false) must not get the alert-ticket channel."
+
 run "given_defaults_when_planned_then_no_apply_identities" {
   command = plan
 
