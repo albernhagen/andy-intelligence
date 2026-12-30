@@ -221,8 +221,23 @@ describe("needsYouReasonOf", () => {
 
   it("GivenAFixLeavingReviewFindingsOpen_WhenStored_ThenCountAndPrLink", () => {
     const r = needsYouReasonOf(fix({}), "task_failed", "I answered the findings.", new Date(AT));
-    expect(r.reason).toContain("2 review checks");
+    expect(r.reason).toContain("2 failing review checks");
     expect(r.reason).toContain("https://github.com/o/r/pull/7");
+  });
+
+  it("GivenAFixWithItsOwnReason_WhenStored_ThenThatReasonNotTheReviewCount", () => {
+    const f = fix({
+      fixRun: {
+        pullRequest: "https://github.com/o/r/pull/7",
+        number: 7,
+        checks: ["adversarial-review"],
+        outcome: "not_fixed",
+        reason: "cannot push: branch protected",
+      } as unknown as Run["fixRun"],
+    });
+    expect(needsYouReasonOf(f, "task_failed", "summary line", new Date(AT)).reason).toBe(
+      "cannot push: branch protected",
+    );
   });
 
   it("GivenAFixWithNoCauseOrOpenReview_WhenStored_ThenTheFirstLine", () => {

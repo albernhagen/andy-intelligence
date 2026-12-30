@@ -688,10 +688,12 @@ function fixFailureWords(run: Partial<Pick<Run, "failure" | "fixRun">>): string 
   }
   const fix = run.fixRun;
   if (!fix || fix.outcome === "fixed" || fix.outcome === "answered") return null;
+  // The task's own recorded reason says what stopped it; the count below only says what it was for.
+  if (fix.reason && fix.reason.trim() !== "") return fix.reason;
   const open = fix.checks.filter((c) => REVIEW_CHECKS.includes(c)).length;
   if (open === 0) return null;
-  const checks = open === 1 ? "1 review check" : `${open} review checks`;
-  return `The fix task left ${checks} with findings still open: read them on the PR (${fix.pullRequest}).`;
+  const checks = open === 1 ? "1 failing review check" : `${open} failing review checks`;
+  return `The fix task was started for ${checks} and didn't finish: read the findings on the PR (${fix.pullRequest}).`;
 }
 
 /**
