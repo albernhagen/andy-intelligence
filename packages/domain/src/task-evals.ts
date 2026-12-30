@@ -610,6 +610,7 @@ export function resultOf(c: TaskEvalCaseResult, task: Run): TaskEvalCaseResult {
   return {
     ...c,
     state: passed ? "passed" : "failed",
+    modelVersion: task.modelVersion,
     costUsd: task.costUsd,
     turns: task.usage?.turns ?? null,
     seconds: secondsOf(task),

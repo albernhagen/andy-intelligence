@@ -342,8 +342,13 @@ export const TaskEvalCaseResult = z.object({
   runId: Id.nullable(),
   /** The project's id, once its task started (the agent task page's path). */
   projectId: Id.nullable(),
-  /** The model the task ran on (`route.model`), once started. */
+  /**
+   * The route's model (`route.model`, a family name such as `opus`), once started. The baseline
+   * key matches on it (`routeKey`), so a new version is still compared with the one before.
+   */
   model: z.string().max(100).nullable(),
+  /** AI-1422: the exact version the task ran (`Run.modelVersion`), once it ended. */
+  modelVersion: z.string().max(100).nullable().default(null),
   effort: z.string().max(20).nullable(),
   /** At API prices: the subscription spends no money (`costIsEstimate`). */
   costUsd: z.number().nonnegative().nullable(),

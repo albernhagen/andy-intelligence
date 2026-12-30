@@ -31,6 +31,7 @@ export function newEvalRun(
       runId: null,
       projectId: null,
       model: null,
+      modelVersion: null,
       effort: null,
       costUsd: null,
       turns: null,
