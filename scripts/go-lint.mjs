@@ -29,9 +29,12 @@ export const BUILD_TIMEOUT_MS = 5 * 60 * 1000;
  */
 export function pickBase({ parents, fork }) {
   const shas = (parents ?? "").trim().split(/\s+/).filter(Boolean);
-  if (shas.length === 3) return shas[1];
   const head = shas[0] ?? null;
-  return fork && fork !== head ? fork : head;
+  // The fork point first: a branch's own "merge main" commit also has two parents, and its first
+  // is the branch, not main (AI-1416). CI's PR merge commit has no origin branch to fork from.
+  if (fork && fork !== head) return fork;
+  if (shas.length === 3) return shas[1];
+  return head;
 }
 
 /** The toolchain name from `go env GOVERSION` (`go1.24.1`), or null for a dev or odd build. */

@@ -1,6 +1,11 @@
 import { expect, type Page } from "@playwright/test";
 import { test } from "./test";
-import type { BaselineConfigItem, BaselineConfigView, ConfigChange } from "@andy/contracts";
+import type {
+  BaselineConfigItem,
+  BaselineConfigView,
+  ConfigChange,
+  ProjectBaselineStatus,
+} from "@andy/contracts";
 
 /**
  * AI-586: Project settings → Platform files config table. Setting an item off asks for a reason, the
@@ -273,3 +278,53 @@ test("platform files configuration: a project adds and removes its own required 
   await list.getByRole("button", { name: "Remove check-go" }).click();
   await expect(table.getByText(/None: only the platform's checks must pass/)).toBeVisible();
 });
+
+for (const phone of [false, true]) {
+  test(`platform files: the settings ticket's link opens with Apply settings in view (${phone ? "phone" : "desktop"})`, async ({
+    page,
+  }) => {
+    // AI-1408: the "settings not applied" ticket links to #baseline; its button must be in view.
+    if (phone) await page.setViewportSize({ width: 390, height: 844 });
+    await mockBaseline(page);
+    const repo = "albernhagen/ops";
+    const status: ProjectBaselineStatus = {
+      connected: true,
+      cli: "npx -y github:albernhagen/andy-intelligence files <repo> --ref <sha>",
+      catchUps: [],
+      catchUpError: null,
+      settingsTicket: {
+        key: "OPS-9",
+        repos: [{ repo, reason: "not done within 3 s (applying platform files abc1234)" }],
+      },
+      repos: [
+        {
+          repo,
+          state: "read",
+          record: { version: "a".repeat(40), updated: "2026-12-29", deployKind: null },
+          latest: "a".repeat(40),
+          upToDate: true,
+          behind: false,
+          drift: [],
+          deviations: [],
+          missingChecks: [],
+          appFixable: 0,
+          openPr: null,
+          readAt: "2026-12-30T00:00:00.000Z",
+        },
+      ],
+    };
+    await page.route(/\/api\/projects\/ops\/baseline(\?.*)?$/, (route) =>
+      route.fulfill({ json: status }),
+    );
+    await page.goto("/p/ops/settings#baseline");
+    const panel = page.getByRole("region", { name: "GitHub settings not applied" });
+    await expect(panel.getByText(/not done within 3 s/)).toBeVisible();
+    await expect(panel.getByRole("link", { name: /OPS-9/ })).toBeVisible();
+    await expect(panel.getByRole("button", { name: "Apply settings" })).toBeInViewport();
+    // The configuration table comes after the status.
+    const table = page.getByRole("region", { name: "Platform files configuration" });
+    await expect(table).toBeVisible();
+    const [panelBox, tableBox] = await Promise.all([panel.boundingBox(), table.boundingBox()]);
+    expect(panelBox!.y).toBeLessThan(tableBox!.y);
+  });
+}

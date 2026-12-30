@@ -7,7 +7,7 @@ import {
   type Project,
   type QueuedCheck,
 } from "@andy/contracts";
-import { parseReleaseNote } from "@andy/domain";
+import { parseReleaseNote, systemReasonOf } from "@andy/domain";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderFiles, type Manifest } from "../../../../platform/baseline/files.mjs";
 import { pathsToRead } from "../../../../platform/baseline/plan.mjs";
@@ -19,6 +19,7 @@ import {
 } from "./baseline-drift";
 import { autoUpdateStart } from "./baseline-update";
 import { BASELINE_SOURCE } from "./registration";
+import { NEEDS_YOU_TITLE, settingsTicketBody } from "./settings-ticket";
 import { liveMainRed } from "./update-failures";
 
 const ROOT = new URL("../../../../", import.meta.url);
@@ -102,6 +103,33 @@ describe("BaselineDriftService", () => {
     expect(byPath.get(".github/workflows/ci.yml")).toMatchObject({ kind: "missing", fixer: "app" });
     expect(byPath.get(".claude/settings.json")).toMatchObject({ fixer: "app" });
     expect(s.appFixable).toBe(s.drift.length);
+  });
+
+  it("GivenAnOpenSettingsTicket_WhenRead_ThenItsKeyAndEachRepoWithItsReasonAreReturned", async () => {
+    // AI-1408: the page leads with this ticket and Apply settings.
+    expect((await service.read(project.id)).settingsTicket).toBeNull();
+    const ticket = await tracker.createTicket(
+      project.id,
+      {
+        title: NEEDS_YOU_TITLE,
+        type: "chore",
+        body: settingsTicketBody(project.id, [{ repo: TARGET, reason: "HTTP 403 (applying v1)" }]),
+        needsAttention: true,
+        needsYouReason: systemReasonOf("todo", "Settings not applied.", now),
+      },
+      "system",
+    );
+    expect((await service.read(project.id)).settingsTicket).toEqual({
+      key: ticket.key,
+      repos: [{ repo: TARGET, reason: "HTTP 403 (applying v1)" }],
+    });
+    await tracker.updateTicket(
+      project.id,
+      ticket.id,
+      { stage: { to: "done", forced: true, reason: null } },
+      "system",
+    );
+    expect((await service.read(project.id)).settingsTicket).toBeNull();
   });
 
   it("GivenAnUpdateMerged_WhenRead_ThenNothingDriftsAndTheRecordIsCurrent", async () => {

@@ -9,6 +9,7 @@ import {
   type EventActor,
   type Project,
   type ProposedPullRequest,
+  type SettingsTicketView,
   type UpdateFailureCause,
   type WorkTracker,
 } from "@andy/contracts";
@@ -50,6 +51,7 @@ import {
 } from "./baseline-update";
 import { BASELINE_REF, BASELINE_SOURCE, MAX_SOURCE_READS, MAX_TARGET_READS } from "./registration";
 import { limitedError } from "./settings-retry";
+import { openSettingsTicket } from "./settings-ticket";
 import { UpdateFailures, type UpdateRetryDeps } from "./update-failures";
 
 export { diffUrl, parseRecord } from "./baseline-update";
@@ -195,11 +197,18 @@ export class BaselineDriftService {
     const project = await this.tracker.getProject(projectId);
     if (!project) throw notFound("project", projectId);
     const cli = `${BASELINE_CLI} files <repo> --ref <sha>${deployFlags(project)}`;
-    if (!this.codeHost) {
-      return { connected: false, repos: [], cli, catchUps: [], catchUpError: null };
-    }
+    if (!this.codeHost)
+      return {
+        connected: false,
+        repos: [],
+        cli,
+        catchUps: [],
+        catchUpError: null,
+        settingsTicket: null,
+      };
     const sourceSha = await this.sourceSha();
     const catchUps = this.catchUpsOf(projectId);
+    const settingsTicket = this.settingsTicketOf(projectId);
     // Without the config the drift would count kept files: each repo shows the error instead.
     let config: BaselineConfig | null = null;
     let configError: string | null = null;
@@ -226,7 +235,22 @@ export class BaselineDriftService {
     );
     // AI-1059: a failed automatic update's cause, for the rollout row.
     const withFailures = repos.map((r) => this.failures.withFailure(r, sourceSha));
-    return { connected: true, repos: withFailures, cli, ...(await catchUps) };
+    const [listed, ticket] = await Promise.all([catchUps, settingsTicket]);
+    return { connected: true, repos: withFailures, cli, ...listed, settingsTicket: ticket };
+  }
+
+  /**
+   * AI-1408: the project's open "settings not applied" Needs-you ticket and the repos it names,
+   * so the page shows it first with Apply settings. Read on every view (one ticket list, this
+   * project's own); a failed read is logged and shows no ticket, never a failed page.
+   */
+  private async settingsTicketOf(projectId: string): Promise<SettingsTicketView | null> {
+    try {
+      return await openSettingsTicket(this.tracker, projectId);
+    } catch (err) {
+      log("WARNING", "settings ticket read failed", { projectId, error: errorText(err) });
+      return null;
+    }
   }
 
   /**

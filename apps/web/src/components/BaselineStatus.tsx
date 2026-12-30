@@ -1,4 +1,10 @@
-import type { BaselineDrift, BaselineRepoStatus, CatchUpView } from "@andy/contracts";
+import type {
+  BaselineDrift,
+  BaselineRepoStatus,
+  BaselineSettingsResult,
+  CatchUpView,
+  SettingsTicketView,
+} from "@andy/contracts";
 import { Link } from "@tanstack/react-router";
 import { Badge } from "@/components/ui/badge";
 import { ActionButton } from "@/components/ui/action-button";
@@ -30,6 +36,8 @@ const KIND_TEXT: Record<BaselineDrift["kind"], string> = {
  * Project settings → Platform files (AI-496): each repo's recorded baseline version, its drift from the
  * baseline at the source's main, and Open update PR (the App writes what it may; workflows and
  * agent settings get the CLI command). MCP: `baseline_status`, `open_baseline_update`.
+ * AI-1408: an open "settings not applied" ticket leads, with Apply settings as the primary button;
+ * each repo's card then has two labelled parts, Files and GitHub settings, each with its action.
  */
 export function BaselineStatus({ projectId }: { projectId: string }) {
   const status = useBaselineStatus(projectId);
@@ -43,15 +51,17 @@ export function BaselineStatus({ projectId }: { projectId: string }) {
         onRetry={() => void status.refetch()}
       />
     );
-  const { connected, repos, cli, catchUps, catchUpError } = status.data;
+  const { connected, repos, cli, catchUps, catchUpError, settingsTicket } = status.data;
   if (!connected)
     return (
       <p className="text-sm text-muted-foreground">Connect GitHub to read the platform files.</p>
     );
   if (repos.length === 0)
     return <p className="text-sm text-muted-foreground">This project has no repos.</p>;
+  const onTicket = new Set(settingsTicket?.repos.map((r) => r.repo.toLowerCase()) ?? []);
   return (
     <section aria-label="Platform files" className="space-y-3">
+      <SettingsNotApplied projectId={projectId} ticket={settingsTicket} repos={repos} />
       <div className="flex flex-wrap items-center gap-2">
         <ActionButton
           mutation={recheck}
@@ -64,7 +74,13 @@ export function BaselineStatus({ projectId }: { projectId: string }) {
         </ActionButton>
       </div>
       {repos.map((r) => (
-        <RepoBaseline key={r.repo} projectId={projectId} status={r} cli={cli} />
+        <RepoBaseline
+          key={r.repo}
+          projectId={projectId}
+          status={r}
+          cli={cli}
+          onTicket={onTicket.has(r.repo.toLowerCase())}
+        />
       ))}
       <CatchUps projectId={projectId} catchUps={catchUps} error={catchUpError} />
     </section>
@@ -75,10 +91,13 @@ function RepoBaseline({
   projectId,
   status,
   cli,
+  onTicket,
 }: {
   projectId: string;
   status: BaselineRepoStatus;
   cli: string;
+  /** The repo is on the open "settings not applied" ticket: its Apply settings leads the page. */
+  onTicket: boolean;
 }) {
   const update = useOpenBaselineUpdate(projectId);
   // AI-1057: the source repo's row is where its changes reach the managed projects.
@@ -109,134 +128,160 @@ function RepoBaseline({
   }
   const { record, drift, deviations } = status;
   const forCli = drift.filter((d) => d.fixer === "cli");
+  const openPr = status.openPr?.current ? status.openPr : null;
   return (
-    <div className="space-y-2 rounded-md border border-border px-3 py-2 text-sm">
-      <div className="flex flex-wrap items-baseline gap-2">
+    <div className="space-y-3 rounded-md border border-border px-3 py-2 text-sm">
+      <div className="space-y-0.5">
         <h4 className="font-medium">{status.repo}</h4>
-        {status.upToDate ? (
-          <Badge variant="success">Up to date</Badge>
-        ) : (
-          <Badge variant="attention">
-            {drift.length} {drift.length === 1 ? "file differs" : "files differ"}
-          </Badge>
-        )}
-      </div>
-      <p className="text-xs text-muted-foreground">
-        Version {short(record?.version ?? null)}
-        {record?.updated ? ` (${dateOnly(record.updated)})` : ""}
-        {record === null ? ": no .andy/baseline.json" : ""} · platform files at main{" "}
-        {short(status.latest)}
-        {status.behind ? " (newer)" : ""} · checked {dateTime(status.readAt)}
-      </p>
-      {drift.length > 0 && (
-        <ul
-          aria-label={`${status.repo} out-of-date platform files`}
-          className="divide-y divide-border"
-        >
-          {drift.map((d) => (
-            <li key={`${d.path}:${d.kind}`} className="flex flex-wrap items-baseline gap-2 py-1">
-              <Badge variant="default">{KIND_TEXT[d.kind]}</Badge>
-              <code className="break-all text-xs">{d.path}</code>
-              <span className="text-xs text-muted-foreground">
-                {d.note} · {d.fixer === "app" ? "update PR" : "CLI"}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-      {deviations.length > 0 && (
-        <ul aria-label={`${status.repo} deviations`} className="divide-y divide-border">
-          {deviations.map((d) => (
-            <li key={d.path} className="flex flex-wrap items-baseline gap-2 py-1">
-              <Badge variant="default">{d.state === "off" ? "Off" : "Kept local"}</Badge>
-              <code className="break-all text-xs">{d.path}</code>
-              {d.reason && (
-                <Markdown className="text-xs text-muted-foreground">{d.reason}</Markdown>
-              )}
-              {d.baselineMoved && (
-                <span className="text-xs">
-                  <Badge variant="attention">Platform files changed since you kept yours</Badge>{" "}
-                  {d.diffUrl && (
-                    <a className="underline" href={d.diffUrl} target="_blank" rel="noreferrer">
-                      See the platform files' changes
-                    </a>
-                  )}
-                </span>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-      {status.openPr?.current && !update.data && (
-        <p className="text-sm">
-          <a
-            className="font-medium underline"
-            href={status.openPr.url}
-            target="_blank"
-            rel="noreferrer"
-          >
-            Review and merge PR #{status.openPr.number}
-          </a>{" "}
-          <span className="text-xs text-muted-foreground">
-            The open update PR: merging it brings these files up to date.
-          </span>
-        </p>
-      )}
-      {status.appFixable > 0 && !status.openPr?.current && (
-        <div className="flex flex-wrap items-center gap-2">
-          <ActionButton
-            mutation={update}
-            variables={status.repo}
-            pending="Opening…"
-            done={false}
-            size="sm"
-            disabled={update.isSuccess}
-          >
-            Open update PR
-          </ActionButton>
-          {update.data && (
-            <a
-              className="text-xs underline"
-              href={update.data.url}
-              target="_blank"
-              rel="noreferrer"
-            >
-              PR #{update.data.number} opened ({update.data.files.length} files)
-            </a>
-          )}
-          {status.openPr && !update.data && (
-            <a
-              className="text-xs underline"
-              href={status.openPr.url}
-              target="_blank"
-              rel="noreferrer"
-            >
-              PR #{status.openPr.number} is open but doesn't hold this version
-            </a>
-          )}
-          <span className="text-xs text-muted-foreground">
-            The App also opens this PR on its own after each platform files change, one at a time.
-            Because the App wrote it, GitHub asks for your approval as code owner: approve it, then
-            merge.
-          </span>
-        </div>
-      )}
-      {forCli.length > 0 && (
         <p className="text-xs text-muted-foreground">
-          The App can't write these. With your <code>gh</code> login:{" "}
-          <code className="break-all">
-            {cli.replace("<repo>", status.repo).replace("<sha>", status.latest)}
-          </code>
+          Version {short(record?.version ?? null)}
+          {record?.updated ? ` (${dateOnly(record.updated)})` : ""}
+          {record === null ? ": no .andy/baseline.json" : ""} · platform files at main{" "}
+          {short(status.latest)}
+          {status.behind ? " (newer)" : ""} · checked {dateTime(status.readAt)}
         </p>
-      )}
-      {record && (
-        <ApplySettings
-          projectId={projectId}
-          repo={status.repo}
-          differ={drift.length}
-          openPr={status.openPr?.current ? status.openPr : null}
-        />
-      )}
+      </div>
+      <section aria-label={`${status.repo} files`} className="space-y-2">
+        <div className="flex flex-wrap items-baseline gap-2">
+          <h5 className="heading-group">Files</h5>
+          {status.upToDate ? (
+            <Badge variant="success">Up to date</Badge>
+          ) : (
+            <Badge variant="attention">
+              {drift.length} {drift.length === 1 ? "file differs" : "files differ"}
+            </Badge>
+          )}
+        </div>
+        <p className="text-xs text-muted-foreground">
+          Merging an update PR changes this repo's files to match the platform's. It doesn't change
+          GitHub settings.
+        </p>
+        {drift.length > 0 && (
+          <ul
+            aria-label={`${status.repo} out-of-date platform files`}
+            className="divide-y divide-border"
+          >
+            {drift.map((d) => (
+              <li key={`${d.path}:${d.kind}`} className="flex flex-wrap items-baseline gap-2 py-1">
+                <Badge variant="default">{KIND_TEXT[d.kind]}</Badge>
+                <code className="break-all text-xs">{d.path}</code>
+                <span className="text-xs text-muted-foreground">
+                  {d.note} · {d.fixer === "app" ? "update PR" : "CLI"}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {deviations.length > 0 && (
+          <ul aria-label={`${status.repo} deviations`} className="divide-y divide-border">
+            {deviations.map((d) => (
+              <li key={d.path} className="flex flex-wrap items-baseline gap-2 py-1">
+                <Badge variant="default">{d.state === "off" ? "Off" : "Kept local"}</Badge>
+                <code className="break-all text-xs">{d.path}</code>
+                {d.reason && (
+                  <Markdown className="text-xs text-muted-foreground">{d.reason}</Markdown>
+                )}
+                {d.baselineMoved && (
+                  <span className="text-xs">
+                    <Badge variant="attention">Platform files changed since you kept yours</Badge>{" "}
+                    {d.diffUrl && (
+                      <a className="underline" href={d.diffUrl} target="_blank" rel="noreferrer">
+                        See the platform files' changes
+                      </a>
+                    )}
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        {openPr && !update.data && (
+          <p className="text-sm">
+            <a className="font-medium underline" href={openPr.url} target="_blank" rel="noreferrer">
+              Review and merge PR #{openPr.number}
+            </a>{" "}
+            <span className="text-xs text-muted-foreground">
+              The open update PR: merging it brings these files up to date.
+            </span>
+          </p>
+        )}
+        {status.appFixable > 0 && !openPr && (
+          <div className="flex flex-wrap items-center gap-2">
+            <ActionButton
+              mutation={update}
+              variables={status.repo}
+              pending="Opening…"
+              done={false}
+              size="sm"
+              variant="outline"
+              disabled={update.isSuccess}
+            >
+              Open update PR
+            </ActionButton>
+            {update.data && (
+              <a
+                className="text-xs underline"
+                href={update.data.url}
+                target="_blank"
+                rel="noreferrer"
+              >
+                PR #{update.data.number} opened ({update.data.files.length} files)
+              </a>
+            )}
+            {status.openPr && !update.data && (
+              <a
+                className="text-xs underline"
+                href={status.openPr.url}
+                target="_blank"
+                rel="noreferrer"
+              >
+                PR #{status.openPr.number} is open but doesn't hold this version
+              </a>
+            )}
+            <span className="text-xs text-muted-foreground">
+              The App also opens this PR on its own after each platform files change, one at a time.
+              Because the App wrote it, GitHub asks for your approval as code owner: approve it,
+              then merge.
+            </span>
+          </div>
+        )}
+        {forCli.length > 0 && (
+          <p className="text-xs text-muted-foreground">
+            The App can't write these. With your <code>gh</code> login:{" "}
+            <code className="break-all">
+              {cli.replace("<repo>", status.repo).replace("<sha>", status.latest)}
+            </code>
+          </p>
+        )}
+      </section>
+      <section aria-label={`${status.repo} GitHub settings`} className="space-y-2">
+        <div className="flex flex-wrap items-baseline gap-2">
+          <h5 className="heading-group">GitHub settings</h5>
+          {onTicket && <Badge variant="attention">Not applied</Badge>}
+        </div>
+        <p className="text-xs text-muted-foreground">
+          Apply settings changes this repo's GitHub settings (ruleset, required checks, labels,
+          security, Actions) to match the version it records. It runs on its own when an update PR
+          merges, and never changes files.
+        </p>
+        {onTicket ? (
+          <p className="text-xs">
+            The last apply didn't finish: the reason and Apply settings are at the top of this page.
+          </p>
+        ) : record ? (
+          <ApplySettings
+            projectId={projectId}
+            repo={status.repo}
+            differ={drift.length}
+            openPr={openPr}
+          />
+        ) : (
+          <p className="text-xs text-muted-foreground">
+            Nothing to apply yet: the repo records no platform files version. Merging its update PR
+            records one.
+          </p>
+        )}
+      </section>
     </div>
   );
 }
@@ -248,12 +293,89 @@ const APPLY_TEXT = {
   timed_out: "Not applied in time",
 } as const;
 
+/** The "settings not applied" ticket's title, as the API writes it. */
+const SETTINGS_TICKET_TITLE = "Platform GitHub settings not applied";
+
+/**
+ * AI-1408: the open "settings not applied" Needs-you ticket, first on the page: each repo it names
+ * with Apply settings as the primary button and the last reason. Its ticket link opens the page
+ * here. It stays after an apply clears the ticket, so the result is still read where Andy pressed.
+ */
+function SettingsNotApplied({
+  projectId,
+  ticket,
+  repos,
+}: {
+  projectId: string;
+  ticket: SettingsTicketView | null;
+  repos: BaselineRepoStatus[];
+}) {
+  const apply = useApplyBaselineSettings(projectId);
+  const out = apply.data;
+  if (!ticket && !out) return null;
+  const read = (repo: string) =>
+    repos.find(
+      (r): r is Extract<BaselineRepoStatus, { state: "read" }> =>
+        r.state === "read" && r.repo.toLowerCase() === repo.toLowerCase(),
+    );
+  const outRepo = out ? read(out.repo) : undefined;
+  return (
+    <section
+      aria-label="GitHub settings not applied"
+      className="space-y-2 rounded-md border border-attention/60 bg-attention/10 px-3 py-2 text-sm"
+    >
+      <h4 className="font-medium">
+        {ticket ? "GitHub settings not applied" : "GitHub settings applied"}
+      </h4>
+      {ticket && (
+        <>
+          <p className="text-xs">
+            The App couldn't apply the platform's GitHub settings to{" "}
+            {ticket.repos.length === 1 ? "this repo" : "these repos"}. Press Apply settings to try
+            again; it changes GitHub settings only, never files.{" "}
+            <TicketKey ticketKey={ticket.key} projectId={projectId} title={SETTINGS_TICKET_TITLE} />{" "}
+            closes once every repo is applied.
+          </p>
+          <ul aria-label="Repos with settings not applied" className="divide-y divide-border">
+            {ticket.repos.map((r, i) => (
+              <li key={r.repo} className="space-y-1 py-1.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-medium">{r.repo}</span>
+                  <ActionButton
+                    mutation={apply}
+                    variables={r.repo}
+                    pending="Applying…"
+                    done={false}
+                    size="sm"
+                    variant={i === 0 ? "default" : "outline"}
+                  >
+                    Apply settings
+                  </ActionButton>
+                </div>
+                <p className="break-words text-xs text-muted-foreground">
+                  {r.reason ?? "No reason recorded."}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {out && (
+        <ApplyResult
+          projectId={projectId}
+          out={out}
+          differ={outRepo?.drift.length ?? 0}
+          openPr={outRepo?.openPr?.current ? outRepo.openPr : null}
+        />
+      )}
+    </section>
+  );
+}
+
 /**
  * Apply settings (AI-694): the App applies the platform GitHub settings (ruleset and required
  * checks included) for the version this repo records. The same apply runs when an update PR
- * merges; this retries one that couldn't finish, and clears its Needs-you ticket. AI-705: it
- * says what it wrote, the required checks now, the ticket it closed, and that files are the
- * update PR's job, so a card whose file list doesn't change doesn't look like nothing happened.
+ * merges; this retries one that couldn't finish, and clears its Needs-you ticket.
  */
 function ApplySettings({
   projectId,
@@ -268,12 +390,6 @@ function ApplySettings({
   openPr: { number: number; url: string } | null;
 }) {
   const apply = useApplyBaselineSettings(projectId);
-  const out = apply.data;
-  const prLink = openPr && (
-    <a className="underline" href={openPr.url} target="_blank" rel="noreferrer">
-      PR #{openPr.number}
-    </a>
-  );
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
@@ -288,65 +404,89 @@ function ApplySettings({
           Apply settings
         </ActionButton>
       </div>
-      <p className="text-xs text-muted-foreground">
-        Applies this repo's GitHub settings (ruleset, required checks, labels, security, Actions)
-        for the version it records. It runs on its own when an update PR merges; use it when that
-        apply didn't finish. It never changes files
-        {differ > 0 && openPr ? (
-          <>: the files above clear when {prLink} merges.</>
-        ) : differ > 0 ? (
-          <>: the files above clear when an update PR merges.</>
-        ) : (
-          "."
-        )}
+      {apply.data && (
+        <ApplyResult projectId={projectId} out={apply.data} differ={differ} openPr={openPr} />
+      )}
+    </div>
+  );
+}
+
+/**
+ * AI-705: what Apply settings did: what it wrote, the required checks now, the ticket it closed,
+ * and that files are the update PR's job, so a card whose file list doesn't change doesn't look
+ * like nothing happened.
+ */
+function ApplyResult({
+  projectId,
+  out,
+  differ,
+  openPr,
+}: {
+  projectId: string;
+  out: BaselineSettingsResult;
+  differ: number;
+  openPr: { number: number; url: string } | null;
+}) {
+  return (
+    <div
+      role="status"
+      aria-label={`${out.repo} Apply settings result`}
+      className="space-y-1 rounded-md border border-border bg-muted/40 px-3 py-2 text-xs"
+    >
+      <p className={out.result === "applied" ? "font-medium" : "font-medium text-destructive"}>
+        {out.repo}: {APPLY_TEXT[out.result]}
+        {out.error ? `: ${out.error}` : ""}
+        {out.result === "applied" && out.changed.length === 0
+          ? ": they already matched, nothing changed."
+          : out.result === "applied"
+            ? `: ${out.changed.join(", ")}.`
+            : ""}
       </p>
-      {out && (
-        <div
-          role="status"
-          aria-label={`${repo} Apply settings result`}
-          className="space-y-1 rounded-md border border-border bg-muted/40 px-3 py-2 text-xs"
-        >
-          <p className={out.result === "applied" ? "font-medium" : "font-medium text-destructive"}>
-            {APPLY_TEXT[out.result]}
-            {out.error ? `: ${out.error}` : ""}
-            {out.result === "applied" && out.changed.length === 0
-              ? ": they already matched, nothing changed."
-              : out.result === "applied"
-                ? `: ${out.changed.join(", ")}.`
-                : ""}
-          </p>
-          {out.requiredChecks && (
-            <p>
-              Required checks now:{" "}
-              {out.requiredChecks.length === 0
-                ? "none"
-                : out.requiredChecks.map((c, i) => (
-                    <span key={c}>
-                      {i > 0 && ", "}
-                      <code>{c}</code>
-                    </span>
-                  ))}
-            </p>
+      {out.requiredChecks && (
+        <p>
+          Required checks now:{" "}
+          {out.requiredChecks.length === 0
+            ? "none"
+            : out.requiredChecks.map((c, i) => (
+                <span key={c}>
+                  {i > 0 && ", "}
+                  <code>{c}</code>
+                </span>
+              ))}
+        </p>
+      )}
+      {out.closedTicket && (
+        <p>
+          Closed{" "}
+          <TicketKey
+            ticketKey={out.closedTicket}
+            projectId={projectId}
+            title={SETTINGS_TICKET_TITLE}
+          />
+          .
+        </p>
+      )}
+      {out.ticket && (
+        <p>
+          The reason is on <TicketKey ticketKey={out.ticket} projectId={projectId} />.
+        </p>
+      )}
+      {differ > 0 && (
+        <p className="text-muted-foreground">
+          {differ} {differ === 1 ? "file still differs" : "files still differ"}: settings don't
+          change files.{" "}
+          {openPr ? (
+            <>
+              Merge{" "}
+              <a className="underline" href={openPr.url} target="_blank" rel="noreferrer">
+                PR #{openPr.number}
+              </a>{" "}
+              to bring them up to date.
+            </>
+          ) : (
+            "Use Open update PR in this repo's Files part."
           )}
-          {out.closedTicket && (
-            <p>
-              Closed <TicketKey ticketKey={out.closedTicket} projectId={projectId} />: Platform
-              GitHub settings not applied.
-            </p>
-          )}
-          {out.ticket && (
-            <p>
-              The reason is on <TicketKey ticketKey={out.ticket} projectId={projectId} />.
-            </p>
-          )}
-          {differ > 0 && (
-            <p className="text-muted-foreground">
-              {differ} {differ === 1 ? "file still differs" : "files still differ"}: settings don't
-              change files.{" "}
-              {openPr ? <>Merge {prLink} to bring them up to date.</> : "Open an update PR above."}
-            </p>
-          )}
-        </div>
+        </p>
       )}
     </div>
   );

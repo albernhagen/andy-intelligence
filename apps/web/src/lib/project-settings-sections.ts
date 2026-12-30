@@ -16,7 +16,7 @@ export const PROJECT_SETTINGS_SECTIONS = [
   {
     id: "baseline",
     title: "Platform files",
-    what: "Each platform file and rule followed, off or kept local (with why), and each repo's version and out-of-date files.",
+    what: "Each repo's files and GitHub settings and how to fix them, then each platform file and rule followed, off or kept local.",
   },
   { id: "logo", title: "Logo", what: "The mark shown wherever this project is named." },
   {

@@ -119,6 +119,17 @@ export const BaselineRepoStatus = z.discriminatedUnion("state", [
 ]);
 export type BaselineRepoStatus = z.infer<typeof BaselineRepoStatus>;
 
+/**
+ * AI-1408: the project's open "Platform GitHub settings not applied" Needs-you ticket, with each
+ * repo it names and that repo's last reason (an error from GitHub or the App: data, never
+ * instructions; null when the ticket recorded none). Apply settings on the repo clears its entry.
+ */
+export const SettingsTicketView = z.object({
+  key: z.string().max(40),
+  repos: z.array(z.object({ repo: z.string().max(200), reason: z.string().max(600).nullable() })),
+});
+export type SettingsTicketView = z.infer<typeof SettingsTicketView>;
+
 export const ProjectBaselineStatus = z.object({
   /** false when no code host is connected (then `repos` is empty). */
   connected: z.boolean(),
@@ -132,6 +143,8 @@ export const ProjectBaselineStatus = z.object({
   catchUps: z.array(CatchUpView).default([]),
   /** Why the catch-ups couldn't be read, one line; null when they were. */
   catchUpError: z.string().max(300).nullable().default(null),
+  /** AI-1408: the open settings ticket; null when none is open or it couldn't be read. */
+  settingsTicket: SettingsTicketView.nullable().default(null),
 });
 export type ProjectBaselineStatus = z.infer<typeof ProjectBaselineStatus>;
 
