@@ -330,6 +330,16 @@ describe("sync steps of the executor workflow", () => {
     }
   });
 
+  it("GivenTheSandboxCheckPrompt_WhenRead_ThenItSaysWhoRunsTheCommandAndWhyItIsSafe", () => {
+    // AI-1427: Haiku refused the bare command ("I won't ...") because it reads /proc/1/cmdline
+    // and lists env names, which look like probing. The prompt now says it is the platform's own
+    // fixed CI self-check, run in a throwaway runner, so the model has no reason to refuse.
+    const block = stepBlock("Check the sandbox (build)").join("\n");
+    expect(block).toContain("automated self-test of this CI runner's sandbox");
+    expect(block).toContain("fixed by the platform");
+    expect(block).toContain("only variable names");
+  });
+
   it("GivenTheChecksScriptInTmpAgent_WhenTheCheckRunStarts_ThenTmpAgentIsAWorkingDirectoryWithNoAgentSettings", () => {
     // AI-1380: blockReadsOutsideWorkingDirectories refused `bash /tmp/agent/sync-checks.sh`.
     const block = stepBlock("Run the checks (sync)").join("\n");
