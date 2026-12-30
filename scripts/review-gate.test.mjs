@@ -286,8 +286,10 @@ describe("evaluate (adversarial)", () => {
     const sha = "a".repeat(40);
     const reviewed = evaluate({ ...base, sha, findings, packages }).body;
     expect(reviewed).toContain(marker);
-    // The merge gate reads the same comment (AI-1372): writer and reader must agree.
-    expect([...(reviewedPackages(reviewed, sha) ?? [])]).toEqual(["left-pad"]);
+    // The merge gate reads the security review's comment, and only that one (AI-1372).
+    const security = evaluate({ ...base, role: "security", sha, findings, packages }).body;
+    expect([...(reviewedPackages(security, sha) ?? [])]).toEqual(["left-pad"]);
+    expect(reviewedPackages(reviewed, sha)).toBeNull();
     expect(reviewed).toContain("New packages: 1 looked up, 1 not checked: `evil`.");
     const next = { ...base, sha: "b".repeat(40), mode: "carried", carriedFrom: sha };
     expect(evaluate({ ...next, previous: reviewed }).body).toContain(marker);
