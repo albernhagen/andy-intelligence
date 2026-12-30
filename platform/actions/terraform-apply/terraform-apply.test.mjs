@@ -282,6 +282,8 @@ describe("allowlist (AI-1374)", () => {
     const byDesign = new Set([
       "google_cloud_scheduler_job",
       "google_eventarc_trigger",
+      // A push subscription sends OIDC tokens as its service account (AI-1351).
+      "google_pubsub_subscription",
       "google_workflows_workflow",
     ]);
     const accessType = (type) =>
