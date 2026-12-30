@@ -40,9 +40,11 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+    # github-actions[bot] only on a dispatch: terraform-apply.yml ships changed settings that way
+    # (AI-1392). Its pushes, like Dependabot's, never deploy.
     if: >-
       github.ref == 'refs/heads/main' &&
-      github.actor != 'github-actions[bot]' &&
+      (github.actor != 'github-actions[bot]' || github.event_name == 'workflow_dispatch') &&
       github.actor != 'dependabot[bot]'
     steps:
       # Checkout first: in andy-intelligence itself the actions are local paths (AI-441).
@@ -68,9 +70,11 @@ jobs:
       id-token: write # OIDC → Workload Identity Federation; push to main or dispatch only
     # The deployer identity federates only from this file on refs/heads/main (project-env). Merges
     # made by a bot (Dependabot auto-merge) never deploy, as in the control plane; the next one does.
+    # github-actions[bot] only on a dispatch: terraform-apply.yml ships changed settings that way
+    # (AI-1392). Its pushes, like Dependabot's, never deploy.
     if: >-
       github.ref == 'refs/heads/main' &&
-      github.actor != 'github-actions[bot]' &&
+      (github.actor != 'github-actions[bot]' || github.event_name == 'workflow_dispatch') &&
       github.actor != 'dependabot[bot]'
     steps:
       # Checkout first: in andy-intelligence itself the actions are local paths (AI-441).
