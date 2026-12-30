@@ -33,14 +33,29 @@ const DEPENDENCY_REVIEW_CHECK = "scans";
 const SECURITY_MARKER = REVIEW_MARKERS["security-review"] ?? "";
 const MAX_WHY = 5;
 
-const PART = String.raw`(?:\d+|[xX*])`;
-const COMPARATOR = String.raw`(?:[~^]|[<>]=?|=)?\s*v?${PART}(?:\.${PART}){0,2}(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?`;
-const RANGE = new RegExp(
-  String.raw`^${COMPARATOR}(?:\s+(?:-\s+)?${COMPARATOR}|\s*\|\|\s*${COMPARATOR})*$`,
-);
+const NUMBER = String.raw`(?:0|[1-9]\d*)`;
+const PARTIAL = String.raw`(?:${NUMBER}|[xX*])(?:\.(?:${NUMBER}|[xX*])){0,2}`;
+/** A prerelease or build suffix needs all three numbers: npm reads `1-beta` as a tag. */
+const VERSION = String.raw`v?(?:${NUMBER}\.${NUMBER}\.${NUMBER}(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?|${PARTIAL})`;
+const BOUND = new RegExp(`^${VERSION}$`);
+const COMPARATOR = new RegExp(`^(?:[~^]|[<>]=?|=)?${VERSION}$`);
 
-/** A version range the npm registry resolves; not a tag, URL, git, file, alias or catalog value. */
-export const isRegistryRange = (value: string) => value.length <= 200 && RANGE.test(value.trim());
+/**
+ * A version range the npm registry resolves; not a tag, URL, git, file, alias or catalog value.
+ * Read word by word: one pattern over the PR's whole text backtracks until it hangs the process.
+ */
+export function isRegistryRange(value: string): boolean {
+  if (value.length > 200) return false;
+  return value.split("||").every((part) => {
+    const words = part
+      .replace(/([<>=~^])\s+/g, "$1")
+      .trim()
+      .split(/\s+/);
+    return words.length === 3 && words[1] === "-"
+      ? BOUND.test(words[0] ?? "") && BOUND.test(words[2] ?? "")
+      : words.every((word) => COMPARATOR.test(word));
+  });
+}
 
 /** This repo's own package under its own name; `workspace:other@*` would swap in another one. */
 const isWorkspace = (value: string) =>
@@ -89,19 +104,23 @@ export interface ManifestChange {
 }
 
 /**
- * What a `package.json` change from `base` to `head` (their texts) does. A null base is a new file,
- * read as empty, so any field but the dependency lists holds it; a null head is a deleted file.
+ * What a `package.json` change from `base` to `head` (their texts) does. A null base holds: a new
+ * file, even an empty one, changes how the files below it are loaded (`type`, `imports`), and a
+ * failed read looks the same. A null head is a deleted file.
  */
 export function manifestChange(base: string | null, head: string | null): ManifestChange {
   const hold = (why: string): ManifestChange => ({ held: [why], added: [] });
+  if (base === null) return hold("it is new, or its base couldn't be read");
   if (head === null) return hold("it is deleted, or couldn't be read");
-  const [from, to] = [parsed(base ?? "{}"), parsed(head)];
+  const [from, to] = [parsed(base), parsed(head)];
   const [before, after] = [from && entries(from), to && entries(to)];
   if (!from || !to || !before || !after) return hold("its content couldn't be read");
 
   const lists: readonly string[] = DEPENDENCY_FIELDS;
+  const field = (manifest: Json, name: string) =>
+    Object.hasOwn(manifest, name) ? JSON.stringify(manifest[name]) : null;
   const fields = [...new Set([...Object.keys(from), ...Object.keys(to)])].filter(
-    (f) => !lists.includes(f) && JSON.stringify(from[f]) !== JSON.stringify(to[f]),
+    (f) => !lists.includes(f) && field(from, f) !== field(to, f),
   );
   const had = new Set(before.map((e) => JSON.stringify(e)));
   const changed = after.filter((e) => !had.has(JSON.stringify(e)));
@@ -112,9 +131,17 @@ export function manifestChange(base: string | null, head: string | null): Manife
     const names = [...new Set(elsewhere.map(([, name]) => name))];
     held.push(`${list(names)} isn't set to a registry version`);
   }
-  // A name that was a workspace package, a URL or an alias is new to the registry too.
-  const known = new Set(before.filter(([, , v]) => isRegistryRange(v)).map(([, name]) => name));
-  const added = changed.filter(([, name, v]) => isRegistryRange(v) && !known.has(name));
+  // A name that was a workspace package, a URL or an alias is new to the registry too, and so is
+  // one that was only a peer: an optional peer may never have been installed.
+  const registry = before.filter(([, , v]) => isRegistryRange(v));
+  const peers = new Set(registry.map(([, name]) => name));
+  const installed = new Set(
+    registry.filter(([list]) => list !== "peerDependencies").map(([, name]) => name),
+  );
+  const added = changed.filter(
+    ([list, name, v]) =>
+      isRegistryRange(v) && !(list === "peerDependencies" ? peers : installed).has(name),
+  );
   return { held, added: [...new Set(added.map(([, name]) => name))] };
 }
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MAX_DEFERRED_FINDINGS } from "../packages/contracts/src/entities/ci-fix.ts";
+import { reviewedPackages } from "../packages/domain/src/gate-manifest.ts";
 import {
   MAX_DEFERRED,
   MARKER,
@@ -285,6 +286,8 @@ describe("evaluate (adversarial)", () => {
     const sha = "a".repeat(40);
     const reviewed = evaluate({ ...base, sha, findings, packages }).body;
     expect(reviewed).toContain(marker);
+    // The merge gate reads the same comment (AI-1372): writer and reader must agree.
+    expect([...(reviewedPackages(reviewed, sha) ?? [])]).toEqual(["left-pad"]);
     expect(reviewed).toContain("New packages: 1 looked up, 1 not checked: `evil`.");
     const next = { ...base, sha: "b".repeat(40), mode: "carried", carriedFrom: sha };
     expect(evaluate({ ...next, previous: reviewed }).body).toContain(marker);

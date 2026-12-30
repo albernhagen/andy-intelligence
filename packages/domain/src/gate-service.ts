@@ -55,8 +55,6 @@ import type { TicketService } from "./tickets";
 /** A check can name several PRs; each costs host reads (ADR-0028). */
 const MAX_PRS_PER_CHECK = 3;
 const MAX_LISTED_FILES = 20;
-/** The package.json reasons in the note (AI-1372), so the ask after them keeps its place. */
-const MAX_WHY_CHARS = 300;
 
 function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: object = {}) {
   console.log(JSON.stringify({ severity, message, component: "gate", ...fields }));
@@ -651,8 +649,7 @@ export class PullRequestGate {
     const files = [...new Set([...decision.protectedFiles, ...decision.outsideDocs])]
       .slice(0, MAX_LISTED_FILES)
       .join(", ");
-    const notes = decision.manifestNotes.map((n) => ` ${n}.`).join("");
-    const why = notes.length > MAX_WHY_CHARS ? `${notes.slice(0, MAX_WHY_CHARS)}…` : notes;
+    const why = decision.manifestNotes.map((n) => ` ${n}.`).join("");
     const note = `PR #${number} is green and only you merge it (${decision.reasons.join(", ")})${files ? `: ${files}` : ""}.${why} Review it, then merge it yourself or send it back.`;
     await this.tickets.flag(ticket.projectId, ticket.id, "system", { cause: "merge_hold", note });
     await this.tracker.addComment(ticket.projectId, ticket.id, note, "system");

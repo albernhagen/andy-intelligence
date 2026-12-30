@@ -16,9 +16,9 @@ On Autopilot the gate (`packages/domain/src/gate-manifest.ts`) reads each change
 - any field outside `dependencies`, `devDependencies`, `optionalDependencies` and `peerDependencies` differs;
 - a changed dependency value isn't a registry version range, or a `workspace:` value under the package's own name;
 - the file gains a registry package that wasn't checked on this commit. Checked means that the required `scans` check (dependency review) and the required `security-review` check both succeeded, and that the security review's comment is for this commit and names the package as looked up (AI-1440);
-- the file is deleted, renamed, or can't be read or parsed, or the PR changes more than 10 of them.
+- the file is new, deleted, renamed, or can't be read or parsed, or the PR changes more than 10 of them.
 
-A new `package.json` is compared with an empty one, so its name and scripts hold it. The Needs-you note names the field or package.
+A new file always holds, even one with only dependencies: the nearest `package.json` decides how the files below it are loaded. A package the file only had as a peer counts as new when it becomes a dependency, because an optional peer may never have been installed. The Needs-you note names the field or package.
 
 The gate runs in the control plane for every project, but the review runs from each repo's own platform files. The proof is therefore what the review wrote, not a version setting: a review from older files names no package, so that repo keeps holding new packages until it merges an update.
 
@@ -26,11 +26,11 @@ Off Autopilot nothing changes. CODEOWNERS paths and the other core globs still h
 
 ## How a compromised dependency is still caught
 
-1. **Before merge:** dependency review fails on published advisories. The security review gets registry facts for each new package and fails on one that looks malicious or like a look-alike. `lockfile-sources` refuses packages from outside the npm registry. The adversarial review reads the PR.
-2. **At install:** pnpm runs no install script unless the repo lists the package in `onlyBuiltDependencies`, and changing that list still waits for Andy.
+1. **Before merge:** dependency review fails on published high and critical advisories. This ADR sets it to cover development packages too; its default is runtime packages only, and development packages are the ones CI runs. The security review gets registry facts for each new package and fails on one that looks malicious or like a look-alike. `lockfile-sources` refuses packages from outside the npm registry. The adversarial review reads the PR.
+2. **At install:** pnpm 10 and later runs no install script unless the repo lists the package in `onlyBuiltDependencies`, and changing that list still waits for Andy. npm and yarn run install scripts by default, but the review reads only pnpm lockfiles, so in those repos every new package waits for Andy.
 3. **After merge:** Dependabot alerts report an advisory published later, and the change can be reverted.
 
-Not caught: a compromised new version of a package the repo already has, before its advisory is published. Lockfile-only changes already merged on Autopilot with that gap (R-AI-980).
+Not caught: a moderate or low advisory; a compromised new version of a package the repo already has, before its advisory is published. Lockfile-only changes already merged on Autopilot with that gap (R-AI-980).
 
 ## Options considered
 

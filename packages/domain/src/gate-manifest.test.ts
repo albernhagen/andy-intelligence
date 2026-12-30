@@ -45,10 +45,22 @@ describe("isRegistryRange", () => {
     "a/b",
     "1.2.3 https://example.com/x.tgz",
     "1.0.0\nlatest",
+    "1-beta",
+    "1.2-next",
+    "*-foo",
+    "01.2.3",
+    "1 || ",
+    "1 - ",
   ])("GivenValue_%j_WhenRead_ThenItIsNotARegistryVersion", (value) =>
     expect(isRegistryRange(value)).toBe(false),
   );
 });
+
+it("GivenAValueBuiltToHangAPattern_WhenRead_ThenItIsRefusedAtOnce", () => {
+  // One pattern over the whole text took 10 s for 72 of these characters.
+  expect(isRegistryRange(`1${"    1".repeat(39)}!`)).toBe(false);
+  expect(isRegistryRange(`1${" ".repeat(198)}!`)).toBe(false);
+}, 1_000);
 
 describe("manifestChange", () => {
   const change = (head: Record<string, unknown>, base: unknown = BASE) =>
@@ -110,12 +122,16 @@ describe("manifestChange", () => {
     expect(swap("workspace:^")).toEqual([]);
   });
 
-  it("GivenANewFile_WhenCompared_ThenItsOtherFieldsHoldIt", () => {
-    expect(manifestChange(null, json(BASE)).held).toEqual(["it changes `name`, `scripts`"]);
-    expect(manifestChange(null, json({ dependencies: { a: "1.0.0" } }))).toEqual({
-      held: [],
-      added: ["a"],
-    });
+  it("GivenANewFileOrAnUnreadBase_WhenCompared_ThenItHolds", () => {
+    for (const head of ["{}", json({ dependencies: { a: "1.0.0" } }), json(BASE)]) {
+      expect(manifestChange(null, head).held).toEqual(["it is new, or its base couldn't be read"]);
+    }
+  });
+
+  it("GivenAPeerThatBecomesADependency_WhenCompared_ThenItIsAdded", () => {
+    const base = { peerDependencies: { vue: ">=3" } };
+    expect(change({ ...base, dependencies: { vue: "3.5.0" } }, base).added).toEqual(["vue"]);
+    expect(change({ peerDependencies: { vue: ">=3.1" } }, base).added).toEqual([]);
   });
 
   it.each([null, "", "{", "[]", "null", '{"dependencies":[]}', '{"dependencies":{"a":1}}'])(
