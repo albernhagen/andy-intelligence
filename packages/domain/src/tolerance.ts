@@ -272,6 +272,20 @@ const BUILDS_AFTER = new RegExp(
   String.raw`^\W*(?:${PR_NAMED}\s+will\s+merge\s*[;,.]\s*)?(?:build|start)\s+(?:this|it)\s+(?:after|once|when)\s+(?:it|${PR_NAMED})(?:\s+(?:merges|has\s+merged|is\s+merged))?\W*$`,
   "i",
 );
+/** A PR, ticket or pronoun a wait names: "PR #628", "#629", "MEDI-4", "it". */
+const WAITED_ON = String.raw`(?:(?:PRs?|pull\s+requests?)\s*#?\d+|#\d+|${KEY}|it|them|(?:that|the)\s+PR)`;
+/** A whole answer that only waits, anchored at both ends (AI-1454). */
+const WHOLE_WAIT = new RegExp(
+  String.raw`^\W*(?:wait|block|hold(?:\s+off)?|pause)\w*\s+(?:for|on|until|till)\s+${WAITED_ON}(?:\s*(?:,|and|&)\s*${WAITED_ON})*(?:\s+(?:until\s+(?:it|they)\s+)?(?:to\s+be\s+merged|${MERGES}))?(?:\s+first)?\W*$`,
+  "i",
+);
+/** A bracket that only names a ticket, "(MEDI-4)": any other bracket is more than the wait. */
+const KEY_ASIDE = new RegExp(String.raw`\s*\(\s*${KEY}\s*\)`, "g");
+/** The answer is a wait or "build this after it", and holds nothing else (AI-1454). */
+const isWholeWait = (answer: string): boolean => {
+  const plain = answer.replace(KEY_ASIDE, "");
+  return !plain.includes("(") && (WHOLE_WAIT.test(plain) || BUILDS_AFTER.test(plain));
+};
 /**
  * A clause about whether the work waits for the merge ("Should this wait until PR #628 merges"),
  * not one that only times something else by it ("backfilled after it merged"; PR 1308 review).
@@ -356,10 +370,11 @@ function ticketOrder(
   // "Build this after it" counts only beside a merge clause (PR 1308 security review).
   const after = known && /merg/i.test(text) && buildsAfter(text, answer);
   const onlyOrders = onlyWaits(text, answer) || after;
-  // The PR-state path counts only when the answer just waits or builds after (PR 1308 review).
+  // The PR-state path counts only when the whole answer waits or builds after (AI-1454).
   const question = text.endsWith(answer) ? text.slice(0, text.length - answer.length) : text;
   // The PR-state lift asks nothing else, whichever answer path (PR 1308 security review).
-  const byState = known && onlyOrders && !secondAsk(question) && ordersByPrState(text);
+  const byState =
+    known && onlyOrders && isWholeWait(answer) && !secondAsk(question) && ordersByPrState(text);
   const ordering = ordersWork(text) || byState;
   const waits = ordering && !ANDYS_COSTS.has(cost) && onlyOrders;
   return { ordering, waits, unsure };

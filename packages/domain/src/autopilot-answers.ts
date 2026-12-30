@@ -121,6 +121,22 @@ function worthReading(item: AnswerItem): number[] {
   return itemHold(item, allOpen) === null ? named : [];
 }
 
+/**
+ * The PRs one pass reads (AI-1454), at most `PR_LOOKUPS_PER_PASS`: never-read ones first, then the
+ * longest unread, so tickets held on a closed or unreadable PR don't take the same reads every pass.
+ * Each group is one answer's PRs, newest flag first; it is read whole or not at all.
+ */
+function chooseReads(groups: number[][], lastRead: ReadonlyMap<number, number>): Set<number> {
+  const age = (group: number[]) => Math.min(...group.map((n) => lastRead.get(n) ?? 0));
+  const chosen = new Set<number>();
+  for (const group of [...groups].sort((a, b) => age(a) - age(b))) {
+    const more = group.filter((n) => !chosen.has(n));
+    if (chosen.size + more.length > PR_LOOKUPS_PER_PASS) continue;
+    for (const n of more) chosen.add(n);
+  }
+  return chosen;
+}
+
 /** Accepting a held question lets refine's assumption stand: its recommendation, or its text. */
 const heldAnswer = (a: Pick<Assumption, "text" | "recommendation">): string =>
   a.recommendation?.answer ?? a.text;
@@ -256,6 +272,13 @@ export class AutopilotAnswers {
   private readonly prState: PrStateReader | undefined;
 
   /**
+   * Per project, the pass that last read each PR (AI-1454). In memory only: after a restart
+   * every PR counts as never read, so the newest questions go first.
+   */
+  private readonly lastRead = new Map<string, Map<number, number>>();
+  private passes = 0;
+
+  /**
    * Takes the recommended answers on the project's flagged tickets, oldest
    * flag first, at most `answersPerPass` tickets. Never throws.
    */
@@ -269,24 +292,32 @@ export class AutopilotAnswers {
         .slice(0, ANSWERS_SCAN_MAX);
       if (flagged.length === 0) return [];
       const open = await this.tracker.listQuestions({ projectId, status: "open" });
-      // With several repos a "PR #N" could be any of them, so none is read and it holds.
-      const prs = this.prLookups(project.repos.length === 1 ? project.repos[0] : undefined);
       // Reads go only where they can change the outcome (PR 1308 review), so held or settled
       // tickets never use up the cap a newer question needs.
       const log = this.prState ? await this.store.get(projectId) : null;
       const undone = undoneSubjects(log);
-      const taken: AutopilotAction[] = [];
-      for (const ticket of flagged) {
-        if (taken.length >= AUTOPILOT_LIMITS.answersPerPass) break;
+      const rows = flagged.map((ticket) => {
         const items = answerItems(
           ticket,
           open.filter((q) => q.ticketId === ticket.id),
         );
-        if (items.length === 0) continue;
         const settled =
           undone.has(ticket.id) ||
           (log !== null && actedSince(log, ticket.id, Date.parse(flaggedAt(ticket))));
-        const states = settled ? undefined : await prs(items.flatMap(worthReading));
+        const reads = settled ? [] : items.map(worthReading).filter((r) => r.length > 0);
+        return { ticket, items, reads };
+      });
+      // With several repos a "PR #N" could be any of them, so none is read and it holds.
+      const prs = this.prLookups(
+        projectId,
+        project.repos.length === 1 ? project.repos[0] : undefined,
+        rows.flatMap((r) => r.reads).reverse(),
+      );
+      const taken: AutopilotAction[] = [];
+      for (const { ticket, items, reads } of rows) {
+        if (taken.length >= AUTOPILOT_LIMITS.answersPerPass) break;
+        if (items.length === 0) continue;
+        const states = await prs(reads.flat());
         const action = await this.actOn(projectId, ticket, items, states);
         if (action) taken.push(action);
       }
@@ -298,23 +329,33 @@ export class AutopilotAnswers {
   }
 
   /**
-   * The pass's PR reader (AI-1431): each PR read once, at most `PR_LOOKUPS_PER_PASS` reads; a
-   * failed or skipped read is null, which never lifts a hold. Undefined with no reader or repo.
+   * The pass's PR reader (AI-1431): each PR `chooseReads` picks is read once; a failed or unpicked
+   * read is null, which never lifts a hold. Undefined with no reader or repo.
    */
   private prLookups(
+    projectId: string,
     repo: string | undefined,
+    groups: number[][],
   ): (numbers: number[]) => Promise<PrStates | undefined> {
     const reader = this.prState;
     if (!reader || !repo) return () => Promise.resolve(undefined);
+    // Only PRs still worth reading are remembered, so the memory stays small.
+    const wanted = new Set(groups.flat());
+    const lastRead = this.lastRead.get(projectId) ?? new Map<number, number>();
+    this.lastRead.set(projectId, lastRead);
+    for (const n of lastRead.keys()) if (!wanted.has(n)) lastRead.delete(n);
+    const chosen = chooseReads(groups, lastRead);
+    const pass = ++this.passes;
     const seen = new Map<number, PullRequestState | null>();
     return async (numbers) => {
       if (numbers.length === 0) return undefined;
       for (const n of numbers) {
         if (seen.has(n)) continue;
-        if (seen.size >= PR_LOOKUPS_PER_PASS) {
+        if (!chosen.has(n)) {
           seen.set(n, null);
           continue;
         }
+        lastRead.set(n, pass);
         seen.set(n, await reader(repo, n).catch(() => null));
       }
       return seen;
