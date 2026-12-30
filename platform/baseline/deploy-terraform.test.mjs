@@ -46,9 +46,6 @@ const planJson = (...changes) => ({
   resource_changes: [
     change('module.prod.google_project_service.apis["run"]', "google_project_service", ["no-op"]),
     change("module.prod.google_service_account.runtime", "google_service_account", ["create"]),
-    change("module.prod.google_monitoring_alert_policy.p", "google_monitoring_alert_policy", [
-      "update",
-    ]),
     {
       address: "data.google_project.p",
       mode: "data",
@@ -261,7 +258,18 @@ describe("riskyChanges", () => {
     expect(riskyChanges(plan)).toEqual(["google_storage_bucket.b: removed from state (forget)"]);
   });
 
-  it("GivenOnlyCreatesUpdatesAndReads_WhenChecked_ThenNothing", () => {
+  it("GivenAnInPlaceChange_WhenChecked_ThenNamedAsDrift", () => {
+    const plan = planJson(
+      change("module.prod.google_monitoring_alert_policy.p", "google_monitoring_alert_policy", [
+        "update",
+      ]),
+    );
+    expect(riskyChanges(plan)).toEqual([
+      "module.prod.google_monitoring_alert_policy.p: change in place",
+    ]);
+  });
+
+  it("GivenOnlyCreatesNoOpsAndReads_WhenChecked_ThenNothing", () => {
     expect(riskyChanges(SAFE)).toEqual([]);
     expect(riskyChanges({})).toEqual([]);
   });
@@ -273,11 +281,36 @@ describe("the Terraform steps", () => {
     expect(await runSteps(TERRAFORM_STEPS, { root: ROOT, choices: CHOICES }, w.io)).toBe(0);
     expect(w.calls).toEqual([]);
     expect(DEPLOY_STEPS.map((s) => s.id)).toEqual([
+      "gcp-projects",
+      "gcp-billing",
+      "gcp-apis",
+      "state-bucket",
+      "tfvars-repo",
       "tfvars-values",
       "tfvars-inputs",
       "projects",
       "terraform-apply",
+      "repo-variables",
     ]);
+  });
+
+  it("GivenCloudRunChoices_WhenValuesStepRuns_ThenBillingEmailAndDevProjectAreSetToo", () => {
+    const choices = {
+      ...CHOICES,
+      devProjectId: "widgets-dev",
+      billingAccount: "0A1B2C-3D4E5F-6A7B8C",
+      alertEmail: "andy@widgets.test",
+    };
+    const w = world({ files: ready() });
+    const s = step("tfvars-values");
+    const ctx = { ...ctxFor(w), choices };
+    expect(s.check(ctx)).toContain('billing_account_id isn\'t "0A1B2C-3D4E5F-6A7B8C"');
+    s.action(ctx);
+    const tfvars = w.files[`${INFRA}/terraform.tfvars`];
+    expect(tfvars).toContain('alert_email     = "andy@widgets.test"');
+    expect(tfvars).toContain('dev_project_id = "widgets-dev"');
+    expect(tfvars).toContain('billing_account_id = "0A1B2C-3D4E5F-6A7B8C"');
+    expect(s.check(ctx)).toBe(true);
   });
 
   it("GivenNoTfvars_WhenValuesStepRuns_ThenStartsFromTheExampleAndSetsTheChoices", async () => {
@@ -351,6 +384,13 @@ describe("the Terraform steps", () => {
     ["a destroy", DESTROY, "preview_runtime: destroy"],
     ["a replace", REPLACE, "github: replace"],
     ["a count-0 drop", COUNT_ZERO, "preview[0]: destroy, a deployed Cloud Run service"],
+    [
+      "an in-place change",
+      planJson(
+        change("google_monitoring_alert_policy.p", "google_monitoring_alert_policy", ["update"]),
+      ),
+      "google_monitoring_alert_policy.p: change in place",
+    ],
   ])("GivenAPlanWith%s_WhenRun_ThenStopsNamingItAndAppliesNothing", async (_, plan, named) => {
     const w = world({ files: ready(), projects: active, plan });
     expect(await runSteps(TERRAFORM_STEPS, { root: ROOT, choices: CHOICES }, w.io)).toBe(1);
@@ -376,6 +416,8 @@ describe("the Terraform steps", () => {
     };
     expect(await runSteps(TERRAFORM_STEPS, { root: ROOT, choices: CHOICES }, w.io)).toBe(0);
     expect(w.text()).toContain("Plan: 1 to add, 1 to change, 0 to destroy.");
+    // alert_email is sensitive in the plan, so it and the region are shown before Andy approves.
+    expect(w.text()).toContain('Inputs: region = "europe-west1", alert_email = "ops@widgets.test"');
     expect(w.calls).toContain(
       `${INFRA}: terraform init -input=false -reconfigure -backend-config=bucket=widgets-prod-tfstate`,
     );
