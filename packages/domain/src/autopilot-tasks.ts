@@ -28,7 +28,7 @@ import {
   withAction,
 } from "./autopilot";
 import { evalFixedTickets } from "./autopilot-eval-fix";
-import { clearedForOpenPr, moveChoice, moveFlag } from "./autopilot-moves";
+import { clearedForOpenPr, keptReasonOf, moveChoice, moveFlag } from "./autopilot-moves";
 import { alreadyPresentReason } from "./already-present";
 import type { CatchUps } from "./catch-ups";
 import { DomainError } from "./errors";
@@ -116,6 +116,12 @@ function log(severity: "INFO" | "ERROR", message: string, fields: Record<string,
 
 const restoredStage = (s: Ticket["stage"]): "backlog" | "ready" | "in_progress" | null =>
   s === "backlog" || s === "ready" || s === "in_progress" ? s : null;
+
+/** The stage Undo puts a moved ticket back in (`moveFlag` excludes closed ones). */
+const openStage = (
+  s: Ticket["stage"],
+): Exclude<Ticket["stage"], "done" | "cancelled"> | undefined =>
+  s === "done" || s === "cancelled" ? undefined : s;
 
 export class AutopilotTasks {
   constructor(
@@ -265,6 +271,7 @@ export class AutopilotTasks {
       if (pr !== "none")
         return { outcome: "skipped", why: pr === "open" ? "has_open_pr" : "next_pass" };
     }
+    const kept = await keptReasonOf(this.tracker, projectId, ticket.id, flag);
     const flaggedAt = Date.parse(flag.at);
     const at = this.now();
     const id = this.newId();
@@ -297,14 +304,14 @@ export class AutopilotTasks {
             id: ticket.id,
             title: `${ticket.key}: ${ticket.title}`.slice(0, 200),
           },
-          reason: choice.reason,
+          reason: kept ?? choice.reason,
           at: at.toISOString(),
           pullRequest: null,
           undoneAt: null,
           undoneBy: null,
           restore: {
-            // Where the flag was settled from: Verifying, or Ready for review (AI-1012).
-            stage: ticket.stage === "ready_for_review" ? "ready_for_review" : "verifying",
+            // Where the flag was settled from: Verifying, Ready for review, or Backlog (AI-1412).
+            stage: openStage(ticket.stage),
             needsYouReason: flag,
             sentBackReason: ticket.sentBackReason,
           },
@@ -318,8 +325,10 @@ export class AutopilotTasks {
     );
     if (typeof reserved === "string") return { outcome: "skipped", why: reserved };
     try {
-      // A plain Verifying (or no-PR Ready for review, AI-1012) → Done move, never forced.
+      // Never forced, but a lowered-Tolerance row's from Backlog (AI-1412: `move` checks the
+      // force_move grant); never a Restore, so the lower Tolerance stays.
       await this.tickets.move(projectId, ticket.id, "done", AUTOPILOT_ACTOR, {
+        force: flag.cause === "tolerance_lowered",
         reason: reserved.reason,
       });
     } catch (err) {

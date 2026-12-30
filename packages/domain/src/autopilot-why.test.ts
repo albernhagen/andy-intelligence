@@ -168,6 +168,26 @@ describe("whyYouReason", () => {
       ctx,
     ],
     ["platform_fault", card(ticket({ needsYouReason: failed({ kind: "platform_failed" }) })), ctx],
+    // AI-1412: a lowered-Tolerance row is moved to Done (the lower Tolerance kept), or says why not.
+    ...(
+      [
+        ["next_pass", ctx],
+        ["undone", { ...ctx, undone: new Set(["t1"]) }],
+        ["daily_cap", { ...ctx, lastDay: AUTOPILOT_LIMITS.perDay }],
+      ] as const
+    ).map(
+      ([why, c]) =>
+        [
+          why,
+          card(
+            ticket({
+              stage: "backlog",
+              needsYouReason: systemReasonOf("tolerance_lowered", "Lowered.", NOW),
+            }),
+          ),
+          c,
+        ] as const,
+    ),
     ["hand_step", card(ticket({ needsYouReason: systemReasonOf("todo", "Grant it.", NOW) })), ctx],
     [
       "next_pass",

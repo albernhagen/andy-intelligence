@@ -3,11 +3,13 @@ import type {
   AutopilotLogState,
   SystemNeedsYouReason,
   Ticket,
+  ToleranceDrop,
   WorkTracker,
 } from "@andy/contracts";
 import { AUTOPILOT_LIMITS, actedSince, askedContext, type AutopilotContext } from "./autopilot";
 import { isHaltingTicket } from "./critical-blockers";
 import { CAUSE_RULES } from "./needs-you-reason";
+import { toleranceText } from "./tolerance";
 
 /**
  * Autopilot's move-to-Done rule (AI-719, ADR-0265): a flag whose only action is moving the ticket
@@ -28,7 +30,51 @@ export const MOVE_REASON: Partial<Record<SystemNeedsYouReason["cause"], string>>
     "Moved to Done: its post-deploy checks ended without a verdict, so nothing checked it.",
   review_no_pr:
     "Moved to Done: it sat in In review for over an hour with no PR, so no merge would ever move it on. Its work is on its timeline.",
+  // AI-1412: the fallback when the project's drop record can't name the Tolerance (`keptToleranceReason`).
+  tolerance_lowered:
+    "Moved to Done to keep the lower Tolerance the weekly check set. Autopilot never restores it; Undo brings back this row and its Restore button.",
 };
+
+/**
+ * AI-1412: a `tolerance_lowered` row is settled by a move to Done, which keeps the lower Tolerance.
+ * Its own button, Restore, is Andy's alone (`ToleranceGuard.restore`): Autopilot never presses it.
+ */
+const KEEPS_LOWER_TOLERANCE = "tolerance_lowered";
+
+/**
+ * Why Autopilot moved a `tolerance_lowered` row to Done, naming the Tolerance from and to, from the
+ * project's drop record when it is this row's (linked to it, or never linked, as Restore reads it).
+ * Null: the record doesn't name it, so `MOVE_REASON` says it without the levels.
+ */
+export function keptToleranceReason(
+  drop: ToleranceDrop | null | undefined,
+  ticketId: string,
+): string | null {
+  if (!drop?.previous || !drop.lowered) return null;
+  if (drop.ticketId !== ticketId && drop.ticketId !== null) return null;
+  const from = toleranceText(drop.previous);
+  const to = toleranceText(drop.lowered);
+  const what =
+    from === to
+      ? `kept the Tolerance at its lowest, ${to}`
+      : `kept the lower Tolerance: the weekly check lowered it from ${from} to ${to}`;
+  return `Moved to Done and ${what}. Autopilot never restores it; Undo brings back this row and its Restore button.`;
+}
+
+/**
+ * AI-1412: a lowered-Tolerance row's reason, read from its project (the digest shows it). A failed
+ * read gives null, so `MOVE_REASON` says it and one bad read doesn't end an Autopilot pass.
+ */
+export async function keptReasonOf(
+  tracker: Pick<WorkTracker, "getProject">,
+  projectId: string,
+  ticketId: string,
+  flag: SystemNeedsYouReason,
+): Promise<string | null> {
+  if (flag.cause !== KEEPS_LOWER_TOLERANCE) return null;
+  const project = await tracker.getProject(projectId).catch(() => null);
+  return keptToleranceReason(project?.toleranceDrop, ticketId);
+}
 
 /** The stage a move-to-Done flag (other than `todo`) is settled from, by cause (AI-1012). */
 const MOVE_STAGE: Partial<Record<SystemNeedsYouReason["cause"], Ticket["stage"]>> = {
@@ -38,7 +84,8 @@ const MOVE_STAGE: Partial<Record<SystemNeedsYouReason["cause"], Ticket["stage"]>
 /**
  * The ticket's system flag, when its only action is a move to Done (`CAUSE_RULES`): a `todo`
  * anywhere open, `review_no_pr` only while the ticket is in Ready for review (AI-1012), the others
- * only while it is in Verifying. Null otherwise.
+ * only while it is in Verifying. AI-1412: also a `tolerance_lowered` row anywhere open, whose move
+ * to Done keeps the lower Tolerance. Null otherwise.
  */
 export function moveFlag(ticket: Ticket): SystemNeedsYouReason | null {
   if (!ticket.needsAttention || ticket.archived) return null;
@@ -46,7 +93,9 @@ export function moveFlag(ticket: Ticket): SystemNeedsYouReason | null {
   if (isHaltingTicket(ticket)) return null;
   if (ticket.stage === "done" || ticket.stage === "cancelled") return null;
   const r = ticket.needsYouReason;
-  if (r?.kind !== "system" || CAUSE_RULES[r.cause].action.kind !== "move") return null;
+  if (r?.kind !== "system") return null;
+  if (r.cause === KEEPS_LOWER_TOLERANCE) return r;
+  if (CAUSE_RULES[r.cause].action.kind !== "move") return null;
   if (r.cause !== "todo" && ticket.stage !== (MOVE_STAGE[r.cause] ?? "verifying")) return null;
   return r;
 }

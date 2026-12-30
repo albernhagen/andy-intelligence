@@ -155,7 +155,7 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
   tolerance_lowered: {
     headline: "A weekly outcome number crossed its line, so the Tolerance was lowered",
     nextStep:
-      "Read which number crossed its line. Restore sets the Tolerance back to what it was before; move the ticket to Done to keep the lower one. It is never loosened on its own.",
+      "Read which number crossed its line. Restore sets the Tolerance back to what it was before; move the ticket to Done to keep the lower one. It is never loosened on its own. While Autopilot is on, it moves the row to Done itself, keeping the lower one; its Undo brings the row back.",
   },
   verify_cap: {
     headline: "Post-deploy checks ended without a verdict",
