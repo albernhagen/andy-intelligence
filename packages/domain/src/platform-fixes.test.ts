@@ -11,7 +11,6 @@ import {
   inertLine,
   isPlatformFix,
   platformFixTicket,
-  platformSignature,
 } from "./platform-fixes";
 import { BUILDABLE_STAGES } from "./builds";
 import { classifyFailure } from "./failure-cause";
@@ -34,29 +33,6 @@ const failedRun = (projectId: string, ticketId: string, over: Partial<Run> = {})
     failure: { cause: "executor_limit", evidence: CAP_LINE, platform: true },
     ...over,
   }) as Run;
-
-describe("platformSignature", () => {
-  it("GivenTheSameRefusalAtAnotherSize_WhenSigned_ThenTheSignatureIsTheSame", () => {
-    const a = platformSignature({ cause: "executor_limit", evidence: CAP_LINE, platform: true });
-    const b = platformSignature({
-      cause: "executor_limit",
-      evidence: "The change is 9999999 bytes; the cap is 5242880",
-      platform: true,
-    });
-    expect(a).toBe(b);
-    expect(a).toMatch(/^executor_limit-[0-9a-f]{8}$/);
-  });
-
-  it("GivenAnotherBlockedHost_WhenSigned_ThenTheSignatureDiffers", () => {
-    const sig = (host: string) =>
-      platformSignature({
-        cause: "sandbox_blocked",
-        evidence: `could not resolve host ${host}`,
-        platform: true,
-      });
-    expect(sig("proxy.golang.org")).not.toBe(sig("registry.npmjs.org"));
-  });
-});
 
 describe("platformFixTicket", () => {
   it("GivenAFailedRun_WhenBuilt_ThenABuildableBugQuotingTheEvidenceAsInertData", () => {

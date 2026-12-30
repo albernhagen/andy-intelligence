@@ -11,6 +11,7 @@ import {
 } from "@andy/contracts";
 import { DomainError } from "./errors";
 import { FAILURE_CAUSE_LABEL, flagForAndy } from "./needs-you-reason";
+import { platformSignature } from "./platform-signature";
 import type { RunService } from "./runs";
 import type { TicketService } from "./tickets";
 
@@ -214,26 +215,6 @@ export const findsCause = (run: Pick<Run, "step" | "failure">, final: boolean): 
 
 export const signatureLine = (signature: string) => `Platform signature: ${signature}`;
 export const projectLine = (projectId: string) => `Failed in project: ${projectId}`;
-
-/**
- * The failure's signature: its cause and its evidence with numbers, quotes and case folded, so
- * the same block on another ticket (another size, another run) finds the same fix. A short
- * FNV-1a hash: the line itself is task text and stays out of the key.
- */
-export function platformSignature(failure: NonNullable<Run["failure"]>): string {
-  const folded = `${failure.cause}:${failure.evidence}`
-    .toLowerCase()
-    .replace(/\d+/g, "n")
-    .replace(/["'`]/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < folded.length; i++) {
-    hash ^= folded.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193) >>> 0;
-  }
-  return `${failure.cause}-${hash.toString(16).padStart(8, "0")}`;
-}
 
 /** The body holds `line` as a whole line, not inside another (task text sits on its own line). */
 const hasLine = (body: string, line: string) => body.split("\n").includes(line);

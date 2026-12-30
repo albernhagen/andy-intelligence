@@ -680,16 +680,38 @@ jobs:
           { echo "nonce=$(openssl rand -hex 16)"; echo "check_command=$check"; } >> "$GITHUB_OUTPUT"
           echo "bubblewrap $(bwrap --version) can make its namespaces."
 
+      # AI-1429 (ADR-0703): the sandbox check's one Bash call comes from the scripted model of the
+      # sandbox test bed (scripts/sandbox-lab/stub-model.mjs, AI-63), not a hosted model, so no
+      # model can refuse or edit the command. It listens on loopback only, serves at most 50
+      # requests, holds no credential, and the verify step stops it before the agent starts.
+      - name: Start the scripted model (build)
+        id: scripted_model
+        if: steps.mode.outputs.sandboxed == 'true' && steps.prepare.outcome == 'success'
+        env:
+          COMMAND: ${{ steps.prepare.outputs.check_command }}
+        run: |
+          printf '%s' "$COMMAND" > "$RUNNER_TEMP/stub-command"
+          STUB_COMMAND_FILE="$RUNNER_TEMP/stub-command" STUB_PORT=47615 \
+            nohup node "$RUNNER_TEMP/platform/scripts/sandbox-lab/stub-model.mjs" \
+            2> "$RUNNER_TEMP/stub-model.log" > /dev/null &
+          echo "$!" > "$RUNNER_TEMP/stub-model.pid"
+          for _ in $(seq 1 50); do
+            curl -s -o /dev/null http://127.0.0.1:47615/ && exit 0
+            sleep 0.1
+          done
+          echo "::error title=claude-executor::The sandbox check's scripted model didn't start, so the agent did not run: $(head -c 300 "$RUNNER_TEMP/stub-model.log" | tr '\n' ' ')"
+          exit 1
+
       # Build only (ADR-0071). One Bash call through Claude Code's own sandbox, under the same
       # managed settings, env and checkout the agent gets: git must write .git (update-index takes
       # index.lock), then the command writes facts (nonce, PID 1, env names) into the
       # checkout. The workflow judges: the verify step requires that exact command in the
-      # execution log (one Bash call, no error, no other tool) and asserts the facts. Capped
-      # (ADR-0028): Haiku, 3 turns, 5 minutes, $0.25 on the API key (AI-260; the run's reservation holds it back from the agent:
-      # `HELPER_CALLS` in packages/domain/src/runs.ts). Fixed prompt: no ticket text, no nonce.
+      # execution log (one Bash call, no error, no other tool) and asserts the facts. The scripted
+      # model above answers instead of a hosted one (ADR-0703): no credential, no spend. Capped
+      # (ADR-0028): 3 turns, 5 minutes. Fixed prompt: no ticket text, no nonce.
       - name: Check the sandbox (build)
         id: sandbox_check
-        if: steps.mode.outputs.sandboxed == 'true'
+        if: steps.mode.outputs.sandboxed == 'true' && steps.scripted_model.outcome == 'success'
         continue-on-error: true # the next step fails the job with the reason
         timeout-minutes: 5
         uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
@@ -697,9 +719,11 @@ jobs:
           CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
           TMPDIR: /tmp/agent
           SANDBOX_CHECK_NONCE: ${{ steps.prepare.outputs.nonce }}
+          # The scripted model (ADR-0703); its key is a placeholder, no real credential.
+          ANTHROPIC_BASE_URL: http://127.0.0.1:47615
+          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
         with:
-          claude_code_oauth_token: ${{ inputs.credential == 'subscription' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
-          anthropic_api_key: ${{ inputs.credential == 'api_key' && secrets.ANTHROPIC_API_KEY || '' }}
+          anthropic_api_key: scripted-model
           github_token: ${{ github.token }}
           allowed_bots: andy-intelligence-control
           settings: '{"disableAllHooks": true}'
@@ -712,17 +736,18 @@ jobs:
           claude_args: |
             --model haiku
             --max-turns 3
-            ${{ inputs.credential == 'api_key' && '--max-budget-usd 0.25' || '' }}
 
       - name: Verify the sandbox check (build)
         id: sandbox_verify
-        if: always() && steps.mode.outputs.sandboxed == 'true' && steps.prepare.outcome == 'success'
+        if: always() && steps.mode.outputs.sandboxed == 'true' && steps.scripted_model.outcome == 'success'
         env:
           EXECUTION_FILE: ${{ steps.sandbox_check.outputs.execution_file }}
           COMMAND: ${{ steps.prepare.outputs.check_command }}
           NONCE: ${{ steps.prepare.outputs.nonce }}
           CHECK_OUTCOME: ${{ steps.sandbox_check.outcome }}
         run: |
+          # The scripted model's job is done: stop it before anything else runs (ADR-0703).
+          kill "$(cat "$RUNNER_TEMP/stub-model.pid" 2>/dev/null)" 2>/dev/null || true
           # Whatever the check did, the checkout gets the pristine .git back first; a changed path
           # that steers git fails the job.
           tampered=$(PRISTINE="$RUNNER_TEMP/pristine.git" LIVE="$GITHUB_WORKSPACE/.git" \
@@ -1080,7 +1105,7 @@ jobs:
           EXECUTION_FILE: ${{ steps.claude.outputs.execution_file }}
           # AI-1197: a finished result one turn past the cap still counts (executor-report.mjs).
           MAX_TURNS: ${{ needs.context.outputs.max_turns }}
-          REASON: ${{ steps.sandbox_verify.outcome == 'failure' && 'The sandbox check failed, so the agent did not run (a sandboxed Bash call could not write the checkout and .git with credentials unset)' || (steps.claude.outcome == 'skipped' && 'Executor setup failed before the agent ran' || '') }}
+          REASON: ${{ steps.sandbox_verify.outcome == 'failure' && 'The sandbox check failed, so the agent did not run (a sandboxed Bash call could not write the checkout and .git with credentials unset)' || (steps.scripted_model.outcome == 'failure' && 'The sandbox check''s scripted model did not start, so the agent did not run' || (steps.claude.outcome == 'skipped' && 'Executor setup failed before the agent ran' || '')) }}
           # AI-444 (ADR-0177): the executor, not the ticket, failed before the agent ran (sandbox
           # check, or any other setup step). The ticket then says so.
           PLATFORM_FAILURE: ${{ steps.sandbox_verify.outcome == 'failure' || steps.claude.outcome == 'skipped' }}

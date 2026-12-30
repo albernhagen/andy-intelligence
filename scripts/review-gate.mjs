@@ -22,6 +22,10 @@
 // manifest) and CHANGED_FILES (the PR's changed paths) mark findings on platform-managed files the
 // PR didn't change. They are listed apart, never count toward the verdict, and go to project AI.
 //
+// New packages (AI-1440): PACKAGES_FILE (review-packages.mjs, security only) says which packages the
+// PR adds were looked up. The comment gets a line about them and a hidden marker naming the added
+// direct dependencies that were; a carried verdict keeps both.
+//
 // Full report (AI-972, ADR-0593): a completed review also returns `report`, the whole report that
 // scripts/review-report.mjs publishes as a pull request artifact; main() writes it to REPORT_FILE.
 // The comment keeps the verdict, the findings that fail the check, a link line (REPORT_LINK until
@@ -30,6 +34,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { passingVerdict, reviewedSha } from "./review-carry.mjs";
+import { packagesLine, packagesMarker, readResult } from "./review-packages.mjs";
 import { isPlatformFinding, readPlatformContext } from "./review-platform.mjs";
 import { buildReport, REPORT_LINK } from "./review-report.mjs";
 
@@ -240,6 +245,7 @@ export function evaluate({
   carriedFrom = "",
   deferral = "",
   platform = null,
+  packages = null,
 }) {
   const role = ROLES[roleKey];
   if (!role) throw new Error(`unknown review role: ${roleKey}`);
@@ -317,6 +323,7 @@ export function evaluate({
     usage,
     accepted,
     head,
+    packages,
   });
 }
 
@@ -333,6 +340,7 @@ function reviewedVerdict({
   usage,
   accepted,
   head,
+  packages,
 }) {
   const sortBySeverity = (list) =>
     [...list].sort(
@@ -367,9 +375,12 @@ function reviewedVerdict({
       : "";
   // Usage and the summary live in the full report; the footer keeps the commit and the override.
   const shortFooter = `\n\n<sub>Commit ${safeSha}. Rules: \`${role.procedure}\`. Override: Andy adds the \`${role.label}\` label and writes why in the PR; it is removed on the next push.</sub>`;
+  const marker = packagesMarker(packages);
+  const markers = `${reviewedShaMarker(safeSha)}${marker && `\n${marker}`}`;
+  const added = packagesLine(packages);
   return {
     pass: blocking.length === 0 || accepted,
-    body: `${head}${reviewedShaMarker(safeSha)}\n### ${verdict}\n\n${counts}\n\n${REPORT_LINK}${table}${otherTable}${platformTable}${resolved}${shortFooter}`,
+    body: `${head}${markers}\n### ${verdict}\n\n${counts}\n\n${added && `${added}\n\n`}${REPORT_LINK}${table}${otherTable}${platformTable}${resolved}${shortFooter}`,
     report: buildReport({
       role,
       verdict,
@@ -424,6 +435,7 @@ function main() {
       changedFile: process.env.CHANGED_FILES,
       repo: process.env.GITHUB_REPOSITORY,
     }),
+    packages: readResult(process.env.PACKAGES_FILE),
   });
   writeOutputs(result, { commentFile: process.argv[2], reportFile: process.env.REPORT_FILE });
   process.stdout.write(`${result.body}\n`);
