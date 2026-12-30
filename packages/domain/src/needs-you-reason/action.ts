@@ -48,8 +48,9 @@ export function adviceNeedsPr(advice: NeedsYouAdvice): boolean {
 }
 
 /**
- * Where Andy settles it (AI-505): the ticket's PR for a cause that lives on the PR, then the
- * failed task's log. `pr`: the ticket's newest linked PR (`linkedPullRequest`), or null.
+ * Where Andy settles it (AI-505): the ticket's PR for a cause that lives on the PR, or a failed
+ * fix task's PR (AI-1390), then the failed task's log. `pr`: the ticket's newest linked PR
+ * (`linkedPullRequest`), or null.
  */
 export function needsYouLinks(
   advice: NeedsYouAdvice,
@@ -59,6 +60,7 @@ export function needsYouLinks(
   if (pr && adviceNeedsPr(advice)) {
     links.push({ label: `Open PR #${pr.number}`, url: pr.url });
   }
+  if (advice.fixPr) links.push(advice.fixPr);
   if (advice.logUrl?.startsWith("https://")) {
     const label = advice.cause === "deploy_failed" ? DEPLOY_RUN_LINK_LABEL : "Task log";
     links.push({ label, url: advice.logUrl });

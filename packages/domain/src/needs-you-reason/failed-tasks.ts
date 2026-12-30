@@ -4,6 +4,7 @@ import type {
   FailureCause,
   NeedsYouReason,
   Run,
+  RunFailure,
   RunNeedsYouReason,
   RunStep,
 } from "@andy/contracts";
@@ -11,8 +12,15 @@ import { NEEDS_YOU_REASON_MAX } from "@andy/contracts";
 import { refusedPath, rejStep } from "../needs-you-held";
 import { FRESH_BUILD_ACTION } from "../fresh-build-marks";
 import { REVIEW_CHECKS } from "../gate";
+import { PROTECTED_PATH } from "../failure-cause";
 import { PLATFORM_FIX_LABEL, PLATFORM_FIX_STEP } from "./platform";
-import type { CauseRules, NeedsYouAction, NeedsYouAdvice, RestartHelps } from "./types";
+import type {
+  CauseRules,
+  NeedsYouAction,
+  NeedsYouAdvice,
+  NeedsYouLink,
+  RestartHelps,
+} from "./types";
 
 const HEADLINE: Record<RunNeedsYouReason["kind"], (step: string) => string> = {
   platform_failed: (step) => `The platform failed before the ${step} agent ran`,
@@ -114,12 +122,47 @@ const FAILURE_ADVICE: Record<
   unknown: null,
 };
 
+/**
+ * Nobody can start a fix task by hand (AI-1390), so a failed one's next step is on its PR, by
+ * cause. `unknown` also serves a reason stored with no cause.
+ */
+const FIX_NEXT_STEP: Record<FailureCause, string> = {
+  checks_failed: "Read the failing check in the task log, then fix it on the PR.",
+  executor_limit:
+    "Check the task log: if the platform refused the change, the platform needs a fix; otherwise finish the fix on the PR.",
+  quota: "A usage limit stopped the task part way: finish the fix on the PR.",
+  result_rejected: "Check the task log for why, then finish the fix on the PR.",
+  runner_lost: "Check the task log, then finish the fix on the PR.",
+  sandbox_blocked:
+    "Check the evidence in the task log: if the sandbox blocked a host or path, the platform needs a fix; otherwise finish the fix on the PR.",
+  setup_failed:
+    "Read the evidence: if it names a package that doesn't exist, correct it on the PR; otherwise finish the fix there.",
+  timeout: "Check the task log for where it stalled, then finish the fix on the PR.",
+  turn_limit: "The fix didn't fit in one task: finish it on the PR.",
+  unknown: "Check the task log, then finish the fix on the PR.",
+};
+
+function fixNextStep(failure: RunFailure | null): string {
+  return PROTECTED_PATH.test(failure?.evidence ?? "")
+    ? "Make the protected-path change on the PR yourself: an agent isn't allowed to."
+    : FIX_NEXT_STEP[failure?.cause ?? "unknown"];
+}
+
+/** The failed fix task's PR as a link (AI-1390), or null. */
+function fixPrLink(url: string | null | undefined): NeedsYouLink | null {
+  if (!url?.startsWith("https://")) return null;
+  const number = /\/pull\/(\d+)$/.exec(url)?.[1];
+  return { label: number ? `Open PR #${number}` : "Open the PR", url };
+}
+
 /** The advice for a failed task's stored reason (AI-444, AI-653). */
 export function failedTaskAdvice(r: RunNeedsYouReason, epic: boolean): NeedsYouAdvice {
   const failure = r.failure ?? null;
   const platform = r.kind === "platform_failed" || failure?.platform === true;
   const advice = failure ? FAILURE_ADVICE[failure.cause] : null;
   const words = advice && !platform && advice.hint ? advice.hint : advice;
+  // AI-1390: the platform's words never say to start again, so they serve a fix task too.
+  const onPr = r.step === "fix" && !(platform && (!advice || advice.hint));
   return {
     kind: r.kind,
     cause: null,
@@ -128,15 +171,18 @@ export function failedTaskAdvice(r: RunNeedsYouReason, epic: boolean): NeedsYouA
     headline: words ? words.headline(r.step) : HEADLINE[r.kind](r.step),
     reason: r.reason,
     // A platform cause never words a restart (AI-653), whatever its kind was stored as.
-    nextStep: words
-      ? words.nextStep(r.step, failure)
-      : platform
-        ? NEXT_STEP.platform_failed(r.step)
-        : NEXT_STEP[r.kind](r.step),
+    nextStep: onPr
+      ? fixNextStep(failure)
+      : words
+        ? words.nextStep(r.step, failure)
+        : platform
+          ? NEXT_STEP.platform_failed(r.step)
+          : NEXT_STEP[r.kind](r.step),
     move: null,
     step: r.step,
     runId: r.runId,
     logUrl: r.logUrl,
+    fixPr: fixPrLink(r.pullRequest),
     epic,
     held: [],
     heldOnly: false,
@@ -159,7 +205,10 @@ export function taskLinkLabel(advice: NeedsYouAdvice): string {
   return advice.step ? `Open the ${advice.step} task` : "Open the task";
 }
 
-/** A failed task's one primary action (AI-533): a restart where it can help, else its page. */
+/**
+ * A failed task's one primary action (AI-533): a restart where it can help, else its page. A
+ * failed fix task leads with its PR (AI-1390), unless the platform is at fault.
+ */
 export function failedTaskAction(
   advice: NeedsYouAdvice & { kind: Exclude<NeedsYouReason["kind"], "system"> },
 ): NeedsYouAction | null {
@@ -170,6 +219,7 @@ export function failedTaskAction(
   if (advice.platform) {
     return advice.runId ? { kind: "platform_fix", label: PLATFORM_FIX_LABEL } : logLink;
   }
+  if (advice.fixPr) return { kind: "link", ...advice.fixPr };
   // AI-1003: a protected-path refusal repeats on a restart: the task page leads.
   const again = RUN_RESTART[advice.kind] !== "repeats" && !refusedPath(advice);
   // AI-769: a removed plan task's ticket is settled by its build.
@@ -236,6 +286,7 @@ export function needsYouReasonOf(
 ): RunNeedsYouReason {
   const log = run.links.executorRun;
   const failure = run.failure ?? null;
+  const pr = run.step === "fix" ? run.fixRun?.pullRequest : undefined;
   return {
     kind: kind === "task_failed" && failure?.platform ? "platform_failed" : kind,
     ...(failure ? { failure } : {}),
@@ -243,6 +294,7 @@ export function needsYouReasonOf(
     runId: run.id,
     reason: failureReason((run.step === "fix" ? fixFailureWords(run) : null) ?? said),
     logUrl: log && log.startsWith("https://") ? log : null,
+    ...(pr?.startsWith("https://") ? { pullRequest: pr } : {}),
     at: at.toISOString(),
   };
 }
