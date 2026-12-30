@@ -14,6 +14,7 @@ import {
   platformHealed,
   platformProblemOf,
   retriesOnItsOwn,
+  freePlatformStop,
 } from "./platform-stops";
 import { RunService, type RunResult } from "./runs";
 import { SyncRuns, syncsStoppedOn, ofBuildRun } from "./sync-runs";
@@ -324,6 +325,75 @@ describe("platform stops", () => {
       expect(await runsOf(pr.ticket.id, "sync")).toHaveLength(2);
     });
 
+    /** A ticket a Claude session works on, its PR #`n` linked, no build run (AI-715). */
+    async function sessionPr(n: number, head: string) {
+      const ticket = await tracker.createTicket(projectId, { title: `Session ${n}` }, "andy");
+      for (const to of ["ready", "in_progress", "ready_for_review"] as const) {
+        await tracker.updateTicket(
+          projectId,
+          ticket.id,
+          { stage: { to, forced: true, reason: null } },
+          "andy",
+        );
+      }
+      const url = `${REPO.url}/pull/${n}`;
+      await tracker.linkPullRequest(
+        projectId,
+        ticket.id,
+        { number: n, url, state: "open" },
+        "system",
+      );
+      host.pullRequests.set(n, {
+        pullRequest: {
+          number: n,
+          state: "open",
+          draft: false,
+          title: ticket.title,
+          bodyFirstLine: "",
+          fromFork: false,
+          intoDefaultBranch: true,
+          headRef: "claude/project-thread-x",
+          headSha: head,
+          baseRef: "main",
+          url,
+        },
+        files: { items: [], complete: true },
+        checks: { items: [], complete: true },
+        commits: { items: [], complete: true },
+      });
+      host.conflictsWithDefault.add(head);
+      return ticket;
+    }
+
+    /** Another PR in the project gets a fix that pushes: proof the check run works again. */
+    async function anotherFixPushes() {
+      const other = await agentPr(41, sha("d"));
+      await completed(41);
+      const [otherFix] = await runsOf(other.ticket.id, "fix");
+      await report(otherFix!, {
+        output: fixOutput("fixed"),
+        branch: other.branch,
+        headSha: sha("e"),
+      });
+    }
+
+    it.each([
+      ["a platform stop retries once another fix pushes", BROKE, 2],
+      ["a real checks_failed stop still waits the day", REALLY_FAILED, 1],
+    ])("GivenASessionPr_When%s_ThenItsUpdatesMatch", async (_, reason, expected) => {
+      const ticket = await sessionPr(60, sha("a"));
+      await sync.defaultBranchMoved(projectId);
+      const [first] = await runsOf(ticket.id, "sync");
+      await report(first!, { output: syncStopped(reason) });
+      await sync.defaultBranchMoved(projectId);
+      expect(await runsOf(ticket.id, "sync")).toHaveLength(1);
+
+      await anotherFixPushes();
+      await sync.defaultBranchMoved(projectId);
+
+      expect(await runsOf(ticket.id, "sync")).toHaveLength(expected);
+    });
+
     it("GivenARealChecksFailedStop_WhenAsked_ThenItStillWaitsTheWholeDay", () => {
       const ended = "2026-12-30T00:00:00.000Z";
       const record = { buildRunId: "b", headSha: sha("a"), outcome: "checks_failed" };
@@ -351,5 +421,9 @@ describe("platform stops", () => {
     expect(retriesOnItsOwn(fix("b", BROKE), [fix("b", BROKE)])).toBe(true);
     expect(retriesOnItsOwn(fix("b", BROKE), [fix("b", BROKE), fix("a", BROKE)])).toBe(false);
     expect(retriesOnItsOwn(fix("b", REALLY_FAILED), [])).toBe(false);
+    // Only a head's first platform stop is free; the retry's stop counts (security review).
+    const all = [fix("b", BROKE), fix("a", BROKE)];
+    expect(freePlatformStop(all[1]!, all)).toBe(true);
+    expect(freePlatformStop(all[0]!, all)).toBe(false);
   });
 });

@@ -24,7 +24,7 @@ import { agentPrRuns, prNumberOf, rotate } from "./agent-pr-runs";
 import { AGENT_BRANCH, mayBeAgentBranch, type ChecksRunning } from "./check-delivery";
 import { isInFlight } from "./dispatch-caps";
 import { mayFix } from "./fix-may-start";
-import { fixRetryWanted, isPlatformStop, platformHealedFor } from "./platform-stops";
+import { fixRetryWanted, freePlatformStop, platformHealedFor } from "./platform-stops";
 import { REVIEW_CHECKS } from "./gate";
 import { dispatchLevel } from "./quota";
 import type { RunService } from "./runs";
@@ -469,8 +469,10 @@ export class CiFixRuns {
     ];
     // CI fixes (a failed preview check among them) and review-only fixes have their own caps.
     const reviewOnly = failed.length === 0 && !preview;
-    // A platform stop did no work on the PR: it doesn't use up the PR's fix tasks (AI-1394).
-    const used = fixes.filter((f) => !isPlatformStop(f) && isReviewFix(f) === reviewOnly).length;
+    // A head's first platform stop did no work on the PR: it uses none of its fix tasks (AI-1394).
+    const used = fixes.filter(
+      (f) => !freePlatformStop(f, fixes) && isReviewFix(f) === reviewOnly,
+    ).length;
     const cap = reviewOnly ? MAX_REVIEW_FIX_RUNS_PER_PR : MAX_FIX_RUNS_PER_PR;
     if (used >= cap) {
       if (quiet || state.capFlaggedHeadSha === pr.headSha) return null;

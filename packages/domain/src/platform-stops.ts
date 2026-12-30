@@ -95,6 +95,17 @@ export function fixRetryWanted(fixes: readonly Run[], headSha: string): Run | nu
 }
 
 /**
+ * Whether `fix` used none of its PR's fix tasks: the platform stopped it and it was the first
+ * fix on its head (`fixes` newest first). The retry's own stop counts, so an agent copying the
+ * executor's sentence gains one task per head at most.
+ */
+export function freePlatformStop(fix: Run, fixes: readonly Run[]): boolean {
+  if (!isPlatformStop(fix)) return false;
+  const first = fixes.findLast((f) => f.fixRun?.headSha === fix.fixRun?.headSha);
+  return first?.id === fix.id;
+}
+
+/**
  * Whether the platform-stopped `run` gets its one more try on its own (and so isn't flagged):
  * no other task of its step ran on the same PR head before it. `ticketRuns` may include `run`.
  * An update's earlier runs count only when they stopped (ADR-0280's one retry per stopped head).
