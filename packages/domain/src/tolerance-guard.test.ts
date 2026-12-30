@@ -63,32 +63,20 @@ describe("crossedLines", () => {
 });
 
 describe("lowerTolerance", () => {
-  it("GivenEachSize_WhenLowered_ThenOnlySizeTightensOneStep", () => {
-    expect(lowerTolerance({ size: null, risk: "high", confidence: "low" })).toEqual({
-      size: "L",
-      risk: "high",
-      confidence: "low",
-    });
-    expect(lowerTolerance({ size: "M", risk: "low", confidence: "medium" })).toEqual({
-      size: "S",
-      risk: "low",
-      confidence: "medium",
-    });
+  it("GivenEachSize_WhenLowered_ThenItTightensOneStep", () => {
+    expect(lowerTolerance({ size: null })).toEqual({ size: "L" });
+    expect(lowerTolerance({ size: "L" })).toEqual({ size: "M" });
+    expect(lowerTolerance({ size: "M" })).toEqual({ size: "S" });
   });
 
-  // AI-1364: risk and confidence hold no answers, so a drop never lowers them.
-  it("GivenSizeS_WhenLowered_ThenNullWhateverRiskAndConfidence", () => {
-    expect(lowerTolerance({ size: "S", risk: "high", confidence: "low" })).toBeNull();
-    expect(lowerTolerance({ size: "S", risk: "medium", confidence: "medium" })).toBeNull();
-    expect(lowerTolerance({ size: "S", risk: "low", confidence: "high" })).toBeNull();
+  it("GivenSizeS_WhenLowered_ThenNull", () => {
+    expect(lowerTolerance({ size: "S" })).toBeNull();
   });
 });
 
 describe("toleranceGuardDecision", () => {
   const project = {
     autoBuildMaxSize: "M" as const,
-    toleranceRisk: "low" as const,
-    toleranceConfidence: "medium" as const,
     toleranceDrop: null,
     outcomeLimits: {},
   };
@@ -145,8 +133,6 @@ describe("ToleranceGuard", () => {
     expect(await guard.pass()).toEqual([{ projectId: project.id, outcome: "lowered" }]);
     const after = await read();
     expect(after.autoBuildMaxSize).toBe("S");
-    expect(after.toleranceRisk).toBe("low");
-    expect(after.toleranceConfidence).toBe("medium");
     const [row, ...more] = await rows();
     expect(more).toEqual([]);
     expect(row!.stage).toBe("backlog");
@@ -155,7 +141,7 @@ describe("ToleranceGuard", () => {
     expect(note).toContain("lowered one level");
     expect(after.toleranceDrop).toMatchObject({
       week: WEEK,
-      previous: { size: "M", risk: "low", confidence: "medium" },
+      previous: { size: "M" },
       ticketId: row!.id,
     });
     expect(CAUSE_RULES.tolerance_lowered.action).toEqual({
@@ -179,19 +165,10 @@ describe("ToleranceGuard", () => {
   });
 
   it("GivenTheLowestTolerance_WhenANumberCrosses_ThenItStaysAndTheRowShowsOnce", async () => {
-    await tracker.updateProject(project.id, {
-      autoBuildMaxSize: "S",
-      toleranceRisk: "low",
-      toleranceConfidence: "high",
-    });
+    await tracker.updateProject(project.id, { autoBuildMaxSize: "S" });
     expect(await guard.pass()).toEqual([{ projectId: project.id, outcome: "at_lowest" }]);
     await guard.pass();
-    const after = await read();
-    expect([after.autoBuildMaxSize, after.toleranceRisk, after.toleranceConfidence]).toEqual([
-      "S",
-      "low",
-      "high",
-    ]);
+    expect((await read()).autoBuildMaxSize).toBe("S");
     const all = await rows();
     expect(all).toHaveLength(1);
     expect(all[0]!.needsYouReason?.kind === "system" && all[0]!.needsYouReason.note).toContain(
@@ -206,13 +183,10 @@ describe("ToleranceGuard", () => {
     week = { start: "2026-12-21T00:00:00.000Z", outcomes: crossed };
     expect(await guard.pass()).toEqual([{ projectId: project.id, outcome: "lowered" }]);
     expect((await read()).autoBuildMaxSize).toBe("S");
-    expect((await read()).toleranceRisk).toBe("low");
-    expect((await read()).toleranceConfidence).toBe("medium");
     const all = await rows();
     expect(all).toHaveLength(1);
     await guard.restore(project.id, all[0]!.id, OWNER);
-    const after = await read();
-    expect([after.autoBuildMaxSize, after.toleranceConfidence]).toEqual(["L", "medium"]);
+    expect((await read()).autoBuildMaxSize).toBe("L");
   });
 
   it("GivenARow_WhenAndyPressesRestore_ThenTheToleranceReturnsAndTheRowClears", async () => {
@@ -302,18 +276,9 @@ describe("ToleranceGuard", () => {
     expect(await guard.pass()).toEqual([{ projectId: project.id, outcome: "lowered" }]);
     const [row, ...more] = await rows();
     expect(more).toEqual([]);
-    expect((await read()).toleranceDrop?.previous).toEqual({
-      size: "L",
-      risk: "low",
-      confidence: "medium",
-    });
+    expect((await read()).toleranceDrop?.previous).toEqual({ size: "L" });
     await guard.restore(project.id, row!.id, OWNER);
-    const after = await read();
-    expect([after.autoBuildMaxSize, after.toleranceRisk, after.toleranceConfidence]).toEqual([
-      "L",
-      "low",
-      "medium",
-    ]);
+    expect((await read()).autoBuildMaxSize).toBe("L");
   });
 
   it("GivenARowWhoseLinkWasNeverWritten_WhenAndyPressesRestore_ThenTheToleranceReturns", async () => {
@@ -321,6 +286,22 @@ describe("ToleranceGuard", () => {
     const [row] = await rows();
     const drop = (await read()).toleranceDrop!;
     await tracker.updateProject(project.id, { toleranceDrop: { ...drop, ticketId: null } });
+    await guard.restore(project.id, row!.id, OWNER);
+    expect((await read()).autoBuildMaxSize).toBe("M");
+    expect(await rows()).toEqual([]);
+  });
+
+  // AI-1369: a drop stored before risk and confidence were removed still restores its size.
+  it("GivenADropStoredWithRiskAndConfidence_WhenAndyPressesRestore_ThenTheSizeReturns", async () => {
+    await guard.pass();
+    const [row] = await rows();
+    const drop = (await read()).toleranceDrop!;
+    const legacy = {
+      ...drop,
+      previous: { size: "M", risk: "low", confidence: "medium" },
+      lowered: { size: "S", risk: "low", confidence: "medium" },
+    } as unknown as typeof drop;
+    await tracker.updateProject(project.id, { toleranceDrop: legacy });
     await guard.restore(project.id, row!.id, OWNER);
     expect((await read()).autoBuildMaxSize).toBe("M");
     expect(await rows()).toEqual([]);

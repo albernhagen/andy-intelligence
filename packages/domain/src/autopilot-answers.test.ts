@@ -425,7 +425,7 @@ describe("AutopilotAnswers", () => {
   it("GivenAHighRiskLowConfidenceLargeTicketAtTheLowestTolerance_WhenPassed_ThenItIsAnswered (AI-1364)", async () => {
     await setUp(
       { refineAssumptions: [held({ cost: "scope" })], risk: "high", confidence: "low", size: "L" },
-      { autoBuildMaxSize: "S", toleranceRisk: "low", toleranceConfidence: "high" },
+      { autoBuildMaxSize: "S" },
     );
     const [action] = await answers.pass("ai");
     expect(action?.reason).toContain("none about spend, access, merge rules or goals");

@@ -320,8 +320,6 @@ export const ProjectSettings = ProjectPatch.pick({
   paused: true,
   milestonesInOrder: true,
   autoBuildMaxSize: true,
-  toleranceRisk: true,
-  toleranceConfidence: true,
   defaultWorker: true,
   emailNotifications: true,
   environments: true,

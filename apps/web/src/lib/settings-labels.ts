@@ -1,5 +1,4 @@
 import type {
-  Confidence,
   DeployKind,
   EnvironmentPolicy,
   HarnessKey,
@@ -7,7 +6,6 @@ import type {
   ProjectPriority,
   ProjectSettings,
   ProviderKey,
-  Risk,
   RoutedStep,
   Size,
   TierKey,
@@ -49,8 +47,6 @@ export const SETTING_LABELS: Record<keyof ProjectSettings, string> = {
   runsAtOnce: "Agent tasks at once",
   spendCaps: "Spend caps",
   systemReviews: "Weekly reviews",
-  toleranceConfidence: "Tolerance: confidence",
-  toleranceRisk: "Tolerance: risk",
 };
 
 /** A setting's name for people; an unknown field keeps its own name. */
@@ -128,32 +124,6 @@ export const AUTO_BUILD_SIZE_OPTIONS: Record<"any" | Size, SettingOption> = {
   },
 };
 
-/** The Tolerance's risk part (AI-1015): the highest risk Autopilot answers questions at. */
-export const TOLERANCE_RISK_OPTIONS: Record<Risk, SettingOption> = {
-  low: {
-    label: "Low risk only",
-    description: "Medium and high risk tickets' questions wait for you.",
-  },
-  medium: {
-    label: "Up to medium risk",
-    description: "Only high risk tickets' questions wait for you.",
-  },
-  high: { label: "Any risk", description: "Risk never makes a question wait for you." },
-};
-
-/** The Tolerance's confidence part (AI-1015): the lowest confidence Autopilot answers at. */
-export const TOLERANCE_CONFIDENCE_OPTIONS: Record<Confidence, SettingOption> = {
-  high: {
-    label: "Confident only",
-    description: "Questions wait for you unless refine is confident.",
-  },
-  medium: {
-    label: "Fairly confident or better",
-    description: "Questions wait for you when refine is not confident.",
-  },
-  low: { label: "Any confidence", description: "Confidence never makes a question wait for you." },
-};
-
 /** Each picker setting's options, so the change log shows the same names as the page. */
 const OPTION_LABELS: Partial<Record<keyof ProjectSettings, Record<string, SettingOption>>> = {
   mergeMode: MERGE_MODE_OPTIONS,
@@ -162,8 +132,6 @@ const OPTION_LABELS: Partial<Record<keyof ProjectSettings, Record<string, Settin
   deployKind: DEPLOY_KIND_OPTIONS,
   dispatchPriority: PROJECT_PRIORITY_OPTIONS,
   autoBuildMaxSize: AUTO_BUILD_SIZE_OPTIONS,
-  toleranceRisk: TOLERANCE_RISK_OPTIONS,
-  toleranceConfidence: TOLERANCE_CONFIDENCE_OPTIONS,
 };
 
 /**
