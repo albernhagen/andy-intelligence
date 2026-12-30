@@ -278,6 +278,20 @@ describe("evaluate (adversarial)", () => {
     expect(evaluate({ ...base, mode: "fork" }).body).not.toContain("reviewed-sha");
   });
 
+  it("GivenNewPackagesLookedUp_WhenReviewed_ThenTheCommentSaysSoAndACarryKeepsIt (AI-1440)", () => {
+    const marker = "\n<!-- new-packages: left-pad -->\n";
+    const packages = { direct: ["left-pad"], lookedUp: 1, notChecked: ["evil"] };
+    const findings = JSON.stringify({ summary: "", findings: [] });
+    const sha = "a".repeat(40);
+    const reviewed = evaluate({ ...base, sha, findings, packages }).body;
+    expect(reviewed).toContain(marker);
+    expect(reviewed).toContain("New packages: 1 looked up, 1 not checked: `evil`.");
+    const next = { ...base, sha: "b".repeat(40), mode: "carried", carriedFrom: sha };
+    expect(evaluate({ ...next, previous: reviewed }).body).toContain(marker);
+    expect(evaluate({ ...base, findings }).body).not.toContain("ew packages");
+    expect(evaluate({ ...base, findings: "", packages }).body).not.toContain("new-packages");
+  });
+
   it("GivenACarriedPassingVerdict_WhenEvaluated_ThenPassesAndRecordsTheNewHead", () => {
     const from = "a".repeat(40);
     const head = "b".repeat(40);
