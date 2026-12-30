@@ -1,4 +1,4 @@
-import type { OpenPullRequest } from "@andy/contracts";
+import { PACKAGES_BRANCH_PREFIX, type OpenPullRequest } from "@andy/contracts";
 import { RULES_BRANCH_PREFIX } from "./config-proposals-pr";
 import { safeChecks } from "./main-fixes";
 import { isPlatformUpdatePr } from "./platform-update-prs";
@@ -28,11 +28,17 @@ export const safeBranch = (branch: string) =>
 
 /**
  * Whether a red PR of this kind gets a fix ticket: every kind but the App's config proposal PR,
- * which closes when red for a day (AI-1042), and its platform update PR, whose fix belongs in the
- * platform's project (AI-1323, `platform-update-prs.ts`).
+ * which closes when red for a day (AI-1042), its packages PR, whose lockfile no agent may edit
+ * (AI-1435), and its platform update PR, whose fix belongs in the platform's project (AI-1323,
+ * `platform-update-prs.ts`).
  */
 export const getsFix = (pr: Pick<OpenPullRequest, "headRef" | "authorKind">, kind: UnownedKind) =>
-  !(kind === "app" && (pr.headRef.startsWith(RULES_BRANCH_PREFIX) || isPlatformUpdatePr(pr)));
+  !(
+    kind === "app" &&
+    (pr.headRef.startsWith(RULES_BRANCH_PREFIX) ||
+      pr.headRef.startsWith(PACKAGES_BRANCH_PREFIX) ||
+      isPlatformUpdatePr(pr))
+  );
 
 /** The comment on a config proposal PR the sweep closes: plain check names only. */
 export function rulesCloseComment(failed: readonly string[]): string {

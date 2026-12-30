@@ -2,6 +2,7 @@ import {
   InMemoryCodeHost,
   InMemoryWorkTracker,
   fakeOpenPrs,
+  type ChangedFile,
   type ChangedPatch,
   type HeadCheck,
   type Listing,
@@ -134,6 +135,58 @@ describe("unownedMergeMiss", () => {
     expect(miss(appPr, commits({ sha: sha(3), author: app, verified: true }), null)).toBeNull();
     const session = open(7, { author: "albernhagen", authorKind: "user", headRef: "claude/x" });
     expect(miss(session, commits(), null)).toBeNull();
+  });
+
+  describe("a packages PR (AI-1435)", () => {
+    const app = "andy-intelligence[bot]";
+    const own = { sha: sha(3), author: app, verified: true };
+    const files = (...paths: string[]) => ({
+      items: paths.map((path) => ({ path, previousPath: null })),
+      complete: true,
+    });
+    const green = [check("success", "scans"), check("success", "security-review")];
+    const judge = (over: {
+      commits?: Listing<PullRequestCommit>;
+      files?: Listing<ChangedFile> | null;
+      checks?: HeadCheck[];
+    }) =>
+      unownedMergeMiss("AI", {
+        listed: open(9, { author: app, authorKind: "app", headRef: "packages/run1" }),
+        commits: commits(own),
+        patches: null,
+        files: files("apps/web/package.json", "pnpm-lock.yaml"),
+        ...over,
+        checks: { items: over.checks ?? green, complete: true },
+      });
+
+    it("GivenBothSecurityChecksPassed_WhenJudged_ThenItMayMergeOnItsOwn", () => {
+      expect(judge({})).toBeNull();
+    });
+
+    it.each([
+      ["dependency review skipped", [check("skipped", "scans"), green[1]!], /dependency review/],
+      ["no dependency review", [green[1]!], /dependency review/],
+      ["the security review missing", [green[0]!], /the security review/],
+      ["the security review running", [green[0]!, check(null, "security-review")], /security/],
+      ["one of two runs red", [...green, check("failure", "security-review")], /security review/],
+    ])("GivenA packages PR with %s_WhenJudged_ThenAndyMergesIt", (_what, checks, why) => {
+      expect(judge({ checks })).toMatch(why);
+    });
+
+    it("GivenAnythingButItsOneCommitOnPackageFiles_WhenJudged_ThenAndyMergesIt", () => {
+      expect(judge({ commits: commits(own, own) })).toMatch(/more than its one commit/);
+      expect(judge({ commits: commits({ ...own, author: "x" }) })).toMatch(/isn't its author's/);
+      expect(judge({ files: null })).toMatch(/couldn't all be read/);
+      expect(judge({ files: { ...files("package.json"), complete: false } })).toMatch(/couldn't/);
+      for (const path of [
+        ".npmrc",
+        "pnpm-workspace.yaml",
+        "src/package.json.ts",
+        "x/pnpm-lock.yaml",
+      ]) {
+        expect(judge({ files: files("package.json", path) })).toMatch(/files other than/);
+      }
+    });
   });
 
   it("GivenAnImprovePrWithSignedAppCommits_WhenJudged_ThenAndyMergesIt", () => {

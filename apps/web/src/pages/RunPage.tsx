@@ -1,10 +1,11 @@
 import { Children, isValidElement, useEffect, useState, type ReactNode } from "react";
 import { ChatAboutThis } from "@/components/chat-opener";
 import { AddEvalCase, offersEvalCase } from "@/components/evals/AddEvalCase";
+import { Blockers, NeededPackages, Section } from "@/components/RunSections";
 import { TicketKey } from "@/components/TicketKey";
 import { Link, useParams } from "@tanstack/react-router";
 import { ChevronRight, ExternalLink } from "lucide-react";
-import type { BuildCheck, Question, RunBlocker, Run, Ticket, TicketEvent } from "@andy/contracts";
+import type { BuildCheck, Question, Run, Ticket, TicketEvent } from "@andy/contracts";
 import { PageHeader } from "@/components/PageHeader";
 import { Loading, QueryError } from "@/components/Status";
 import { Badge } from "@/components/ui/badge";
@@ -197,7 +198,9 @@ function RunDetail({
           )}
           {run.blockers.length > 0 && <Blockers blockers={run.blockers} />}
           {run.plan && <Plan plan={run.plan} />}
-          {(run.neededPackages ?? []).length > 0 && <NeededPackages names={run.neededPackages} />}
+          {(run.neededPackages ?? []).length > 0 && (
+            <NeededPackages names={run.neededPackages} request={run.packagesRequest} />
+          )}
           {run.verification.length > 0 && <Verification checks={run.verification} />}
 
           <Facts title="Details">
@@ -444,44 +447,6 @@ function Plan({ plan }: { plan: NonNullable<Run["plan"]> }) {
   );
 }
 
-/** AI-386: packages the build stopped for (see the copy below). */
-function NeededPackages({ names }: { names: string[] }) {
-  return (
-    <Section title="Packages the repo doesn't have">
-      <p>
-        The build stopped for <code>{names.join(", ")}</code>. Add them to the repo in a pull
-        request of your own, then start the build again.
-      </p>
-    </Section>
-  );
-}
-
-/**
- * AI-669: what the task said stopped it, as it reported it (untrusted, plain text). The cause
- * on the ticket says whether the platform is at fault; a blocker alone never says so.
- */
-const BLOCKER_KIND_LABEL: Record<RunBlocker["kind"], string> = {
-  sandbox_network: "Sandbox network",
-  sandbox_path: "Sandbox path",
-  missing_tool: "Missing tool",
-  missing_credential: "Missing credential",
-  other: "Other",
-};
-
-function Blockers({ blockers }: { blockers: RunBlocker[] }) {
-  return (
-    <Section title="Blockers the task reported">
-      <ul className="list-disc space-y-1 pl-5">
-        {blockers.map((b, i) => (
-          <li key={i}>
-            <span className="font-medium">{BLOCKER_KIND_LABEL[b.kind]}:</span> {b.detail}
-          </li>
-        ))}
-      </ul>
-    </Section>
-  );
-}
-
 function Verification({ checks }: { checks: BuildCheck[] }) {
   return (
     <Section title="Verification">
@@ -503,15 +468,6 @@ function Verification({ checks }: { checks: BuildCheck[] }) {
         ))}
       </ul>
     </Section>
-  );
-}
-
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section aria-label={title} className="space-y-1 text-sm">
-      <h3 className="heading-section">{title}</h3>
-      {children}
-    </section>
   );
 }
 

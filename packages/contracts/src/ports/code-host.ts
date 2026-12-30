@@ -2,6 +2,7 @@ import type { AgentTokenDelete, AgentTokenTarget, AgentTokenWrite } from "../ent
 import type {
   AppAccess,
   BaselineProposal,
+  PackagesProposal,
   ChangedFile,
   ChangedPatch,
   CheckAnnotation,
@@ -339,6 +340,17 @@ export interface CodeHost {
    */
   reopenPullRequest(fullName: string, number: number, comment: string): Promise<ReopenOutcome>;
   proposeFiles(fullName: string, proposal: BaselineProposal): Promise<ProposedPullRequest | null>;
+  /**
+   * Commits a packages PR's files (AI-1435) in one commit on `proposal.baseSha`, with the App's
+   * identity, on a new `packages/<x>` branch, and opens it into the default branch. Its parent is
+   * the commit the files were resolved on, so a newer default branch is merged or conflicts, never
+   * overwritten. Null when the App isn't installed. Throws when `baseSha` isn't on the default
+   * branch, the branch already exists or the host refuses.
+   */
+  proposePackages(
+    fullName: string,
+    proposal: PackagesProposal,
+  ): Promise<ProposedPullRequest | null>;
   /**
    * What the App's installation on the repo has accepted (AI-563): whether it may write workflow
    * files, and where the owner accepts new permissions. Null when the App isn't installed.

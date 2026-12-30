@@ -104,9 +104,10 @@ export interface MergeFacts {
   /**
    * ADR-0561 (AI-1159): the merge code read this PR as Dependabot's own, in the npm class
    * (`unownedMergeMiss` passed for a Dependabot PR). In `low-risk` mode its package.json and
-   * lockfile changes aren't high risk. Absent or false for every other PR.
+   * lockfile changes aren't high risk. ADR-0706 (AI-1435): so are the App's packages PR's, once
+   * `packagesMergeMiss` passed. Absent or false for every other PR.
    */
-  dependabotNpm?: boolean;
+  npmClass?: boolean;
   /**
    * ADR-0659: the project's Autopilot is on, so only the short kept list holds the PR
    * (`keptFiles`). Absent or false: the longer list, as before.
@@ -157,12 +158,12 @@ export function keptFiles(files: readonly ChangedFile[], autopilot = false): str
 }
 
 /** Changed paths on the high-risk list (ADR-0092), with the docs-only rows for docs-only PRs. */
-export function highRiskFiles(files: readonly ChangedFile[], dependabotNpm = false): string[] {
+export function highRiskFiles(files: readonly ChangedFile[], npmClass = false): string[] {
   const paths = pathsOf(files);
   const docsOnly = paths.length > 0 && paths.every((p) => p.startsWith("docs/"));
   const risky = matching(paths, docsOnly ? [...HIGH_RISK, ...DOCS_ONLY_HIGH_RISK] : HIGH_RISK);
   // ADR-0561: a Dependabot npm-class PR's manifests and lockfiles aren't held; any other path is.
-  return dependabotNpm ? risky.filter((p) => !NPM_CLASS_HIGH_RISK.some((re) => re.test(p))) : risky;
+  return npmClass ? risky.filter((p) => !NPM_CLASS_HIGH_RISK.some((re) => re.test(p))) : risky;
 }
 
 /**
@@ -215,7 +216,7 @@ export function mergeVerdict(
   const kept = keptFiles(facts.files.items, facts.autopilot === true);
   if (kept.length > 0) reasons.push("kept_path");
   const risky =
-    mode === "low-risk" ? highRiskFiles(facts.files.items, facts.dependabotNpm === true) : [];
+    mode === "low-risk" ? highRiskFiles(facts.files.items, facts.npmClass === true) : [];
   if (risky.length > 0) reasons.push("high_risk_path");
   if (facts.outsideBotClass === true) reasons.push("bot_merge_class");
 

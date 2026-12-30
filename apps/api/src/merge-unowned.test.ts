@@ -356,3 +356,41 @@ describe("PullRequestMerger: a session PR whose ticket is already Done (AI-1266)
     expect((await t.offer()).result).toBe("not_clean");
   });
 });
+
+describe("PullRequestMerger: a packages PR (AI-1435, ADR-0706)", () => {
+  const packagesPr = async (mode: MergeMode, checks: string[]) => {
+    const t = await setup(mode);
+    const app = InMemoryCodeHost.APP_LOGIN;
+    const listed = fakeOpenPrs(t.host).get(REPO)!.items[0]!;
+    fakeOpenPrs(t.host).set(REPO, {
+      items: [{ ...listed, author: app, authorKind: "app", headRef: "packages/run1" }],
+      complete: true,
+    });
+    t.pr.pullRequest.headRef = "packages/run1";
+    t.pr.commits.items = [{ sha: HEAD, author: app, verified: true }];
+    t.pr.checks.items.push(...checks.map((name) => passed(name)));
+    return t;
+  };
+
+  it.each(["all-clean", "low-risk"] as const)(
+    "GivenDependencyAndSecurityReviewPassed_WhenOfferedUnder %s_ThenItMerges",
+    async (mode) => {
+      const t = await packagesPr(mode, ["scans"]);
+      expect((await t.merger.judge("ai", REPO, 7))?.reasons).toEqual([]);
+      expect((await t.offer()).result).toBe("merged");
+    },
+  );
+
+  it("GivenNoDependencyReview_WhenOffered_ThenItWaitsForAndy", async () => {
+    const t = await packagesPr("all-clean", []);
+    expect((await t.merger.judge("ai", REPO, 7))?.reasons).toContain("bot_merge_class");
+    await t.offer();
+    expect(t.host.merges).toEqual([]);
+  });
+
+  it("GivenManualMerges_WhenOffered_ThenItWaitsForAndy", async () => {
+    const t = await packagesPr("manual", ["scans"]);
+    await t.offer();
+    expect(t.host.merges).toEqual([]);
+  });
+});

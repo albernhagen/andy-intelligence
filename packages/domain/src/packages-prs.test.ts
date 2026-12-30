@@ -1,0 +1,275 @@
+import {
+  InMemoryCodeHost,
+  InMemoryRunStore,
+  InMemoryWorkTracker,
+  type Run,
+  type RunPackagesRequest,
+  type Ticket,
+} from "@andy/contracts";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { AppPrTickets } from "./app-pr-tickets";
+import { PackagesPrs } from "./packages-prs";
+import { RunService } from "./runs";
+import { WorkflowExecutor, buildOutput } from "./test-executor";
+import { TicketService } from "./tickets";
+
+const REPO = {
+  fullName: "albernhagen/andy-intelligence",
+  defaultBranch: "main",
+  private: false,
+  url: "https://github.com/albernhagen/andy-intelligence",
+};
+const NOW = new Date("2026-12-30T12:00:00.000Z");
+const manifest = (dependencies: object) => JSON.stringify({ name: "web", dependencies });
+const request: RunPackagesRequest = {
+  baseSha: "a".repeat(40),
+  files: [
+    { path: "package.json", content: manifest({ zod: "4.1.2" }) },
+    {
+      path: "pnpm-lock.yaml",
+      content: "packages:\n\n  zod@4.1.2:\n    resolution: {integrity: sha512-aa==}\n",
+    },
+  ],
+};
+const stopped = {
+  ...buildOutput,
+  neededPackages: ["zod"],
+  plan: {
+    ...buildOutput.plan,
+    packages: [{ name: "zod", kind: "runtime", workspace: ".", why: "Parses input." }],
+  },
+};
+
+describe("a build that needs packages (AI-1435)", () => {
+  let tracker: InMemoryWorkTracker;
+  let host: InMemoryCodeHost;
+  let runs: InMemoryRunStore;
+  let service: RunService;
+  let packages: PackagesPrs;
+  let projectId: string;
+
+  beforeEach(async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    tracker = new InMemoryWorkTracker(() => NOW);
+    host = new InMemoryCodeHost([REPO]);
+    host.files.set("package.json", manifest({}));
+    runs = new InMemoryRunStore(() => NOW);
+    service = new RunService(tracker, runs, new WorkflowExecutor(host), () => NOW);
+    projectId = (await tracker.createProject({ name: "AI", key: "AI", repos: [REPO.fullName] })).id;
+    await tracker.updateProject(projectId, { buildEnabled: true });
+    // As the connection opens every App PR: its owner ticket first, whose key leads the title.
+    const propose = host.proposePackages.bind(host);
+    const tickets = new TicketService(
+      tracker,
+      null,
+      async () => {},
+      () => NOW,
+    );
+    const owners = new AppPrTickets(tracker, () => tickets);
+    vi.spyOn(host, "proposePackages").mockImplementation((repo, proposal) =>
+      owners.open(repo, proposal, (keyed) => propose(repo, keyed)),
+    );
+    packages = new PackagesPrs(host, tracker, runs, service, () => NOW);
+    service.setPackagesPrs(packages);
+  });
+
+  const started = async () => {
+    const t = await tracker.createTicket(
+      projectId,
+      {
+        type: "chore",
+        title: "Parse input",
+        body: "Parse it.",
+        acceptanceCriteria: ["WHEN input arrives THE SYSTEM SHALL parse it"],
+        size: "S",
+        sizeReason: "small",
+      },
+      "andy",
+    );
+    const ticket = await tracker.updateTicket(
+      projectId,
+      t.id,
+      { stage: { to: "ready", forced: true, reason: null } },
+      "andy",
+    );
+    const run = await service.start(projectId, ticket.id, "build");
+    await service.context(run.id, run.executor!);
+    return { ticket, run };
+  };
+  const report = (run: Run) =>
+    service.report(run.id, run.executor!, {
+      status: "succeeded",
+      summary: "stopped",
+      output: stopped,
+      tokensIn: 1,
+      tokensOut: 1,
+      costUsd: 0,
+      branch: null,
+      pullRequest: null,
+    });
+  const now = async (t: Ticket) => (await tracker.getTicket(projectId, t.id))!;
+  const builds = (t: Ticket) => runs.listForTicket(projectId, t.id, "build");
+  const waiting = async () => {
+    const { ticket, run } = await started();
+    expect(await service.requestPackages(run.id, run.executor!, request)).toBe(true);
+    await report(run);
+    const pr = (await runs.get(run.id))!.packagesRequest!.pullRequest!;
+    const owner = (await tracker.getTicketByKey(projectId, pr.ticket))!;
+    return { ticket, run, pr, owner };
+  };
+  const end = async (owner: Ticket, to: "done" | "cancelled") =>
+    tracker.updateTicket(
+      projectId,
+      owner.id,
+      { stage: { to, forced: true, reason: null } },
+      "system",
+    );
+
+  it("GivenResolvedPackages_WhenTheBuildReports_ThenAPrOpensAndTheTicketWaitsOnItUnflagged", async () => {
+    const { ticket, run, pr, owner } = await waiting();
+    const [proposed] = host.packagesProposals;
+    expect(proposed!.proposal).toMatchObject({
+      baseSha: "a".repeat(40),
+      title: `${owner.key}: Add zod`,
+      files: request.files,
+    });
+    // The stopped ticket's key would make this that ticket's own PR.
+    expect(proposed!.proposal.branch).toMatch(/^packages\/[a-z0-9]+$/);
+    expect(proposed!.proposal.body.split("\n")[0]).not.toContain(ticket.key);
+    expect(proposed!.proposal.body).toContain("- `zod` 4.1.2, a runtime package of the root");
+    expect(pr.packages).toEqual([
+      { name: "zod", version: "4.1.2", kind: "runtime", workspace: "." },
+    ]);
+    expect(await now(ticket)).toMatchObject({
+      stage: "ready",
+      needsAttention: false,
+      blockedBy: [owner.key],
+    });
+    expect((await runs.get(run.id))!.status).toBe("failed");
+    expect(await builds(ticket)).toHaveLength(1);
+    const comment = (await tracker.listEvents(projectId, ticket.id)).findLast(
+      (e) => e.kind === "comment",
+    );
+    expect(comment!.body).toContain(`PR #${pr.number} adds them (${owner.key})`);
+    expect(comment!.body).not.toContain("Needs you");
+  });
+
+  it("GivenThePrMerged_WhenSettled_ThenTheBuildStartsAgainOnceByItself", async () => {
+    const { ticket, owner, pr } = await waiting();
+    await packages.settled(await end(owner, "done"), pr.number, "merged");
+    await packages.settled(owner, pr.number, "merged");
+    expect(await builds(ticket)).toHaveLength(2);
+    expect(await now(ticket)).toMatchObject({ stage: "in_progress", needsAttention: false });
+  });
+
+  it("GivenThePrMergedBeforeTheReport_WhenTheBuildReports_ThenItStartsAgain", async () => {
+    const { ticket, run } = await started();
+    await service.requestPackages(run.id, run.executor!, request);
+    const pr = (await runs.get(run.id))!.packagesRequest!.pullRequest!;
+    await end((await tracker.getTicketByKey(projectId, pr.ticket))!, "done");
+    await report(run);
+    expect(await builds(ticket)).toHaveLength(2);
+    expect((await now(ticket)).needsAttention).toBe(false);
+  });
+
+  it("GivenThePrClosedUnmerged_WhenSettled_ThenAndyIsAskedAndNoBuildStarts", async () => {
+    const { ticket, owner, pr } = await waiting();
+    await packages.settled(await end(owner, "cancelled"), pr.number, "closed");
+    expect(await builds(ticket)).toHaveLength(1);
+    expect(await now(ticket)).toMatchObject({
+      needsAttention: true,
+      blockedBy: [],
+      needsYouReason: { cause: "pr_closed" },
+    });
+  });
+
+  it("GivenThePrConflicts_WhenSettled_ThenTheBuildStartsAgainToAskOnceMore", async () => {
+    const { ticket, owner, pr } = await waiting();
+    await packages.settled(owner, pr.number, "conflict");
+    // The close that follows finds nothing left to hand back.
+    await packages.settled(await end(owner, "cancelled"), pr.number, "closed");
+    expect(await builds(ticket)).toHaveLength(2);
+    expect(await now(ticket)).toMatchObject({ needsAttention: false, blockedBy: [] });
+  });
+
+  it("GivenNoSlotOrStartRefused_WhenThePrMerges_ThenAndyIsToldWhy", async () => {
+    const { ticket, owner, pr } = await waiting();
+    await tracker.updateProject(projectId, { buildEnabled: false });
+    await packages.settled(await end(owner, "done"), pr.number, "merged");
+    expect(await now(ticket)).toMatchObject({
+      needsAttention: true,
+      needsYouReason: { cause: "start_failed" },
+    });
+  });
+
+  it("GivenThePackagesCouldNotBeResolved_WhenTheBuildReports_ThenAndyIsAskedWithTheReason", async () => {
+    const { ticket, run } = await started();
+    const opened = await service.requestPackages(run.id, run.executor!, {
+      error: "pnpm couldn't add zod: 404",
+    });
+    expect(opened).toBe(false);
+    await report(run);
+    expect(host.packagesProposals).toHaveLength(0);
+    expect((await runs.get(run.id))!.error).toContain(
+      "(zod). The platform couldn't add them: pnpm couldn't add zod: 404.",
+    );
+    expect((await now(ticket)).needsAttention).toBe(true);
+  });
+
+  it("GivenFilesThatChangeMoreThanPackages_WhenRequested_ThenNoPrOpensAndTheReasonIsKept", async () => {
+    const { run } = await started();
+    const content = JSON.stringify({
+      name: "web",
+      scripts: { postinstall: "x" },
+      dependencies: {},
+    });
+    await service.requestPackages(run.id, run.executor!, {
+      ...request,
+      files: [{ path: "package.json", content }, request.files[1]!],
+    });
+    expect(host.packagesProposals).toHaveLength(0);
+    expect((await runs.get(run.id))!.packagesRequest!.note).toMatch(/changes more than/);
+  });
+
+  it("GivenACommitOffTheDefaultBranch_WhenRequested_ThenNoPrOpens", async () => {
+    const { run } = await started();
+    host.behindDefault.add("main");
+    expect(await service.requestPackages(run.id, run.executor!, request)).toBe(false);
+    expect((await runs.get(run.id))!.packagesRequest!.note).toMatch(/default branch/);
+  });
+
+  it("GivenARepeatedRequest_WhenReceived_ThenOnePrOpens", async () => {
+    const { run } = await started();
+    await service.requestPackages(run.id, run.executor!, request);
+    expect(await service.requestPackages(run.id, run.executor!, request)).toBe(true);
+    expect(host.packagesProposals).toHaveLength(1);
+  });
+
+  it("GivenThreeEarlierPackagesPrs_WhenRequestedAgain_ThenTheCapRefusesIt", async () => {
+    const { ticket, run } = await started();
+    const pullRequest = { number: 1, url: `${REPO.url}/pull/1`, ticket: "AI-9", packages: [] };
+    vi.spyOn(runs, "listForTicket").mockResolvedValue(
+      ["a", "b", "c"].map((id) => ({
+        ...run,
+        id,
+        ticketId: ticket.id,
+        packagesRequest: { at: NOW.toISOString(), pullRequest, note: null },
+      })),
+    );
+    expect(await service.requestPackages(run.id, run.executor!, request)).toBe(false);
+    expect((await runs.get(run.id))!.packagesRequest!.note).toMatch(/already had 3 pull requests/);
+  });
+
+  it("GivenAnotherCallerOrAFinishedBuild_WhenRequested_ThenItIsRefused", async () => {
+    const { run } = await started();
+    const other = { ...run.executor!, externalId: "someone-else" };
+    await expect(service.requestPackages(run.id, other, request)).rejects.toMatchObject({
+      code: "forbidden",
+    });
+    await report(run);
+    await expect(service.requestPackages(run.id, run.executor!, request)).rejects.toMatchObject({
+      code: "run_finished",
+    });
+    expect(host.packagesProposals).toHaveLength(0);
+  });
+});
