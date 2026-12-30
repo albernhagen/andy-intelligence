@@ -66,10 +66,10 @@ export function checkRunProblem(messages, command) {
     const detail = errorText(result.content);
     // AI-1406: the checks script exits 1 when a check fails, so Claude Code marks the call an
     // error. Output with the changed-checks summary means the checks ran and failed: the PR's
-    // fault, not a platform stop (ADR-0674). A permission error there is the sandbox blocking a
-    // file, which stays the platform's.
+    // fault, not a platform stop (ADR-0674). A file the sandbox wouldn't let a tool read stays
+    // the platform's.
     const text = toolText(result.content);
-    if (/^=== (changed-checks:|FAIL )/m.test(text) && !/EACCES|permission denied/i.test(text))
+    if (/^=== (changed-checks:|FAIL )/m.test(text) && !SANDBOX_READ_DENIED.test(text))
       return `the checks didn't all pass: ${detail}`;
     return detail
       ? `the Bash call failed in the sandbox: ${detail}`
@@ -77,6 +77,14 @@ export function checkRunProblem(messages, command) {
   }
   return null;
 }
+
+/**
+ * A tool's own error line for a file the sandbox wouldn't let it read: Node's
+ * `EACCES: permission denied, open '<path>'` (prettier prints it after `[error]`). Only that line
+ * shape, so a failing test that mentions "permission denied" stays the PR's (AI-1406).
+ */
+const SANDBOX_READ_DENIED =
+  /^\s*(?:\[error\]\s*)?(?:Error:\s*)?EACCES: permission denied, (?:open|scandir|stat|lstat|access|opendir) /m;
 
 /** A tool result's text, its blocks joined by newlines. */
 function toolText(content) {

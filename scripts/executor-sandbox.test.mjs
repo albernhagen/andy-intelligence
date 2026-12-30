@@ -173,6 +173,19 @@ describe("failed checks reason (AI-1404)", () => {
     expect(platformProblem(reason)).toBe(true);
   });
 
+  it("GivenAFailingTestThatMentionsPermissionDenied_WhenChecked_ThenItIsThePrs (AI-1406)", () => {
+    const text = [
+      "Exit code 1",
+      "=== FAIL pnpm run test (9s)",
+      "AssertionError: expected 'permission denied for project p1' to be 'ok'",
+      "expected error code EACCES",
+      "=== changed-checks: 1 run, 1 failed",
+    ].join("\n");
+    const reason = checkRunProblem([use("Bash", { command: COMMAND }), failedWith(text)], COMMAND);
+    expect(reason).toMatch(/^the checks didn't all pass: /);
+    expect(platformProblem(reason)).toBe(false);
+  });
+
   it("GivenTheChecksRanAndFailed_WhenChecked_ThenItIsThePrsNotAPlatformStop (AI-1406)", () => {
     const text = "Exit code 1\n=== FAIL pnpm run test (9s)\n=== changed-checks: 1 run, 1 failed";
     const reason = checkRunProblem([use("Bash", { command: COMMAND }), failedWith(text)], COMMAND);
