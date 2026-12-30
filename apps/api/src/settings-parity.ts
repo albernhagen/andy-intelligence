@@ -1,4 +1,4 @@
-import type { ParityEntry } from "./parity";
+import type { ParityEntry } from "./parity/types";
 
 /**
  * Project settings the web's PATCH writes that MCP may not set (AI-780), each with why. Every
