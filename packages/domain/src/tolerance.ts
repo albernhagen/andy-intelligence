@@ -1,4 +1,4 @@
-import type { AutopilotAskReason, GapCost, Project, Size } from "@andy/contracts";
+import type { AutopilotAskReason, GapCost, Project, PullRequestState, Size } from "@andy/contracts";
 
 /**
  * The Tolerance (AI-1015, ADR-0428): per project, the largest ticket size at which work runs
@@ -215,14 +215,154 @@ const onlyWaits = (text: string, answer: string): boolean => {
   return WAITS.test(answer) && !OTHER_ASK.test(question);
 };
 
+/** The answer builds after the named PR, and the question asks nothing else (AI-1431). */
+const buildsAfter = (text: string, answer: string): boolean => {
+  const question = text.endsWith(answer) ? text.slice(0, text.length - answer.length) : text;
+  return BUILDS_AFTER.test(answer) && !OTHER_ASK.test(question) && !secondAsk(question);
+};
+
+/**
+ * Where code is, not where a merge goes (AI-1431): "the code is not on main yet", "aren't on main".
+ * Only this phrasing is skipped; every other main, master or default branch is a policy word.
+ */
+const NOT_ON_MAIN =
+  /(?:\bnot|n['’]t)\s+(?:yet\s+)?(?:on|in)\s+(?:the\s+)?(?:main|master|default\s+branch)(?:\s+yet)?\b/gi;
+
 /** Whether the question only orders work by a ticket's merge (AI-1419). */
 export function ordersWork(text: string): boolean {
   return (
     SPECIFIC.test(text) &&
-    !MERGE_POLICY.test(text) &&
+    !MERGE_POLICY.test(text.replace(NOT_ON_MAIN, " ")) &&
     !MERGE_RULES.test(text) &&
     mergeClausesOrder(text)
   );
+}
+
+/**
+ * The PRs a question names by number ("PR #628", "PR 12", and "#629" beside them; AI-1431). A
+ * bare "#N" that is an issue reads as unknown, which never lifts a hold.
+ */
+const PR_REF = /\b(?:PRs?|pull\s+requests?)\s*#?(\d+)\b/gi;
+const BARE_REF = /#(\d+)\b/g;
+export function namedPrs(text: string): number[] {
+  const named = [...text.matchAll(PR_REF)].map((m) => Number(m[1]));
+  // A bare "#N" is a PR only beside one ("PR #628 or #629"), not an ordinal ("the #1 crop").
+  const bare = named.length > 0 ? [...text.matchAll(BARE_REF)].map((m) => Number(m[1])) : [];
+  return [...new Set([...named, ...bare])];
+}
+
+/**
+ * The states Autopilot read for the PRs a question names (AI-1431); null: it couldn't read one.
+ * Only the Autopilot pass passes them; without them the rule reads the text alone.
+ */
+export type PrStates = ReadonlyMap<number, PullRequestState | null>;
+
+/** A PR reference with an optional bracketed description: "PR #628 (MEDI-355: the job)". */
+const PR_NAMED = String.raw`PR\s*#?\d+(?:\s*\([^)]*\))?`;
+/**
+ * A merge clause that only asks or states a PR's state (PR 1308 security review): "Has PR #628
+ * merged or been dropped", "PR #628 will merge". "Is PR #5 safe to merge now?" is neither.
+ */
+const STATE_CLAUSE = new RegExp(
+  String.raw`^\W*(?:(?:has|did)\s+${PR_NAMED}\s+(?:been\s+)?merged?(?:\s+or\s+been\s+(?:dropped|closed))?|${PR_NAMED}\s+(?:will|has|is|was)\s+(?:been\s+)?merged?)\W*$`,
+  "i",
+);
+/** An answer that is only "build this after it", maybe after "PR #628 will merge;" (PR 1308 review). */
+const BUILDS_AFTER = new RegExp(
+  String.raw`^\W*(?:${PR_NAMED}\s+will\s+merge\s*[;,.]\s*)?(?:build|start)\s+(?:this|it)\s+(?:after|once|when)\s+(?:it|${PR_NAMED})(?:\s+(?:merges|has\s+merged|is\s+merged))?\W*$`,
+  "i",
+);
+/**
+ * A clause about whether the work waits for the merge ("Should this wait until PR #628 merges"),
+ * not one that only times something else by it ("backfilled after it merged"; PR 1308 review).
+ */
+const WORK = String.raw`(?:this(?:\s+ticket)?|the\s+ticket|it|${KEY})(?:\s*\([^)]*\))?`;
+const MERGING = String.raw`(?:it|they|that\s+PR|the\s+PR|${PR_NAMED}|${KEY})(?:\s*\([^)]*\))?`;
+/** The whole clause, anchored at both ends (PR 1308 security review). */
+const WORK_WAITS = new RegExp(
+  String.raw`^\W*(?:(?:and|or|but)\s+)?(?:(?:should|must|can|could|would|will)\s+)?${WORK}\s+(?:be\s+)?(?:wait|hold|block|pause|start|buil[dt])\w*(?:\s+off)?\s+(?:for|on|until|till|after|once|when)\s+${MERGING}(?:\s+(?:has\s+|is\s+)?(?:to\s+)?merge[sd]?)?\W*$`,
+  "i",
+);
+/**
+ * A reason that only says where the code is or that the PR is open (PR 1308 reviews): "since its
+ * package and ADR-0181 aren't on main yet", "given that PR #628 is still open". Only these
+ * statements are exempt, and only after a comma in the sentence that asks; any other clause or
+ * sentence is a second ask.
+ */
+const REASON = new RegExp(
+  String.raw`^\W*(?:since|given\s+that|because|now\s+that)\s+(?:[\w-]+\s+){0,8}?(?:(?:is|are|was|were)(?:\s+not|n['’]t)?\s+(?:yet\s+)?(?:on|in)\s+(?:the\s+)?(?:main|master|default\s+branch)(?:\s+yet)?|(?:${PR_NAMED}|it)\s+is\s+still\s+open)\W*$`,
+  "i",
+);
+/**
+ * Anything besides the PR's state (PR 1308 reviews), turned around: on the PR-state path every
+ * question clause must ask or state the PR's state, ask whether the work waits for a merge, or be
+ * a reason clause after a comma. Anything else holds it.
+ */
+const secondAsk = (question: string): boolean =>
+  question
+    .split(/[?.!\n]+/)
+    .filter((sentence) => /\w/.test(sentence))
+    .some((sentence) =>
+      sentence
+        .split(/[,;]+/)
+        .filter((c) => /\w/.test(c))
+        .some(
+          (c, i) =>
+            !STATE_CLAUSE.test(c) &&
+            !(WORK_WAITS.test(c) && /merg/i.test(c)) &&
+            !(i > 0 && REASON.test(c)),
+        ),
+    );
+
+/**
+ * With every named PR read as open or merged, a question that asks a PR's state is ticket order
+ * too: the platform has the fact Andy would give (AI-1431).
+ */
+const ordersByPrState = (text: string): boolean => {
+  if (!SPECIFIC.test(text) || MERGE_POLICY.test(text.replace(NOT_ON_MAIN, " "))) return false;
+  if (MERGE_RULES.test(text)) return false;
+  const merges = text.split(/[,;?.!\n]+/).filter((c) => /merg/i.test(c));
+  // At least one clause must be about the merge (PR 1308 security review).
+  return merges.length > 0 && merges.every((c) => ORDER_CUE.test(c) || STATE_CLAUSE.test(c));
+};
+
+/**
+ * What the read PR states say (AI-1431): `known` the text names PRs and every one was read open or
+ * merged; `unsure` it names one that wasn't (closed without merging, a failed or capped read, or no
+ * states passed at all, as in the inbox's "Why you"), so the question waits for Andy.
+ */
+function prFacts(text: string, prs?: PrStates): { known: boolean; unsure: boolean } {
+  const named = namedPrs(text);
+  if (named.length === 0) return { known: false, unsure: false };
+  const known = named.every((n) => {
+    const state = prs?.get(n) ?? null;
+    return state === "open" || state === "merged";
+  });
+  return { known, unsure: !known };
+}
+
+/**
+ * Whether the question only orders work, and whether its answer only waits (AI-1419); with read
+ * PR states (AI-1431); `unsure` when a named PR wasn't read as open or merged, which never lifts.
+ */
+function ticketOrder(
+  cost: GapCost,
+  text: string,
+  answer: string,
+  prs?: PrStates,
+): { ordering: boolean; waits: boolean; unsure: boolean } {
+  const { known, unsure } = prFacts(text, prs);
+  if (unsure) return { ordering: ordersWork(text), waits: false, unsure };
+  // "Build this after it" counts only beside a merge clause (PR 1308 security review).
+  const after = known && /merg/i.test(text) && buildsAfter(text, answer);
+  const onlyOrders = onlyWaits(text, answer) || after;
+  // The PR-state path counts only when the answer just waits or builds after (PR 1308 review).
+  const question = text.endsWith(answer) ? text.slice(0, text.length - answer.length) : text;
+  // The PR-state lift asks nothing else, whichever answer path (PR 1308 security review).
+  const byState = known && onlyOrders && !secondAsk(question) && ordersByPrState(text);
+  const ordering = ordersWork(text) || byState;
+  const waits = ordering && !ANDYS_COSTS.has(cost) && onlyOrders;
+  return { ordering, waits, unsure };
 }
 
 /**
@@ -231,16 +371,20 @@ export function ordersWork(text: string): boolean {
  * agent asked through MCP or the ask route never gets answered on its own (ADR-0570). `text`
  * is the question and answer the keyword guard reads; `answer` alone is read for a task for Andy.
  */
-export function answerHold(cost: GapCost | null, text = "", answer = ""): AnswerHold | null {
+export function answerHold(
+  cost: GapCost | null,
+  text = "",
+  answer = "",
+  prs?: PrStates,
+): AnswerHold | null {
   if (cost === null) return "no_cost_rating";
-  const ordering = ordersWork(text);
-  const waits = ordering && !ANDYS_COSTS.has(cost) && onlyWaits(text, answer);
+  const { ordering, waits, unsure } = ticketOrder(cost, text, answer, prs);
   if ((cost === "facts" && !waits) || ASKS_ANDY.some((r) => r.test(answer))) return "facts_needed";
   const small = cost === "spend" && smallSpend(text, answer);
   if (ANDYS_COSTS.has(cost) && !small) return "costly_answer";
-  return sensitive(small ? text.replace(SPEND_WORDS, " ") : text, ordering)
-    ? "sensitive_answer"
-    : null;
+  if (sensitive(small ? text.replace(SPEND_WORDS, " ") : text, ordering)) return "sensitive_answer";
+  // A named PR not read as open or merged: it may be closed, so waiting may never end (AI-1431).
+  return unsure ? "facts_needed" : null;
 }
 
 /** The keyword guard; merge words are skipped where the question only orders work. */
