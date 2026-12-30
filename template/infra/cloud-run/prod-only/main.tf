@@ -1,8 +1,9 @@
 # Deploy environments for this project: `cloud-run` deploy kind, `prod-only` (ADR-0114; seeded by
 # the andy-intelligence baseline, AI-109: M6.22). One environment, <app>-prod, with PR previews and
 # a monthly budget. This file is the project's own once written: the baseline never rewrites it.
-# Nothing in CI applies it; Andy applies it locally (andy-intelligence runbook
-# docs/runbooks/project-env.md). Real IDs go in the gitignored terraform.tfvars, never here.
+# After the first local apply (andy-intelligence runbook
+# docs/runbooks/project-env.md), terraform-apply.yml applies merged changes from GitHub; risky ones
+# wait for Andy (AI-1370, ADR-0658). Real IDs go in the gitignored terraform.tfvars, never here.
 
 terraform {
   required_version = ">= 1.16, < 2.0"
@@ -38,6 +39,8 @@ module "prod" {
   alert_email           = var.alert_email
   runtime_project_roles = var.runtime_project_roles
   preview_enabled       = true
+  # terraform-apply.yml's identities (AI-1370); the state bucket is the one init names.
+  terraform_apply = { state_bucket = "${var.prod_project_id}-tfstate" }
 }
 
 resource "google_project_service" "prod_billingbudgets" {

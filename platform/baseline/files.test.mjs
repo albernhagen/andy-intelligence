@@ -65,6 +65,20 @@ describe("pinActions", () => {
     expect(out.endsWith("# v1.0.0\n")).toBe(true);
   });
 
+  it("GivenANestedLocalAction_WhenPinnedAndNormalized_ThenRemoteAtShaAndBack", () => {
+    const out = pinActions("      - uses: ./platform/actions/terraform-apply/wait-for-deploy\n", {
+      source: SOURCE,
+      sha: SHA,
+      ref: "v1.0.0",
+    });
+    expect(out).toBe(
+      `      - uses: ${SOURCE}/platform/actions/terraform-apply/wait-for-deploy@${SHA} # v1.0.0\n`,
+    );
+    expect(normalizePins(out, SOURCE).text).toContain(
+      "platform/actions/terraform-apply/wait-for-deploy@PINNED",
+    );
+  });
+
   it("GivenThirdPartyActions_WhenPinned_ThenUnchanged", () => {
     const out = pinActions(workflow, { source: SOURCE, sha: SHA, ref: "v1.0.0" });
     expect(out).toContain("actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1");

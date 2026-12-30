@@ -62,3 +62,13 @@ output "preview_service_url" {
   description = "The preview service's own URL; a PR's preview is its pr-<n> tag on this host (the preview check pins to it). Null without previews."
   value       = var.preview_enabled ? google_cloud_run_v2_service.preview[0].uri : null
 }
+
+output "tf_check_email" {
+  description = "AI-1370: GCP_TF_CHECK_SA for terraform-apply.yml; null unless terraform_apply is set."
+  value       = var.terraform_apply == null ? null : google_service_account.tf_check[0].email
+}
+
+output "tf_apply_email" {
+  description = "AI-1370: GCP_TF_APPLY_SA for terraform-apply.yml; null unless terraform_apply is set."
+  value       = var.terraform_apply == null ? null : google_service_account.tf_apply[0].email
+}

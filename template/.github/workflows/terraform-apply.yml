@@ -1,0 +1,154 @@
+name: Terraform apply
+
+# Platform file (andy-intelligence baseline, AI-1370; ADR-0658, ADR-0665): applies this repo's
+# merged infra/ changes from main. `terraform-check` plans against what is live and stops when
+# nothing changes. Adds and in-place updates of known-safe types apply by themselves
+# (`terraform-apply`); a destroy, replace or forget, an access change, any other type, or a push
+# that changes this workflow waits for Andy in `apply-approval`. Each apply plans again and goes on
+# only if the plan is the one `terraform-check` showed. Counts and resource addresses only, never a
+# value. Does nothing until the guided deploy sets GCP_TF_APPLY_SA (AI-1376).
+on:
+  push:
+    branches: [main]
+    paths:
+      - "infra/**"
+      - ".terraform-version"
+      - ".github/workflows/terraform-apply.yml"
+  workflow_dispatch:
+
+# One at a time, never cut short: a cancelled apply can leave the state locked.
+concurrency:
+  group: terraform-apply
+  cancel-in-progress: false
+
+permissions: {}
+
+env:
+  ROOTS: infra
+  # The state bucket the first local apply's init named (template infra/main.tf backend "gcs").
+  TF_CLI_ARGS_init: -backend-config=bucket=${{ vars.GCP_TF_STATE_BUCKET }}
+
+jobs:
+  terraform-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Main's own commits only; skipped until the guided deploy sets GCP_TF_APPLY_SA (AI-1376).
+    if: >-
+      github.ref == 'refs/heads/main' && github.actor != 'dependabot[bot]' &&
+      vars.GCP_TF_APPLY_SA != '' && vars.GCP_TF_STATE_BUCKET != ''
+    # `apply` is open to main only (deployment branch policy) and holds the TFVARS_* secrets.
+    environment: apply
+    permissions:
+      contents: read
+      id-token: write # signs in as tf-check, which can only read
+    outputs:
+      plans: ${{ steps.check.outputs.plans }}
+      auto: ${{ steps.check.outputs.auto }}
+      approval: ${{ steps.check.outputs.approval }}
+    env:
+      TFVARS_INFRA: ${{ secrets.TFVARS_INFRA }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_TF_CHECK_SA }}
+      # AI-1374: a push that changes this workflow or its action can't vouch for itself, so every
+      # changed root waits for approval. Fails closed: an unreadable or too-long compare counts.
+      - name: Did this push change the apply code?
+        id: self
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          force=true
+          if files="$(gh api "repos/$GITHUB_REPOSITORY/compare/$BEFORE...$AFTER" --jq 'if (.files | length) >= 300 then "TOO_MANY" else .files[].filename end')"; then
+            if ! grep -qE '^(TOO_MANY$|\.github/workflows/terraform-apply\.yml$|platform/actions/terraform-apply/)' <<<"$files"; then force=false; fi
+          fi
+          echo "force=$force" >> "$GITHUB_OUTPUT"
+      - id: check
+        uses: ./platform/actions/terraform-apply
+        env:
+          FORCE_APPROVAL: ${{ steps.self.outputs.force }}
+        with:
+          mode: check
+          roots: ${{ env.ROOTS }}
+
+  # Adds and in-place updates only: applies with no approval (Andy's choice for the control plane, Dec 29).
+  terraform-apply:
+    needs: terraform-check
+    # !cancelled(): a root that failed to plan fails the check job but doesn't hold back the others.
+    if: "!cancelled() && needs.terraform-check.outputs.auto != ''"
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: apply
+    permissions:
+      contents: read
+      id-token: write # signs in as tf-apply
+      actions: write # sees a running deploy, and starts one when settings changed
+    env:
+      TFVARS_INFRA: ${{ secrets.TFVARS_INFRA }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Wait for a running deploy
+        uses: ./platform/actions/terraform-apply/wait-for-deploy
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_TF_APPLY_SA }}
+      - id: apply
+        uses: ./platform/actions/terraform-apply
+        with:
+          mode: apply
+          auto: "true"
+          roots: ${{ needs.terraform-check.outputs.auto }}
+          approved-plans: ${{ needs.terraform-check.outputs.plans }}
+      # Settings reach the service only with a deploy (ADR-0215).
+      - name: Ship changed settings
+        if: steps.apply.outputs.settings == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run deploy.yml --repo "$GITHUB_REPOSITORY" --ref main
+
+  # Destroys, replaces, forgets or access changes: waits for Andy's approval in this environment.
+  terraform-apply-approval:
+    needs: [terraform-check, terraform-apply]
+    if: >-
+      !cancelled() && needs.terraform-check.outputs.approval != '' &&
+      needs.terraform-apply.result != 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: apply-approval # waits here for Andy
+    permissions:
+      contents: read
+      id-token: write # signs in as tf-apply
+      actions: write # sees a running deploy, and starts one when settings changed
+    env:
+      TFVARS_INFRA: ${{ secrets.TFVARS_INFRA }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Wait for a running deploy
+        uses: ./platform/actions/terraform-apply/wait-for-deploy
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_TF_APPLY_SA }}
+      - id: apply
+        uses: ./platform/actions/terraform-apply
+        with:
+          mode: apply
+          roots: ${{ needs.terraform-check.outputs.approval }}
+          approved-plans: ${{ needs.terraform-check.outputs.plans }}
+      - name: Ship changed settings
+        if: steps.apply.outputs.settings == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run deploy.yml --repo "$GITHUB_REPOSITORY" --ref main

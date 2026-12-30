@@ -1,6 +1,6 @@
 # Runbook: apply a project environment (Andy)
 
-For a managed project whose `deployKind` is `cloud-run`: one apply of the template root in the managed repo's `infra/` (AI-109: M6.22; the baseline PR seeds it, see [`deploy-scaffold.md`](../features/deploy-scaffold.md)). It calls `infra/modules/project-env` (AI-201: M6.16) and `infra/modules/project-budget` once per environment: once for `prod-only`, twice for `dev-and-prod`. Nothing in CI applies it. Run every command from a clone of the managed repo. The setup path's step "Deploy environments" lists the same commands.
+For a managed project whose `deployKind` is `cloud-run`: one apply of the template root in the managed repo's `infra/` (AI-109: M6.22; the baseline PR seeds it, see [`deploy-scaffold.md`](../features/deploy-scaffold.md)). It calls `infra/modules/project-env` (AI-201: M6.16) and `infra/modules/project-budget` once per environment: once for `prod-only`, twice for `dev-and-prod`. You apply it locally the first time. After that, `terraform-apply.yml` applies merged changes from GitHub (AI-1370, ADR-0670; see **Applies from GitHub** below). Run every command from a clone of the managed repo. The setup path's step "Deploy environments" lists the same commands.
 
 The guided deploy (`deploy` in the baseline CLI, [guided-deploy-terraform.md](../features/guided-deploy-terraform.md)) runs the tfvars, project and apply steps below with guards: it stops on any input still at its example value, any missing or inactive project, and any destroy or replace in the plan, and applies only after you type `yes`. Use the commands below when a destroy or replace is intended, or to apply by hand.
 
@@ -33,10 +33,10 @@ Expected **adds, 0 to change, 0 to destroy**, where N = entries in `runtime_proj
 
 | Root           | Adds    | Made of                                                                     |
 | -------------- | ------- | --------------------------------------------------------------------------- |
-| `prod-only`    | 43 + N  | prod with previews (41 + N), Budget API + budget (2)                        |
-| `dev-and-prod` | 75 + 2N | dev with previews (38 + N), prod (33 + N), Budget API + budget for each (4) |
+| `prod-only`    | 54 + N  | prod with previews (52 + N), Budget API + budget (2)                        |
+| `dev-and-prod` | 91 + 2N | dev with previews (38 + N), prod (49 + N), Budget API + budget for each (4) |
 
-An environment with previews: 7 APIs, 2 registry repos, pool + provider, 4 service accounts, 4 runtime role grants, main deployer 5 grants (2 federation, push, run, actAs), preview deployer 4 grants, 2 services, 1 log exclusion, 1 email channel, 6 usage alerts = 38; prod also gets the uptime check and 2 prod alerts (3, AI-209: M6.19), so 41. Dev in `dev-and-prod` has `prod_alerts_enabled = false`; prod there drops the 10 preview resources and adds 2 reads on the dev repo (Cloud Run service agent, main deployer). A root applied before AI-209 plans exactly those 3 adds for prod. `kill_switch_enabled = true` adds 15 per environment (billing runbook §8). Anything else (a change or destroy) is drift: stop and check.
+An environment with previews: 7 APIs, 2 registry repos, pool + provider, 4 service accounts, 4 runtime role grants, main deployer 5 grants (2 federation, push, run, actAs), preview deployer 4 grants, 2 services, 1 log exclusion, 1 email channel, 6 usage alerts = 38; prod also gets the uptime check and 2 prod alerts (3, AI-209: M6.19), so 41; prod also gets the apply identities (11 with one project: 2 service accounts, 4 read roles, owner, 2 state grants, 2 federation bindings; 16 in `dev-and-prod`, whose identities also cover dev), so 52. Dev in `dev-and-prod` has `prod_alerts_enabled = false`; prod there drops the 10 preview resources and adds 2 reads on the dev repo (Cloud Run service agent, main deployer). A root applied before AI-209 plans exactly those 3 adds for prod. `kill_switch_enabled = true` adds 15 per environment (billing runbook §8). Anything else (a change or destroy) is drift: stop and check.
 
 ```bash
 terraform -chdir=infra apply deploy.tfplan
@@ -83,6 +83,12 @@ Plus `DEPLOY_SMOKE_CHECKS` (one check per line, `<path> <status>`, e.g. `/health
 - The main service is public (Cloud Run IAM off) unless you set `allow_unauthenticated = false`; then deploys' smoke tests get 403.
 - Images are deleted after 30 days unless among the newest 10 or tagged `release-*`. The baseline `deploy.yml` (prod-only) and `release.yml` (promote) tag what prod runs `release-<digest hex>` before traffic moves (AI-389: M6.23); tags are never removed, so every image prod ever served is kept (a few hundred MB each). An image prod served before that tag landed is not: tag it once by hand, `gcloud artifacts docker tags add <image_repository>/<service>@<digest> <image_repository>/<service>:release-<digest hex>` (the digest from the Releases page or `gcloud run revisions describe`).
 - The main service has `deletion_protection`: set it false and apply before a destroy.
+
+## Applies from GitHub (AI-1370, ADR-0670)
+
+After the first apply, merged changes to `infra/` apply from `.github/workflows/terraform-apply.yml`, the same flow as the control plane (runbook `terraform-apply.md`). Adds and in-place updates of allowlisted types apply by themselves. A destroy, replace, access change or any other type waits for your approval in the run. The identities are `<service>-tf-check` and `<service>-tf-apply` in the prod project. Their variables are in the root's output `terraform_apply_variables`, kept out of `repo_variables` on purpose.
+
+The workflow skips while `GCP_TF_APPLY_SA` or `GCP_TF_STATE_BUCKET` is unset. Turning it on takes the `apply` and `apply-approval` environments (main only, you as reviewer on the second), the `TFVARS_INFRA` secret, the billing account grants for the budgets, and those variables, in that order. The guided deploy's last step will do all of it (AI-1376). Until it ships, leave them unset, and don't set them by hand. Setting `GCP_TF_APPLY_SA` before both environments have their rules would let GitHub create `apply-approval` with no reviewer. A root seeded before AI-1370 keeps its own `main.tf` (seeds are never rewritten) and has no lock file. After its module pin moves past AI-1370 it plans only an in-place change per environment's provider (the two new mappings) and nothing else. It gets the identities only once `terraform_apply` is added to its prod module by hand, and `infra/.terraform.lock.hcl` is committed.
 
 ## Prod alerts
 

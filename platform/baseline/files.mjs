@@ -1,7 +1,8 @@
 // Project baseline files (ADR-0031, ADR-0038): render the manifest at a pinned commit and
 // compare a repo's files with it. Pure functions; I/O is passed in.
 
-const LOCAL_ACTION = /^(\s*(?:-\s+)?uses:\s+)\.\/platform\/actions\/([\w-]+)[ \t]*$/gm;
+// X may name a nested action, `terraform-apply/wait-for-deploy` (AI-1370).
+const LOCAL_ACTION = /^(\s*(?:-\s+)?uses:\s+)\.\/platform\/actions\/([\w-]+(?:\/[\w-]+)*)[ \t]*$/gm;
 
 /** Rewrites local `./platform/actions/X` uses to `<source>/platform/actions/X@<sha> # <ref>`. */
 /**
@@ -10,7 +11,7 @@ const LOCAL_ACTION = /^(\s*(?:-\s+)?uses:\s+)\.\/platform\/actions\/([\w-]+)[ \t
  * `BASELINE_CLI` in packages/domain/src/onboarding.ts) in a PR and merge: the control plane App
  * creates the tag at the merge commit (AI-416, ADR-0168).
  */
-export const BASELINE_CLI = "npx -y github:albernhagen/andy-intelligence#v1.8.0";
+export const BASELINE_CLI = "npx -y github:albernhagen/andy-intelligence#v1.8.1";
 
 export function pinActions(text, { source, sha, ref }) {
   return text.replace(
@@ -42,7 +43,10 @@ export function pinSources(text, pin) {
 /** Replaces pinned baseline action SHAs (and their comment) with a placeholder; returns the SHAs. */
 export function normalizePins(text, source) {
   const escaped = source.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const pinned = new RegExp(`(${escaped}/platform/actions/[\\w-]+)@([0-9a-f]{40})(?: #.*)?$`, "gm");
+  const pinned = new RegExp(
+    `(${escaped}/platform/actions/[\\w-]+(?:/[\\w-]+)*)@([0-9a-f]{40})(?: #.*)?$`,
+    "gm",
+  );
   const shas = new Set();
   const normalized = text.replace(pinned, (_, action, sha) => {
     shas.add(sha);

@@ -90,3 +90,40 @@ describe("attribute.preview_check", () => {
     );
   });
 });
+
+// AI-1370: terraform-apply.yml on main; apply_check only in environment apply, applies in apply
+// or apply-approval.
+describe.each([
+  ["apply_check", ["apply"], ["apply-approval"]],
+  ["applies", ["apply", "apply-approval"], []],
+])("attribute.%s", (name, yes, alsoNo) => {
+  const onMain = {
+    event_name: "push",
+    workflow_ref: "o/r/.github/workflows/terraform-apply.yml@refs/heads/main",
+  };
+
+  it.each(yes.flatMap((e) => [`repo:o/r:environment:${e}`, `repo:o@123/r@456:environment:${e}`]))(
+    "GivenTerraformApplyOnMainWithSubject_%s_WhenMapped_ThenYes",
+    (sub) => {
+      expect(evaluate(name, token(sub, onMain))).toBe("yes");
+    },
+  );
+
+  it.each([
+    "repo:o/r:environment:x:environment:apply",
+    "repo:o/r:ref:refs/heads/main",
+    "repo:o@123/r@999:environment:apply",
+    ...alsoNo.map((e) => `repo:o/r:environment:${e}`),
+  ])("GivenSubject_%s_WhenMapped_ThenNo", (sub) => {
+    expect(evaluate(name, token(sub, onMain))).toBe("no");
+  });
+
+  it.each([
+    "o/r/.github/workflows/terraform-apply.yml@refs/heads/other",
+    "o/r/.github/workflows/deploy.yml@refs/heads/main",
+  ])("GivenWorkflowRef_%s_WhenMapped_ThenNo", (workflow_ref) => {
+    expect(evaluate(name, token("repo:o/r:environment:apply", { ...onMain, workflow_ref }))).toBe(
+      "no",
+    );
+  });
+});

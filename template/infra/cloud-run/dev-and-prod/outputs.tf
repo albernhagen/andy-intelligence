@@ -28,3 +28,15 @@ output "repo_variables" {
     DEPLOY_SMOKE_CHECKS         = var.smoke_checks
   }
 }
+
+# terraform-apply.yml's variables (AI-1370, ADR-0670), kept out of repo_variables on purpose: the
+# workflow turns on once GCP_TF_APPLY_SA is set, so the guided deploy (AI-1376) sets them last,
+# after the `apply` and `apply-approval` environments exist with their rules. Not secret.
+output "terraform_apply_variables" {
+  description = "Repo variable name → value for terraform-apply.yml; set only by the guided deploy's apply step."
+  value = {
+    GCP_TF_CHECK_SA     = module.prod.tf_check_email
+    GCP_TF_APPLY_SA     = module.prod.tf_apply_email
+    GCP_TF_STATE_BUCKET = "${var.prod_project_id}-tfstate"
+  }
+}
