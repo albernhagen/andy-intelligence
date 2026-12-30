@@ -47,6 +47,12 @@ describe("answerHold", () => {
       "Merge it by hand once green?",
       "Should these PRs merge without a review?",
       "Add the check to the merge queue's rules?",
+      // Security review of PR 1265: merge policy in other words still waits.
+      "Should agents merge their own PRs?",
+      "Merge PRs automatically once green?",
+      "Merge on red CI?",
+      "Allow merging kept-path changes without Andy?",
+      "Wait for MEDI-275 to merge, then merge this one without review?",
     ]) {
       expect(answerHold("direction", text)).toBe("sensitive_answer");
     }
