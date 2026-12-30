@@ -27,7 +27,7 @@ Off Autopilot nothing changes. CODEOWNERS paths and the other core globs still h
 ## How a compromised dependency is still caught
 
 1. **Before merge:** dependency review fails on published high and critical advisories. This ADR sets it to cover development packages too; its default is runtime packages only, and development packages are the ones CI runs. The security review gets registry facts for each new package and fails on one that looks malicious or like a look-alike. `lockfile-sources` refuses packages from outside the npm registry. The adversarial review reads the PR.
-2. **At install:** pnpm 10 and later runs no install script unless the repo lists the package in `onlyBuiltDependencies`, and changing that list still waits for Andy. npm and yarn run install scripts by default, but the review reads only pnpm lockfiles, so in those repos every new package waits for Andy.
+2. **At install:** pnpm 10 and later runs no install script unless the repo lists the package in `onlyBuiltDependencies`, and changing that list still waits for Andy. npm and yarn run install scripts by default. The review reads only pnpm lockfiles, so in those repos a new package given as a range waits for Andy; one given as an exact version is looked up, install scripts included, and can merge.
 3. **After merge:** Dependabot alerts report an advisory published later, and the change can be reverted.
 
 Not caught: a moderate or low advisory; a compromised new version of a package the repo already has, before its advisory is published. Lockfile-only changes already merged on Autopilot with that gap (R-AI-980).
