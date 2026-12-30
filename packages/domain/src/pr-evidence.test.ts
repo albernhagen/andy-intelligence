@@ -256,6 +256,31 @@ describe("merge evidence", () => {
     expect(checks).toEqual([{ name: "lint", state: "passed", url: `${URL}/checks` }]);
   });
 
+  // AI-1436: the card reads a review check's skipped runs as the gate does.
+  const securityEvidence = (...items: HeadCheck[]) =>
+    checkEvidence(
+      [{ name: "security-review", sourceId: APP }],
+      { complete: true, items },
+      `${URL}/checks`,
+    ).reviews.find((r) => r.name === "security-review");
+  const skippedRun = check("security-review", { conclusion: "skipped", url: `${URL}/skipped` });
+
+  it("GivenAPassedAndASkippedReviewRun_WhenChecked_ThenPassedAndLinkedToTheRunThatRan", () => {
+    expect(securityEvidence(skippedRun, check("security-review"))).toMatchObject({
+      state: "passed",
+      url: `https://github.com/${REPO}/runs/15`,
+    });
+  });
+
+  it("GivenOnlySkippedReviewRuns_WhenChecked_ThenNotPassed", () => {
+    expect(securityEvidence(skippedRun, skippedRun)).toMatchObject({ state: "failed" });
+  });
+
+  it("GivenAFailedAndASkippedReviewRun_WhenChecked_ThenFailed", () => {
+    const failed = check("security-review", { conclusion: "failure" });
+    expect(securityEvidence(failed, skippedRun)).toMatchObject({ state: "failed" });
+  });
+
   it("GivenFindings_WhenCounted_ThenOnlyOpenOnesOnThisHeadCountPerReviewer", () => {
     const counts = openFindingsByReviewer(
       [
