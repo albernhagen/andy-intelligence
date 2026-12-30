@@ -7,6 +7,7 @@ import {
   ALERT_PUSH_PATH,
   ALERT_PUSH_RATE_LIMIT,
   alertTokenVerifier,
+  projectForAlertIdentity,
   registerAlertPush,
 } from "./alert-tickets";
 import type { AuthEnv } from "./auth";
@@ -117,8 +118,8 @@ describe("alert push endpoint", () => {
     expect(await tickets()).toHaveLength(0);
   });
 
-  it("GivenTheProjectHasNoAlertIdentity_WhenPosted_ThenForbidden", async () => {
-    await tracker.updateProject(project.id, { alertIdentity: null });
+  it("GivenTheOwnerTurnedTheAlertIdentityOff_WhenPosted_ThenForbidden", async () => {
+    await tracker.updateProject(project.id, { alertIdentity: "off" });
     expect((await post(push(incident()))).status).toBe(403);
     expect(await tickets()).toHaveLength(0);
   });
@@ -196,5 +197,44 @@ describe("alert push endpoint", () => {
   it("GivenTwoDeliveriesAtOnce_WhenPosted_ThenOneTicket", async () => {
     await Promise.all([post(push(incident())), post(push(incident()))]);
     expect(await tickets()).toHaveLength(1);
+  });
+});
+
+describe("projectForAlertIdentity", () => {
+  const DEFAULT = "ai-alerts-push@medi-prod.iam.gserviceaccount.com";
+  const base = (over: Partial<Project>): Project =>
+    ({
+      id: "medi",
+      enabled: true,
+      alertIdentity: null,
+      gcpProdProjectId: null,
+      ...over,
+    }) as Project;
+
+  it("GivenNeverSetAndAProdProject_WhenMatched_ThenTheDefaultIdentityFindsIt", () => {
+    const p = base({ gcpProdProjectId: "medi-prod" });
+    expect(projectForAlertIdentity([p], DEFAULT)).toBe(p);
+  });
+
+  it("GivenTurnedOff_WhenMatched_ThenTheDefaultIdentityIsRefused", () => {
+    const p = base({ gcpProdProjectId: "medi-prod", alertIdentity: "off" });
+    expect(projectForAlertIdentity([p], DEFAULT)).toBeNull();
+  });
+
+  it("GivenAnOwnIdentity_WhenMatched_ThenOnlyItFindsTheProject", () => {
+    const p = base({ gcpProdProjectId: "medi-prod", alertIdentity: IDENTITY });
+    expect(projectForAlertIdentity([p], IDENTITY)).toBe(p);
+    expect(projectForAlertIdentity([p], DEFAULT)).toBeNull();
+  });
+
+  it("GivenTwoProjectsWithTheSameDefault_WhenMatched_ThenNeither", () => {
+    const a = base({ gcpProdProjectId: "medi-prod" });
+    const b = base({ id: "other", gcpProdProjectId: "medi-prod" });
+    expect(projectForAlertIdentity([a, b], DEFAULT)).toBeNull();
+  });
+
+  it("GivenADisabledProject_WhenMatched_ThenNone", () => {
+    const p = base({ gcpProdProjectId: "medi-prod", enabled: false });
+    expect(projectForAlertIdentity([p], DEFAULT)).toBeNull();
   });
 });

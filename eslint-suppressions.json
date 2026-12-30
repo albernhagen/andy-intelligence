@@ -767,9 +767,6 @@
   "apps/web/src/pages/ProjectSettingsPage.test.tsx": {
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 4
-    },
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 3
     }
   },
   "apps/web/src/pages/ProjectSettingsPage.tsx": {

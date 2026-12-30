@@ -7,7 +7,7 @@ import type {
   Ticket,
   WorkTracker,
 } from "@andy/contracts";
-import { ALERT_TICKETS_MAX } from "@andy/contracts";
+import { ALERT_TICKETS_MAX, AlertIdentity } from "@andy/contracts";
 import type { TicketService } from "./tickets";
 
 /**
@@ -70,6 +70,34 @@ export function cleanAlertText(text: string, max: number = ALERT_FIELD_MAX): str
     .trim();
   return out.length > max ? `${out.slice(0, max - 1)}…` : out;
 }
+
+/**
+ * The alert identity a project's pushes must present (AI-1375), or null when none is accepted:
+ * the owner's own email; none when the owner turned it off; else, never set, the default
+ * `ai-alerts-push@<prod GCP project>.iam.gserviceaccount.com` (AI-1348's Terraform creates it),
+ * or none without a prod GCP project ID or when that ID can't form a service account email.
+ */
+export function alertIdentityInUse(
+  project: Pick<Project, "alertIdentity" | "gcpProdProjectId">,
+): AlertIdentity | null {
+  if (project.alertIdentity === "off") return null;
+  if (project.alertIdentity !== null) return project.alertIdentity;
+  return defaultAlertIdentity(project);
+}
+
+/** The default alert identity for the project's prod GCP project, or null without a valid one. */
+export function defaultAlertIdentity(
+  project: Pick<Project, "gcpProdProjectId">,
+): AlertIdentity | null {
+  if (!project.gcpProdProjectId) return null;
+  const email = AlertIdentity.safeParse(
+    `${DEFAULT_ALERT_PUSH_ACCOUNT}@${project.gcpProdProjectId}.iam.gserviceaccount.com`,
+  );
+  return email.success ? email.data : null;
+}
+
+/** The service account `project-alert-channel` (AI-1348) creates in every prod GCP project. */
+const DEFAULT_ALERT_PUSH_ACCOUNT = "ai-alerts-push";
 
 /** The ledger key: one open ticket per project and this. */
 export const alertPolicyKey = (incident: AlertIncident) =>

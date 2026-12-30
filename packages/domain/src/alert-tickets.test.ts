@@ -10,8 +10,10 @@ import {
   ALERT_FIELD_MAX,
   ALERT_TICKET_DAILY_CAP,
   AlertTickets,
+  alertIdentityInUse,
   alertTicket,
   cleanAlertText,
+  defaultAlertIdentity,
 } from "./alert-tickets";
 import { TicketService } from "./tickets";
 
@@ -259,5 +261,33 @@ describe("alertTicket", () => {
     const t = alertTicket(project, incident("p", "open", { url: "https://evil.example/x" }), false);
     expect(t.body).not.toContain("evil.example");
     expect(t.body).toContain("(no console link)");
+  });
+});
+
+describe("alertIdentityInUse", () => {
+  const OWN = "alerts-push@medi-prod.iam.gserviceaccount.com";
+
+  it("GivenNeverSetAndAProdProject_WhenRead_ThenTheDefaultPushAccount", () => {
+    expect(alertIdentityInUse({ alertIdentity: null, gcpProdProjectId: "medi-prod" })).toBe(
+      "ai-alerts-push@medi-prod.iam.gserviceaccount.com",
+    );
+  });
+
+  it("GivenNeverSetAndNoProdProject_WhenRead_ThenNone", () => {
+    expect(alertIdentityInUse({ alertIdentity: null, gcpProdProjectId: null })).toBeNull();
+  });
+
+  it("GivenTurnedOff_WhenRead_ThenNoneEvenWithAProdProject", () => {
+    expect(alertIdentityInUse({ alertIdentity: "off", gcpProdProjectId: "medi-prod" })).toBeNull();
+  });
+
+  it("GivenTheOwnersOwn_WhenRead_ThenItWins", () => {
+    expect(alertIdentityInUse({ alertIdentity: OWN, gcpProdProjectId: "other-prod" })).toBe(OWN);
+  });
+
+  it("GivenAProdProjectIdThatIsNoServiceAccountDomain_WhenRead_ThenNone", () => {
+    for (const id of ["Medi-Prod", "x", "medi_prod", "medi-prod.evil.com/x", ""]) {
+      expect(defaultAlertIdentity({ gcpProdProjectId: id })).toBeNull();
+    }
   });
 });

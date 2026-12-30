@@ -1,6 +1,6 @@
 ---
 title: Production alerts open bug tickets through a Pub/Sub push entry point
-status: proposed (AI-1347; accepted when its PR merges)
+status: proposed (AI-1347; accepted when its PR merges); amended by 0675 (null alert identity means the prod GCP project's default push account, "off" means none)
 date: 2026-12-29
 ---
 

@@ -5,7 +5,7 @@ import {
   type Project,
   type WorkTracker,
 } from "@andy/contracts";
-import { AlertTickets, type AlertOutcome } from "@andy/domain";
+import { AlertTickets, alertIdentityInUse, type AlertOutcome } from "@andy/domain";
 import type { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
@@ -18,7 +18,8 @@ import { GOOGLE_ISSUERS } from "./watchdog";
  * Production alerts to tickets (AI-1347, ADR-0657). A managed project's alert policy notifies a
  * Pub/Sub topic; its push subscription posts each incident here with a Google ID token for the
  * subscription's service account (audience: this route's URL). That email must be exactly one
- * enabled project's alert identity; anything else is refused before any project is touched.
+ * enabled project's alert identity in use (AI-1375: the owner's own, else the default for its prod
+ * GCP project, never one turned off); anything else is refused before any project is touched.
  * `AlertTickets` then opens, comments on, or leaves the policy's bug ticket in Up next.
  */
 
@@ -46,12 +47,12 @@ export function alertTokenVerifier(
   };
 }
 
-/** The one enabled project whose alert identity is `email`; null for none or more than one. */
+/** The one enabled project whose alert identity in use is `email`; null for none or more than one. */
 export function projectForAlertIdentity(
   projects: readonly Project[],
   email: string,
 ): Project | null {
-  const matches = projects.filter((p) => p.enabled && p.alertIdentity === email);
+  const matches = projects.filter((p) => p.enabled && alertIdentityInUse(p) === email);
   return matches.length === 1 ? (matches[0] ?? null) : null;
 }
 

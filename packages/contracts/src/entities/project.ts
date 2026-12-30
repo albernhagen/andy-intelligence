@@ -113,7 +113,7 @@ export const Project = z.object({
    */
   logoUpdatedAt: Timestamp.nullable().default(null),
   // Feature field fragments (AI-1207): one per line, sorted by name; a new feature adds its own line.
-  /** The service account whose pushes open alert tickets (AI-1347, ADR-0657); null: none. */
+  /** Whose pushes open alert tickets (AI-1347, ADR-0657); AI-1375: null, the default; "off": none. */
   ...projectAlertFields,
   /**
    * Auto-plan (AI-546, ADR-0209): the current approved milestone's epics and their breakdowns

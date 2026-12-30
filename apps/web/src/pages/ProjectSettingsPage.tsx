@@ -28,6 +28,7 @@ import { Loading, QueryError } from "@/components/Status";
 import { DefaultWorkerSelect } from "@/components/WorkerControls";
 import { CheckCommandsControl } from "@/components/CheckCommandsControl";
 import { E2eCommandControl } from "@/components/E2eCommandControl";
+import { AlertIdentityControl } from "@/components/AlertIdentityControl";
 import {
   PickerRow,
   SaveError,
@@ -246,6 +247,7 @@ function Section({ id, project }: { id: SectionId; project: Project }) {
           <DefaultWorkerSelect project={project} />
           <DeployKindPicker project={project} />
           <EnvironmentsPicker project={project} />
+          <AlertIdentityControl key={`alert:${project.alertIdentity}`} project={project} />
           <CheckCommandsControl key={project.checkCommands.join("\n")} project={project} />
           <E2eCommandControl key={project.e2eCommand} project={project} />
         </Rows>
