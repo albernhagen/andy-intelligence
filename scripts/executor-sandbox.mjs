@@ -45,6 +45,7 @@ export function checkRunProblem(messages, command) {
   const uses = blocks(messages, "assistant").filter((b) => b.type === "tool_use");
   const other = uses.find((u) => u.name !== "Bash");
   if (other) return `the check used ${String(other.name)}, not only Bash`;
+  if (uses.length === 0) return noCallProblem(messages);
   if (uses.length !== 1) return `the check made ${uses.length} Bash calls, not 1`;
   const [use] = uses;
   // Whitespace at the ends and runs of blanks don't change what the shell runs.
@@ -69,6 +70,28 @@ export function checkRunProblem(messages, command) {
       : "the Bash call failed in the sandbox";
   }
   return null;
+}
+
+/**
+ * AI-1407: the check model made no Bash call at all (it answered in text, or the run ended
+ * early). That is the check model's slip, not the ticket's: the reason quotes what it said or how
+ * the run ended, and says nothing in the ticket needs to change.
+ */
+function noCallProblem(messages) {
+  const said = errorText(
+    blocks(messages, "assistant")
+      .filter((b) => b.type === "text" && typeof b.text === "string")
+      .map((b) => ({ text: b.text })),
+  );
+  const ended = messages.find(
+    (m) => m && typeof m === "object" && m.type === "result" && m.is_error === true,
+  );
+  const detail = said
+    ? `the model replied: ${JSON.stringify(said)}`
+    : ended
+      ? `the run ended with ${String(ended.subtype ?? "an error")}`
+      : "the model gave no reply";
+  return `the check made 0 Bash calls, not 1 (${detail}); not caused by the ticket, nothing in it needs to change`;
 }
 
 /**
