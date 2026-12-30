@@ -176,16 +176,47 @@ export type AnswerHold = Extract<
  * agent asked through MCP or the ask route never gets answered on its own (ADR-0570). `text`
  * is the question and answer the keyword guard reads; `answer` alone is read for a task for Andy.
  */
+/**
+ * Ticket order (AI-1419): the question names a specific ticket or PR and says nothing about how
+ * merging works. Matching each ordering phrase kept missing new wordings ("If MEDI-354 has not
+ * merged when …", "wait for it and for MEDI-495 to merge"), so the guard is turned around: a
+ * merge word is about merge rules only beside words that are about who or what merges, or how.
+ * A false match only leaves the question with Andy.
+ */
+const SPECIFIC = new RegExp(String.raw`\b${KEY}\b|\bPR\s*#?\d+|#\d+\b`);
+const MERGE_POLICY =
+  /\b(?:agents?|bots?|andy|owners?|humans?|reviews?|reviewers?|approv\w*|checks?|ci|green|red|yellow|auto\w*|hand|by\s+hand|manual\w*|allow\w*|permit\w*|polic(?:y|ies)|modes?|queues?|gates?|rules?|prs|pull\s+requests|without|bypass\w*|skip\w*|forc\w*|dependabot|themselves|their\s+own|protect\w*|kept|main\s+branch|default\s+branch|into\s+main)\b/i;
+/**
+ * A recommended answer that only waits ("Wait for MEDI-495 and the season endpoint ticket",
+ * "Block on the score-store tickets"): waiting only delays the build, so it is taken whatever
+ * refine's cost, unless `trust` or `spend` (AI-1419). "Which ticket adds X" is something the build
+ * finds out, not a fact only Andy has.
+ */
+const WAITS = /^\W*(?:wait|block|hold(?:\s+off)?|pause)\w*\s+(?:for|on|until)\b/i;
+
+/** Whether the question only orders work by a ticket's merge (AI-1419). */
+export function ordersWork(text: string): boolean {
+  return SPECIFIC.test(text) && !MERGE_POLICY.test(text) && !MERGE_RULES.test(text);
+}
+
 export function answerHold(cost: GapCost | null, text = "", answer = ""): AnswerHold | null {
   if (cost === null) return "no_cost_rating";
-  if (cost === "facts" || ASKS_ANDY.some((r) => r.test(answer))) return "facts_needed";
+  const ordering = ordersWork(text);
+  const waits = ordering && WAITS.test(answer) && !ANDYS_COSTS.has(cost);
+  if ((cost === "facts" && !waits) || ASKS_ANDY.some((r) => r.test(answer))) return "facts_needed";
   const small = cost === "spend" && smallSpend(text, answer);
   if (ANDYS_COSTS.has(cost) && !small) return "costly_answer";
-  const read = small ? text.replace(SPEND_WORDS, " ") : text;
-  const held =
-    MERGE_RULES.test(read) ||
-    SENSITIVE.test(read.replace(ORDERING, (m) => m.replace(/merg\w*/gi, " ")));
-  return held ? "sensitive_answer" : null;
+  return sensitive(small ? text.replace(SPEND_WORDS, " ") : text, ordering)
+    ? "sensitive_answer"
+    : null;
+}
+
+/** The keyword guard; merge words are skipped where the question only orders work. */
+function sensitive(read: string, ordering: boolean): boolean {
+  const unmerged = ordering
+    ? read.replace(/merg\w*/gi, " ")
+    : read.replace(ORDERING, (m) => m.replace(/merg\w*/gi, " "));
+  return MERGE_RULES.test(read) || SENSITIVE.test(unmerged);
 }
 
 /** One line the UI and MCP share: "Size up to M", or "Any size". */
