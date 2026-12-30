@@ -1,0 +1,217 @@
+// The last step of the guided deploy (AI-1376): turns on terraform-apply.yml (AI-1370, ADR-0670), so
+// merged infra/ changes apply from GitHub and Andy never applies this project by hand again. It
+// says what it will do and asks first, then works in this order, because GitHub creates a missing
+// environment with no rules the moment a workflow names it: both environments, the tfvars secret in
+// each, the billing account roles, both environments read back, and the variables that switch the
+// workflow on last. The tfvars text goes only to `gh secret set` on stdin; it is never printed.
+import path from "node:path";
+import {
+  APPROVAL_ENV,
+  AUTO_ENV,
+  BILLING_GRANTS,
+  ensureEnvironments,
+  must,
+  setVariable,
+  verifyEnvironment,
+} from "./apply-environments.mjs";
+import { isCloudRun } from "./deploy-cloud-run.mjs";
+import { INFRA, TFVARS, tfvarsValues } from "./deploy-terraform.mjs";
+
+/** The secret terraform-apply.yml reads infra/'s terraform.tfvars from. */
+export const TFVARS_SECRET = "TFVARS_INFRA";
+const WORKFLOW = ".github/workflows/terraform-apply.yml";
+const LOCK = `${INFRA}/.terraform.lock.hcl`;
+const RUNBOOK =
+  "https://github.com/albernhagen/andy-intelligence/blob/main/docs/runbooks/project-env.md";
+/** The switch: the workflow does nothing until the last of these is set. */
+const VARIABLES = ["GCP_TF_CHECK_SA", "GCP_TF_STATE_BUCKET", "GCP_TF_APPLY_SA"];
+const ENVIRONMENTS = [AUTO_ENV, APPROVAL_ENV];
+
+const tail = (r) => (r.stderr || r.stdout).trim().split("\n").slice(-5).join("\n  ");
+const tfvarsFile = (ctx) => path.join(ctx.root, INFRA, TFVARS);
+
+/** The workflow's variables from the root's output; null when the root doesn't make them. */
+function applyVariables(ctx) {
+  const r = ctx.run("terraform", [
+    `-chdir=${INFRA}`,
+    "output",
+    "-json",
+    "terraform_apply_variables",
+  ]);
+  if (r.status !== 0) return null;
+  try {
+    const out = JSON.parse(r.stdout);
+    return VARIABLES.every((n) => typeof out?.[n] === "string" && out[n]) ? out : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The repo and billing account terraform.tfvars names: the ones Terraform just used. */
+function targets(ctx) {
+  const values = tfvarsValues(ctx.io.readFile(tfvarsFile(ctx)));
+  const text = (key) => /^"([^"]+)"$/.exec(values.get(key) ?? "")?.[1] ?? "";
+  const repo = text("github_repository");
+  const billing = text("billing_account_id");
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo))
+    throw new Error(`${INFRA}/${TFVARS} has no github_repository`);
+  if (!/^[0-9A-Z]{6}-[0-9A-Z]{6}-[0-9A-Z]{6}$/.test(billing))
+    throw new Error(`${INFRA}/${TFVARS} has no billing_account_id`);
+  return { repo, billing };
+}
+
+/** Each billing grant with the identity it goes to. */
+const grants = (vars) =>
+  BILLING_GRANTS.map(({ account, role }) => ({
+    role,
+    member: `serviceAccount:${account === "tf-check" ? vars.GCP_TF_CHECK_SA : vars.GCP_TF_APPLY_SA}`,
+  }));
+
+/** The billing account roles the identities still lack. Throws when gcloud can't read the policy. */
+function missingGrants(ctx, billing, vars) {
+  const r = ctx.run("gcloud", ["billing", "accounts", "get-iam-policy", billing, "--format=json"]);
+  if (r.status !== 0) throw new Error(`can't read who has access to ${billing}:\n  ${tail(r)}`);
+  const bindings = JSON.parse(r.stdout).bindings ?? [];
+  return grants(vars).filter(
+    (g) =>
+      !bindings.some((b) => b.role === g.role && !b.condition && b.members?.includes(g.member)),
+  );
+}
+
+/** What is wrong with one environment's copy of terraform.tfvars, or null. */
+function secretProblem(ctx, repo, env) {
+  const r = ctx.io.api("GET", `repos/${repo}/environments/${env}/secrets/${TFVARS_SECRET}`);
+  if (r.status === 404) return `secret ${TFVARS_SECRET} isn't in ${env}`;
+  // GitHub keeps whole seconds. An older copy would make the next apply undo a local change.
+  const edited = Math.floor(ctx.io.modifiedAt(tfvarsFile(ctx)) / 1000) * 1000;
+  return Date.parse(must(r, `read secret ${TFVARS_SECRET}`).updated_at) >= edited
+    ? null
+    : `secret ${TFVARS_SECRET} in ${env} is older than your ${INFRA}/${TFVARS}`;
+}
+
+/** Everything still to set up, one line each. Throws when GitHub or gcloud can't be read. */
+function remaining(ctx, vars) {
+  const { repo, billing } = targets(ctx);
+  const me = must(ctx.io.api("GET", "user"), "read your GitHub user");
+  const problems = [];
+  for (const env of ENVIRONMENTS) {
+    if (ctx.io.api("GET", `repos/${repo}/environments/${env}`).status === 404) {
+      problems.push(`environment ${env} is missing`);
+      continue;
+    }
+    try {
+      verifyEnvironment(ctx.io.api, repo, env, me.id);
+    } catch {
+      problems.push(
+        `environment ${env} isn't main only${env === APPROVAL_ENV ? " with your approval" : ""}`,
+      );
+    }
+    const secret = secretProblem(ctx, repo, env);
+    if (secret) problems.push(secret);
+  }
+  for (const g of missingGrants(ctx, billing, vars))
+    problems.push(`${g.member} lacks ${g.role} on the billing account`);
+  for (const name of VARIABLES) {
+    const r = ctx.io.api("GET", `repos/${repo}/actions/variables/${name}`);
+    if (r.status !== 200 || r.data?.value !== vars[name]) problems.push(`${name} isn't set`);
+  }
+  return problems;
+}
+
+/**
+ * Why GitHub's `main` can't take over yet, or null: it must hold the workflow, the provider lock
+ * file and the same infra/ that was just applied, or its first run would undo this deploy.
+ */
+function mainProblem(ctx) {
+  const fetched = ctx.run("git", ["fetch", "--quiet", "origin", "main"]);
+  if (fetched.status !== 0) return `couldn't read main from GitHub:\n  ${tail(fetched)}`;
+  for (const file of [WORKFLOW, LOCK])
+    if (ctx.run("git", ["cat-file", "-e", `FETCH_HEAD:${file}`]).status !== 0)
+      return `main on GitHub has no ${file}; merge the platform update PR (or commit the file), pull main, then run deploy again.`;
+  const same = ctx.run("git", ["diff", "--quiet", "FETCH_HEAD", "--", INFRA, `:(exclude)${LOCK}`]);
+  const added = ctx.run("git", ["ls-files", "--others", "--exclude-standard", "--", INFRA]);
+  if (same.status !== 0 || added.status !== 0 || added.stdout.trim())
+    return `your ${INFRA}/ differs from main on GitHub, so its first apply would undo what you just applied. Merge your changes or pull main, then run deploy again.`;
+  return null;
+}
+
+/** Sets everything up, the switch last. Throws at the first thing that fails. */
+function setUp(ctx, vars, { repo, billing }, me) {
+  const { io } = ctx;
+  ensureEnvironments(io.api, repo, me.id, io);
+  const text = io.readFile(tfvarsFile(ctx));
+  for (const env of ENVIRONMENTS) {
+    const r = ctx.run("gh", ["secret", "set", TFVARS_SECRET, "--repo", repo, "--env", env], {
+      input: text,
+    });
+    if (r.status !== 0) throw new Error(`gh secret set ${TFVARS_SECRET} failed:\n  ${tail(r)}`);
+    io.log(`${repo}: set ${env} secret ${TFVARS_SECRET}`);
+  }
+  for (const { member, role } of missingGrants(ctx, billing, vars)) {
+    const r = ctx.run("gcloud", [
+      "billing",
+      "accounts",
+      "add-iam-policy-binding",
+      billing,
+      "--quiet",
+      `--member=${member}`,
+      `--role=${role}`,
+    ]);
+    if (r.status !== 0)
+      throw new Error(
+        `gcloud couldn't grant ${role}; sign in as the billing account's administrator (gcloud auth login):\n  ${tail(r)}`,
+      );
+    io.log(`billing account: ${role} for ${member}`);
+  }
+  // Again, right before the switch: an apply in an environment with no rule would skip the approval.
+  for (const env of ENVIRONMENTS) verifyEnvironment(io.api, repo, env, me.id);
+  for (const name of VARIABLES) setVariable(io.api, repo, name, vars[name], io);
+}
+
+const NO_IDENTITIES = `this project's Terraform doesn't make the identities GitHub applies with. Add terraform_apply to the prod module and the terraform_apply_variables output, as in "Applies from GitHub" (${RUNBOOK}), apply, then run deploy again.`;
+
+/** Turns on Terraform applies from GitHub for a cloud-run project, after asking. */
+export const GITHUB_APPLY_STEP = {
+  id: "github-apply",
+  title: "Apply later Terraform changes from GitHub",
+  check(ctx) {
+    if (!isCloudRun(ctx.io, ctx.root)) return true;
+    const vars = applyVariables(ctx);
+    if (!vars) return NO_IDENTITIES;
+    try {
+      const problems = remaining(ctx, vars);
+      return problems.length === 0 || problems.join("; ");
+    } catch (e) {
+      return e.message;
+    }
+  },
+  async action(ctx) {
+    const { io } = ctx;
+    const vars = applyVariables(ctx);
+    if (!vars) return NO_IDENTITIES;
+    const notReady = mainProblem(ctx);
+    if (notReady) return notReady;
+    if (!io.interactive) return "needs a terminal to ask you first; run deploy in one.";
+    try {
+      const to = targets(ctx);
+      const me = must(io.api("GET", "user"), "read your GitHub user");
+      io.log(
+        [
+          `\nThis lets GitHub apply ${INFRA}/ for ${to.repo} after each merge to main. It sets:`,
+          `- environments ${AUTO_ENV} (main only) and ${APPROVAL_ENV} (main only, waits for ${me.login})`,
+          `- secret ${TFVARS_SECRET} in both, from your ${INFRA}/${TFVARS} (never shown)`,
+          ...grants(vars).map(
+            (g) => `- ${g.role} on billing account ${to.billing} for ${g.member}`,
+          ),
+          `- variables ${VARIABLES.join(", ")}, last: they turn it on`,
+        ].join("\n"),
+      );
+      if (!/^y(es)?$/i.test((await io.ask("Go ahead? [y/N] ")).trim()))
+        return "nothing was changed. Every other step is done; run deploy again when you want GitHub to apply later changes.";
+      setUp(ctx, vars, to, me);
+      io.log(`Runs show at https://github.com/${to.repo}/actions/workflows/terraform-apply.yml`);
+    } catch (e) {
+      return e.message;
+    }
+  },
+};

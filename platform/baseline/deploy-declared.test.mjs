@@ -102,7 +102,7 @@ describe("loadDeclaredSteps", () => {
     const ids = deploySteps(declared).map((s) => s.id);
     expect(ids.indexOf("cf-zone")).toBe(ids.indexOf("tfvars-values") - 1);
     expect(ids.indexOf("cf-zone")).toBeGreaterThan(ids.indexOf("state-bucket"));
-    expect(ids.slice(-2)).toEqual(["resend-key", "invite"]);
+    expect(ids.slice(-3)).toEqual(["resend-key", "invite", "github-apply"]);
   });
 
   it("GivenAZoneStepWithNoPhase_WhenLoaded_ThenItRunsBeforeTerraformAfterItsToken", () => {
