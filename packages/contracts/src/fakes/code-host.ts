@@ -226,6 +226,9 @@ export class InMemoryCodeHost implements CodeHost {
     prClose.fakeMergeChangesNothing(this, f, n, head);
   closePullRequest = (f: string, n: number, head: string, comment: string) =>
     prClose.closeFakePullRequest(this, f, n, head, comment);
+  /** Seams: `fakeReopen(host)` (AI-1413). */
+  reopenPullRequest = (f: string, n: number, comment: string) =>
+    prClose.reopenFakePullRequest(this, f, n, comment);
 
   async listChangedFiles(_fullName: string, number: number): Promise<Listing<ChangedFile>> {
     return structuredClone(this.pullRequests.get(number)?.files ?? { items: [], complete: true });

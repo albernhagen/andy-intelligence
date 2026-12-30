@@ -1,4 +1,5 @@
 import type { ChangedPatch, Listing, PullRequest, PullRequestCommit, Repo } from "../entities";
+import type { ReopenOutcome } from "../ports/code-host";
 
 /** What the in-memory host knows for its close calls (`InMemoryCodeHost`'s own seams). */
 interface FakeHost {
@@ -151,4 +152,40 @@ export async function revertFakePr(
   if (!repo) return null;
   const n = 4000 + fakeReverts(host).push({ fullName: repo.fullName, number, ...text });
   return { number: n, url: `${repo.url}/pull/${n}`, branch: `revert-${number}` };
+}
+
+/** Test seams for `reopenPullRequest` (AI-1413) per fake host. */
+interface ReopenSeams {
+  /** PR numbers whose head branch is gone, so a reopen is refused. */
+  branchGone: Set<number>;
+  /** Reopens, in order. */
+  reopened: { fullName: string; number: number; comment: string }[];
+}
+
+const reopenSeams = new WeakMap<object, ReopenSeams>();
+
+/** Test seams (AI-1413): `branchGone` refuses a reopen; `reopened` lists the reopens. */
+export function fakeReopen(host: object): ReopenSeams {
+  let s = reopenSeams.get(host);
+  if (!s) reopenSeams.set(host, (s = { branchGone: new Set(), reopened: [] }));
+  return s;
+}
+
+/** The in-memory `CodeHost.reopenPullRequest` (AI-1413): answers as the host does. */
+export async function reopenFakePullRequest(
+  host: Pick<FakeHost, "getRepo" | "pullRequests">,
+  fullName: string,
+  number: number,
+  comment: string,
+): Promise<ReopenOutcome> {
+  const repo = await host.getRepo(fullName);
+  const stored = repo ? host.pullRequests.get(number) : undefined;
+  if (!repo || !stored) return "missing";
+  const pr = stored.pullRequest;
+  if (pr.state !== "closed") return pr.state;
+  const seams = fakeReopen(host);
+  if (seams.branchGone.has(number)) return "branch_missing";
+  stored.pullRequest = { ...pr, state: "open", closedAt: null };
+  seams.reopened.push({ fullName: repo.fullName, number, comment });
+  return "reopened";
 }

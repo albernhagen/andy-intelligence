@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { InMemoryCodeHost } from "./index";
-import { fakeReverts, fakeSupersession } from "./pr-close";
+import { fakeReopen, fakeReverts, fakeSupersession } from "./pr-close";
 
 const REPO = "albernhagen/andy-intelligence";
 const HEAD = "a".repeat(40);
@@ -71,5 +71,23 @@ describe("revertPullRequest (AI-947)", () => {
     });
     expect(fakeReverts(h)).toEqual([{ fullName: REPO, number: 7, title: "T", body: "B" }]);
     expect(await h.revertPullRequest("o/none", 7, { title: "T", body: "B" })).toBeNull();
+  });
+});
+
+describe("reopenPullRequest (AI-1413)", () => {
+  it("GivenAClosedPr_WhenReopened_ThenOpenAgain_AndOpenMergedGoneOrUnknownAnswerSo", async () => {
+    const h = host();
+    expect(await h.reopenPullRequest(REPO, 7, "x")).toBe("open");
+    await h.closePullRequest(REPO, 7, HEAD, "Stale");
+    fakeReopen(h).branchGone.add(7);
+    expect(await h.reopenPullRequest(REPO, 7, "x")).toBe("branch_missing");
+    fakeReopen(h).branchGone.clear();
+    expect(await h.reopenPullRequest(REPO, 7, "Undo")).toBe("reopened");
+    expect((await h.getPullRequest(REPO, 7))?.state).toBe("open");
+    expect(fakeReopen(h).reopened).toEqual([{ fullName: REPO, number: 7, comment: "Undo" }]);
+    expect(await h.reopenPullRequest(REPO, 8, "x")).toBe("missing");
+    expect(await h.reopenPullRequest("a/b", 7, "x")).toBe("missing");
+    h.pullRequests.get(7)!.pullRequest.state = "merged";
+    expect(await h.reopenPullRequest(REPO, 7, "x")).toBe("merged");
   });
 });

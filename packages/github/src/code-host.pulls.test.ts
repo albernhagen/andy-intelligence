@@ -844,6 +844,56 @@ describe("GitHubCodeHost", () => {
         .filter((p) => !p.startsWith("GET ") && !p.includes("access_tokens"));
       expect(writes).toEqual([]);
     });
+
+    it("GivenAClosedPr_WhenReopened_ThenItOpensThenComments", async () => {
+      const calls: string[] = [];
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/pulls/12`]: () => json(200, pull({ state: "closed", merged: false })),
+        [`PATCH ${R}/pulls/12`]: () => {
+          calls.push("reopen");
+          return json(200, {});
+        },
+        [`POST ${R}/issues/12/comments`]: () => {
+          calls.push("comment");
+          return json(201, {});
+        },
+      });
+      expect(await host(fetch).reopenPullRequest(NAME, 12, "Undo")).toBe("reopened");
+      expect(calls).toEqual(["reopen", "comment"]);
+    });
+
+    it("GivenTheHeadBranchIsGone_WhenReopened_ThenBranchMissing", async () => {
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/pulls/12`]: () => json(200, pull({ state: "closed", merged: false })),
+        [`PATCH ${R}/pulls/12`]: () => json(422, { message: "state cannot be changed" }),
+      });
+      expect(await host(fetch).reopenPullRequest(NAME, 12, "Undo")).toBe("branch_missing");
+    });
+
+    it.each([
+      ["merged", { state: "closed", merged: true }, "merged"],
+      ["open", { state: "open", merged: false }, "open"],
+    ])("GivenAPr%s_WhenReopened_ThenNothingWritten", async (_name, over, outcome) => {
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/pulls/12`]: () => json(200, pull(over)),
+      });
+      expect(await host(fetch).reopenPullRequest(NAME, 12, "x")).toBe(outcome);
+      const writes = fetch.mock.calls
+        .map(([u, init]) => `${init?.method ?? "GET"} ${new URL(u).pathname}`)
+        .filter((p) => !p.startsWith("GET ") && !p.includes("access_tokens"));
+      expect(writes).toEqual([]);
+    });
+
+    it("GivenAnUnknownPr_WhenReopened_ThenMissing", async () => {
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/pulls/12`]: () => json(404, { message: "Not Found" }),
+      });
+      expect(await host(fetch).reopenPullRequest(NAME, 12, "x")).toBe("missing");
+    });
   });
 });
 

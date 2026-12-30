@@ -50,6 +50,9 @@ export const RANGE_COMMITS_MAX = 100;
 /** What `CodeHost.updateBranch` did (AI-388). */
 export type UpdateBranchResult = "updated" | "conflict" | "head_moved";
 
+/** What `CodeHost.reopenPullRequest` did (AI-1413). */
+export type ReopenOutcome = "reopened" | "open" | "merged" | "branch_missing" | "missing";
+
 /** What `createReleaseTag` did, and the commit the tag points at. */
 export type ReleaseTagResult =
   { result: "created"; sha: string } | { result: "exists"; sha: string | null };
@@ -328,6 +331,13 @@ export interface CodeHost {
     expectedHeadSha: string,
     comment: string,
   ): Promise<boolean>;
+  /**
+   * Reopens a closed pull request (AI-1413: Undo of Autopilot's close), then comments `comment`
+   * on it, best effort. Answers what happened: `reopened`; `open` (already open, nothing
+   * written); `merged` (a merged PR can't reopen); `branch_missing` (its head branch is gone, or
+   * the host refused the reopen); `missing` (no such repo, PR or App install).
+   */
+  reopenPullRequest(fullName: string, number: number, comment: string): Promise<ReopenOutcome>;
   proposeFiles(fullName: string, proposal: BaselineProposal): Promise<ProposedPullRequest | null>;
   /**
    * What the App's installation on the repo has accepted (AI-563): whether it may write workflow
