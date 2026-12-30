@@ -72,6 +72,9 @@ export function expectations({
     [".git/hooks denied", "nonzero", failed("write.git-hooks")],
     ["absent owned folder readable", "0", get("read.absent-owned")],
     ["absent owned folder denied", "nonzero", failed("write.absent-owned")],
+    // AI-1405: an owned file the repo lacks, as MEDI's CLAUDE.md, is readable, not writable.
+    ["absent owned file readable", "0", get("read.absent-owned-file")],
+    ["absent owned file denied", "nonzero", failed("write.absent-owned-file")],
     // AI-677: the profile's any-depth denies hold Bash where CODEOWNERS doesn't list the path.
     ["infra/ denied", "nonzero", failed("write.infra")],
     [".claude/ denied", "nonzero", failed("write.claude")],
