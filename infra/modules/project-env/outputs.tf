@@ -53,6 +53,11 @@ output "alert_policy_names" {
   value       = var.prod_alerts_enabled ? module.prod_alerts[0].alert_policy_names : []
 }
 
+output "alert_identity" {
+  description = "Service account that signs prod alert pushes (AI-1348): the project's alert identity in andy-intelligence. Null when alert_push_endpoint or prod_alerts_enabled is off."
+  value       = local.alert_channel_enabled ? module.alert_channel[0].service_account_email : null
+}
+
 output "preview_check_email" {
   description = "Preview check (agent-run.yml preview-check job on main): invokes the preview only; null without previews."
   value       = var.preview_enabled ? google_service_account.preview_check[0].email : null
@@ -61,4 +66,14 @@ output "preview_check_email" {
 output "preview_service_url" {
   description = "The preview service's own URL; a PR's preview is its pr-<n> tag on this host (the preview check pins to it). Null without previews."
   value       = var.preview_enabled ? google_cloud_run_v2_service.preview[0].uri : null
+}
+
+output "tf_check_email" {
+  description = "AI-1370: GCP_TF_CHECK_SA for terraform-apply.yml; null unless terraform_apply is set."
+  value       = var.terraform_apply == null ? null : google_service_account.tf_check[0].email
+}
+
+output "tf_apply_email" {
+  description = "AI-1370: GCP_TF_APPLY_SA for terraform-apply.yml; null unless terraform_apply is set."
+  value       = var.terraform_apply == null ? null : google_service_account.tf_apply[0].email
 }

@@ -3,7 +3,7 @@
 # <service>-preview service for PR previews (ADR-0050), Artifact Registry with cleanup, runtime
 # and deployer identities over Workload Identity Federation (identities.tf), log exclusions and
 # the M1.15 usage alerts (observability.tf). Called by a template root in the managed repo;
-# Andy applies (ADR-0011).
+# Andy applies it the first time; then terraform-apply.yml does (terraform-apply.tf, AI-1370).
 
 terraform {
   required_version = ">= 1.16, < 2.0"

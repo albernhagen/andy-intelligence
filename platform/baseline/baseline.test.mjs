@@ -323,6 +323,19 @@ describe("deploy caller in the platform files", () => {
     expect(preview.content).not.toContain("uses: ./");
   });
 
+  it("GivenACloudRunProject_WhenRendered_ThenTerraformApplyUsesThePinnedActions", () => {
+    const wf = render("cloud-run").find((f) => f.path === ".github/workflows/terraform-apply.yml");
+    expect(wf.content).toContain(`${manifest.source}/platform/actions/terraform-apply@${SHA}`);
+    expect(wf.content).toContain(
+      `${manifest.source}/platform/actions/terraform-apply/wait-for-deploy@${SHA}`,
+    );
+    expect(wf.content).not.toContain("uses: ./");
+    // AI-1370: deploy kind `none` (MEDI) never gets it.
+    expect(render("none").map((f) => f.path)).not.toContain(
+      ".github/workflows/terraform-apply.yml",
+    );
+  });
+
   it("GivenADeployKindNoneProject_WhenRendered_ThenNeitherDeployNorRelease", () => {
     const paths = render("none").map((f) => f.path);
     for (const p of DEPLOY_FILES) expect(paths).not.toContain(p);
@@ -332,6 +345,8 @@ describe("deploy caller in the platform files", () => {
     const kinded = manifest.managed.filter((m) => m.deployKind);
     expect(kinded.map((m) => [m.path, m.deployKind, m.pin])).toEqual([
       [".github/workflows/deploy.yml", "cloud-run", true],
+      // AI-1370: applies the seeded infra/ root.
+      [".github/workflows/terraform-apply.yml", "cloud-run", true],
       [".github/workflows/release.yml", "cloud-run", true],
       [".github/workflows/preview.yml", "cloud-run", true],
       [".github/workflows/preview-shots.yml", "cloud-run", true],

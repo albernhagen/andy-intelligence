@@ -78,6 +78,12 @@
       "deployKind": "cloud-run"
     },
     {
+      "path": ".github/workflows/terraform-apply.yml",
+      "from": "template/.github/workflows/terraform-apply.yml",
+      "pin": true,
+      "deployKind": "cloud-run"
+    },
+    {
       "path": ".github/workflows/release.yml",
       "from": "template/.github/workflows/release.yml",
       "pin": true,
@@ -194,6 +200,13 @@
       "group": "infra"
     },
     {
+      "path": "infra/.terraform.lock.hcl",
+      "from": "template/infra/cloud-run/prod-only/.terraform.lock.hcl",
+      "deployKind": "cloud-run",
+      "environments": "prod-only",
+      "group": "infra"
+    },
+    {
       "path": "infra/main.tf",
       "from": "template/infra/cloud-run/dev-and-prod/main.tf",
       "pin": true,
@@ -225,6 +238,13 @@
     {
       "path": "infra/tests/plan.tftest.hcl",
       "from": "template/infra/cloud-run/dev-and-prod/tests/plan.tftest.hcl",
+      "deployKind": "cloud-run",
+      "environments": "dev-and-prod",
+      "group": "infra"
+    },
+    {
+      "path": "infra/.terraform.lock.hcl",
+      "from": "template/infra/cloud-run/dev-and-prod/.terraform.lock.hcl",
       "deployKind": "cloud-run",
       "environments": "dev-and-prod",
       "group": "infra"

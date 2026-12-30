@@ -10,6 +10,8 @@
 # | <svc>-run          | (Cloud Run service <svc>)                                | logs, traces, runtime_project_roles         |
 # | <svc>-pr-run       | (Cloud Run service <svc>-preview)                        | logs, traces; nothing else                  |
 # | <svc>-pr-check     | agent-run.yml on main, environment preview-check         | invoke <svc>-preview; nothing else          |
+# | <svc>-tf-check     | terraform-apply.yml on main, environment apply (AI-1370) | read the projects and state (plan)          |
+# | <svc>-tf-apply     | terraform-apply.yml on main, apply or apply-approval     | owner of the projects, write state          |
 
 # ── Workload Identity Federation ────────────────────────────────────────────
 
@@ -44,6 +46,11 @@ resource "google_iam_workload_identity_pool_provider" "github" {
     # `repo:<owner>@<owner id>/<repo>@<repo id>:…`, AI-1314), never a suffix: an environment
     # named `x:environment:preview` (unguarded, created by the PR) must not match.
     "attribute.preview_deploy" = "assertion.event_name == 'pull_request' && (assertion.sub == 'repo:${var.github_repository}:environment:preview' || assertion.sub == 'repo:${local.repo_owner}@' + assertion.repository_owner_id + '/${local.repo_name}@${var.github_repository_id}:environment:preview') ? 'yes' : 'no'"
+    # AI-1370 (ADR-0658): "yes" only for terraform-apply.yml on main in environment apply (the
+    # check job) or apply or apply-approval (the apply jobs), the whole subject in both formats.
+    # Set in every environment; only the one with var.terraform_apply binds identities to them.
+    "attribute.apply_check" = "assertion.workflow_ref == '${var.github_repository}/.github/workflows/terraform-apply.yml@refs/heads/main' && (assertion.sub == 'repo:${var.github_repository}:environment:apply' || assertion.sub == 'repo:${local.repo_owner}@' + assertion.repository_owner_id + '/${local.repo_name}@${var.github_repository_id}:environment:apply') ? 'yes' : 'no'"
+    "attribute.applies"     = "assertion.workflow_ref == '${var.github_repository}/.github/workflows/terraform-apply.yml@refs/heads/main' && (assertion.sub == 'repo:${var.github_repository}:environment:apply' || assertion.sub == 'repo:${local.repo_owner}@' + assertion.repository_owner_id + '/${local.repo_name}@${var.github_repository_id}:environment:apply' || assertion.sub == 'repo:${var.github_repository}:environment:apply-approval' || assertion.sub == 'repo:${local.repo_owner}@' + assertion.repository_owner_id + '/${local.repo_name}@${var.github_repository_id}:environment:apply-approval') ? 'yes' : 'no'"
   }
 
   # Only tokens minted for this one repo can federate at all; the ID pins it against a deleted

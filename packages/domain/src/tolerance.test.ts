@@ -36,6 +36,62 @@ describe("answerHold", () => {
     }
     expect(answerHold("direction", "Use a table or a list for the rows?")).toBeNull();
   });
+
+  it("GivenAQuestionAboutMergeRules_WhenChecked_ThenItWaitsForAndy", () => {
+    for (const text of [
+      "Should the merge mode be all-clean?",
+      "Turn on auto-merge for Dependabot PRs?",
+      "Who merges App PRs?",
+      "Merge it by hand once green?",
+      "Should these PRs merge without a review?",
+      "Add the check to the merge queue's rules?",
+      // Security review of PR 1265: merge policy in other words still waits.
+      "Should agents merge their own PRs?",
+      "Merge PRs automatically once green?",
+      "Merge on red CI?",
+      "Allow merging kept-path changes without Andy?",
+      "Wait for MEDI-275 to merge, then merge this one without review?",
+      // Adversarial review of PR 1265.
+      "Should agent PRs merge automatically when checks are green?",
+      "Should Dependabot PRs be merged on green?",
+      "Require two approvals before merging?",
+      "Should the agent merge PRs itself?",
+      "Should agent PRs be merged without review?",
+      "Can the PR be merged on red CI?",
+      "Should kept-path PRs be merged by Andy only?",
+      "Should we wait for review to merge?",
+      "Should agents wait for green CI, then be allowed to merge?",
+      "Should agent PRs wait for Andy's approval to merge?",
+      "Should PRs wait for checks to pass to merge?",
+      // A sensitive word inside an ordering phrase still counts.
+      "Should we hold for MEDI-275, which changes branch protection, to merge?",
+      "Wait until MEDI-275 rotates the token and has merged?",
+      "Should MEDI-5 be merged on red CI?",
+      "Should MEDI-5 be merged by Andy only?",
+      "Can MEDI-5 be merged when checks are yellow?",
+      "Wait for MEDI-1 so agents can merge PRs themselves, to merge?",
+      "Should MEDI-1 (lets agents merge their own PRs) be merged first?",
+      "Wait for MEDI-1 MERGE rules change to merge?",
+      "Should X-1 be merged first, bypassing review?",
+      "Should MEDI-2 be merged first, without Andy?",
+    ]) {
+      expect(answerHold("direction", text)).toBe("sensitive_answer");
+    }
+  });
+
+  it("GivenAQuestionThatOrdersWorkByAMerge_WhenChecked_ThenAutopilotMayTakeIt", () => {
+    for (const text of [
+      "Should MEDI-334 wait until MEDI-275 has merged?\nWait for MEDI-275 to merge first",
+      "Must MEDI-336 be merged before MEDI-356 is built?\nWait for MEDI-336 to merge first",
+      "Should this ticket wait for MEDI-338 to merge, then reuse its factor?",
+      // Live MEDI questions (Dec 30), with the ticket's plain description in brackets.
+      "Should MEDI-334 (blend the forecast models with their average) wait until MEDI-275 (adds the per-model inConsensus flag that keeps AIGFS out) has merged?",
+      "Must MEDI-336 (score each model's forecasts against what happened) be merged before MEDI-356 (backfill score history) is built?",
+    ]) {
+      expect(answerHold("scope", text)).toBeNull();
+      expect(answerHold("direction", text)).toBeNull();
+    }
+  });
 });
 
 describe("answerHold: answers only Andy has (AI-1199)", () => {

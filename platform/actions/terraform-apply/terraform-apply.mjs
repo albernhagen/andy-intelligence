@@ -101,8 +101,14 @@ export function disallowedSelections(versionJson) {
 /** Folders in a root from which Terraform loads provider binaries by itself. */
 const LOCAL_PLUGIN_DIRS = ["terraform.d", ".terraform"];
 
-/** A module source in this repo: anything else is fetched by init from outside review. */
-const LOCAL_SOURCE = /^\.\.?\//;
+/**
+ * A module source in this repo, or a platform module pinned to a commit (a managed project's
+ * `git::https://github.com/albernhagen/andy-intelligence.git//infra/modules/X?ref=<sha>`, as the
+ * platform files write it, AI-1370): code reviewed where it lives. Anything else (a branch, a tag,
+ * another repo, a registry module) is fetched by init from outside review.
+ */
+const LOCAL_SOURCE =
+  /^(\.\.?\/|git::https:\/\/github\.com\/albernhagen\/andy-intelligence\.git\/\/infra\/modules\/[\w-]+\?ref=[0-9a-f]{40}$)/;
 
 /** Why one configured resource needs approval, or null. Pure. */
 function resourceConfigReason(r, at) {

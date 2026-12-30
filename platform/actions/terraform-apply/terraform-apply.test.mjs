@@ -225,6 +225,15 @@ describe("allowlist (AI-1374)", () => {
                   },
                 },
                 r: { source: "github.com/x/y", module: {} },
+                pinned: {
+                  source: `git::https://github.com/albernhagen/andy-intelligence.git//infra/modules/project-env?ref=${"a".repeat(40)}`,
+                  module: {},
+                },
+                tagged: {
+                  source:
+                    "git::https://github.com/albernhagen/andy-intelligence.git//infra/modules/project-env?ref=v1.8.0",
+                  module: {},
+                },
               },
             },
           },
@@ -236,6 +245,7 @@ describe("allowlist (AI-1374)", () => {
       "module.m.module.n.data.external.x isn't a data source that applies by itself",
       "module.m.module.n.ephemeral.google_service_account_access_token.t is a ephemeral resource",
       "module.m.module.r comes from outside this repo",
+      "module.m.module.tagged comes from outside this repo",
     ]);
     const r = classify({
       configuration,
@@ -270,7 +280,10 @@ describe("allowlist (AI-1374)", () => {
 
   it("covers every type the applied roots use: safe, or waiting by design", () => {
     const modules = readdirSync(join(root, "infra/modules")).map((m) => `infra/modules/${m}`);
-    const text = ["infra/control-plane", "infra/billing", ...modules]
+    const templates = readdirSync(join(root, "template/infra/cloud-run")).map(
+      (e) => `template/infra/cloud-run/${e}`,
+    );
+    const text = ["infra/control-plane", "infra/billing", ...modules, ...templates]
       .flatMap((dir) =>
         readdirSync(join(root, dir))
           .filter((f) => f.endsWith(".tf"))
@@ -282,6 +295,8 @@ describe("allowlist (AI-1374)", () => {
     const byDesign = new Set([
       "google_cloud_scheduler_job",
       "google_eventarc_trigger",
+      // A push subscription signs requests with a service account's OIDC token (AI-1348).
+      "google_pubsub_subscription",
       "google_workflows_workflow",
     ]);
     const accessType = (type) =>
@@ -556,14 +571,16 @@ describe("main", () => {
   });
 });
 
-describe("terraform-apply.yml", () => {
-  const wf = readFileSync(join(root, ".github/workflows/terraform-apply.yml"), "utf8");
-  const tf = readFileSync(join(root, "infra/bootstrap/main.tf"), "utf8");
+describe.each([
+  [".github/workflows/terraform-apply.yml", "infra/bootstrap/main.tf"],
+  // AI-1370: the managed projects' caller, trusted by project-env's mappings.
+  ["template/.github/workflows/terraform-apply.yml", "infra/modules/project-env/identities.tf"],
+])("%s", (file, trustFile) => {
+  const wf = readFileSync(join(root, file), "utf8");
+  const tf = readFileSync(join(root, trustFile), "utf8");
 
   it("is the workflow the apply identities trust, on main", () => {
-    expect(tf).toContain(
-      'apply_workflow = "${local.repo_full_name}/.github/workflows/terraform-apply.yml@refs/heads/main"',
-    );
+    expect(tf).toMatch(/\/\.github\/workflows\/terraform-apply\.yml@refs\/heads\/main/);
     expect(wf).toMatch(/push:\n {4}branches: \[main\]/);
     expect(wf).not.toMatch(/pull_request/);
   });
@@ -580,4 +597,21 @@ describe("terraform-apply.yml", () => {
       expect(wf).toContain(`${tfvarsVar(r)}: \${{ secrets.${tfvarsVar(r)} }}`);
     }
   });
+});
+
+it("keeps the managed caller's jobs the same as the control plane's", () => {
+  // Only the header, the roots, their tfvars and the state bucket may differ (AI-1370).
+  const strip = (text) =>
+    text
+      .slice(text.indexOf("\nconcurrency:"))
+      .replace(" && vars.GCP_TF_STATE_BUCKET != ''", "")
+      .split("\n")
+      .filter((l) => !/TFVARS_|ROOTS:|TF_CLI_ARGS_init|GCP_TF_STATE_BUCKET|^\s*#/.test(l))
+      .join("\n");
+  const cp = readFileSync(join(root, ".github/workflows/terraform-apply.yml"), "utf8");
+  const managed = readFileSync(
+    join(root, "template/.github/workflows/terraform-apply.yml"),
+    "utf8",
+  );
+  expect(strip(managed)).toBe(strip(cp));
 });

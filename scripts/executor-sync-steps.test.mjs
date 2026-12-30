@@ -320,6 +320,17 @@ describe("sync steps of the executor workflow", () => {
     expect(prep).toContain("steps.report.outputs.agent_synced == 'true'");
   });
 
+  it("GivenTheChecksScriptInTmpAgent_WhenTheCheckRunStarts_ThenTmpAgentIsAWorkingDirectoryWithNoAgentSettings", () => {
+    // AI-1380: blockReadsOutsideWorkingDirectories refused `bash /tmp/agent/sync-checks.sh`.
+    const block = stepBlock("Run the checks (sync)").join("\n");
+    expect(block).toMatch(/claude_args: \|\n\s+--add-dir \/tmp\/agent\n/);
+    const prep = stepBlock("Prepare the checks (sync)").join("\n");
+    expect(prep).toContain("script=/tmp/agent/sync-checks.sh");
+    expect(prep).toContain(
+      "rm -rf /tmp/agent/.claude /tmp/agent/CLAUDE.md /tmp/agent/CLAUDE.local.md",
+    );
+  });
+
   it("GivenAnIntegrateTask_WhenItsModeIsDecided_ThenItRunsSandboxedWithoutEditing", () => {
     const c = checkout({ "src/x.ts": "1\n" });
     const mode = runStep("Decide the agent's mode", c.root, { STEP: "integrate" });
