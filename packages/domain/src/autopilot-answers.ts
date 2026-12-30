@@ -269,7 +269,8 @@ export class AutopilotAnswers {
         .slice(0, ANSWERS_SCAN_MAX);
       if (flagged.length === 0) return [];
       const open = await this.tracker.listQuestions({ projectId, status: "open" });
-      const prs = this.prLookups(project.repos[0]);
+      // With several repos a "PR #N" could be any of them, so none is read and it holds.
+      const prs = this.prLookups(project.repos.length === 1 ? project.repos[0] : undefined);
       // Reads go only where they can change the outcome (PR 1308 review), so held or settled
       // tickets never use up the cap a newer question needs.
       const log = this.prState ? await this.store.get(projectId) : null;

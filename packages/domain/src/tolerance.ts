@@ -272,18 +272,24 @@ const BUILDS_AFTER = new RegExp(
   String.raw`^\W*(?:${PR_NAMED}\s+will\s+merge\s*[;,.]\s*)?(?:build|start)\s+(?:this|it)\s+(?:after|once|when)\s+(?:it|${PR_NAMED})(?:\s+(?:merges|has\s+merged|is\s+merged))?\W*$`,
   "i",
 );
-/** A clause that is its own yes/no question ("and did the rows load", "Does the card hold them?"). */
-const YES_NO =
-  /^\W*(?:(?:and|or|but|also)\s+)?(?:does|do|did|is|are|was|were|has|have|had|can|could|should|would|will|may|might|must|shall)\b/i;
 /**
- * A second ask beside the PR's state (PR 1308 reviews): any clause or sentence that is its own
- * yes/no question, unless it asks the PR's state or orders work by a merge.
+ * A clause about whether the work waits for the merge ("Should this wait until PR #628 merges"),
+ * not one that only times something else by it ("backfilled after it merged"; PR 1308 review).
+ */
+const WORK_WAITS = /\b(?:wait|hold|block|pause|start|build)\w*\b/i;
+/** A clause that only explains why ("since its package isn't on main yet", "given that …"). */
+const EXPLAINS = /^\W*(?:since|given(?:\s+that)?|because|as|now\s+that)\b/i;
+/**
+ * Anything besides the PR's state (PR 1308 reviews), turned around: on the PR-state path every
+ * question clause must ask or state the PR's state, ask whether the work waits for a merge, or only explain why.
+ * Any other clause (another yes/no ask in any wording) holds it.
  */
 const secondAsk = (question: string): boolean =>
   question
     .split(/[,;?.!\n]+/)
+    .filter((c) => /\w/.test(c))
     .some(
-      (c) => YES_NO.test(c) && !STATE_CLAUSE.test(c) && !(ORDER_CUE.test(c) && /merg/i.test(c)),
+      (c) => !STATE_CLAUSE.test(c) && !(WORK_WAITS.test(c) && /merg/i.test(c)) && !EXPLAINS.test(c),
     );
 
 /**
