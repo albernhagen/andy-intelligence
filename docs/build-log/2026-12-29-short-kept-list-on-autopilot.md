@@ -1,0 +1,3 @@
+# 2026-12-29: A shorter kept list on Autopilot (AI-1366)
+
+Andy gets too many interruptions to really review what reaches him. He picked all four loosenings in epic AI-1362: AI-1363 pushes, AI-1364 answers, AI-1365 stuck tasks, and this one, merges. Measured over his 147 hand merges from Dec 15 to 29, 21 would have merged under a safe shorter list (26 before counting CODEOWNERS, which stays full so sync and fix agents still can't edit these files). The rest touch workflows, which the agent reviews skip, or code the gate's core holds. ADR-0659 keeps those with Andy and makes every PR left for him say what to check. Spike AI-1367 looks at reviewing workflow PRs from main's code.

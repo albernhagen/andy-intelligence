@@ -382,8 +382,11 @@ describe("InboxPage", () => {
     const detail = screen.getByRole("article", { name: "AI-9: AI-9 title" });
     const list = within(detail).getByRole("region", { name: "Protected files: Andy reviews" });
     expect(list.textContent).toContain("it changes files only you merge");
-    expect(list.textContent).toContain("Workflow.github/workflows/ci.yml");
+    expect(list.textContent).toContain("Workflows and CI.github/workflows/ci.yml");
     expect(list.textContent).toContain("Agent rulesAGENTS.md");
+    // ADR-0659: each kind says what it controls and what to check.
+    expect(list.textContent).toContain("you are their only reviewer");
+    expect(list.textContent).toContain("Check: No new secret");
     expect(list.textContent).toContain("and 4 more");
     // The recorded files can miss a kept file, so the kept-path reason stays on the badge.
     expect(detail.textContent).toContain("touches an owner-merge file");

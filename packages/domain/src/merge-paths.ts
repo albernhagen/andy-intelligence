@@ -5,12 +5,11 @@
  */
 
 /**
- * Kept kinds (ADR-0124, narrowed by ADR-0224 and ADR-0296): Andy merges these in every mode.
- * "Who merges": the agent rules and the merge code. "What judges a PR": CI, the baseline's GitHub
- * settings, file lists and settings engine, CODEOWNERS, the review scripts, the procedures that
- * judge a PR or steer a write step, and the gate. The documents that describe the merge rule,
- * evals, the coordinator procedure, read-only procedures and the rest of the baseline's code are
- * not kept.
+ * Kept kinds (ADR-0124, narrowed by ADR-0224, ADR-0296 and ADR-0659): Andy merges these in every
+ * mode. ADR-0659 keeps only what decides what can merge, the review prompts, agent rules, infra,
+ * and the files a PR's agent reviews skip (the secrets check's `SECRETS_CHECK_PATHS`), so a green
+ * PR on them was judged by nobody but Andy. `KEPT_UNLESS_AUTOPILOT_PATHS` holds the rest only when
+ * Autopilot is off. CODEOWNERS lists both lists: sync and fix agents may edit neither.
  * PRs that need Andy's hands (Terraform apply, a secret, an external account) and doubt stay
  * procedural; `infra/**` here covers the first.
  */
@@ -19,41 +18,43 @@ export const KEPT_PATHS: readonly string[] = [
   "**/AGENTS.md",
   "**/CLAUDE.md",
   "packages/domain/src/merge-*",
-  // What judges a PR.
+  "packages/domain/src/gate*",
+  // What judges a PR; the agent reviews skip these files (ADR-0608), so only Andy reviews them.
   "**/.github/**",
-  // ADR-0202: the agent permission profile, which baseline update PRs write in managed repos.
   "**/.claude/settings*.json",
-  // ADR-0608: the rest of what a review job runs, so a PR the secrets check keeps from the agent
-  // reviews always waits for Andy (SECRETS_CHECK_PATHS in run-gate.ts).
   ".mcp.json",
   "scripts/git-env.mjs",
   "**/CODEOWNERS",
   "platform/actions/**",
-  // ADR-0224: the baseline's GitHub settings, the lists of what it carries, and the CLI and engine
-  // that write settings and secrets; its pure plan and format modules, tests and catch-up.json
-  // are not kept.
+  "scripts/review-*",
   "platform/baseline/github/**",
+  "platform/procedures/adversarial-review*",
+  "platform/procedures/security-review*",
+  "platform/procedures/threat-model.md",
+  // Needs Andy's hands.
+  "infra/**",
+  ".terraform-version",
+];
+
+/**
+ * ADR-0659: kept only while a project's Autopilot is off: the baseline's engine and file lists
+ * and the write steps' prompts. A PR on them is reviewed by both agent reviews, so on Autopilot
+ * it merges on green checks like any other. They stay in CODEOWNERS, which also keeps sync and
+ * fix agents from editing them (`scripts/executor-profile.mjs`); the gate skips their
+ * CODEOWNERS lines on Autopilot (`decideGate`).
+ */
+export const KEPT_UNLESS_AUTOPILOT_PATHS: readonly string[] = [
   "platform/baseline/baseline.mjs",
   "platform/baseline/files.mjs",
   "platform/baseline/github.mjs",
   "platform/baseline/onboard.mjs",
   "platform/baseline/manifest.json",
   "platform/baseline/parity.json",
-  // ADR-0224: the procedures that judge or merge a PR, and the write steps' prompts; read-only
-  // product-step prompts are not kept.
-  "platform/procedures/adversarial-review*",
-  "platform/procedures/security-review*",
-  "platform/procedures/threat-model.md",
   "platform/procedures/ship-pr.md",
   "platform/procedures/verify*",
   "platform/procedures/build*",
   "platform/procedures/fix*",
   "platform/procedures/sync*",
-  "scripts/review-*",
-  "packages/domain/src/gate*",
-  // Needs Andy's hands.
-  "infra/**",
-  ".terraform-version",
 ];
 
 /**

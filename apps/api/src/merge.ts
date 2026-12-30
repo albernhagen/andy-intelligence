@@ -485,6 +485,8 @@ export class PullRequestMerger {
           "merge-pr",
         ),
         readyForReview: subject?.stage === "ready_for_review" || baseline !== null,
+        // ADR-0659: on Autopilot only the short kept list holds it.
+        autopilot: project.autopilot === true,
         ...(hold
           ? { outsideBotClass: hold.outsideBotClass, dependabotNpm: hold.dependabotNpm }
           : {}),
