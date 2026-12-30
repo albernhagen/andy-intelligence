@@ -33,7 +33,7 @@ import {
   queueTicketFacts,
 } from "@andy/domain";
 import { FixedWindowLimiter } from "./mcp/rate-limit";
-import { baselineHold } from "./merge-baseline";
+import { baselineHold, type ReleaseMatcher } from "./merge-baseline";
 import { deferralOf } from "./merge-deferral";
 import type { MergePrResult } from "./merge-result";
 import { judgedTicketOf, mergeRecord, modeOf, recordedTicketOf } from "./merge-record";
@@ -144,6 +144,8 @@ export class PullRequestMerger {
   private conflicts: ConflictResolver | null = null;
   /** AI-1235: build runs, so a build PR's review deferral counts here as in the gate. */
   private runs: Pick<RunStore, "get"> | null = null;
+  /** AI-1432: says on an update PR whether it matches the release; set once at startup. */
+  releases: ReleaseMatcher | null = null;
 
   constructor(
     private readonly tracker: WorkTracker,
@@ -458,7 +460,8 @@ export class PullRequestMerger {
     ];
     const fork = pr.fromFork ? ["from_fork"] : [];
     // AI-978 (ADR-0372): a ticketless baseline update PR the App alone wrote; null otherwise.
-    const baseline = ticket ? null : await baselineHold(host, project, repo, pr, files);
+    const at = { project, repo, pr, files, baseSha };
+    const baseline = ticket ? null : await baselineHold(host, at, this.releases);
     // AI-992 (ADR-0485): any other PR naming no ticket is judged through its owner ticket.
     const { owner, hold } =
       ticket || baseline

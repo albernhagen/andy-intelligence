@@ -133,9 +133,10 @@ describe("GitHubCodeHost", () => {
           json(200, {
             truncated: true,
             tree: [
-              { type: "blob", path: "src/b.ts" },
-              { type: "tree", path: "src" },
-              { type: "blob", path: "README.md" },
+              { type: "blob", path: "src/b.ts", mode: "100755", sha: "b".repeat(40) },
+              { type: "tree", path: "src", mode: "040000", sha: "c".repeat(40) },
+              { type: "commit", path: "vendor/x", mode: "160000", sha: "d".repeat(40) },
+              { type: "blob", path: "README.md", mode: "100644", sha: "a".repeat(40) },
             ],
           }),
         [`GET ${R}/git/trees/gone`]: () => json(404, { message: "Not Found" }),
@@ -143,6 +144,11 @@ describe("GitHubCodeHost", () => {
       const gh = host(fetch);
       expect(await gh.listTree("albernhagen/andy-intelligence", "main")).toEqual({
         paths: ["README.md", "src/b.ts"],
+        // AI-1432: each file's mode and content id, for the platform files release check.
+        files: [
+          { path: "README.md", mode: "100644", sha: "a".repeat(40) },
+          { path: "src/b.ts", mode: "100755", sha: "b".repeat(40) },
+        ],
         truncated: true,
       });
       expect(await gh.listTree("albernhagen/andy-intelligence", "gone")).toBeNull();

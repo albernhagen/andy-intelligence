@@ -19,6 +19,7 @@ import type {
   RepoSettingMethod,
   RepoSettingRead,
   RepoToken,
+  RepoTree,
   RequiredCheck,
   WaitingWorkflowRun,
   WorkflowDispatch,
@@ -222,10 +223,11 @@ export interface CodeHost {
    */
   listFiles(fullName: string, dir: string, ref: string): Promise<string[] | null>;
   /**
-   * Paths of every file at `ref`, in every folder, sorted (AI-436: the refine chat's file list);
-   * `truncated` when the host cut the list. Null when the repo or the ref doesn't exist.
+   * Every file at `ref`, in every folder, sorted by path (AI-436: the refine chat's file list),
+   * with its mode and content id (AI-1432: the platform files release check); `truncated` when the
+   * host cut the list. Null when the repo or the ref doesn't exist.
    */
-  listTree(fullName: string, ref: string): Promise<{ paths: string[]; truncated: boolean } | null>;
+  listTree(fullName: string, ref: string): Promise<RepoTree | null>;
   /**
    * Squash-merges with the App's identity, only if the head is still `expectedHeadSha`. Throws
    * when the host refuses (conflict, branch rules, a moved head). Resolves to the squash

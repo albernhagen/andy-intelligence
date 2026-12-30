@@ -17,26 +17,13 @@ import {
   DomainError,
   autoUpdatePaused,
   baselineBranch,
-  baselineOverrides,
   updateBranchName,
   requireCan,
-  resolveBaseline,
   type BaselineOverrides,
   type CatchUps,
 } from "@andy/domain";
-import {
-  BASELINE_CLI,
-  deployFlags,
-  renderFiles,
-  type Manifest,
-  type Rendered,
-} from "../../../../platform/baseline/files.mjs";
-import {
-  RECORD_PATH,
-  pathsToRead,
-  planBaselinePr,
-  type BaselinePlan,
-} from "../../../../platform/baseline/plan.mjs";
+import { BASELINE_CLI, deployFlags, type Rendered } from "../../../../platform/baseline/files.mjs";
+import { RECORD_PATH, type BaselinePlan } from "../../../../platform/baseline/plan.mjs";
 import {
   addOpenPr,
   autoUpdateStart,
@@ -47,9 +34,9 @@ import {
   parseRecord,
   updateFiles,
   updatePrBody,
-  type RenderedAt,
 } from "./baseline-update";
-import { BASELINE_REF, BASELINE_SOURCE, MAX_SOURCE_READS, MAX_TARGET_READS } from "./registration";
+import { BaselineRenderer, planUpdate } from "./baseline-render";
+import { BASELINE_REF, BASELINE_SOURCE } from "./registration";
 import { limitedError } from "./settings-retry";
 import { openSettingsTicket } from "./settings-ticket";
 import { UpdateFailures, type UpdateRetryDeps } from "./update-failures";
@@ -76,8 +63,6 @@ export const MAX_DRIFT_REPOS = 5;
 export const DRIFT_CACHE_MS = 5 * 60_000;
 /** "Check again" reads afresh only when the cached read is at least this old. */
 export const DRIFT_REFRESH_MIN_MS = 10_000;
-/** Rendered baselines kept per instance (one per source commit and deploy settings). */
-const RENDER_CACHE_MAX = 10;
 /** Repo drift entries kept per instance; the oldest goes first. */
 const REPO_CACHE_MAX = 200;
 const ERROR_MAX = 300;
@@ -152,7 +137,7 @@ interface Replaced {
 
 /** The project's baseline drift, one way for the settings page and MCP `baseline_status`. */
 export class BaselineDriftService {
-  private readonly rendered = new Map<string, RenderedAt>();
+  private readonly renderer = new BaselineRenderer(() => this.host());
   private readonly repos = new Map<string, RepoRead>();
 
   constructor(
@@ -634,27 +619,15 @@ export class BaselineDriftService {
       const status = hit.status.state === "read" ? { ...hit.status, readAt: iso(now) } : hit.status;
       return { ...hit, at: now, status };
     }
-    const at = await this.render(project, sourceSha);
+    const at = await this.renderer.at(project, sourceSha);
     const { rendered } = at;
-    const resolved = resolveBaseline(at.manifest, config);
-    const overrides = baselineOverrides(resolved, config);
-    const paths = [...new Set(pathsToRead(rendered))];
-    if (paths.length > MAX_TARGET_READS)
-      throw new Error(`the platform files read more than ${MAX_TARGET_READS} files in the repo`);
-    const got = await Promise.all(paths.map((p) => host.readFile(target.fullName, p, tip)));
-    const have = new Map(paths.map((p, i) => [p, got[i] ?? null]));
-    const plan = planBaselinePr(rendered, have, {
-      source: BASELINE_SOURCE,
+    const { plan, have, resolved, overrides } = await planUpdate(host, at, {
+      project,
+      config,
+      repo: target.fullName,
+      tip,
       sha: sourceSha,
-      ref: BASELINE_REF,
       date: iso(now).slice(0, 10),
-      deployKind: project.deployKind,
-      environments: project.environments,
-      // ADR-0202: the update PR writes workflows and agent settings too.
-      holdWorkflows: false,
-      // AI-585: off and keep-local paths are the project's: never written, never drift.
-      skip: resolved.notDrift,
-      overrides,
     });
     const record = parseRecord(have.get(RECORD_PATH) ?? null);
     const drift = driftOf(plan, rendered);
@@ -679,49 +652,6 @@ export class BaselineDriftService {
       readAt: iso(now),
     };
     return { at: now, key, status, plan, rendered, overrides };
-  }
-
-  /** The baseline at `sha` for the project's deploy settings; source files are read once per commit. */
-  private async render(project: Project, sha: string): Promise<RenderedAt> {
-    const key = `${sha}:${project.deployKind}:${project.environments}`;
-    const hit = this.rendered.get(key);
-    if (hit) return hit;
-    const read = async (path: string) => {
-      const text = await this.host().readFile(BASELINE_SOURCE, path, sha);
-      if (text === null) throw new Error(`${BASELINE_SOURCE}@${sha.slice(0, 7)} has no ${path}`);
-      return text;
-    };
-    const manifest = JSON.parse(await read("platform/baseline/manifest.json")) as Manifest;
-    const froms = [
-      ...new Set(
-        [...manifest.managed, ...manifest.lines, ...manifest.seed, ...manifest.starter].map(
-          (f) => f.from,
-        ),
-      ),
-    ];
-    if (froms.length + 1 > MAX_SOURCE_READS)
-      throw new Error(`the platform files name more than ${MAX_SOURCE_READS} source files`);
-    const texts = await Promise.all(froms.map(read));
-    const byFrom = new Map(froms.map((f, i) => [f, texts[i]]));
-    // Every source read either answered or threw above; a missing one is a bug, never an empty file.
-    const text = (from: string): string => {
-      const t = byFrom.get(from);
-      if (t === undefined) throw new Error(`no source text for ${from}`);
-      return t;
-    };
-    const rendered = renderFiles(manifest, text, {
-      sha,
-      ref: BASELINE_REF,
-      deployKind: project.deployKind,
-      environments: project.environments,
-    });
-    const at: RenderedAt = { rendered, manifest, texts: byFrom as Map<string, string> };
-    this.rendered.set(key, at);
-    if (this.rendered.size > RENDER_CACHE_MAX) {
-      const oldest = this.rendered.keys().next().value;
-      if (oldest !== undefined) this.rendered.delete(oldest);
-    }
-    return at;
   }
 }
 

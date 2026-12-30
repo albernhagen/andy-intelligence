@@ -770,6 +770,8 @@ describe("baseline update PRs merge on their own (AI-978)", () => {
     const t = await baselinePr([".andy/baseline.json", "docs/plain-writing.md"]);
     expect((await t.checkHook(7, HEAD, "base-1")).status).toBe(200);
     expect(t.host.merges).toEqual([{ fullName: REPO, number: 7, sha: HEAD }]);
+    // AI-1432: the app checked it against the release too; no match there never holds the merge.
+    expect(t.pr.details?.body).toContain("**Doesn't match the release.**");
   });
 
   it.each([".github/workflows/ci.yml", "lefthook.yml", "AGENTS.md"])(
