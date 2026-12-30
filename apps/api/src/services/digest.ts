@@ -10,18 +10,24 @@ import { RELEASE_NOTE_LIST_MAX, DIGEST_TIME_ZONE } from "@andy/contracts";
 import type { AppDeps } from "../app";
 import { readDigestItems, type DigestSources } from "../notify-digest";
 import { decisionsOf, readWaiting } from "../waiting-counts";
+import { needsYouPushes } from "./stores";
 import type { Services } from "./types";
 
-/** The at-once blocker email on the email adapter (AI-901); null while email is not configured. */
+/**
+ * The at-once blocker email on the email adapter (AI-901); null while email is not configured.
+ * AI-1368: with push configured, each new blocker row that is not a ticket also pushes at once.
+ */
 export function criticalEmail(
   email: AppDeps["email"],
   now: () => Date,
   services: () => Services,
+  push: AppDeps["push"] = undefined,
 ): CriticalNotices | null {
   if (!email) return null;
   return new CriticalNotices({
     ledger: email.ledger,
     notifier: email.notifier,
+    push: needsYouPushes(push),
     queue: email.flushQueue,
     appUrl: email.appUrl,
     now: email.now ?? now,

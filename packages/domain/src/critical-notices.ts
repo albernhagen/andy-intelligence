@@ -12,6 +12,8 @@ import {
 import { HALTING_CAUSES, haltingCauseOf, isHaltingMerge } from "./critical-blockers";
 import { inboxCards, type NeedsYou } from "./inbox-order";
 import { plainLine } from "./notify-email";
+import type { PushNotice } from "./notify-push";
+import type { NeedsYouPushOutcome } from "./push-notices";
 
 /**
  * The at-once email for blockers that stop all work (AI-901, ADR-0299). A sweep reads every
@@ -20,7 +22,8 @@ import { plainLine } from "./notify-email";
  * waits for. Each is emailed once while it lasts; settled and back, it is emailed again. Its own
  * cap (ADR-0191): `CRITICAL_EMAIL_DAILY_CAP` a UTC day. The sweep runs on the email flush
  * queue's path every `CRITICAL_SWEEP_MS`, so a blocker that starts while Andy is away reaches
- * him within that. Push (AI-792) joins when push sending lands.
+ * him within that. AI-1368: a new held repo, quota pause or stalled project also pushes at once,
+ * one push per row, in the same sweep (halting tickets and fix PRs push from the ticket hook).
  */
 
 /** At-once blocker emails a UTC day (ADR-0191); past it, the inbox, banner and digest still show them. */
@@ -38,6 +41,22 @@ export interface CriticalNotice {
   why: string;
   /** Where Andy settles it, on the app's origin. */
   link: string;
+  /**
+   * AI-1368: the push for a blocker row that is not a ticket: fixed phrases and a project key
+   * only. Absent: the row does not push from the sweep.
+   */
+  push?: PushNotice;
+}
+
+/** The push for a blocker row, or none (GitHub's limit clears itself: never pushed). */
+function blockerPush(b: CriticalBlocker, projectKey: string, path: string): PushNotice | null {
+  if (b.cause === "quota_paused") {
+    return { kind: "quota_paused", projectKey: null, ticketKey: null, path };
+  }
+  if (b.cause === "main_red" || b.cause === "project_stalled") {
+    return { kind: "blocks_all_work", projectKey, ticketKey: null, path };
+  }
+  return null;
 }
 
 /**
@@ -65,12 +84,15 @@ export function criticalNotices(input: {
     // in Needs-you while it lasts, never emailed (each server knows it on its own, so a row
     // that comes and goes between servers would email again and again).
     if (b.cause === "github_limited") continue;
+    const path = `/all/inbox?item=${encodeURIComponent(b.id)}`;
+    const push = blockerPush(b, key(b.projectId), path);
     out.push({
       id: b.id,
       project: key(b.projectId),
       title: b.title,
       why: b.detail ? `${b.why} ${b.detail}` : b.why,
-      link: `${input.appUrl}/all/inbox?item=${encodeURIComponent(b.id)}`,
+      link: `${input.appUrl}${path}`,
+      ...(push ? { push } : {}),
     });
   }
   for (const m of input.merges) {
@@ -103,7 +125,8 @@ const utcDay = (now: Date) => now.toISOString().slice(0, 10);
 export type CriticalTake =
   | { kind: "none" }
   | { kind: "send"; notices: CriticalNotice[] }
-  | { kind: "capped"; count: number };
+  /** The email's cap is reached; `notices` are the new rows, still pushed (AI-1368). */
+  | { kind: "capped"; count: number; notices: CriticalNotice[] };
 
 /**
  * Which notices to email now: those not already emailed. Every open id is remembered (settled
@@ -143,7 +166,10 @@ export function takeNewCritical(
   }
   if (sent >= CRITICAL_EMAIL_DAILY_CAP) {
     // Remembered as emailed: past the cap the inbox, banner and digest carry them.
-    return { state: keep({ open, day, sent }), result: { kind: "capped", count: fresh.length } };
+    return {
+      state: keep({ open, day, sent }),
+      result: { kind: "capped", count: fresh.length, notices: fresh },
+    };
   }
   return { state: keep({ open, day, sent: sent + 1 }), result: { kind: "send", notices: fresh } };
 }
@@ -178,6 +204,8 @@ export interface CriticalNoticesDeps {
   /** The email flush queue: the next sweep is queued on it; null: no repeat (local dev). */
   queue: NotifyFlushQueue | null;
   appUrl: string;
+  /** AI-1368: sends a row's push to every owner's devices; null or absent: push is not configured. */
+  push?: { notify: (notice: PushNotice) => Promise<NeedsYouPushOutcome> } | null;
   /**
    * Every halting row now; `partial` when a source failed, so rows emailed before and missing
    * now stay counted as sent (a read flake never re-sends one).
@@ -197,9 +225,9 @@ export class CriticalNotices {
   }
 
   /**
-   * Emails the halting rows not emailed yet, then queues the next sweep. Never throws: a sweep
-   * runs beside the Needs-you flush and must not break it. A failed send forgets those ids, so
-   * the next sweep tries them again.
+   * Pushes and emails the halting rows not sent yet, then queues the next sweep. Never throws: a
+   * sweep runs beside the Needs-you flush and must not break it. A failed email forgets the ids
+   * no device took a push for, so the next sweep tries them again; a pushed row never pushes twice.
    */
   async sweep(): Promise<CriticalSweepOutcome> {
     try {
@@ -217,6 +245,8 @@ export class CriticalNotices {
     const now = this.now();
     const take = await this.deps.ledger.update((s) => takeNewCritical(s, notices, now, partial));
     if (take.kind === "none") return "none";
+    // The push goes past the email's cap; the push's own caps and settings still apply.
+    const pushed = await this.pushEach(take.notices);
     if (take.kind === "capped") {
       log("WARNING", "blocker email cap reached: not emailed", { count: take.count });
       return "capped";
@@ -224,13 +254,33 @@ export class CriticalNotices {
     try {
       await this.deps.notifier.notify(composeCriticalEmail(take.notices, this.deps.appUrl));
     } catch (err) {
-      const ids = new Set(take.notices.map((n) => n.id));
+      const ids = new Set(take.notices.map((n) => n.id).filter((id) => !pushed.has(id)));
       await this.deps.ledger.update((s) => ({ state: forget(s, ids, now), result: null }));
       log("ERROR", "blocker email failed", { count: ids.size, error: String(err) });
       return "failed";
     }
     log("INFO", "blocker email sent", { count: take.notices.length });
     return "sent";
+  }
+
+  /**
+   * One push per new row that has one. Returns the ids a device took, or a cap held (the device
+   * already got the "More items need you" push). A failed push is logged; the email still goes.
+   */
+  private async pushEach(notices: readonly CriticalNotice[]): Promise<Set<string>> {
+    const pushed = new Set<string>();
+    const push = this.deps.push;
+    if (!push) return pushed;
+    for (const n of notices) {
+      if (!n.push) continue;
+      try {
+        const outcome = await push.notify(n.push);
+        if (outcome === "pushed" || outcome === "held") pushed.add(n.id);
+      } catch (err) {
+        log("ERROR", "blocker push failed", { kind: n.push.kind, error: String(err) });
+      }
+    }
+    return pushed;
   }
 
   /** Queues the next sweep at the next `CRITICAL_SWEEP_MS` boundary (deduped per time). */
