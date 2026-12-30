@@ -15,12 +15,13 @@
 // --root is the project checkout (default: cwd); CODEOWNERS paths are anchored there.
 //
 // Usage: executor-profile.mjs --make-dirs --settings <managed-settings.json> [--root <dir>]
+//   [--stand-ins <file>]
 // Makes each CODEOWNERS-owned (anchored Edit-denied) directory the checkout lacks, empty (AI-661). For an absent deny path
 // Claude Code's sandbox mounts an unreadable placeholder, which lint tools that walk the checkout
 // (prettier, ESLint) fail on; a real empty directory is bound read-only instead. AI-1405: each
 // absent denied file (a CODEOWNERS `/CLAUDE.md` the repo lacks) is made empty the same way and
 // listed in .git/info/exclude, so git never shows or collects it. Prints each directory and file
-// it made.
+// it made; --stand-ins also writes the files, NUL-separated, for the pre-agent manifest (AI-1417).
 //
 // AI-677: Claude Code's Linux sandbox binds anchored paths only, so the profile's any-depth rules
 // (`Read(//**/x)`, `Edit(//**/x/**)`) hold the Read and Edit tools but not sandboxed Bash. For a
@@ -799,15 +800,19 @@ function makeDirsMain(values) {
   for (const dir of makeDenyDirs(root, denyDirs(settings, root))) {
     process.stdout.write(`${dir}\n`);
   }
-  for (const file of makeDenyFiles(root, denyFiles(settings, root))) {
-    process.stdout.write(`${file}\n`);
-  }
+  const made = makeDenyFiles(root, denyFiles(settings, root));
+  for (const file of made) process.stdout.write(`${file}\n`);
+  // AI-1417: git ignores the stand-ins, so the pre-agent manifest (`git ls-files`) misses them and
+  // the placeholder drop after the sandbox check would delete a listed name (`CODEOWNERS`). The
+  // workflow adds this NUL-separated list to the manifest.
+  if (values["stand-ins"]) writeFileSync(values["stand-ins"], made.map((f) => `${f}\0`).join(""));
 }
 
 function main() {
   const { values } = parseArgs({
     options: {
       "make-dirs": { type: "boolean" },
+      "stand-ins": { type: "string" },
       settings: { type: "string" },
       step: { type: "string" },
       out: { type: "string" },
