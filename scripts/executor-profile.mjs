@@ -15,12 +15,13 @@
 // --root is the project checkout (default: cwd); CODEOWNERS paths are anchored there.
 //
 // Usage: executor-profile.mjs --make-dirs --settings <managed-settings.json> [--root <dir>]
+//   [--stand-ins <file>]
 // Makes each CODEOWNERS-owned (anchored Edit-denied) directory the checkout lacks, empty (AI-661). For an absent deny path
 // Claude Code's sandbox mounts an unreadable placeholder, which lint tools that walk the checkout
 // (prettier, ESLint) fail on; a real empty directory is bound read-only instead. AI-1405: each
 // absent denied file (a CODEOWNERS `/CLAUDE.md` the repo lacks) is made empty the same way and
 // listed in .git/info/exclude, so git never shows or collects it. Prints each directory and file
-// it made.
+// it made; --stand-ins also writes the files, NUL-separated, for the pre-agent manifest (AI-1417).
 //
 // AI-677: Claude Code's Linux sandbox binds anchored paths only, so the profile's any-depth rules
 // (`Read(//**/x)`, `Edit(//**/x/**)`) hold the Read and Edit tools but not sandboxed Bash. For a
@@ -792,22 +793,34 @@ function scanCheckout(root) {
   return { entries, tracked: trackedFiles(root) ?? new Set() };
 }
 
+/**
+ * `--make-dirs`: makes the absent denied folders and files under `root` (AI-661, AI-1405) and
+ * returns them, folders first, each also passed to `emit` as a line. AI-1417: git ignores the stand-in files, so the pre-agent manifest
+ * (`git ls-files`) misses them and the placeholder drop after the sandbox check would delete a
+ * listed name (`CODEOWNERS`); with `standIns`, the files are also written there, NUL-separated,
+ * for the workflow to add to the manifest.
+ */
+export function makeDirs({ settings, root, standIns, emit = () => {} }) {
+  const dirs = makeDenyDirs(root, denyDirs(settings, root));
+  const files = makeDenyFiles(root, denyFiles(settings, root));
+  if (standIns) writeFileSync(standIns, files.map((f) => `${f}\0`).join(""));
+  const made = [...dirs, ...files];
+  for (const path of made) emit(`${path}\n`);
+  return made;
+}
+
 function makeDirsMain(values) {
   if (!values.settings) throw new Error("--make-dirs needs --settings");
   const settings = JSON.parse(readFileSync(values.settings, "utf8"));
   const root = values.root ?? process.cwd();
-  for (const dir of makeDenyDirs(root, denyDirs(settings, root))) {
-    process.stdout.write(`${dir}\n`);
-  }
-  for (const file of makeDenyFiles(root, denyFiles(settings, root))) {
-    process.stdout.write(`${file}\n`);
-  }
+  makeDirs({ settings, root, standIns: values["stand-ins"], emit: (p) => process.stdout.write(p) });
 }
 
 function main() {
   const { values } = parseArgs({
     options: {
       "make-dirs": { type: "boolean" },
+      "stand-ins": { type: "string" },
       settings: { type: "string" },
       step: { type: "string" },
       out: { type: "string" },
