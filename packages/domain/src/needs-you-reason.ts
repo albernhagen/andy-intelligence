@@ -19,6 +19,7 @@ import type { NeedsYouGroup } from "./needs-you-group";
 import { FIX_CAP_SPENT_STEP, FRESH_BUILD_ACTION, spentFixCap } from "./fresh-build-marks";
 import { CAUSE_ADVICE } from "./needs-you-advice";
 import { unownedAction } from "./unowned-recommend";
+import { REVIEW_CHECKS } from "./gate";
 import {
   START_CODE_RULES,
   START_REFUSAL_RULES,
@@ -675,11 +676,32 @@ export function failureReason(text: string | null | undefined): string {
 }
 
 /**
+ * AI-1386: why a failed fix task failed, before the agent's own summary (often "what I did", not
+ * the failure). The run's classified cause comes first (its evidence already holds a reported
+ * blocker, AI-669), then review checks still failing on the PR, named with a link. Null: no known
+ * reason, so the agent's first line stands.
+ */
+function fixFailureWords(run: Partial<Pick<Run, "failure" | "fixRun">>): string | null {
+  const failure = run.failure;
+  if (failure && failure.cause !== "unknown" && failure.evidence.trim() !== "") {
+    return failure.evidence;
+  }
+  const fix = run.fixRun;
+  if (!fix || fix.outcome === "fixed" || fix.outcome === "answered") return null;
+  // The task's own recorded reason says what stopped it; the count below only says what it was for.
+  if (fix.reason && fix.reason.trim() !== "") return fix.reason;
+  const open = fix.checks.filter((c) => REVIEW_CHECKS.includes(c)).length;
+  if (open === 0) return null;
+  const checks = open === 1 ? "1 failing review check" : `${open} failing review checks`;
+  return `The fix task was started for ${checks} and didn't finish: read the findings on the PR (${fix.pullRequest}).`;
+}
+
+/**
  * The reason a failed run leaves on its ticket. `said`: the task's own words. The run's failure
  * cause (AI-653) goes with it; a platform cause stores the kind as `platform_failed`.
  */
 export function needsYouReasonOf(
-  run: Pick<Run, "id" | "step" | "links"> & Partial<Pick<Run, "failure">>,
+  run: Pick<Run, "id" | "step" | "links"> & Partial<Pick<Run, "failure" | "fixRun">>,
   kind: RunNeedsYouReason["kind"],
   said: string | null | undefined,
   at: Date,
@@ -691,7 +713,7 @@ export function needsYouReasonOf(
     ...(failure ? { failure } : {}),
     step: run.step,
     runId: run.id,
-    reason: failureReason(said),
+    reason: failureReason((run.step === "fix" ? fixFailureWords(run) : null) ?? said),
     logUrl: log && log.startsWith("https://") ? log : null,
     at: at.toISOString(),
   };
