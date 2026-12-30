@@ -78,7 +78,7 @@ describe("RunService file leases (AI-847)", () => {
   it("GivenALeaseOnAppsWebBoard_WhenTheDispatcherStartsATicketTouchingAppsWeb_ThenRefusedNamingTheOverlap", async () => {
     const a = await ready("Board", { touches: ["apps/web/board.tsx"] });
     await succeeded(await service.start(projectId, a.id, "build"));
-    const b = await ready("Web", { touches: ["apps/web/*.tsx"] });
+    const b = await ready("Web", { touches: ["apps/web/b*.tsx"] });
     await expect(
       service.start(projectId, b.id, "build", undefined, { avoidOverlap: true }),
     ).rejects.toMatchObject({
@@ -96,7 +96,7 @@ describe("RunService file leases (AI-847)", () => {
   it("GivenAnOverlappingLease_WhenAndyStartsTheBuild_ThenItRunsWithoutALeaseAndTheCommentSaysWhy", async () => {
     const a = await ready("Board", { touches: ["apps/web/board.tsx"] });
     await service.start(projectId, a.id, "build");
-    const b = await ready("Web", { touches: ["apps/web/*.tsx"] });
+    const b = await ready("Web", { touches: ["apps/web/b*.tsx"] });
     const run = await service.request(projectId, b.id, "build", "andy");
     expect(run.status).not.toBe("failed");
     expect(await held()).toEqual([[a.key, ["apps/web/board.tsx"]]]);

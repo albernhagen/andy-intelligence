@@ -69,8 +69,8 @@ const INBOX_PATH = "/all/inbox";
  */
 export interface PushNotice {
   kind: PushKind;
-  /** Project key, e.g. "AI". */
-  projectKey: string;
+  /** Project key, e.g. "AI"; null for a notice about every project (the quota pause, AI-1368). */
+  projectKey: string | null;
   /** Ticket key, e.g. "AI-150"; null for project-wide notices (quota, release). */
   ticketKey: string | null;
   /** Same-origin path the tap opens, e.g. "/p/ai/t/AI-150". */
@@ -102,20 +102,23 @@ function sameOriginLink(appUrl: string, path: string): string {
 }
 
 /**
- * The push for one notice: "AI-150 · Question waiting", body "Project AI". Keys are checked
+ * The push for one notice: "AI-150 · Question waiting", body "Project AI" ("All projects" with
+ * no project key). Keys are checked
  * against their formats, so nothing free-form gets in.
  */
 export function buildPushPayload(notice: PushNotice, appUrl: string): PushPayload {
-  if (!PROJECT_KEY.test(notice.projectKey)) throw new Error("push needs a project key");
+  if (notice.projectKey !== null && !PROJECT_KEY.test(notice.projectKey)) {
+    throw new Error("push needs a project key or null");
+  }
   if (notice.ticketKey !== null && !TICKET_KEY.test(notice.ticketKey)) {
     throw new Error("push needs a ticket key or null");
   }
   const phrase = KINDS[notice.kind].phrase;
   return {
     title: notice.ticketKey ? `${notice.ticketKey} · ${phrase}` : phrase,
-    body: `Project ${notice.projectKey}`,
+    body: notice.projectKey ? `Project ${notice.projectKey}` : "All projects",
     link: sameOriginLink(appUrl, notice.path),
-    tag: `${notice.kind}:${notice.ticketKey ?? notice.projectKey}`,
+    tag: `${notice.kind}:${notice.ticketKey ?? notice.projectKey ?? "all"}`,
   };
 }
 

@@ -153,6 +153,32 @@ describe("PrTouchesCheck", () => {
     expect(narrowed).toHaveLength(1);
   });
 
+  it("GivenThePrOpensBeforeItsBuildReports_WhenChecked_ThenTheLeaseNarrowsAndTheRunRecordsIt (AI-1395)", async () => {
+    // The executor opens the PR seconds before the build task reports; the branch isn't recorded yet.
+    run = { ...baseRun, status: "running", branch: null };
+    files.items = [
+      { path: "apps/web/a.ts", previousPath: null },
+      { path: "packages/x.ts", previousPath: null },
+    ];
+    expect(await check.check(event("opened"), project)).toEqual({
+      result: "outside",
+      commented: true,
+    });
+    expect(narrowed).toEqual([["apps/web/a.ts", "packages/x.ts"]]);
+    expect(run.touchesCheck).toBe("outside");
+  });
+
+  it("GivenARunningBuildOnAnotherBranchOrAFailedOne_WhenChecked_ThenIgnored (AI-1395)", async () => {
+    files.items = [{ path: "apps/web/a.ts", previousPath: null }];
+    run = { ...baseRun, status: "running", branch: "agent/AI-1/other" };
+    expect(await check.check(event("opened"), project)).toEqual({ result: "ignored" });
+    run = { ...baseRun, status: "failed", branch: null };
+    expect(await check.check(event("opened"), project)).toEqual({ result: "ignored" });
+    run = { ...baseRun, status: "running", branch: null, step: "fix" };
+    expect(await check.check(event("opened"), project)).toEqual({ result: "ignored" });
+    expect(narrowed).toEqual([]);
+  });
+
   it("GivenALeaseNarrowed_WhenChecked_ThenTheProjectsBuildQueueIsWoken (AI-1232)", async () => {
     files.items = [{ path: "apps/web/a.ts", previousPath: null }];
     await check.check(event(), project);

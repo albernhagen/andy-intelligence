@@ -27,4 +27,4 @@ Every PR linked to a ticket, in this repo and every managed repo, gets one summa
 
 **Not shown:** PRs from forks, PRs with no ticket key in the branch or first line, descriptions of 60,000 characters or more.
 
-**Code:** `renderPrCard`, `withPrCard`, `PrSummaryCards` (`packages/domain/src/pr-summary-card.ts`); wired in `apps/api/src/github/webhooks.ts`. Next: one section list for every PR kind (AI-666).
+**Code:** `renderPrCard`, `withPrCard`, `PrSummaryCards` (`packages/domain/src/pr-summary-card.ts`); wired in `apps/api/src/github/webhook-wiring.ts`, run by `webhook-delivery.ts`. Next: one section list for every PR kind (AI-666).
