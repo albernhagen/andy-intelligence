@@ -108,6 +108,15 @@ function afterDeferral(
   return " The review didn't run again after its findings moved to follow-up tickets.";
 }
 
+/**
+ * Whether an open ticket with a finding's subject will act on it: a follow-up this filer made, or
+ * a ticket in Up next or further on. A look-alike in Ideas or Backlog may never be built.
+ */
+function tracksFinding(t: Pick<Ticket, "title" | "stage" | "upNextRank">): boolean {
+  if (/^\s*review follow-up\s*:/i.test(t.title)) return true;
+  return t.stage !== "backlog" || (t.upNextRank ?? null) !== null;
+}
+
 /** Claims the head, files a ticket per row, comments and labels the PR. */
 async function file(input: DeferralInput, rows: readonly ReviewRow[]): Promise<true | string> {
   const { pr, ticket, repo } = input;
@@ -116,8 +125,9 @@ async function file(input: DeferralInput, rows: readonly ReviewRow[]): Promise<t
   // AI-1414: a finding whose subject an open ticket carries (filed earlier, by another PR, or by
   // this loop) names that ticket instead of filing a duplicate. Read before the claim, so a failed
   // read leaves the head unclaimed; the PR's own ticket doesn't count (it closes with the PR).
+  // Only a ticket that will act on the finding counts: one this filer made, or one queued.
   const known = (await input.tracker.listTickets(ticket.projectId)).filter(
-    (t) => t.id !== ticket.id,
+    (t) => t.id !== ticket.id && tracksFinding(t),
   );
   await input.setState({ deferral: { headSha: pr.headSha, at, token, tickets: [] } });
   if ((await input.stored())?.deferral?.token !== token) return true; // another instance has it

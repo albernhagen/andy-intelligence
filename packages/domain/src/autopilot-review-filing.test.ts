@@ -193,6 +193,19 @@ describe("AutopilotReviewFiling (AI-943)", () => {
       expect(logs().some((l) => l.includes(`"match":"${open.key}"`))).toBe(true);
     });
 
+    it("GivenTheFirstCandidatesTicketFailsToBeMade_WhenTheRunLands_ThenTheNextWithItsSubjectIsFiled", async () => {
+      const create = tracker.createTicket.bind(tracker);
+      vi.spyOn(tracker, "createTicket")
+        .mockRejectedValueOnce(new Error("tracker down"))
+        .mockImplementation(create);
+      const run = await reviews.put(
+        weekly([finding("f1", "high", SENTENCE), finding("f2", "high", `${SENTENCE}.`)]),
+      );
+      expect(await filing.onRun(run)).toHaveLength(1);
+      expect(await tracker.listTickets("ai")).toHaveLength(1);
+      expect(logs().some((l) => l.includes('"match":null'))).toBe(false);
+    });
+
     it.each([["done"], ["cancelled"]] as const)(
       "GivenOnlyA%sTicketWithTheSubject_WhenTheRunLands_ThenItIsFiled",
       async (stage) => {

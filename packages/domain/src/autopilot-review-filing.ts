@@ -201,7 +201,7 @@ export class AutopilotReviewFiling {
   /**
    * Files each candidate in turn: skipped when an open ticket has its subject, an earlier
    * candidate in this call had it, or Autopilot already filed that finding (undone or not); stops
-   * at the week's cap. A slot is taken in the log before the ticket is made, so two calls can't
+   * at the week's cap. A candidate whose make failed blocks no later one. A slot is taken in the log before the ticket is made, so two calls can't
    * pass the cap together; a failed make gives it back.
    */
   private async fileAll(project: Project, candidates: Candidate[]): Promise<AutopilotAction[]> {
@@ -220,7 +220,9 @@ export class AutopilotReviewFiling {
       }
       const filed = await this.fileOne(project.id, c);
       if (filed === "cap") break;
-      // Later candidates in this call with this subject are skipped, filed or not.
+      // A failed make files nothing, so a later candidate with this subject may still be filed.
+      if (filed === "failed") continue;
+      // Later candidates in this call with this subject are skipped: filed now or before.
       known.push({ title: c.title, stage: "backlog", archived: false, key: filed?.key ?? null });
       if (filed) taken.push(filed.action);
     }
@@ -230,7 +232,7 @@ export class AutopilotReviewFiling {
   private async fileOne(
     projectId: string,
     c: Candidate,
-  ): Promise<{ action: AutopilotAction; key: string } | "cap" | null> {
+  ): Promise<{ action: AutopilotAction; key: string } | "cap" | "failed" | null> {
     const at = this.now();
     const id = this.newId();
     const slot = await this.store.update<AutopilotAction | "cap" | "filed">(projectId, (state) => {
@@ -276,7 +278,7 @@ export class AutopilotReviewFiling {
         title: c.title,
         error: String(err),
       });
-      return null;
+      return "failed";
     }
     const done = AutopilotAction.parse({
       ...slot,

@@ -106,10 +106,16 @@ describe("deferLeftovers duplicate subjects (AI-1414)", () => {
     expect(state.deferral?.tickets).toEqual([tickets[0]!.key]);
   });
 
-  it("GivenAnOpenWeeklyReviewTicketWithTheSubject_WhenDeferred_ThenItIsNamedInstead", async () => {
-    const open = await tracker.createTicket(
+  it("GivenAWeeklyReviewTicketWithTheSubjectInUpNext_WhenDeferred_ThenItIsNamedInstead", async () => {
+    const created = await tracker.createTicket(
       "medi",
       { title: `Design review: ${SENTENCE}` },
+      "andy",
+    );
+    const open = await tracker.updateTicket(
+      "medi",
+      created.id,
+      { fields: { upNextRank: "m" } },
       "andy",
     );
     const { result, state } = await defer(40, [SENTENCE]);
@@ -117,6 +123,19 @@ describe("deferLeftovers duplicate subjects (AI-1414)", () => {
     expect(await followUps()).toHaveLength(0);
     expect(state.deferral?.tickets).toEqual([open.key]);
   });
+
+  it.each([[`Design review: ${SENTENCE}`], [SENTENCE]])(
+    "GivenAnOpenTicket%sInIdeasOrBacklog_WhenDeferred_ThenTheFindingIsStillFiled",
+    async (title) => {
+      const idea = await tracker.createTicket("medi", { title }, "andy");
+      const { result, state } = await defer(40, [SENTENCE]);
+      expect(result).toBe(true);
+      const tickets = await followUps();
+      expect(tickets).toHaveLength(1);
+      expect(state.deferral?.tickets).toEqual([tickets[0]!.key]);
+      expect(state.deferral?.tickets).not.toContain(idea.key);
+    },
+  );
 
   it("GivenAFindingWithThePrTicketsOwnSubject_WhenDeferred_ThenItIsFiled", async () => {
     await defer(40, [source.title]);
