@@ -789,6 +789,23 @@ describe("stepStatus", () => {
   });
 });
 
+describe("runbook project-env.md", () => {
+  it("GivenTheDeployEnvInstruction_WhenComparedToTheRunbook_ThenEachClaimedBehaviourIsInIt", () => {
+    const runbook = readFileSync(
+      new URL("../../../docs/runbooks/project-env.md", import.meta.url),
+      "utf8",
+    );
+    const s = step(onboarding(facts({ deployKind: "cloud-run" })), "deploy_env");
+    expect(s.instruction).toContain("applies them after you type yes");
+    expect(s.instruction).toContain("sets the repo variables");
+    expect(s.instruction).toContain("Steps already done are skipped");
+    expect(runbook).toContain("applies only after you type `yes`");
+    expect(runbook).toContain("it sets the repo variables");
+    expect(runbook).toContain("Steps already done are skipped");
+    expect(runbook).toContain(`${BASELINE_CLI} deploy`);
+  });
+});
+
 describe("runbook managed-project.md", () => {
   const runbook = readFileSync(
     new URL("../../../docs/runbooks/managed-project.md", import.meta.url),
