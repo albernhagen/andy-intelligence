@@ -1284,7 +1284,9 @@ jobs:
             echo "passed=true" >> "$GITHUB_OUTPUT"
             echo "The project's checks passed in the sandbox."
           else
-            echo "problem=$(tr '\n' ' ' <<<"$problem" | cut -c1-300)" >> "$GITHUB_OUTPUT"
+            # AI-1404: verify-checks bounds its own text (a long output keeps its start and its
+            # end, where the failing check is), so this cut only guards the output's size.
+            echo "problem=$(tr '\n' ' ' <<<"$problem" | cut -c1-600)" >> "$GITHUB_OUTPUT"
             echo "::warning title=claude-executor::The executor's run of the checks failed: $problem"
           fi
 

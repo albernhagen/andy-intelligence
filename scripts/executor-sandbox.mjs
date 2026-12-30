@@ -71,7 +71,12 @@ export function checkRunProblem(messages, command) {
   return null;
 }
 
-/** The first 300 characters of a tool result's text, on one line (the sandbox's own error). */
+/**
+ * A tool result's text on one line, at most 400 characters (the sandbox's own error, or the
+ * checks' output). AI-1404: a long one keeps its first 100 characters and its last 297, because
+ * a sandbox error comes first but a failing check, and the `=== changed-checks` summary that
+ * names it, come last.
+ */
 function errorText(content) {
   const text = Array.isArray(content)
     ? content.map((c) => (typeof c?.text === "string" ? c.text : "")).join(" ")
@@ -79,7 +84,7 @@ function errorText(content) {
       ? content
       : "";
   const line = text.replace(/\s+/g, " ").trim();
-  return line.length > 300 ? `${line.slice(0, 299)}…` : line;
+  return line.length > 400 ? `${line.slice(0, 100)} … ${line.slice(-297)}` : line;
 }
 
 /** Variables that must not reach a sandboxed command (the profile's credential denies). */
