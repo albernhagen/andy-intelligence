@@ -20,7 +20,7 @@ export function toleranceOf(project: Partial<Pick<Project, "autoBuildMaxSize">>)
 
 /**
  * Costs whose recommendation Autopilot never takes (AI-1364; Andy, Dec 22: "Accept all, and
- * automate it"): `spend` (money) and `trust` (access, credentials, security, or text that tries
+ * automate it"): `spend` (money, unless `smallSpend`, AI-1410) and `trust` (access, credentials, security, or text that tries
  * to steer the agent). `reversible`, `direction` and `scope` answers are taken; `facts` waits
  * apart, as `facts_needed`.
  */
@@ -51,11 +51,27 @@ const MERGES = String.raw`(?:to\s+merge|merges|(?:has\s+|have\s+|is\s+|are\s+|be
 const ENDS = String.raw`(?:\s+(?:first|before)\b|(?=\s*(?:[?.,;:)\n]|$)))`;
 /** One character of the text between key and merge word; no other merge word may sit there. */
 const SPAN = String.raw`(?:(?!merg)[^?.\n])`;
+/**
+ * What merges in an ordering phrase without a ticket key (AI-1410): a PR number, a pronoun, or
+ * "that PR", "the score-store tickets". No free text between it and the merge word, so "wait for
+ * it, then be allowed to merge" still holds.
+ */
+const REF = String.raw`(?:${KEY}|PR\s*#?\d+|#\d+|it|they|those|these|(?:the|that|this|those|these|its|their)\s+(?:(?!merg)[\w/#-]+\s+){0,3}?(?:PRs?|pull\s+requests?|tickets?|blockers?|ones))`;
+/** A bracketed description after the reference, as live questions write: "MEDI-338 (the terrain factor)". */
+const PAREN = String.raw`(?:\s*\((?:(?!merg)[^)]){0,120}\))?`;
+/** Also ends at "and", as in "wait for MEDI-338 to merge and reuse its factor" (AI-1410). */
+const ENDS_AND = String.raw`(?:${ENDS}|\s+and\b)`;
 const ORDERING = new RegExp(
   [
     String.raw`\b(?:wait|block|hold)\w*\s+(?:for|on|until)\s+${KEY}\b${SPAN}{0,100}?\b${MERGES}${ENDS}`,
     String.raw`\b(?:until|once|after)\s+${KEY}\b${SPAN}{0,100}?\b${MERGES}${ENDS}`,
-    String.raw`\b${KEY}(?:\s*\((?:(?!merg)[^)]){0,120}\))?\s+(?:must\s+)?${MERGES}${ENDS}`,
+    String.raw`\b${KEY}${PAREN}\s+(?:must\s+)?${MERGES}${ENDS}`,
+    // AI-1410: "wait for it to merge", "once PR #545 (…) has merged", "before it merges".
+    String.raw`\b(?:wait|block|hold)\w*\s+(?:for|on|until)\s+${REF}\b${PAREN}\s+${MERGES}${ENDS_AND}`,
+    String.raw`\b(?:until|once|after|before)\s+${REF}\b${PAREN}\s+${MERGES}${ENDS_AND}`,
+    // AI-1410: "must they merge first?" Only "first", and only a key, PR number or pronoun, so
+    // "Should the agent PRs merge?" or "… merge before Andy looks?" still hold (PR 1288 review).
+    String.raw`\b(?:must|should|do|does|will)\s+(?:${KEY}|PR\s*#?\d+|#\d+|it|they|those|these)\b${PAREN}\s+merge\s+first\b`,
   ].join("|"),
   "gi",
 );
@@ -91,6 +107,64 @@ const ASKS_ANDY = [
   ),
 ];
 
+/**
+ * A small spend (AI-1410; Andy's platform budget is about $20 a month): a `spend` question whose
+ * recommended answer stays inside a cap or free tier, or costs at most $1 a month. Every dollar
+ * figure in it must be a total of $1 or less a month or year, nothing may name a paid plan,
+ * upgrade or new account, and it must show the spend is small: a dollar figure, a free tier or
+ * allowance, or an answer that caps it with a number and a rate, at most 1,000 ("300 a day", "Cap
+ * at 10 a run"). A bare "only" or "cap" is not enough; a unit price, pay as you go, "beyond the
+ * free tier", "no limit" or money it can't size always holds it.
+ */
+const SMALL_DOLLARS = 1;
+/**
+ * A dollar figure as a total a month or year ("$0.10 a month"). A figure followed by anything
+ * else ("a call", "each", "/request", "an hour", "a day") is a rate whose total grows with use,
+ * so it holds the question (PR 1288 security review).
+ */
+const DOLLARS = /\$\s*(\d[\d,]*(?:\.\d+)?|\.\d+)(\s*(?:a|an|per|\/|every)\s*(?:month|year)\b)?/g;
+/**
+ * Money the dollar reader can't size exactly (PR 1288 reviews), so it fails closed: any currency
+ * code or word ("USD 5000", "500 dollars", "5,000 CAD"), a spelled-out amount ("five thousand"),
+ * "$1k", or a euro, pound or yen sign. Any of these holds the question.
+ */
+const UNREAD_MONEY =
+  /\b(?:usd|cad|aud|nzd|chf|eur|gbp|jpy|dollars?|bucks|euros?|pounds?|cents?|hundred|thousand|million|billion)\b|\$\s*\d[\d,]*(?:\.\d+)?\s*(?:k|m|mm|b|bn)\b|[€£¥]/i;
+const BIG_SPEND =
+  /\b(?:paid\s+(?:plans?|tiers?|use|versions?|accounts?|seats?)|upgrade\w*|subscriptions?|credit\s+cards?|billing\s+accounts?|new\s+accounts?|per\s+seat)\b/i;
+const FREE_TIER = /\bfree\s+(?:tier|allowance|quota|plan|usage|limit)\w*/i;
+/** A capping answer must carry a number with a rate: "300 a day", "Cap at 10 a run", "at most 5 per week". */
+const CAPS_SPEND =
+  /\b\d[\d,]*\s+(?:[\w-]+\s+){0,2}?(?:a|per|each)\s+(?:day|run|week|month|hour)\b/i;
+/** A number with a scale word ("5 million calls", "2k a day"): holds the question (PR 1288 review). */
+const SCALED = /\b\d[\d,]*(?:\.\d+)?\s*(?:k|m|mm|b|bn|thousand|million|billion)\b/i;
+/** The largest cap a capping answer may set (PR 1288 security review: "1,000,000 calls a day"). */
+const SMALL_CAP = 1000;
+/**
+ * Spend with no upper bound (PR 1288 security review): a unit price ("$0.50 per request"), pay as
+ * you go, past the free tier, or no limit. Any of these holds the question.
+ */
+const UNBOUNDED =
+  /\b(?:per[\s-]+(?:use|request|call|token|query|queries|gb|user|seat)s?|pay[\s-]+(?:as[\s-]+you[\s-]+go|per[\s-]+use)|(?:beyond|above|over|past|outside|exceed\w*)\s+(?:the\s+)?free\s+(?:tier|allowance|quota|plan|limit)|no\s+(?:upper\s+)?(?:limit|cap)|unlimited|uncapped)\b/i;
+/** The spend words a small spend may use; `paid` and `billing` still hold it. */
+const SPEND_WORDS = /\b(?:spend\w*|budgets?|costs?|pric\w*)\b/gi;
+
+export function smallSpend(text: string, answer: string): boolean {
+  if ([BIG_SPEND, UNREAD_MONEY, UNBOUNDED, SCALED].some((r) => r.test(text))) return false;
+  const found = [...text.matchAll(DOLLARS)];
+  // Every "$" must be a figure the reader sized, as a total a month or year.
+  if (found.length !== (text.match(/\$/g) ?? []).length) return false;
+  if (found.some((m) => m[2] === undefined)) return false;
+  const dollars = found.map((m) => Number((m[1] ?? "").replace(/,/g, "")));
+  if (dollars.some((d) => !(d <= SMALL_DOLLARS))) return false;
+  // Every number in the answer counts, not only the one the cap phrase caught (PR 1288 review).
+  const numbers = [...answer.matchAll(/\d[\d,]*(?:\.\d+)?/g)].map((m) =>
+    Number(m[0].replace(/,/g, "")),
+  );
+  const capped = CAPS_SPEND.test(answer) && numbers.every((n) => n <= SMALL_CAP);
+  return dollars.length > 0 || FREE_TIER.test(text) || capped;
+}
+
 export type AnswerHold = Extract<
   AutopilotAskReason,
   "costly_answer" | "no_cost_rating" | "sensitive_answer" | "facts_needed"
@@ -105,10 +179,12 @@ export type AnswerHold = Extract<
 export function answerHold(cost: GapCost | null, text = "", answer = ""): AnswerHold | null {
   if (cost === null) return "no_cost_rating";
   if (cost === "facts" || ASKS_ANDY.some((r) => r.test(answer))) return "facts_needed";
-  if (ANDYS_COSTS.has(cost)) return "costly_answer";
+  const small = cost === "spend" && smallSpend(text, answer);
+  if (ANDYS_COSTS.has(cost) && !small) return "costly_answer";
+  const read = small ? text.replace(SPEND_WORDS, " ") : text;
   const held =
-    MERGE_RULES.test(text) ||
-    SENSITIVE.test(text.replace(ORDERING, (m) => m.replace(/merg\w*/gi, " ")));
+    MERGE_RULES.test(read) ||
+    SENSITIVE.test(read.replace(ORDERING, (m) => m.replace(/merg\w*/gi, " ")));
   return held ? "sensitive_answer" : null;
 }
 

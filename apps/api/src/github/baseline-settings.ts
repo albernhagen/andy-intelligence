@@ -35,15 +35,18 @@ export class BaselineSettingsService {
     private readonly tracker: Pick<WorkTracker, "getProject">,
     private readonly codeHost: Pick<CodeHost, "getRepo" | "listOpenPullRequests"> | null,
     /** The rollout this apply uses; null when GitHub isn't connected. */
-    private readonly rollout: Pick<SettingsRollout, "applyRecorded" | "retryLater"> | null,
+    private readonly rollout: Pick<
+      SettingsRollout,
+      "applyRecorded" | "retryLater" | "retryUpdateOpened"
+    > | null,
   ) {}
 
   /**
    * AI-966: a retry queued after GitHub's API limit stopped an apply (AI-1285: or after it ran
    * out of time, or try 1 queued by a managed repo's merged update PR): every repo of the project
-   * (but the source, at most `MAX_ROLLOUT_REPOS`, side by side, none with an open update PR) gets
-   * Apply settings again, as try `attempt`. A repo still limited queues the next try; success
-   * closes the project's Needs-you ticket. A repo GitHub's limit keeps unread queues the next try
+   * (but the source, at most `MAX_ROLLOUT_REPOS`, side by side) gets Apply settings again, as try
+   * `attempt`; one with an open update PR gets that PR's retired-check step instead (AI-1409). A
+   * repo still limited queues the next try; success closes the project's Needs-you ticket. A repo GitHub's limit keeps unread queues the next try
    * too, or goes on the Needs-you ticket when no try is left. Never throws.
    */
   async retry(projectId: string, attempt: number): Promise<RepoRollout[]> {
@@ -62,9 +65,19 @@ export class BaselineSettingsService {
             const target = await codeHost.getRepo(repo);
             if (!target) return null;
             // An open update PR's merge applies the settings (AI-577) and needs its own checks
-            // kept, so it isn't applied here (as `afterUpdateClosed`).
+            // kept, so it isn't applied here (as `afterUpdateClosed`). AI-1409: the step that ran
+            // when it opened runs again instead, for the newest open one; a merged or closed one
+            // gets nothing of its own.
             const open = await codeHost.listOpenPullRequests(target.fullName, "baseline/update-");
-            if (open === null || open.length > 0) return null;
+            if (open === null) return null;
+            const [newest] = open;
+            if (newest)
+              return await rollout.retryUpdateOpened(
+                target.fullName,
+                target.defaultBranch,
+                newest.branch,
+                attempt,
+              );
             return await rollout.applyRecorded(target.fullName, target.defaultBranch, attempt);
           } catch (err) {
             retryLog("ERROR", "settings retry: repo not read", { repo, error: String(err) });

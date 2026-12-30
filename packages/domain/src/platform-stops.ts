@@ -31,6 +31,8 @@ const EXECUTOR_CHECKS =
  * (`scripts/executor-sandbox.mjs` `checkRunProblem`, and the settle step's default when the
  * check step never ran). "the checks didn't all pass" (the checks ran and failed) and "the check
  * run changed .git" (the project's own checks did it) are the PR's.
+ * `checkRunProblem` writes "the checks didn't all pass" for a failed checks script too, unless
+ * its output shows a permission error (AI-1406).
  */
 const PLATFORM_PROBLEMS = [
   "no execution log",
