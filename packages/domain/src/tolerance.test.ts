@@ -378,6 +378,36 @@ describe("answerHold: live MEDI wordings (AI-1410)", () => {
     }
   });
 
+  it("GivenOnlyThePrStateOrdersIt_WhenTheAnswerHoldsMoreThanAWait_ThenItWaits (AI-1454)", () => {
+    // Its merge clause has no ordering word, so only the read PR state makes it ticket order.
+    const asked = "Has PR #5 merged or been dropped?";
+    const open = new Map([[5, "open" as const]]);
+    for (const answer of [
+      "Wait for PR #5",
+      "Wait for PR #5 to merge",
+      "Wait for PR #5 (MEDI-4) to merge.",
+      "Block on PR #5 until it has merged",
+      "Hold off until PR #5 is merged",
+      "Wait for it to merge first",
+      "Build this after it",
+    ]) {
+      expect(answerHold("facts", q(asked, answer), answer, open), answer).toBeNull();
+    }
+    for (const answer of [
+      "Wait for PR #5 to merge, then delete the old collection",
+      "Wait for PR #5 to merge and delete the old collection",
+      "Wait for PR #5 to merge. Delete the old collection.",
+      "Wait for PR #5 (then delete the old collection)",
+      "Wait for PR #5 (MEDI-4: delete the old collection) to merge",
+      "Wait for PR #5, then delete the old collection",
+      "Wait for the old collection to be deleted",
+      "Build this after PR #5 (then delete the old collection)",
+    ]) {
+      expect(answerHold("facts", q(asked, answer), answer, open), answer).toBe("facts_needed");
+      expect(answerHold("direction", q(asked, answer), answer, open), answer).not.toBeNull();
+    }
+  });
+
   it("GivenMergePolicyWithAPronounOrPr_WhenChecked_ThenItStillWaits", () => {
     for (const text of [
       "Should agents wait for it, then be allowed to merge?",
