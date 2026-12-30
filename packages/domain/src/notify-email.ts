@@ -13,7 +13,8 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import { isOwner, requireCan } from "./permissions";
-import { adviceLine, needsYouAdvice } from "./needs-you-reason";
+import { adviceLine, needsYouAdvice, type NeedsYouAdvice } from "./needs-you-reason";
+import type { AdviceTicket } from "./needs-you-held";
 
 /**
  * Email for the Needs-you inbox (AI-77, ADR-0060). When a ticket starts to need Andy, it waits
@@ -176,21 +177,54 @@ export function composeEmail(batch: Batch, appUrl: string): Notice | null {
   };
 }
 
-/** The line an email shows for a ticket: its first open question, or why it waits. */
-export function needsYouLine(
-  open: readonly Question[],
-  ticket?: Pick<Ticket, "needsAttention" | "needsYouReason">,
-): string {
+/**
+ * The line an email and the daily digest show for a ticket: its first open question, or why it
+ * waits and the next step. A system flag's own note leads when it says more than the headline
+ * (AI-1379: "A step the build of AI-1336 left for you: run the guided deploy…", not "A step for
+ * you"); a held question names itself and its recommendation.
+ */
+export function needsYouLine(open: readonly Question[], ticket?: AdviceTicket): string {
   const first = open[0];
   // ADR-0177: a failed task's own reason and the next step, when that is why it waits.
   const advice = first || !ticket ? null : needsYouAdvice(ticket);
-  if (advice) return plainLine(`${adviceLine(advice)}. ${advice.nextStep}`, 500);
+  if (advice) return plainLine(`${sentence(flagLine(advice))} ${advice.nextStep}`, LINE_LONG);
   if (!first) return "Waiting for you: open the ticket to see why.";
   // The question line is `text`, also under AI-73's question format.
   const text = first.text;
   const more =
     open.length > 1 ? ` (+${open.length - 1} more question${open.length > 2 ? "s" : ""})` : "";
   return `Question: ${plainLine(text)}${more}`;
+}
+
+/** The longest ask line an email or digest shows (AI-1379: room for a note and its step). */
+export const LINE_LONG = 500;
+
+/** Why a flag waits, in its most specific words. */
+function flagLine(advice: NeedsYouAdvice): string {
+  const held = advice.held[0];
+  if (held && advice.heldOnly) {
+    const more = advice.held.length > 1 ? ` (+${advice.held.length - 1} more)` : "";
+    return `Held question: ${held.question}${more} Recommended: ${held.recommendation}`;
+  }
+  const note = advice.kind === "system" ? advice.reason.trim() : "";
+  if (!note || sameWords(note, advice.headline)) return adviceLine(advice);
+  return note;
+}
+
+/** Whether two lines say the same, ignoring case, punctuation and spacing. */
+const sameWords = (a: string, b: string) => {
+  const words = (t: string) =>
+    t
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+  return words(a) === words(b);
+};
+
+/** `text` ending in exactly one full stop (or its own ? or !), never "failed.." */
+function sentence(text: string): string {
+  const t = text.trim().replace(/\.+$/, "");
+  return /[?!…]$/.test(t) ? t : `${t}.`;
 }
 
 /**

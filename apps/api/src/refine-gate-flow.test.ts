@@ -486,7 +486,8 @@ describe("refine gate flow", () => {
       expect(await t.runs(second.id)).toHaveLength(before);
       expect(after).toMatchObject({ stage: "backlog", needsAttention: true });
       expect(after.needsYouReason?.kind === "system" && after.needsYouReason.note).toContain(
-        '1 held question asked or accepted, 1 acceptance criterion written as "When ... the system shall ..."',
+        // AI-1379: the other held question is named as still waiting.
+        '1 more held question waits to be accepted or asked, and the Ready checklist still misses: 1 acceptance criterion written as "When ... the system shall ..."',
       );
     });
 

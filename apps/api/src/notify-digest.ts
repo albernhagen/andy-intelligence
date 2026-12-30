@@ -164,6 +164,7 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
       line: `${b.why}${b.detail ? ` ${b.detail}` : ""}`,
       // A blocker's own row in the inbox, where its link or button is.
       link: `${appUrl}/all/inbox?item=${encodeURIComponent(b.id)}`,
+      rowId: b.id,
     });
   }
   for (const w of breakdowns) {
@@ -189,6 +190,7 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
         label: `${t.key}: ${t.title}`,
         line: needsYouLine(card.questions, t),
         group: card.group,
+        rowId: card.ticketId,
         link: at(card.projectId, `/t/${encodeURIComponent(t.key)}${CHAT}`),
         // AI-1058: one item per platform rollout, a line per project, linked to its inbox row.
         ...(rollout
@@ -210,6 +212,7 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
       project: a.projectKey,
       label: a.headline,
       line: a.nextStep,
+      rowId: a.id,
       // `href` is `/p/<project>/reviews#review-<type>`: its row on the Reviews page.
       link: `${appUrl}${a.href}`,
     });

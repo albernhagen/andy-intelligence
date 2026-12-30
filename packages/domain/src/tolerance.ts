@@ -42,9 +42,42 @@ const ANDYS_COSTS: ReadonlySet<GapCost> = new Set(["spend", "trust"]);
  * (Andy, Dec 22; AI-1364 added access and milestones). Refine should rate security and spend
  * `trust` or `spend`; this catches a mis-rating, and since `scope` answers are taken it is what
  * keeps a goal or milestone change with Andy. A false match only leaves the question with him.
+ * Merging counts too, except where it only orders work (AI-1379): "Wait for MEDI-275 to merge
+ * first?" is the agent's to take once `ORDERING` drops it; "Should agents merge their own PRs?" is
+ * still Andy's.
  */
 const SENSITIVE =
-  /\b(secrets?|credentials?|tokens?|passwords?|api keys?|iam|permissions?|auth\w*|security|encrypt\w*|spend\w*|budgets?|billing|costs?|pric\w*|paid|merg\w*|kept paths?|protected paths?|branch protection|rulesets?|goals?|milestones?|access)\b/i;
+  /\b(secrets?|credentials?|tokens?|passwords?|api keys?|iam|permissions?|auth\w*|security|encrypt\w*|spend\w*|budgets?|billing|costs?|pric\w*|paid|merg\w*|kept paths?|protected paths?|branch protection|rulesets?|goals?|milestones?|access|bypass\w*|skip\w*\s+(?:the\s+)?reviews?|without\s+(?:andy|(?:a\s+)?reviews?))\b/i;
+
+/**
+ * Phrases that only order work by another ticket's merge (AI-1379): a ticket key as what merges,
+ * as in "wait for MEDI-275 to merge", "until MEDI-275 has merged", "MEDI-336 be merged before".
+ * Only their merge words are removed before the keyword check (any other sensitive word in the
+ * span still counts), so a merge word left anywhere else, or one with no
+ * ticket key ("wait for review to merge", "be merged without review"), still holds the question.
+ */
+const KEY = String.raw`[A-Z][A-Z0-9]{0,9}-\d+`;
+const MERGES = String.raw`(?:to\s+merge|merges|(?:has\s+|have\s+|is\s+|are\s+|be\s+|been\s+)*merged)`;
+/** An ordering phrase ends at "first", "before" or the clause's end: "on red CI" or "by Andy" don't. */
+const ENDS = String.raw`(?:\s+(?:first|before)\b|(?=\s*(?:[?.,;:)\n]|$)))`;
+/** One character of the text between key and merge word; no other merge word may sit there. */
+const SPAN = String.raw`(?:(?!merg)[^?.\n])`;
+const ORDERING = new RegExp(
+  [
+    String.raw`\b(?:wait|block|hold)\w*\s+(?:for|on|until)\s+${KEY}\b${SPAN}{0,100}?\b${MERGES}${ENDS}`,
+    String.raw`\b(?:until|once|after)\s+${KEY}\b${SPAN}{0,100}?\b${MERGES}${ENDS}`,
+    String.raw`\b${KEY}(?:\s*\((?:(?!merg)[^)]){0,120}\))?\s+(?:must\s+)?${MERGES}${ENDS}`,
+  ].join("|"),
+  "gi",
+);
+
+/**
+ * Merge rules that hold a question even inside an ordering phrase (AI-1379): merge mode, rules,
+ * queue, gate, policy, settings or checks; auto-merge; who merges; a merge by hand, without a
+ * review or before checks pass.
+ */
+const MERGE_RULES =
+  /\b(?:merge[\s-]+(?:modes?|rules?|queues?|gates?|polic(?:y|ies)|settings?|checks?|verdicts?|buttons?)|auto[\s-]?merg\w*|who\s+merges|hand[\s-]?merg\w*|merg\w*\s+(?:it\s+|them\s+)?(?:by\s+hand|without|before\s+(?:review|checks)))\b/i;
 
 /**
  * A recommended answer that is a task for Andy, not an answer (AI-1199): "Paste the card's rows
@@ -84,7 +117,10 @@ export function answerHold(cost: GapCost | null, text = "", answer = ""): Answer
   if (cost === null) return "no_cost_rating";
   if (cost === "facts" || ASKS_ANDY.some((r) => r.test(answer))) return "facts_needed";
   if (ANDYS_COSTS.has(cost)) return "costly_answer";
-  return SENSITIVE.test(text) ? "sensitive_answer" : null;
+  const held =
+    MERGE_RULES.test(text) ||
+    SENSITIVE.test(text.replace(ORDERING, (m) => m.replace(/merg\w*/gi, " ")));
+  return held ? "sensitive_answer" : null;
 }
 
 const RISK_WORDS: Record<Risk, string> = {
