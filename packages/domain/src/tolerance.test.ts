@@ -63,6 +63,11 @@ describe("answerHold", () => {
       "Should kept-path PRs be merged by Andy only?",
       "Should we wait for review to merge?",
       "Should agents wait for green CI, then be allowed to merge?",
+      "Should agent PRs wait for Andy's approval to merge?",
+      "Should PRs wait for checks to pass to merge?",
+      // A sensitive word inside an ordering phrase still counts.
+      "Should we hold for MEDI-275, which changes branch protection, to merge?",
+      "Wait until MEDI-275 rotates the token and has merged?",
     ]) {
       expect(answerHold("direction", text)).toBe("sensitive_answer");
     }

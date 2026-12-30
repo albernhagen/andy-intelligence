@@ -52,7 +52,8 @@ const SENSITIVE =
 /**
  * Phrases that only order work by another ticket's merge (AI-1379): a ticket key as what merges,
  * as in "wait for MEDI-275 to merge", "until MEDI-275 has merged", "MEDI-336 be merged before".
- * They are removed before the keyword check, so a merge word left anywhere else, or one with no
+ * Only their merge words are removed before the keyword check (any other sensitive word in the
+ * span still counts), so a merge word left anywhere else, or one with no
  * ticket key ("wait for review to merge", "be merged without review"), still holds the question.
  */
 const KEY = String.raw`[A-Z][A-Z0-9]{0,9}-\d+`;
@@ -112,7 +113,9 @@ export function answerHold(cost: GapCost | null, text = "", answer = ""): Answer
   if (cost === null) return "no_cost_rating";
   if (cost === "facts" || ASKS_ANDY.some((r) => r.test(answer))) return "facts_needed";
   if (ANDYS_COSTS.has(cost)) return "costly_answer";
-  const held = MERGE_RULES.test(text) || SENSITIVE.test(text.replace(ORDERING, " "));
+  const held =
+    MERGE_RULES.test(text) ||
+    SENSITIVE.test(text.replace(ORDERING, (m) => m.replace(/merg\w*/gi, " ")));
   return held ? "sensitive_answer" : null;
 }
 
