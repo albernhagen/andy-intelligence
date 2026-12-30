@@ -2,9 +2,21 @@
 
 For a managed project whose `deployKind` is `cloud-run`: one apply of the template root in the managed repo's `infra/` (AI-109: M6.22; the baseline PR seeds it, see [`deploy-scaffold.md`](../features/deploy-scaffold.md)). It calls `infra/modules/project-env` (AI-201: M6.16) and `infra/modules/project-budget` once per environment: once for `prod-only`, twice for `dev-and-prod`. Nothing in CI applies it. Run every command from a clone of the managed repo. The setup path's step "Deploy environments" lists the same commands.
 
-The guided deploy (`deploy` in the baseline CLI, [guided-deploy-terraform.md](../features/guided-deploy-terraform.md)) runs the tfvars, project and apply steps below with guards: it stops on any input still at its example value, any missing or inactive project, and any destroy or replace in the plan, and applies only after you type `yes`. Use the commands below when a destroy or replace is intended, or to apply by hand.
+## Deploy with one command
 
-## Before
+Inside a clone of the managed repo:
+
+```bash
+npx -y github:albernhagen/andy-intelligence#v1.9.0 deploy
+```
+
+It checks gcloud, terraform and gh are signed in, asks you to pick the project IDs (two for `dev-and-prod`) and the billing account from lists gcloud gives, and pre-fills the region (`us-central1`) and alert email (your gcloud account). Then it creates any missing project, links billing, turns on the APIs Terraform needs first, creates the state bucket, writes `infra/terraform.tfvars` (gitignored; `github_repository_id` from `gh api`), plans, and applies only after you type `yes`. Last, it sets the repo variables from `repo_variables`. Steps already done are skipped, so after any stop, fix what it names and run it again. It stops on any change or destroy in the plan ([guided deploy: cloud-run steps](../features/guided-deploy-cloud-run.md), [Terraform steps](../features/guided-deploy-terraform.md)).
+
+## By hand (fallback)
+
+Use these when a change or destroy is intended, or the command can't run.
+
+### Before
 
 - Each GCP project (`<app>-prod`, and `<app>-dev` for `dev-and-prod`) exists and is on the billing account. Its budget comes from this root: don't also add it to `infra/billing` `managed_projects` (`billing.md` §8), or it gets two.
 - `cp infra/terraform.tfvars.example infra/terraform.tfvars` (gitignored) and fill in the real values: project IDs, `alert_email`, `billing_account_id`, `github_repository_id` (`gh api repos/<owner>/<name> --jq .id`). Never commit it.
@@ -19,7 +31,7 @@ gcloud storage buckets create gs://<prod project>-tfstate --project <prod projec
 gcloud storage buckets update gs://<prod project>-tfstate --versioning --lifecycle-file=<(echo '{"rule":[{"action":{"type":"Delete"},"condition":{"isLive":false,"numNewerVersions":10}}]}')
 ```
 
-## Apply
+### Apply
 
 ```bash
 terraform -chdir=infra init -backend-config="bucket=<prod project>-tfstate"
@@ -42,7 +54,7 @@ An environment with previews: 7 APIs, 2 registry repos, pool + provider, 4 servi
 terraform -chdir=infra apply deploy.tfplan
 ```
 
-## After
+### After
 
 - Set the managed repo's variables from the root's output `repo_variables`: every variable the baseline's `deploy.yml`, `release.yml` and `preview.yml` read (names, not credentials), with `DEPLOY_SMOKE_CHECKS` from `smoke_checks` (default `/health 200`; one check per line, kept intact by `--body`):
 

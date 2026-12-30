@@ -6,12 +6,12 @@ AI-1336. The Terraform part of the [guided deploy](guided-deploy.md). It guards 
 
 All four steps run in `infra/`, the Terraform root of a `cloud-run` project ([deploy scaffold](deploy-scaffold.md)). Without `infra/main.tf` each counts as done.
 
-1. **tfvars-values:** sets `prod_project_id` and `region` from the saved choices in `infra/terraform.tfvars`. An existing file keeps every other line as it was (comments, lists, line endings); a new one starts as a copy of `terraform.tfvars.example`. Git is made to ignore it first. The choices file wins: a different value typed into tfvars is set back, so fix those two in `.andy/deploy-choices.json`.
+1. **tfvars-values:** sets `prod_project_id` and `region` from the saved choices in `infra/terraform.tfvars`, and `dev_project_id`, `billing_account_id` and `alert_email` when those were chosen ([cloud-run steps](guided-deploy-cloud-run.md)). An existing file keeps every other line as it was (comments, lists, line endings); a new one starts as a copy of `terraform.tfvars.example`. Git is made to ignore it first. The choices file wins: a different value typed into tfvars is set back, so fix those in `.andy/deploy-choices.json`.
 2. **tfvars-inputs:** stops before planning while any input the example sets is missing, empty or still the example's value, naming each. Edit the file, press Enter.
 3. **projects:** each project ID (the choice and every `*_project_id` in tfvars) must exist, be visible to the signed-in gcloud account and be `ACTIVE`. Otherwise it names the ID and stops; no Terraform runs. Fix the chosen ID in the choices file and any other ID in tfvars.
-4. **terraform-apply:** init with `-reconfigure` (state bucket `<prod project>-tfstate`, so a corrected project ID points at its own bucket), plan, then read `terraform show -json`. Any destroy, replace or forget stops the deploy and names each resource and why; a deployed Cloud Run service or domain mapping is called out. Otherwise it shows the plan and applies that saved plan only when Andy types `yes`. The apply prints as it runs. Done when a plan has no changes.
+4. **terraform-apply:** init with `-reconfigure` (state bucket `<prod project>-tfstate`, so a corrected project ID points at its own bucket), plan, then read `terraform show -json`. Any change in place, destroy, replace or forget is drift (a first deploy only adds): it stops the deploy and names each resource and why; a deployed Cloud Run service or domain mapping is called out. Otherwise it shows the plan, then the region and alert email (Terraform hides the email), and applies that saved plan only when Andy types `yes`. The apply prints as it runs. Done when a plan has no changes.
 
-An intended destroy or replace is applied by hand ([runbook](../runbooks/project-env.md)).
+An intended change, destroy or replace is applied by hand ([runbook](../runbooks/project-env.md)).
 
 **How it works:** each step checks before and after it acts, so a rerun resumes. The saved plan `infra/deploy.tfplan` holds sensitive values in plain text, so it is deleted after every run.
 

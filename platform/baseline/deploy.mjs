@@ -1,8 +1,8 @@
 // `deploy`: the guided first deploy of a managed project (AI-1335). Runs in the managed repo on
 // Andy's machine and works through a list of steps, stopping where only a person can act. Run it
 // again after a stop: steps whose check passes are skipped, so it resumes at the first one that
-// isn't done. Non-secret choices (project ID, region) live in a gitignored file, never in exported
-// shell variables. Pure where it can be; git, the tools and the terminal are passed in as `io`.
+// isn't done. Non-secret choices (project IDs, billing account, region, alert email) live in a
+// gitignored file, never in exported shell variables. Pure where it can be; git, the tools and the terminal are passed in as `io`.
 //
 // A step (later tickets add them: AI-1336, AI-1337, AI-1339):
 //   { id, title, folder?: repo-relative folder its commands run in (default the repo root),
@@ -21,6 +21,12 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
+import {
+  CLOUD_RUN_CHOICES,
+  CLOUD_RUN_FINISH_STEPS,
+  CLOUD_RUN_SETUP_STEPS,
+  listProjects,
+} from "./deploy-cloud-run.mjs";
 import { TERRAFORM_STEPS } from "./deploy-terraform.mjs";
 
 /** The choices file, from the repo root: gitignored, never committed. */
@@ -28,24 +34,37 @@ export const CHOICES_FILE = ".andy/deploy-choices.json";
 
 /**
  * The choices `deploy` asks for once and saves. Each has a strict pattern, so nothing shaped like
- * a token or key can be saved under it.
+ * a token or key can be saved under it. Optional: `options(io)` lists picks (from gcloud),
+ * `fallback` (a value, or `(io) => value`) is what a blank answer takes, and `when(io, root)` says
+ * whether this repo needs it (AI-1337).
  */
 export const CHOICES = [
   {
     key: "projectId",
     question: "Google Cloud project ID for prod",
     pattern: /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/,
+    options: listProjects,
   },
+  CLOUD_RUN_CHOICES.devProjectId,
+  CLOUD_RUN_CHOICES.billingAccount,
   {
     key: "region",
     question: "Cloud Run region",
     pattern: /^[a-z]+-[a-z]+\d$/,
     fallback: "us-central1",
   },
+  CLOUD_RUN_CHOICES.alertEmail,
 ];
 
-/** The steps of the first deploy: Terraform (AI-1336); AI-1337 and AI-1339 add more. */
-export const DEPLOY_STEPS = [...TERRAFORM_STEPS];
+/**
+ * The steps of the first deploy: cloud-run setup (AI-1337), Terraform (AI-1336), then the repo
+ * variables (AI-1337); AI-1339 adds more.
+ */
+export const DEPLOY_STEPS = [
+  ...CLOUD_RUN_SETUP_STEPS,
+  ...TERRAFORM_STEPS,
+  ...CLOUD_RUN_FINISH_STEPS,
+];
 
 /**
  * The tools the steps need, and how to tell each is installed and signed in. A sign-in check is a
@@ -151,19 +170,45 @@ export function saveChoices(io, root, choices, declared = CHOICES) {
   io.writeFile(path.join(root, CHOICES_FILE), `${JSON.stringify(choices, null, 2)}\n`);
 }
 
-/** Asks for each missing choice (a blank answer takes its fallback) and saves them. */
+/** A choice's fallback for this repo, or "" when it has none or it doesn't fit the pattern. */
+function fallbackFor(c, io) {
+  const value = typeof c.fallback === "function" ? c.fallback(io) : c.fallback;
+  return typeof value === "string" && c.pattern.test(value) ? value : "";
+}
+
+/** Andy's answer to a choice: a number picks from `options`, a blank takes the fallback. */
+export function answerFor(answer, options, fallback) {
+  const a = answer.trim();
+  const n = /^\d+$/.test(a) ? Number(a) : 0;
+  if (n >= 1 && n <= options.length) return options[n - 1].value;
+  return a || fallback;
+}
+
+/**
+ * Asks for each missing choice this repo needs and saves them. A choice with options lists them
+ * (numbered) first; a blank answer takes its fallback.
+ */
 export async function ensureChoices(io, root, declared = CHOICES) {
   const choices = readChoices(io, root, declared);
-  const missing = declared.filter((c) => choices[c.key] === undefined);
+  const missing = declared.filter(
+    (c) => choices[c.key] === undefined && (!c.when || c.when(io, root)),
+  );
   if (missing.length === 0) return choices;
   if (!io.interactive)
     throw new Error(
       `no terminal to ask for: ${missing.map((c) => c.question).join(", ")}. Run deploy in a terminal.`,
     );
   for (const c of missing) {
+    const options = c.options ? c.options(io) : [];
+    const fallback = fallbackFor(c, io);
+    if (options.length)
+      io.log(
+        `\n${c.question}, from gcloud:\n${options.map((o, i) => `  ${i + 1}. ${o.label}`).join("\n")}`,
+      );
     for (;;) {
-      const hint = c.fallback ? ` [${c.fallback}]` : "";
-      const answer = (await io.ask(`${c.question}${hint}: `)).trim() || c.fallback || "";
+      const pick = options.length ? " (a number, or type one)" : "";
+      const hint = fallback ? ` [${fallback}]` : "";
+      const answer = answerFor(await io.ask(`${c.question}${pick}${hint}: `), options, fallback);
       const problems = choiceProblems({ [c.key]: answer }, declared);
       if (problems.length === 0) {
         choices[c.key] = answer;
