@@ -129,8 +129,11 @@ describe("answerHold: live MEDI wordings (AI-1410)", () => {
         "Fix the sentence in PR #545 and close this ticket",
       ),
     ]) {
-      expect(answerHold("direction", text)).toBeNull();
-      expect(answerHold("scope", text)).toBeNull();
+      // AI-1431: a named PR must be read as open or merged; unread, it waits.
+      const read = new Map([[545, "open" as const]]);
+      expect(answerHold("direction", text, "", read)).toBeNull();
+      expect(answerHold("scope", text, "", read)).toBeNull();
+      if (text.includes("PR #")) expect(answerHold("direction", text)).toBe("facts_needed");
     }
   });
 
@@ -232,7 +235,15 @@ describe("answerHold: live MEDI wordings (AI-1410)", () => {
       "Should this ticket wait until PR #628 (MEDI-355: store the water factors) merges, given that the water-factor code and ADR-0181 it changes are not on main yet?",
       wait,
     );
-    expect(answerHold("facts", medi535, wait)).toBeNull();
+    expect(answerHold("facts", medi535, wait, new Map([[628, "open"]]))).toBeNull();
+    // Unread (no states, a failed or capped read): it waits, as the inbox's "Why you" says.
+    expect(answerHold("facts", medi535, wait)).toBe("facts_needed");
+    expect(answerHold("direction", medi535, wait, new Map([[628, null]]))).toBe("facts_needed");
+    // A PR named only in the answer is read too.
+    const answerOnly = q("Should this wait for the water-factor work in MEDI-355?", wait);
+    expect(answerHold("direction", answerOnly, wait, new Map([[628, "closed"]]))).toBe(
+      "facts_needed",
+    );
     // MEDI-536 asks the PR's state: only a read state lifts it.
     const after = "PR #628 will merge; build this after it";
     const medi536 = q(
@@ -270,8 +281,20 @@ describe("answerHold: live MEDI wordings (AI-1410)", () => {
         "Yes, it holds them; build this after it",
       ],
       ["Should MEDI-5 merge with the main branch first, after PR #5?", "Wait for PR #5"],
+      // PR 1308 adversarial review.
+      ["Is PR #5 ready to merge?", "Yes"],
+      ["Is it OK to merge PR #5 now?", "Yes"],
+      ["Will we merge PR #5 today?", "Yes"],
+      ["Should PR #5 merge into `main` after MEDI-4?", "Yes, merge it after MEDI-4"],
+      ["Should PR #5 merge to origin/main after MEDI-4?", "Yes, merge it after MEDI-4"],
+      [
+        "Has PR #5 merged, and has the October data been backfilled?",
+        "Yes, both are done; build this after PR #5",
+      ],
     ] as const) {
       expect(answerHold("facts", q(text, answer), answer, open)).not.toBeNull();
+      if (!text.includes("backfilled") && !text.includes("which database"))
+        expect(answerHold("direction", q(text, answer), answer, open)).not.toBeNull();
     }
   });
 

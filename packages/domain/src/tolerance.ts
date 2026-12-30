@@ -285,34 +285,38 @@ const ordersByPrState = (text: string): boolean =>
     .filter((c) => /merg/i.test(c))
     .every((c) => ORDER_CUE.test(c) || STATE_CLAUSE.test(c));
 
-/** What the read PR states say: `known` every named PR is open or merged; `dropped` one closed unmerged. */
-function prFacts(text: string, prs?: PrStates): { known: boolean; dropped: boolean } {
+/**
+ * What the read PR states say (AI-1431): `known` the text names PRs and every one was read open or
+ * merged; `unsure` it names one that wasn't (closed without merging, a failed or capped read, or no
+ * states passed at all, as in the inbox's "Why you"), so the question waits for Andy.
+ */
+function prFacts(text: string, prs?: PrStates): { known: boolean; unsure: boolean } {
   const named = namedPrs(text);
-  if (!prs || named.length === 0) return { known: false, dropped: false };
-  const states = named.map((n) => prs.get(n) ?? null);
-  return {
-    known: states.every((s) => s === "open" || s === "merged"),
-    dropped: states.some((s) => s === "closed"),
-  };
+  if (named.length === 0) return { known: false, unsure: false };
+  const known = named.every((n) => {
+    const state = prs?.get(n) ?? null;
+    return state === "open" || state === "merged";
+  });
+  return { known, unsure: !known };
 }
 
 /**
  * Whether the question only orders work, and whether its answer only waits (AI-1419); with read
- * PR states (AI-1431), `dropped` when a named PR closed without merging.
+ * PR states (AI-1431); `unsure` when a named PR wasn't read as open or merged, which never lifts.
  */
 function ticketOrder(
   cost: GapCost,
   text: string,
   answer: string,
   prs?: PrStates,
-): { ordering: boolean; waits: boolean } | "dropped" {
-  const { known, dropped } = prFacts(text, prs);
-  if (dropped) return "dropped";
+): { ordering: boolean; waits: boolean; unsure: boolean } {
+  const { known, unsure } = prFacts(text, prs);
+  if (unsure) return { ordering: ordersWork(text), waits: false, unsure };
   const onlyOrders = onlyWaits(text, answer) || (known && buildsAfter(text, answer));
   // The PR-state path counts only when the answer just waits or builds after (PR 1308 review).
   const ordering = ordersWork(text) || (known && onlyOrders && ordersByPrState(text));
   const waits = ordering && !ANDYS_COSTS.has(cost) && onlyOrders;
-  return { ordering, waits };
+  return { ordering, waits, unsure };
 }
 
 /**
@@ -328,16 +332,13 @@ export function answerHold(
   prs?: PrStates,
 ): AnswerHold | null {
   if (cost === null) return "no_cost_rating";
-  const order = ticketOrder(cost, text, answer, prs);
-  // A named PR closed without merging: waiting for it may never end, so Andy decides (AI-1431).
-  if (order === "dropped") return "facts_needed";
-  const { ordering, waits } = order;
+  const { ordering, waits, unsure } = ticketOrder(cost, text, answer, prs);
   if ((cost === "facts" && !waits) || ASKS_ANDY.some((r) => r.test(answer))) return "facts_needed";
   const small = cost === "spend" && smallSpend(text, answer);
   if (ANDYS_COSTS.has(cost) && !small) return "costly_answer";
-  return sensitive(small ? text.replace(SPEND_WORDS, " ") : text, ordering)
-    ? "sensitive_answer"
-    : null;
+  if (sensitive(small ? text.replace(SPEND_WORDS, " ") : text, ordering)) return "sensitive_answer";
+  // A named PR not read as open or merged: it may be closed, so waiting may never end (AI-1431).
+  return unsure ? "facts_needed" : null;
 }
 
 /** The keyword guard; merge words are skipped where the question only orders work. */

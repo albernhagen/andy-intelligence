@@ -10,6 +10,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AUTOPILOT_LIMITS, Autopilot, actionsInLastDay } from "./autopilot";
 import {
   AutopilotAnswers,
+  PR_LOOKUPS_PER_PASS,
+  type PrStateReader,
   answerItems,
   answersChoice,
   answersContext,
@@ -286,6 +288,25 @@ describe("Why you", () => {
     );
   });
 
+  it("GivenAQuestionNamingAPr_WhenAsked_ThenItNeverSaysNextPass (AI-1431)", () => {
+    // "Why you" reads no PR states, so it can't promise what a closed PR would stop.
+    const item = {
+      type: "ticket" as const,
+      ticket: flaggedTicket({ refineAssumptions: [] }),
+      openQuestions: 1,
+      questions: [
+        {
+          ...question("direction"),
+          text: "Should this ticket wait until PR #628 merges, given the code is not on main yet?",
+          recommendation: { answer: "Wait for PR #628 to merge", reason: "Order." },
+        },
+      ],
+    };
+    expect(whyYouReason(item, whyContext(true, log, NOW, true, TOLERANCE_DEFAULT))).toBe(
+      "facts_needed",
+    );
+  });
+
   it("GivenNoToleranceOrNoQuestionList_WhenAsked_ThenTheOldLineStands", () => {
     const item = { type: "ticket" as const, ticket: flaggedTicket(), openQuestions: 1 };
     expect(whyYouReason(item, whyContext(true, log, NOW))).toBe("answer_needed");
@@ -506,6 +527,41 @@ describe("AutopilotAnswers", () => {
     expect(action?.kind).toBe("accept_recommendation");
     expect(open.reader).toHaveBeenCalledTimes(1);
     expect((await read()).refineAssumptions[0]?.status).toBe("accepted");
+  });
+
+  it("GivenAPrReadThatFailsOrIsPastTheCap_WhenPassed_ThenTheQuestionWaits (AI-1431)", async () => {
+    const make = (reader: PrStateReader) =>
+      new AutopilotAnswers(
+        tracker,
+        store,
+        tickets,
+        runs as unknown as ConstructorParameters<typeof AutopilotAnswers>[3],
+        { now, prState: reader },
+      );
+    const wait = (question: string, answer: string) =>
+      held({ cost: "facts", question, recommendation: { answer, reason: "Order." } });
+
+    await setUp({
+      refineAssumptions: [
+        wait("Should this ticket wait until PR #628 merges?", "Wait for PR #628 to merge"),
+      ],
+    });
+    const throwing = vi.fn(async () => {
+      throw new Error("502");
+    });
+    expect(await make(throwing).pass("ai")).toEqual([]);
+    expect(throwing).toHaveBeenCalledTimes(1);
+
+    const many = Array.from({ length: PR_LOOKUPS_PER_PASS + 1 }, (_, i) => `PR #${i + 1}`);
+    await setUp({
+      refineAssumptions: [
+        wait(`Should this ticket wait until ${many.join(" and ")} merge?`, "Wait for them"),
+      ],
+    });
+    const open = vi.fn(async () => "open" as const);
+    expect(await make(open).pass("ai")).toEqual([]);
+    expect(open).toHaveBeenCalledTimes(PR_LOOKUPS_PER_PASS);
+    expect((await read()).refineAssumptions[0]?.status).toBe("assumed");
   });
 
   it("GivenAutopilotOffOrPaused_WhenPassed_ThenNothingHappens", async () => {
