@@ -12,6 +12,8 @@ import {
   deferralComment,
   deferrableFindings,
   deferredTicket,
+  openTicketWithSubject,
+  type DeferralTicket,
   type ReviewRow,
 } from "./review-deferrals";
 
@@ -42,7 +44,7 @@ export interface DeferralInput {
   create: (projectId: string, input: NewTicket) => Promise<Ticket>;
   origin: string | null;
   host: Pick<CodeHost, "markReviewDeferred">;
-  tracker: Pick<WorkTracker, "addComment">;
+  tracker: Pick<WorkTracker, "addComment" | "listTickets">;
   now: () => Date;
   repo: string;
   pr: Pick<PullRequest, "number" | "headSha" | "url">;
@@ -106,19 +108,51 @@ function afterDeferral(
   return " The review didn't run again after its findings moved to follow-up tickets.";
 }
 
+/**
+ * Whether an open ticket with a finding's subject will act on it: a follow-up this filer made, or
+ * a ticket in Up next or further on. A look-alike in Ideas or Backlog may never be built.
+ */
+function tracksFinding(t: Pick<Ticket, "title" | "stage" | "upNextRank">): boolean {
+  if (/^\s*review follow-up\s*:/i.test(t.title)) return true;
+  return t.stage !== "backlog" || (t.upNextRank ?? null) !== null;
+}
+
 /** Claims the head, files a ticket per row, comments and labels the PR. */
 async function file(input: DeferralInput, rows: readonly ReviewRow[]): Promise<true | string> {
   const { pr, ticket, repo } = input;
   const at = input.now().toISOString();
   const token = randomUUID();
+  // AI-1414: a finding whose subject an open ticket carries (filed earlier, by another PR, or by
+  // this loop) names that ticket instead of filing a duplicate. Read before the claim, so a failed
+  // read leaves the head unclaimed; the PR's own ticket doesn't count (it closes with the PR).
+  // Only a ticket that will act on the finding counts: one this filer made, or one queued.
+  const known = (await input.tracker.listTickets(ticket.projectId)).filter(
+    (t) => t.id !== ticket.id && tracksFinding(t),
+  );
   await input.setState({ deferral: { headSha: pr.headSha, at, token, tickets: [] } });
   if ((await input.stored())?.deferral?.token !== token) return true; // another instance has it
 
-  const filed: Ticket[] = [];
+  const named: DeferralTicket[] = [];
+  let failed = 0;
   for (const row of rows) {
+    const next = deferredTicket(ticket, pr, row);
+    const match = openTicketWithSubject(next.title, known);
+    if (match) {
+      log("INFO", "deferred finding not filed: an open ticket has its subject", {
+        ticket: ticket.key,
+        pr: pr.number,
+        match: match.key,
+      });
+      if (!named.some((t) => t.key === match.key))
+        named.push({ key: match.key, title: match.title, existing: true });
+      continue;
+    }
     try {
-      filed.push(await input.create(ticket.projectId, deferredTicket(ticket, pr, row)));
+      const made = await input.create(ticket.projectId, next);
+      known.push(made);
+      named.push(made);
     } catch (err) {
+      failed++;
       log("ERROR", "deferred finding ticket not filed", {
         ticket: ticket.key,
         pr: pr.number,
@@ -126,12 +160,12 @@ async function file(input: DeferralInput, rows: readonly ReviewRow[]): Promise<t
       });
     }
   }
-  const keys = filed.map((t) => t.key);
-  if (filed.length < rows.length) {
+  const keys = named.map((t) => t.key);
+  if (failed > 0) {
     const some = keys.length > 0 ? `filed ${keys.join(", ")} but ` : "";
     return not(`${some}couldn't file a ticket for every finding`);
   }
-  const comment = deferralComment(pr.headSha, ticket.projectId, filed, input.origin);
+  const comment = deferralComment(pr.headSha, ticket.projectId, named, input.origin);
   const labelled = await input.host.markReviewDeferred(repo, pr.number, comment).catch((err) => {
     log("ERROR", "review-deferred label not added", { pr: pr.number, error: String(err) });
     return false;

@@ -2,6 +2,7 @@ import {
   MAX_DEFERRED_FINDINGS,
   REVIEW_DEFERRED_LABEL,
   REVIEW_DEFERRED_MARKER,
+  SystemReviewType,
   type NewTicket,
   type Ticket,
 } from "@andy/contracts";
@@ -141,29 +142,82 @@ export function deferredTicket(
   };
 }
 
+/**
+ * AI-1414: review filers skip a candidate whose subject an open ticket already carries. The
+ * subject is the title without its filer's prefix ("Review follow-up:", "Design review:"),
+ * compared without case, extra spaces or end punctuation. A title the deferral filer cut ("…")
+ * matches any subject that starts with what is left of it, when that is long enough to mean it.
+ */
+const SUBJECT_PREFIX = new RegExp(
+  `^\\s*(?:review follow-up|(?:${SystemReviewType.options.join("|")}) review)\\s*:\\s*`,
+  "i",
+);
+const CUT_MIN = 30;
+
+/** A title as compared for duplicates: case, spacing and punctuation at the ends don't count. */
+export const titleKey = (title: string): string =>
+  title
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .replace(/^[\s.:;,-]+|[\s.:;,-]+$/g, "");
+
+function subject(title: string): { key: string; cut: boolean } {
+  const key = titleKey(title.replace(SUBJECT_PREFIX, ""));
+  if (!key.endsWith("…")) return { key, cut: false };
+  return { key: titleKey(key.slice(0, -1)), cut: true };
+}
+
+/** Whether two titles name the same subject. */
+export function sameSubject(a: string, b: string): boolean {
+  const x = subject(a);
+  const y = subject(b);
+  if (!x.key || !y.key) return false;
+  if (x.key === y.key) return true;
+  const startsWithCut = (whole: string, cut: { key: string; cut: boolean }) =>
+    cut.cut && cut.key.length >= CUT_MIN && whole.startsWith(cut.key);
+  return startsWithCut(y.key, x) || startsWithCut(x.key, y);
+}
+
+/** The first open ticket (not done, cancelled or archived) with `title`'s subject, else null. */
+export function openTicketWithSubject<T extends Pick<Ticket, "title" | "stage" | "archived">>(
+  title: string,
+  tickets: readonly T[],
+): T | null {
+  return (
+    tickets.find(
+      (t) =>
+        !t.archived && t.stage !== "done" && t.stage !== "cancelled" && sameSubject(title, t.title),
+    ) ?? null
+  );
+}
+
 /** The hidden line naming the head a deferral comment is for (`review-gate.mjs` reads it). */
 export const deferredShaMarker = (sha: string) => `<!-- deferred-sha: ${sha} -->`;
 
+/** A ticket a deferral names: one it filed, or an open one that had the finding's subject. */
+export type DeferralTicket = Pick<Ticket, "key" | "title"> & { existing?: boolean };
+
 /**
  * The PR comment the control App posts before it adds `review-deferred`: the head, then one line
- * per ticket filed. `origin` is the web app's (no trailing slash), null for keys without links.
+ * per ticket filed or named. `origin` is the web app's (no trailing slash), null for keys without
+ * links.
  */
 export function deferralComment(
   headSha: string,
   projectId: string,
-  filed: readonly Pick<Ticket, "key" | "title">[],
+  filed: readonly DeferralTicket[],
   origin: string | null,
 ): string {
-  const line = (t: Pick<Ticket, "key" | "title">) => {
+  const line = (t: DeferralTicket) => {
     const key = origin ? `[${t.key}](${origin}${ticketHref(projectId, t.key)})` : t.key;
-    return `- ${key}: ${plain(t.title)}`;
+    return `- ${key}: ${plain(t.title)}${t.existing ? " (already open, not filed again)" : ""}`;
   };
   return [
     REVIEW_DEFERRED_MARKER,
     deferredShaMarker(headSha),
     "### Review findings moved to follow-up tickets",
     "",
-    "This PR's review fix tasks ran out with only should-fix or question findings left: no blocker and no security finding above low. Each is now a ticket in Up next:",
+    "This PR's review fix tasks ran out with only should-fix or question findings left: no blocker and no security finding above low. Each is now a ticket in Up next, or already had an open one:",
     "",
     ...filed.map(line),
     "",
