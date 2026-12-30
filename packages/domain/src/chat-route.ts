@@ -8,7 +8,13 @@ import {
   type RunStep,
   stepTierOf,
 } from "@andy/contracts";
-import { aliasModel, catalogPrice, DEFAULT_MODEL_CATALOG, reservePrice } from "./model-catalog";
+import {
+  aliasModel,
+  catalogPrice,
+  claudeModelName,
+  DEFAULT_MODEL_CATALOG,
+  reservePrice,
+} from "./model-catalog";
 import type { EffectiveRouting } from "./route-resolver";
 import { effortProblem, isClaudeModel } from "./routing-rules";
 import type { SpendPrices } from "./spend-gate";
@@ -20,8 +26,8 @@ import type { PricedModel } from "./spend-estimate";
  * tools of its own (`direct` harness) on the Claude API with a key, behind the spend caps. With
  * that provider off, chat is off (chat on the subscription was removed, ADR-0273). The model follows the step's tier in routing settings: the tier's first
  * Claude route names it (`opus`, `sonnet`, `haiku`, `fable` or a priced `claude-…` id, AI-471), so
- * the defaults give Fable 5.2 for frontier, Opus 5.5 for strong (Andy 2026-12-01), Sonnet 5.5 for
- * fast and Haiku 5.5 for cheap (AI-508). A tier with no Claude route, or one naming an unpriced
+ * the defaults give the newest Fable for frontier, Opus for strong (Andy 2026-12-01), Sonnet for
+ * fast and Haiku for cheap (AI-508). A tier with no Claude route, or one naming an unpriced
  * model, uses CHAT_MODEL_BY_TIER.
  */
 
@@ -93,9 +99,7 @@ function chatModelAndEffort(
 ): { model: string; effort?: Effort } {
   const first = (routing.tiers[tier] ?? []).find((r) => isClaudeModel(r.model));
   if (first) {
-    const raw = first.model.trim().toLowerCase();
-    const open = raw.endsWith("]") ? raw.lastIndexOf("[") : -1;
-    const id = open === -1 ? raw : raw.slice(0, open);
+    const id = claudeModelName(first.model);
     const model = aliasModel(catalog, id) ?? id;
     if (catalogPrice(catalog, model)) {
       const effort = first.effort;

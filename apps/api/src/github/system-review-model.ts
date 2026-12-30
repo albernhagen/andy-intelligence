@@ -1,4 +1,5 @@
-import { resolveWorkflowRoute, type EffectiveRouting } from "@andy/domain";
+import type { ModelCatalog } from "@andy/contracts";
+import { modelIdFor, resolveWorkflowRoute, type EffectiveRouting } from "@andy/domain";
 import type { Hono } from "hono";
 import type { AuthEnv } from "../auth";
 import { FixedWindowLimiter } from "../mcp/rate-limit";
@@ -18,7 +19,7 @@ import { RepoIndex } from "./webhooks";
  * asks here and passes the answer to the agent step as `--model`. Same caller rule as the review's
  * repo token and its baseline deviations (ADR-0197): a registered, enabled repo's
  * `system-security-review.yml` on `main`, running the platform's reusable workflow. Read-only: it
- * issues no token and returns only a model alias.
+ * issues no token and returns only a model id (AI-1420: the version the catalog names now).
  */
 
 export const SYSTEM_REVIEW_MODEL_PATH = "/github/system-review-model";
@@ -36,7 +37,7 @@ export function systemReviewModelAudience(publicUrl: string): string {
 /** Reads per instance per minute (ADR-0028): one per weekly run per repo is the need. */
 export const SYSTEM_REVIEW_MODEL_RATE_LIMIT = 30;
 
-/** The answer: the model alias, or null with why (the workflow then keeps its default). */
+/** The answer: the model id, or null with why (the workflow then keeps its default). */
 export interface SystemReviewModelResponse {
   repository: string;
   tier: string;
@@ -48,6 +49,7 @@ export interface SystemReviewModelDeps {
   verify: ActionsTokenVerifier;
   registeredProject: RegisteredProject;
   routingOf: (projectId: string) => Promise<EffectiveRouting>;
+  catalog: () => Promise<ModelCatalog>;
   now: () => Date;
 }
 
@@ -82,7 +84,7 @@ export function registerSystemReviewModel(app: Hono<AuthEnv>, deps: SystemReview
     const body: SystemReviewModelResponse = {
       repository: claims.repository,
       tier: resolved.tier,
-      model: resolved.route?.model ?? null,
+      model: resolved.route ? modelIdFor(await deps.catalog(), resolved.route.model) : null,
       reason: resolved.route
         ? null
         : `no subscription route in the ${resolved.tier} tier: ${resolved.skipped.map((s) => s.reason).join("; ") || "the tier is empty"}`,
@@ -105,6 +107,7 @@ export const publicRoutes: RouteModule = (app, s) => {
     verify: verifySystemReviewModelToken,
     registeredProject: (repo) => repoIndex.projectFor(repo),
     routingOf: (projectId) => s.runs.routingOf(projectId),
+    catalog: () => s.modelCatalog.catalog(),
     now: s.now,
   });
 };

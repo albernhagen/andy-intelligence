@@ -148,6 +148,7 @@ export function runSummary(
     | "step"
     | "status"
     | "route"
+    | "modelVersion"
     | "createdAt"
     | "startedAt"
     | "endedAt"
@@ -164,7 +165,7 @@ export function runSummary(
   // A sentence reads in whole minutes once past one ("10 min", not "10 min 10 s").
   const about = (ms: number) => elapsed(ms < 60_000 ? ms : Math.round(ms / 60_000) * 60_000);
   const what = ticketKey ? ` ${ticketKey}` : "";
-  const on = ` on ${run.route.model}`;
+  const on = ` on ${run.modelVersion ?? run.route.model}`;
   const wall = wallMs(run);
   switch (run.status) {
     case "queued":

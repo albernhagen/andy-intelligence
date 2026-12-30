@@ -222,8 +222,9 @@ function RouteSheet({
                 onChange={(e) => set({ model: e.target.value })}
               />
               <span className="font-normal">
-                A Claude model: a pick below, or a full id such as claude-opus-5-5. Chat steps on
-                this tier use its first route&apos;s model.
+                A Claude model: a pick below, which always runs its newest version, or a full id,
+                which stays on that version. Chat steps on this tier use its first route&apos;s
+                model.
               </span>
             </label>
             <div role="group" aria-label={`${name} Claude models`} className="flex flex-wrap gap-2">

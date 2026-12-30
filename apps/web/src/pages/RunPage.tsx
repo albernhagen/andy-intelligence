@@ -291,7 +291,7 @@ function SidePanel({
       className="space-y-3 self-start rounded-lg border border-border bg-raised p-4 text-sm lg:col-start-2 lg:row-span-2 lg:row-start-1"
     >
       <SideFact label="Model" sub={route}>
-        {run.route.model}
+        {run.modelVersion ?? run.route.model}
       </SideFact>
       <SideFact label={active ? "Quota used so far" : "Quota used"}>
         {quota ?? (active ? "None reported yet" : "Not reported")}
@@ -575,7 +575,7 @@ export function timeline(
       key: "started",
       at: run.startedAt,
       title: "Started",
-      detail: `${run.route.harness} · ${run.route.model}`,
+      detail: `${run.route.harness} · ${run.modelVersion ?? run.route.model}`,
       tone: "done",
     });
   }

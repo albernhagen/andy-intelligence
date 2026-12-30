@@ -55,7 +55,7 @@ describe("system review model endpoint (AI-1046)", () => {
     expect(await res.json()).toEqual({
       repository: OTHER,
       tier: "frontier",
-      model: "fable",
+      model: "claude-fable-5-2",
       reason: null,
     });
   });
@@ -71,7 +71,10 @@ describe("system review model endpoint (AI-1046)", () => {
       },
       null,
     );
-    expect(await (await read(review())).json()).toMatchObject({ tier: "strong", model: "opus" });
+    expect(await (await read(review())).json()).toMatchObject({
+      tier: "strong",
+      model: "claude-opus-5-6",
+    });
   });
 
   it("GivenNoSubscriptionRouteInTheTier_WhenTheReviewReads_ThenNoModelAndWhy", async () => {

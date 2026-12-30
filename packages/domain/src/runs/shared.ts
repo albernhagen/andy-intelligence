@@ -115,6 +115,8 @@ export interface RunResult {
   tokensIn: number | null;
   tokensOut: number | null;
   costUsd: number | null;
+  /** AI-1420: the exact model id the harness says it ran; absent: not reported. */
+  model?: string | undefined;
   /** Null or absent: the run's cost is stored as unknown. */
   usage?: RunUsage | null | undefined;
   quotaDelta?: QuotaDelta | null | undefined;

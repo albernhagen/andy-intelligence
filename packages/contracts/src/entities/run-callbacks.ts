@@ -18,6 +18,7 @@ import { ScorerSampling } from "./scorers";
 export const RunContextResponse = z.object({
   runId: z.string().min(1),
   step: RunStep,
+  /** AI-1420: the full model id a family name (`opus`) stands for now, from the model catalog. */
   model: z.string().min(1),
   maxTurns: z.number().int().positive(),
   /** Untrusted ticket text inside: hand it to the agent as data. */
@@ -119,6 +120,12 @@ export const RunReportRequest = z.object({
   tokensIn: z.number().int().nonnegative().nullable(),
   tokensOut: z.number().int().nonnegative().nullable(),
   costUsd: z.number().nonnegative().nullable(),
+  /** AI-1420: the model id Claude Code says it ran; absent when its log names none. */
+  model: z
+    .string()
+    .regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/)
+    .optional()
+    .catch(undefined),
   /** The step's structured result (refine: RefineOutput); the control plane checks it. */
   output: z.unknown().optional(),
   /** Build: the branch and PR the publish step made; checked to be the run's own. */

@@ -94,7 +94,7 @@ describe("Model versions", () => {
   it("GivenNoRefreshYet_ThenEachAliasShowsItsModelAndPrice", async () => {
     const { panel } = await modelsPage(false);
     expect(within(panel).getByText("claude-fable-5-2")).toBeTruthy();
-    expect(within(panel).getByText("claude-opus-5-5")).toBeTruthy();
+    expect(within(panel).getByText("claude-opus-5-6")).toBeTruthy();
     expect(within(panel).getByText(/Last checked: not yet/)).toBeTruthy();
     expect(within(panel).queryByRole("group")).toBeNull();
   });

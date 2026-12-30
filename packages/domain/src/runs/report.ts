@@ -247,7 +247,8 @@ export abstract class RunReports extends RunWatchdog {
     const usage = result.usage ?? null;
     const billing = PROVIDER_BILLING[run.route.provider];
     const rates = costRatesOf(await this.modelCatalog());
-    const cost = runCost(run.route.model, billing, usage, result.costUsd, rates);
+    const modelVersion = result.model ?? run.modelVersion;
+    const cost = runCost(modelVersion ?? run.route.model, billing, usage, result.costUsd, rates);
     let done: Run;
     try {
       done = await this.runs.update(
@@ -263,6 +264,7 @@ export abstract class RunReports extends RunWatchdog {
           tokensIn: result.tokensIn,
           tokensOut: result.tokensOut,
           ...cost,
+          modelVersion,
           usage,
           quotaDelta: result.quotaDelta ?? null,
           // AI-1195 (ADR-0530): where the checkout started, so the task can become an eval case.
@@ -428,8 +430,9 @@ export abstract class RunReports extends RunWatchdog {
         : null;
     const usage = result.usage ?? null;
     const rates = costRatesOf(await this.modelCatalog());
+    const modelVersion = result.model ?? run.modelVersion;
     const cost = runCost(
-      run.route.model,
+      modelVersion ?? run.route.model,
       PROVIDER_BILLING[run.route.provider],
       usage,
       result.costUsd,
@@ -453,6 +456,7 @@ export abstract class RunReports extends RunWatchdog {
           tokensIn: result.tokensIn,
           tokensOut: result.tokensOut,
           ...cost,
+          modelVersion,
           usage,
           quotaDelta: result.quotaDelta ?? null,
         },

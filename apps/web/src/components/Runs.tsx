@@ -100,7 +100,7 @@ export function RunItem({
         >
           Agent task · {run.step}
         </Link>
-        <span className="text-muted-foreground">{run.route.model}</span>
+        <span className="text-muted-foreground">{run.modelVersion ?? run.route.model}</span>
         {run.retryOf && <span className="text-muted-foreground">retry {run.attempt}</span>}
         {created && <Time label="started" iso={created} />}
         {run.endedAt && <Time label="ended" iso={run.endedAt} />}

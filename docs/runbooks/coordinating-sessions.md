@@ -23,7 +23,7 @@ A new session gets the MCP connector's current tools. A long-lived one keeps the
 | Setting                                    | Value                                                                                             |
 | ------------------------------------------ | ------------------------------------------------------------------------------------------------- |
 | Auto-archive sessions when their PR closes | On (Settings → Claude Code). A worker is archived when its PR merges, so its PR must be complete. |
-| Worker model and effort                    | Opus 5.5, medium, for building. Sonnet, low, for upkeep.                                          |
+| Worker model and effort                    | Newest Opus, medium, for building. Sonnet, low, for upkeep.                                       |
 | Auto-fix on the coordinator's own PRs      | On per PR, when Andy says so.                                                                     |
 | Coordinator merges clean PRs               | Only through MCP `merge_pr`, by the project's merge mode (§5, ADR-0124).                          |
 

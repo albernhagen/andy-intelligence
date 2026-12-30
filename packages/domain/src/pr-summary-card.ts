@@ -118,7 +118,7 @@ export interface PrCardInput {
   /** The ticket's agent tasks, newest first (`RunStore.listForTicket`). */
   runs: readonly Pick<
     Run,
-    "step" | "route" | "tier" | "status" | "costUsd" | "costIsEstimate" | "usage"
+    "step" | "route" | "modelVersion" | "tier" | "status" | "costUsd" | "costIsEstimate" | "usage"
   >[];
   /** Absent or null: not read, and the card leaves the row out. */
   code?: NetCodeLines | null;
@@ -269,7 +269,7 @@ export function renderPrCard(input: PrCardInput): string {
   rows.push([
     "Model",
     latest
-      ? `${cell(latest.route.model)} · ${latest.tier ? `${latest.tier} tier` : "pinned model"} · latest agent task: ${latest.step}`
+      ? `${cell(latest.modelVersion ?? latest.route.model)} · ${latest.tier ? `${latest.tier} tier` : "pinned model"} · latest agent task: ${latest.step}`
       : "No agent task yet: written in a session or by hand",
   ]);
 
@@ -335,7 +335,7 @@ export function renderPrCard(input: PrCardInput): string {
         const c =
           r.costUsd === null ? "unknown" : `${usd(r.costUsd)}${r.costIsEstimate ? " (est.)" : ""}`;
         lines.push(
-          `| ${r.step} | ${cell(r.route.model)} | ${r.tier ?? "pinned"} | ${r.status} | ${c} |`,
+          `| ${r.step} | ${cell(r.modelVersion ?? r.route.model)} | ${r.tier ?? "pinned"} | ${r.status} | ${c} |`,
         );
       }
       if (runs.length > shownRuns.length) {

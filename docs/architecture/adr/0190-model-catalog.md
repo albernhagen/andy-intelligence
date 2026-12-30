@@ -1,6 +1,6 @@
 ---
 title: A stored model catalog keeps the model aliases on each family's newest version, refreshed weekly from the providers' model lists
-status: accepted, amended by 0642 (copied prices need no confirmation)
+status: accepted, amended by 0642 (copied prices need no confirmation) and 0692 (agents get the full model id)
 date: 2026-12-02
 ---
 

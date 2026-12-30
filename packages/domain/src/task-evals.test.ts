@@ -468,7 +468,7 @@ describe("TaskEvalService", () => {
         knownGoodSha: sha("b"),
         hiddenTests: ["packages/domain/src/cost.test.ts"],
         criteria: ["The ticket page shall show its cost."],
-        judgeModel: expect.any(String),
+        judgeModel: expect.stringMatching(/^claude-haiku-/),
       },
     });
     expect(context.checks?.length).toBeGreaterThan(0);

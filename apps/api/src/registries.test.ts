@@ -134,7 +134,8 @@ describe("code registries (AI-145)", () => {
   it("GivenEveryFeatureOn_WhenEachPublicRouteIsCalledWithoutCredentials_ThenItIsRefused", async () => {
     // Public routes skip the /api sign-in, so each must refuse an anonymous caller itself:
     // 401, or 503 while its secret isn't configured (the webhook without the GitHub App's).
-    const open = new Set(["/health", "/config.json"]);
+    // /models/current is open on purpose: public model names, nothing read (AI-1420, R-AI-1420).
+    const open = new Set(["/health", "/config.json", "/models/current"]);
     const { routes } = await registrySnapshot();
     const { app } = fullApp();
     const publicHandlers = [
