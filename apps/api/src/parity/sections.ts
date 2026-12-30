@@ -1,11 +1,10 @@
-import type { ParityEntry } from "./parity";
+import type { ParityEntry } from "./types";
+import { P } from "./paths";
 
 /**
- * The Product and Architecture pages' entries of the parity registry (`parity.ts`, AI-300): the
+ * The Product and Architecture pages' entries of the parity registry (`../parity.ts`, AI-300): the
  * section read (AI-738), edits in place (AI-740) and Ask for changes (AI-742).
  */
-
-const P = "/api/projects/:projectId";
 
 export const SECTION_PARITY: readonly ParityEntry[] = [
   {
