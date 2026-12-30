@@ -182,6 +182,14 @@ describe("answersChoice", () => {
       act: false,
       why: "no_cost_rating",
     });
+    // The recommendation names its option; case and spaces don't matter.
+    const spaced = {
+      ...decision("Keep four lines"),
+      recommendation: { answer: " keep four lines", reason: "x" },
+    };
+    expect(answersChoice(ticket, answerItems(ticket, [spaced]), ctx())).toMatchObject({
+      act: true,
+    });
     const security = { ...decision("Keep four lines"), text: "Drop the security review step?" };
     expect(answersChoice(ticket, answerItems(ticket, [security]), ctx())).toEqual({
       act: false,

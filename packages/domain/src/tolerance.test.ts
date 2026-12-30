@@ -144,6 +144,11 @@ describe("answerHold: live MEDI wordings (AI-1410)", () => {
       "Must they merge by hand?",
       "Once it has merged, turn on auto-merge?",
       "Should the agents' PRs merge on their own?",
+      // Adversarial review of PR 1288.
+      "Should the agent PRs merge?",
+      "Should the PRs merge before Andy has looked?",
+      "Should the agent PRs merge first?",
+      "Should they merge before Andy looks?",
     ]) {
       expect(answerHold("direction", text)).toBe("sensitive_answer");
     }
@@ -180,6 +185,12 @@ describe("answerHold: live MEDI wordings (AI-1410)", () => {
       // Security review of PR 1288: a bare "only" or "cap" shows nothing about the amount.
       ["Buy the extra capacity?", "Buy the extra capacity, only for the pilot"],
       ["Raise the request cap?", "Cap it higher"],
+      // Adversarial review of PR 1288: money the dollar reader can't size holds it.
+      ["Add a $1k a month monitoring plan?", "Cap at 10 a day"],
+      ["Spend up to $1M on compute?", "Cap at 10 a day"],
+      ["Spend $1 million on compute?", "Cap at 10 a day"],
+      ["Spend 500 dollars a month on logs?", "Cap at 10 a day"],
+      ["Run it in Europe at €0.50 a month?", "Cap at 10 a day"],
     ] as const) {
       expect(answerHold("spend", q(question, answer), answer)).toBe("costly_answer");
     }

@@ -82,7 +82,8 @@ export function answerItems(
   const assumptions = ticket.refineAssumptions ?? [];
   const asked = open.map<AnswerItem>((q) => {
     const answer = q.recommendation?.answer ?? q.suggestedAnswer ?? null;
-    const chosen = q.choices?.find((c) => c.label === answer);
+    const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+    const chosen = answer ? q.choices?.find((c) => same(c.label, answer)) : undefined;
     return {
       kind: "question",
       id: q.id,

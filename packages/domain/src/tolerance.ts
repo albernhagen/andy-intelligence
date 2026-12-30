@@ -69,8 +69,9 @@ const ORDERING = new RegExp(
     // AI-1410: "wait for it to merge", "once PR #545 (…) has merged", "before it merges".
     String.raw`\b(?:wait|block|hold)\w*\s+(?:for|on|until)\s+${REF}\b${PAREN}\s+${MERGES}${ENDS_AND}`,
     String.raw`\b(?:until|once|after|before)\s+${REF}\b${PAREN}\s+${MERGES}${ENDS_AND}`,
-    // AI-1410: "must they merge first?"
-    String.raw`\b(?:must|should|do|does|will)\s+${REF}\b${PAREN}\s+merge${ENDS}`,
+    // AI-1410: "must they merge first?" Only "first", and only a key, PR number or pronoun, so
+    // "Should the agent PRs merge?" or "… merge before Andy looks?" still hold (PR 1288 review).
+    String.raw`\b(?:must|should|do|does|will)\s+(?:${KEY}|PR\s*#?\d+|#\d+|it|they|those|these)\b${PAREN}\s+merge\s+first\b`,
   ].join("|"),
   "gi",
 );
@@ -115,6 +116,12 @@ const ASKS_ANDY = [
  */
 const SMALL_DOLLARS = 1;
 const DOLLARS = /\$\s?(\d[\d,]*(?:\.\d+)?)/g;
+/**
+ * Money the dollar reader can't size exactly (PR 1288 review): "$1k", "$1 million", "500 dollars",
+ * "20 USD", any euro or pound sign. Any of these holds the question.
+ */
+const UNREAD_MONEY =
+  /\$\s?\d[\d,]*(?:\.\d+)?\s*(?:k|m|mm|b|bn|thousand|million|billion)\b|\b\d[\d,]*(?:\.\d+)?\s*(?:k|m|b|thousand|million|billion)?\s*(?:dollars?|bucks|usd|eur|euros?|pounds?|gbp)\b|[€£¥]/i;
 const BIG_SPEND =
   /\b(?:paid\s+(?:plans?|tiers?|use|versions?|accounts?|seats?)|upgrade\w*|subscriptions?|credit\s+cards?|billing\s+accounts?|new\s+accounts?|per\s+seat)\b/i;
 const FREE_TIER = /\bfree\s+(?:tier|allowance|quota|plan|usage|limit)\w*/i;
@@ -125,7 +132,7 @@ const CAPS_SPEND =
 const SPEND_WORDS = /\b(?:spend\w*|budgets?|costs?|pric\w*)\b/gi;
 
 export function smallSpend(text: string, answer: string): boolean {
-  if (BIG_SPEND.test(text)) return false;
+  if (BIG_SPEND.test(text) || UNREAD_MONEY.test(text)) return false;
   const dollars = [...text.matchAll(DOLLARS)].map((m) => Number((m[1] ?? "").replace(/,/g, "")));
   if (dollars.some((d) => !(d <= SMALL_DOLLARS))) return false;
   return dollars.length > 0 || FREE_TIER.test(text) || CAPS_SPEND.test(answer);
