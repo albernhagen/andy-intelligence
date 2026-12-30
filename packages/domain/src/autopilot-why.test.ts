@@ -236,6 +236,8 @@ describe("whyYouReason", () => {
       ),
       { ...ctx, refined: new Set(["t1"]) },
     ],
+    // AI-1391: a failed fix task already had the one retry that could help.
+    ["fix_pushed_nothing", card(ticket({ needsYouReason: failed({ step: "fix" }) })), ctx],
     ["no_rule", card(ticket({ needsYouReason: failed({ kind: "task_lost" }) })), ctx],
     ["no_rule", card(ticket({ needsYouReason: null })), ctx],
     // AI-901: a halting blocker is never Autopilot's, even a failed task it would restart.

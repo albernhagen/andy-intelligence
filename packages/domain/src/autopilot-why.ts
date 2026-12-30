@@ -226,6 +226,8 @@ function ticketReason(
   if (r?.kind === "platform_failed" || (r?.kind === "task_failed" && r.failure?.platform)) {
     return "platform_fault";
   }
+  // AI-1391: the fix dispatcher already gave it the one retry that could help.
+  if (r?.kind === "task_failed" && r.step === "fix") return "fix_pushed_nothing";
   const failed = failedTask(ticket as Ticket);
   if (failed) {
     if (ctx.restartedToday.has(ticket.id)) return "restarted_once";

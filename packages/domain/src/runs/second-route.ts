@@ -2,13 +2,17 @@
 import {
   FIX_LIMITS,
   MAX_FIX_RUNS_PER_PR,
+  PR_FIX_EMPTY,
   SyncOutput,
   type QuotaLevel,
   type Run,
+  type RunNeedsYouReason,
   type SyncRunRecord,
 } from "@andy/contracts";
 import { isBranchMovedPush } from "../failure-cause";
+import { behindLeaseWords } from "../file-leases";
 import { fixRunsOf, isReviewFix } from "../fix-cap-note";
+import { noPushRetryWanted, noPushWords } from "../fix-no-push";
 import { mayFix } from "../fix-may-start";
 import { systemReasonOf } from "../needs-you-reason";
 import { isInFlight } from "../dispatch-caps";
@@ -257,6 +261,49 @@ export abstract class RunSecondRoutes extends RunCallbacks {
     } catch (err) {
       log("ERROR", "fix after a sync not flagged", { runId: fix.id, error: String(err) });
     }
+  }
+
+  /**
+   * AI-1391 (ADR-0708): a fix task that pushed nothing for a cause a retry can cure: true when its
+   * PR head is wanted again, so nobody is flagged. The fix dispatcher (`CiFixRuns`) then starts
+   * the one retry, or flags `fix_cap` when the PR's fix tasks are spent. A session's PR stores
+   * nothing (AI-1226): the hourly sweep looks at it. Never throws.
+   */
+  protected async fixAgain(run: Run): Promise<boolean> {
+    const record = run.fixRun;
+    if (!record?.noPush?.retry || !run.ticketId) return false;
+    try {
+      const { buildRunId, headSha, pullRequest } = record;
+      const ticketRuns = await this.runs.listForTicket(run.projectId, run.ticketId);
+      const fixes = fixRunsOf(ticketRuns, buildRunId, buildRunId ? null : pullRequest);
+      if (!noPushRetryWanted(fixes, headSha)) return false;
+      if (!buildRunId) return true;
+      const build = await this.runs.get(buildRunId);
+      if (build?.step !== "build" || build.projectId !== run.projectId) return false;
+      const prFix = { ...PR_FIX_EMPTY, ...build.prFix, wantedHeadSha: headSha, waiting: null };
+      await this.runs.update(build.id, { prFix }, ["succeeded"]);
+      return true;
+    } catch (err) {
+      log("ERROR", "fix that pushed nothing not tried again", {
+        runId: run.id,
+        error: String(err),
+      });
+      return false;
+    }
+  }
+
+  /**
+   * AI-1391: a failed task's stored reason; a fix task that pushed nothing says why, and which
+   * Ready tickets wait on its PR's files.
+   */
+  protected async withNoPush(run: Run, stored: RunNeedsYouReason): Promise<RunNeedsYouReason> {
+    const record = run.fixRun;
+    if (!record?.noPush || !run.ticketId) return stored;
+    const ticket = { projectId: run.projectId, id: run.ticketId };
+    const behind = this.fileLeases
+      ? await behindLeaseWords(this.tracker, this.fileLeases, ticket)
+      : "";
+    return { ...stored, reason: noPushWords(record, record.noPush, behind) };
   }
 
   /** Flags the run's ticket `sync_stopped` with `note`; its action opens the PR (AI-715). */

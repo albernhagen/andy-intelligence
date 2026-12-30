@@ -104,6 +104,21 @@ export const FixOutput = z.strictObject({
 });
 export type FixOutput = z.infer<typeof FixOutput>;
 
+/**
+ * AI-1391 (ADR-0708): why a fix run ended with no new commit on the PR's head. `no_change`: the
+ * agent left no change to push (text only, its own `not_fixed`, or it stopped early).
+ * `push_failed`: there was a change and the executor couldn't or wouldn't push it; `reason` is
+ * the executor's.
+ */
+export const FixNoPush = z.object({
+  cause: z.enum(["no_change", "push_failed"]),
+  /** The executor's or the agent's words: untrusted text, shown as plain text only. */
+  reason: z.string().max(FIX_LIMITS.reason),
+  /** Whether one more fix run on the same head can cure it. */
+  retry: z.boolean(),
+});
+export type FixNoPush = z.infer<typeof FixNoPush>;
+
 /** On a fix run: the PR it fixes and how it ended. */
 export const FixRunRecord = z.object({
   /**
@@ -136,6 +151,10 @@ export const FixRunRecord = z.object({
    * route, before Andy is flagged); absent or null for a fix after the PR's own checks failed.
    */
   afterSync: z.string().min(1).max(64).nullable().optional(),
+  /** AI-1391: why it pushed nothing; absent while it runs, once it pushed, and when it answered. */
+  noPush: FixNoPush.nullable().optional(),
+  /** AI-1391: the fix run on this head that pushed nothing, when this run is its one retry. */
+  afterNoPush: z.string().min(1).max(64).nullable().optional(),
 });
 export type FixRunRecord = z.infer<typeof FixRunRecord>;
 

@@ -14,6 +14,7 @@ import {
   type StartableStep,
   log,
 } from "./shared";
+import { noPushOf } from "../fix-no-push";
 import { limitQueuedText } from "./queued";
 import { handleOf } from "./result-checks";
 import { RunSecondRoutes } from "./second-route";
@@ -110,6 +111,21 @@ export abstract class RunWatchdog extends RunSecondRoutes {
       action.kind === "heal"
         ? "the report never arrived; status taken from GitHub Actions"
         : `the agent task ${action.error}`;
+    const failure =
+      action.kind === "end"
+        ? classifyFailure({
+            step: run.step,
+            error,
+            timedOut: action.error === "passed its deadline",
+          })
+        : null;
+    // AI-1391: a fix task ended here pushed nothing. One cancelled (by hand, or at its deadline)
+    // isn't tried again.
+    const noPush =
+      failure && run.fixRun
+        ? noPushOf({ record: run.fixRun, executorError: null, error, summary: null, failure })
+        : null;
+    const retry = action.kind === "end" && action.status === "failed" && noPush?.retry === true;
     let ended: Run;
     try {
       ended = await this.runs.update(
@@ -119,14 +135,10 @@ export abstract class RunWatchdog extends RunSecondRoutes {
           startedAt: run.startedAt ?? at,
           endedAt: at,
           error,
-          failure:
-            action.kind === "end"
-              ? classifyFailure({
-                  step: run.step,
-                  error,
-                  timedOut: action.error === "passed its deadline",
-                })
-              : null,
+          failure,
+          ...(noPush && run.fixRun
+            ? { fixRun: { ...run.fixRun, noPush: { ...noPush, retry } } }
+            : {}),
         },
         ACTIVE_RUN_STATUSES,
       );
@@ -209,8 +221,9 @@ export abstract class RunWatchdog extends RunSecondRoutes {
       second = again;
       why += again || "; update-from-main tasks aren't retried";
     } else if (run.step === "fix") {
-      // No retry (ADR-0178): each fix task counts against the PR's cap of fix tasks.
-      why += "; fix tasks aren't retried";
+      // AI-1391 (ADR-0708): one more on the head when a retry can cure it, within the PR's cap.
+      if (await this.fixAgain(run)) return "retried";
+      why += "; another fix task wouldn't help, or already ran";
     } else if (run.failure?.platform && PLATFORM_CAUSES.has(run.failure.cause)) {
       // AI-656: an executor limit or sandbox block the executor reported repeats on a retry.
       why += "; it isn't retried, since the same refusal would repeat";
@@ -246,11 +259,14 @@ export abstract class RunWatchdog extends RunSecondRoutes {
     }
     if (run.branch) why += `; its branch ${run.branch} is kept`;
     // ADR-0177: the ticket keeps the task's own reason, and whether the platform failed.
-    const stored = needsYouReasonOf(
+    const stored = await this.withNoPush(
       run,
-      platformFailure ? "platform_failed" : "task_failed",
-      second ? `${run.error ?? ""}${second}` : (run.error ?? run.summary),
-      this.now(),
+      needsYouReasonOf(
+        run,
+        platformFailure ? "platform_failed" : "task_failed",
+        second ? `${run.error ?? ""}${second}` : (run.error ?? run.summary),
+        this.now(),
+      ),
     );
     // AI-653: an executor limit or sandbox block the executor reported is the platform's fault,
     // though the agent may have run; only `platformFailure` means it never did.
