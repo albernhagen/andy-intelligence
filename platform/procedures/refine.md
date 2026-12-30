@@ -14,11 +14,11 @@ Sources: [`refine-sources.md`](refine-sources.md).
 
 ## What to check (the Definition of Ready)
 
-1. **Type**: `feature` (new or changed behaviour), `bug` (wrong behaviour), `chore` (no user-visible change), `spike` (findings, no code) or `epic` (a container that never runs).
-2. **Intent**: the problem and who has it. For a bug: steps to reproduce and the actual behaviour.
-3. **Acceptance criteria**, testable, covering failure cases (errors, limits, retries). Feature: EARS form ("WHEN … the API shall …"). Rewrite a feature's non-EARS criteria into EARS, same meaning (AI-818); if one can't, ask. Return all, in order. Bug: the expected behaviour. Chore: a "done when" checklist. Spike: what its findings answer.
+1. **Type**: `feature` (new or changed behaviour), `bug` (wrong behaviour), `chore` (no user-visible change), `spike` (findings, no code) or `epic`.
+2. **Intent**: the problem and who has it. Bug: steps to reproduce, actual behaviour.
+3. **Acceptance criteria**, testable, covering failure cases (errors, limits, retries). Feature: EARS form ("WHEN … the API shall …"). Rewrite non-EARS ones into EARS, same meaning (AI-818); if one can't, ask. Return all, in order. Bug: the expected behaviour. Chore: a "done when" checklist. Spike: what its findings answer.
 4. **Size** S, M or L with a one-line reason, always, fitting the files it changes. Spike: the timebox.
-5. **Scope**: `outOfScope` (must not change) and `touches` (areas or path globs it edits, owner-merge files too: AI-1035).
+5. **Scope**: `outOfScope` (must not change) and `touches` (areas or path globs it edits, owner-merge files too: AI-1035). Avoid `<shared-files>` files (recent builds' most-named: tickets sharing one can't build side by side) where you can; needing one over 5 builds named: say so in `summary`, proposing a ticket that splits it.
 6. **Dependencies**: tickets or changes needed first.
 7. **Assumptions**: anything you would have to guess.
 8. **Scores** by the rubric below; never block Ready.
@@ -43,7 +43,7 @@ Pick one:
 
 - `ready`: buildable. List its gaps.
 - `send_back`: too vague to build; `reason` says what's missing; nothing else applies.
-- `split`: too big or over 200 files (publish cap); `children` (≤5) join Up next (Ideas if agent-made); `reason` says why.
+- `split`: too big or over 200 files (publish cap); `children` (≤5) join Up next; `reason` says why.
 
 ## Splitting an epic
 
@@ -76,7 +76,7 @@ Each gap must stand alone:
 
 No `?`, no context or an option without a consequence fails the result.
 
-Good: "Should agent evals (AI-6: Agent evals v1) bill Andy's Claude subscription or an API key?" Options: Subscription (uses the weekly quota), API key (about $2 a run). Recommendation: Subscription, no new bill.
+Good: "Should agent evals (AI-6: Agent evals v1) bill Andy's subscription or an API key?"
 
 ## Re-refine
 

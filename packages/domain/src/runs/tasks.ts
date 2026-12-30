@@ -308,7 +308,9 @@ export abstract class RunAgentTasks extends RunQueuedStarts {
     }
     const repo = project.repos[0];
     if (!repo) throw new DomainError("invalid_repo", `project ${project.key} has no repo`);
-    const { epic, prompt } = await this.epicTasks.prepareTask(project, epicRef, repo);
+    const { epic, prompt: epicPrompt } = await this.epicTasks.prepareTask(project, epicRef, repo);
+    // AI-1401: the project's most-shared files, after the epic data (the prefix still caches).
+    const prompt = [epicPrompt, ...(await this.sharedFilesBlock(projectId))].join("\n");
     const drafts = (await this.runs.listForTicket(projectId, epic.id)).filter(
       (r) => r.step === "plan-epic",
     );

@@ -171,7 +171,9 @@ export abstract class RunTicketChecks extends RunDispatch {
           await this.tracker.listQuestions({ ticketId: ticket.parentId, status: "answered" }),
         )
       : [];
-    return refinePrompt(ticket, repo, questions, epicAnswers, previousAttempt(previousRun));
+    const prompt = refinePrompt(ticket, repo, questions, epicAnswers, previousAttempt(previousRun));
+    // AI-1401: after the ticket data, so the fixed prefix still caches (ADR-0046).
+    return [prompt, ...(await this.sharedFilesBlock(ticket.projectId))].join("\n");
   }
 
   /**
