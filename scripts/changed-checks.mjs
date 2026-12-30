@@ -418,10 +418,11 @@ export function blockedRead(output, root, open = openWithoutWaiting) {
 /** A line reporting that a read was refused, in the words Node, Go, Python and shells use. */
 const PERMISSION_ERROR = /\b(?:EACCES|EPERM)\b|permission denied|operation not permitted/i;
 
-/** Opens and closes a path; a named pipe or socket is skipped, since opening one can block. */
+/**
+ * Opens and closes a path without waiting: O_NONBLOCK makes opening a named pipe with no writer
+ * return at once (a socket fails with ENXIO), so no check-then-open race is needed.
+ */
 function openWithoutWaiting(p) {
-  const stat = lstatSync(p);
-  if (stat.isFIFO() || stat.isSocket()) return;
   closeSync(openSync(p, constants.O_RDONLY | constants.O_NONBLOCK));
 }
 
