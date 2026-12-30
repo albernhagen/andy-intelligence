@@ -83,7 +83,7 @@ describe("sandbox check run", () => {
   });
 
   it("GivenNoToolCallOrTwoBashCalls_WhenChecked_ThenItFails", () => {
-    expect(checkRunProblem([done], COMMAND)).toBe("the check made 0 Bash calls, not 1");
+    expect(checkRunProblem([done], COMMAND)).toMatch(/^the check made 0 Bash calls, not 1 \(/);
     const twice = [
       use("Bash", { command: COMMAND }),
       result(),
@@ -505,5 +505,34 @@ describe("git tampering with claude-code-action's own writes", () => {
     writeFileSync(join(c.live, "commondir"), "/tmp/agent/evil\n");
     writeFileSync(join(c.live, "hooks", "post-checkout"), "#!/bin/sh\n");
     expect(describeTampering(c)).toEqual(["commondir", "hooks (post-checkout)"]);
+  });
+});
+
+describe("sandbox check run: no Bash call", () => {
+  it("GivenTheModelRepliedWithoutCallingBash_WhenChecked_ThenTheReasonQuotesTheReplyAndSaysItIsThePlatform", () => {
+    const reply = {
+      type: "assistant",
+      message: { content: [{ type: "text", text: "I can't run that command." }] },
+    };
+    const problem = checkRunProblem([reply, done], COMMAND);
+    expect(problem).toContain("the check made 0 Bash calls, not 1");
+    expect(problem).toContain('the model replied: "I can\'t run that command."');
+    expect(problem).toContain("not caused by the ticket");
+  });
+
+  it("GivenTheRunEndedWithAnErrorAndNoReply_WhenChecked_ThenTheReasonNamesTheSubtype", () => {
+    const ended = { type: "result", subtype: "error_max_turns", is_error: true };
+    expect(checkRunProblem([ended], COMMAND)).toContain("the run ended with error_max_turns");
+  });
+
+  it("GivenAReplyAndAnErroredRun_WhenChecked_ThenTheReasonNamesBoth", () => {
+    const reply = {
+      type: "assistant",
+      message: { content: [{ type: "text", text: "Running it now." }] },
+    };
+    const ended = { type: "result", subtype: "error_max_turns", is_error: true };
+    expect(checkRunProblem([reply, ended], COMMAND)).toContain(
+      'the run ended with error_max_turns after the model replied: "Running it now."',
+    );
   });
 });
