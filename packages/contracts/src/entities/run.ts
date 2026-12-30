@@ -5,7 +5,7 @@ import { runInFlightFields } from "./in-flight";
 import { runFixFields } from "./ci-fix";
 import { runSyncFields } from "./sync";
 import { BLOCKER_LIMITS, RunBlocker } from "./blockers";
-import { PACKAGE_LIMITS, PackageName } from "./packages";
+import { PACKAGE_LIMITS, PackageName, runPackageFields } from "./packages";
 import { runIdeaFields } from "./ideate";
 import { runVerifyFields } from "./verify";
 import { runPreviewCheckFields } from "./preview-check";
@@ -175,8 +175,8 @@ export const Run = z.object({
   /** Tooling or dependency files the build's change touches, flagged on its PR (ADR-0063). */
   toolingFiles: z.array(z.string().max(300)).max(50).default([]),
   /**
-   * AI-386: packages a build stopped for, needing them installed; the ticket is flagged
-   * Needs-you with them (AI-769: no plan step names them any more).
+   * AI-386: packages a build stopped for, needing them installed. AI-1437 (ADR-0707): the
+   * platform adds them and starts the build again once; else the ticket is flagged Needs-you.
    */
   neededPackages: z.array(PackageName).max(PACKAGE_LIMITS.maxPackages).default([]),
   /** When the run's one repo token was issued to its publish job; null until then. */
@@ -214,6 +214,7 @@ export const Run = z.object({
   ...runImproveFields,
   ...runInFlightFields,
   ...runMilestoneFields,
+  ...runPackageFields,
   ...runPreviewCheckFields,
   ...runRouteFields,
   ...runScorerFields,

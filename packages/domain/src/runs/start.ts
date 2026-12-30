@@ -33,9 +33,11 @@ import {
   skippedNote,
   type RouteFallback,
   routeSkips,
+  listedBefore,
   log,
   type StartOutcome,
 } from "./shared";
+import { startDeadline } from "./build-packages";
 import { RunTicketChecks } from "./ticket-checks";
 
 /** Starting refine, build, sync and fix runs on a ticket. */
@@ -185,6 +187,7 @@ export abstract class RunStarts extends RunTicketChecks {
       startable === "build"
         ? (retryOf?.reservedAdr ?? (await this.reserveAdr(projectId, repo)))
         : null;
+    const packages = await this.packagesFor(projectId, ticketId, startable);
     const prompt = await this.promptFor(
       startable,
       ticket,
@@ -195,6 +198,7 @@ export abstract class RunStarts extends RunTicketChecks {
       // AI-673: an automatic retry's failed run, else the step's latest task if it failed (Andy's
       // start or the dispatcher's after a flag), so no start repeats a failure blind.
       retryOf ?? (await this.lastFailed(projectId, ticketId, startable)),
+      packages,
     );
     const run = await this.runs.create({
       projectId,
@@ -203,13 +207,14 @@ export abstract class RunStarts extends RunTicketChecks {
       route: resolved.route,
       routeSkips: routeSkips(resolved),
       tier: startable === "refine" ? null : resolved.tier,
-      deadline: new Date(this.now().getTime() + limits.timeoutMinutes * 60_000).toISOString(),
+      deadline: startDeadline(this.now(), limits.timeoutMinutes, packages),
       prompt,
       maxTurns: limits.maxTurns,
       attempt: retryOf ? retryOf.attempt + 1 : 1,
       retryOf: retryOf?.id ?? null,
       touches,
       reservedAdr,
+      packages,
     });
 
     // Check again now that this run exists: two concurrent starts both pass the first check,
@@ -225,13 +230,7 @@ export abstract class RunStarts extends RunTicketChecks {
         .some((r) => r.id === run.id) &&
       inProject.find((r) => r.ticketId === ticketId)?.id === run.id;
     // ADR-0080: the overlap check, repeated against the runs that got in first.
-    const older = inProject.slice(
-      0,
-      Math.max(
-        0,
-        inProject.findIndex((r) => r.id === run.id),
-      ),
-    );
+    const older = listedBefore(inProject, run.id);
     const overlapped =
       opts.avoidOverlap === true &&
       run.step === "build" &&

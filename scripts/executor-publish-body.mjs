@@ -265,6 +265,28 @@ function keptNotice(kept) {
   ];
 }
 
+const inline = (text) => neutralize(text).replace(/`/g, "'").replace(/\s+/g, " ").trim();
+
+/**
+ * AI-1437 (ADR-0707): the notice that a build's PR adds npm packages, so only Andy merges it: each
+ * package, where it goes, the script that came with it and why it is needed (agent text, kept on
+ * one line). None: no lines.
+ */
+function packagesNotice(packages) {
+  if (packages.length === 0) return [];
+  return [
+    "> **Only Andy merges this PR: it adds npm packages (ADR-0707).** The platform's package job added them, not the agent. New packages:",
+    ...packages.map((p) => {
+      const place = p.workspace === "." ? "the root" : `\`${inline(p.workspace)}\``;
+      const script = p.script
+        ? ` Adds the script \`${inline(p.script.name)}\`: \`${inline(p.script.command)}\`.`
+        : "";
+      return `> - \`${inline(p.name)}\` (${p.kind}, in ${place}): ${inline(p.why)}${script}`;
+    }),
+    "",
+  ];
+}
+
 /**
  * AI-1281 (ADR-0643): the notice that publish held a build's workflow files because the GitHub App
  * lacks workflows write: the PR is incomplete until Andy accepts it and the build runs again.
@@ -302,6 +324,7 @@ export function pullRequest({
   tooling = [],
   kept = [],
   held = { files: [], acceptUrl: null },
+  packages = [],
 }) {
   const title = `${ticketKey}: ${ticketTitle}`.replace(/[\r\n]+/g, " ").slice(0, 250);
   const output = hasBuildShape(report?.output) ? report.output : null;
@@ -310,6 +333,7 @@ export function pullRequest({
     `${controlPlaneUrl}/p/${projectId}/t/${ticketKey}`,
     "",
     ...heldNotice(held),
+    ...packagesNotice(packages),
     ...keptNotice(kept),
     ...(tooling.length > 0
       ? [

@@ -409,6 +409,36 @@ describe("InboxPage", () => {
     expect(detail.textContent).toContain("manual mode");
   });
 
+  // AI-1437: the merge card names each package a build's PR adds and why it is needed.
+  it("GivenAPrThatAddsPackages_WhenPicked_ThenTheCardNamesEachWithWhyAndItsScript", () => {
+    const merges = data.waitingMerges.merges;
+    const script = { name: "e2e", command: "playwright test" };
+    const newPackages = [
+      {
+        name: "@playwright/test",
+        kind: "dev" as const,
+        workspace: "apps/web",
+        why: "Runs <b>it</b>.",
+        script,
+      },
+      { name: "zod", kind: "runtime" as const, workspace: ".", why: "Parses input.", script: null },
+    ];
+    data.waitingMerges.merges = [{ ...merge("ai", "AI-9"), newPackages }];
+    try {
+      render(<InboxPage />);
+    } finally {
+      data.waitingMerges.merges = merges;
+    }
+    const detail = screen.getByRole("article", { name: "AI-9: AI-9 title" });
+    const list = within(detail).getByRole("region", { name: "New npm packages" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(2);
+    expect(list.textContent).toContain("@playwright/test dev, apps/web");
+    expect(list.textContent).toContain("Runs <b>it</b>.");
+    expect(list.textContent).toContain("Adds the script e2e: playwright test");
+    expect(list.textContent).toContain("zod runtime, repo root");
+    expect(list.querySelector("b")).toBeNull();
+  });
+
   // AI-872: a green PR the merge check holds for a protected path is a To merge row, files named.
   it("GivenAPrHeldForAProtectedPath_WhenRendered_ThenItIsUnderToMergeWithItsFiles", () => {
     const merges = data.waitingMerges.merges;

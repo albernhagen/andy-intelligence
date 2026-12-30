@@ -5,6 +5,7 @@ import {
   WAITING_MERGES_MAX,
   type MergeEvidence,
   type MergeWaitReason,
+  type Run,
   type RunPatch,
   type Ticket,
   emptyMergeQueue,
@@ -56,6 +57,7 @@ describe("waiting merges", () => {
     reasons: MergeWaitReason[],
     patch: RunPatch = {},
     projectId = "ai",
+    packages: Run["packages"] = [],
   ): Promise<Ticket> {
     const t = await tracker.createTicket(projectId, { title, type: "chore" }, "andy");
     await tracker.updateTicket(
@@ -73,6 +75,7 @@ describe("waiting merges", () => {
       deadline: null,
       prompt: null,
       maxTurns: null,
+      packages,
     });
     await runs.update(
       run.id,
@@ -112,6 +115,7 @@ describe("waiting merges", () => {
         queue: null,
         evidence: null,
         protectedFiles: [],
+        newPackages: [],
         protectedAsk: { groups: [], more: 0 },
       },
     ]);
@@ -130,6 +134,23 @@ describe("waiting merges", () => {
       ["workflow", [".github/x.yml"]],
       ["infra", ["infra/a.tf"]],
     ]);
+  });
+
+  // AI-1437: only the packages whose package.json the PR changes; one already there added nothing.
+  it("GivenARunThatWasGivenPackages_WhenRead_ThenTheMergeNamesThoseItsPrAddsWithWhy", async () => {
+    const pkg = (name: string, workspace: string) => ({
+      name,
+      kind: "dev" as const,
+      workspace,
+      why: `Needs ${name}.`,
+      script: null,
+    });
+    const web = pkg("@playwright/test", "apps/web");
+    const toolingFiles = ["apps/web/package.json", "pnpm-lock.yaml"];
+    const packages = [web, pkg("zod", ".")];
+    await inReview("Browser tests", ["kept_path"], { toolingFiles }, "ai", packages);
+
+    expect((await reader.read()).merges.map((m) => m.newPackages)).toEqual([[web]]);
   });
 
   it("GivenAPrInItsRepoMergeQueue_WhenRead_ThenItShowsItsPlaceAndWhatTheQueueWaitsFor", async () => {

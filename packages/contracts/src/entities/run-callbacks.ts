@@ -4,6 +4,7 @@ import { Effort, RunStep } from "./common";
 import { CheckCommand, CheckCommands } from "./check-commands";
 import { JUDGE_MODEL_ID, TaskEvalReviewAgent } from "./task-evals";
 import { VerifyTarget } from "./verify";
+import { PlanPackages } from "./packages";
 import { PreviewCheckTarget } from "./preview-check";
 import { deniedEditsOf } from "./blockers";
 import { ScorerSampling } from "./scorers";
@@ -55,6 +56,11 @@ export const RunContextResponse = z.object({
    * absent for every other step.
    */
   e2eCommand: CheckCommand.optional(),
+  /**
+   * AI-1437 (ADR-0707): a build's packages for the executor's trusted package job, which checks
+   * them again and adds them before the agent starts. Absent or empty: the job is skipped.
+   */
+  packages: PlanPackages.optional(),
   /** AI-675: the route's effort level, passed to Claude Code as `--effort`; null or absent: none. */
   effort: Effort.nullable().optional(),
   /**

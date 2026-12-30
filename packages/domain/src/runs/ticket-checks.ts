@@ -1,6 +1,7 @@
 // Part of the run service (AI-727: split from runs.ts).
 import {
   RUN_PROMPT_MAX,
+  type PlanPackage,
   type Project,
   type Question,
   type Run,
@@ -29,6 +30,7 @@ import {
   log,
   TASK_REPLACED_CAUSES,
 } from "./shared";
+import { packagesForStart } from "./build-packages";
 import { refinePrompt } from "./refine-prompt";
 import { freshBuildContext } from "../fresh-build-marks";
 import {
@@ -62,6 +64,18 @@ export abstract class RunTicketChecks extends RunDispatch {
     }
   }
 
+  /** AI-1437 (ADR-0707): the npm packages the package job adds before a build's agent, if any. */
+  protected async packagesFor(
+    projectId: string,
+    ticketId: string,
+    step: StartableStep,
+  ): Promise<PlanPackage[]> {
+    if (step !== "build") return [];
+    // Newest first, as the store lists them.
+    const [latest] = await this.runs.listForTicket(projectId, ticketId, "build");
+    return packagesForStart(latest);
+  }
+
   protected async promptFor(
     step: StartableStep,
     ticket: Ticket,
@@ -71,6 +85,8 @@ export abstract class RunTicketChecks extends RunDispatch {
     checks: readonly string[],
     /** AI-673: the failed attempt this start follows, if any. */
     previousRun?: Run,
+    /** AI-1437: the npm packages the package job adds before a build's agent starts. */
+    packages: readonly PlanPackage[] = [],
   ): Promise<string> {
     const prompt = await this.basePrompt(
       step,
@@ -80,6 +96,7 @@ export abstract class RunTicketChecks extends RunDispatch {
       reservedAdr,
       checks,
       previousRun,
+      packages,
     );
     const brief = briefContext(await this.readBrief(ticket.projectId, repo), step);
     if (brief.length === 0) return prompt;
@@ -150,6 +167,7 @@ export abstract class RunTicketChecks extends RunDispatch {
     reservedAdr: number | null,
     checks: readonly string[],
     previousRun?: Run,
+    packages: readonly PlanPackage[] = [],
   ): Promise<string> {
     if (step === "build") {
       const findings = await this.findingsFor(ticket);
@@ -163,6 +181,7 @@ export abstract class RunTicketChecks extends RunDispatch {
         checks,
         findings.fresh,
         await this.deployContextFor(ticket, repo, findings.deploy),
+        packages,
       );
     }
     // AI-559: the epic's settled decisions apply to its children; refine must not re-ask them.

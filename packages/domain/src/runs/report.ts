@@ -18,7 +18,7 @@ import {
 import { fileHandOffs } from "./hand-offs";
 import { stopCancelledBuild } from "./hand-cancel";
 import { needsYouReasonOf } from "../needs-you-reason";
-import { classifyFailure } from "../failure-cause";
+import { classifyFailure, isPackagesRefusal } from "../failure-cause";
 import { fixingSyncComment } from "./second-route";
 import { isPlatformStop, platformStopComment, retriesOnItsOwn } from "../platform-stops";
 import { mergedPrSentence } from "../conflict-source";
@@ -35,13 +35,13 @@ import {
   syncComment,
   type BuildRecord,
 } from "./result-checks";
-import { RunWatchdog } from "./watchdog";
+import { RunPackageStarts } from "./package-starts";
 import { scorerGradesOf } from "./scorer-sampling";
 import { evalOutputProblem, refineReadyProblem } from "../task-eval-runs";
 import { gradeReviewFindings } from "../task-eval-reviews";
 
 /** Recording a run's result when it reports back, and what each step's result changes. */
-export abstract class RunReports extends RunWatchdog {
+export abstract class RunReports extends RunPackageStarts {
   /**
    * Records the run's result once; a replayed or late report is a no-op ("duplicate"). The
    * summary goes on the ticket as a comment by `agent:<runId>`.
@@ -319,6 +319,9 @@ export abstract class RunReports extends RunWatchdog {
       synced?.outcome === "checks_failed" && !onItsOwn
         ? await this.fixAfterSync(done, synced, result.output)
         : "";
+    // AI-1437 (ADR-0707): a build that stopped for npm packages starts again once, with them.
+    const added =
+      built && built.neededPackages.length > 0 ? await this.startWithPackages(done) : null;
     if (done.ticketId && !shown) {
       const asks = asked > 0 ? `\n\nAsked ${asked} question(s): answer them in Needs you.` : "";
       const pr = built?.pullRequest ? `\n\nPull request: ${built.pullRequest}` : "";
@@ -327,10 +330,7 @@ export abstract class RunReports extends RunWatchdog {
           ? `\n\nChanges tooling or dependency files (review before running the branch locally): ${built.toolingFiles.join(", ")}`
           : "";
       const kept = status === "failed" && built?.branch ? `\n\nBranch kept: ${built.branch}` : "";
-      const needs =
-        built && built.neededPackages.length > 0
-          ? `\n\nNeeds you: the build needs packages the repo doesn't have: ${built.neededPackages.join(", ")}. Add them to the repo in a pull request of your own, then start the build again.`
-          : "";
+      const needs = added ? `\n\n${added.again ? "" : "Needs you: "}${added.note}` : "";
       const syncTooling =
         synced && done.toolingFiles.length > 0
           ? `\n\nThe merge changes tooling or dependency files (the merge check won't merge it on its own): ${done.toolingFiles.join(", ")}`
@@ -354,6 +354,11 @@ export abstract class RunReports extends RunWatchdog {
     // the control plane rejected is flagged at once: retrying the same agent rarely fixes it.
     if (synced && SYNC_STOP_OUTCOMES.includes(synced.outcome!)) {
       await this.stopSyncs(done, synced, onItsOwn ? null : second);
+    } else if (added) {
+      if (!added.again) await this.flagTicket(done, added.note);
+    } else if (done.step === "build" && isPackagesRefusal(done)) {
+      // AI-1437: npm or the package job said no; a retry would ask for the same packages.
+      await this.flagTicket(done, error);
     } else if (result.status === "failed") {
       await this.retryOrFlag(done, "reported a failure", result.platformFailure === true);
     } else if (done.step === "sync" && status === "failed") {
@@ -569,7 +574,6 @@ export abstract class RunReports extends RunWatchdog {
     }
     const neededPackages = parsed.success ? parsed.data.neededPackages : [];
     // AI-386: the build stopped for packages the repo lacks; that, not a missing PR, is why.
-    // AI-769: no plan step installs them any more, so Andy adds them (the flag says which).
     if (neededPackages.length > 0) {
       error = `It stopped: it needs packages the repo doesn't have (${neededPackages.join(", ")}).`;
     }

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { type HeadCheck, Project } from "@andy/contracts";
+import { type HeadCheck, type MergeMode, Project } from "@andy/contracts";
 import { describe, expect, it } from "vitest";
 import {
   TOOLING_GLOBS,
@@ -13,6 +13,7 @@ import {
   withoutAutopilotKept,
 } from "./gate";
 import { KEPT_UNLESS_AUTOPILOT_PATHS } from "./merge-paths";
+import { mergeVerdict } from "./merge-verdict";
 import { revertedPullRequest } from "./gate-service";
 
 const file = (path: string, previousPath: string | null = null) => ({ path, previousPath });
@@ -729,4 +730,37 @@ describe("revertedPullRequest", () => {
     expect(revertedPullRequest({ headRef: "x", bodyFirstLine: "Reverts a/b#41" })).toBe(41);
     expect(revertedPullRequest({ headRef: "x", bodyFirstLine: "Fixes a/b#41" })).toBeNull();
   });
+});
+
+// AI-1437 (ADR-0707): a build that adds an npm package changes a package.json and the lockfile;
+// AI-1372 may narrow when package.json holds a PR, but a new package must keep waiting for Andy.
+describe("a PR that adds an npm package", () => {
+  const items = [file("apps/web/package.json"), file("pnpm-lock.yaml"), file("src/a.ts")];
+
+  it.each<MergeMode>(["manual", "low-risk", "all-clean"])(
+    "GivenANewPackage_WhenTheModeIs_%s_ThenItWaitsForAndyWithAutopilotOnOrOff",
+    (mode) => {
+      for (const autopilot of [true, false]) {
+        const decision = decideGate(facts({ files: { items, complete: true }, autopilot }));
+        expect(decision.wouldAutoMerge).toBe(false);
+        expect(decision.protectedFiles).toContain("apps/web/package.json");
+        const verdict = mergeVerdict(
+          {
+            gateClean: decision.wouldAutoMerge,
+            files: { items, complete: true },
+            labels: [],
+            upToDate: true,
+            conflicts: false,
+            openFindings: 0,
+            readyForReview: true,
+            mainChecks: { state: "passed", failing: [] },
+            headPassesMainRed: false,
+            autopilot,
+          },
+          mode,
+        );
+        expect(verdict.verdict, `${mode} ${autopilot}`).toBe("wait");
+      }
+    },
+  );
 });

@@ -99,7 +99,9 @@ describe("executor: preview-check context (AI-1144)", () => {
       WORKFLOW.indexOf("\n  preview:\n"),
       WORKFLOW.indexOf("\n  publish:\n"),
     );
-    expect(agent).toContain("if: needs.context.outputs.step != 'preview-check'");
+    expect(agent).toMatch(
+      /if: >-\n[^#]*\) &&\n\s+needs\.context\.outputs\.step != 'preview-check'\n\s+runs-on/,
+    );
     expect(agent).not.toContain("id-token: write");
     expect(preview).toContain("if: needs.context.outputs.step == 'preview-check'");
     expect(preview).toContain("environment: preview-check");

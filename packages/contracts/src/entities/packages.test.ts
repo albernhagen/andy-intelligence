@@ -77,3 +77,20 @@ describe("PlanPackages (AI-386)", () => {
     expect(plan.packages).toEqual([]);
   });
 });
+
+describe("PlanPackage script (AI-1437)", () => {
+  const withScript = (name: string, command = "playwright test") =>
+    PlanPackages.safeParse([{ ...pkg("a"), script: { name, command } }]).success;
+
+  it("GivenAPlainScript_WhenParsed_ThenItIsAccepted_AndAMissingOneReadsAsNone", () => {
+    for (const name of ["e2e", "test", "preview", "test:e2e"]) expect(withScript(name)).toBe(true);
+    expect(PlanPackages.parse([pkg("a")])[0]?.script).toBeNull();
+  });
+
+  it("GivenAScriptThePackageManagerRunsOnItsOwnOrShellSyntax_WhenParsed_ThenItIsRejected", () => {
+    for (const name of ["postinstall", "prepare", "pretest", "install", "publish", "E2E", ""])
+      expect(withScript(name), name).toBe(false);
+    for (const command of ["a; b", "a && b", "$(x)", "a > b", ""])
+      expect(withScript("e2e", command), command).toBe(false);
+  });
+});

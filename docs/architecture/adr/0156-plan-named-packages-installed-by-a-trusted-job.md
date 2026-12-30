@@ -1,6 +1,6 @@
 ---
 title: Plan-named packages installed by a trusted job before the build
-status: superseded by 0285 (AI-796 removed the deps job and scripts/executor-deps.mjs; a build that needs packages stops and Andy adds them)
+status: superseded by 0285 (AI-796 removed the deps job and scripts/executor-deps.mjs); 0707 brings the job and its safety rules back without the plan step
 date: 2026-11-25
 amends: 0072 (a build can now get new dependencies), 0050 (a plan names packages), 0063 (agent PRs carry dependency changes)
 ---

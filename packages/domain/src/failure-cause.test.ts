@@ -319,6 +319,28 @@ describe("classifyFailure (AI-653)", () => {
     ).toBe("result_rejected");
   });
 
+  it("AI-1437: npm's answer after the package job's fixed words can't reclassify it", () => {
+    for (const said of [
+      "ERR_PNPM_FETCH_404 Not Found",
+      "HTTP 429 rate limit",
+      "EACCES",
+      "x: protected (y)",
+    ]) {
+      expect(
+        classifyFailure({
+          ...build,
+          error: `Couldn't add the npm packages, so no agent ran: ${said}`,
+        }),
+      ).toMatchObject({ cause: "setup_failed", platform: false });
+    }
+    expect(
+      classifyFailure({
+        ...build,
+        error: "It stopped: it needs packages the repo doesn't have (quota-lib).",
+      }),
+    ).toMatchObject({ cause: "setup_failed", platform: false });
+  });
+
   it("the executor's looser words count: quota and timeouts in its own reason", () => {
     expect(classifyFailure({ ...build, error: "GitHub API rate limit exceeded" }).cause).toBe(
       "quota",

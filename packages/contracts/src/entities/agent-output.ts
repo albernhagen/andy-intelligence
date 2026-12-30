@@ -151,7 +151,7 @@ export const BUILD_LIMITS = {
   checkOutput: 2000,
   /** One release-note field (AI-663); the publish step cuts it to its word cap (ADR-0121). */
   releaseNoteField: 400,
-  /** Packages one ticket's plan may name for the trusted install step (AI-386, ADR-0156). */
+  /** Packages one ticket's builds may add through the trusted package job (AI-1437, ADR-0707). */
   maxPackages: PACKAGE_LIMITS.maxPackages,
   /** The pre-push review's finding counts and the findings it left open (AI-724). */
   maxReviewCount: 100,
@@ -164,7 +164,7 @@ export const BuildPlan = z.strictObject({
   tests: z.array(capped(BUILD_LIMITS.item)).max(BUILD_LIMITS.maxTests),
   riskiestStep: capped(BUILD_LIMITS.item),
   rejectedAlternatives: z.array(capped(BUILD_LIMITS.item)).max(BUILD_LIMITS.maxAlternatives),
-  /** AI-386: packages the work needs; AI-769: nothing installs them, so the build also stops. */
+  /** AI-1437: packages the work needs, with where and why; the build stops for the missing ones. */
   packages: PlanPackages.default([]),
 });
 export type BuildPlan = z.infer<typeof BuildPlan>;
@@ -208,8 +208,8 @@ export const BuildOutput = z.strictObject({
   /** Bug tickets: the test files that fail before the fix; committed first (ADR-0063). */
   failingTestFiles: z.array(capped(BUILD_LIMITS.path)).max(BUILD_LIMITS.maxTests),
   /**
-   * AI-386: packages the build needed that the repo doesn't have; the build stops instead of
-   * working around them and the ticket asks Andy to add them (AI-769: no plan step installs them).
+   * AI-386: packages the build needed that the repo doesn't have, each also in `plan.packages`;
+   * the build stops instead of working around them, and the platform adds them (AI-1437, ADR-0707).
    */
   neededPackages: z.array(PackageName).max(PACKAGE_LIMITS.maxPackages).default([]),
   /**

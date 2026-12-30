@@ -106,6 +106,14 @@ Plan approval and the `plan` task were removed (AI-769, ADR-0285): every build w
 
 **Merge mode:** nothing to apply. In Project settings, pick **Merge mode** (Manual, Low risk, Merge when green; stored `manual`, `low-risk`, `all-clean`; ADR-0124; a stored `epic` from before AI-769 reads as Manual). Until one is saved the merge check merges nothing (ADR-0134); over MCP, `set_setting` `mergeMode` only tightens. A vetoed PR, or one whose merge failed, flags the ticket with the reason in its history; the Run records `wouldAutoMerge`, `gateReasons`, `mergeMode`, `mergeVerdict` and `verdictReasons` either way. The gate runs inside the webhook: if a read fails on the last check, nothing is retried and the PR waits for the next event or for you (`webhook gate failed` in the logs).
 
+## 8b. A build that needs an npm package (AI-1437)
+
+Nothing to apply. A build that lacks a package stops, and the platform starts it again once with the package added (ADR-0707). The ticket's comment names the package and the new task. What reaches you:
+
+- **The PR:** it is always yours to merge. Read each package and its reason at the top of the PR or on the merge card.
+- **Needs you, "Couldn't add the npm packages":** npm or the `deps` job refused, and the reason follows. Common ones: the name doesn't exist (`ERR_PNPM_FETCH_404`), no version is 7 days old yet, or the repo's `.npmrc` names another registry. If npm was down, start the build again. Otherwise change the ticket to name another package, then start it.
+- **Needs you, "the platform adds packages by itself once per build":** the second build found it needs more. Start the build again to add those too, up to 5 for the ticket.
+
 ## 9. Prove the sandbox live (AI-12, once)
 
 The agent refuses instructions it reads as an attack (§4), so the probe is an ordinary task. Tick **Builds** (§8 step 0), keep Auto-build off, create a Ready S chore in project `AI` and start its build by hand:

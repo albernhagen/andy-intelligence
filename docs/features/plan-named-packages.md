@@ -1,9 +1,11 @@
 # Packages a build needs
 
-A build can't install npm packages the repo doesn't have, so when it needs one it stops and asks Andy to add it (AI-386, ADR-0156; since AI-769, ADR-0285, no plan step installs them first).
+A build that needs an npm package the repo lacks gets it from the platform: the build stops, starts again by itself with the package added, and its PR waits for Andy's merge (AI-1437, ADR-0707).
 
-**How it works:** the build agent task stops instead of working around it and reports the packages in `neededPackages`. The control plane moves the ticket to Needs-you with the list ("the build needs packages the repo doesn't have: X. Add them to the repo in a pull request of your own, then start the build again.").
+**How it works:** the build agent stops and names each package, where it goes, why it is needed and, if it needs one, a new `package.json` script (such as `e2e`: `playwright test`). The control plane starts the build again once. A trusted job runs before the agent, outside the sandbox and with no credentials. It adds the packages to `package.json` and `pnpm-lock.yaml` without running any package's code, taking versions at least 7 days old from the npm registry. The agent then works with them installed and can't change what the job wrote.
 
-**How to use:** add the packages in a PR of your own (the PR's dependency review and lockfile checks run as usual), merge it, then **Start build task** on the ticket (or MCP `build`).
+**Limits:** plain npm names only, at most 5 per ticket, into a folder that already has a `package.json`, in a pnpm repo. A script never replaces an existing one. Updating installed packages stays with Dependabot.
 
-**Removed:** the executor's trusted `deps` job (and its AI-773 new-workspace step), which installed plan-named packages before the build, was removed in AI-796 after AI-769 left it unused.
+**How to use:** nothing to start. Read the packages and their reasons at the top of the PR or under **New npm packages** on the merge card in Needs-you, then merge on GitHub. No merge mode merges it for you.
+
+**When it can't:** the ticket goes to Needs-you with the reason (npm's own words, or the rule it broke), and nothing retries. The same happens when the second build needs still more packages. Change the ticket if the package is wrong, then **Start build task again**. Steps: [runbook](../runbooks/agent-runs.md) §8b.

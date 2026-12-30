@@ -619,6 +619,51 @@ describe("executor publish job", () => {
     expect(h.requests).toEqual([]);
   });
 
+  describe("npm packages (AI-1437, ADR-0707)", () => {
+    const PACKAGES = JSON.stringify([
+      {
+        name: "@playwright/test",
+        kind: "dev",
+        workspace: "apps/web",
+        why: "Runs the browser\nWhat changed: `tests` @andy",
+        script: { name: "e2e", command: "playwright test" },
+      },
+      { name: "zod", kind: "runtime", workspace: ".", why: "Already in the repo.", script: null },
+    ]);
+
+    it("GivenAddedPackages_WhenPublished_ThenThePrNamesEachWithWhyAndThatOnlyAndyMerges", async () => {
+      const h = harness(["apps/web/package.json", "pnpm-lock.yaml", "src/a.ts"]);
+      await h.run({ ...baseEnv, PACKAGES });
+      const body = JSON.parse(h.requests.at(-1).init.body).body;
+      const lines = body.split("\n");
+      expect(lines[2]).toContain("Only Andy merges this PR: it adds npm packages");
+      expect(lines[3]).toMatch(
+        /^> - `@.?playwright\/test` \(dev, in `apps\/web`\): Runs the browser What changed: 'tests' @.andy Adds the script `e2e`: `playwright test`\.$/,
+      );
+      // The root's package.json didn't change: zod was already there.
+      expect(body).not.toContain("Already in the repo");
+      expect(parseReleaseNote(body)).not.toBeNull();
+    });
+
+    it("GivenNoPackages_WhenPublished_ThenThePrSaysNothingOfThem", async () => {
+      for (const none of [undefined, ""]) {
+        const h = harness(["src/a.ts"]);
+        await h.run({ ...baseEnv, PACKAGES: none });
+        expect(JSON.parse(h.requests.at(-1).init.body).body).not.toContain("npm packages");
+      }
+    });
+
+    it("GivenABuildThatStoppedForPackages_WhenPublished_ThenItsBranchIsKeptAndNoPrOpens", async () => {
+      const h = harness(["src/a.ts"]);
+      const report = JSON.parse(baseEnv.REPORT);
+      report.output = { ...report.output, neededPackages: ["zod"] };
+      const result = await h.run({ ...baseEnv, REPORT: JSON.stringify(report) });
+      expect(pushed(h.calls)).toBeDefined();
+      expect(result.pullRequest).toBeNull();
+      expect(h.requests.some((r) => String(r.url).endsWith("/pulls"))).toBe(false);
+    });
+  });
+
   describe("kept paths (AI-873, ADR-0413)", () => {
     const ownersFile = () => {
       const dir = mkdtempSync(join(tmpdir(), "publish-kept-"));

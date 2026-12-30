@@ -20,6 +20,8 @@ name: Claude Code executor
 # An eval task (AI-700, ADR-0245) is a build, refine, fix or review (AI-1136) run whose context carries `eval`:
 # the agent job checks out the case's commit (`eval.baseSha`), and `publish` never runs, so it
 # pushes nothing and opens no PR; `report` reports as for any run.
+# A build given npm packages (AI-1437, ADR-0707) first runs `deps`: it adds them outside the sandbox
+# with no credential, and the agent job applies the result before the agent. No packages: skipped.
 # The prompt is ticket text: untrusted data. It travels in env, job outputs and the action's
 # `prompt` input, never inside a `run:` script. So do the ticket title and the agent's output.
 
@@ -85,6 +87,7 @@ jobs:
       preview_check_sa: ${{ steps.context.outputs.preview_check_sa }}
       preview_wif_provider: ${{ steps.context.outputs.preview_wif_provider }}
       checks: ${{ steps.context.outputs.checks }}
+      packages: ${{ steps.context.outputs.packages }}
       eval_sha: ${{ steps.context.outputs.eval_sha }}
       eval_known_good: ${{ steps.context.outputs.eval_known_good }}
       eval_hidden_tests: ${{ steps.context.outputs.eval_hidden_tests }}
@@ -108,6 +111,7 @@ jobs:
           # its preview service and identity, never to what the run context says.
           REPO_VARS: ${{ toJSON(vars) }}
           MAX_PROMPT_CHARS: 200000
+          MAX_PACKAGES: 5 # npm packages per ticket (AI-1437), as PACKAGE_LIMITS
           MAX_CHECKS: 8 # the project's check commands (AI-670, ADR-0240), as CHECK_COMMAND_LIMITS
         run: |
           fail() {
@@ -142,7 +146,7 @@ jobs:
             --argjson summarize_turns "$SUMMARIZE_MAX_TURNS" --argjson verify_turns "$VERIFY_MAX_TURNS" \
             --argjson preview_turns "$PREVIEW_CHECK_MAX_TURNS" \
             --argjson budgetcap "$MAX_BUDGET_USD_CAP" \
-            --argjson max_checks "$MAX_CHECKS" '
+            --argjson max_checks "$MAX_CHECKS" --argjson max_packages "$MAX_PACKAGES" '
             (.runId == $id)
             and ((.billingType // "subscription") as $b | ($b == "subscription" or $b == "pay_per_use"))
             and (if (.billingType // "subscription") == "pay_per_use"
@@ -200,6 +204,14 @@ jobs:
             and ((.checks // []) | type == "array" and length <= $max_checks and all(.[];
               type == "string" and length <= 200 and test("\\A[A-Za-z0-9][A-Za-z0-9 ._/:=@+,-]*\\z")))
             and ((.step == "build" or .step == "sync" or .step == "fix") or ((.checks // []) | length == 0))
+            # AI-1437 (ADR-0707): the packages the deps job adds: plain registry names, for a build
+            # that is not an eval task. scripts/executor-deps.mjs checks every field again.
+            and ((.packages // []) | type == "array" and length <= $max_packages and all(.[];
+              (.name | type == "string" and length <= 214 and test("\\A(@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*\\z"))
+              and (.kind | IN("runtime", "dev"))
+              and (.workspace | type == "string" and length <= 300 and test("\\A(\\.|[A-Za-z0-9_@][A-Za-z0-9._@/-]*)\\z") and (split("/") | index("..") == null))
+              and (.why | type == "string" and length <= 500)))
+            and (((.packages // []) | length == 0) or (.step == "build" and (.eval // null) == null))
             # AI-1307 (R-AI-857, R-AI-670): the integrate e2e command, by the check-command rules.
             and (if .step == "integrate" then
                 (.e2eCommand | type == "string" and length <= 200 and test("\\A[A-Za-z0-9][A-Za-z0-9 ._/:=@+,-]*\\z"))
@@ -337,6 +349,8 @@ jobs:
             echo "head_sha=$(jq -r '.sync.headSha // ""' "$body")"
             # AI-670 (ADR-0240): the project's check commands, checked above; one line of JSON.
             echo "checks=$(jq -c '.checks // []' "$body")"
+            # AI-1437: the npm packages to add, checked above; one line of JSON, [] for none.
+            echo "packages=$(jq -c '.packages // []' "$body")"
             # AI-1307: the integrate task's e2e command, checked above; empty for every other step.
             echo "e2e_command=$e2e_command"
             # AI-700 (ADR-0245): an eval task's commit (checked above); empty for every other run.
@@ -359,6 +373,63 @@ jobs:
           rm -f "$body"
           echo "Run $RUN_ID: step $step, read-only $read_only."
 
+  # AI-1437 (ADR-0707): adds the npm packages an earlier build of the ticket stopped for. Outside
+  # the sandbox, so it holds nothing worth taking: no environment (no model credential), no
+  # id-token (no OIDC, so no App token), contents read for the checkouts, not persisted. pnpm
+  # resolves versions into package.json and the lockfile with scripts and hooks off, so no package
+  # or project code runs. The package list is agent output: it reaches the script only in env.
+  deps:
+    needs: context
+    if: needs.context.outputs.packages != '' && needs.context.outputs.packages != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10 # PACKAGE_JOB_MINUTES in packages/domain/src/runs/build-packages.ts
+    permissions:
+      contents: read
+    outputs:
+      base_sha: ${{ steps.resolve.outputs.base_sha }}
+      error: ${{ steps.resolve.outputs.error }}
+    steps:
+      - name: Check out the project (packages)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Check out the platform (packages)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: albernhagen/andy-intelligence
+          ref: ${{ needs.context.outputs.platform_sha || 'main' }}
+          path: .executor-platform
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+      # Out of the project, so the script sees only what pnpm changed there.
+      - name: Move the platform out of the project (packages)
+        run: mv .executor-platform "$RUNNER_TEMP/platform"
+      - name: Set up pnpm (packages)
+        if: hashFiles('pnpm-lock.yaml') != ''
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - name: Set up Node (packages)
+        if: hashFiles('.nvmrc') != ''
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - name: Resolve the packages
+        id: resolve
+        env:
+          PACKAGES: ${{ needs.context.outputs.packages }}
+          OUT: ${{ runner.temp }}/deps
+        run: WORKSPACE="$GITHUB_WORKSPACE" node "$RUNNER_TEMP/platform/scripts/executor-deps.mjs" resolve
+      - name: Upload the resolved files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages-${{ inputs.run_id }}
+          path: ${{ runner.temp }}/deps
+          retention-days: 7
+          if-no-files-found: error
+
   # Holds the model credential. The project is checked out from its default branch (not a PR).
   # Read-only steps only read it. A build run's agent edits it and runs its commands, but only
   # through Bash inside Claude Code's sandbox (ADR-0063): credentials unset and scrubbed, its own
@@ -366,9 +437,13 @@ jobs:
   # job's own steps after the agent treat the checkout as hostile: git runs from a copy of .git
   # taken before the agent started, and nothing from the checkout is executed.
   agent:
-    needs: context
+    needs: [context, deps]
     # AI-1144: a preview check runs in `preview`, the one job that may hold its ID token.
-    if: needs.context.outputs.step != 'preview-check'
+    # AI-1437: `deps` is skipped without packages; if it fails, no agent runs.
+    if: >-
+      !cancelled() && needs.context.result == 'success' &&
+      (needs.deps.result == 'success' || needs.deps.result == 'skipped') &&
+      needs.context.outputs.step != 'preview-check'
     runs-on: ubuntu-latest
     # AI-1257: 10 more minutes than the steps need, for a sampled task's scorers (3 × 3 minutes),
     # so a slow grader can't time the job out and lose the task's report.
@@ -421,7 +496,7 @@ jobs:
       - name: Check out the project
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.context.outputs.eval_sha || ((needs.context.outputs.step == 'sync' || needs.context.outputs.step == 'fix') && needs.context.outputs.head_sha) || needs.context.outputs.verify_sha || github.event.repository.default_branch }}
+          ref: ${{ needs.context.outputs.eval_sha || ((needs.context.outputs.step == 'sync' || needs.context.outputs.step == 'fix') && needs.context.outputs.head_sha) || needs.context.outputs.verify_sha || needs.deps.outputs.base_sha || github.event.repository.default_branch }}
           fetch-depth: ${{ fromJSON((needs.context.outputs.step == 'sync' || needs.context.outputs.step == 'fix' || needs.context.outputs.eval_sha != '') && '0' || '1') }}
           persist-credentials: false
 
@@ -753,6 +828,25 @@ jobs:
           fi
           echo "Sandbox ready: one sandboxed Bash call wrote .git and the checkout, in its own PID namespace, with no credential variables."
 
+      # AI-1437 (ADR-0707): the deps job's package.json and lockfile, written over the checkout
+      # before the install and the agent, and only when they were resolved on this very commit. The
+      # .git copy above predates them, so they are part of the build's change. The downloaded copy
+      # stays under runner temp, which the sandbox hides: the change is compared with it below.
+      - name: Download the resolved packages (build)
+        if: needs.deps.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages-${{ inputs.run_id }}
+          path: ${{ runner.temp }}/deps
+      - name: Apply the resolved packages (build)
+        if: needs.deps.result == 'success'
+        env:
+          PACKAGES: ${{ needs.context.outputs.packages }}
+          DEPS: ${{ runner.temp }}/deps
+        run: |
+          WORKSPACE="$GITHUB_WORKSPACE" GIT_DIR="$RUNNER_TEMP/pristine.git" \
+            node "$RUNNER_TEMP/platform/scripts/executor-deps.mjs" apply
+
       # The project's toolchain, from the platform's pinned actions (not the project's code).
       # pnpm goes to the tool cache, not ~/setup-pnpm: the sandbox can't read /home
       # (blockReadsOutsideWorkingDirectories) and can't write the tool cache (AI-51).
@@ -1028,6 +1122,12 @@ jobs:
           fi
           [ -z "$tampered" ] || fail "The agent changed .git: $(tr '\n' ' ' <<<"$tampered")(refusing to publish)."
           [ -z "$DELETE_ERROR" ] || fail "$DELETE_ERROR"
+          # AI-1437: the PR carries the packages exactly as the deps job resolved them.
+          if [ -d "$RUNNER_TEMP/deps" ]; then
+            edited=$(WORKSPACE="$GITHUB_WORKSPACE" DEPS="$RUNNER_TEMP/deps" \
+              node "$RUNNER_TEMP/platform/scripts/executor-deps.mjs" check) || edited="(check failed)"
+            [ -z "$edited" ] || fail "The agent changed files only the package job writes: $(tr '\n' ' ' <<<"$edited")"
+          fi
           # Empty files the sandbox left at its protected paths are not the agent's change (AI-42).
           WORKSPACE="$GITHUB_WORKSPACE" MANIFEST="$RUNNER_TEMP/workspace-before.manifest" \
             node "$RUNNER_TEMP/platform/scripts/executor-publish.mjs" drop-placeholders \
@@ -1918,6 +2018,8 @@ jobs:
           TICKET_TITLE: ${{ needs.context.outputs.ticket_title }}
           MODEL: ${{ needs.context.outputs.model }}
           REPORT: ${{ needs.agent.outputs.report }}
+          # AI-1437: what the deps job added, named in the PR with why; empty for none.
+          PACKAGES: ${{ needs.context.outputs.packages != '[]' && needs.context.outputs.packages || '' }}
           # AI-1171 (AI-881): with previews and the preview-check identity set up (the variables
           # preview.yml reads), the PR opens as draft until its preview check passes.
           PREVIEWS: ${{ (vars.GCP_PREVIEW_SERVICE != '' && vars.GCP_PREVIEW_CHECK_SA != '') || (vars.GCP_DEV_PREVIEW_SERVICE != '' && vars.GCP_DEV_PREVIEW_CHECK_SA != '') }}
@@ -2012,7 +2114,7 @@ jobs:
   # no "Fix platform" ticket. A job GitHub cancelled on its own (a runner shutdown, AI-1252) or a
   # step timeout leaves the run going, so this job is skipped and the report says `failed`.
   run_cancelled:
-    needs: [context, agent, preview, publish]
+    needs: [context, deps, agent, preview, publish]
     if: cancelled()
     runs-on: ubuntu-latest
     timeout-minutes: 2
@@ -2022,7 +2124,7 @@ jobs:
         run: echo "The workflow run was cancelled; the report ends the task as cancelled."
 
   report:
-    needs: [context, agent, preview, publish, run_cancelled]
+    needs: [context, deps, agent, preview, publish, run_cancelled]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -2036,6 +2138,8 @@ jobs:
           CONTEXT_RESULT: ${{ needs.context.result }}
           CONTEXT_ERROR: ${{ needs.context.outputs.error }}
           AGENT_RESULT: ${{ needs.context.outputs.step == 'preview-check' && needs.preview.result || needs.agent.result }}
+          DEPS_RESULT: ${{ needs.deps.result }}
+          DEPS_ERROR: ${{ needs.deps.outputs.error }}
           CREDENTIAL_ERROR: ${{ needs.agent.outputs.credential_error || needs.preview.outputs.credential_error }}
           PUBLISH_RESULT: ${{ needs.publish.result }}
           RUN_CANCELLED: ${{ needs.run_cancelled.result == 'success' }}
@@ -2057,14 +2161,20 @@ jobs:
           else
             # AI-444 (ADR-0177): no context or no credential is the platform's failure, not the ticket's.
             platform=false
+            packages_refused=false
             if [ "$CONTEXT_RESULT" != success ]; then
               reason="Executor could not start: ${CONTEXT_ERROR:-context job $CONTEXT_RESULT}"
               platform=true
+            elif [ "$DEPS_RESULT" != success ] && [ "$DEPS_RESULT" != skipped ]; then
+              # AI-1437: the control plane reads the first words (PACKAGES_REFUSED in
+              # packages/domain/src/failure-cause.ts) and flags the ticket instead of retrying.
+              reason="Couldn't add the npm packages, so no agent ran: ${DEPS_ERROR:-the package job ended with $DEPS_RESULT and no reason; read its log}"
+              packages_refused=true
             else
               reason="Executor agent job $AGENT_RESULT before it built a report${CREDENTIAL_ERROR:+: $CREDENTIAL_ERROR}"
               if [ -n "$CREDENTIAL_ERROR" ]; then platform=true; fi
             fi
-            jq -cn --arg s "$reason" --argjson p "$platform" '{status: "failed", summary: $s, tokensIn: null, tokensOut: null, costUsd: null} + (if $p then {platformFailure: true} else {} end)' > "$body"
+            jq -cn --arg s "$reason" --argjson p "$platform" --argjson r "$packages_refused" '{status: "failed", summary: $s, tokensIn: null, tokensOut: null, costUsd: null} + (if $p then {platformFailure: true} else {} end) + (if $r then {summary: null, executorError: $s[:1000]} else {} end)' > "$body"
           fi
           # Build: the publish job's branch and PR go with the report; a publish that failed after
           # a successful agent fails the run (the control plane retries it once). Sync and fix: the

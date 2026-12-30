@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { MergeWaitReason, Risk } from "../entities";
 import { MergeMode } from "../entities/merge-mode";
+import { PlanPackages } from "../entities/packages";
 
 // ── Waiting for your merge (read model) ──────────────────────────────────────
 // AI-218 (ADR-0124): clean PRs the merge mode leaves for Andy, in Needs-you and over MCP
@@ -117,6 +118,11 @@ export const WaitingMerge = z.object({
    * build's agent task, capped. The card groups them with `protectedFileList`.
    */
   protectedFiles: z.array(z.string().max(300)).max(50).default([]),
+  /**
+   * AI-1437 (ADR-0707): the npm packages the build's PR adds, each with why (untrusted agent
+   * text, shown as text). Empty when it adds none; absent only from a reader older than ADR-0707.
+   */
+  newPackages: PlanPackages.optional(),
   /**
    * ADR-0659: `protectedFiles` grouped by kind, each kind with what it controls and what Andy
    * checks (the domain's `protectedFileList`), so every surface asks the same question. Absent

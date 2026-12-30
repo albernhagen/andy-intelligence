@@ -1,7 +1,7 @@
 import { Fragment } from "react";
 import { protectedFileList } from "@andy/domain";
 import { TicketKey } from "@/components/TicketKey";
-import type { MergeWaitReason, WaitingMerge } from "@andy/contracts";
+import type { MergeWaitReason, PlanPackage, WaitingMerge } from "@andy/contracts";
 import { Badge } from "@/components/ui/badge";
 import { MergeOnGitHub } from "./MergeOnGitHub";
 import { InlineMarkdown } from "@/components/Markdown";
@@ -61,6 +61,39 @@ function ProtectedFiles({ files, kept }: { files: string[]; kept: boolean }) {
 }
 
 /**
+ * "New npm packages" (AI-1437, ADR-0707): what the build's PR adds, where, and why it is needed
+ * (agent text, shown as text), so Andy judges each package before he merges.
+ */
+function NewPackages({ packages }: { packages: PlanPackage[] }) {
+  return (
+    <section aria-label="New npm packages" className="space-y-1">
+      <h4 className="heading-group">New npm packages</h4>
+      <ul className="max-w-2xl space-y-1">
+        {packages.map((p) => (
+          <li key={p.name}>
+            <p className="text-xs break-all">
+              <span className="font-mono">{p.name}</span>{" "}
+              <span className="text-muted-foreground">
+                {p.kind}, {p.workspace === "." ? "repo root" : p.workspace}
+              </span>
+            </p>
+            <p className="text-xs break-words">{p.why}</p>
+            {p.script && (
+              <p className="text-xs break-all">
+                Adds the script{" "}
+                <span className="font-mono">
+                  {p.script.name}: {p.script.command}
+                </span>
+              </p>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/**
  * A clean PR the merge mode leaves for Andy (AI-218), picked in the inbox (AI-371): its ticket,
  * the PR, why it is his, the evidence (AI-548: checks, reviews, diff, risk, coverage) and its
  * release note (the PR author's text, shown as text). Merging or closing the PR drops it from the
@@ -90,6 +123,7 @@ export function MergeDetail({ merge: m }: { merge: WaitingMerge }) {
         </a>
         {mergeWhy(m) && <Badge variant="attention">Yours: {mergeWhy(m)}</Badge>}
       </p>
+      {m.newPackages && m.newPackages.length > 0 && <NewPackages packages={m.newPackages} />}
       {m.protectedFiles.length > 0 && (
         <ProtectedFiles files={m.protectedFiles} kept={m.reasons.includes("kept_path")} />
       )}

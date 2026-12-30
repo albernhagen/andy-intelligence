@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { PACKAGES_REFUSED } from "../packages/domain/src/failure-cause.ts";
 import { ROOT, WORKFLOW, stepBlock, stepScript } from "./executor-workflow-testlib.mjs";
 
 /**
@@ -101,6 +102,8 @@ describe("executor report: a cancelled workflow run (AI-1262)", () => {
         REPORT: "",
         CONTEXT_RESULT: "success",
         CONTEXT_ERROR: "",
+        DEPS_RESULT: "skipped",
+        DEPS_ERROR: "",
         AGENT_RESULT: "success",
         CREDENTIAL_ERROR: "",
         PUBLISH_RESULT: "success",
@@ -145,6 +148,21 @@ describe("executor report: a cancelled workflow run (AI-1262)", () => {
     expect(body).not.toHaveProperty("output");
   });
 
+  it("GivenThePackageJobRefused_WhenReported_ThenItsReasonIsTheErrorAndNotAPlatformFailure", () => {
+    // AI-1437: the words the control plane reads (PACKAGES_REFUSED), so it flags and never retries.
+    const refused = { DEPS_RESULT: "failure", AGENT_RESULT: "skipped", PUBLISH_RESULT: "skipped" };
+    const body = reportBody({ ...refused, DEPS_ERROR: "nope: ERR_PNPM_FETCH_404 Not Found" });
+    expect(body).toMatchObject({ status: "failed", summary: null });
+    expect(body.executorError).toBe(
+      "Couldn't add the npm packages, so no agent ran: nope: ERR_PNPM_FETCH_404 Not Found",
+    );
+    expect(body.executorError).toMatch(PACKAGES_REFUSED);
+    expect(body).not.toHaveProperty("platformFailure");
+    expect(reportBody({ ...refused, DEPS_RESULT: "cancelled" }).executorError).toContain(
+      "the package job ended with cancelled and no reason",
+    );
+  });
+
   it("GivenOnlyThePublishJobWasCancelled_WhenReported_ThenItStillFails", () => {
     // A runner shutdown (AI-1252): the run itself wasn't cancelled, so the retry still runs.
     const agent = JSON.stringify({
@@ -161,7 +179,7 @@ describe("executor report: a cancelled workflow run (AI-1262)", () => {
 
   it("GivenTheWorkflow_WhenRead_ThenTheCancelSignalIsAJobThatRunsOnlyOnACancelledRun", () => {
     expect(WORKFLOW).toMatch(/\n {2}run_cancelled:\n(?: {4}.*\n)*? {4}if: cancelled\(\)\n/);
-    expect(WORKFLOW).toContain("needs: [context, agent, preview, publish, run_cancelled]");
+    expect(WORKFLOW).toContain("needs: [context, deps, agent, preview, publish, run_cancelled]");
     expect(stepBlock(REPORT_STEP).join("\n")).toContain(
       "RUN_CANCELLED: ${{ needs.run_cancelled.result == 'success' }}",
     );

@@ -29,6 +29,7 @@ export const NewRun = Run.pick({
   fetchHosts: true,
   milestoneId: true,
   evalCase: true,
+  packages: true,
 });
 export type NewRun = z.input<typeof NewRun>;
 

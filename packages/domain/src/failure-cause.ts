@@ -77,6 +77,16 @@ export function isBranchMovedPush(run: Pick<Run, "error" | "failure">): boolean 
 }
 
 /**
+ * AI-1437 (ADR-0707): how the executor's reason starts when its package job couldn't add a
+ * build's npm packages, so no agent ran. The same words are in claude-executor.yml's report job.
+ */
+export const PACKAGES_REFUSED = /^Couldn't add the npm packages\b/;
+
+/** Whether the run ended because the package job refused or couldn't resolve its packages. */
+export const isPackagesRefusal = (run: Pick<Run, "error">): boolean =>
+  PACKAGES_REFUSED.test(run.error ?? "");
+
+/**
  * Causes that are the platform's fault, not the ticket's, when the executor itself says so: a
  * restart repeats the failure.
  */
@@ -114,9 +124,11 @@ const RULES: readonly {
   // needed package, a result's issues) that any rule below could match ("permission denied").
   {
     cause: "setup_failed",
-    pattern: /it needs packages its plan didn't name/i,
+    pattern: /it needs packages (its plan didn't name|the repo doesn't have)/i,
     trusted: true,
   },
+  // AI-1437: npm's answer follows the fixed prefix, and could match any rule below.
+  { cause: "setup_failed", pattern: PACKAGES_REFUSED, trusted: true, ticket: true },
   // AI-965: only "no PR" can be a refused edit's doing; a rejected result, a missing plan, an
   // unpushed fix or unwired tools are their own causes, whatever edit was refused on the way.
   {

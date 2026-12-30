@@ -232,6 +232,16 @@ export interface RouteFallback {
   levels: Partial<Record<ProviderKey, QuotaLevel>>;
 }
 
+/** The runs listed ahead of `id`; none when it isn't in the list. */
+export const listedBefore = (runs: Run[], id: string): Run[] =>
+  runs.slice(
+    0,
+    Math.max(
+      0,
+      runs.findIndex((r) => r.id === id),
+    ),
+  );
+
 /** What a run keeps of the routes passed over (`Run.routeSkips`). */
 export const routeSkips = (resolved: ResolvedRoute): RouteSkip[] =>
   resolved.skipped.map((s) => ({ route: s.route, reason: s.reason.slice(0, 300) }));

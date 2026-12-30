@@ -199,7 +199,7 @@ export interface BuildRecord {
   error: string | null;
   toolingFiles: string[];
   verification: Run["verification"];
-  /** AI-386: packages the build needed that its plan didn't name. */
+  /** AI-386: packages the build stopped for: the repo doesn't have them. */
   neededPackages: string[];
   /** AI-989: steps left over for a later task or Andy; filed as tickets when the build stands. */
   handOffs: HandOff[];

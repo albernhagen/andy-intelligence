@@ -101,6 +101,8 @@ export abstract class RunCallbacks extends RunPreviewChecks {
       previewCheck: run.step === "preview-check" ? run.previewCheck : null,
       // AI-670 (ADR-0240): what the executor runs itself before it pushes a sync or fix.
       ...(EDITING_STEPS.has(run.step) ? { checks: await this.checksFor(run.projectId) } : {}),
+      // AI-1437 (ADR-0707): what the executor's package job adds before the agent.
+      ...(run.step === "build" && run.packages.length > 0 ? { packages: run.packages } : {}),
       // AI-1307: the command the integrator runs, which the executor checks again (R-AI-857).
       ...(run.step === "integrate" ? { e2eCommand: await this.e2eCommandFor(run) } : {}),
       // AI-675: the route's effort level, as Claude Code's --effort.

@@ -25,11 +25,13 @@
 //   publish env: PATCH, PROFILE, CODEOWNERS (path or empty), RUN_ID, BRANCH, REPO, BASE (the PR's
 //   target: DEFAULT_BRANCH), DEFAULT_BRANCH, PROJECT_ID,
 //   TICKET_KEY, TICKET_TITLE, MODEL, REPORT (the agent's report JSON), CONTROL_PLANE_URL,
-//   ACTIONS_ID_TOKEN_REQUEST_URL, ACTIONS_ID_TOKEN_REQUEST_TOKEN, GITHUB_OUTPUT, and PREVIEWS
-//   ("true": the PR opens as draft unless the change gets no preview; AI-881, AI-1171).
+//   ACTIONS_ID_TOKEN_REQUEST_URL, ACTIONS_ID_TOKEN_REQUEST_TOKEN, GITHUB_OUTPUT, PREVIEWS
+//   ("true": the PR opens as draft unless the change gets no preview; AI-881, AI-1171) and
+//   PACKAGES (JSON, may be empty): what the package job added, named in the PR (AI-1437).
 //   Writes outputs `branch`, `tooling_files` (JSON array) and, when a PR opened, `pull_request`.
 import { appendFileSync, readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { parsePackages } from "./executor-deps.mjs";
 import { pullRequest } from "./executor-publish-body.mjs";
 import { publishFix } from "./executor-publish-fix.mjs";
 import { publishImprove } from "./executor-publish-improve.mjs";
@@ -162,6 +164,18 @@ async function workflowGrant({ env, git, fetchImpl, emit, entries }) {
 }
 
 /**
+ * AI-1437 (ADR-0707): the packages the package job added for this build, for the PR description:
+ * those whose `package.json` the change touches (one already in the repo changed nothing).
+ */
+function addedPackages(text, entries) {
+  if (!text) return [];
+  const paths = new Set(entries.map((e) => e.path));
+  return parsePackages(text).filter((p) =>
+    paths.has(p.workspace === "." ? "package.json" : `${p.workspace}/package.json`),
+  );
+}
+
+/**
  * The whole publish job. `git` and `fetch` are injectable for tests; `emit` writes a workflow
  * command or log line; `output` a step output.
  */
@@ -227,8 +241,14 @@ export async function publish({ env, git, fetch: fetchImpl = globalThis.fetch, e
   output("tooling_files", JSON.stringify(tooling));
   emit(`Pushed ${env.BRANCH}.`);
 
-  if (report?.status !== "succeeded") {
-    emit("The agent failed: branch kept for Andy, no pull request.");
+  // AI-1437: a build that stopped for packages runs again with them; that one opens the PR.
+  const stopped = (report?.output?.neededPackages?.length ?? 0) > 0;
+  if (report?.status !== "succeeded" || stopped) {
+    emit(
+      stopped
+        ? "The agent stopped for npm packages: branch kept, no pull request."
+        : "The agent failed: branch kept for Andy, no pull request.",
+    );
     return { branch: env.BRANCH, pullRequest: null, tooling };
   }
   const pr = pullRequest({
@@ -242,6 +262,7 @@ export async function publish({ env, git, fetch: fetchImpl = globalThis.fetch, e
     tooling,
     kept,
     held: { files: held, acceptUrl: grant.acceptUrl },
+    packages: addedPackages(env.PACKAGES, entries),
   });
   const opened = await json(
     await fetchImpl(`https://api.github.com/repos/${env.REPO}/pulls`, {

@@ -449,8 +449,8 @@ function NeededPackages({ names }: { names: string[] }) {
   return (
     <Section title="Packages the repo doesn't have">
       <p>
-        The build stopped for <code>{names.join(", ")}</code>. Add them to the repo in a pull
-        request of your own, then start the build again.
+        The build stopped for <code>{names.join(", ")}</code>. The platform adds them and starts the
+        build again once; if it can't, the ticket says why.
       </p>
     </Section>
   );
