@@ -2,6 +2,8 @@
 
 For a managed project whose `deployKind` is `cloud-run`: one apply of the template root in the managed repo's `infra/` (AI-109: M6.22; the baseline PR seeds it, see [`deploy-scaffold.md`](../features/deploy-scaffold.md)). It calls `infra/modules/project-env` (AI-201: M6.16) and `infra/modules/project-budget` once per environment: once for `prod-only`, twice for `dev-and-prod`. Nothing in CI applies it. Run every command from a clone of the managed repo. The setup path's step "Deploy environments" lists the same commands.
 
+The guided deploy (`deploy` in the baseline CLI, [guided-deploy-terraform.md](../features/guided-deploy-terraform.md)) runs the tfvars, project and apply steps below with guards: it stops on any input still at its example value, any missing or inactive project, and any destroy or replace in the plan, and applies only after you type `yes`. Use the commands below when a destroy or replace is intended, or to apply by hand.
+
 ## Before
 
 - Each GCP project (`<app>-prod`, and `<app>-dev` for `dev-and-prod`) exists and is on the billing account. Its budget comes from this root: don't also add it to `infra/billing` `managed_projects` (`billing.md` §8), or it gets two.
