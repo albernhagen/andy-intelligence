@@ -112,7 +112,8 @@ const ASKS_ANDY = [
  * recommended answer stays inside a cap or free tier, or costs at most $1. Every dollar figure in
  * it must be $1 or less, nothing may name a paid plan, upgrade or new account, and it must show
  * the spend is small: a dollar figure, a free tier or allowance, or an answer that caps it with a
- * number and a rate ("300 a day", "Cap at 10 a run"). A bare "only" or "cap" is not enough.
+ * number and a rate, at most 1,000 ("300 a day", "Cap at 10 a run"). A bare "only" or "cap" is not
+ * enough, and a unit price, pay as you go, "beyond the free tier" or "no limit" always holds it.
  */
 const SMALL_DOLLARS = 1;
 const DOLLARS = /\$\s?(\d[\d,]*(?:\.\d+)?)/g;
@@ -127,15 +128,25 @@ const BIG_SPEND =
 const FREE_TIER = /\bfree\s+(?:tier|allowance|quota|plan|usage|limit)\w*/i;
 /** A capping answer must carry a number with a rate: "300 a day", "Cap at 10 a run", "at most 5 per week". */
 const CAPS_SPEND =
-  /\b\d[\d,]*\s+(?:[\w-]+\s+){0,2}?(?:a|per|each)\s+(?:day|run|week|month|hour)\b/i;
+  /\b(\d[\d,]*)\s+(?:[\w-]+\s+){0,2}?(?:a|per|each)\s+(?:day|run|week|month|hour)\b/i;
+/** The largest cap a capping answer may set (PR 1288 security review: "1,000,000 calls a day"). */
+const SMALL_CAP = 1000;
+/**
+ * Spend with no upper bound (PR 1288 security review): a unit price ("$0.50 per request"), pay as
+ * you go, past the free tier, or no limit. Any of these holds the question.
+ */
+const UNBOUNDED =
+  /\b(?:per[\s-]+(?:use|request|call|token|query|queries|gb|user|seat)s?|pay[\s-]+(?:as[\s-]+you[\s-]+go|per[\s-]+use)|(?:beyond|above|over|past|outside|exceed\w*)\s+(?:the\s+)?free\s+(?:tier|allowance|quota|plan|limit)|no\s+(?:upper\s+)?(?:limit|cap)|unlimited|uncapped)\b/i;
 /** The spend words a small spend may use; `paid` and `billing` still hold it. */
 const SPEND_WORDS = /\b(?:spend\w*|budgets?|costs?|pric\w*)\b/gi;
 
 export function smallSpend(text: string, answer: string): boolean {
-  if (BIG_SPEND.test(text) || UNREAD_MONEY.test(text)) return false;
+  if (BIG_SPEND.test(text) || UNREAD_MONEY.test(text) || UNBOUNDED.test(text)) return false;
   const dollars = [...text.matchAll(DOLLARS)].map((m) => Number((m[1] ?? "").replace(/,/g, "")));
   if (dollars.some((d) => !(d <= SMALL_DOLLARS))) return false;
-  return dollars.length > 0 || FREE_TIER.test(text) || CAPS_SPEND.test(answer);
+  const cap = CAPS_SPEND.exec(answer)?.[1];
+  const capped = cap !== undefined && Number(cap.replace(/,/g, "")) <= SMALL_CAP;
+  return dollars.length > 0 || FREE_TIER.test(text) || capped;
 }
 
 export type AnswerHold = Extract<

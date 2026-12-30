@@ -191,6 +191,11 @@ describe("answerHold: live MEDI wordings (AI-1410)", () => {
       ["Spend $1 million on compute?", "Cap at 10 a day"],
       ["Spend 500 dollars a month on logs?", "Cap at 10 a day"],
       ["Run it in Europe at €0.50 a month?", "Cap at 10 a day"],
+      // Security review of PR 1288: unbounded or per-use spend, and big caps, hold it.
+      ["Keep the free tier?", "Beyond the free tier, pay per use with no limit"],
+      ["How many calls?", "Run 1,000,000 calls a day"],
+      ["Use the hosted API at $0.50 per request?", "Yes"],
+      ["Go over the free tier quota?", "Yes"],
     ] as const) {
       expect(answerHold("spend", q(question, answer), answer)).toBe("costly_answer");
     }
