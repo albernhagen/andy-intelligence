@@ -175,6 +175,21 @@ describe("loadDeclaredSteps", () => {
       "bad or missing title",
     ],
     [
+      "an escape code in a link",
+      JSON.stringify({ steps: [{ ...person, link: "https://x.test/\u001b[8m" }] }),
+      "bad or missing link",
+    ],
+    [
+      "a right-to-left override",
+      JSON.stringify({ steps: [{ ...person, action: "a\u202eb" }] }),
+      "bad or missing action",
+    ],
+    [
+      "an escape code in a field name",
+      JSON.stringify({ steps: [{ ...secret, "x\u001b[8m": 1 }] }),
+      "unknown field x?[8m",
+    ],
+    [
       "an unknown phase",
       JSON.stringify({ steps: [{ ...secret, phase: "first" }] }),
       "phase must be",
@@ -252,6 +267,20 @@ describe("secret step", () => {
     }
   });
 
+  it.each(["-----BEGIN PRIVATE KEY-----", "{"])(
+    "GivenTheFirstLineOfALongerValue%s_WhenPasted_ThenNothingIsSaved",
+    async (line) => {
+      const f = fakeIo({
+        files: stepFile(secret),
+        hidden: [line],
+        tools: { [LIST]: { stdout: "" } },
+      });
+      expect(await runSteps(steps(f), { root: ROOT, choices: CHOICES }, f.io)).toBe(1);
+      expect(f.text()).toContain("first line of a longer value");
+      expect(f.calls.some((c) => c.line === ADD)).toBe(false);
+    },
+  );
+
   it("GivenADevSecretAndNoDevProject_WhenChecked_ThenStopsSayingSo", async () => {
     const f = fakeIo({ files: stepFile({ ...secret, project: "dev" }) });
     expect(await runSteps(steps(f), { root: ROOT, choices: CHOICES }, f.io)).toBe(1);
@@ -262,7 +291,7 @@ describe("secret step", () => {
 describe("cloudflare-zone step", () => {
   const run = async (f) =>
     runSteps(load(f)["before-terraform"], { root: ROOT, choices: CHOICES }, f.io);
-  const token = { [ACCESS]: { stdout: "cf-token-value\n" } };
+  const token = { [ACCESS]: { stdout: "cf-token-value-0123456789\n" } };
   const ok = (...result) => ({ status: 200, body: { success: true, result } });
 
   it("GivenOneZone_WhenRun_ThenLooksItUpWithTheStoredTokenAndWritesTfvars", async () => {
@@ -276,11 +305,11 @@ describe("cloudflare-zone step", () => {
     expect(f.fetches).toEqual([
       {
         url: "https://api.cloudflare.com/client/v4/zones?name=medi.example",
-        headers: { Authorization: "Bearer cf-token-value" },
+        headers: { Authorization: "Bearer cf-token-value-0123456789" },
       },
     ]);
     expect(f.files[TFVARS]).toBe(`region = "us-central1"\ncloudflare_zone_id = "${ZONE}"\n`);
-    expect(f.text()).not.toContain("cf-token-value");
+    expect(f.text()).not.toContain("cf-token-value-0123456789");
   });
 
   it("GivenTheZoneIdIsSet_WhenRunAgain_ThenSkippedWithoutALookup", async () => {
@@ -336,6 +365,21 @@ describe("cloudflare-zone step", () => {
     expect(f.calls.some((c) => c.line === ACCESS)).toBe(false);
     expect(f.fetches).toEqual([]);
   });
+
+  it.each(["p@ss word!", "-----BEGIN KEY-----\nabcdefghijklmnopqrstuvwxyz\n"])(
+    "GivenASecretThatIsNotAToken_WhenConfirmed_ThenItIsNeitherSentNorPrinted",
+    async (value) => {
+      const f = fakeIo({
+        files: stepFile(zone),
+        tools: { [ACCESS]: { stdout: value } },
+        answers: ["y"],
+      });
+      expect(await run(f)).toBe(1);
+      expect(f.fetches).toEqual([]);
+      expect(f.text()).toContain("doesn't look like a Cloudflare API token");
+      expect(f.text()).not.toContain(value.trim());
+    },
+  );
 
   it("GivenAnIdOfTheWrongShape_WhenLookedUp_ThenPaused", async () => {
     const f = fakeIo({ zones: ok({ id: "../x", name: "medi.example" }) });

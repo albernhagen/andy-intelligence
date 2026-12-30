@@ -21,9 +21,16 @@ const SECRET_NAME = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,254}$/;
 const DOMAIN = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 const ZONE_INPUT = /^[a-z][a-z0-9_]{0,55}_zone_id$/;
 const ZONE_ID = /^[0-9a-f]{32}$/;
-const LINK = /^https:\/\/[^\s"'<>]+$/;
-// Printable text only: no control characters or escape codes reach Andy's terminal.
-const TEXT = /^[^\p{Cc}]{1,300}$/u;
+// Printable text only: no control characters, escape codes or hidden format characters (such as
+// right-to-left overrides) from the file reach Andy's terminal.
+const LINK = /^https:\/\/[^\s"'<>\p{Cc}\p{Cf}]{1,500}$/u;
+const TEXT = /^[^\p{Cc}\p{Cf}]{1,300}$/u;
+const printable = (s) =>
+  String(s)
+    .replace(/[\p{Cc}\p{Cf}]/gu, "?")
+    .slice(0, 200);
+// One line of letters, digits, "-" and "_": a password or key file named by mistake isn't sent.
+const CLOUDFLARE_TOKEN = /^[A-Za-z0-9_-]{20,200}$/;
 const SECRET_MANAGER = "https://console.cloud.google.com/security/secret-manager";
 const CLOUDFLARE_ZONES = "https://api.cloudflare.com/client/v4/zones";
 
@@ -59,11 +66,11 @@ function stepProblems(s, i) {
   const kind = KINDS[s.kind];
   if (!kind)
     return [
-      `${at}: unknown kind ${JSON.stringify(s.kind)} (known: ${Object.keys(KINDS).join(", ")})`,
+      `${at}: unknown kind ${printable(JSON.stringify(s.kind))} (known: ${Object.keys(KINDS).join(", ")})`,
     ];
   const problems = [];
   for (const key of Object.keys(s))
-    if (!(key in kind.fields)) problems.push(`${at}: unknown field ${key}`);
+    if (!(key in kind.fields)) problems.push(`${at}: unknown field ${printable(key)}`);
   for (const [key, re] of Object.entries(kind.fields)) {
     if (!re) continue;
     if (typeof s[key] !== "string" || !re.test(s[key]))
@@ -111,7 +118,7 @@ export function loadDeclaredSteps(io, root, taken = []) {
   try {
     file = JSON.parse(text);
   } catch (e) {
-    throw new Error(`${STEPS_FILE} isn't JSON: ${e.message}`, { cause: e });
+    throw new Error(`${STEPS_FILE} isn't JSON: ${printable(e.message)}`, { cause: e });
   }
   if (
     !file ||
@@ -124,7 +131,8 @@ export function loadDeclaredSteps(io, root, taken = []) {
   const seen = new Set(taken);
   for (const s of file.steps) {
     if (typeof s?.id !== "string") continue;
-    if (seen.has(s.id)) problems.push(`step id ${s.id} is used twice or by a shared step`);
+    if (seen.has(s.id))
+      problems.push(`step id ${printable(s.id)} is used twice or by a shared step`);
     seen.add(s.id);
   }
   if (problems.length === 0) problems.push(...tokenOrderProblems(file.steps));
@@ -206,6 +214,9 @@ function secretStep(s) {
         )
       ).replace(/\r?\n$/, "");
       if (!value) return "nothing was pasted; run deploy again to retry";
+      // The prompt reads one line, so a pasted key file would arrive as its first line only.
+      if (/^-----BEGIN|^[{[]\s*$/.test(value))
+        return `that looks like the first line of a longer value, so nothing was saved. Add it in the console (${SECRET_MANAGER}?project=${project}), then run deploy again`;
       const added = ctx.run(
         "gcloud",
         ["secrets", "versions", "add", s.secret, `--project=${project}`, "--data-file=-"],
@@ -286,7 +297,10 @@ function cloudflareZoneStep(s) {
       ]);
       if (read.status !== 0 || !read.stdout.trim())
         return `couldn't read the Cloudflare token from secret ${s.tokenSecret} in ${project}; add it with a secret step first`;
-      const zone = await lookUpZone(ctx.io, s.domain, read.stdout.trim());
+      const token = read.stdout.trim();
+      if (!CLOUDFLARE_TOKEN.test(token))
+        return `secret ${s.tokenSecret} in ${project} doesn't look like a Cloudflare API token, so it wasn't sent; check ${STEPS_FILE}`;
+      const zone = await lookUpZone(ctx.io, s.domain, token);
       if (zone.pause) return `${zone.pause}. Fix it, then run deploy again.`;
       const text =
         ctx.io.readFile(file(ctx)) ??
