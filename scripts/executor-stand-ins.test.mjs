@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { makeDirs } from "./executor-profile.mjs";
 import { cleanGitEnv } from "./git-env.mjs";
 
 // AI-1417: MEDI keeps CODEOWNERS in .github/, so the root `CODEOWNERS` deny has no file and gets an
@@ -78,5 +79,19 @@ describe("stand-ins through the sandbox check (AI-1417)", () => {
     expect(run("git", ["-C", root, "status", "--porcelain", "--untracked-files=all"]).stdout).toBe(
       "A  .github/CODEOWNERS\nA  README.md\n",
     );
+  });
+
+  it("GivenStandInsToMake_WhenMadeWithAList_ThenTheListNamesOnlyTheFiles", () => {
+    const root = mkdtempSync(join(tmpdir(), "stand-ins-"));
+    run("git", ["init", "-q", root]);
+    const list = join(mkdtempSync(join(tmpdir(), "stand-ins-list-")), "stand-ins");
+    const anchor = `/${root}`;
+    const settings = {
+      permissions: { deny: [`Edit(${anchor}/CODEOWNERS)`, `Edit(${anchor}/infra/**)`] },
+    };
+    expect(makeDirs({ settings, root, standIns: list })).toEqual(["infra", "CODEOWNERS"]);
+    expect(readFileSync(list, "utf8")).toBe("CODEOWNERS\0");
+    expect(makeDirs({ settings, root, standIns: list })).toEqual([]);
+    expect(readFileSync(list, "utf8")).toBe("");
   });
 });
