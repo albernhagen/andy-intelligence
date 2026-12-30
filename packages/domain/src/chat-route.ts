@@ -8,7 +8,13 @@ import {
   type RunStep,
   stepTierOf,
 } from "@andy/contracts";
-import { aliasModel, catalogPrice, DEFAULT_MODEL_CATALOG, reservePrice } from "./model-catalog";
+import {
+  aliasModel,
+  catalogPrice,
+  claudeModelName,
+  DEFAULT_MODEL_CATALOG,
+  reservePrice,
+} from "./model-catalog";
 import type { EffectiveRouting } from "./route-resolver";
 import { effortProblem, isClaudeModel } from "./routing-rules";
 import type { SpendPrices } from "./spend-gate";
@@ -93,9 +99,7 @@ function chatModelAndEffort(
 ): { model: string; effort?: Effort } {
   const first = (routing.tiers[tier] ?? []).find((r) => isClaudeModel(r.model));
   if (first) {
-    const raw = first.model.trim().toLowerCase();
-    const open = raw.endsWith("]") ? raw.lastIndexOf("[") : -1;
-    const id = open === -1 ? raw : raw.slice(0, open);
+    const id = claudeModelName(first.model);
     const model = aliasModel(catalog, id) ?? id;
     if (catalogPrice(catalog, model)) {
       const effort = first.effort;

@@ -79,7 +79,7 @@ gh run watch --repo albernhagen/andy-intelligence
 
 The run also calls `terraform-plan.yml` for a drift summary (addresses only, no values) with the read-only `tf-plan` identity.
 
-**Model (AI-1046).** The review runs on the model of the project's Weekly reviews group (Project settings → Models, Frontier/Fable by default). The run's `changes` job asks the control plane (`GET /github/system-review-model`) and its log says `model: <alias>`; if the control plane can't answer, a warning names why and the run uses Fable. Nothing to set by hand.
+**Model (AI-1046).** The review runs on the model of the project's Weekly reviews group (Project settings → Models, Frontier/Fable by default). The run's `changes` job asks the control plane (`GET /github/system-review-model`) and its log says `model: <id>`; if the control plane can't answer, a warning names why and the run uses Fable. Nothing to set by hand.
 
 **Managed repos (AI-491).** Each gets the same review from its baseline file `.github/workflows/system-security-review.yml`, which calls this repo's reusable `system-security-review-run.yml@main` (ADR-0197): same schedule, coverage floors and caps, no drift summary (its PR says so). It needs the repo's `CLAUDE_CODE_OAUTH_TOKEN` (onboarding `token` step) and the repo registered to an enabled project, else the control plane refuses the PR token. Run it by hand from the repo's Actions tab (System security review → Run workflow), for example at a milestone end. Risks it finds go in the repo's `docs/security/threat-model.md` table, or in `docs/security/risks/` if the repo has that folder.
 

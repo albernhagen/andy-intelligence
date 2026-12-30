@@ -77,13 +77,21 @@ export function aliasModel(catalog: ModelCatalog, name: string): string | null {
   return parsed.success ? (catalog.aliases[parsed.data] ?? null) : null;
 }
 
+/** A Claude route's model without case, spaces or a trailing option: `Opus[1m]` is `opus`. */
+export function claudeModelName(model: string): string {
+  const id = model.trim().toLowerCase();
+  // String ops, not a regex: the id is untrusted input (no backtracking on `[[[…`).
+  const open = id.endsWith("]") ? id.lastIndexOf("[") : -1;
+  return open === -1 ? id : id.slice(0, open);
+}
+
 /**
  * The full model id to run for a route's `model` (AI-1420, ADR-0692): the catalog's version for a
  * family name, any other name unchanged. A harness must never get the bare family name: its pinned
  * release resolves that to the newest version it knew when it shipped, not to the catalog's.
  */
 export const modelIdFor = (catalog: ModelCatalog, name: string): string =>
-  aliasModel(catalog, name) ?? name;
+  aliasModel(catalog, claudeModelName(name)) ?? name;
 
 /** The price of a model id or alias; null when the catalog can't price it. */
 export function catalogPrice(catalog: ModelCatalog, model: string): ModelPrice | null {

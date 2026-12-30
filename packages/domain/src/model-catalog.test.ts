@@ -210,6 +210,9 @@ describe("catalog readers", () => {
     // AI-1420: what a harness is told to run. A full id stays pinned.
     expect(modelIdFor(moved, "fable")).toBe("claude-fable-5-3");
     expect(modelIdFor(moved, "claude-fable-5-2")).toBe("claude-fable-5-2");
+    // Forms a route may hold, since isClaudeModel accepts them.
+    for (const name of ["Fable", " fable ", "fable[1m]"])
+      expect(modelIdFor(moved, name)).toBe("claude-fable-5-3");
     expect(catalogPrice(moved, "nope")).toBeNull();
   });
 
