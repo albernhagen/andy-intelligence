@@ -28,6 +28,7 @@ export const AUTOPILOT_KIND_TEXT: Record<AutopilotAction["kind"], string> = {
   answer_recommended: "Answered a question with its recommended option, on your Take recommended",
   revert_change: "Opened a PR reverting a change that made things worse",
   retire_rule: "Opened a PR removing a rule that had no effect twice",
+  close_unowned_pr: "Closed an unowned PR its note recommended closing",
 };
 
 /** Choices one digest lists at most; Autopilot takes at most 10 a project a day anyway. */

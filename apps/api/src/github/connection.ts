@@ -307,6 +307,11 @@ export class ConnectedCodeHost implements CodeHost {
     return host ? host.closePullRequest(fullName, number, expectedHeadSha, comment) : false;
   }
 
+  async reopenPullRequest(fullName: string, number: number, comment: string) {
+    const host = await this.connection.codeHost();
+    return host ? host.reopenPullRequest(fullName, number, comment) : ("missing" as const);
+  }
+
   /**
    * Adds a release note to the description when it has none (AI-529, pre-pr.ts); then opens it
    * with its ticket's key first in the title (AI-1310).

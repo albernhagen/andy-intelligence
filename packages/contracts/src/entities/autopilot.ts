@@ -36,7 +36,9 @@ export const AUTOPILOT_LOG_MAX = 100;
  * recommended click (always `askedBy`); Undo opens the question again. AI-947 (ADR-0512):
  * `revert_change` opened a PR undoing a change whose record's verdict was `worse`;
  * `retire_rule` opened a PR removing a rule whose record read `no_effect` on two windows. Undo
- * closes the PR (refused once merged).
+ * closes the PR (refused once merged). AI-1413 (ADR-0687): `close_unowned_pr` closed an unowned PR
+ * whose `pr_unowned` note's one recommendation was to close it, and cancelled its owner ticket;
+ * Undo reopens the PR (refused once merged or its branch is gone) and puts the ticket back.
  */
 export const AutopilotActionKind = z.enum([
   "accept_config_change",
@@ -59,6 +61,7 @@ export const AutopilotActionKind = z.enum([
   "answer_recommended",
   "revert_change",
   "retire_rule",
+  "close_unowned_pr",
 ]);
 export type AutopilotActionKind = z.infer<typeof AutopilotActionKind>;
 
@@ -93,7 +96,10 @@ export const AutopilotAction = z.strictObject({
   /** Why it took this action: the recommendation it followed. */
   reason: z.string().min(1).max(500),
   at: Timestamp,
-  /** The PR the action opened (an accepted config change's rules PR); null when none. */
+  /**
+   * The PR the action opened (an accepted config change's rules PR) or closed (AI-1413:
+   * `close_unowned_pr`); null when none.
+   */
   pullRequest: z.object({ number: z.number().int().positive(), url: z.url() }).nullable(),
   undoneAt: Timestamp.nullable(),
   undoneBy: z.string().max(200).nullable(),
