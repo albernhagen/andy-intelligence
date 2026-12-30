@@ -19,8 +19,7 @@ import type { LoadedCase } from "./task-eval-case-files";
  */
 
 /**
- * Caps for a review eval task (ADR-0028): the live review workflows' own turns (adversarial 40,
- * security 25), and the deadline over the executor's worst case for a read-only step: context 5
+ * Caps for a review eval task (ADR-0028): the live review workflows' own turns (40 each), and the deadline over the executor's worst case for a read-only step: context 5
  * + agent job 30 + report 5 minutes, plus queueing.
  */
 export const REVIEW_EVAL_LIMITS = { maxTurns: 40, timeoutMinutes: 45 } as const;

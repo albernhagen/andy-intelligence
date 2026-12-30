@@ -141,6 +141,7 @@ jobs:
           agent-outcome: ${{ steps.review.outcome }}
           findings: ${{ steps.review.outputs.structured_output }}
           execution-file: ${{ steps.review.outputs.execution_file }}
+          max-turns: "40" # the agent step's --max-turns
           deferral-bot: andy-intelligence-control[bot] # its comment names the follow-up tickets; ADR-0481
           github-token: ${{ github.token }}
 
