@@ -322,11 +322,11 @@ describe("spend gate at dispatch", () => {
       const runs = service(gate());
       const { run } = await startTicketBuild(runs);
       await runs.context(run.id, run.executor!);
-      // 100,000 × $1/M + 10,000 × $2/M = 120,000 micro-USD, plus the build's $0.25 helper call
+      // 100,000 × $1/M + 10,000 × $2/M = 120,000 micro-USD; a build has no paid helper call
       await reportFailed(runs, run, usage({ inputTokens: 100_000, outputTokens: 10_000 }));
       expect(await ledger.get(run.id)).toMatchObject({
         state: "settled",
-        settledMicroUsd: 370_000,
+        settledMicroUsd: 120_000,
       });
     });
 
@@ -379,7 +379,7 @@ describe("spend gate at dispatch", () => {
       expect(await reportFailed(runs, run, u)).toBe("duplicate");
       expect(await ledger.get(run.id)).toMatchObject({
         state: "settled",
-        settledMicroUsd: 370_000,
+        settledMicroUsd: 120_000,
       });
     });
 

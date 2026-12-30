@@ -416,6 +416,19 @@ runs:
         echo "schema=$(jq -c . .review/schema.json)" >> "$GITHUB_OUTPUT"
         ls -la .review
 
+    # AI-1440: the security review's agent has no network and no lockfile diff, so this looks the
+    # PR's new packages up on the npm registry for it. No token here. agent-review-finish reads the
+    # result file, outside the workspace so the PR can't supply it.
+    - name: Look up new packages
+      if: >-
+        (steps.carry.outputs.mode || steps.scope.outputs.mode) == 'review' &&
+        inputs.marker == '<!-- security-review -->'
+      shell: bash
+      env:
+        BASELINE: ${{ steps.root.outputs.dir }}
+      run: |
+        node "$BASELINE/scripts/review-packages.mjs" HEAD^1 .review/new-packages.md "$RUNNER_TEMP/new-packages.json"
+
     - name: Resolve the model version
       id: model
       if: (steps.carry.outputs.mode || steps.scope.outputs.mode) == 'review'

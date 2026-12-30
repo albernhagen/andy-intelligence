@@ -1,6 +1,6 @@
 ---
 title: "Build sandbox: writable `.git`, live Bash check first, no placeholders"
-status: accepted
+status: accepted, amended by 0703 (the sandbox check's Bash call comes from a scripted model)
 date: 2026-11-06
 amends: 0063 (Bash containment, Change out)
 ---
