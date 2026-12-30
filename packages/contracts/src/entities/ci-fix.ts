@@ -131,6 +131,11 @@ export const FixRunRecord = z.object({
   /** The commit pushed (fixed only). */
   pushedSha: Sha.nullable(),
   reason: z.string().max(FIX_LIMITS.reason).nullable(),
+  /**
+   * AI-1365: the update-from-main task whose failing checks this fix task got (its second
+   * route, before Andy is flagged); absent or null for a fix after the PR's own checks failed.
+   */
+  afterSync: z.string().min(1).max(64).nullable().optional(),
 });
 export type FixRunRecord = z.infer<typeof FixRunRecord>;
 

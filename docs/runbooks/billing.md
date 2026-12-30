@@ -4,11 +4,11 @@ GCP cost guardrails for the control plane (ADR-0028: GCP cost guardrails, ADR-00
 
 **Applies run in GitHub** once `pnpm apply-env` has run (AI-1360, [terraform-apply.md](terraform-apply.md)): merge the change and the workflow applies it; the local `terraform apply` steps below are for tests and for that first time.
 
-| Term               | Meaning                                                                                                    |
-| ------------------ | ---------------------------------------------------------------------------------------------------------- |
-| Billing account ID | `XXXXXX-XXXXXX-XXXXXX`, the account that pays for `andy-intelligence-512400`. Kept out of the public repo. |
-| Budget             | Cloud Billing budget `andy-intelligence-512400 monthly`: $25/month, this project only, net of credits.     |
-| Alert recipients   | The billing account's Billing Account Administrators and Users (Google's default). No addresses in config. |
+| Term               | Meaning                                                                                                                                                |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Billing account ID | `XXXXXX-XXXXXX-XXXXXX`, the account that pays for `andy-intelligence-512400`. Kept out of the public repo.                                             |
+| Budget             | Cloud Billing budget `andy-intelligence-512400 monthly`: $10/month (hosting's half of the platform's $20, AI-1351), this project only, net of credits. |
+| Alert recipients   | The billing account's Billing Account Administrators and Users (Google's default). No addresses in config.                                             |
 
 ## Why plans are local only
 
@@ -42,9 +42,13 @@ Optional end-to-end test (only works if this month's cost for the project is abo
 
 1. `terraform apply -var budget_amount_usd=0.01` (plan: one in-place update of `amount`).
 2. Wait a few hours (up to a day) for the threshold emails.
-3. `terraform apply` (back to $25; plan shows only the `amount` change).
+3. `terraform apply` (back to $10; plan shows only the `amount` change).
 
 ## 3. Change the budget
+
+The platform's target is $20 a month in total (Andy, Dec 29, ADR-0654): $10 for model calls (the global spend caps) and $10 for hosting (this budget). Insights → Spend shows this month's total against it. If your `terraform.tfvars` sets `budget_amount_usd = 25`, delete that line so the $10 default applies.
+
+The budget always publishes its status to the `budget-notifications` topic (AI-1351). `infra/control-plane` owns the topic and the push subscription that sends each status to the API (`budget-push` identity) for that total; `infra/billing` names the topic in the budget and holds Cloud Billing's publisher grant on it, which also puts it in the approval run after `infra/control-plane`. `terraform-apply.yml` applies `infra/control-plane` before `infra/billing`, so after the AI-1351 merge nothing is done by hand: both roots add a service account or a grant, so the run waits in `terraform-apply-approval` for **Approve and deploy** ([terraform-apply.md](terraform-apply.md)). Applying locally instead: `infra/control-plane` first. Expected plans after AI-1351: `infra/control-plane`: 3 to add (topic, `budget-push` SA, push subscription) plus the Pub/Sub API, 2 to change (registry cleanup, runtime settings secret version: the new env var); `infra/billing`: 1 to add (publisher grant), 1 to change (the budget: amount $10 and its topic). With the kill switch on, `infra/billing` would also plan to destroy its old topic: reject that run, and `terraform state mv` the topic into `infra/control-plane` first. Check: within a day the budget publishes and Insights → Spend shows "Hosting $X (as of …)"; Logs Explorer `jsonPayload.component="budget-notification"` shows each push. A fake message without `costIntervalStart` (the kill switch test below) is ignored there.
 
 Set `budget_amount_usd` in `terraform.tfvars` (or change the default in `variables.tf` and open a PR), then plan and apply. Thresholds are percentages, so they scale with it.
 
@@ -71,7 +75,7 @@ Publish a fake budget message at 200% of budget:
 
 ```sh
 gcloud pubsub topics publish budget-notifications --project andy-intelligence-512400 \
-  --message '{"budgetDisplayName":"test","costAmount":50,"budgetAmount":25,"currencyCode":"USD"}'
+  --message '{"budgetDisplayName":"test","costAmount":20,"budgetAmount":10,"currencyCode":"USD"}'
 ```
 
 Within a minute or two:
@@ -140,7 +144,7 @@ Windows are rolling; an alert auto-closes a day after usage drops. To tune, set 
 | Cloud Run concurrency per instance | 80                                                                      |
 | Log retention                      | `_Default` bucket, 30 days (Google default)                             |
 | Log exclusion                      | Successful request logs for `/assets/*` and `/health`                   |
-| Artifact Registry                  | Keep 10 most recent; delete images older than 30 days                   |
+| Artifact Registry                  | Keep 10 most recent; delete images older than 7 days (AI-1351)          |
 | Cloud Tasks                        | Queue max rate/concurrency set when the queue lands (M1.2: Ticket core) |
 
 ## 7. Config change not recorded (AI-136)

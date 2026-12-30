@@ -58,6 +58,7 @@ import {
   type StartOutcome,
   routeSkips,
   EDITING_STEPS,
+  DUPLICATE_START,
 } from "./shared";
 
 /**
@@ -535,6 +536,23 @@ export abstract class RunServiceBase {
       )
       .catch((e: unknown) =>
         log("ERROR", "couldn't mark the run failed", { runId, error: String(e) }),
+      );
+  }
+
+  /**
+   * AI-1365: a queued run that lost a start race to an older task on its ticket, or to the cap,
+   * ends cancelled: a duplicate start, not a failure, so it counts as no failed task and flags
+   * nothing. Logs (doesn't throw) if the write fails.
+   */
+  protected async dropDuplicate(runId: string): Promise<void> {
+    await this.runs
+      .update(
+        runId,
+        { status: "cancelled", endedAt: this.now().toISOString(), error: DUPLICATE_START },
+        ["queued"],
+      )
+      .catch((e: unknown) =>
+        log("ERROR", "couldn't end the duplicate run", { runId, error: String(e) }),
       );
   }
 

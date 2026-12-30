@@ -9,29 +9,13 @@
 locals {
   kill_switch     = var.kill_switch_enabled ? 1 : 0
   runtime_sa      = "control-plane-runtime@${var.project_id}.iam.gserviceaccount.com"
-  kill_switch_api = ["eventarc.googleapis.com", "pubsub.googleapis.com", "workflows.googleapis.com"]
+  kill_switch_api = ["eventarc.googleapis.com", "workflows.googleapis.com"]
 }
 
 resource "google_project_service" "kill_switch" {
   for_each           = var.kill_switch_enabled ? toset(local.kill_switch_api) : toset([])
   service            = each.value
   disable_on_destroy = false
-}
-
-resource "google_pubsub_topic" "budget" {
-  count = local.kill_switch
-  name  = "budget-notifications"
-  # Messages are only useful while fresh; a day covers a short outage of the trigger.
-  message_retention_duration = "86400s"
-  depends_on                 = [google_project_service.kill_switch]
-}
-
-# Cloud Billing publishes budget status as this Google-managed identity.
-resource "google_pubsub_topic_iam_member" "billing_publishes" {
-  count  = local.kill_switch
-  topic  = google_pubsub_topic.budget[0].id
-  role   = "roles/pubsub.publisher"
-  member = "serviceAccount:billing-budget-alert@system.gserviceaccount.com"
 }
 
 # Runs the trigger and the workflow. Least privilege: custom roles with only what the workflow
@@ -125,7 +109,7 @@ resource "google_eventarc_trigger" "kill_switch" {
   }
   transport {
     pubsub {
-      topic = google_pubsub_topic.budget[0].id
+      topic = local.budget_topic
     }
   }
   destination {

@@ -93,6 +93,8 @@ Weekly model refresh (AI-477) is on when `PUBLIC_URL` and `MODEL_REFRESH_INVOKER
 
 Agent tasks read their procedure and result schema at `PLATFORM_SHA`, the commit the image was built from (the deploy sets it; AI-729, ADR-0250). Unset locally: the executor's own commit.
 
+Hosting cost (AI-1351, ADR-0654) is on when `BUDGET_PUSH_INVOKER_EMAIL` is set (Terraform): the billing budget's Pub/Sub push calls `POST /jobs/budget-notification`, and Insights → Spend shows "This month: $X of $20".
+
 Agent token sync (AI-565, ADR-0212) is on when `AGENT_TOKEN_SYNC_INVOKER_EMAIL` is set (Terraform): every 30 minutes `POST /jobs/agent-token-sync` writes the Claude token in Secret Manager `claude-code-oauth-token` to each project repo's `CLAUDE_CODE_OAUTH_TOKEN` secrets. Setup: [`docs/runbooks/github-app.md`](docs/runbooks/github-app.md) §10, §11.
 
 ### Web UI (M1.3: UI: tickets + inbox; AI-26: Design source and app shell)
@@ -127,7 +129,7 @@ pnpm --filter @andy/web icons                # rebuild favicon and app icons fro
 | `infra/modules`                          | Terraform modules, managed projects: `project-env`, `-budget`, `-alerts`                                                                                              |
 | `scripts`                                | Repo tooling: format hook, review gate, coordinator tools                                                                                                             |
 | `platform/actions`                       | Composite actions behind every required check (baseline)                                                                                                              |
-| `platform/baseline`                      | Baseline manifest, GitHub config JSON, `baseline.mjs` (the root package's `bin`: `npx -y github:albernhagen/andy-intelligence#v1.7.3`; `deploy`: guided first deploy) |
+| `platform/baseline`                      | Baseline manifest, GitHub config JSON, `baseline.mjs` (the root package's `bin`: `npx -y github:albernhagen/andy-intelligence#v1.8.0`; `deploy`: guided first deploy) |
 | `platform/executor`                      | Permission profile for headless agent tasks (ADR-0051)                                                                                                                |
 | `platform/procedures`                    | Agent procedures and their output schemas                                                                                                                             |
 | `context-budget.json`                    | Size budgets for agent-loaded docs (`pnpm context:check`, ADR-0046)                                                                                                   |

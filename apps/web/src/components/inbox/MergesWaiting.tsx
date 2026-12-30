@@ -1,5 +1,5 @@
 import { Fragment } from "react";
-import { protectedFileList, type ProtectedFileKind } from "@andy/domain";
+import { protectedFileList } from "@andy/domain";
 import { TicketKey } from "@/components/TicketKey";
 import type { MergeWaitReason, WaitingMerge } from "@andy/contracts";
 import { Badge } from "@/components/ui/badge";
@@ -23,14 +23,6 @@ export const MERGE_REASON_TEXT: Partial<Record<MergeWaitReason, string>> = {
 export const mergeWhy = (m: WaitingMerge) =>
   m.reasons.map((r) => MERGE_REASON_TEXT[r] ?? r).join(", ");
 
-/** The heading for each kind of protected file (AI-733). */
-const PROTECTED_FILE_KIND_LABEL: Record<ProtectedFileKind, string> = {
-  workflow: "Workflow",
-  agent_rules: "Agent rules",
-  git_hooks: "Git hooks",
-  other: "Other",
-};
-
 /** Why a PR with protected files waits (AI-733, ADR-0388): one line on the card. */
 export const PROTECTED_WAIT_TEXT =
   "Waits for you: it changes files only you merge, so no merge mode or session merges it.";
@@ -49,8 +41,15 @@ function ProtectedFiles({ files, kept }: { files: string[]; kept: boolean }) {
       <dl className="grid max-w-2xl grid-cols-[auto_1fr] gap-x-3 gap-y-1">
         {list.groups.map((g) => (
           <Fragment key={g.kind}>
-            <dt className="text-xs text-muted-foreground">{PROTECTED_FILE_KIND_LABEL[g.kind]}</dt>
-            <dd className="font-mono text-xs break-all">{g.files.join(", ")}</dd>
+            <dt className="text-xs text-muted-foreground">{g.label}</dt>
+            <dd className="space-y-0.5">
+              <p className="font-mono text-xs break-all">{g.files.join(", ")}</p>
+              <p className="text-xs">{g.controls}</p>
+              <p className="text-xs">
+                <span className="font-medium">Check: </span>
+                {g.check}
+              </p>
+            </dd>
           </Fragment>
         ))}
       </dl>

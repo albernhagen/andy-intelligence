@@ -32,7 +32,8 @@ const gap = (question: string, over: object = {}) => ({
   ...over,
 });
 const cheap = (q: string) => gap(q, { cost: "reversible", confidence: "sure" });
-const scope = (q: string) => gap(q, { cost: "scope" });
+/** A spend gap: Autopilot never takes its answer (AI-1015, AI-1364), so Andy settles it. */
+const spend = (q: string) => gap(q, { cost: "spend" });
 const output = (over: object) => ({
   summary: "**Ask**: a board",
   type: "feature",
@@ -295,7 +296,7 @@ describe("refine gate flow", () => {
   ) {
     await t.call(t.base, { method: "PATCH", body: JSON.stringify({ dailyQuestionCap: 1 }) });
     const first = await t.create({ upNext: true });
-    await t.report(first.id, output({ gaps: [scope("A?")] }));
+    await t.report(first.id, output({ gaps: [spend("A?")] }));
     const second = await t.create({ upNext: true });
     const [q] = await t.questions(first.id);
     await t.answer(q!.id);
@@ -432,8 +433,8 @@ describe("refine gate flow", () => {
 
     it("GivenAHeldGapAndCriteriaNotInEars_WhenAndyAcceptsIt_ThenARepairRefineStartsAndTheTicketLeavesNeedsYou", async () => {
       const t = await setup({ autopilot: true });
-      // A scope question: Autopilot never takes its answer (AI-1015), so Andy accepts it.
-      const second = await heldOnTheDailyCap(t, [scope("B?")], ["Andy sees his tickets"]);
+      // A spend question: Autopilot never takes its answer, so Andy accepts it.
+      const second = await heldOnTheDailyCap(t, [spend("B?")], ["Andy sees his tickets"]);
       const [held] = (await t.ticket(second.id)).refineAssumptions;
       const before = (await t.runs(second.id)).length;
 
@@ -473,7 +474,7 @@ describe("refine gate flow", () => {
       const t = await setup({ autopilot: true });
       const second = await heldOnTheDailyCap(
         t,
-        [scope("B?"), scope("C?")],
+        [spend("B?"), spend("C?")],
         ["Andy sees his tickets"],
       );
       const [first] = (await t.ticket(second.id)).refineAssumptions;

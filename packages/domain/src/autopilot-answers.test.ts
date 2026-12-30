@@ -70,7 +70,6 @@ const ctx = (over: Partial<AnswersContext> = {}): AnswersContext => ({
   enabled: true,
   undone: new Set(),
   lastDay: 0,
-  tolerance: TOLERANCE_DEFAULT,
   answersLastDay: 0,
   ...over,
 });
@@ -113,7 +112,7 @@ describe("answerItems", () => {
 });
 
 describe("answersChoice", () => {
-  it("GivenATicketWithinTheTolerance_WhenChosen_ThenItTakesEveryRecommendedAnswer", () => {
+  it("GivenAFlaggedTicket_WhenChosen_ThenItTakesEveryRecommendedAnswer", () => {
     const ticket = flaggedTicket();
     const choice = answersChoice(ticket, answerItems(ticket, [question("direction")]), ctx());
     expect(choice).toMatchObject({ act: true });
@@ -121,13 +120,15 @@ describe("answersChoice", () => {
   });
 
   it.each([
-    [{ size: "L" as const }, "above_tolerance_size"],
-    [{ risk: "medium" as const }, "above_tolerance_risk"],
-    [{ confidence: "low" as const }, "below_tolerance_confidence"],
-    [{ risk: null }, "unscored"],
-  ])("GivenTicket %o_WhenChosen_ThenItWaitsNamingTheScore %s", (over, why) => {
+    [{ size: "L" as const }],
+    [{ risk: "high" as const }],
+    [{ confidence: "low" as const }],
+    [{ size: null, risk: null, confidence: null }],
+  ])("GivenTicket %o_WhenChosen_ThenItsScoresDontHoldTheAnswers (AI-1364)", (over) => {
     const ticket = flaggedTicket(over);
-    expect(answersChoice(ticket, answerItems(ticket, []), ctx())).toEqual({ act: false, why });
+    const choice = answersChoice(ticket, answerItems(ticket, [question("scope")]), ctx());
+    expect(choice).toMatchObject({ act: true });
+    expect(choice?.act && choice.items.map((i) => i.id)).toEqual(["run2-q1", "run1-a1"]);
   });
 
   it("GivenAQuestionWhoseRecommendationIsATaskForAndy_WhenChosen_ThenItWaits (AI-1199)", () => {
@@ -144,7 +145,7 @@ describe("answersChoice", () => {
     });
   });
 
-  it("GivenOnlyScopeTrustOrSpendQuestions_WhenChosen_ThenTheyWaitAsCostly", () => {
+  it("GivenOnlyTrustOrSpendQuestions_WhenChosen_ThenTheyWaitAsCostly", () => {
     const ticket = flaggedTicket({ refineAssumptions: [held({ cost: "trust" })] });
     expect(answersChoice(ticket, answerItems(ticket, [question("spend")]), ctx())).toEqual({
       act: false,
@@ -160,8 +161,17 @@ describe("answersChoice", () => {
     });
   });
 
-  it("GivenOneCostlyAndOneDirectionQuestion_WhenChosen_ThenOnlyTheDirectionOneIsTaken", () => {
-    const ticket = flaggedTicket({ refineAssumptions: [held({ cost: "scope" })] });
+  it("GivenASensitiveHeldQuestion_WhenChosen_ThenItWaitsSayingWhy", () => {
+    const goal = held({ question: "Change the project's goal to cover billing?" });
+    const ticket = flaggedTicket({ refineAssumptions: [goal] });
+    expect(answersChoice(ticket, answerItems(ticket, []), ctx())).toEqual({
+      act: false,
+      why: "sensitive_answer",
+    });
+  });
+
+  it("GivenOneSpendAndOneDirectionQuestion_WhenChosen_ThenOnlyTheDirectionOneIsTaken", () => {
+    const ticket = flaggedTicket({ refineAssumptions: [held({ cost: "spend" })] });
     const choice = answersChoice(ticket, answerItems(ticket, [question("direction")]), ctx());
     expect(choice?.act && choice.items.map((i) => i.id)).toEqual(["run2-q1"]);
   });
@@ -213,7 +223,7 @@ describe("answersContext and the shared cap", () => {
       undoneBy: null,
     };
     const state = { actions: [entry] };
-    expect(answersContext(state, TOLERANCE_DEFAULT, NOW).answersLastDay).toBe(1);
+    expect(answersContext(state, NOW).answersLastDay).toBe(1);
     expect(actionsInLastDay(state, NOW)).toBe(0);
   });
 });
@@ -221,14 +231,14 @@ describe("answersContext and the shared cap", () => {
 describe("Why you", () => {
   const log = { actions: [] };
 
-  it("GivenAHeldQuestionWithinTheTolerance_WhenAsked_ThenAutopilotTakesItNextPass", () => {
+  it("GivenAHeldQuestion_WhenAsked_ThenAutopilotTakesItNextPass", () => {
     const item = { type: "ticket" as const, ticket: flaggedTicket(), openQuestions: 0 };
     expect(whyYouReason(item, whyContext(true, log, NOW, true, TOLERANCE_DEFAULT))).toBe(
       "next_pass",
     );
   });
 
-  it("GivenATicketAboveTheTolerance_WhenAsked_ThenItNamesTheScore", () => {
+  it("GivenAHighRiskTicket_WhenAsked_ThenAutopilotStillTakesItNextPass (AI-1364)", () => {
     const item = {
       type: "ticket" as const,
       ticket: flaggedTicket({ risk: "high" }),
@@ -236,7 +246,7 @@ describe("Why you", () => {
       questions: [question("direction")],
     };
     expect(whyYouReason(item, whyContext(true, log, NOW, true, TOLERANCE_DEFAULT))).toBe(
-      "above_tolerance_risk",
+      "next_pass",
     );
   });
 
@@ -328,7 +338,7 @@ describe("AutopilotAnswers", () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
-  it("GivenAHeldDirectionQuestionWithinTheTolerance_WhenPassed_ThenItIsAcceptedAndTheTicketIsReady", async () => {
+  it("GivenAHeldDirectionQuestion_WhenPassed_ThenItIsAcceptedAndTheTicketIsReady", async () => {
     await setUp({ refineAssumptions: [held()] });
 
     const [action] = await answers.pass("ai");
@@ -412,20 +422,20 @@ describe("AutopilotAnswers", () => {
     });
   });
 
-  it("GivenATicketAboveTheTolerance_WhenPassed_ThenNothingIsAnswered", async () => {
-    await setUp({ refineAssumptions: [held()], risk: "medium" });
+  it("GivenAHighRiskLowConfidenceLargeTicketAtTheLowestTolerance_WhenPassed_ThenItIsAnswered (AI-1364)", async () => {
+    await setUp(
+      { refineAssumptions: [held({ cost: "scope" })], risk: "high", confidence: "low", size: "L" },
+      { autoBuildMaxSize: "S", toleranceRisk: "low", toleranceConfidence: "high" },
+    );
+    const [action] = await answers.pass("ai");
+    expect(action?.reason).toContain("none about spend, access, merge rules or goals");
+    expect((await read()).refineAssumptions[0]?.status).toBe("accepted");
+  });
+
+  it("GivenASpendHeldQuestion_WhenPassed_ThenItWaitsForAndy", async () => {
+    await setUp({ refineAssumptions: [held({ cost: "spend" })] });
     expect(await answers.pass("ai")).toEqual([]);
     expect((await read()).refineAssumptions[0]?.status).toBe("assumed");
-  });
-
-  it("GivenARaisedTolerance_WhenPassed_ThenTheMediumRiskTicketIsAnswered", async () => {
-    await setUp({ refineAssumptions: [held()], risk: "medium" }, { toleranceRisk: "medium" });
-    expect(await answers.pass("ai")).toHaveLength(1);
-  });
-
-  it("GivenAScopeHeldQuestion_WhenPassed_ThenItWaitsForAndy", async () => {
-    await setUp({ refineAssumptions: [held({ cost: "scope" })] });
-    expect(await answers.pass("ai")).toEqual([]);
   });
 
   it("GivenAutopilotOffOrPaused_WhenPassed_ThenNothingHappens", async () => {

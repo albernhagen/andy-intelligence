@@ -1,6 +1,6 @@
 # Largest auto-build size
 
-A project can limit auto-build to small tickets (AI-725, ADR-0249). Since AI-1015 (ADR-0428) this is the size part of the project's **Tolerance**, which also limits what Autopilot answers on its own ([Autopilot](autopilot.md)). Default: size M for new projects; existing projects keep their setting (any size if never set).
+A project can limit auto-build to small tickets (AI-725, ADR-0249). Since AI-1015 (ADR-0428) this is the size part of the project's **Tolerance**. Since AI-1364 (ADR-0663) no part of the Tolerance limits what Autopilot answers on its own ([Autopilot](autopilot.md)). Default: size M for new projects; existing projects keep their setting (any size if never set).
 
 | Where                         | What it shows                                                                                                                |
 | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |

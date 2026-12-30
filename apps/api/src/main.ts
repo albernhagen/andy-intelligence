@@ -220,6 +220,11 @@ async function main() {
       publicUrl && process.env.MODEL_REFRESH_INVOKER_EMAIL
         ? { publicUrl, invokerEmail: process.env.MODEL_REFRESH_INVOKER_EMAIL }
         : undefined,
+    // Hosting cost (AI-1351): on when the budget push subscription's service account is set.
+    budgetNotification:
+      publicUrl && process.env.BUDGET_PUSH_INVOKER_EMAIL
+        ? { publicUrl, invokerEmail: process.env.BUDGET_PUSH_INVOKER_EMAIL }
+        : undefined,
     // Agent token sync (AI-565, ADR-0212): on when its scheduler's service account is set.
     agentTokenSync:
       publicUrl && process.env.AGENT_TOKEN_SYNC_INVOKER_EMAIL

@@ -1,4 +1,4 @@
-import type { SpendCaps, StoredSpendCaps } from "../entities/spend-caps";
+import type { HostingCost, SpendCaps, StoredSpendCaps } from "../entities/spend-caps";
 
 // ── SpendCapsStore ───────────────────────────────────────────────────────────
 // The global spend caps (AI-276; ADR-0129: "a global document plus project fields"). One
@@ -15,4 +15,11 @@ export interface SpendCapsStore {
    * stale and refused with `conflict`, and nothing is written.
    */
   putGlobal(caps: SpendCaps, ifUpdatedAt: string | null): Promise<StoredSpendCaps>;
+  /** The latest hosting cost report (AI-1351), or null while none has arrived. */
+  getHostingCost(): Promise<HostingCost | null>;
+  /**
+   * Keeps `cost` as the latest report unless the stored one is for a later month or was
+   * reported later in the same month (budget messages can arrive out of order). True when kept.
+   */
+  putHostingCost(cost: HostingCost): Promise<boolean>;
 }

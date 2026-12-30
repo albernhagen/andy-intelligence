@@ -7,6 +7,7 @@ import type {
   Run,
   TicketType,
 } from "@andy/contracts";
+import { KEPT_UNLESS_AUTOPILOT_PATHS } from "./merge-paths";
 import { judgedRequired, missingReason, missingRequiredChecks } from "./missing-checks";
 
 /**
@@ -105,6 +106,8 @@ export const PROTECTED_GLOBS = [
   "apps/api/src/mcp/settings-catalog*",
   "packages/domain/src/gate*",
   "packages/domain/src/merge-*",
+  // ADR-0659: the secrets check, which decides which runs get credentials.
+  "packages/domain/src/run-gate.ts",
   "packages/domain/src/dispatch-caps*",
   "packages/domain/src/projects*",
   // Who can reach the API and which projects a caller may read (AI-1070): the public route index
@@ -172,6 +175,7 @@ export const PROTECTED_UNLESS_AUTOPILOT_GLOBS = [
   "apps/api/src/security-headers.ts",
   "packages/domain/src/watchdog.ts",
   "packages/domain/src/runs/watchdog.ts",
+  "apps/api/src/budget-notification.ts",
   "apps/api/src/alert-tickets.ts",
   "apps/api/src/deployments.ts",
   "apps/api/src/model-refresh.ts",
@@ -459,6 +463,16 @@ export function assessChecks(
 }
 
 /**
+ * ADR-0659: CODEOWNERS lists `KEPT_UNLESS_AUTOPILOT_PATHS` too (so sync and fix agents can't edit
+ * them), but on Autopilot those lines hold no PR: drop the globs `codeownersGlobs` made from them.
+ * Any other line, a managed repo's own included, still holds.
+ */
+export function withoutAutopilotKept(codeowners: readonly string[]): string[] {
+  const skip = new Set(KEPT_UNLESS_AUTOPILOT_PATHS.flatMap((p) => [p, `${p}/**`]));
+  return codeowners.filter((g) => !skip.has(g));
+}
+
+/**
  * What the gate says about a PR's current head. `verification` is the agent's own report, so it
  * is an advisory signal (a report with no output is a veto); CI and the reviews are the proof.
  * Missing information never counts as a pass.
@@ -468,7 +482,9 @@ export function decideGate(facts: GateFacts): GateDecision {
   if (facts.verification.length === 0 || facts.verification.some((c) => !c.output.trim())) {
     reasons.push("no_verification_output");
   }
-  const hits = protectedFiles(facts.files.items, facts.codeowners, facts.autopilot === true);
+  const autopilot = facts.autopilot === true;
+  const owners = autopilot ? withoutAutopilotKept(facts.codeowners) : facts.codeowners;
+  const hits = protectedFiles(facts.files.items, owners, autopilot);
   if (hits.length > 0) reasons.push("protected_path");
   if (!facts.files.complete) reasons.push("files_incomplete");
   if (facts.draft) reasons.push("draft");

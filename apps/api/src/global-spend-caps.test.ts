@@ -166,6 +166,8 @@ describe("global spend caps routes (AI-276)", () => {
     const { call } = await setup({
       getGlobal: () => Promise.reject(new Error("down")),
       putGlobal: () => Promise.reject(new Error("down")),
+      getHostingCost: () => Promise.reject(new Error("down")),
+      putHostingCost: () => Promise.reject(new Error("down")),
     });
     const res = await call("GET", "/api/projects/ai/spend");
     expect(res.status).toBe(500);

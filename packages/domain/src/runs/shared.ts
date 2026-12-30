@@ -277,3 +277,10 @@ export const QUEUED_TEXT: Record<QueuedStep, string> = {
   integrate: `Integrator waits: ${INTEGRATE_WAIT_REASON}`,
   "preview-check": "Queued: the preview check starts when an agent task slot frees",
 };
+
+/** AI-1365: why a duplicate start ended: it lost the race to an older task, so it is cancelled. */
+export const DUPLICATE_START = "another agent task started at the same time";
+
+/** AI-1365: a task's attempt and `retryOf`: the next try of `again`, else a first try. */
+export const tryOf = (again?: Pick<Run, "id" | "attempt">) =>
+  again ? { attempt: again.attempt + 1, retryOf: again.id } : { attempt: 1, retryOf: null };

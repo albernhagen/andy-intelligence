@@ -56,8 +56,25 @@ jobs:
         with:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
           service_account: ${{ vars.GCP_TF_CHECK_SA }}
+      # AI-1374: a push that changes this workflow or its action can't vouch for itself, so every
+      # changed root waits for approval. Fails closed: an unreadable or too-long compare counts.
+      - name: Did this push change the apply code?
+        id: self
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          force=true
+          if files="$(gh api "repos/$GITHUB_REPOSITORY/compare/$BEFORE...$AFTER" --jq 'if (.files | length) >= 300 then "TOO_MANY" else .files[].filename end')"; then
+            if ! grep -qE '^(TOO_MANY$|\.github/workflows/terraform-apply\.yml$|platform/actions/terraform-apply/)' <<<"$files"; then force=false; fi
+          fi
+          echo "force=$force" >> "$GITHUB_OUTPUT"
       - id: check
         uses: ./platform/actions/terraform-apply
+        env:
+          FORCE_APPROVAL: ${{ steps.self.outputs.force }}
         with:
           mode: check
           roots: ${{ env.ROOTS }}

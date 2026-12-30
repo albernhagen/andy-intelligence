@@ -63,7 +63,7 @@ describe("crossedLines", () => {
 });
 
 describe("lowerTolerance", () => {
-  it("GivenEachLevel_WhenLowered_ThenSizeThenRiskThenConfidenceTightenOneStep", () => {
+  it("GivenEachSize_WhenLowered_ThenOnlySizeTightensOneStep", () => {
     expect(lowerTolerance({ size: null, risk: "high", confidence: "low" })).toEqual({
       size: "L",
       risk: "high",
@@ -74,19 +74,12 @@ describe("lowerTolerance", () => {
       risk: "low",
       confidence: "medium",
     });
-    expect(lowerTolerance({ size: "S", risk: "medium", confidence: "medium" })).toEqual({
-      size: "S",
-      risk: "low",
-      confidence: "medium",
-    });
-    expect(lowerTolerance({ size: "S", risk: "low", confidence: "medium" })).toEqual({
-      size: "S",
-      risk: "low",
-      confidence: "high",
-    });
   });
 
-  it("GivenTheLowestLevel_WhenLowered_ThenNull", () => {
+  // AI-1364: risk and confidence hold no answers, so a drop never lowers them.
+  it("GivenSizeS_WhenLowered_ThenNullWhateverRiskAndConfidence", () => {
+    expect(lowerTolerance({ size: "S", risk: "high", confidence: "low" })).toBeNull();
+    expect(lowerTolerance({ size: "S", risk: "medium", confidence: "medium" })).toBeNull();
     expect(lowerTolerance({ size: "S", risk: "low", confidence: "high" })).toBeNull();
   });
 });
@@ -207,17 +200,19 @@ describe("ToleranceGuard", () => {
   });
 
   it("GivenAnOpenRow_WhenTheNextWeekCrossesAgain_ThenItDropsOnceMoreOnTheSameRowAndRestoreUndoesBoth", async () => {
+    // AI-1364: only the size part drops, so two drops need a start above M.
+    await tracker.updateProject(project.id, { autoBuildMaxSize: "L" });
     await guard.pass();
     week = { start: "2026-12-21T00:00:00.000Z", outcomes: crossed };
     expect(await guard.pass()).toEqual([{ projectId: project.id, outcome: "lowered" }]);
     expect((await read()).autoBuildMaxSize).toBe("S");
     expect((await read()).toleranceRisk).toBe("low");
-    expect((await read()).toleranceConfidence).toBe("high");
+    expect((await read()).toleranceConfidence).toBe("medium");
     const all = await rows();
     expect(all).toHaveLength(1);
     await guard.restore(project.id, all[0]!.id, OWNER);
     const after = await read();
-    expect([after.autoBuildMaxSize, after.toleranceConfidence]).toEqual(["M", "medium"]);
+    expect([after.autoBuildMaxSize, after.toleranceConfidence]).toEqual(["L", "medium"]);
   });
 
   it("GivenARow_WhenAndyPressesRestore_ThenTheToleranceReturnsAndTheRowClears", async () => {
@@ -236,6 +231,8 @@ describe("ToleranceGuard", () => {
   });
 
   it("GivenTwoDropsOnOneRow_WhenAndyPressesRestore_ThenTheLogMarksBothRestored", async () => {
+    // AI-1364: only the size part drops, so two drops need a start above M.
+    await tracker.updateProject(project.id, { autoBuildMaxSize: "L" });
     await guard.pass();
     week = { start: "2026-12-21T00:00:00.000Z", outcomes: { ...crossed, reverts: v(2) } };
     await guard.pass();
@@ -254,6 +251,8 @@ describe("ToleranceGuard", () => {
   });
 
   it("GivenARowAndyKept_WhenALaterRowIsRestored_ThenOnlyTheLaterDropIsMarkedRestored", async () => {
+    // AI-1364: only the size part drops, so two drops need a start above M.
+    await tracker.updateProject(project.id, { autoBuildMaxSize: "L" });
     await guard.pass();
     const [kept] = await rows();
     await tracker.updateTicket(project.id, kept!.id, { fields: { needsAttention: false } }, OWNER);
@@ -293,23 +292,25 @@ describe("ToleranceGuard", () => {
   });
 
   it("GivenTheRowFailedToFileAfterTheDrop_WhenTheNextWeekCrosses_ThenRestoreStillReturnsTheOriginal", async () => {
+    // AI-1364: only the size part drops, so two drops need a start above M.
+    await tracker.updateProject(project.id, { autoBuildMaxSize: "L" });
     vi.spyOn(tracker, "createTicket").mockRejectedValueOnce(new Error("store down"));
     expect(await guard.pass()).toEqual([{ projectId: project.id, outcome: "failed" }]);
-    expect((await read()).autoBuildMaxSize).toBe("S");
+    expect((await read()).autoBuildMaxSize).toBe("M");
     expect(await rows()).toEqual([]);
     week = { start: "2026-12-21T00:00:00.000Z", outcomes: crossed };
     expect(await guard.pass()).toEqual([{ projectId: project.id, outcome: "lowered" }]);
     const [row, ...more] = await rows();
     expect(more).toEqual([]);
     expect((await read()).toleranceDrop?.previous).toEqual({
-      size: "M",
+      size: "L",
       risk: "low",
       confidence: "medium",
     });
     await guard.restore(project.id, row!.id, OWNER);
     const after = await read();
     expect([after.autoBuildMaxSize, after.toleranceRisk, after.toleranceConfidence]).toEqual([
-      "M",
+      "L",
       "low",
       "medium",
     ]);

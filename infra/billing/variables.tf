@@ -17,8 +17,8 @@ variable "billing_account_id" {
 
 variable "budget_amount_usd" {
   type        = number
-  description = "Monthly budget in USD. Alerts fire at 50%, 90%, 100% actual and 100% forecast."
-  default     = 25
+  description = "Monthly budget in USD. Alerts fire at 50%, 90%, 100% and 150% actual and 100% forecast. $10 is hosting's half of the platform's $20 a month (AI-1351)."
+  default     = 10
 
   validation {
     condition     = var.budget_amount_usd > 0

@@ -193,6 +193,44 @@ describe("mergeVerdict", () => {
     },
   );
 
+  describe("ADR-0659: the short kept list on Autopilot", () => {
+    const only = (path: string, autopilot: boolean) =>
+      mergeVerdict(
+        clean({ files: { items: [file(path)], complete: true }, autopilot }),
+        "all-clean",
+      );
+
+    it.each([
+      "platform/procedures/build.md",
+      "platform/baseline/files.mjs",
+      "platform/baseline/manifest.json",
+    ])("GivenAPrOnlyChanging %s_WhenOnAutopilot_ThenItMergesAndOffAutopilotItWaits", (path) => {
+      expect(only(path, true)).toMatchObject({ verdict: "merge", keptFiles: [] });
+      expect(only(path, false)).toMatchObject({ verdict: "wait", reasons: ["kept_path"] });
+    });
+
+    it.each([
+      ".github/workflows/claude-executor.yml",
+      "packages/domain/src/gate.ts",
+      "platform/procedures/security-review.md",
+      "infra/control-plane/main.tf",
+    ])("GivenAPrChanging %s_WhenOnAutopilot_ThenItStillWaitsForAndy", (path) => {
+      expect(only(path, true)).toMatchObject({ verdict: "wait", reasons: ["kept_path"] });
+    });
+
+    it("GivenNoAutopilotFact_WhenJudged_ThenTheLongerListApplies", () => {
+      const v = mergeVerdict(
+        clean({ files: { items: [file("platform/procedures/fix.md")], complete: true } }),
+        "all-clean",
+      );
+      expect(v.reasons).toEqual(["kept_path"]);
+      expect(keptFiles([file("platform/procedures/fix.md")])).toEqual([
+        "platform/procedures/fix.md",
+      ]);
+      expect(keptFiles([file("platform/procedures/fix.md")], true)).toEqual([]);
+    });
+  });
+
   it("GivenAHighRiskPathThatIsNotKept_WhenLowRisk_ThenItWaitsAndAllCleanMerges", () => {
     const facts = clean({
       files: { items: [file("packages/contracts/src/entities/index.ts")], complete: true },

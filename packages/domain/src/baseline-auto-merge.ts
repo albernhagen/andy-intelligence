@@ -6,7 +6,7 @@ import type {
   PullRequestCommit,
 } from "@andy/contracts";
 import { baselineBranch } from "./baseline-branch";
-import { protectedFiles } from "./gate";
+import { protectedFiles, withoutAutopilotKept } from "./gate";
 import { keptFiles, type MergeVerdict } from "./merge-verdict";
 
 /**
@@ -24,7 +24,16 @@ export function baselineOwnerFiles(
   codeowners: string[],
   autopilot: boolean,
 ): string[] {
-  return [...new Set([...protectedFiles([...files], codeowners, autopilot), ...keptFiles(files)])];
+  return [
+    ...new Set([
+      ...protectedFiles(
+        [...files],
+        autopilot ? withoutAutopilotKept(codeowners) : codeowners,
+        autopilot,
+      ),
+      ...keptFiles(files, autopilot),
+    ]),
+  ];
 }
 
 /**

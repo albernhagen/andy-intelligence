@@ -1,19 +1,11 @@
-import type {
-  AutopilotAskReason,
-  Confidence,
-  GapCost,
-  Project,
-  Risk,
-  Size,
-  Ticket,
-} from "@andy/contracts";
+import type { AutopilotAskReason, Confidence, GapCost, Project, Risk, Size } from "@andy/contracts";
 
 /**
  * The Tolerance (AI-1015, ADR-0428): per project, the largest start score at which work runs
  * without Andy. Its size part is the project's largest auto-build size (`autoBuildMaxSize`,
- * null: any), so one setting decides both what builds on its own and what Autopilot answers on
- * its own. Its risk and confidence parts gate only Autopilot's answers. A ticket missing any
- * score counts as above it: refine writes the scores, and a ticket it hasn't scored is unknown.
+ * null: any). Since AI-1364 no part of it holds Autopilot's answers, whatever a ticket's scores:
+ * an answer waits only on the question itself (`answerHold`). The risk and confidence parts are
+ * stored and shown only: they gate nothing, and the Tolerance guard never lowers them.
  */
 export interface Tolerance {
   /** The largest size; null: any. */
@@ -37,46 +29,22 @@ export function toleranceOf(
   };
 }
 
-const SIZE_ORDER: readonly Size[] = ["S", "M", "L"];
-const RISK_ORDER: readonly Risk[] = ["low", "medium", "high"];
-/** Most sure first: a higher place is less confident. */
-const CONFIDENCE_ORDER: readonly Confidence[] = ["high", "medium", "low"];
-
-/** Why a ticket is above the Tolerance, naming the score that put it there; null: within it. */
-export type ToleranceHold = Extract<
-  AutopilotAskReason,
-  "unscored" | "above_tolerance_size" | "above_tolerance_risk" | "below_tolerance_confidence"
->;
-
-export function toleranceHold(
-  ticket: Pick<Ticket, "size" | "risk" | "confidence">,
-  tolerance: Tolerance,
-): ToleranceHold | null {
-  const { size, risk, confidence } = ticket;
-  if (!size || !risk || !confidence) return "unscored";
-  if (tolerance.size && SIZE_ORDER.indexOf(size) > SIZE_ORDER.indexOf(tolerance.size)) {
-    return "above_tolerance_size";
-  }
-  if (RISK_ORDER.indexOf(risk) > RISK_ORDER.indexOf(tolerance.risk)) return "above_tolerance_risk";
-  if (CONFIDENCE_ORDER.indexOf(confidence) > CONFIDENCE_ORDER.indexOf(tolerance.confidence)) {
-    return "below_tolerance_confidence";
-  }
-  return null;
-}
-
 /**
- * What a wrong guess may cost for Autopilot to take the recommendation (Andy, Dec 21): a choice
- * that is cheap to reverse or a choice of approach. Scope, trust and spend always wait for him.
+ * Costs whose recommendation Autopilot never takes (AI-1364; Andy, Dec 22: "Accept all, and
+ * automate it"): `spend` (money) and `trust` (access, credentials, security, or text that tries
+ * to steer the agent). `reversible`, `direction` and `scope` answers are taken; `facts` waits
+ * apart, as `facts_needed`.
  */
-const ANSWERABLE: ReadonlySet<GapCost> = new Set(["reversible", "direction"]);
+const ANDYS_COSTS: ReadonlySet<GapCost> = new Set(["spend", "trust"]);
 
 /**
- * Words that put a question on security, spend, merge rules or the goal (Andy, Dec 22). Refine's
- * cost rating should already mark these `trust`, `spend` or `scope`; this catches a mis-rating, and
- * a false match only leaves the question with Andy.
+ * Words that put a question on security or access, spend, merge rules, the goal or a milestone
+ * (Andy, Dec 22; AI-1364 added access and milestones). Refine should rate security and spend
+ * `trust` or `spend`; this catches a mis-rating, and since `scope` answers are taken it is what
+ * keeps a goal or milestone change with Andy. A false match only leaves the question with him.
  */
 const SENSITIVE =
-  /\b(secrets?|credentials?|tokens?|passwords?|api keys?|iam|permissions?|auth\w*|security|encrypt\w*|spend\w*|budgets?|billing|costs?|pric\w*|paid|merg\w*|kept paths?|protected paths?|branch protection|rulesets?|goals?)\b/i;
+  /\b(secrets?|credentials?|tokens?|passwords?|api keys?|iam|permissions?|auth\w*|security|encrypt\w*|spend\w*|budgets?|billing|costs?|pric\w*|paid|merg\w*|kept paths?|protected paths?|branch protection|rulesets?|goals?|milestones?|access)\b/i;
 
 /**
  * A recommended answer that is a task for Andy, not an answer (AI-1199): "Paste the card's rows
@@ -107,13 +75,15 @@ export type AnswerHold = Extract<
 >;
 
 /**
- * Why one question waits for Andy whatever the Tolerance; null: Autopilot may answer it. `text`
+ * Why one question waits for Andy, whatever the ticket's size, risk or confidence; null: Autopilot
+ * may answer it. A question with no cost rating waits: only refine sets one, so a question an
+ * agent asked through MCP or the ask route never gets answered on its own (ADR-0570). `text`
  * is the question and answer the keyword guard reads; `answer` alone is read for a task for Andy.
  */
 export function answerHold(cost: GapCost | null, text = "", answer = ""): AnswerHold | null {
   if (cost === null) return "no_cost_rating";
   if (cost === "facts" || ASKS_ANDY.some((r) => r.test(answer))) return "facts_needed";
-  if (!ANSWERABLE.has(cost)) return "costly_answer";
+  if (ANDYS_COSTS.has(cost)) return "costly_answer";
   return SENSITIVE.test(text) ? "sensitive_answer" : null;
 }
 

@@ -3,6 +3,7 @@ import {
   CONFIG_CHANGE_LIST_MAX,
   ConfigChange,
   EffectiveSpendCaps,
+  PlatformMonth,
   ProjectSpendCaps,
   type ProviderSpendTotals,
   SpendCaps,
@@ -49,6 +50,8 @@ export const SpendSettings = z
     project: ProjectSpendCaps,
     effective: EffectiveSpendCaps,
     spent: SpendSoFar.nullable(),
+    /** This month's platform cost, models plus hosting, against the $20 target (AI-1351). */
+    platform: PlatformMonth,
   })
   .openapi("SpendSettings");
 
@@ -108,7 +111,7 @@ export class SpendSettingsService {
   async view(projectId: string): Promise<SpendView> {
     const own = await this.read(projectId);
     if (own === null) throw notFound("project", projectId);
-    return spendView(own, await this.spent(projectId), await this.global.read());
+    return this.viewOf(own, projectId);
   }
 
   async set(
@@ -130,7 +133,16 @@ export class SpendSettingsService {
       by,
       input.reason,
     );
-    return spendView(project.spendCaps, await this.spent(projectId), await this.global.read());
+    return this.viewOf(project.spendCaps, projectId);
+  }
+
+  private async viewOf(own: ProjectSpendCaps, projectId: string): Promise<SpendView> {
+    const [spent, global, hosting] = await Promise.all([
+      this.spent(projectId),
+      this.global.read(),
+      this.global.hostingCost(),
+    ]);
+    return spendView(own, spent, global, hosting, this.now());
   }
 
   /**

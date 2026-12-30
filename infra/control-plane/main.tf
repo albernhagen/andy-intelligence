@@ -61,6 +61,7 @@ resource "google_project_service" "apis" {
     "identitytoolkit.googleapis.com",
     "logging.googleapis.com",
     "monitoring.googleapis.com", # usage alerts (ADR-0028)
+    "pubsub.googleapis.com",     # budget status topic (AI-1351)
     "run.googleapis.com",
     "secretmanager.googleapis.com", # used from M1 (GitHub App key, OAuth tokens)
   ])
@@ -76,6 +77,11 @@ resource "google_artifact_registry_repository" "images" {
   format                 = "DOCKER"
   cleanup_policy_dry_run = false
 
+  # Storage cap (AI-1351, ADR-0028): keep the 10 newest images, delete the rest after 7 days.
+  # deploy.yml and release.yml still tag prod's image release-<digest hex> (AI-389, template
+  # files), but the control plane no longer keeps every release: that kept ~25 GiB ($2.44 a
+  # month) and grew with each deploy. Prod always runs one of the newest images, so a cold start
+  # still pulls it; a rollback reaches the last 10 images or 7 days, whichever is more.
   cleanup_policies {
     id     = "keep-recent"
     action = "KEEP"
@@ -83,21 +89,11 @@ resource "google_artifact_registry_repository" "images" {
       keep_count = 10
     }
   }
-  # deploy.yml and release.yml tag what prod runs release-<digest hex> (AI-389), so a cold start
-  # or rollback onto an older revision can still pull its image.
-  cleanup_policies {
-    id     = "keep-tagged-releases"
-    action = "KEEP"
-    condition {
-      tag_state    = "TAGGED"
-      tag_prefixes = ["release-"]
-    }
-  }
   cleanup_policies {
     id     = "delete-old"
     action = "DELETE"
     condition {
-      older_than = "30d"
+      older_than = "7d"
     }
   }
 
@@ -299,6 +295,8 @@ locals {
       # identity each scheduler's OIDC token must be for.
       MODEL_REFRESH_INVOKER_EMAIL    = google_service_account.model_refresh_scheduler.email
       AGENT_TOKEN_SYNC_INVOKER_EMAIL = google_service_account.token_sync_scheduler.email
+      # Hosting cost (AI-1351): the identity the budget topic's push OIDC token must be for.
+      BUDGET_PUSH_INVOKER_EMAIL = google_service_account.budget_push.email
     },
     # Email for the Needs-you inbox (AI-77): set only once Andy turns email_enabled on, after
     # adding the API key's version (runbook email-notifications.md). Until then the API sends
@@ -318,6 +316,7 @@ locals {
     publicEnv = [
       "GCP_PROJECT_ID", "FIREBASE_AUTH_DOMAIN", "PUBLIC_URL", "WATCHDOG_QUEUE",
       "WATCHDOG_INVOKER_EMAIL", "MODEL_REFRESH_INVOKER_EMAIL", "AGENT_TOKEN_SYNC_INVOKER_EMAIL",
+      "BUDGET_PUSH_INVOKER_EMAIL",
       # The VAPID public key is public by design: every browser that subscribes is sent it.
       "VAPID_PUBLIC_KEY",
     ]
@@ -876,4 +875,46 @@ resource "google_cloud_scheduler_job" "agent_token_sync" {
   }
 
   depends_on = [google_project_service.apis]
+}
+
+# ── Hosting cost (AI-1351) ────────────────────────────────────────────────────
+# The billing budget (infra/billing, applied after this root) publishes this month's cost to the
+# topic below several times a day. This subscription pushes each message to
+# /jobs/budget-notification with an OIDC token for this account; the API checks the token's
+# email and audience, then stores the cost for Insights → Spend ("This month: $X of $20").
+# The account has no roles: it only proves "this push came from our subscription".
+resource "google_service_account" "budget_push" {
+  account_id   = "budget-push"
+  display_name = "Pub/Sub push invoker (budget status, AI-1351)"
+}
+
+resource "google_pubsub_topic" "budget" {
+  name = "budget-notifications" # infra/billing names it in the budget and the kill switch
+  # Messages are only useful while fresh; a day covers a short outage of a subscriber.
+  message_retention_duration = "86400s"
+  depends_on                 = [google_project_service.apis]
+}
+
+resource "google_pubsub_subscription" "budget_push" {
+  name  = "budget-notifications-to-api"
+  topic = google_pubsub_topic.budget.id
+
+  # A status is only useful while fresh; the next one comes within hours.
+  message_retention_duration = "86400s"
+  ack_deadline_seconds       = 20
+  expiration_policy {
+    ttl = "" # never expires
+  }
+  retry_policy {
+    minimum_backoff = "60s"
+    maximum_backoff = "600s"
+  }
+
+  push_config {
+    push_endpoint = "${local.public_url}/jobs/budget-notification"
+    oidc_token {
+      service_account_email = google_service_account.budget_push.email
+      audience              = local.public_url
+    }
+  }
 }

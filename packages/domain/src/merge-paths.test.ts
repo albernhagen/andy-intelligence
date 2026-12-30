@@ -1,6 +1,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { KEPT_PATHS } from "./merge-paths";
+import { KEPT_PATHS, KEPT_UNLESS_AUTOPILOT_PATHS } from "./merge-paths";
+
+/** ADR-0659: CODEOWNERS lists both lists, so sync and fix agents may edit neither. */
+const ALL_KEPT = [...KEPT_PATHS, ...KEPT_UNLESS_AUTOPILOT_PATHS];
 
 const OWNER = "@albernhagen";
 const CATCH_ALL = new Set(["*", "/*", "**", "/**"]);
@@ -34,11 +37,11 @@ describe.each([
   const patterns = rules.map((r) => toKeptForm(r.pattern));
 
   it("GivenTheFile_WhenEveryKeptPathLooked_ThenEachIsListed", () => {
-    expect(KEPT_PATHS.filter((p) => !patterns.includes(p))).toEqual([]);
+    expect(ALL_KEPT.filter((p) => !patterns.includes(p))).toEqual([]);
   });
 
   it("GivenTheFile_WhenEveryPatternLooked_ThenEachIsAKeptPath", () => {
-    expect(patterns.filter((p) => !KEPT_PATHS.includes(p))).toEqual([]);
+    expect(patterns.filter((p) => !ALL_KEPT.includes(p))).toEqual([]);
   });
 
   it("GivenTheFile_WhenRulesRead_ThenNoCatchAllAndNoDuplicate", () => {
@@ -56,6 +59,6 @@ describe("parseCodeowners", () => {
     const patterns = parseCodeowners("# c\n\n/src/new.ts @albernhagen\n").map((r) =>
       toKeptForm(r.pattern),
     );
-    expect(patterns.filter((p) => !KEPT_PATHS.includes(p))).toEqual(["src/new.ts"]);
+    expect(patterns.filter((p) => !ALL_KEPT.includes(p))).toEqual(["src/new.ts"]);
   });
 });

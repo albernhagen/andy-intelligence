@@ -15,7 +15,16 @@ export interface FixTarget {
   number: number;
   branch: string;
   headSha: string;
+  /**
+   * AI-1365: the update-from-main task whose checks failed after merging main; the failures are
+   * its check output, and the merge wasn't pushed. Absent: the PR's own checks failed.
+   */
+  afterSync?: string | null;
 }
+
+/** AI-1365: what a fix task after a stopped update from main is asked to do. */
+export const AFTER_SYNC_LINE =
+  "An update from main merged the default branch into this pull request's branch, but the project's checks then failed, so the merge was not pushed: the failing-checks entries are those checks' output, taken with main merged in. Change this branch so the checks pass once main is merged (read main's files with `git show origin/main:<path>` if that ref is there); the platform then runs the update from main again on your pushed head.";
 
 /**
  * The fix run's instructions. The procedure (`platform/procedures/fix.md`) comes first from the
@@ -41,7 +50,7 @@ export function fixPrompt(
   };
   const data = (value: unknown) => JSON.stringify(value, null, 2).replace(/</g, "\\u003c");
   const what = [
-    ...failingCheckLines(failures),
+    ...(target.afterSync ? [AFTER_SYNC_LINE] : failingCheckLines(failures)),
     reviews.length > 0
       ? "The review agents left open findings on this pull request's head: fix each one with a test, or, for an adversarial should-fix or question only, answer it in `replies` with evidence that it is not a real problem. Blockers and security findings are only fixed."
       : null,

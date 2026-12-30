@@ -1,6 +1,6 @@
 ---
 title: Terraform applies from GitHub after merge; destroys and access changes wait for Andy
-status: proposed (AI-1360; accepted when Andy merges its PR)
+status: accepted (AI-1360, PR 1257), amended by 0665
 date: 2026-12-29
 amends: 0011 (Andy applies every root), 0029 (no CI identity on the billing account)
 ---
