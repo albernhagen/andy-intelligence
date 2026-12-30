@@ -889,14 +889,16 @@ resource "google_service_account" "budget_push" {
 }
 
 resource "google_pubsub_topic" "budget" {
-  name = "budget-notifications" # infra/billing names it in the budget and the kill switch
+  # infra/billing names it in the budget and the kill switch. Not `budget-notifications`: that
+  # name is the kill switch's old topic in infra/billing's state, which that root deletes.
+  name = "budget-status"
   # Messages are only useful while fresh; a day covers a short outage of a subscriber.
   message_retention_duration = "86400s"
   depends_on                 = [google_project_service.apis]
 }
 
 resource "google_pubsub_subscription" "budget_push" {
-  name  = "budget-notifications-to-api"
+  name  = "budget-status-to-api"
   topic = google_pubsub_topic.budget.id
 
   # A status is only useful while fresh; the next one comes within hours.

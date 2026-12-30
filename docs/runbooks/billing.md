@@ -48,7 +48,7 @@ Optional end-to-end test (only works if this month's cost for the project is abo
 
 The platform's target is $20 a month in total (Andy, Dec 29, ADR-0654): $10 for model calls (the global spend caps) and $10 for hosting (this budget). Insights → Spend shows this month's total against it. If your `terraform.tfvars` sets `budget_amount_usd = 25`, delete that line so the $10 default applies.
 
-The budget always publishes its status to the `budget-notifications` topic (AI-1351). `infra/control-plane` owns the topic and the push subscription that sends each status to the API (`budget-push` identity) for that total; `infra/billing` names the topic in the budget and holds Cloud Billing's publisher grant on it, which also puts it in the approval run after `infra/control-plane`. `terraform-apply.yml` applies `infra/control-plane` before `infra/billing`, so after the AI-1351 merge nothing is done by hand: both roots add a service account or a grant, so the run waits in `terraform-apply-approval` for **Approve and deploy** ([terraform-apply.md](terraform-apply.md)). Applying locally instead: `infra/control-plane` first. Expected plans after AI-1351: `infra/control-plane`: 3 to add (topic, `budget-push` SA, push subscription) plus the Pub/Sub API, 2 to change (registry cleanup, runtime settings secret version: the new env var); `infra/billing`: 1 to add (publisher grant), 1 to change (the budget: amount $10 and its topic). With the kill switch on, `infra/billing` would also plan to destroy its old topic: reject that run, and `terraform state mv` the topic into `infra/control-plane` first. Check: within a day the budget publishes and Insights → Spend shows "Hosting $X (as of …)"; Logs Explorer `jsonPayload.component="budget-notification"` shows each push. A fake message without `costIntervalStart` (the kill switch test below) is ignored there.
+The budget always publishes its status to the `budget-status` topic (AI-1351). `infra/control-plane` owns the topic and the push subscription that sends each status to the API (`budget-push` identity) for that total; `infra/billing` names the topic in the budget and the kill switch's trigger and holds Cloud Billing's publisher grant on it, which also puts it in the approval run after `infra/control-plane`. After the AI-1351 merge nothing is done by hand: both roots wait in `terraform-apply-approval` ([terraform-apply.md](terraform-apply.md)); approve the run. Expected plans: `infra/control-plane`: 4 to add (Pub/Sub API, topic `budget-status`, `budget-push` SA, push subscription), the registry cleanup updated, the runtime settings secret version replaced (the new env var). `infra/billing`: the budget updated (amount $10, topic `budget-status`), the publisher grant moved onto the new topic; with the kill switch on, also the trigger moved to the new topic, the old `budget-notifications` topic deleted and Pub/Sub dropped from the kill switch's APIs (the API stays on). Check: within a day the budget publishes and Insights → Spend shows "Hosting $X (as of …)"; Logs Explorer `jsonPayload.component="budget-notification"` shows each push. A fake message without `costIntervalStart` (the kill switch test below) is ignored there.
 
 Set `budget_amount_usd` in `terraform.tfvars` (or change the default in `variables.tf` and open a PR), then plan and apply. Thresholds are percentages, so they scale with it.
 
@@ -58,7 +58,7 @@ Opt-in (ADR-0028, ADR-0036: Kill switch runs on Cloud Workflows). When actual sp
 
 | Piece                                                                                             | Name                      |
 | ------------------------------------------------------------------------------------------------- | ------------------------- |
-| Pub/Sub topic the budget publishes to (several times a day)                                       | `budget-notifications`    |
+| Pub/Sub topic the budget publishes to (several times a day; `infra/control-plane`, AI-1351)       | `budget-status`           |
 | Eventarc trigger → workflow                                                                       | `cost-kill-switch` (both) |
 | Identity (Cloud Run get/update on `control-plane` only; Cloud Tasks list/pause; actAs runtime SA) | `cost-kill-switch@…`      |
 
@@ -67,14 +67,14 @@ Cost: about $0 (Pub/Sub free tier; Workflows' 5,000 free steps a month, about $0
 ### Turn on
 
 1. Add `kill_switch_enabled = true` to `infra/billing/terraform.tfvars`.
-2. `terraform plan -out=billing.tfplan` → expect about 15 to add (3 APIs, topic + publisher grant, SA, 2 custom roles, 1 service grant, 3 project grants, actAs grant, workflow, trigger) and 1 in-place change to the budget (`all_updates_rule`, 150% threshold). Then `terraform apply billing.tfplan`. (Applied the switch before the role was narrowed (2026-11-01)? Expect 2 to add, 1 to change: the Cloud Run role moves onto the service.)
+2. `terraform plan -out=billing.tfplan` → expect about 13 to add (2 APIs, SA, 2 custom roles, 1 service grant, 3 project grants, actAs grant, workflow, trigger) and 1 in-place change to the budget (`all_updates_rule`, 150% threshold). Then `terraform apply billing.tfplan`. (Applied the switch before the role was narrowed (2026-11-01)? Expect 2 to add, 1 to change: the Cloud Run role moves onto the service.)
 
 ### Test (free; takes the service offline briefly)
 
 Publish a fake budget message at 200% of budget:
 
 ```sh
-gcloud pubsub topics publish budget-notifications --project andy-intelligence-512400 \
+gcloud pubsub topics publish budget-status --project andy-intelligence-512400 \
   --message '{"budgetDisplayName":"test","costAmount":20,"budgetAmount":10,"currencyCode":"USD"}'
 ```
 
