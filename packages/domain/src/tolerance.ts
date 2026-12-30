@@ -110,13 +110,18 @@ const ASKS_ANDY = [
 /**
  * A small spend (AI-1410; Andy's platform budget is about $20 a month): a `spend` question whose
  * recommended answer stays inside a cap or free tier, or costs at most $1. Every dollar figure in
- * it must be $1 or less, nothing may name a paid plan, upgrade or new account, and it must show
+ * it must be a total of $1 or less a day, week, month or year, nothing may name a paid plan, upgrade or new account, and it must show
  * the spend is small: a dollar figure, a free tier or allowance, or an answer that caps it with a
  * number and a rate, at most 1,000 ("300 a day", "Cap at 10 a run"). A bare "only" or "cap" is not
  * enough, and a unit price, pay as you go, "beyond the free tier" or "no limit" always holds it.
  */
 const SMALL_DOLLARS = 1;
-const DOLLARS = /\$\s?(\d[\d,]*(?:\.\d+)?)/g;
+/**
+ * A dollar figure as a total per period ("$0.10 a month"). A figure followed by anything else ("a
+ * call", "each", "/request") is a unit price whose total grows with use, so it holds the question
+ * (PR 1288 security review).
+ */
+const DOLLARS = /\$\s?(\d[\d,]*(?:\.\d+)?)(\s*(?:a|per|\/|every)\s*(?:month|year|week|day)\b)?/g;
 /**
  * Money the dollar reader can't size exactly (PR 1288 review): "$1k", "$1 million", "500 dollars",
  * "20 USD", any euro or pound sign. Any of these holds the question.
@@ -144,7 +149,9 @@ const SPEND_WORDS = /\b(?:spend\w*|budgets?|costs?|pric\w*)\b/gi;
 
 export function smallSpend(text: string, answer: string): boolean {
   if ([BIG_SPEND, UNREAD_MONEY, UNBOUNDED, SCALED].some((r) => r.test(text))) return false;
-  const dollars = [...text.matchAll(DOLLARS)].map((m) => Number((m[1] ?? "").replace(/,/g, "")));
+  const found = [...text.matchAll(DOLLARS)];
+  if (found.some((m) => m[2] === undefined)) return false;
+  const dollars = found.map((m) => Number((m[1] ?? "").replace(/,/g, "")));
   if (dollars.some((d) => !(d <= SMALL_DOLLARS))) return false;
   // Every number in the answer counts, not only the one the cap phrase caught (PR 1288 review).
   const numbers = [...answer.matchAll(/\d[\d,]*(?:\.\d+)?/g)].map((m) =>

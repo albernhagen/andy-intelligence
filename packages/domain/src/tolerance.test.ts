@@ -199,6 +199,10 @@ describe("answerHold: live MEDI wordings (AI-1410)", () => {
       ["How many calls?", "10 a day, then 1,000,000 a day"],
       ["Use the hosted API at $0.50 per request?", "Yes"],
       ["Go over the free tier quota?", "Yes"],
+      ["Call the model at $0.50 a call?", "Run it on every PR"],
+      ["Each run costs $1 each?", "Run it on every PR"],
+      ["Use the hosted API at $1/request?", "Run it on every PR"],
+      ["Spend $0.50 once?", "Yes"],
     ] as const) {
       expect(answerHold("spend", q(question, answer), answer)).toBe("costly_answer");
     }
