@@ -123,6 +123,21 @@ describe("loadDeclaredSteps", () => {
       'unknown kind "shell"',
     ],
     [
+      "a built-in property name as its kind",
+      JSON.stringify({ steps: [{ "x\u001b[8m": 1, kind: "constructor" }] }),
+      'unknown kind "constructor"',
+    ],
+    [
+      "a list as its kind",
+      JSON.stringify({ steps: [{ ...secret, kind: ["secret"] }] }),
+      'unknown kind ["secret"]',
+    ],
+    [
+      "a built-in property name as a field",
+      JSON.stringify({ steps: [{ ...secret, toString: "x" }] }),
+      "unknown field toString",
+    ],
+    [
       "an unknown field",
       JSON.stringify({ steps: [{ ...secret, command: "rm" }] }),
       "unknown field command",
