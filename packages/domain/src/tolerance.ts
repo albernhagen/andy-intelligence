@@ -55,7 +55,7 @@ const SENSITIVE =
  * keyword check, so a merge word left anywhere else still holds the question.
  */
 const ORDERING =
-  /\b(?:wait\w*|block\w*|hold\w*)\s+(?:for|on|until)\s+[^?.\n]{0,80}?\b(?:to\s+merge|merges|merged)\b|\b(?:until|once|after)\s+[^?.\n]{0,60}?\b(?:merges|merged)\b|\b(?:has|have|is|are|be|been|was|were)\s+merged\b|\b(?:to\s+merge|merges?|merged)\s+(?:first|before)\b/gi;
+  /\b(?:wait\w*|block\w*|hold\w*)\s+(?:for|on|until)\s+[^?.\n]{0,80}?\b(?:to\s+merge|merges|merged)\b|\b(?:until|once|after)\s+[^?.\n]{0,60}?\b(?:merges|merged)\b|\b(?:has|have|is|are|be|been|was|were)\s+merged\s+(?:first|before)\b|\b(?:to\s+merge|merges?|merged)\s+(?:first|before)\b/gi;
 
 /**
  * Merge rules that hold a question even inside an ordering phrase (AI-1379): merge mode, rules,

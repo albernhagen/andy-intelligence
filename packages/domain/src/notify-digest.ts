@@ -182,7 +182,7 @@ function decisionLines(
     if (item) listed.add(item);
     lines.push(
       `${i + 1}. ${d.halting ? "Blocking all work: " : ""}${decisionLine(d)}`,
-      ...(item ? [`  ${plainLine(item.line, LINE_LONG)}`] : []),
+      ...(item ? itemLines(item) : []),
       ...(reach ? [`  ${reach}`] : []),
       `  ${safeLink(link)}`,
       "",
@@ -192,6 +192,13 @@ function decisionLines(
     lines.push(`…and ${count(decisions.more, "more decision")}: ${inbox}`, "");
   return lines;
 }
+
+/** An item's ask line and the lines under it (a rollout's per-project causes, AI-1058). */
+const itemLines = (item: DigestItem) => [
+  `  ${plainLine(item.line, LINE_LONG)}`,
+  ...(item.extra ?? []).map((line) => `  ${plainLine(line, LINE_LONG)}`),
+  ...(item.details ?? []).map((d) => `  ${plainLine(d, LINE_LONG)}`),
+];
 
 /** The ask item a one-row decision names, matched by its inbox row's id. */
 function itemOf(d: NeedsYouDecision, items: readonly DigestItem[]): DigestItem | null {

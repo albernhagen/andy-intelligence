@@ -53,6 +53,11 @@ describe("answerHold", () => {
       "Merge on red CI?",
       "Allow merging kept-path changes without Andy?",
       "Wait for MEDI-275 to merge, then merge this one without review?",
+      // Adversarial review of PR 1265.
+      "Should agent PRs merge automatically when checks are green?",
+      "Should Dependabot PRs be merged on green?",
+      "Require two approvals before merging?",
+      "Should the agent merge PRs itself?",
     ]) {
       expect(answerHold("direction", text)).toBe("sensitive_answer");
     }
