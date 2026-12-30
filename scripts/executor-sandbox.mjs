@@ -86,11 +86,12 @@ function noCallProblem(messages) {
   const ended = messages.find(
     (m) => m && typeof m === "object" && m.type === "result" && m.is_error === true,
   );
-  const detail = said
-    ? `the model replied: ${JSON.stringify(said)}`
-    : ended
-      ? `the run ended with ${String(ended.subtype ?? "an error")}`
-      : "the model gave no reply";
+  const endText = ended ? `the run ended with ${String(ended.subtype ?? "an error")}` : "";
+  const sayText = said ? `the model replied: ${JSON.stringify(said)}` : "";
+  const detail =
+    endText && sayText
+      ? `${endText} after ${sayText}`
+      : endText || sayText || "the model gave no reply";
   return `the check made 0 Bash calls, not 1 (${detail}); not caused by the ticket, nothing in it needs to change`;
 }
 

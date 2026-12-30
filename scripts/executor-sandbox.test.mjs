@@ -489,4 +489,15 @@ describe("sandbox check run: no Bash call", () => {
     const ended = { type: "result", subtype: "error_max_turns", is_error: true };
     expect(checkRunProblem([ended], COMMAND)).toContain("the run ended with error_max_turns");
   });
+
+  it("GivenAReplyAndAnErroredRun_WhenChecked_ThenTheReasonNamesBoth", () => {
+    const reply = {
+      type: "assistant",
+      message: { content: [{ type: "text", text: "Running it now." }] },
+    };
+    const ended = { type: "result", subtype: "error_max_turns", is_error: true };
+    expect(checkRunProblem([reply, ended], COMMAND)).toContain(
+      'the run ended with error_max_turns after the model replied: "Running it now."',
+    );
+  });
 });
