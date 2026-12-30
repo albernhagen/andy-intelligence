@@ -33,10 +33,10 @@ Expected **adds, 0 to change, 0 to destroy**, where N = entries in `runtime_proj
 
 | Root           | Adds    | Made of                                                                     |
 | -------------- | ------- | --------------------------------------------------------------------------- |
-| `prod-only`    | 43 + N  | prod with previews (41 + N), Budget API + budget (2)                        |
-| `dev-and-prod` | 75 + 2N | dev with previews (38 + N), prod (33 + N), Budget API + budget for each (4) |
+| `prod-only`    | 50 + N  | prod with previews (48 + N), Budget API + budget (2)                        |
+| `dev-and-prod` | 82 + 2N | dev with previews (38 + N), prod (40 + N), Budget API + budget for each (4) |
 
-An environment with previews: 7 APIs, 2 registry repos, pool + provider, 4 service accounts, 4 runtime role grants, main deployer 5 grants (2 federation, push, run, actAs), preview deployer 4 grants, 2 services, 1 log exclusion, 1 email channel, 6 usage alerts = 38; prod also gets the uptime check and 2 prod alerts (3, AI-209: M6.19), so 41. Dev in `dev-and-prod` has `prod_alerts_enabled = false`; prod there drops the 10 preview resources and adds 2 reads on the dev repo (Cloud Run service agent, main deployer). A root applied before AI-209 plans exactly those 3 adds for prod. `kill_switch_enabled = true` adds 15 per environment (billing runbook §8). Anything else (a change or destroy) is drift: stop and check.
+An environment with previews: 7 APIs, 2 registry repos, pool + provider, 4 service accounts, 4 runtime role grants, main deployer 5 grants (2 federation, push, run, actAs), preview deployer 4 grants, 2 services, 1 log exclusion, 1 email channel, 6 usage alerts = 38; prod also gets the uptime check and 2 prod alerts (3, AI-209: M6.19) and the alert-ticket channel (7, AI-1348: Pub/Sub API, push account, its token grant, topic, channel, publisher grant, subscription), so 48. Dev in `dev-and-prod` has `prod_alerts_enabled = false`; prod there drops the 10 preview resources and adds 2 reads on the dev repo (Cloud Run service agent, main deployer). A root applied before AI-209 plans exactly those 3 adds for prod. `kill_switch_enabled = true` adds 15 per environment (billing runbook §8). Anything else (a change or destroy) is drift: stop and check.
 
 ```bash
 terraform -chdir=infra apply deploy.tfplan
@@ -95,4 +95,5 @@ Module `infra/modules/project-alerts` (AI-209: M6.19), called by `project-env` w
 
 - Check after apply: Monitoring → Uptime checks shows `<service> /health` passing. The app must answer `/health` with 2xx; the seeded starter (`Dockerfile`, `src/server.ts`, AI-401) does, on `$PORT` (8080), as the non-root `node` user. Try it before the first deploy: `docker build -t app . && docker run --rm -p 8080:8080 app`, then `curl localhost:8080/health`.
 - When one fires: open the service's logs; if a release caused it, roll back from the Releases page or MCP (`deploy-and-rollback.md`).
+- Both alerts also go to the Andy Intelligence alert-ticket channel (`alert_push_endpoint`, default on; null for email only): 7 more adds in prod, or 7 adds and 2 in-place changes for a root applied before AI-1348. Then set the project's alert identity to output `alert_identity` (runbook [`alert-tickets.md`](alert-tickets.md)).
 - With `allow_unauthenticated = false` there is no uptime check (it can't send a token); the 5xx alert stays.

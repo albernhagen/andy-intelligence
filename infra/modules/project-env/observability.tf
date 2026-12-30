@@ -3,8 +3,9 @@
 # within minutes of a spike. Uptime and error alerts: module prod_alerts below; budgets project-budget.
 
 locals {
-  services_filter = join(" OR ", [for s in local.services : "resource.labels.service_name = \"${s}\""])
-  paths_filter    = join(" OR ", [for p in var.log_exclusion_paths : "httpRequest.requestUrl : \"${p}\""])
+  alert_channel_enabled = var.prod_alerts_enabled && var.alert_push_endpoint != null
+  services_filter       = join(" OR ", [for s in local.services : "resource.labels.service_name = \"${s}\""])
+  paths_filter          = join(" OR ", [for p in var.log_exclusion_paths : "httpRequest.requestUrl : \"${p}\""])
 }
 
 resource "google_logging_project_exclusion" "run_noise" {
@@ -127,8 +128,18 @@ resource "google_monitoring_alert_policy" "usage" {
   depends_on = [google_project_service.apis]
 }
 
-# Prod uptime and 5xx alerts (AI-209: M6.19), to the same email channel. The uptime check sends no
-# identity token, so a service behind Cloud Run IAM gets the 5xx alert only.
+# Prod alerts also open bug tickets in andy-intelligence (AI-1348, ADR-0657): a Pub/Sub channel that
+# pushes to the control plane's alert route, next to the email channel. Off with alert_push_endpoint null.
+module "alert_channel" {
+  source = "../project-alert-channel"
+  count  = local.alert_channel_enabled ? 1 : 0
+
+  project_id    = var.project_id
+  push_endpoint = var.alert_push_endpoint
+}
+
+# Prod uptime and 5xx alerts (AI-209: M6.19), to the email channel and the alert-ticket channel. The
+# uptime check sends no identity token, so a service behind Cloud Run IAM gets the 5xx alert only.
 module "prod_alerts" {
   source = "../project-alerts"
   count  = var.prod_alerts_enabled ? 1 : 0
@@ -138,7 +149,7 @@ module "prod_alerts" {
   service_host             = trimprefix(google_cloud_run_v2_service.main.uri, "https://")
   health_path              = var.health_path
   uptime_check_enabled     = var.allow_unauthenticated
-  notification_channel_ids = [google_monitoring_notification_channel.alert_email.id]
+  notification_channel_ids = concat([google_monitoring_notification_channel.alert_email.id], module.alert_channel[*].notification_channel_id)
   error_threshold_per_5m   = var.prod_error_threshold_per_5m
 
   depends_on = [google_project_service.apis]

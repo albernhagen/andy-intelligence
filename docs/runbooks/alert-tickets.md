@@ -1,24 +1,33 @@
 # Alert tickets — runbook (Andy)
 
-Hand steps to turn on alert tickets for one managed project (AI-1347, ADR-0657; feature: [`alert-tickets.md`](../features/alert-tickets.md)). Until AI-1346's later slices add these to `infra/`, they are done once per project with your own login. Nothing here touches the control plane's GCP project.
+Turn on alert tickets for one managed project (AI-1347, ADR-0657; feature: [`alert-tickets.md`](../features/alert-tickets.md)). Terraform module [`project-alert-channel`](../../infra/modules/project-alert-channel) (AI-1348) creates everything in the managed project's prod GCP project; you set one value in andy-intelligence. Nothing here touches the control plane's GCP project.
 
-| Term           | Meaning                                                                                       |
-| -------------- | --------------------------------------------------------------------------------------------- |
-| Alert identity | The service account email the push subscription signs as; the project setting `alertIdentity` |
-| Push endpoint  | `https://ai.andybernhagen.com/alerts/incidents`; also the token's audience                    |
+| Term           | Meaning                                                                                                                             |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Alert identity | The service account the push signs as, `ai-alerts-push@<prod project>.iam.gserviceaccount.com`; the project setting `alertIdentity` |
+| Push endpoint  | `https://ai.andybernhagen.com/alerts/incidents`; also the token's audience                                                          |
 
-## 1. In the managed project's prod GCP project
+## 1. Create the channel
 
-1. Create a service account for the push, e.g. `alerts-push@<prod project>.iam.gserviceaccount.com`. It needs no roles of its own.
-2. Let Pub/Sub sign tokens for it: grant `roles/iam.serviceAccountTokenCreator` on that account to `service-<project number>@gcp-sa-pubsub.iam.gserviceaccount.com`.
-3. Create a topic, and a Pub/Sub notification channel on it for Cloud Monitoring; grant Monitoring's service agent `roles/pubsub.publisher` on the topic.
-4. Create a push subscription on the topic: endpoint and audience both the push endpoint above, authentication with the account from step 1.
-5. Add the notification channel to the alert policies whose incidents should open tickets (the 5xx alert at least).
+**Deploy kind `cloud-run`:** nothing extra. `project-env` calls the module for prod by default (`alert_push_endpoint`), and points the uptime and 5xx alerts at it next to the email. It is part of the prod root's apply (runbook [`project-env.md`](project-env.md)). A root applied before AI-1348 plans 7 adds and 2 in-place changes (the two prod alert policies gain the channel) once its module pin includes AI-1348. Read the identity from the module's output `alert_identity`.
 
-## 2. In andy-intelligence
+**Deploy kind `none` (e.g. medi), with its own Terraform:** the project's own repo adds the module next to its alert policies, through a ticket in that project (an agent can do it; nothing in andy-intelligence changes the managed repo):
 
-Set the project's alert identity to the account from step 1: MCP `set_setting` `alertIdentity`. Check with `get_project_settings`. Set it to null to stop alert tickets; pushes are then refused (403) and Pub/Sub retries them until its retention ends.
+```hcl
+module "alert_tickets" {
+  source = "git::https://github.com/albernhagen/andy-intelligence.git//infra/modules/project-alert-channel?ref=<sha>"
+
+  project_id    = var.prod_project_id
+  push_endpoint = "https://ai.andybernhagen.com/alerts/incidents"
+}
+```
+
+Then add `module.alert_tickets.notification_channel_id` to each alert policy's `notification_channels` whose incidents should open tickets (the 5xx alert at least), keeping the email channel. That project's apply plans 7 adds and 1 in-place change per policy. Output `service_account_email` is the alert identity. If a first apply fails because Google hasn't yet created the Pub/Sub or Monitoring service agent, apply again. The apply needs a login that can create service accounts and set IAM on a service account and a topic (project Owner does).
+
+## 2. Set the alert identity
+
+Set the project's alert identity to that email: MCP `set_setting` `alertIdentity`; check with `get_project_settings`. Until it is set, pushes are refused (403) and Pub/Sub drops each after a day of retries, so the channel is safe to create first. Set it to null to stop alert tickets.
 
 ## 3. Check it
 
-Trigger a test incident (lower a threshold for a minute, or send a test notification from the channel). A bug ticket "Production alert: <policy>" appears in the project's Up next. A refused push shows in the API's logs as `alert push token rejected` (401) or `alert push from no project's alert identity` (403).
+Lower the 5xx alert's threshold for a minute, or let a real incident fire. A bug ticket "Production alert: <policy>" appears in the project's Up next. A refused push shows in the API's logs as `alert push token rejected` (401) or `alert push from no project's alert identity` (403); in the managed project, the subscription's undelivered message count rises.

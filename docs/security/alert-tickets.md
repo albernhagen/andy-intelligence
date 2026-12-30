@@ -11,7 +11,7 @@ AI-1347 (ADR-0657): a managed project's production alert, pushed by Pub/Sub, ope
 ## Credentials
 
 - **Alert identity** (`alertIdentity`, project setting): a service account email in the managed project's own GCP project, not a secret. Only the project owner sets it (`set_setting` or the project PATCH, logged in the config change log). The format check accepts only `name@project.iam.gserviceaccount.com`, so a person's address can't be one.
-- The push service account holds no role; Pub/Sub's service agent mints its tokens. The control plane holds no credential for it.
+- The push service account (`ai-alerts-push`, module `infra/modules/project-alert-channel`, AI-1348) holds no role; Pub/Sub's service agent mints its tokens. The control plane holds no credential for it. Grants: [`infrastructure.md`](infrastructure.md), [R-AI-1348](risks/R-AI-1348.md).
 
 ## Data
 
