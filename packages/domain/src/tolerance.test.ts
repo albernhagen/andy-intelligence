@@ -253,6 +253,17 @@ describe("answerHold: live MEDI wordings (AI-1410)", () => {
     expect(answerHold("facts", medi536, after)).toBe("facts_needed");
     expect(answerHold("facts", medi536, after, new Map([[628, "open"]]))).toBeNull();
     expect(answerHold("facts", medi536, after, new Map([[628, "merged"]]))).toBeNull();
+    // The full form of the MEDI-536 reason is a statement too (PR 1308 review).
+    const fullForm = q(
+      "Has PR #628 merged or been dropped, since its waterfactor package and ADR-0181 are not on main yet?",
+      after,
+    );
+    expect(answerHold("facts", fullForm, after, new Map([[628, "open"]]))).toBeNull();
+    const givenOpen = q("Has PR #628 merged, given that PR #628 is still open?", after);
+    expect(answerHold("facts", givenOpen, after, new Map([[628, "open"]]))).toBeNull();
+    // A clause that only asks whether the work waits for the merge is no second ask.
+    const waitsToo = q("Has PR #628 merged, or should this wait until PR #628 merges?", after);
+    expect(answerHold("facts", waitsToo, after, new Map([[628, "open"]]))).toBeNull();
     expect(answerHold("facts", medi536, after, new Map([[628, null]]))).toBe("facts_needed");
     expect(answerHold("facts", medi536, after, new Map([[628, "closed"]]))).toBe("facts_needed");
     // A PR closed without merging holds even the plain wait rule.
@@ -325,8 +336,13 @@ describe("answerHold: live MEDI wordings (AI-1410)", () => {
         "Build this after it",
       ],
       ["Has PR #5 merged, since when does the card hold the rows?", "Build this after it"],
+      ["Has PR #5 merged, and does it hold the 2025 rows after the merge?", "Build this after it"],
       ["Has PR #5 merged, and did the nightly job start after it merged?", "Build this after it"],
       ["Has PR #5 merged? Since then has the October data been backfilled?", "Build this after it"],
+      [
+        "Has PR #5 merged? Since then hasn't the October data been backfilled?",
+        "Build this after it",
+      ],
       [
         "Has PR #5 merged, and has the October data been backfilled before MEDI-600 runs?",
         "Build this after it",
@@ -349,7 +365,7 @@ describe("answerHold: live MEDI wordings (AI-1410)", () => {
     ] as const) {
       expect(answerHold("facts", q(text, answer), answer, open)).not.toBeNull();
       if (
-        !/backfilled|which database|data loaded|rows get loaded|already hold|rows load|October data|data loaded|card hold|nightly job|Since then/.test(
+        !/backfilled|which database|data loaded|rows get loaded|already hold|rows load|October data|data loaded|card hold|nightly job|2025 rows after|Since then/.test(
           text,
         )
       )

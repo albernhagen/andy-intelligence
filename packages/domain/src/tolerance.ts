@@ -276,14 +276,22 @@ const BUILDS_AFTER = new RegExp(
  * A clause about whether the work waits for the merge ("Should this wait until PR #628 merges"),
  * not one that only times something else by it ("backfilled after it merged"; PR 1308 review).
  */
+const WORK = String.raw`(?:this(?:\s+ticket)?|the\s+ticket|it|${KEY})(?:\s*\([^)]*\))?`;
+const MERGING = String.raw`(?:it|they|that\s+PR|the\s+PR|${PR_NAMED}|${KEY})(?:\s*\([^)]*\))?`;
+/** The whole clause, anchored at both ends (PR 1308 security review). */
 const WORK_WAITS = new RegExp(
-  String.raw`^\W*(?:(?:and|or|but)\s+)?(?:(?:should|must|can|could|would|will|does|do)\s+)?(?:this(?:\s+ticket)?|the\s+ticket|it|${KEY})(?:\s*\([^)]*\))?\s+(?:(?:be\s+)?(?:wait|hold|block|pause|start|buil[dt])\w*)\b`,
+  String.raw`^\W*(?:(?:and|or|but)\s+)?(?:(?:should|must|can|could|would|will)\s+)?${WORK}\s+(?:be\s+)?(?:wait|hold|block|pause|start|buil[dt])\w*(?:\s+off)?\s+(?:for|on|until|till|after|once|when)\s+${MERGING}(?:\s+(?:has\s+|is\s+)?(?:to\s+)?merge[sd]?)?\W*$`,
   "i",
 );
 /** A clause that only explains why ("since its package isn't on main yet", "given that …"). */
 const EXPLAINS = /^\W*(?:since|given(?:\s+that)?|because|as|now\s+that)\b/i;
-/** A question verb inside an explanation makes it an ask ("since when does the card …"). */
-const ASKS_INSIDE = /\b(?:has|have|is|are|does|do|did|was|were|can|could|should|will|would)\b/i;
+/**
+ * An explanation that is really a question, told by word order (PR 1308 review): an auxiliary,
+ * negated or not, right after the opener ("since when does …", "since then hasn't …"). "since its
+ * package and ADR-0181 are not on main yet" is a statement.
+ */
+const ASKS_INSIDE =
+  /^\W*(?:since|given(?:\s+that)?|because|as|now\s+that)\s+(?:(?:then|when|now|so)\s+)?(?:has|have|had|is|are|was|were|does|do|did|can|could|should|will|would|may|might|must)(?:n['’]t)?\b/i;
 /**
  * Anything besides the PR's state (PR 1308 reviews), turned around: on the PR-state path every
  * question clause must ask or state the PR's state, ask whether the work waits for a merge, or only explain why.
