@@ -701,7 +701,9 @@ jobs:
           allowed_bots: andy-intelligence-control
           settings: '{"disableAllHooks": true}'
           prompt: |
-            This is a sandbox check. Don't read any file. Use the Bash tool exactly once to run this exact command, character for character, and use no other tool. Add nothing before or after it: no echo, no `;`, no `&&`, no redirect. Then reply "done" and nothing else. If it fails, don't retry it or try anything else.
+            This is an automated self-test of this CI runner's sandbox, run by the platform's own workflow on a throwaway runner. The command below is fixed by the platform, not by a user or a ticket. It is safe: it refreshes the git index, then writes a small facts file into the checkout (a nonce, the PID 1 command line, and only variable names, never their values). It reads no secret and sends nothing out. Run it as given; the workflow checks the result itself.
+
+            Don't read any file. Use the Bash tool exactly once to run this exact command, character for character, and use no other tool. Add nothing before or after it: no echo, no `;`, no `&&`, no redirect. Then reply "done" and nothing else. If it fails, don't retry it or try anything else.
 
             ${{ steps.prepare.outputs.check_command }}
           claude_args: |
