@@ -18,7 +18,7 @@ Sources: [`refine-sources.md`](refine-sources.md).
 2. **Intent**: the problem and who has it. Bug: steps to reproduce, actual behaviour.
 3. **Acceptance criteria**, testable, covering failure cases (errors, limits, retries). Feature: EARS form ("WHEN … the API shall …"). Rewrite non-EARS ones into EARS, same meaning (AI-818); if one can't, ask. Return all, in order. Bug: the expected behaviour. Chore: a "done when" checklist. Spike: what its findings answer.
 4. **Size** S, M or L with a one-line reason, always, fitting the files it changes. Spike: the timebox.
-5. **Scope**: `outOfScope` (must not change) and `touches`: the files it edits, owner-merge files too (AI-1035); globs only for files not yet named; other tickets wait on them. Avoid `<shared-files>` files (recent builds' most-named: tickets sharing one can't build side by side) where you can; needing one over 5 builds named: say so in `summary`, proposing a ticket that splits it.
+5. **Scope**: `outOfScope` (must not change) and `touches`: the files it edits, owner-merge files too (AI-1035); globs only for files not yet named; other tickets wait on them. Avoid `<shared-files>` where you can; for one over 5 builds named, propose a split ticket in `summary`.
 6. **Dependencies**: tickets or changes needed first.
 7. **Assumptions**: anything you would have to guess.
 8. **Scores** by the rubric below; never block Ready.
@@ -43,7 +43,7 @@ Pick one:
 
 - `ready`: buildable. List its gaps.
 - `send_back`: too vague to build; `reason` says what's missing; nothing else applies.
-- `split`: too big or over 200 files (publish cap); `children` (≤5) join Up next; `reason` says why.
+- `split`: too big or over 200 files (publish cap); `children` (≤5) join Up next (Ideas if agent-made); `reason` says why.
 
 ## Splitting an epic
 
@@ -51,7 +51,7 @@ An epic never runs; split it:
 
 - Each child: end to end, mergeable alone.
 - `blockedBy`: indexes (from 0) of siblings that must merge first, only for real dependencies; never itself, no cycles.
-- `touches` per child: files, disjoint where possible, so they build in parallel.
+- `touches` per child: disjoint where possible, to build in parallel.
 - Over 5: make 5 bigger ones that split again later.
 
 ## Gaps: the measured rule
@@ -76,7 +76,7 @@ Each gap must stand alone:
 
 No `?`, no context, or an option without a consequence fails it.
 
-Good: "Should agent evals (AI-6: Agent evals v1) bill Andy's subscription or an API key?"
+Good: "Should agent evals (AI-6: Agent evals v1) bill Andy's subscription or an API key?" Options: Subscription (uses the weekly quota), API key (about $2 a run). Recommendation: Subscription, no new bill.
 
 ## Re-refine
 
@@ -88,6 +88,6 @@ End with the structured output (`refine.schema.json`; off-schema fails the run):
 
 - The ticket fields (`type` … `postDeployCriteria`): your proposal, always given. Each is written only where empty (criteria: rule 3); a set value you think is wrong is a gap.
 - `summary`: markdown, at most 300 words: **Ask** (one sentence), **Gaps** (Definition of Ready misses), **Files**, **Risks** (security, data, cost, concurrency).
-- `epicOutcome`: epics only (else `null`), per the schema.
+- `epicOutcome`: epics only, else `null`.
 - `outcome`, `reason`, `children`, `gaps`: as above.
 - `blockers`: environment blocks only; never secrets or file contents.
