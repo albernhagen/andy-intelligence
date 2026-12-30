@@ -14,8 +14,9 @@ const REGISTRIES = ["https://registry.npmjs.org/", "https://registry.yarnpkg.com
 
 /** @returns {string[]} offending lines, as `line N: text` */
 export function pnpmOffenders(text) {
-  return text.split("\n").flatMap((line, i) => {
-    const m = line.match(/^\s*resolution:\s*(.*)$/);
+  // YAML also breaks lines at a bare carriage return.
+  return text.split(/\r\n|\n|\r/).flatMap((line, i) => {
+    const m = line.match(/^\s*['"]?resolution['"]?\s*:\s*(.*)$/);
     if (!m) return [];
     return /^\{integrity: [^,}]+\}$/.test(m[1].trim()) ? [] : [`line ${i + 1}: ${line.trim()}`];
   });
