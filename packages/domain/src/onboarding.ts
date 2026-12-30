@@ -505,7 +505,6 @@ function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
     deploy_env: deployEnvStep(
       f.deployKind,
       f.deployed,
-      repo,
       link("Open Actions variables", gh("/settings/variables/actions")),
     ),
     reusable_workflows: {
@@ -565,12 +564,9 @@ function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
   };
 }
 
-/** The state bucket the template Terraform root's `gcs` backend uses (runbook project-env.md). */
-const STATE_BUCKET = "gs://<prod project>-tfstate";
-
 /**
- * Applying the template Terraform root the platform files PR seeds in `infra/` (AI-109: M6.22), then
- * setting the repo variables from its output. Commands run in a clone of the project's repo. A
+ * Applying the template Terraform root the platform files PR seeds in `infra/` (AI-109: M6.22) and
+ * setting the repo variables from its output, by the guided deploy command (AI-1338). A
  * project that doesn't deploy has nothing to apply, so the step reads done. Any kind but `none`
  * seeds a root with a `repo_variables` output (ADR-0114: the release contract), so the commands
  * hold for a later kind too.
@@ -578,7 +574,6 @@ const STATE_BUCKET = "gs://<prod project>-tfstate";
 function deployEnvStep(
   deployKind: DeployKind,
   deployed: boolean,
-  repo: string,
   link: OnboardingStep["link"],
 ): StepSpec {
   if (deployKind === "none") {
@@ -605,31 +600,8 @@ function deployEnvStep(
   return {
     key: "deploy_env",
     instruction:
-      "Once, for a project not yet deployed (skip if its environments are applied: mark done). After the platform files PR merges, in a clone of the repo: copy infra/terraform.tfvars.example to infra/terraform.tfvars with real values, create the state bucket, plan (expected counts: runbook project-env.md), apply, then set the repo variables from the output.",
-    commands: [
-      {
-        label: "Create the state bucket",
-        text: `gcloud storage buckets create ${STATE_BUCKET} --project <prod project> --location us-central1 --uniform-bucket-level-access --public-access-prevention`,
-      },
-      {
-        label: "Keep the last 10 old state versions",
-        text: `gcloud storage buckets update ${STATE_BUCKET} --versioning --lifecycle-file=<(echo '{"rule":[{"action":{"type":"Delete"},"condition":{"isLive":false,"numNewerVersions":10}}]}')`,
-      },
-      {
-        label: "Init",
-        text: 'terraform -chdir=infra init -backend-config="bucket=<prod project>-tfstate"',
-      },
-      { label: "Plan", text: "terraform -chdir=infra plan -out=deploy.tfplan" },
-      { label: "Apply", text: "terraform -chdir=infra apply deploy.tfplan" },
-      {
-        label: "Write the repo variables",
-        text: "terraform -chdir=infra output -json repo_variables > repo-vars.json",
-      },
-      {
-        label: "Set them (multi-line values intact)",
-        text: `jq -r 'keys[]' repo-vars.json | while read -r name; do gh variable set "$name" --repo ${repo} --body "$(jq -r --arg n "$name" '.[$n]' repo-vars.json)"; done && rm repo-vars.json`,
-      },
-    ],
+      "Once, for a project not yet deployed. After the platform files PR merges, run the guided deploy in a clone of the repo. It creates the environments, applies them after you type yes, and sets the repo variables. Steps already done are skipped, so run it again after any stop (runbook project-env.md).",
+    commands: [{ label: "Deploy the environments", text: baseline("deploy") }],
     link,
     how: "hand",
     checks: [],

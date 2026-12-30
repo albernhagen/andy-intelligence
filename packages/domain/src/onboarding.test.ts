@@ -757,10 +757,7 @@ describe("onboarding deploy environments (AI-109: M6.22)", () => {
     expect(s.how).toBe("hand");
     expect(s.status).toBe("not_yet");
     expect(o.complete).toBe(false);
-    expect(s.commands.map((c) => c.text)).toContain(
-      "terraform -chdir=infra plan -out=deploy.tfplan",
-    );
-    expect(s.commands.some((c) => c.text.includes(`--repo ${REPO} --body`))).toBe(true);
+    expect(s.commands.map((c) => c.text)).toEqual([`${BASELINE_CLI} deploy`]);
     expect(s.link?.url).toBe(`https://github.com/${REPO}/settings/variables/actions`);
   });
 
@@ -768,17 +765,6 @@ describe("onboarding deploy environments (AI-109: M6.22)", () => {
     const s = step(onboarding(facts({ deployKind: "cloud-run", deployed: true })), "deploy_env");
     expect(s.status).toBe("done");
     expect(s.commands).toEqual([]);
-  });
-
-  it("GivenACloudRunProject_WhenDecided_ThenVariablesAreSetOneByOneSoMultiLineValuesSurvive", () => {
-    const texts = step(onboarding(facts({ deployKind: "cloud-run" })), "deploy_env").commands.map(
-      (c) => c.text,
-    );
-    expect(texts.some((t) => t.includes('gh variable set "$name"') && t.includes("--body"))).toBe(
-      true,
-    );
-    expect(texts.some((t) => t.includes(" -f "))).toBe(false);
-    expect(texts.some((t) => t.includes("--public-access-prevention"))).toBe(true);
   });
 
   it("GivenACloudRunProjectMarkedDone_WhenDecided_ThenTheStepIsDone", () => {
