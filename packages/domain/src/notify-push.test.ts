@@ -70,6 +70,21 @@ describe("buildPushPayload", () => {
     expect(() => buildPushPayload(n, APP)).toThrow();
   });
 
+  it("GivenANoticeForEveryProject_WhenBuilt_ThenNoProjectKey", () => {
+    // AI-1368: the quota pause stops every project, so it names none.
+    expect(
+      buildPushPayload(
+        notice({ kind: "quota_paused", projectKey: null, ticketKey: null, path: "/all/inbox" }),
+        APP,
+      ),
+    ).toEqual({
+      title: "Auto-build paused for quota",
+      body: "All projects",
+      link: "https://ai.example.com/all/inbox",
+      tag: "quota_paused:all",
+    });
+  });
+
   it("GivenAProjectWideNotice_WhenBuilt_ThenThePhraseAloneIsTheTitle", () => {
     const p = buildPushPayload(
       notice({ kind: "quota_paused", ticketKey: null, path: "/all/inbox" }),
