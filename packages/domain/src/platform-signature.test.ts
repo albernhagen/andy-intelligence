@@ -64,4 +64,16 @@ describe("platformSignature", () => {
 
     expect(new Set(signatures).size).toBe(3);
   });
+
+  it("GivenOtherFailuresQuotingAModel_WhenSigned_ThenTheSignaturesDiffer", () => {
+    const signatures = (["unknown", "sandbox_blocked"] as const).flatMap((cause) =>
+      ["a wrong answer", "connection reset by peer"].flatMap((said) =>
+        ["the model replied:", "the check ran a different command:"].map((words) =>
+          platformSignature({ cause, evidence: `Eval failed, ${words} ${said}`, platform: true }),
+        ),
+      ),
+    );
+
+    expect(new Set(signatures).size).toBe(8);
+  });
 });
