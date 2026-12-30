@@ -12,7 +12,6 @@ import {
   systemReasonOf,
   type BaselineManifestView,
 } from "@andy/domain";
-import { BASELINE_CLI } from "../../../../platform/baseline/files.mjs";
 import {
   applySections,
   CONFIG_FILES,
@@ -25,7 +24,17 @@ import {
 } from "../../../../platform/baseline/github.mjs";
 import { RECORD_PATH } from "../../../../platform/baseline/plan.mjs";
 import { parseRecord } from "./baseline-drift";
-import { BASELINE_REF, BASELINE_SOURCE, DATA_NOTE } from "./registration";
+import { BASELINE_REF, BASELINE_SOURCE } from "./registration";
+import {
+  LEGACY_NEEDS_YOU_TITLE,
+  NEEDS_YOU_TITLE,
+  isSettingsTicket,
+  rowReason,
+  settingsTicketBody,
+  settingsTicketRows,
+  upsertRows,
+  withoutRepo,
+} from "./settings-ticket";
 import { SOURCE_NEEDS_YOU_TITLE, SOURCE_RULESET_FILE, sourceRulesetSteps } from "./source-ruleset";
 import { requiredChecks, withPinnedChecks, type Ruleset } from "./settings-checks";
 import { openUpdateVersions } from "./update-pr-version";
@@ -85,13 +94,7 @@ export const BEFORE_MERGE_DEADLINE_MS = 3_000;
  */
 export const MERGE_DELIVERY_BUDGET_MS = 8_500;
 
-/** No tag in it: one open ticket per project, whatever the release (see `needsYou`). */
-export const NEEDS_YOU_TITLE = "Platform GitHub settings not applied";
-/** The title before AI-689: a ticket opened under it is still the project's one ticket. */
-// eslint-disable-next-line glossary/terms -- the old stored title, matched, never shown anew
-export const LEGACY_NEEDS_YOU_TITLE = "Baseline GitHub settings not applied";
-const isSettingsTicket = (title: string) =>
-  title === NEEDS_YOU_TITLE || title === LEGACY_NEEDS_YOU_TITLE;
+export { LEGACY_NEEDS_YOU_TITLE, NEEDS_YOU_TITLE };
 const CLOSED = new Set(["done", "cancelled"]);
 
 type Unfinished = { repo: string; error: string; limited?: boolean };
@@ -103,28 +106,6 @@ type Unfinished = { repo: string; error: string; limited?: boolean };
 type OpenedUpdate = { repo: string; sha: string; recorded: string | null };
 
 const limitedFlag = (limited: boolean | undefined) => (limited ? { limited: true } : {});
-
-const applyLine = (repo: string) => `${BASELINE_CLI} apply ${repo}`;
-
-/** The ticket body without `repo`'s reason and `apply` lines (AI-694: that repo is applied). */
-const dropRepo = (body: string, repo: string) =>
-  body
-    .split("\n")
-    .filter((l) => l !== applyLine(repo) && !l.startsWith(`- ${repo}: `))
-    .join("\n");
-
-/** What a Needs-you ticket says about these repos: why each failed, then its `apply` command. */
-function repoLines(tag: string, rows: Unfinished[]): string[] {
-  return [
-    `The App couldn't apply the ${tag} platform GitHub settings:`,
-    "",
-    ...rows.map((r) => `- ${r.repo}: ${r.error.slice(0, 500)}`),
-    "",
-    "```bash",
-    ...rows.map((r) => applyLine(r.repo)),
-    "```",
-  ];
-}
 
 /**
  * AI-705: what one settings write changed, in words Settings → Platform files shows after Apply
@@ -386,12 +367,13 @@ export class SettingsRollout {
         (t) => isSettingsTicket(t.title) && !t.archived && !CLOSED.has(t.stage),
       );
       if (!open) return outcome;
-      const others = open.body
-        .split("\n")
-        .filter((l) => l.startsWith(`${BASELINE_CLI} apply `) && l !== applyLine(outcome.repo));
+      const rows = settingsTicketRows(open.body);
+      const others = withoutRepo(rows, outcome.repo);
+      // Another repo is still unapplied: the ticket stays, without this repo (once it named it).
+      if (others.length > 0 && others.length === rows.length) return outcome;
       const change =
         others.length > 0
-          ? { fields: { body: dropRepo(open.body, outcome.repo) } }
+          ? { fields: { body: settingsTicketBody(project.id, others) } }
           : {
               fields: { needsAttention: false, needsYouReason: null },
               stage: { to: "done" as const, forced: true, reason: "The App applied the settings." },
@@ -741,32 +723,24 @@ export class SettingsRollout {
           (t) => isSettingsTicket(t.title) && !t.archived && !CLOSED.has(t.stage),
         );
         let ticket = open;
+        const fresh = rows.map((r) => ({ repo: r.repo, reason: rowReason(r.error, tag) }));
         if (!open) {
           ticket = await this.tracker.createTicket(
             project.id,
             {
               title: NEEDS_YOU_TITLE,
               type: "chore",
-              body: [
-                ...repoLines(tag, rows),
-                "",
-                `To try again, use Apply settings on [Settings → Platform files](/p/${project.id}/settings#baseline): this ticket closes once every repo above is applied.`,
-                "",
-                "A 403 that doesn't name GitHub's API limit means the App has no Administration permission yet: grant it (runbook `docs/runbooks/github-app.md` §8), then accept it on [your installed GitHub Apps](https://github.com/settings/installations). Or apply them with your `gh` login, as below. A rate limit is retried on its own after GitHub's reset.",
-                "",
-                DATA_NOTE,
-              ].join("\n"),
+              body: settingsTicketBody(project.id, fresh),
               needsAttention: true,
               needsYouReason: systemReasonOf("todo", settingsNeedsYouNote(rows), new Date()),
             },
             "system",
           );
         } else {
-          // The open ticket names every unfinished repo: add the ones it lacks (once each).
-          const lines = new Set(open.body.split("\n"));
-          const missing = rows.filter((r) => !lines.has(applyLine(r.repo)));
-          if (missing.length > 0) {
-            const body = [open.body, "", ...repoLines(tag, missing)].join("\n");
+          // AI-1408: the open ticket keeps one entry per repo; a repeat failure replaces its reason.
+          const merged = upsertRows(settingsTicketRows(open.body), fresh);
+          const body = settingsTicketBody(project.id, merged);
+          if (body !== open.body) {
             ticket = await this.tracker.updateTicket(
               project.id,
               open.id,

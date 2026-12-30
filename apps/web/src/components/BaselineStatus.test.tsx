@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { systemReasonOf } from "@andy/domain";
 import { renderApp } from "@/test/harness";
 
 /** AI-496: project settings → Platform files: version, drift and Open update PR. */
@@ -193,9 +194,12 @@ describe("baseline settings", () => {
     });
     await h.queryClient.invalidateQueries();
     const button = await screen.findByRole("button", { name: "Apply settings" }, { timeout: 5000 });
-    expect(
-      screen.getByText(/It never changes files: the files above clear when an update PR/),
-    ).toBeTruthy();
+    // AI-1408: Files and GitHub settings are two labelled parts, each saying what its action changes.
+    const filesPart = within(screen.getByRole("region", { name: `${TARGET} files` }));
+    expect(filesPart.getByText(/Merging an update PR changes this repo's files/)).toBeTruthy();
+    const settings = within(screen.getByRole("region", { name: `${TARGET} GitHub settings` }));
+    expect(settings.getByText(/Apply settings changes this repo's GitHub settings/)).toBeTruthy();
+    expect(settings.getByRole("button", { name: "Apply settings" })).toBe(button);
     fireEvent.click(button);
     const result = within(
       await screen.findByRole(
@@ -205,9 +209,58 @@ describe("baseline settings", () => {
       ),
     );
     expect(result.getByText(/still differ: settings don't change files/)).toBeTruthy();
-    expect(result.getByText(/Open an update PR above/)).toBeTruthy();
+    expect(result.getByText(/Use Open update PR in this repo's Files part/)).toBeTruthy();
     expect(
-      result.getByText(/^(Settings applied|Some settings weren't applied|Not applied)/),
+      result.getByText(/(Settings applied|Some settings weren't applied|Not applied)/),
     ).toBeTruthy();
+  });
+
+  it("GivenAnOpenSettingsTicket_WhenOpened_ThenItLeadsWithTheReasonTheTicketAndApplySettings", async () => {
+    // AI-1408: the panel comes before every card and the configuration table.
+    const h = await open();
+    const cli = /BASELINE_CLI = "([^"]+)"/.exec(
+      readFileSync(path.join(ROOT, "platform/baseline/files.mjs"), "utf8"),
+    )![1]!;
+    const ticket = await h.tracker.createTicket(
+      "web",
+      {
+        title: "Platform GitHub settings not applied",
+        type: "chore",
+        body: [
+          `- ${TARGET}: not done within 3 s (applying platform files abc1234)`,
+          "",
+          "```bash",
+          `${cli} apply ${TARGET}`,
+          "```",
+        ].join("\n"),
+        needsAttention: true,
+        needsYouReason: systemReasonOf("todo", "Settings not applied.", new Date()),
+      },
+      "system",
+    );
+    await h.queryClient.invalidateQueries();
+    const panel = within(
+      await screen.findByRole("region", { name: "GitHub settings not applied" }, { timeout: 5000 }),
+    );
+    expect(panel.getByText(/not done within 3 s/)).toBeTruthy();
+    expect(panel.getByRole("link", { name: new RegExp(ticket.key) })).toBeTruthy();
+    const button = panel.getByRole("button", { name: "Apply settings" });
+    // The panel leads the section: nothing in a repo card comes before it.
+    const section = screen.getByRole("region", { name: "Platform files" });
+    expect(section.firstElementChild?.getAttribute("aria-label")).toBe(
+      "GitHub settings not applied",
+    );
+    // The card points to the panel instead of a second button.
+    const settings = within(screen.getByRole("region", { name: `${TARGET} GitHub settings` }));
+    expect(settings.getByText("Not applied")).toBeTruthy();
+    expect(settings.queryByRole("button", { name: "Apply settings" })).toBeNull();
+    expect(settings.getByText(/at the top of this page/)).toBeTruthy();
+
+    fireEvent.click(button);
+    await screen.findByRole(
+      "status",
+      { name: `${TARGET} Apply settings result` },
+      { timeout: 5000 },
+    );
   });
 });
