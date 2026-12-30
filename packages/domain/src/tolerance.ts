@@ -218,7 +218,7 @@ const onlyWaits = (text: string, answer: string): boolean => {
 /** The answer builds after the named PR, and the question asks nothing else (AI-1431). */
 const buildsAfter = (text: string, answer: string): boolean => {
   const question = text.endsWith(answer) ? text.slice(0, text.length - answer.length) : text;
-  return BUILDS_AFTER.test(answer) && !OTHER_ASK.test(question) && !SECOND_ASK.test(question);
+  return BUILDS_AFTER.test(answer) && !OTHER_ASK.test(question) && !secondAsk(question);
 };
 
 /**
@@ -239,12 +239,16 @@ export function ordersWork(text: string): boolean {
 }
 
 /**
- * The PRs a question names by number ("PR #628", "PR 12", "#629"; AI-1431). A bare "#N" that is an
- * issue reads as unknown, which never lifts a hold.
+ * The PRs a question names by number ("PR #628", "PR 12", and "#629" beside them; AI-1431). A
+ * bare "#N" that is an issue reads as unknown, which never lifts a hold.
  */
-const PR_REF = /(?:\bPR\s*#?|#)(\d+)\b/gi;
+const PR_REF = /\bPR\s*#?(\d+)\b/gi;
+const BARE_REF = /#(\d+)\b/g;
 export function namedPrs(text: string): number[] {
-  return [...new Set([...text.matchAll(PR_REF)].map((m) => Number(m[1])))];
+  const named = [...text.matchAll(PR_REF)].map((m) => Number(m[1]));
+  // A bare "#N" is a PR only beside one ("PR #628 or #629"), not an ordinal ("the #1 crop").
+  const bare = named.length > 0 ? [...text.matchAll(BARE_REF)].map((m) => Number(m[1])) : [];
+  return [...new Set([...named, ...bare])];
 }
 
 /**
@@ -268,9 +272,19 @@ const BUILDS_AFTER = new RegExp(
   String.raw`^\W*(?:${PR_NAMED}\s+will\s+merge\s*[;,.]\s*)?(?:build|start)\s+(?:this|it)\s+(?:after|once|when)\s+(?:it|${PR_NAMED})(?:\s+(?:merges|has\s+merged|is\s+merged))?\W*$`,
   "i",
 );
-/** A second yes/no ask joined to the first ("…, and does the card hold the rows?"). */
-const SECOND_ASK =
-  /\b(?:and|or)\s+(?:does|do|is|are|can|could|should|would|will|has|have|was|were)\b/i;
+/** A clause that is its own yes/no question ("and did the rows load", "Does the card hold them?"). */
+const YES_NO =
+  /^\W*(?:(?:and|or|but|also)\s+)?(?:does|do|did|is|are|was|were|has|have|had|can|could|should|would|will|may|might|must|shall)\b/i;
+/**
+ * A second ask beside the PR's state (PR 1308 reviews): any clause or sentence that is its own
+ * yes/no question, unless it asks the PR's state or orders the named work.
+ */
+const secondAsk = (question: string): boolean =>
+  question
+    .split(/[,;?.!\n]+/)
+    .some(
+      (c) => YES_NO.test(c) && !STATE_CLAUSE.test(c) && !(ORDER_CUE.test(c) && SPECIFIC.test(c)),
+    );
 
 /**
  * With every named PR read as open or merged, a question that asks a PR's state is ticket order

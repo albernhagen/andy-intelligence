@@ -266,6 +266,11 @@ describe("answerHold: live MEDI wordings (AI-1410)", () => {
     ]);
     expect(answerHold("direction", two, "Wait for PR #5 and #6", both)).toBe("facts_needed");
     expect(namedPrs("Wait for PR #700 to merge; PR 12 and #13")).toEqual([700, 12, 13]);
+    // An ordinal is no PR (PR 1308 review).
+    expect(namedPrs("Show the #1 crop first, or list alphabetically?")).toEqual([]);
+    expect(
+      answerHold("reversible", q("Show the #1 crop first?", "Show #1 first"), "Show #1 first"),
+    ).toBeNull();
     // A read state never makes a merge decision Autopilot's.
     const open = new Map([[5, "open" as const]]);
     for (const [text, answer] of [
@@ -281,6 +286,12 @@ describe("answerHold: live MEDI wordings (AI-1410)", () => {
         "Yes, it holds them; build this after it",
       ],
       ["Should MEDI-5 merge with the main branch first, after PR #5?", "Wait for PR #5"],
+      ["Has PR #5 merged, and did the 2025 rows get loaded?", "Build this after it"],
+      [
+        "Has PR #5 merged? Does the water-factor card already hold the 2025 rows?",
+        "Build this after it",
+      ],
+      ["Has PR #5 merged? Has the October data been backfilled?", "Build this after it"],
       // PR 1308 adversarial review.
       ["Is PR #5 ready to merge?", "Yes"],
       ["Is it OK to merge PR #5 now?", "Yes"],
