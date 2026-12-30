@@ -14,7 +14,7 @@ import {
   ChangeRecords,
   isRoutineKind,
 } from "@andy/domain";
-import type { AutopilotAction } from "@andy/contracts";
+import type { AutopilotAction, CodeHost } from "@andy/contracts";
 import { noReviewFindings } from "../config-proposals";
 import type { ReleaseContext, projectReads } from "./releases";
 
@@ -107,8 +107,19 @@ function autopilotSlices(c: ReadsContext) {
   const evalFix = autopilot ? new AutopilotEvalFix(deps.tracker, log, runs, now, c.queue) : null;
   // AI-1015 (ADR-0428): Autopilot takes the recommended answers on tickets within the project's
   // Tolerance; every pass ends with it, under its own caps.
-  const answers = autopilot ? new AutopilotAnswers(deps.tracker, log, service, runs, now) : null;
+  // AI-1431: it reads the PRs a question names, so "has PR #N merged?" needs no answer from Andy.
+  const answers = autopilot
+    ? new AutopilotAnswers(deps.tracker, log, service, runs, { now, ...prReader(c.host) })
+    : null;
   return { epicSync, reviewFiling, freshBuild, deployFix, evalFix, answers };
+}
+
+/** AI-1431: the answers pass's read-only PR state reader, when there is a code host. */
+function prReader(host: Pick<CodeHost, "getPullRequest"> | null | undefined) {
+  if (!host) return {};
+  return {
+    prState: async (repo: string, n: number) => (await host.getPullRequest(repo, n))?.state ?? null,
+  };
 }
 
 interface Slices {

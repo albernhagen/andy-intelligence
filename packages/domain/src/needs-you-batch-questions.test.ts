@@ -129,7 +129,7 @@ describe("Take recommended on questions", () => {
       store,
       tickets,
       runs as unknown as ConstructorParameters<typeof AutopilotAnswers>[3],
-      now,
+      { now },
     );
     autopilot = new Autopilot(
       tracker,

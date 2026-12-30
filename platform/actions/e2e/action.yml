@@ -16,6 +16,9 @@ description: >-
   `repeat-each` above 1 it runs every test that many times with retries 0 (and `workers`,
   `global-timeout-minutes` when set), and writes a summary naming each test that failed in any
   repeat (scripts/e2e-stress-summary.mjs); e2e-stress.yml runs it weekly, off the PR path.
+  Screenshots (AI-1421): on a PR, images in any `e2e-screenshots/` folder (by convention beside the
+  Playwright config; emptied before the run) and in `test-results/` are uploaded as the `e2e-screenshots` artifact (`e2e-screenshots-<shard>` when
+  sharded), kept 14 days; a failed run uploads its results there too.
 
 inputs:
   base-ref:
@@ -106,6 +109,8 @@ runs:
         # the shards together cover every test. An empty suite still fails: when sharding, each
         # config is first listed whole, and `--list` fails with "No tests found".
         [ "$SHARD_TOTAL" -eq 1 ] || shard=(--shard="$SHARD_INDEX/$SHARD_TOTAL" --pass-with-no-tests)
+        # Images a repo committed aren't this run's (AI-1421): start with empty screenshot folders.
+        find . -name node_modules -prune -o -type d -name e2e-screenshots -prune -exec rm -rf {} + 2>/dev/null || true
         status=0
         n=0
         while IFS= read -r dir; do
@@ -129,12 +134,28 @@ runs:
           fi
         done < "$RUNNER_TEMP/e2e-dirs"
         exit "$status"
-    - name: Upload test results
-      if: failure() && steps.scope.outputs.run == 'true'
+    # Screenshots on the PR (AI-1421): a suite saves full-page images to `e2e-screenshots/` beside
+    # its Playwright config. A PR's run uploads them, and e2e-screenshots.yml links them in a
+    # comment. Playwright's own images in `test-results/` count; the HTML report's copies don't.
+    # Neither step can fail the check: an unreadable folder or a failed upload loses only images.
+    - name: Find screenshots
+      id: shots
+      if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.scope.outputs.run == 'true' }}
+      shell: bash
+      run: |
+        found=$(find . -name node_modules -prune -o -type f \
+          \( -path '*/e2e-screenshots/*' -o -path '*/test-results/*' \) \
+          \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.webp' \) -print 2>/dev/null | wc -l) || true
+        echo "found=$((found))" >> "$GITHUB_OUTPUT"
+    # One artifact per run: a PR's screenshots, or any failed run's results and report.
+    - name: Upload screenshots and test results
+      if: ${{ !cancelled() && steps.scope.outputs.run == 'true' && (failure() || (steps.shots.outputs.found != '' && steps.shots.outputs.found != '0')) }}
+      continue-on-error: true
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
-        name: e2e-${{ inputs.shard-index }}
+        name: e2e-screenshots${{ inputs.shard-total != '1' && format('-{0}', inputs.shard-index) || '' }}
         path: |
+          **/e2e-screenshots/
           **/test-results/
           **/playwright-report/
           !**/node_modules/**

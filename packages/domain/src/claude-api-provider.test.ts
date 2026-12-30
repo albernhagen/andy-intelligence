@@ -137,8 +137,8 @@ describe("a claude-api agent task", () => {
     const runs = service(new SpendGate(ledger, PRICED, undefined, () => NOW));
     const run = await startTicketBuild(runs);
     const context = await runs.context(run.id, run.executor!);
-    // $2 reserved, less one $0.25 helper call for the build's sandbox check.
-    expect(context).toMatchObject({ billingType: "pay_per_use", maxBudgetUsd: 1.75 });
+    // $2 reserved, all of it the agent's: the sandbox check costs nothing (ADR-0703).
+    expect(context).toMatchObject({ billingType: "pay_per_use", maxBudgetUsd: 2 });
   });
 
   it("GivenAClaudeApiTaskWhoseReservationIsGone_WhenItReadsItsContext_ThenItIsRefusedAndNotStarted", async () => {
@@ -156,15 +156,15 @@ describe("a claude-api agent task", () => {
       return run;
     };
 
-    it("GivenAPaidBuild_WhenItReadsItsContext_ThenItsAgentBudgetLeavesRoomForTheSandboxCheck", async () => {
+    it("GivenAPaidBuild_WhenItReadsItsContext_ThenItsAgentGetsTheWholeReservation (ADR-0703)", async () => {
       const runs = service(new SpendGate(ledger, PRICED, undefined, () => NOW));
       const run = await startBuild(runs);
-      expect(HELPER_CALLS.build).toBe(1);
-      // $2 reserved, less one $0.25 helper call.
-      expect((await runs.context(run.id, run.executor!)).maxBudgetUsd).toBe(1.75);
+      // The sandbox check's scripted model costs nothing, so a build has no paid helper call.
+      expect(HELPER_CALLS.build).toBeUndefined();
+      expect((await runs.context(run.id, run.executor!)).maxBudgetUsd).toBe(2);
     });
 
-    it("GivenAPaidBuildsReport_WhenItSettles_ThenTheHelperCallCountsAtItsCap", async () => {
+    it("GivenAPaidBuildsReport_WhenItSettles_ThenOnlyTheAgentsUsageCounts (ADR-0703)", async () => {
       const runs = service(new SpendGate(ledger, PRICED, undefined, () => NOW));
       const run = await startBuild(runs);
       await runs.context(run.id, run.executor!);
@@ -187,21 +187,18 @@ describe("a claude-api agent task", () => {
       });
       expect(await ledger.get(run.id)).toMatchObject({
         state: "settled",
-        settledMicroUsd: 100_000 + HELPER_CALL_BUDGET_MICRO_USD,
+        settledMicroUsd: 100_000,
       });
     });
 
-    it("GivenAReservationTooSmallForTheHelperCalls_WhenTheBuildReadsItsContext_ThenItNeverStarts", async () => {
+    it("GivenACapOfOneHelperCall_WhenABuildReadsItsContext_ThenItsAgentGetsAllOfIt (ADR-0703)", async () => {
       const caps = async () => ({
         global: { dailyMicroUsd: 5_000_000, monthlyMicroUsd: 50_000_000, perTaskMicroUsd: 250_000 },
         project: null,
       });
       const runs = service(new SpendGate(ledger, PRICED, caps, () => NOW));
       const run = await startBuild(runs);
-      await expect(runs.context(run.id, run.executor!)).rejects.toMatchObject({
-        code: "spend_cap",
-      });
-      expect((await runStore.get(run.id))!.startedAt).toBeNull();
+      expect((await runs.context(run.id, run.executor!)).maxBudgetUsd).toBe(0.25);
     });
 
     it("GivenTheWorkflow_WhenItsHelperBudgetsAreRead_ThenTheyMatchTheAllowanceReserved", () => {
@@ -211,10 +208,10 @@ describe("a claude-api agent task", () => {
       );
       const usd = HELPER_CALL_BUDGET_MICRO_USD / 1_000_000;
       const flags = workflow.match(/--max-budget-usd [0-9.]+'/g) ?? [];
-      // One per helper call step (sandbox check, sync checks); sync and fix runs both, and the
-      // integrator's sandbox check (AI-1307).
-      expect(flags).toEqual([`--max-budget-usd ${usd}'`, `--max-budget-usd ${usd}'`]);
-      expect(HELPER_CALLS).toEqual({ build: 1, sync: 2, fix: 2, integrate: 1 });
+      // One paid helper call step: the checks run of sync and fix. The sandbox check's scripted
+      // model costs nothing (ADR-0703).
+      expect(flags).toEqual([`--max-budget-usd ${usd}'`]);
+      expect(HELPER_CALLS).toEqual({ sync: 1, fix: 1 });
     });
   });
 
