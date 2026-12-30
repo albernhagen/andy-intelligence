@@ -2,6 +2,7 @@ import {
   AUTOPILOT_ACTOR,
   AutopilotAnswers,
   AutopilotDeployFix,
+  AutopilotDocFixes,
   AutopilotDrafts,
   AutopilotEpicSync,
   AutopilotEvalFix,
@@ -59,7 +60,12 @@ export function autopilotServices(c: ReadsContext) {
   // AI-1413 (ADR-0687): Autopilot closes an unowned PR whose note recommends closing, on its pass.
   const unownedClose =
     autopilot && c.host ? new AutopilotUnownedClose(deps.tracker, log, c.host, now) : null;
-  const slices = { routine: autopilotRoutine, unownedClose, ...autopilotSlices(c) };
+  // AI-1415 (ADR-0709): Autopilot sends the weekly review's Architecture fixes as a docs PR.
+  const docFixes = autopilot
+    ? new AutopilotDocFixes(deps.tracker, log, c.sectionEdits, c.sections, now)
+    : null;
+  if (docFixes) autopilot?.onDocFixUndo((p, action, actor) => docFixes.putBack(p, action, actor));
+  const slices = { routine: autopilotRoutine, unownedClose, docFixes, ...autopilotSlices(c) };
   if (autopilot && autopilotTasks) wireTicketUndo(autopilot, autopilotTasks, slices);
   const changeRecords = changeRecordServices(c);
   const autopilotDrafts = draftServices(c);
@@ -120,6 +126,7 @@ interface Slices {
   evalFix: AutopilotEvalFix | null;
   answers: AutopilotAnswers | null;
   unownedClose: AutopilotUnownedClose | null;
+  docFixes: AutopilotDocFixes | null;
 }
 
 type UndoSlice = Pick<AutopilotTasks, "putBack">;
@@ -222,7 +229,7 @@ function wirePass(
   },
 ) {
   const { routine, epicSync, freshBuild, deployFix, evalFix, answers, drafts, config } = s;
-  const { unownedClose } = s;
+  const { unownedClose, docFixes } = s;
   const any = [
     routine,
     drafts,
@@ -233,17 +240,20 @@ function wirePass(
     answers,
     config,
     unownedClose,
+    docFixes,
   ];
   if (!any.some(Boolean)) return;
   // In order, each within what is left of the pass's budget. AI-865: an `epic_sync` flag
   // Autopilot didn't press when raised; AI-866: a `fix_cap` flag likewise; AI-867: a
   // `deploy_failed` flag's one fix build; AI-1181: an `eval_regressed` flag's; AI-1413: an
-  // unowned PR whose `pr_unowned` note recommends closing it; then drafts and config proposals.
+  // unowned PR whose `pr_unowned` note recommends closing it; then drafts and config
+  // proposals; AI-1415: last, the weekly review's doc fixes.
   type Pass = (projectId: string, budget: number) => Promise<AutopilotAction[]>;
   const budgeted: Pass[] = [epicSync, freshBuild, deployFix, evalFix, unownedClose, drafts].flatMap(
     (slice) => (slice ? [(p: string, b: number) => slice.pass(p, b)] : []),
   );
   if (config) budgeted.push((p, b) => config.decideConfigChanges(p, b));
+  if (docFixes) budgeted.push((p, b) => docFixes.pass(p, b));
   tasks?.onPass(async (projectId, budget) => {
     // AI-1015: recommended answers first, under their own caps (they spend none of `budget`);
     // a held question accepted may free the repair refine below.

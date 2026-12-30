@@ -147,6 +147,17 @@ export const AUTOPILOT_ASK_TEXT: Record<AutopilotAskReason, string> = {
     "Autopilot already recomputed this epic's stage once in the last 24 hours, so it waits for you: read the note, then recompute it again.",
   replaces_tickets:
     "Its questions propose closing, replacing or duplicating existing tickets, which changes the plan, so you decide it.",
+  product_section:
+    "A fix is on a Product section, which says what the project is for, so you send or discard it.",
+  decisions_section:
+    "A fix is on Decisions, the record of what you decided, so you send or discard it.",
+  other_doc_changes:
+    "A doc change from you, a chat or the first fill is waiting too and would go in the same PR, so you send them.",
+  docs_pr_open: "Its docs PR is open and waits for its merge; this row goes once it merges.",
+  doc_fixes_sent_once:
+    "Autopilot already sent these fixes once and their docs PR closed without merging, so they wait for you: send or discard them.",
+  docs_pr_cap:
+    "The limit of 5 docs PRs an hour is reached; Autopilot sends the fixes on a pass after it frees.",
   cant_accept:
     "Its draft can't be accepted as it stands (no epics yet, the milestone isn't approved, or a ticket fails its check), so it waits for you.",
 };
@@ -270,6 +281,8 @@ const REMEMBERED: ReadonlySet<AutopilotActionKind> = new Set([
   "refine_again",
   "send_back_no_change",
   "send_back_timeout",
+  // AI-1415: a fix whose docs PR closed is never sent again.
+  "send_doc_fixes",
 ]);
 
 /**
@@ -609,6 +622,17 @@ export class Autopilot {
     this.changeUndo = undo;
   }
 
+  /** Undo of sent doc fixes (AI-1415): `AutopilotDocFixes.putBack`, set where both are built. */
+  private docFixUndo:
+    ((projectId: string, action: AutopilotAction, actor: EventActor) => Promise<void>) | null =
+    null;
+
+  onDocFixUndo(
+    undo: (projectId: string, action: AutopilotAction, actor: EventActor) => Promise<void>,
+  ): void {
+    this.docFixUndo = undo;
+  }
+
   /** Puts the item back for Andy; see `undo`. */
   private async putBack(
     projectId: string,
@@ -635,6 +659,10 @@ export class Autopilot {
     if (action.subject.type === "change_record") {
       if (!this.changeUndo) throw new DomainError("not_acceptable", "Undo of this action is off");
       return this.changeUndo(projectId, action, actor);
+    }
+    if (action.subject.type === "doc_fixes") {
+      if (!this.docFixUndo) throw new DomainError("not_acceptable", "Undo of this action is off");
+      return this.docFixUndo(projectId, action, actor);
     }
     await this.putBackProposal(projectId, action);
   }

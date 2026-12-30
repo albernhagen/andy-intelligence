@@ -100,10 +100,25 @@ export const SectionProposalRow = z.object({
   projectId: z.string(),
   projectKey: z.string(),
   projectName: z.string(),
-  /** AI-1289: each proposed fix's section and why the review proposed it (null: not given). */
+  /**
+   * AI-1289: each proposed fix's section and why the review proposed it (null: not given);
+   * AI-1415: `at`, when the review stored it.
+   */
   sections: z.array(
-    z.object({ id: SectionId, reason: z.string().max(SECTION_REASON_MAX_CHARS).nullable() }),
+    z.object({
+      id: SectionId,
+      reason: z.string().max(SECTION_REASON_MAX_CHARS).nullable(),
+      at: Timestamp,
+    }),
   ),
+  /**
+   * AI-1415: what Autopilot's rule reads besides the sections: whether an unsent change from Andy,
+   * a chat or the first fill also waits, whether the docs PR is open, and until when the docs PR
+   * cap held Autopilot's send (null: it didn't).
+   */
+  otherChanges: z.boolean(),
+  docsPrOpen: z.boolean(),
+  heldUntil: Timestamp.nullable(),
 });
 export type SectionProposalRow = z.infer<typeof SectionProposalRow>;
 
@@ -213,6 +228,8 @@ export const projectSectionFields = {
   /** Saved section edits not yet merged (AI-740), one per section at most. */
   pendingSectionChanges: z.array(PendingSectionChange).max(SectionId.options.length).default([]),
   docsPullRequest: DocsPullRequest.nullable().default(null),
+  /** AI-1415: until when the docs PR cap held Autopilot's last try to send review fixes. */
+  docFixesHeldUntil: Timestamp.nullable().default(null),
   /** The first fill (AI-741); null until its automatic check or a start. */
   firstFill: FirstFillRecord.nullable().default(null),
 };
@@ -221,6 +238,7 @@ export const projectSectionPatch = {
   sectionConfirmations: z.partialRecord(SectionId, SectionConfirmation).optional(),
   pendingSectionChanges: z.array(PendingSectionChange).max(SectionId.options.length).optional(),
   docsPullRequest: DocsPullRequest.nullable().optional(),
+  docFixesHeldUntil: Timestamp.nullable().optional(),
   firstFill: FirstFillRecord.nullable().optional(),
 };
 

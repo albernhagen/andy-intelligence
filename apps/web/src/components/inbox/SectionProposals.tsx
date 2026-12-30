@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import type { SectionProposalRow } from "@andy/contracts";
 import { SECTIONS } from "@andy/domain";
+import { WhyYou } from "@/components/inbox/WhyYou";
 
 /**
  * Weekly-review fixes waiting on Andy (AI-778): one row per project, however many sections the
@@ -55,6 +56,7 @@ export function SectionProposalsWaiting({
               <p className="text-xs text-muted-foreground">
                 Read each fix on its page, then discard it or send it as one PR.
               </p>
+              <WhyYou projectId={r.projectId} item={{ type: "doc_fixes", row: r }} />
             </li>
           );
         })}

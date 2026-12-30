@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { Id, Timestamp } from "./common";
+import { SectionId } from "./sections";
 
 /**
  * Autopilot (AI-716, ADR-0247): with a project's `autopilot` switch on, the platform takes the
@@ -39,6 +40,9 @@ export const AUTOPILOT_LOG_MAX = 100;
  * closes the PR (refused once merged). AI-1413 (ADR-0687): `close_unowned_pr` closed an unowned PR
  * whose `pr_unowned` note's one recommendation was to close it, and cancelled its owner ticket;
  * Undo reopens the PR (refused once merged or its branch is gone) and puts the ticket back.
+ * AI-1415 (ADR-0709): `send_doc_fixes` sent the weekly review's fixes to Architecture sections as
+ * one docs PR, which waits for Andy's merge; Undo closes it (refused once merged) and the fixes stay
+ * pending.
  */
 export const AutopilotActionKind = z.enum([
   "accept_config_change",
@@ -62,6 +66,7 @@ export const AutopilotActionKind = z.enum([
   "revert_change",
   "retire_rule",
   "close_unowned_pr",
+  "send_doc_fixes",
 ]);
 export type AutopilotActionKind = z.infer<typeof AutopilotActionKind>;
 
@@ -72,7 +77,8 @@ export const AutopilotSubject = z.strictObject({
    * `milestone_interview` (AI-758): the milestone whose interview was accepted; `id` is its id.
    * `question` (AI-1053): a Do all row only, one open question (`id`); logged actions name its
    * ticket instead. `change_record` (AI-947): a change record (`id`, kept under the action's
-   * project) whose verdict opened a revert or retire PR.
+   * project) whose verdict opened a revert or retire PR. `doc_fixes` (AI-1415): the project's
+   * weekly-review doc fixes (`id` is the project's id; the action's `sections` names them).
    */
   type: z.enum([
     "config_change",
@@ -81,6 +87,7 @@ export const AutopilotSubject = z.strictObject({
     "milestone_interview",
     "question",
     "change_record",
+    "doc_fixes",
   ]),
   id: Id,
   /** One line naming the item, as the inbox row shows it. */
@@ -149,6 +156,8 @@ export const AutopilotAction = z.strictObject({
    * pass. Taken by Autopilot's rule and logged with its Undo, but not counted in its daily cap.
    */
   askedBy: z.string().max(200).nullish(),
+  /** AI-1415: the sections a `send_doc_fixes` sent fixes for. */
+  sections: z.array(SectionId).max(SectionId.options.length).nullish(),
 });
 export type AutopilotAction = z.infer<typeof AutopilotAction>;
 
@@ -266,6 +275,18 @@ export const AutopilotAskReason = z.enum([
    * to supply something), so taking the recommendation would settle it with nothing.
    */
   "facts_needed",
+  /** A weekly-review doc fix on a Product section, which says what the project is for (AI-1415). */
+  "product_section",
+  /** A weekly-review doc fix on Decisions, the record of what Andy decided (AI-1415). */
+  "decisions_section",
+  /** An unsent doc change from Andy, a chat or the first fill would go in the same PR (AI-1415). */
+  "other_doc_changes",
+  /** The docs PR holding the fixes is open and waits for its merge (AI-1415). */
+  "docs_pr_open",
+  /** Autopilot sent these doc fixes once and their PR closed without merging (AI-1415). */
+  "doc_fixes_sent_once",
+  /** The hourly docs PR cap is used up (AI-1415). */
+  "docs_pr_cap",
 ]);
 export type AutopilotAskReason = z.infer<typeof AutopilotAskReason>;
 

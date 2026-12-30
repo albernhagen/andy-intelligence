@@ -9,6 +9,7 @@ import type {
   Ticket,
   WorkTracker,
 } from "@andy/contracts";
+import { isAutopilotDocsBranch } from "./docs-pr-branch";
 import { isImproveBranch } from "./improve-prs";
 import { isOwnerTicketFor } from "./pr-owner-tickets";
 import { unownedKind } from "./unowned-kind";
@@ -27,7 +28,8 @@ import { isNewer, manifestBumps, versionNumbers } from "./unowned-prs-supersede"
  * - a bot's PR merges on its own only when Dependabot opened it and it is in the `npm` class:
  *   every change a patch, or a minor of a 1.0+ package, in package.json files and lockfiles only.
  *
- * An Improve PR (`improve/` branch, ADR-0535) never merges on its own.
+ * An Improve PR (`improve/` branch, ADR-0535) never merges on its own, nor does a docs PR Autopilot
+ * sent (AI-1415, ADR-0709).
  *
  * Anything else, or a fact that can't be read, leaves it for Andy (`bot_merge_class`), which
  * his Merge button waives like his other reasons (ADR-0157).
@@ -90,6 +92,15 @@ export interface UnownedFacts {
   closedKey?: string | null;
 }
 
+/** Why a PR on this branch is always Andy's merge, whatever its commits look like; else null. */
+function andysBranch(headRef: string): string | null {
+  // ADR-0535.
+  if (isImproveBranch(headRef)) return "an Improve PR is always Andy's merge";
+  // AI-1415 (ADR-0709): agent text nobody read before Autopilot sent it, in docs agents trust.
+  if (isAutopilotDocsBranch(headRef)) return "a docs PR Autopilot sent is always Andy's merge";
+  return null;
+}
+
 /**
  * Why an owned unowned PR is Andy's to merge, beyond the verdict (`bot_merge_class`); null when
  * it may merge on its own under the mode. Fail closed: an unlisted PR, an unread fact.
@@ -99,8 +110,8 @@ export function unownedMergeMiss(projectKey: string, facts: UnownedFacts): strin
   const closed = closedKey ? new Set([closedKey]) : undefined;
   const kind = listed ? unownedKind(projectKey, listed, closed) : null;
   if (!listed || !kind) return "who opened it couldn't be read";
-  // ADR-0535: an Improve PR is always Andy's merge, whatever its commits look like.
-  if (isImproveBranch(listed.headRef)) return "an Improve PR is always Andy's merge";
+  const andys = andysBranch(listed.headRef);
+  if (andys) return andys;
   if (kind === "session") return null;
   if (kind === "bot" && listed.author !== DEPENDABOT_LOGIN) {
     return "only Dependabot's PRs merge on their own";

@@ -85,6 +85,7 @@ export function buildProject(input: NewProject): Project {
     sectionConfirmations: {},
     pendingSectionChanges: [],
     docsPullRequest: null,
+    docFixesHeldUntil: null,
     firstFill: null,
     planChange: null,
     sectionChat: null,
