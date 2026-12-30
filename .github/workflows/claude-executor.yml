@@ -1205,6 +1205,10 @@ jobs:
           script=/tmp/agent/sync-checks.sh
           mkdir -p /tmp/agent
           rm -rf "$script"
+          # AI-1380: the check run gets /tmp/agent as a working directory (--add-dir), or the
+          # profile's read block refuses `bash <script>`. Claude Code reads .claude/ and CLAUDE.md
+          # in an added directory, so drop any the agent left there.
+          rm -rf /tmp/agent/.claude /tmp/agent/CLAUDE.md /tmp/agent/CLAUDE.local.md
           # shellcheck disable=SC2016
           (set -C; printf '%s\n' "$joined"'printf "nonce=%s\n" "$SYNC_CHECKS_NONCE" > /tmp/agent/sync-checks-passed' > "$script")
           command="bash $script"
@@ -1249,7 +1253,10 @@ jobs:
             This is a check run. Don't read any file. Use the Bash tool exactly once to run this exact command, unchanged, and use no other tool. Then reply with its exit code and nothing else. If it fails, don't retry it or try anything else.
 
             ${{ steps.checks_prepare.outputs.command }}
+          # AI-1380: the script lives in /tmp/agent, outside the checkout; without this the
+          # profile's blockReadsOutsideWorkingDirectories refuses the one Bash call.
           claude_args: |
+            --add-dir /tmp/agent
             --model haiku
             --max-turns 3
             ${{ inputs.credential == 'api_key' && '--max-budget-usd 0.25' || '' }}
