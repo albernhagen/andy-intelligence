@@ -227,7 +227,7 @@ export const PARITY: readonly ParityEntry[] = [
       "Restore a lowered Tolerance (AI-1069): MCP sets the Tolerance back and moves the row's ticket to Done",
     routes: [`POST ${T}/restore-tolerance`],
     tools: ["set_setting", "move_ticket"],
-    settings: ["autoBuildMaxSize", "toleranceRisk", "toleranceConfidence"],
+    settings: ["autoBuildMaxSize"],
   },
   {
     action: "Review the Tolerance guard's outcome limits and accept a recommendation (AI-1250)",
@@ -305,8 +305,6 @@ export const PARITY: readonly ParityEntry[] = [
       "autonomy",
       "autoBuild",
       "autoBuildMaxSize",
-      "toleranceRisk",
-      "toleranceConfidence",
       "autoBump",
       "autopilot",
       "autoCatchUp",

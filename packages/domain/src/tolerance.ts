@@ -1,32 +1,21 @@
-import type { AutopilotAskReason, Confidence, GapCost, Project, Risk, Size } from "@andy/contracts";
+import type { AutopilotAskReason, GapCost, Project, Size } from "@andy/contracts";
 
 /**
- * The Tolerance (AI-1015, ADR-0428): per project, the largest start score at which work runs
- * without Andy. Its size part is the project's largest auto-build size (`autoBuildMaxSize`,
- * null: any). Since AI-1364 no part of it holds Autopilot's answers, whatever a ticket's scores:
- * an answer waits only on the question itself (`answerHold`). The risk and confidence parts are
- * stored and shown only: they gate nothing, and the Tolerance guard never lowers them.
+ * The Tolerance (AI-1015, ADR-0428): per project, the largest ticket size at which work runs
+ * without Andy: the project's largest auto-build size (`autoBuildMaxSize`, null: any). Since
+ * AI-1364 it holds none of Autopilot's answers: an answer waits only on the question itself
+ * (`answerHold`). Since AI-1369 (ADR-0669) size is its only part.
  */
 export interface Tolerance {
   /** The largest size; null: any. */
   size: Size | null;
-  /** The highest risk. */
-  risk: Risk;
-  /** The lowest confidence. */
-  confidence: Confidence;
 }
 
-/** A new project's Tolerance (Andy, Dec 21): size up to M, low risk, fairly confident or better. */
-export const TOLERANCE_DEFAULT: Tolerance = { size: "M", risk: "low", confidence: "medium" };
+/** A new project's Tolerance (Andy, Dec 21): size up to M. */
+export const TOLERANCE_DEFAULT: Tolerance = { size: "M" };
 
-export function toleranceOf(
-  project: Partial<Pick<Project, "autoBuildMaxSize" | "toleranceRisk" | "toleranceConfidence">>,
-): Tolerance {
-  return {
-    size: project.autoBuildMaxSize ?? null,
-    risk: project.toleranceRisk ?? TOLERANCE_DEFAULT.risk,
-    confidence: project.toleranceConfidence ?? TOLERANCE_DEFAULT.confidence,
-  };
+export function toleranceOf(project: Partial<Pick<Project, "autoBuildMaxSize">>): Tolerance {
+  return { size: project.autoBuildMaxSize ?? null };
 }
 
 /**
@@ -123,19 +112,7 @@ export function answerHold(cost: GapCost | null, text = "", answer = ""): Answer
   return held ? "sensitive_answer" : null;
 }
 
-const RISK_WORDS: Record<Risk, string> = {
-  low: "low risk",
-  medium: "up to medium risk",
-  high: "any risk",
-};
-const CONFIDENCE_WORDS: Record<Confidence, string> = {
-  high: "confident",
-  medium: "fairly confident or better",
-  low: "any confidence",
-};
-
-/** One line the UI and MCP share: "Size up to M · low risk · fairly confident or better". */
+/** One line the UI and MCP share: "Size up to M", or "Any size". */
 export function toleranceText(t: Tolerance): string {
-  const size = t.size ? `Size up to ${t.size}` : "Any size";
-  return `${size} · ${RISK_WORDS[t.risk]} · ${CONFIDENCE_WORDS[t.confidence]}`;
+  return t.size ? `Size up to ${t.size}` : "Any size";
 }

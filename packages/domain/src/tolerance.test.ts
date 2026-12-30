@@ -2,14 +2,12 @@ import { describe, expect, it } from "vitest";
 import { TOLERANCE_DEFAULT, answerHold, toleranceOf, toleranceText } from "./tolerance";
 
 describe("toleranceOf", () => {
-  it("GivenAProjectWithNoToleranceFields_WhenRead_ThenAnySizeLowRiskFairlyConfident", () => {
-    expect(toleranceOf({})).toEqual({ size: null, risk: "low", confidence: "medium" });
+  it("GivenAProjectWithNoToleranceFields_WhenRead_ThenAnySize", () => {
+    expect(toleranceOf({})).toEqual({ size: null });
   });
 
-  it("GivenTheStoredParts_WhenRead_ThenTheSizePartIsTheLargestAutoBuildSize", () => {
-    expect(
-      toleranceOf({ autoBuildMaxSize: "S", toleranceRisk: "high", toleranceConfidence: "low" }),
-    ).toEqual({ size: "S", risk: "high", confidence: "low" });
+  it("GivenALargestAutoBuildSize_WhenRead_ThenItIsTheTolerance", () => {
+    expect(toleranceOf({ autoBuildMaxSize: "S" })).toEqual({ size: "S" });
   });
 });
 
@@ -135,12 +133,8 @@ describe("answerHold: answers only Andy has (AI-1199)", () => {
 });
 
 describe("toleranceText", () => {
-  it("GivenTheDefault_WhenShown_ThenOneLine", () => {
-    expect(toleranceText(TOLERANCE_DEFAULT)).toBe(
-      "Size up to M · low risk · fairly confident or better",
-    );
-    expect(toleranceText({ size: null, risk: "high", confidence: "low" })).toBe(
-      "Any size · any risk · any confidence",
-    );
+  it("GivenTheDefault_WhenShown_ThenOnlyTheSize", () => {
+    expect(toleranceText(TOLERANCE_DEFAULT)).toBe("Size up to M");
+    expect(toleranceText({ size: null })).toBe("Any size");
   });
 });

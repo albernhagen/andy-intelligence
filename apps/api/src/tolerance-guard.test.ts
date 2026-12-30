@@ -26,8 +26,8 @@ async function setup() {
     toleranceDrop: {
       week: WEEK,
       at: WEEK,
-      previous: { size: "M", risk: "low", confidence: "medium" },
-      lowered: { size: "S", risk: "low", confidence: "medium" },
+      previous: { size: "M" },
+      lowered: { size: "S" },
       ticketId: row.id,
     },
   });

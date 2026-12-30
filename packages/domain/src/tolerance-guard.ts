@@ -100,20 +100,16 @@ export function crossingText(c: OutcomeCrossing): string {
 /** The size part's levels, loosest first. */
 const SIZE_LADDER: readonly ToleranceLevel["size"][] = [null, "L", "M", "S"];
 
-/**
- * One level lower: one step of the size part, the only part that still limits anything (auto-build
- * size). Since AI-1364 (ADR-0663) risk and confidence hold no answers, so a drop never lowers them.
- * Null: the size part is already at its tightest (S).
- */
+/** One level lower: one step of the size part. Null: already at its tightest (S). */
 export function lowerTolerance(t: ToleranceLevel): ToleranceLevel | null {
   const i = SIZE_LADDER.indexOf(t.size);
   const size = i >= 0 && i < SIZE_LADDER.length - 1 ? SIZE_LADDER[i + 1] : undefined;
-  return size ? { ...t, size } : null;
+  return size ? { size } : null;
 }
 
-/** The project fields that hold a Tolerance. */
+/** The project field that holds a Tolerance. */
 export function toleranceFields(t: ToleranceLevel) {
-  return { autoBuildMaxSize: t.size, toleranceRisk: t.risk, toleranceConfidence: t.confidence };
+  return { autoBuildMaxSize: t.size };
 }
 
 /** One project's latest finished outcome week: its Monday and its numbers (null: none). */
@@ -133,10 +129,7 @@ export type GuardDecision =
       to: ToleranceLevel | null;
     };
 
-type GuardProject = Pick<
-  Project,
-  "autoBuildMaxSize" | "toleranceRisk" | "toleranceConfidence" | "toleranceDrop" | "outcomeLimits"
->;
+type GuardProject = Pick<Project, "autoBuildMaxSize" | "toleranceDrop" | "outcomeLimits">;
 
 /** The weekly check's decision for one project. Pure. */
 export function toleranceGuardDecision(
