@@ -312,6 +312,8 @@ run "given_prod_alerts_off_when_planned_then_no_alert_ticket_channel" {
   assert {
     condition     = length(module.alert_channel) == 0 && output.alert_identity == null
     error_message = "A dev environment (prod_alerts_enabled = false) must not get the alert-ticket channel."
+  }
+}
 
 run "given_defaults_when_planned_then_no_apply_identities" {
   command = plan
