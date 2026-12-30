@@ -25,6 +25,7 @@ import {
 import { isHaltingTicket } from "./critical-blockers";
 import { heldGaps } from "./dor";
 import { DomainError } from "./errors";
+import { sampleUniform } from "./merged-pr-audit";
 import { AUTOPILOT_ACTOR } from "./permissions";
 import { rankBetween } from "./ranks";
 import type { RunService } from "./runs";
@@ -124,12 +125,32 @@ function worthReading(item: AnswerItem): number[] {
 /**
  * The PRs one pass reads (AI-1454), at most `PR_LOOKUPS_PER_PASS`: never-read ones first, then the
  * longest unread, so tickets held on a closed or unreadable PR don't take the same reads every pass.
- * Each group is one answer's PRs, newest flag first; it is read whole or not at all.
+ * Each group is one answer's PRs, newest flag first; it is read whole or not at all. The service
+ * scales to zero and forgets `lastRead`, so only half the reads are sure to go to the newest
+ * never-read groups; the other never-read ones are drawn at random, so an older one gets a turn.
  */
-function chooseReads(groups: number[][], lastRead: ReadonlyMap<number, number>): Set<number> {
+function chooseReads(
+  groups: number[][],
+  lastRead: ReadonlyMap<number, number>,
+  random: () => number,
+): Set<number> {
   const age = (group: number[]) => Math.min(...group.map((n) => lastRead.get(n) ?? 0));
+  const unread = groups.filter((g) => age(g) === 0);
+  let newest = 0;
+  let kept = 0;
+  for (const group of unread) {
+    kept += group.length;
+    if (newest > 0 && kept > PR_LOOKUPS_PER_PASS / 2) break;
+    newest++;
+  }
+  const rest = unread.slice(newest);
+  const order = [
+    ...unread.slice(0, newest),
+    ...sampleUniform(rest, rest.length, random),
+    ...groups.filter((g) => age(g) > 0).sort((a, b) => age(a) - age(b)),
+  ];
   const chosen = new Set<number>();
-  for (const group of [...groups].sort((a, b) => age(a) - age(b))) {
+  for (const group of order) {
     const more = group.filter((n) => !chosen.has(n));
     if (chosen.size + more.length > PR_LOOKUPS_PER_PASS) continue;
     for (const n of more) chosen.add(n);
@@ -262,18 +283,22 @@ export class AutopilotAnswers {
       now?: () => Date;
       /** AI-1431: reads the PRs a question names; absent, the rule reads the text alone. */
       prState?: PrStateReader;
+      /** Draws which older never-read PRs a pass reads (AI-1454); returns [0, 1). */
+      random?: () => number;
     } = {},
   ) {
     this.now = options.now ?? (() => new Date());
     this.prState = options.prState;
+    this.random = options.random ?? Math.random;
   }
 
   private readonly now: () => Date;
   private readonly prState: PrStateReader | undefined;
+  private readonly random: () => number;
 
   /**
    * Per project, the pass that last read each PR (AI-1454). In memory only: after a restart
-   * every PR counts as never read, so the newest questions go first.
+   * every PR counts as never read (see `chooseReads`).
    */
   private readonly lastRead = new Map<string, Map<number, number>>();
   private passes = 0;
@@ -344,7 +369,7 @@ export class AutopilotAnswers {
     const lastRead = this.lastRead.get(projectId) ?? new Map<number, number>();
     this.lastRead.set(projectId, lastRead);
     for (const n of lastRead.keys()) if (!wanted.has(n)) lastRead.delete(n);
-    const chosen = chooseReads(groups, lastRead);
+    const chosen = chooseReads(groups, lastRead, this.random);
     const pass = ++this.passes;
     const seen = new Map<number, PullRequestState | null>();
     return async (numbers) => {

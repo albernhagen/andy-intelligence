@@ -276,14 +276,17 @@ const BUILDS_AFTER = new RegExp(
 const WAITED_ON = String.raw`(?:(?:PRs?|pull\s+requests?)\s*#?\d+|#\d+|${KEY}|it|them|(?:that|the)\s+PR)`;
 /** A whole answer that only waits, anchored at both ends (AI-1454). */
 const WHOLE_WAIT = new RegExp(
-  String.raw`^\W*(?:wait|block|hold(?:\s+off)?|pause)\w*\s+(?:for|on|until|till)\s+${WAITED_ON}(?:\s*(?:,|and|&)\s*${WAITED_ON})*(?:\s+(?:until\s+(?:it|they)\s+)?(?:to\s+be\s+merged|${MERGES}))?(?:\s+first)?\W*$`,
+  String.raw`^\W*(?:wait|block|hold(?:\s+off)?|pause)\w*\s+(?:for|on|until|till)\s+${WAITED_ON}(?:\s*(?:,|and|&)\s*${WAITED_ON})*(?:\s+(?:until\s+(?:(?:it|they)\s+)?)?(?:to\s+be\s+merged|${MERGES}))?(?:\s+first)?(?:\s+before\s+(?:building|starting)(?:\s+(?:this|it))?)?\W*$`,
   "i",
 );
-/** A bracket that only names a ticket, "(MEDI-4)": any other bracket is more than the wait. */
-const KEY_ASIDE = new RegExp(String.raw`\s*\(\s*${KEY}\s*\)`, "g");
+/** A bracket that only names a ticket or PR, "(MEDI-4)", "(PR #5)": any other is more than the wait. */
+const REF_ASIDE = new RegExp(
+  String.raw`\s*\(\s*(?:${KEY}|(?:(?:PRs?|pull\s+requests?)\s*#?|#)\d+)\s*\)`,
+  "gi",
+);
 /** The answer is a wait or "build this after it", and holds nothing else (AI-1454). */
 const isWholeWait = (answer: string): boolean => {
-  const plain = answer.replace(KEY_ASIDE, "");
+  const plain = answer.replace(REF_ASIDE, "");
   return !plain.includes("(") && (WHOLE_WAIT.test(plain) || BUILDS_AFTER.test(plain));
 };
 /**

@@ -390,6 +390,11 @@ describe("answerHold: live MEDI wordings (AI-1410)", () => {
       "Hold off until PR #5 is merged",
       "Wait for it to merge first",
       "Build this after it",
+      "Wait for PR #5 to merge before building",
+      "Wait for PR #5 to merge before starting this.",
+      "Block on PR #5 until merged",
+      "Wait for MEDI-355 (PR #5) to merge",
+      "Wait for MEDI-355 (#5) to merge",
     ]) {
       expect(answerHold("facts", q(asked, answer), answer, open), answer).toBeNull();
     }
@@ -402,6 +407,10 @@ describe("answerHold: live MEDI wordings (AI-1410)", () => {
       "Wait for PR #5, then delete the old collection",
       "Wait for the old collection to be deleted",
       "Build this after PR #5 (then delete the old collection)",
+      "Wait for PR #5 to merge before deleting the old collection",
+      "Wait for PR #5 to merge before building the old collection's replacement",
+      "Block on PR #5 until merged, then delete the old collection",
+      "Wait for MEDI-355 (PR #5 deletes the old collection) to merge",
     ]) {
       expect(answerHold("facts", q(asked, answer), answer, open), answer).toBe("facts_needed");
       expect(answerHold("direction", q(asked, answer), answer, open), answer).not.toBeNull();
