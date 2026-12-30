@@ -206,11 +206,16 @@ const OTHER_ASK = /\b(?:which|what|where|who|how\s+(?:many|much))\b(?!\s+(?:\w+\
  */
 const WAITS = /^\W*(?:wait|block|hold(?:\s+off)?|pause)\w*\s+(?:for|on|until)\b/i;
 
-/** Whether the question only orders work by a ticket's merge (AI-1419). */
-/** The answer only waits, and the question asks nothing else (AI-1419). */
-const onlyWaits = (text: string, answer: string): boolean =>
-  WAITS.test(answer) && !OTHER_ASK.test(text.split("\n")[0] ?? "");
+/**
+ * The answer only waits, and the question asks nothing else (AI-1419). `text` is the question,
+ * which may span lines, then the answer on its last line; every question line is read.
+ */
+const onlyWaits = (text: string, answer: string): boolean => {
+  const question = text.endsWith(answer) ? text.slice(0, text.length - answer.length) : text;
+  return WAITS.test(answer) && !OTHER_ASK.test(question);
+};
 
+/** Whether the question only orders work by a ticket's merge (AI-1419). */
 export function ordersWork(text: string): boolean {
   return (
     SPECIFIC.test(text) &&

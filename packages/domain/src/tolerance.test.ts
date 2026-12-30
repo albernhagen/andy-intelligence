@@ -217,6 +217,12 @@ describe("answerHold: live MEDI wordings (AI-1410)", () => {
     );
     expect(answerHold("facts", other, "Wait for MEDI-4")).toBe("facts_needed");
     expect(answerHold("direction", other, "Wait for MEDI-4")).toBeNull();
+    // A question over two lines: its second line asks too (PR 1296 review).
+    const twoLines = q(
+      "Should MEDI-5 wait for MEDI-4 to merge?\nWhich database does it read?",
+      "Wait for MEDI-4",
+    );
+    expect(answerHold("facts", twoLines, "Wait for MEDI-4")).toBe("facts_needed");
   });
 
   it("GivenMergePolicyWithAPronounOrPr_WhenChecked_ThenItStillWaits", () => {
