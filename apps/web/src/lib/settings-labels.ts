@@ -19,7 +19,7 @@ import { count } from "@/lib/format";
  * same words, so "autoRefine: false → true" reads "Auto-refine: off → on".
  */
 export const SETTING_LABELS: Record<keyof ProjectSettings, string> = {
-  // AI-1347: set over MCP for now; the change log shows it by this name.
+  // AI-1347, AI-1375: set in Defaults or over MCP; the change log shows it by this name.
   alertIdentity: "Alert identity",
   autoBuild: "Auto-build",
   // AI-1015: the size part of the Tolerance, which also limits what auto-build starts.
@@ -143,6 +143,8 @@ export function settingValue(v: unknown, field?: string): string {
   if (v === false) return "off";
   // AI-725: no auto-build size limit is stored as null.
   if (v === null && field === "autoBuildMaxSize") return AUTO_BUILD_SIZE_OPTIONS.any.label;
+  // AI-1375: a never-set alert identity uses the prod GCP project's default.
+  if (v === null && field === "alertIdentity") return "default";
   if (v === null || v === undefined) return "not set";
   if (typeof v === "number") return count(v);
   if (typeof v === "string") {

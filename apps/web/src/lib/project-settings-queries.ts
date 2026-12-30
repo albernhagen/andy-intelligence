@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import type {
+  AlertIdentitySetting,
   AutoMerge,
   MergeMode,
   DeployKind,
@@ -55,6 +56,8 @@ export function useUpdateProject(projectId: string) {
       deployKind?: DeployKind;
       checkCommands?: string[];
       e2eCommand?: string;
+      /** AI-1375: an email, "off" (kept off), or null for the prod GCP project's default. */
+      alertIdentity?: AlertIdentitySetting | null;
     }) =>
       unwrap(
         await api.PATCH("/api/projects/{projectId}", { params: { path: { projectId } }, body }),

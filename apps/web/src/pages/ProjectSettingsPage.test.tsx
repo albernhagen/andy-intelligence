@@ -258,8 +258,8 @@ describe("project settings page", () => {
     expect(automation.getByText(/over MCP it can only be tightened/)).toBeTruthy();
 
     const limits = await open(h, "Limits");
-    expect((limits.getByLabelText("Agent tasks at once") as HTMLInputElement).value).toBe("3");
-    expect((limits.getByLabelText("Questions per day") as HTMLInputElement).value).toBe("7");
+    expect(limits.getByLabelText<HTMLInputElement>("Agent tasks at once").value).toBe("3");
+    expect(limits.getByLabelText<HTMLInputElement>("Questions per day").value).toBe("7");
     expect(isOn(limits.getByRole("switch", { name: "Paused" }))).toBe(true);
     expect(limits.getByText("Nothing starts: you paused this project.")).toBeTruthy();
 
@@ -285,6 +285,34 @@ describe("project settings page", () => {
     );
     await waitFor(() => expect(defaults.queryByText(/^Not in use/)).toBeNull());
     expect((await h.tracker.getProject("ops"))?.deployKind).toBe("none");
+  });
+
+  it("GivenAnAlertIdentity_WhenAndySavesOneTurnsItOffAndGoesBack_ThenEachIsStoredAndShown", async () => {
+    const h = await withProjects("/p/ai/settings");
+    const defaults = await open(h, "Defaults");
+    expect(defaults.getByText(/^None: this project has no prod GCP project ID/)).toBeTruthy();
+    expect(defaults.queryByRole("button", { name: "Use the default" })).toBeNull();
+
+    const own = "alerts-push@medi-prod.iam.gserviceaccount.com";
+    await h.user.type(defaults.getByLabelText("Alert identity"), "andy@example.com");
+    expect(defaults.getByText(/service account email/)).toBeTruthy();
+    expect(
+      defaults.getByRole<HTMLButtonElement>("button", { name: "Save alert identity" }).disabled,
+    ).toBe(true);
+    await h.user.clear(defaults.getByLabelText("Alert identity"));
+    await h.user.type(defaults.getByLabelText("Alert identity"), own);
+    await h.user.click(defaults.getByRole("button", { name: "Save alert identity" }));
+    await waitFor(async () => expect((await h.tracker.getProject("ai"))?.alertIdentity).toBe(own));
+    expect(await defaults.findByText(`In use: ${own} (your own).`)).toBeTruthy();
+
+    await h.user.click(defaults.getByRole("button", { name: "Turn off" }));
+    await waitFor(async () =>
+      expect((await h.tracker.getProject("ai"))?.alertIdentity).toBe("off"),
+    );
+    expect(await defaults.findByText(/^Off: alert pushes are refused/)).toBeTruthy();
+
+    await h.user.click(defaults.getByRole("button", { name: "Use the default" }));
+    await waitFor(async () => expect((await h.tracker.getProject("ai"))?.alertIdentity).toBeNull());
   });
 
   it("GivenMergeMode_WhenAndyOpensAutomation_ThenAllThreeModesShowWithNameDescriptionAndWhatWaits", async () => {
@@ -376,7 +404,7 @@ describe("project settings page", () => {
   it("GivenBuildsOff_WhenThePageOpens_ThenAutoBuildIsDisabledAndTurningBuildsOnSavesWhoAndWhen", async () => {
     const h = await withProjects("/p/ai/settings");
     const automation = await open(h, "Automation");
-    const autoBuild = automation.getByRole("switch", { name: "Auto-build" }) as HTMLButtonElement;
+    const autoBuild = automation.getByRole<HTMLButtonElement>("switch", { name: "Auto-build" });
     expect(autoBuild.disabled).toBe(true);
 
     await h.user.click(automation.getByRole("switch", { name: "Builds" }));

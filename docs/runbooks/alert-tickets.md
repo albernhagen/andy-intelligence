@@ -1,6 +1,6 @@
 # Alert tickets — runbook (Andy)
 
-Turn on alert tickets for one managed project (AI-1347, ADR-0657; feature: [`alert-tickets.md`](../features/alert-tickets.md)). Terraform module [`project-alert-channel`](../../infra/modules/project-alert-channel) (AI-1348) creates everything in the managed project's prod GCP project; you set one value in andy-intelligence. Nothing here touches the control plane's GCP project.
+Turn on alert tickets for one managed project (AI-1347, ADR-0657; feature: [`alert-tickets.md`](../features/alert-tickets.md)). Terraform module [`project-alert-channel`](../../infra/modules/project-alert-channel) (AI-1348) creates everything in the managed project's prod GCP project; andy-intelligence uses its push account on its own. Nothing here touches the control plane's GCP project.
 
 | Term           | Meaning                                                                                                                             |
 | -------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
@@ -24,9 +24,9 @@ module "alert_tickets" {
 
 Then add `module.alert_tickets.notification_channel_id` to each alert policy's `notification_channels` whose incidents should open tickets (the 5xx alert at least), keeping the email channel. That project's apply plans 7 adds and 1 in-place change per policy. Output `service_account_email` is the alert identity. If a first apply fails because Google hasn't yet created the Pub/Sub or Monitoring service agent, apply again. The apply needs a login that can create service accounts and set IAM on a service account and a topic (project Owner does).
 
-## 2. Set the alert identity
+## 2. Check the alert identity
 
-Set the project's alert identity to that email: MCP `set_setting` `alertIdentity`; check with `get_project_settings`. Until it is set, pushes are refused (403) and Pub/Sub drops each after a day of retries, so the channel is safe to create first. Set it to null to stop alert tickets.
+A project with a prod GCP project ID (`gcpProdProjectId`) uses `ai-alerts-push@<prod project>.iam.gserviceaccount.com` as its alert identity until its owner saves another one or turns it off (AI-1375). Check it in the project's Settings, Defaults, Alert identity: "In use: …" names the email the push must present, and it should match the module's output. "Off" or "None" means pushes are refused (403) and Pub/Sub drops each after a day of retries, so the channel is safe to create first. Turn off stops alert tickets and stays off; Use the default goes back. MCP `set_setting` `alertIdentity` does the same (an email, `"off"`, or null for the default). No route, MCP tool or Settings control writes `gcpProdProjectId` yet, so a project starts without one and shows "None": until it has one, paste the module's `service_account_email` output into Alert identity, or MCP `set_setting` `alertIdentity`. That is the only hand step left (AI-1359).
 
 ## 3. Check it
 

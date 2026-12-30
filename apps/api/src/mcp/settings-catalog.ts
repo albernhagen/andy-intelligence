@@ -1,5 +1,5 @@
 import {
-  AlertIdentity,
+  AlertIdentitySetting,
   BASELINE_REASON_MAX,
   BaselineItemKind,
   BaselineItemState,
@@ -41,6 +41,7 @@ import {
   AUTONOMY_LEVELS,
   AUTONOMY_TEXT,
   MERGE_MODE_TEXT,
+  alertIdentityInUse,
   autonomyLabel,
   autonomyOf,
   effectiveMergeMode,
@@ -299,10 +300,11 @@ export const SETTINGS = {
   ),
   alertIdentity: field(
     "alertIdentity",
-    AlertIdentity.nullable().describe(
-      "A service account email (name@project.iam.gserviceaccount.com), or null for none.",
+    AlertIdentitySetting.nullable().describe(
+      'A service account email (name@project.iam.gserviceaccount.com); "off" for none, kept off; or null for the default, ai-alerts-push@<prod GCP project>.iam.gserviceaccount.com.',
     ),
-    "The service account whose alert pushes open bug tickets in this project's Up next (AI-1347); null refuses every alert push.",
+    "The service account whose alert pushes open bug tickets in this project's Up next (AI-1347, AI-1375); alertIdentityInUse is the one checked.",
+    (p) => ({ alertIdentityInUse: alertIdentityInUse(p) }),
   ),
   checkCommands: field(
     "checkCommands",

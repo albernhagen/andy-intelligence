@@ -20,14 +20,23 @@ export const AlertIdentity = z
   );
 export type AlertIdentity = z.infer<typeof AlertIdentity>;
 
-/** Spread into `Project`: null (default) refuses every alert push for the project. */
+/**
+ * The stored alert identity (AI-1375): a service account email (set by the owner), `"off"` (the
+ * owner turned alert tickets off; nothing fills it in again), or null (never set: the default
+ * `ai-alerts-push@<prod GCP project>.iam.gserviceaccount.com` is used while the project has a prod
+ * GCP project ID). `alertIdentityInUse` in `@andy/domain` reads it.
+ */
+export const AlertIdentitySetting = z.union([AlertIdentity, z.literal("off")]);
+export type AlertIdentitySetting = z.infer<typeof AlertIdentitySetting>;
+
+/** Spread into `Project`: null (default) uses the default identity; `"off"` refuses every push. */
 export const projectAlertFields = {
-  alertIdentity: AlertIdentity.nullable().default(null),
+  alertIdentity: AlertIdentitySetting.nullable().default(null),
 };
 
-/** Spread into `ProjectPatch`; null clears it. */
+/** Spread into `ProjectPatch`: an email sets it, `"off"` turns it off, null goes back to the default. */
 export const projectAlertPatch = {
-  alertIdentity: AlertIdentity.nullable().optional(),
+  alertIdentity: AlertIdentitySetting.nullable().optional(),
 };
 
 /** Push bodies are one small incident; anything larger is refused before it is read. */
