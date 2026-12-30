@@ -9,6 +9,7 @@ import {
   parseCoverage,
   stateOf,
 } from "./pr-evidence";
+import { assessChecks } from "./gate";
 
 /** AI-548: the merge card's evidence, read from the code host for the PR's head. */
 
@@ -279,6 +280,50 @@ describe("merge evidence", () => {
   it("GivenAFailedAndASkippedReviewRun_WhenChecked_ThenFailed", () => {
     const failed = check("security-review", { conclusion: "failure" });
     expect(securityEvidence(failed, skippedRun)).toMatchObject({ state: "failed" });
+  });
+
+  // AI-1436: the card filters review runs itself, so this fails if it or the gate changes alone.
+  it("GivenAnyPairOfReviewRuns_WhenJudged_ThenTheCardAndTheGateAgree", () => {
+    const conclusions: HeadCheck["conclusion"][] = [
+      "success",
+      "failure",
+      "neutral",
+      "cancelled",
+      "skipped",
+      "timed_out",
+      "action_required",
+      "stale",
+      "other",
+      null,
+    ];
+    const runs = (name: string) => [
+      ...conclusions.map((conclusion) => check(name, { conclusion })),
+      check(name, { status: "in_progress", conclusion: null }),
+    ];
+    const gateReasons = {
+      passed: [],
+      failed: ["checks_failed"],
+      running: ["checks_pending"],
+      missing: ["checks_pending"],
+    };
+    const names = ["security-review", "adversarial-review"];
+    const required = names.map((name) => ({ name, sourceId: APP }));
+
+    for (const name of names) {
+      const other = names.filter((n) => n !== name).map((n) => check(n));
+      for (const first of runs(name)) {
+        for (const second of runs(name)) {
+          const head = { complete: true, items: [first, second, ...other] };
+          const card = checkEvidence(required, head, `${URL}/checks`).reviews.find(
+            (r) => r.name === name,
+          );
+          const pair = [first, second].map((c) => `${c.status}:${c.conclusion}`).join(" + ");
+          expect(assessChecks(required, head).reasons, `${name} ${pair}`).toEqual(
+            gateReasons[card?.state ?? "missing"],
+          );
+        }
+      }
+    }
   });
 
   it("GivenFindings_WhenCounted_ThenOnlyOpenOnesOnThisHeadCountPerReviewer", () => {
