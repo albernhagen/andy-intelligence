@@ -128,7 +128,9 @@ const BIG_SPEND =
 const FREE_TIER = /\bfree\s+(?:tier|allowance|quota|plan|usage|limit)\w*/i;
 /** A capping answer must carry a number with a rate: "300 a day", "Cap at 10 a run", "at most 5 per week". */
 const CAPS_SPEND =
-  /\b(\d[\d,]*)\s+(?:[\w-]+\s+){0,2}?(?:a|per|each)\s+(?:day|run|week|month|hour)\b/i;
+  /\b\d[\d,]*\s+(?:[\w-]+\s+){0,2}?(?:a|per|each)\s+(?:day|run|week|month|hour)\b/i;
+/** A number with a scale word ("5 million calls", "2k a day"): holds the question (PR 1288 review). */
+const SCALED = /\b\d[\d,]*(?:\.\d+)?\s*(?:k|m|mm|b|bn|thousand|million|billion)\b/i;
 /** The largest cap a capping answer may set (PR 1288 security review: "1,000,000 calls a day"). */
 const SMALL_CAP = 1000;
 /**
@@ -141,11 +143,14 @@ const UNBOUNDED =
 const SPEND_WORDS = /\b(?:spend\w*|budgets?|costs?|pric\w*)\b/gi;
 
 export function smallSpend(text: string, answer: string): boolean {
-  if (BIG_SPEND.test(text) || UNREAD_MONEY.test(text) || UNBOUNDED.test(text)) return false;
+  if ([BIG_SPEND, UNREAD_MONEY, UNBOUNDED, SCALED].some((r) => r.test(text))) return false;
   const dollars = [...text.matchAll(DOLLARS)].map((m) => Number((m[1] ?? "").replace(/,/g, "")));
   if (dollars.some((d) => !(d <= SMALL_DOLLARS))) return false;
-  const cap = CAPS_SPEND.exec(answer)?.[1];
-  const capped = cap !== undefined && Number(cap.replace(/,/g, "")) <= SMALL_CAP;
+  // Every number in the answer counts, not only the one the cap phrase caught (PR 1288 review).
+  const numbers = [...answer.matchAll(/\d[\d,]*(?:\.\d+)?/g)].map((m) =>
+    Number(m[0].replace(/,/g, "")),
+  );
+  const capped = CAPS_SPEND.test(answer) && numbers.every((n) => n <= SMALL_CAP);
   return dollars.length > 0 || FREE_TIER.test(text) || capped;
 }
 

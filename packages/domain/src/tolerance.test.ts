@@ -194,6 +194,9 @@ describe("answerHold: live MEDI wordings (AI-1410)", () => {
       // Security review of PR 1288: unbounded or per-use spend, and big caps, hold it.
       ["Keep the free tier?", "Beyond the free tier, pay per use with no limit"],
       ["How many calls?", "Run 1,000,000 calls a day"],
+      ["How many calls?", "Cap at 5 million calls a day"],
+      ["How many calls?", "2k a day"],
+      ["How many calls?", "10 a day, then 1,000,000 a day"],
       ["Use the hosted API at $0.50 per request?", "Yes"],
       ["Go over the free tier quota?", "Yes"],
     ] as const) {
