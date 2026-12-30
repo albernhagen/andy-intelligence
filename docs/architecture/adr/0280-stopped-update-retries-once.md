@@ -1,6 +1,6 @@
 ---
 title: A stopped update from main tries the same head once more after 24 hours
-status: proposed
+status: proposed; amended by 0674 (a platform stop retries once the platform works again)
 date: 2026-12-10
 amends: 0083 (a stopped head is not stopped for good at once), 0246 (same for a session PR's stop)
 ---
