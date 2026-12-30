@@ -272,6 +272,49 @@ describe("template deploy.yml keeps what prod runs (AI-389: M6.23)", () => {
   });
 });
 
+// AI-1392: terraform-apply.yml dispatches deploy.yml when settings change, as github-actions[bot].
+// Its jobs' condition, evaluated as JS for each actor and event.
+describe("template deploy.yml runs on a settings dispatch (AI-1392)", () => {
+  const conditions = [...DEPLOY.matchAll(/ {4}if: >-\n((?: {6}.*\n)+)/g)].map((m) =>
+    m[1].replace(/\s+/g, " ").trim(),
+  );
+  const run = (condition, github) => new Function("github", `return ${condition};`)(github);
+  const main = { ref: "refs/heads/main" };
+
+  it("GivenTheTwoJobs_WhenRead_ThenBothShareTheCondition", () => {
+    expect(conditions).toHaveLength(2);
+    expect(conditions[0]).toBe(conditions[1]);
+  });
+
+  it.each([
+    ["github-actions[bot]", "workflow_dispatch", true],
+    ["github-actions[bot]", "push", false],
+    ["dependabot[bot]", "push", false],
+    ["dependabot[bot]", "workflow_dispatch", false],
+    ["albernhagen", "push", true],
+  ])("Given%sOn%s_WhenEvaluated_ThenRuns%s", (actor, event_name, runs) => {
+    expect(run(conditions[0], { ...main, actor, event_name })).toBe(runs);
+  });
+
+  it("GivenADispatchOnAnotherBranch_WhenEvaluated_ThenSkips", () => {
+    const github = {
+      ref: "refs/heads/x",
+      actor: "github-actions[bot]",
+      event_name: "workflow_dispatch",
+    };
+    expect(run(conditions[0], github)).toBe(false);
+  });
+
+  it.each([
+    ".github/workflows/terraform-apply.yml",
+    "template/.github/workflows/terraform-apply.yml",
+  ])("Given%s_WhenRead_ThenItDispatchesDeployOnMain", (file) => {
+    expect(read(file)).toContain(
+      'gh workflow run deploy.yml --repo "$GITHUB_REPOSITORY" --ref main',
+    );
+  });
+});
+
 // AI-441: the control plane deploys the way managed projects do, from one source, so the two
 // copies can't drift. Change the template; copy it over.
 describe("control-plane workflows are the template's (AI-441)", () => {
