@@ -121,6 +121,50 @@ const facts = (over = {}) =>
   ].join("\n");
 const opts = { nonce: "n0nce", hostPid1: HOST_PID1 };
 
+describe("failed checks reason (AI-1404)", () => {
+  const failedWith = (text) => ({
+    type: "user",
+    message: {
+      content: [
+        {
+          type: "tool_result",
+          tool_use_id: "t1",
+          is_error: true,
+          content: [{ type: "text", text }],
+        },
+      ],
+    },
+  });
+
+  it("GivenLongChecksOutputEndingInAFailure_WhenChecked_ThenTheReasonKeepsItsStartAndTheFailingCheck", () => {
+    const text = [
+      "Exit code 1",
+      "changed-checks: selected (17 changed files in 1 packages)",
+      "=== PASS pnpm run lint:changed (16 files) (12s)",
+      ...Array.from({ length: 80 }, (_, i) => `lint output line ${i}`),
+      "=== FAIL pnpm --filter @andy/api test (40s)",
+      "FAIL src/parity.test.ts > every route has an entry",
+      "=== changed-checks: 2 run, 1 failed",
+      "PASS pnpm run lint:changed (16 files)",
+      "FAIL pnpm --filter @andy/api test",
+    ].join("\n");
+    const reason = checkRunProblem([use("Bash", { command: COMMAND }), failedWith(text)], COMMAND);
+    expect(reason).toMatch(
+      /^the Bash call failed in the sandbox: Exit code 1 changed-checks: selected/,
+    );
+    expect(reason).toContain(" … ");
+    expect(reason).toContain("FAIL src/parity.test.ts > every route has an entry");
+    expect(reason).toMatch(/FAIL pnpm --filter @andy\/api test$/);
+    expect(reason.length).toBeLessThanOrEqual("the Bash call failed in the sandbox: ".length + 400);
+  });
+
+  it("GivenShortOutput_WhenChecked_ThenTheReasonShowsItWhole", () => {
+    const text = "x".repeat(400);
+    const reason = checkRunProblem([use("Bash", { command: COMMAND }), failedWith(text)], COMMAND);
+    expect(reason).toBe(`the Bash call failed in the sandbox: ${text}`);
+  });
+});
+
 describe("sandbox check facts", () => {
   it("GivenTheNonceItsOwnPid1AndNoCredentials_WhenChecked_ThenItPasses", () => {
     expect(factsProblem(facts(), opts)).toBe(null);
