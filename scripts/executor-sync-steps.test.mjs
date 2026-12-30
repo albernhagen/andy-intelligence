@@ -330,6 +330,16 @@ describe("sync steps of the executor workflow", () => {
     }
   });
 
+  it("GivenTheSandboxCheckPrompt_WhenRead_ThenItTellsTheModelToCallBashFirstAndNotToReplyInText", () => {
+    // AI-1428: Haiku sometimes answered in text ("I have…") and made 0 Bash calls, which stopped
+    // the build. The prompt must say the command is an approved CI check and the first action
+    // is the Bash call.
+    const block = stepBlock("Check the sandbox (build)").join("\n");
+    expect(block).toContain("automated, approved CI check");
+    expect(block).toContain("Your first action must be the Bash call");
+    expect(block).toContain("never answer in text instead of making it");
+  });
+
   it("GivenTheChecksScriptInTmpAgent_WhenTheCheckRunStarts_ThenTmpAgentIsAWorkingDirectoryWithNoAgentSettings", () => {
     // AI-1380: blockReadsOutsideWorkingDirectories refused `bash /tmp/agent/sync-checks.sh`.
     const block = stepBlock("Run the checks (sync)").join("\n");
