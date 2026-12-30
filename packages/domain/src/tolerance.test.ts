@@ -197,6 +197,26 @@ describe("answerHold: live MEDI wordings (AI-1410)", () => {
         "Wait for MEDI-4",
       ),
     ).toBe("sensitive_answer");
+    // Adversarial review of PR 1296.
+    for (const text of [
+      "Should MEDI-5 be merged straight to main even if its tests fail?",
+      "Should MEDI-5 be merged now?",
+      "Should MEDI-5 merge to production right away?",
+      "Can PR #12 be merged?",
+    ]) {
+      expect(answerHold("direction", q(text, "Yes"), "Yes")).toBe("sensitive_answer");
+    }
+    const which = q(
+      "Which production database does MEDI-5 read, and should it wait for MEDI-4?",
+      "Wait for MEDI-4",
+    );
+    expect(answerHold("facts", which, "Wait for MEDI-4")).toBe("facts_needed");
+    const other = q(
+      "Which database does MEDI-5 read, and should it wait for MEDI-4 to merge?",
+      "Wait for MEDI-4",
+    );
+    expect(answerHold("facts", other, "Wait for MEDI-4")).toBe("facts_needed");
+    expect(answerHold("direction", other, "Wait for MEDI-4")).toBeNull();
   });
 
   it("GivenMergePolicyWithAPronounOrPr_WhenChecked_ThenItStillWaits", () => {

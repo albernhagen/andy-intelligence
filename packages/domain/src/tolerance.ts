@@ -171,12 +171,6 @@ export type AnswerHold = Extract<
 >;
 
 /**
- * Why one question waits for Andy, whatever the ticket's size, risk or confidence; null: Autopilot
- * may answer it. A question with no cost rating waits: only refine sets one, so a question an
- * agent asked through MCP or the ask route never gets answered on its own (ADR-0570). `text`
- * is the question and answer the keyword guard reads; `answer` alone is read for a task for Andy.
- */
-/**
  * Ticket order (AI-1419): the question names a specific ticket or PR and says nothing about how
  * merging works. Matching each ordering phrase kept missing new wordings ("If MEDI-354 has not
  * merged when …", "wait for it and for MEDI-495 to merge"), so the guard is turned around: a
@@ -185,7 +179,25 @@ export type AnswerHold = Extract<
  */
 const SPECIFIC = new RegExp(String.raw`\b${KEY}\b|\bPR\s*#?\d+|#\d+\b`);
 const MERGE_POLICY =
-  /\b(?:agents?|bots?|andy|owners?|humans?|reviews?|reviewers?|approv\w*|checks?|ci|green|red|yellow|auto\w*|hand|by\s+hand|manual\w*|allow\w*|permit\w*|polic(?:y|ies)|modes?|queues?|gates?|rules?|prs|pull\s+requests|without|bypass\w*|skip\w*|forc\w*|dependabot|themselves|their\s+own|protect\w*|kept|main\s+branch|default\s+branch|into\s+main)\b/i;
+  /\b(?:agents?|bots?|andy|owners?|humans?|reviews?|reviewers?|approv\w*|checks?|ci|tests?|fail\w*|pass\w*|green|red|yellow|broken|auto\w*|hand|by\s+hand|manual\w*|allow\w*|permit\w*|polic(?:y|ies)|modes?|queues?|gates?|rules?|prs|pull\s+requests|without|bypass\w*|skip\w*|forc\w*|dependabot|themselves|their\s+own|protect\w*|kept|main|master|default\s+branch|production|prod|deploy\w*|release\w*|straight|directly|even\s+if|regardless)\b/i;
+/**
+ * Every merge word must sit in a clause that orders work (PR 1296 review): one with a word like
+ * wait, until, once, after, before, first, when or blocked. "Should MEDI-5 be merged now?" has
+ * none, so it still holds.
+ */
+const ORDER_CUE =
+  /\b(?:wait\w*|until|once|after|before|first|when|blocks?|blocked|block\s+on|depends?|depending|lands?|ahead\s+of)\b/i;
+const mergeClausesOrder = (text: string): boolean =>
+  text
+    .split(/[,;?.!\n]+/)
+    .filter((c) => /merg/i.test(c))
+    .every((c) => ORDER_CUE.test(c));
+/**
+ * A question that asks for something besides the order (PR 1296 review): "Which production
+ * database does MEDI-5 read, and should it wait for MEDI-4?" keeps its `facts` hold. Only "which
+ * ticket" asks are the build's to find out.
+ */
+const OTHER_ASK = /\b(?:which|what|where|who|how\s+(?:many|much))\b(?!\s+(?:\w+\s+)?tickets?\b)/i;
 /**
  * A recommended answer that only waits ("Wait for MEDI-495 and the season endpoint ticket",
  * "Block on the score-store tickets"): waiting only delays the build, so it is taken whatever
@@ -195,14 +207,29 @@ const MERGE_POLICY =
 const WAITS = /^\W*(?:wait|block|hold(?:\s+off)?|pause)\w*\s+(?:for|on|until)\b/i;
 
 /** Whether the question only orders work by a ticket's merge (AI-1419). */
+/** The answer only waits, and the question asks nothing else (AI-1419). */
+const onlyWaits = (text: string, answer: string): boolean =>
+  WAITS.test(answer) && !OTHER_ASK.test(text.split("\n")[0] ?? "");
+
 export function ordersWork(text: string): boolean {
-  return SPECIFIC.test(text) && !MERGE_POLICY.test(text) && !MERGE_RULES.test(text);
+  return (
+    SPECIFIC.test(text) &&
+    !MERGE_POLICY.test(text) &&
+    !MERGE_RULES.test(text) &&
+    mergeClausesOrder(text)
+  );
 }
 
+/**
+ * Why one question waits for Andy, whatever the ticket's size, risk or confidence; null: Autopilot
+ * may answer it. A question with no cost rating waits: only refine sets one, so a question an
+ * agent asked through MCP or the ask route never gets answered on its own (ADR-0570). `text`
+ * is the question and answer the keyword guard reads; `answer` alone is read for a task for Andy.
+ */
 export function answerHold(cost: GapCost | null, text = "", answer = ""): AnswerHold | null {
   if (cost === null) return "no_cost_rating";
   const ordering = ordersWork(text);
-  const waits = ordering && WAITS.test(answer) && !ANDYS_COSTS.has(cost);
+  const waits = ordering && !ANDYS_COSTS.has(cost) && onlyWaits(text, answer);
   if ((cost === "facts" && !waits) || ASKS_ANDY.some((r) => r.test(answer))) return "facts_needed";
   const small = cost === "spend" && smallSpend(text, answer);
   if (ANDYS_COSTS.has(cost) && !small) return "costly_answer";
