@@ -110,16 +110,16 @@ const ASKS_ANDY = [
 /**
  * A small spend (AI-1410; Andy's platform budget is about $20 a month): a `spend` question whose
  * recommended answer stays inside a cap or free tier, or costs at most $1. Every dollar figure in
- * it must be a total of $1 or less a month or year, nothing may name a paid plan, upgrade or new account, and it must show
- * the spend is small: a dollar figure, a free tier or allowance, or an answer that caps it with a
+ * it must be a total of $1 or less a month or year, nothing may name a paid plan, upgrade or new
+ * account, and it must show the spend is small: a dollar figure, a free tier or allowance, or an answer that caps it with a
  * number and a rate, at most 1,000 ("300 a day", "Cap at 10 a run"). A bare "only" or "cap" is not
  * enough, and a unit price, pay as you go, "beyond the free tier" or "no limit" always holds it.
  */
 const SMALL_DOLLARS = 1;
 /**
- * A dollar figure as a total a month or year ("$0.10 a month"). A figure followed by anything else
- ("a call", "each", "/request", "an hour", "a day") is a rate whose total grows with use, so it holds the question
- * (PR 1288 security review).
+ * A dollar figure as a total a month or year ("$0.10 a month"). A figure followed by anything
+ * else ("a call", "each", "/request", "an hour", "a day") is a rate whose total grows with use,
+ * so it holds the question (PR 1288 security review).
  */
 const DOLLARS = /\$\s?(\d[\d,]*(?:\.\d+)?|\.\d+)(\s*(?:a|an|per|\/|every)\s*(?:month|year)\b)?/g;
 /**
