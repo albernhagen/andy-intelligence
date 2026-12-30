@@ -24,6 +24,10 @@ test("dashboards: a project's eight weeks", async ({ page }) => {
   const spend = page.getByRole("region", { name: "Paid spend" });
   await expect(spend.getByRole("row", { name: /^All projects/ })).toBeVisible();
   await expect(spend.getByText("No paid spend this month.")).toBeVisible();
+  // AI-1351: the platform's cost this month against its $20 target; no hosting report in e2e.
+  const platform = spend.getByRole("group", { name: "Platform cost this month" });
+  await expect(platform).toContainText("This month: $0.00 of $20.00");
+  await expect(platform).toContainText("Hosting not reported yet");
   // AI-1060: GitHub calls and agent task minutes per day, the last 14 days.
   await expect(page.getByRole("region", { name: "GitHub calls per day" })).toBeVisible();
   await expect(page.getByRole("region", { name: "Agent task minutes per day" })).toBeVisible();

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SPEND_CAPS, type SpendCaps } from "../entities/spend-caps";
+import { DEFAULT_SPEND_CAPS, type HostingCost, type SpendCaps } from "../entities/spend-caps";
 import type { SpendCapsStore } from "../ports/spend-caps";
 
 /**
@@ -64,6 +64,49 @@ export function spendCapsStoreContract(
       await expect(store.putGlobal(caps(1.5), null)).rejects.toThrow();
       await expect(store.putGlobal(caps(-1), null)).rejects.toThrow();
       expect(await store.getGlobal()).toBeNull();
+    });
+
+    // AI-1351: the latest hosting cost report.
+    const report = (month: string, costMicroUsd: number, reportedAt: string): HostingCost => ({
+      month,
+      costMicroUsd,
+      budgetMicroUsd: 10_000_000,
+      reportedAt,
+    });
+
+    it("GivenNoHostingReport_WhenRead_ThenNull", async () => {
+      expect(await (await fresh()).getHostingCost()).toBeNull();
+    });
+
+    it("GivenReportsInOrder_WhenPut_ThenTheLatestIsKept", async () => {
+      const store = await fresh();
+      expect(
+        await store.putHostingCost(report("2026-12", 4_000_000, "2026-12-28T10:00:00.000Z")),
+      ).toBe(true);
+      const later = report("2026-12", 4_700_000, "2026-12-29T10:00:00.000Z");
+      expect(await store.putHostingCost(later)).toBe(true);
+      expect(await store.getHostingCost()).toEqual(later);
+    });
+
+    it("GivenALaterReport_WhenAnOlderOneArrives_ThenItIsIgnored", async () => {
+      const store = await fresh();
+      const kept = report("2027-01", 100_000, "2027-01-01T12:00:00.000Z");
+      await store.putHostingCost(kept);
+      expect(
+        await store.putHostingCost(report("2026-12", 5_000_000, "2027-01-01T13:00:00.000Z")),
+      ).toBe(false);
+      expect(
+        await store.putHostingCost(report("2027-01", 50_000, "2027-01-01T11:00:00.000Z")),
+      ).toBe(false);
+      expect(await store.getHostingCost()).toEqual(kept);
+    });
+
+    it("GivenAFractionalCost_WhenPut_ThenRejectedAndNothingWritten", async () => {
+      const store = await fresh();
+      await expect(
+        store.putHostingCost(report("2026-12", 1.5, "2026-12-29T10:00:00.000Z")),
+      ).rejects.toThrow();
+      expect(await store.getHostingCost()).toBeNull();
     });
   });
 }

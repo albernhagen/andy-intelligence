@@ -2,6 +2,7 @@
 // caller (OIDC token or HMAC signature). One line per module, sorted by module path
 // (AI-145). Adding one is an entry point: update docs/security/threat-model.md in the same PR.
 export { publicRoutes as alertTickets } from "./alert-tickets";
+export { publicRoutes as budgetNotification } from "./budget-notification";
 export { publicRoutes as deployments } from "./deployments";
 export { publicRoutes as agentTokenSync } from "./github/agent-token-sync";
 export { publicRoutes as baselineDeviations } from "./github/baseline-deviations";

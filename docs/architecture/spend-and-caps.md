@@ -27,7 +27,7 @@ One `SpendEntry` per paid agent task or chat turn:
 | Daily, monthly | Global           | The ceiling                                              |
 | Daily, monthly | Project          | Can only be lower than global; a higher value is ignored |
 
-Caps are a `SpendCaps` setting (global document plus project fields); every change is a ConfigChange. A cap of 0 means no paid spend. Defaults (Andy, 2026-11-21): $5 a day, $50 a month global, $2 per task; projects default to the global caps.
+Caps are a `SpendCaps` setting (global document plus project fields); every change is a ConfigChange. A cap of 0 means no paid spend. Defaults (Andy, 2026-11-21): $5 a day, $50 a month global, $2 per task; projects default to the global caps. Stored since 2026-12-29: $1 a day, $10 a month, $1 a task, models' half of the platform's $20 a month target (ADR-0654).
 
 ## Fail closed
 
@@ -50,7 +50,7 @@ The provider limit is at or below our monthly cap and holds if our ledger is wro
 
 ## What Andy sees
 
-Spend today and this month against each cap (settings and Dashboards); a Needs-you notice at 80% of a cap and when a scope stops; every refusal logged as a warning with scope, cap and totals.
+This month's platform cost against the $20 target (ADR-0654): model spend for all projects plus hosting as the billing budget last pushed it, apart; hosting not reported this month shows as such. Spend today and this month against each cap (settings and Dashboards); a Needs-you notice at 80% of a cap and when a scope stops; every refusal logged as a warning with scope, cap and totals.
 
 ## Not covered
 

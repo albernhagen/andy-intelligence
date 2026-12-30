@@ -9,6 +9,7 @@ import {
   notFound,
   type ConfigChangeLog,
   type EventActor,
+  type HostingCost,
   type SpendCapsStore,
 } from "@andy/contracts";
 import { CONFIG_CHANGE_NOT_RECORDED, changeActor, revertReason } from "./config-changes";
@@ -22,6 +23,9 @@ function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: ob
 
 /** The ConfigChange entity of a global spend caps change (AI-276); its `entityId` is global. */
 export const SPEND_CAPS_ENTITY = "spend-caps";
+
+/** How long a hosting cost read is reused: reports arrive a few times a day (AI-1351). */
+export const HOSTING_COST_CACHE_MS = 5 * 60_000;
 
 const FIELDS = ["dailyMicroUsd", "monthlyMicroUsd", "perTaskMicroUsd"] as const;
 
@@ -49,6 +53,9 @@ export class GlobalSpendCaps {
     private readonly newId: () => string = () => configChangeId(),
   ) {}
 
+  /** The last hosting cost read and when, so each project's spend view doesn't read it again. */
+  private hostingCached: { cost: HostingCost | null; readAt: number } | null = null;
+
   /** Throws when the store can't be read: callers must not treat that as the defaults. */
   async read(): Promise<GlobalCaps> {
     if (!this.store) return { caps: DEFAULT_SPEND_CAPS, source: "default", updatedAt: null };
@@ -62,6 +69,40 @@ export class GlobalSpendCaps {
     if (!stored) return { caps: DEFAULT_SPEND_CAPS, source: "default", updatedAt: null };
     const { updatedAt, ...caps } = stored;
     return { caps: SpendCaps.parse(caps), source: "stored", updatedAt };
+  }
+
+  /**
+   * The latest hosting cost report (AI-1351), for the platform month on the Spend panel. Unlike
+   * the caps, nothing is gated on it, so an unreadable store reads as "not reported yet" (null).
+   * A read is reused for `HOSTING_COST_CACHE_MS` (the all-projects panel reads one spend view
+   * per project); a failed read isn't cached.
+   */
+  async hostingCost(): Promise<HostingCost | null> {
+    if (!this.store) return null;
+    const at = this.now().getTime();
+    const cached = this.hostingCached;
+    if (cached && at - cached.readAt >= 0 && at - cached.readAt < HOSTING_COST_CACHE_MS) {
+      return cached.cost;
+    }
+    try {
+      const cost = await this.store.getHostingCost();
+      this.hostingCached = { cost, readAt: at };
+      return cost;
+    } catch (err) {
+      log("WARNING", "hosting cost unreadable", { error: String(err) });
+      return null;
+    }
+  }
+
+  /** Stores a hosting cost report from the billing budget (AI-1351); false when an older one. */
+  async recordHostingCost(cost: HostingCost): Promise<boolean> {
+    const kept = await this.requireStore().putHostingCost(cost);
+    this.hostingCached = null;
+    log("INFO", kept ? "hosting cost recorded" : "hosting cost report older than stored", {
+      month: cost.month,
+      costMicroUsd: cost.costMicroUsd,
+    });
+    return kept;
   }
 
   /** The caps alone, for the spend gate and the project cap check. Throws like `read`. */

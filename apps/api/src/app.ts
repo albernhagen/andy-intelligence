@@ -322,6 +322,21 @@ export interface AppDeps {
       }
     | undefined;
   /**
+   * Hosting cost (AI-1351): the billing budget topic's push subscription calls
+   * `/jobs/budget-notification` with its service account's OIDC token. Off (route absent, hosting
+   * shows "not reported yet") when not configured, e.g. local dev.
+   */
+  budgetNotification?:
+    | {
+        /** The OIDC audience: `PUBLIC_URL`. */
+        publicUrl: string;
+        /** The push subscription's service account the tokens must be for. */
+        invokerEmail: string;
+        /** Test seam; defaults to Google's ID token verification. */
+        verifyInvokerToken?: InvokerTokenVerifier;
+      }
+    | undefined;
+  /**
    * Production alerts to tickets (AI-1347, ADR-0657): a managed project's alert push posts each
    * incident to `/alerts/incidents` with a Google ID token whose email is that project's alert
    * identity. Off (route absent) when not configured, e.g. local dev.

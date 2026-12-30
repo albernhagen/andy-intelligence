@@ -80,18 +80,34 @@ resource "google_billing_budget" "control_plane" {
   }
 
   # Threshold emails go to Google's default recipients (the billing account's Billing Account
-  # Administrators and Users), so no address is in config. With the kill switch on, the budget
-  # also publishes its status to the kill switch topic; default emails stay on.
-  dynamic "all_updates_rule" {
-    for_each = var.kill_switch_enabled ? [1] : []
-    content {
-      pubsub_topic                   = google_pubsub_topic.budget[0].id
-      schema_version                 = "1.0"
-      disable_default_iam_recipients = false
-    }
+  # Administrators and Users), so no address is in config. The budget also publishes its status
+  # (this month's cost so far) to `local.budget_topic` several times a day: the control plane's
+  # hosting cost line reads it (AI-1351), and so does the kill switch when on. Emails stay on.
+  all_updates_rule {
+    pubsub_topic                   = local.budget_topic
+    schema_version                 = "1.0"
+    disable_default_iam_recipients = false
   }
 
-  depends_on = [google_project_service.billingbudgets]
+  depends_on = [google_project_service.billingbudgets, google_pubsub_topic_iam_member.billing_publishes]
+}
+
+# ── Budget status topic (AI-1351) ─────────────────────────────────────────────
+# Always on. infra/control-plane owns the topic `budget-notifications` and the Pub/Sub API, and
+# pushes it to the API (hosting cost on Insights → Spend); the opt-in kill switch
+# (kill-switch.tf) also triggers on it.
+locals {
+  budget_topic = "projects/${var.project_id}/topics/budget-notifications"
+}
+
+# Cloud Billing publishes budget status as this Google-managed identity. The grant lives here,
+# not with the topic: an access change sends this root to terraform-apply.yml's approval lane,
+# which applies infra/control-plane (the topic) first. In the auto lane the budget would apply
+# before the topic exists.
+resource "google_pubsub_topic_iam_member" "billing_publishes" {
+  topic  = local.budget_topic
+  role   = "roles/pubsub.publisher"
+  member = "serviceAccount:billing-budget-alert@system.gserviceaccount.com"
 }
 
 # One budget (and opt-in kill switch) per managed project environment (AI-162: M6.14).

@@ -1,9 +1,11 @@
 import type { Firestore } from "@google-cloud/firestore";
 import {
+  HostingCost,
   SpendCaps,
   StoredSpendCaps,
   WorkTrackerError,
   nextSpendCapsStamp,
+  replacesHostingCost,
   type SpendCapsStore,
 } from "@andy/contracts";
 import { zodConverter } from "./firestore";
@@ -14,8 +16,10 @@ import { zodConverter } from "./firestore";
  */
 export const SETTINGS_COLLECTION = "settings";
 export const SPEND_CAPS_DOC = "spendCaps";
+/** `settings/hostingCost` (AI-1351): the latest budget report; a new document, nothing to migrate. */
+export const HOSTING_COST_DOC = "hostingCost";
 
-/** SpendCapsStore on Firestore (AI-276). One document; every read is one get. */
+/** SpendCapsStore on Firestore (AI-276, AI-1351). One document each; every read is one get. */
 export class FirestoreSpendCapsStore implements SpendCapsStore {
   constructor(
     private readonly db: Firestore,
@@ -50,6 +54,27 @@ export class FirestoreSpendCapsStore implements SpendCapsStore {
       });
       tx.set(ref, next);
       return next;
+    });
+  }
+
+  private hostingDoc() {
+    return this.db
+      .collection(SETTINGS_COLLECTION)
+      .withConverter(zodConverter(HostingCost))
+      .doc(HOSTING_COST_DOC);
+  }
+
+  async getHostingCost(): Promise<HostingCost | null> {
+    return (await this.hostingDoc().get()).data() ?? null;
+  }
+
+  async putHostingCost(cost: HostingCost): Promise<boolean> {
+    const parsed = HostingCost.parse(cost);
+    const ref = this.hostingDoc();
+    return this.db.runTransaction(async (tx) => {
+      if (!replacesHostingCost((await tx.get(ref)).data() ?? null, parsed)) return false;
+      tx.set(ref, parsed);
+      return true;
     });
   }
 }
