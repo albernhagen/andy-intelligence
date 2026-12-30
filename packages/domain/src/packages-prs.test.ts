@@ -185,7 +185,7 @@ describe("a build that needs packages (AI-1435)", () => {
 
   it("GivenThePrConflicts_WhenSettled_ThenTheBuildStartsAgainToAskOnceMore", async () => {
     const { ticket, owner, pr } = await waiting();
-    await packages.settled(owner, pr.number, "conflict");
+    await packages.settled(owner, pr.number, "outdated");
     // The close that follows finds nothing left to hand back.
     await packages.settled(await end(owner, "cancelled"), pr.number, "closed");
     expect(await builds(ticket)).toHaveLength(2);

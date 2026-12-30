@@ -110,7 +110,7 @@ describe("a packages PR a build waits on (AI-1435)", () => {
     const result = await sweeper.sweep(project);
     expect(result.closed).toEqual([50]);
     expect(host.closedWithComment).toHaveLength(1);
-    expect(settled.mock.calls[0]!.slice(1)).toEqual([50, "conflict"]);
+    expect(settled.mock.calls[0]!.slice(1)).toEqual([50, "outdated"]);
     expect((await tickets())[0]!.stage).toBe("cancelled");
     expect(updateOwnedPr).not.toHaveBeenCalled();
   });

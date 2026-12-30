@@ -321,7 +321,7 @@ export abstract class RunReports extends RunWatchdog {
         ? await this.fixAfterSync(done, synced, result.output)
         : "";
     // AI-1435: a build stopped for packages waits on the PR that adds them, unflagged.
-    const packagesPr = done.packagesRequest?.pullRequest ?? null;
+    const packagesPr = status === "failed" ? (done.packagesRequest?.pullRequest ?? null) : null;
     const waits = packagesPr && (await this.packagesPrs?.hold(done)) ? packagesPr : null;
     if (done.ticketId && !shown) {
       const asks = asked > 0 ? `\n\nAsked ${asked} question(s): answer them in Needs you.` : "";
@@ -333,7 +333,7 @@ export abstract class RunReports extends RunWatchdog {
       const kept = status === "failed" && built?.branch ? `\n\nBranch kept: ${built.branch}` : "";
       const needs =
         !waits && built && built.neededPackages.length > 0
-          ? `\n\nNeeds you: the build needs packages the repo doesn't have: ${built.neededPackages.join(", ")}. ${packagesPr ? `Merge PR #${packagesPr.number}, which adds them,` : "Add them to the repo in a pull request of your own"}, then start the build again.`
+          ? `\n\nNeeds you: the build needs packages the repo doesn't have: ${built.neededPackages.join(", ")}. ${packagesPr ? `PR #${packagesPr.number} was opened to add them, but this ticket couldn't wait on it: merge it if it is still open` : "Add them to the repo in a pull request of your own"}, then start the build again.`
           : "";
       const syncTooling =
         synced && done.toolingFiles.length > 0

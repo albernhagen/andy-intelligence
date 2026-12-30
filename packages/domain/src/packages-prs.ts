@@ -36,11 +36,12 @@ export interface PackagesPrFlow {
   requested(run: Run, repo: string, request: RunPackagesRequest): Promise<PackagesRequest>;
   /** Puts the stopped build's ticket behind its packages PR. False: nothing to wait on. */
   hold(run: Run): Promise<boolean>;
-  /** An owner ticket's PR merged, closed, or conflicts with the default branch. Never throws. */
+  /** An owner ticket's PR ended, or is about to be closed as `outdated`. Never throws. */
   settled(owner: Ticket, number: number, how: PackagesPrEnd): Promise<void>;
 }
 
-export type PackagesPrEnd = "merged" | "closed" | "conflict";
+/** `outdated`: the platform closes it itself (a conflict, or its change is already on main). */
+export type PackagesPrEnd = "merged" | "closed" | "outdated";
 
 function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: object = {}) {
   console.log(JSON.stringify({ severity, message, component: "packages-prs", ...fields }));
@@ -282,7 +283,7 @@ export class PackagesPrs implements PackagesPrFlow {
     const why =
       how === "merged"
         ? `PR #${number} merged, so the packages this build needs are in the repo`
-        : `PR #${number}, which adds the packages this build needs, conflicts with a newer change, so the platform closes it and asks again`;
+        : `PR #${number}, which adds the packages this build needs, is out of date with the default branch, so the platform closes it and the build looks again`;
     if ((await this.runs.activeForTicket(ticket.projectId, ticket.id)).length > 0) return;
     try {
       const { queued } = await this.runs.resumeBuild(ticket.projectId, ticket.id);

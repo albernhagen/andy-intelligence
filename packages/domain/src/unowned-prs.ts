@@ -624,7 +624,7 @@ export class UnownedPullRequests {
   ): Promise<boolean> {
     const reason = `PR #${pr.number} closed automatically: it conflicts with a newer change, and the waiting build asks for its packages again.`;
     try {
-      await this.packages?.settled(owner, pr.number, "conflict");
+      await this.packages?.settled(owner, pr.number, "outdated");
       if (!(await this.host.closeProposal(repo, pr.number, pr.headSha, reason))) return false;
       await this.settle(owner, pr.number, "closed", reason);
       log("INFO", "packages PR in conflict closed", { repo, pr: pr.number });
@@ -776,7 +776,9 @@ export class UnownedPullRequests {
       "system",
     );
     log("INFO", "unowned PR settled", { ticket: owner.key, pr: number, state });
-    // AI-1435: a build waiting on this PR for its packages starts again, or goes back to Andy.
-    await this.packages?.settled(owner, number, merged ? "merged" : "closed");
+    // AI-1435: a build waiting on this PR for its packages starts again, or goes back to Andy when
+    // someone else closed it (`reason`: the platform did, as out of date).
+    const how = merged ? "merged" : reason ? "outdated" : "closed";
+    await this.packages?.settled(owner, number, how);
   }
 }
