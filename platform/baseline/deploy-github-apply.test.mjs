@@ -22,6 +22,7 @@ function world({
   storeReviewer = true,
   git = {},
   interactive = true,
+  env = {},
   grantFails = false,
   tfvars = `github_repository = "o/app"\nbilling_account_id = "01ABCD-23EFGH-45IJKL"\nalert_email = "${EMAIL}"\n`,
 } = {}) {
@@ -97,6 +98,7 @@ function world({
   w.files = files;
   w.io = {
     interactive,
+    env,
     api,
     exec: (cmd, args, opts = {}) => {
       const line = [cmd, ...args].join(" ");
@@ -147,6 +149,7 @@ describe("the github-apply step", () => {
     const w = world();
     await w.go();
     expect(w.text()).not.toContain(EMAIL);
+    expect(w.text()).not.toContain("01ABCD-23EFGH-45IJKL");
     expect(w.calls.join("\n")).not.toContain(EMAIL);
   });
 
@@ -172,6 +175,11 @@ describe("the github-apply step", () => {
       run: (cmd, args) => w.io.exec(cmd, args),
     });
     expect(check).toContain("TFVARS_INFRA in apply is older than your infra/terraform.tfvars");
+    w.files[TFVARS] += "prod_budget_usd = 50\n";
+    w.edited = Date.parse("2026-12-30T10:30:00Z");
+    w.secrets = { apply: "2026-12-30T10:15:00Z", "apply-approval": "2026-12-30T10:15:00Z" };
+    expect(await w.go()).toBe(0);
+    expect(w.sent).toContain("prod_budget_usd = 50");
   });
 
   it("GivenTheReviewerWasRemoved_WhenChecked_ThenNotDone", async () => {
@@ -203,10 +211,20 @@ describe("the github-apply step", () => {
       { git: { "git cat-file -e FETCH_HEAD:infra/.terraform.lock.hcl": { status: 1 } } },
       "main on GitHub has no infra/.terraform.lock.hcl",
     ],
+    [
+      "a TF_VAR_ in the shell",
+      { env: { TF_VAR_prod_budget_usd: "50" } },
+      "Terraform also reads TF_VAR_prod_budget_usd",
+    ],
+    [
+      "an auto.tfvars file",
+      { git: { "git ls-files --cached": { stdout: "infra/local.auto.tfvars\n" } } },
+      "Terraform also reads infra/local.auto.tfvars",
+    ],
     ["infra/ unlike main's", { git: { "git diff": { status: 1 } } }, "differs from main"],
     [
       "a new infra/ file not on main",
-      { git: { "git ls-files": { stdout: "infra/extra.tf\n" } } },
+      { git: { "git ls-files --others": { stdout: "infra/extra.tf\n" } } },
       "differs from main",
     ],
     [

@@ -28,6 +28,8 @@ const VARIABLES = ["GCP_TF_CHECK_SA", "GCP_TF_STATE_BUCKET", "GCP_TF_APPLY_SA"];
 const ENVIRONMENTS = [AUTO_ENV, APPROVAL_ENV];
 
 const tail = (r) => (r.stderr || r.stdout).trim().split("\n").slice(-5).join("\n  ");
+/** Terraform loads these by itself, but GitHub only gets terraform.tfvars. */
+const AUTO_TFVARS = [`:(glob)${INFRA}/*.auto.tfvars`, `:(glob)${INFRA}/*.auto.tfvars.json`];
 const tfvarsFile = (ctx) => path.join(ctx.root, INFRA, TFVARS);
 
 /** The workflow's variables from the root's output; null when the root doesn't make them. */
@@ -70,7 +72,8 @@ const grants = (vars) =>
 /** The billing account roles the identities still lack. Throws when gcloud can't read the policy. */
 function missingGrants(ctx, billing, vars) {
   const r = ctx.run("gcloud", ["billing", "accounts", "get-iam-policy", billing, "--format=json"]);
-  if (r.status !== 0) throw new Error(`can't read who has access to ${billing}:\n  ${tail(r)}`);
+  if (r.status !== 0)
+    throw new Error(`can't read who has access to the billing account:\n  ${tail(r)}`);
   const bindings = JSON.parse(r.stdout).bindings ?? [];
   return grants(vars).filter(
     (g) =>
@@ -116,6 +119,19 @@ function remaining(ctx, vars) {
     if (r.status !== 200 || r.data?.value !== vars[name]) problems.push(`${name} isn't set`);
   }
   return problems;
+}
+
+/** Values the local plan used that GitHub wouldn't get, or null: its first apply would drop them. */
+function strayInputs(ctx) {
+  const files = ctx.run("git", ["ls-files", "--cached", "--others", "--", ...AUTO_TFVARS]);
+  if (files.status !== 0) return `couldn't look for other tfvars files:\n  ${tail(files)}`;
+  const names = [
+    ...Object.keys(ctx.io.env).filter((n) => n.startsWith("TF_VAR_")),
+    ...files.stdout.split("\n").filter(Boolean),
+  ];
+  return names.length
+    ? `Terraform also reads ${names.join(", ")}, which GitHub won't have. Move those values into ${INFRA}/${TFVARS}, remove them there, then run deploy again.`
+    : null;
 }
 
 /**
@@ -189,7 +205,7 @@ export const GITHUB_APPLY_STEP = {
     const { io } = ctx;
     const vars = applyVariables(ctx);
     if (!vars) return NO_IDENTITIES;
-    const notReady = mainProblem(ctx);
+    const notReady = strayInputs(ctx) ?? mainProblem(ctx);
     if (notReady) return notReady;
     if (!io.interactive) return "needs a terminal to ask you first; run deploy in one.";
     try {
@@ -200,9 +216,7 @@ export const GITHUB_APPLY_STEP = {
           `\nThis lets GitHub apply ${INFRA}/ for ${to.repo} after each merge to main. It sets:`,
           `- environments ${AUTO_ENV} (main only) and ${APPROVAL_ENV} (main only, waits for ${me.login})`,
           `- secret ${TFVARS_SECRET} in both, from your ${INFRA}/${TFVARS} (never shown)`,
-          ...grants(vars).map(
-            (g) => `- ${g.role} on billing account ${to.billing} for ${g.member}`,
-          ),
+          ...grants(vars).map((g) => `- ${g.role} on the billing account for ${g.member}`),
           `- variables ${VARIABLES.join(", ")}, last: they turn it on`,
         ].join("\n"),
       );

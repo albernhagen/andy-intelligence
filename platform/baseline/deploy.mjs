@@ -364,7 +364,7 @@ export async function deployCommand(io, { cwd = process.cwd(), steps } = {}) {
  * Git, the tools, the files, the network and the terminal for `deploy`. `ask` is the terminal
  * prompt; `askHidden` one that echoes nothing (for secrets, AI-1339); `api` is `ghApi` (AI-1376).
  */
-export function deployIo({ ask, askHidden, api }) {
+export function deployIo({ ask, askHidden, api, env = process.env }) {
   const exec = (cmd, args, { cwd, quiet, live, input } = {}) => {
     // Sign-in checks may print a token; it goes nowhere (never captured, never shown). A `live`
     // command (terraform apply) prints as it runs; only its stderr is kept, for the failure message.
@@ -391,6 +391,7 @@ export function deployIo({ ask, askHidden, api }) {
     ask,
     askHidden,
     api,
+    env,
     // One GET with a 15-second limit; the body is null when it isn't JSON.
     fetchJson: async (url, headers) => {
       const signal = globalThis.AbortSignal.timeout(15_000);

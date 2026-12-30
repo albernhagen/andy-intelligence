@@ -6,9 +6,12 @@ AI-1376. The last step of the [guided deploy](guided-deploy.md). It turns on `te
 
 - **Asks first:** it lists every environment, secret, billing role and variable it will set, then waits for yes. On no it changes nothing; every other step is already done, and a later run offers it again.
 - **Sets, in this order:** environments `apply` (main only) and `apply-approval` (main only, waits for Andy); secret `TFVARS_INFRA` in both, from `infra/terraform.tfvars`; Billing Account Viewer for `<service>-tf-check`, and Viewer and Costs Manager for `<service>-tf-apply`; then, once both environments read back right, `GCP_TF_CHECK_SA`, `GCP_TF_STATE_BUCKET` and `GCP_TF_APPLY_SA`, which switch the workflow on.
-- **Stops, changing nothing,** when the root has no apply identities (seeded before AI-1370), or when `main` on GitHub lacks the workflow or `infra/.terraform.lock.hcl`, or holds a different `infra/`: the first run from `main` would undo what was just applied.
-- **Done when** all of it is in place and GitHub's copy of `terraform.tfvars` isn't older than the local file. Edit the file and run `deploy` again to refresh it.
-- **Never shown:** the file's text goes only to `gh secret set` on stdin.
+- **Stops, changing nothing,** when the root has no apply identities (seeded before AI-1370), or when `main` on GitHub lacks the workflow or `infra/.terraform.lock.hcl`, or holds a different `infra/`; or when Terraform also reads a `TF_VAR_*` variable or an `*.auto.tfvars` file, which GitHub wouldn't have. In each case the first run from `main` would undo what was just applied.
+- **Done when** all of it is in place and GitHub's copy of `terraform.tfvars` isn't older than the local file.
+- **Changing an input later:** send the edited file to both environments, then run the workflow; GitHub plans and applies it. `deploy` can't do this for a value that changes something live, because its Terraform step stops on any change first. Commands: runbook [`project-env.md`](../runbooks/project-env.md), "Applies from GitHub".
+- **Never shown:** the file's text, and the billing account ID in it, are not printed; the text goes only to `gh secret set` on stdin.
+
+**How it works:** the step checks GitHub, gcloud and the Terraform output for each item, and does only the setup above when something is missing.
 
 **How to use:** run `deploy` and answer yes at the last step. Turn it off with `gh variable delete GCP_TF_APPLY_SA`.
 
