@@ -23,7 +23,9 @@ import {
   trackedFiles,
   codeownersPatterns,
   denyDirs,
+  denyFiles,
   makeDenyDirs,
+  makeDenyFiles,
   toRulePaths,
 } from "./executor-profile.mjs";
 
@@ -807,6 +809,106 @@ describe("makeDenyDirs (AI-661)", () => {
     expect(run.status).toBe(0);
     expect(run.stdout.split("\n")).toContain("infra");
     expect(lstatSync(join(root, "infra")).isDirectory()).toBe(true);
+  });
+});
+
+describe("denyFiles (AI-1405)", () => {
+  // MEDI's CODEOWNERS (Dec 30): these lines, for files the repo lacks.
+  const medi =
+    "/docs/architecture/adr/0124-merge-modes.md @a\n/docs/architecture/adr/0134-*.md @a\n" +
+    "/CLAUDE.md @a\n/infra/** @a\n/.terraform-version @a\n**/CODEOWNERS @a\n";
+
+  it("GivenCodeownersFilePatterns_WhenListed_ThenEachPlainFileAndTheRootCodeownersAreListed", () => {
+    expect(denyFiles(build("fix", medi), ROOT)).toEqual([
+      "CLAUDE.md",
+      "CODEOWNERS",
+      "docs/architecture/adr/0124-merge-modes.md",
+    ]);
+  });
+
+  it("GivenGlobsFoldersAndToolStartFiles_WhenListed_ThenNoneIsListed", () => {
+    const files = denyFiles(build("fix", medi), ROOT);
+    expect(files.some((f) => f.includes("*") || f.startsWith("infra"))).toBe(false);
+    expect(files).not.toContain(".terraform-version");
+    expect(files).not.toContain(".mcp.json");
+    expect(files.some((f) => f.startsWith(".claude") || f.startsWith(".git/"))).toBe(false);
+  });
+
+  it("GivenTheBuildStep_WhenListed_ThenOnlyTheProfilesRootFilesAreListed", () => {
+    // Build drops the CODEOWNERS denies (AI-873), so only the profile's root CODEOWNERS is left.
+    expect(denyFiles(build("build", medi), ROOT)).toEqual(["CODEOWNERS"]);
+  });
+});
+
+describe("makeDenyFiles (AI-1405)", () => {
+  const repo = () => {
+    const root = mkdtempSync(join(tmpdir(), "deny-files-"));
+    spawnSync("git", ["init", "-q", root]);
+    return root;
+  };
+  const gitStatus = (root) =>
+    spawnSync("git", ["-C", root, "status", "--porcelain", "--untracked-files=all"], {
+      encoding: "utf8",
+    }).stdout;
+
+  it("GivenAbsentDeniedFiles_WhenMade_ThenEachIsEmptyAndGitDoesNotSeeIt", () => {
+    const root = repo();
+    mkdirSync(join(root, "docs"));
+    const files = ["CLAUDE.md", "docs/runbooks/coordinating-sessions.md", "a [b]*.md"];
+    expect(makeDenyFiles(root, files)).toEqual(files);
+    for (const f of files) expect(readFileSync(join(root, f), "utf8")).toBe("");
+    expect(gitStatus(root)).toBe("");
+    expect(readFileSync(join(root, ".git/info/exclude"), "utf8")).toContain("/CLAUDE.md\n");
+  });
+
+  it("GivenAnExistingFile_WhenMade_ThenItIsLeftAsIsAndNotExcluded", () => {
+    const root = repo();
+    writeFileSync(join(root, "CLAUDE.md"), "rules\n");
+    expect(makeDenyFiles(root, ["CLAUDE.md"])).toEqual([]);
+    expect(readFileSync(join(root, "CLAUDE.md"), "utf8")).toBe("rules\n");
+    expect(gitStatus(root)).toBe("?? CLAUDE.md\n");
+  });
+
+  it("GivenASymlinkOrFileOnThePath_WhenMade_ThenNothingIsMadeThroughIt", () => {
+    const root = repo();
+    const outside = mkdtempSync(join(tmpdir(), "deny-files-outside-"));
+    symlinkSync(outside, join(root, "docs"));
+    symlinkSync(join(outside, "target.md"), join(root, "CLAUDE.md"));
+    writeFileSync(join(root, "infra"), "");
+    expect(makeDenyFiles(root, ["docs/a.md", "CLAUDE.md", "infra/b.md"])).toEqual([]);
+    expect(readdirSync(outside)).toEqual([]);
+  });
+
+  it("GivenNoGitFolder_WhenMade_ThenNothingIsMade", () => {
+    const root = mkdtempSync(join(tmpdir(), "deny-files-"));
+    writeFileSync(join(root, ".git"), "gitdir: elsewhere\n");
+    expect(makeDenyFiles(root, ["CLAUDE.md"])).toEqual([]);
+    expect(existsSync(join(root, "CLAUDE.md"))).toBe(false);
+  });
+
+  it("GivenTheCli_WhenRunWithMakeDirs_ThenItAlsoMakesAndPrintsTheMissingFiles", () => {
+    const root = repo();
+    const settings = join(root, "..", `${root.split("/").pop()}-settings.json`);
+    writeFileSync(
+      settings,
+      JSON.stringify(build("fix", "/CLAUDE.md @andy\n")).replaceAll(ROOT, root),
+    );
+    const run = spawnSync(
+      process.execPath,
+      [
+        join(import.meta.dirname, "executor-profile.mjs"),
+        "--make-dirs",
+        "--settings",
+        settings,
+        "--root",
+        root,
+      ],
+      { encoding: "utf8" },
+    );
+    expect(run.status).toBe(0);
+    expect(run.stdout.split("\n")).toEqual(expect.arrayContaining(["CLAUDE.md", "CODEOWNERS"]));
+    expect(readFileSync(join(root, "CLAUDE.md"), "utf8")).toBe("");
+    expect(gitStatus(root)).toBe("");
   });
 });
 
