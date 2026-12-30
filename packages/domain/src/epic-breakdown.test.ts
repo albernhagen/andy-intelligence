@@ -179,6 +179,18 @@ describe("epic breakdowns (AI-383)", () => {
       expect(run.prompt).toContain("`ticket N (start of its title)`");
     });
 
+    it("GivenFiveFinishedBuildsNamingAFile_WhenStarted_ThenThePromptListsItAfterTheEpicData", async () => {
+      const route = { harness: "claude-code", provider: "claude-sub", model: "sonnet" } as const;
+      const build = { projectId: project.id, ticketId: null, step: "build" as const, tier: null };
+      for (let i = 0; i < 5; i++) {
+        const { id } = await runs.create({ ...build, route, touches: ["apps/web/runs.tsx"] });
+        await runs.update(id, { status: "failed", endedAt: NOW.toISOString() }, ["queued"]);
+      }
+      const { prompt } = await service.requestEpicTask(project.id, epic.key, OWNER);
+      expect(prompt).toContain('{"path":"apps/web/runs.tsx","builds":5}');
+      expect(prompt!.indexOf("<shared-files>")).toBeGreaterThan(prompt!.indexOf("</epic-data>"));
+    });
+
     it("GivenOtherOpenEpicsInTheMilestone_WhenStarted_ThenTheDraftReadsThemAndTheirTickets", async () => {
       // AI-817: the drafter sees what the milestone's open epics already cover.
       const other = await tickets.create(
