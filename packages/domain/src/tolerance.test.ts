@@ -266,6 +266,29 @@ describe("answerHold: live MEDI wordings (AI-1410)", () => {
     ]);
     expect(answerHold("direction", two, "Wait for PR #5 and #6", both)).toBe("facts_needed");
     expect(namedPrs("Wait for PR #700 to merge; PR 12 and #13")).toEqual([700, 12, 13]);
+    // Plurals and "pull request" are PR references too (PR 1308 review).
+    expect(namedPrs("Wait until PRs #628 and #629 merge")).toEqual([628, 629]);
+    expect(namedPrs("Should this wait until pull request #628 merges?")).toEqual([628]);
+    const longForm = q(
+      "Should this ticket wait until pull request #628 merges?",
+      "Wait for pull request #628 to merge",
+    );
+    const closed628 = new Map([[628, "closed" as const]]);
+    expect(answerHold("facts", longForm, "Wait for pull request #628 to merge", closed628)).toBe(
+      "facts_needed",
+    );
+    const plural = q("Should this ticket wait until PRs #628 and #629 merge?", "Wait for them");
+    expect(
+      answerHold(
+        "direction",
+        plural,
+        "Wait for them",
+        new Map([
+          [628, "open"],
+          [629, "closed"],
+        ]),
+      ),
+    ).not.toBeNull();
     // An ordinal is no PR (PR 1308 review).
     expect(namedPrs("Show the #1 crop first, or list alphabetically?")).toEqual([]);
     expect(
@@ -288,6 +311,12 @@ describe("answerHold: live MEDI wordings (AI-1410)", () => {
       ["Should MEDI-5 merge with the main branch first, after PR #5?", "Wait for PR #5"],
       ["Has PR #5 merged, and did the 2025 rows get loaded?", "Build this after it"],
       ["Has the data loaded for PR #5?", "Build this after it"],
+      ["Has PR #5 merged, and did the rows load?", "Wait for PR #5 to merge"],
+      ["Has PR #5 merged? Did the rows load?", "Wait for PR #5 to merge"],
+      [
+        "Has PR #5 merged, and has the October data been backfilled before MEDI-600 runs?",
+        "Build this after it",
+      ],
       [
         "Has PR #5 merged? Does the water-factor card already hold the 2025 rows?",
         "Build this after it",
@@ -305,7 +334,11 @@ describe("answerHold: live MEDI wordings (AI-1410)", () => {
       ],
     ] as const) {
       expect(answerHold("facts", q(text, answer), answer, open)).not.toBeNull();
-      if (!/backfilled|which database|data loaded|rows get loaded|already hold/.test(text))
+      if (
+        !/backfilled|which database|data loaded|rows get loaded|already hold|rows load|October data/.test(
+          text,
+        )
+      )
         expect(answerHold("direction", q(text, answer), answer, open)).not.toBeNull();
     }
   });

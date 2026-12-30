@@ -242,7 +242,7 @@ export function ordersWork(text: string): boolean {
  * The PRs a question names by number ("PR #628", "PR 12", and "#629" beside them; AI-1431). A
  * bare "#N" that is an issue reads as unknown, which never lifts a hold.
  */
-const PR_REF = /\bPR\s*#?(\d+)\b/gi;
+const PR_REF = /\b(?:PRs?|pull\s+requests?)\s*#?(\d+)\b/gi;
 const BARE_REF = /#(\d+)\b/g;
 export function namedPrs(text: string): number[] {
   const named = [...text.matchAll(PR_REF)].map((m) => Number(m[1]));
@@ -277,13 +277,13 @@ const YES_NO =
   /^\W*(?:(?:and|or|but|also)\s+)?(?:does|do|did|is|are|was|were|has|have|had|can|could|should|would|will|may|might|must|shall)\b/i;
 /**
  * A second ask beside the PR's state (PR 1308 reviews): any clause or sentence that is its own
- * yes/no question, unless it asks the PR's state or orders the named work.
+ * yes/no question, unless it asks the PR's state or orders work by a merge.
  */
 const secondAsk = (question: string): boolean =>
   question
     .split(/[,;?.!\n]+/)
     .some(
-      (c) => YES_NO.test(c) && !STATE_CLAUSE.test(c) && !(ORDER_CUE.test(c) && SPECIFIC.test(c)),
+      (c) => YES_NO.test(c) && !STATE_CLAUSE.test(c) && !(ORDER_CUE.test(c) && /merg/i.test(c)),
     );
 
 /**
@@ -329,7 +329,10 @@ function ticketOrder(
   const after = known && /merg/i.test(text) && buildsAfter(text, answer);
   const onlyOrders = onlyWaits(text, answer) || after;
   // The PR-state path counts only when the answer just waits or builds after (PR 1308 review).
-  const ordering = ordersWork(text) || (known && onlyOrders && ordersByPrState(text));
+  const question = text.endsWith(answer) ? text.slice(0, text.length - answer.length) : text;
+  // The PR-state lift asks nothing else, whichever answer path (PR 1308 security review).
+  const byState = known && onlyOrders && !secondAsk(question) && ordersByPrState(text);
+  const ordering = ordersWork(text) || byState;
   const waits = ordering && !ANDYS_COSTS.has(cost) && onlyOrders;
   return { ordering, waits, unsure };
 }
