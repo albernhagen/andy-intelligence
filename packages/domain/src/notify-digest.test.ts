@@ -252,6 +252,35 @@ describe("composeDigest", () => {
     expect(body.indexOf("Decide first")).toBeLessThan(body.indexOf("To merge (1)"));
   });
 
+  // AI-1379: a one-row decision says what to do, and its item is not listed again below.
+  it("GivenAJudgementDecisionWhoseItemTheDigestHolds_WhenComposed_ThenItsAskLeadsAndItIsListedOnce", () => {
+    const first = { ...ticket(2), rowId: "AI-2" };
+    const second = { ...ticket(3), rowId: "AI-3" };
+    const decisions: NeedsYouDecisions = {
+      shown: [
+        decision("AI-2"),
+        decision("not_ready", {
+          id: "not_ready",
+          kind: "routine",
+          cluster: "not_ready",
+          label: null,
+          text: "1 ticket not ready to build",
+          rows: [],
+        }),
+      ],
+      more: 0,
+    };
+    const body = composeDigest([first, second], APP, decisions)!.body;
+    expect(body).toContain(
+      ["1. AI-2: Title AI-2", "  Question: what about 2?", `  ${APP}/all/inbox?item=AI-2`].join(
+        "\n",
+      ),
+    );
+    expect(body).not.toContain("AI · AI-2: Ticket 2");
+    // A routine cluster's rows aren't named one by one above, so they stay in their section.
+    expect(body).toContain("Answer and approve (1)\n\nAI · AI-3: Ticket 3");
+  });
+
   // AI-1331: a doc fix is decided on its own page, so its line links there.
   it("GivenADecisionWithItsOwnPage_WhenComposed_ThenItLinksToThatPage", () => {
     const decisions: NeedsYouDecisions = {

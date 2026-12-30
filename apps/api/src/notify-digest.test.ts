@@ -58,6 +58,7 @@ describe("readDigestItems", () => {
         line: "Question: Which board?",
         link: `${APP}/p/ai/t/AI-1?chat=1`,
         group: "decide",
+        rowId: expect.any(String),
       },
     ]);
   });

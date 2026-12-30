@@ -38,6 +38,31 @@ describe("answerHold", () => {
     }
     expect(answerHold("direction", "Use a table or a list for the rows?")).toBeNull();
   });
+
+  it("GivenAQuestionAboutMergeRules_WhenChecked_ThenItWaitsForAndy", () => {
+    for (const text of [
+      "Should the merge mode be all-clean?",
+      "Turn on auto-merge for Dependabot PRs?",
+      "Who merges App PRs?",
+      "Merge it by hand once green?",
+      "Should these PRs merge without a review?",
+      "Add the check to the merge queue's rules?",
+    ]) {
+      expect(answerHold("direction", text)).toBe("sensitive_answer");
+    }
+  });
+
+  it("GivenAQuestionThatOrdersWorkByAMerge_WhenChecked_ThenAutopilotMayTakeIt", () => {
+    for (const text of [
+      "Should MEDI-334 wait until MEDI-275 has merged?\nWait for MEDI-275 to merge first",
+      "Must MEDI-336 be merged before MEDI-356 is built?\nWait for MEDI-336 to merge first",
+      "Which tickets store the scores, and must they merge first?\nBlock on the score-store tickets",
+      "Should this ticket wait for MEDI-338 to merge and reuse its factor?",
+    ]) {
+      expect(answerHold("scope", text)).toBeNull();
+      expect(answerHold("direction", text)).toBeNull();
+    }
+  });
 });
 
 describe("answerHold: answers only Andy has (AI-1199)", () => {

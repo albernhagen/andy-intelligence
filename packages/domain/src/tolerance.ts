@@ -42,9 +42,19 @@ const ANDYS_COSTS: ReadonlySet<GapCost> = new Set(["spend", "trust"]);
  * (Andy, Dec 22; AI-1364 added access and milestones). Refine should rate security and spend
  * `trust` or `spend`; this catches a mis-rating, and since `scope` answers are taken it is what
  * keeps a goal or milestone change with Andy. A false match only leaves the question with him.
+ * Merging counts only as a merge rule (AI-1379): "Wait for MEDI-275 to merge first?" orders work
+ * and is the agent's to take; "Should the merge mode allow kept paths?" is Andy's.
  */
 const SENSITIVE =
-  /\b(secrets?|credentials?|tokens?|passwords?|api keys?|iam|permissions?|auth\w*|security|encrypt\w*|spend\w*|budgets?|billing|costs?|pric\w*|paid|merg\w*|kept paths?|protected paths?|branch protection|rulesets?|goals?|milestones?|access)\b/i;
+  /\b(secrets?|credentials?|tokens?|passwords?|api keys?|iam|permissions?|auth\w*|security|encrypt\w*|spend\w*|budgets?|billing|costs?|pric\w*|paid|kept paths?|protected paths?|branch protection|rulesets?|goals?|milestones?|access)\b/i;
+
+/**
+ * Merge rules (AI-1379): how or by whom PRs merge, never whether one ticket waits for another's
+ * merge. Merge mode, rules, queue, gate, policy, settings or checks; auto-merge; who merges; a
+ * merge by hand, without a review or before checks pass.
+ */
+const MERGE_RULES =
+  /\b(?:merge[\s-]+(?:modes?|rules?|queues?|gates?|polic(?:y|ies)|settings?|checks?|verdicts?|buttons?)|auto[\s-]?merg\w*|who\s+merges|hand[\s-]?merg\w*|merg\w*\s+(?:it\s+|them\s+)?(?:by\s+hand|without|before\s+(?:review|checks)))\b/i;
 
 /**
  * A recommended answer that is a task for Andy, not an answer (AI-1199): "Paste the card's rows
@@ -84,7 +94,7 @@ export function answerHold(cost: GapCost | null, text = "", answer = ""): Answer
   if (cost === null) return "no_cost_rating";
   if (cost === "facts" || ASKS_ANDY.some((r) => r.test(answer))) return "facts_needed";
   if (ANDYS_COSTS.has(cost)) return "costly_answer";
-  return SENSITIVE.test(text) ? "sensitive_answer" : null;
+  return SENSITIVE.test(text) || MERGE_RULES.test(text) ? "sensitive_answer" : null;
 }
 
 const RISK_WORDS: Record<Risk, string> = {

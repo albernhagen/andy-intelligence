@@ -128,11 +128,7 @@ export class TicketQuestions extends TicketMoves {
           ...(fieldsMissing
             ? {
                 needsAttention: true,
-                needsYouReason: systemReasonOf(
-                  "not_ready",
-                  `The held question is accepted, but the Ready checklist still misses: ${dor.missing.join(", ")}.`,
-                  this.now(),
-                ),
+                needsYouReason: systemReasonOf("not_ready", acceptedNote(dor.missing), this.now()),
               }
             : questionsFlag(open > 0, this.now())),
         },
@@ -552,3 +548,23 @@ function acceptsAssumption(data: Record<string, unknown>): boolean {
       : 0;
   return accepted(change.to) > accepted(change.from);
 }
+
+/**
+ * The note an accepted held question leaves while the Ready checklist still misses something
+ * (AI-1379): another held question is named as still waiting, not as if this one weren't taken.
+ */
+export function acceptedNote(missing: readonly string[]): string {
+  const held = missing.find((m) => HELD_MISSING.test(m));
+  const n = held ? Number(HELD_MISSING.exec(held)?.[1]) : 0;
+  const rest = missing.filter((m) => m !== held);
+  const parts = [
+    ...(n > 0
+      ? [`${n} more held question${n === 1 ? " waits" : "s wait"} to be accepted or asked`]
+      : []),
+    ...(rest.length > 0 ? [`the Ready checklist still misses: ${rest.join(", ")}`] : []),
+  ];
+  return `That held question is accepted; ${parts.join(", and ")}.`;
+}
+
+/** The Ready checklist's held-question gap, as `checkDor` words it. */
+const HELD_MISSING = /^(\d+) held questions? asked or accepted$/;

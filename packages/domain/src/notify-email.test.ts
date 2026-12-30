@@ -172,6 +172,76 @@ describe("needsYouLine", () => {
     expect(needsYouLine([q("Which board?")], ticket)).toBe("Question: Which board?");
   });
 
+  // AI-1379: the flag's own note says the step; the headline alone said only "A step for you".
+  const system = (cause: string, note: string) => ({
+    needsAttention: true,
+    needsYouReason: { kind: "system" as const, cause, note, at: T0.toISOString() },
+  });
+
+  it("GivenASystemFlagWhoseNoteNamesTheStep_WhenLined_ThenTheNoteThenTheNextStep", () => {
+    const t = system("todo", "A step the build of AI-1336 left for you: Run the guided deploy.");
+    expect(needsYouLine([], t as never)).toBe(
+      "A step the build of AI-1336 left for you: Run the guided deploy. Follow the steps in the ticket's description, then move it to Done.",
+    );
+  });
+
+  it("GivenANoteThatRepeatsTheHeadline_WhenLined_ThenTheHeadlineOnce", () => {
+    const t = system("questions", "Questions wait for your answer.");
+    expect(needsYouLine([], t as never)).toBe(
+      "Questions wait for your answer. Answer them on the ticket or in the inbox.",
+    );
+  });
+
+  it("GivenAFailedTaskWhoseReasonEndsInAFullStop_WhenLined_ThenOneFullStop", () => {
+    const t = {
+      needsAttention: true,
+      needsYouReason: {
+        kind: "task_failed" as const,
+        step: "fix" as const,
+        runId: "r1",
+        reason: "No CI check had failed.",
+        logUrl: null,
+        at: T0.toISOString(),
+      },
+    };
+    expect(needsYouLine([], t)).not.toContain("..");
+  });
+
+  it("GivenOnlyAHeldQuestionKeepsItOutOfReady_WhenLined_ThenTheQuestionAndItsRecommendation", () => {
+    const t = {
+      ...system("not_ready", "Refine has nothing more to ask."),
+      type: "feature" as const,
+      body: "Why.",
+      acceptanceCriteria: ["WHEN x the page shall show the blend"],
+      size: "M" as const,
+      sizeReason: "Small.",
+      refineAssumptions: [
+        {
+          id: "a1",
+          text: "Wait for MEDI-275.",
+          question: "Wait for MEDI-275 to merge first?",
+          options: [],
+          cost: "direction" as const,
+          confidence: "unsure" as const,
+          demotedBy: "daily_cap" as const,
+          runId: "r1",
+          status: "assumed" as const,
+          questionId: null,
+          answeredAt: null,
+          settledBy: null,
+          createdAt: T0.toISOString(),
+          context: null,
+          choices: [],
+          recommendation: { answer: "Wait for MEDI-275", reason: "It adds the flag." },
+        },
+      ],
+    };
+    const line = needsYouLine([], t as never);
+    expect(line).toMatch(
+      /^Held question: Wait for MEDI-275 to merge first\? Recommended: Wait for MEDI-275\./,
+    );
+  });
+
   it("GivenTwoQuestions_WhenLined_ThenTheFirstQuestionLineAndACount", () => {
     expect(needsYouLine([q("Which board?", { context: "Long context." }), q("b")])).toBe(
       "Question: Which board? (+1 more question)",

@@ -343,9 +343,11 @@ describe("daily digest (AI-558)", () => {
     const sent = digests(server);
     expect(sent).toHaveLength(1);
     expect(sent[0]!.body.subject).toBe("andy-intelligence: 1 thing needs you today");
-    expect(sent[0]!.body.text).toContain(`AI · ${ticket.key}: Board`);
-    expect(sent[0]!.body.text).toContain("Question: Which board?");
-    expect(sent[0]!.body.text).toContain(`${PUBLIC_URL}/p/ai/t/${ticket.key}`);
+    // AI-1379: listed once, under Decide first, with its ask and its inbox row's link.
+    expect(sent[0]!.body.text).toContain(
+      `1. ${ticket.key}: Board\n  Question: Which board?\n  ${PUBLIC_URL}/all/inbox?item=${ticket.id}`,
+    );
+    expect(sent[0]!.body.text).not.toContain(`AI · ${ticket.key}: Board`);
     // Tomorrow's is queued.
     expect(t.queue.scheduled).toContain("2026-11-11T14:00:00.000Z");
   });
@@ -455,7 +457,12 @@ describe("daily digest (AI-558)", () => {
     expect(text).toContain("Decide first");
     expect(decide).toContain("Blocking all work: Quota: Agent work paused for quota");
     expect(decide).toContain(`${PUBLIC_URL}/all/inbox?item=quota_paused`);
-    expect(decide).toContain(`${ticket.key}: Board\n  ${PUBLIC_URL}/all/inbox?item=${ticket.id}`);
+    expect(decide).toContain(
+      `${ticket.key}: Board\n  Question: Which board?\n  ${PUBLIC_URL}/all/inbox?item=${ticket.id}`,
+    );
+    // AI-1379: neither is listed again in its section.
+    expect(text).not.toContain("Blocking all work (1)");
+    expect(text).not.toContain(`AI · ${ticket.key}: Board`);
   });
 
   it("GivenEmailNotConfigured_WhenTheDigestIsChanged_Then409", async () => {

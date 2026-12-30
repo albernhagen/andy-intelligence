@@ -12,7 +12,7 @@ import {
 } from "@andy/contracts";
 import type { NeedsYouDecision, NeedsYouDecisions } from "./needs-you-decisions";
 import { NEEDS_YOU_GROUPS, type NeedsYouGroup } from "./needs-you-group";
-import { EMAIL_DAILY_CAP, plainLine } from "./notify-email";
+import { EMAIL_DAILY_CAP, LINE_LONG, plainLine } from "./notify-email";
 import { requireCan } from "./permissions";
 
 /**
@@ -87,6 +87,11 @@ export interface DigestItem {
   extra?: readonly string[];
   /** Further lines under the item (AI-864: the weekly report's counts per cause). */
   details?: readonly string[];
+  /**
+   * Its inbox row's id (a ticket's id, a review row's id): a judgement decision naming it under
+   * Decide first carries its line there, and its section leaves it out (AI-1379).
+   */
+  rowId?: string;
 }
 
 /** The group a non-ticket item is listed under (AI-683): the inbox's own. */
@@ -150,15 +155,18 @@ function decisionReach(d: NeedsYouDecision): string | null {
 }
 
 /**
- * The decisions the digest opens with (AI-1052): the inbox's ranked decisions, in its order, each
- * linked to its first row in the inbox (`?item=`), then one line counting the rest.
+ * The decisions the digest opens with (AI-1052), each linked to its first row in the inbox
+ * (`?item=`), then one line counting the rest. A judgement decision whose item the digest holds
+ * carries that item's ask line, so it says what to do (AI-1379); `listed` collects those items,
+ * which their sections then leave out: nothing is listed twice.
  */
 function decisionLines(
   decisions: NeedsYouDecisions,
-  appUrl: string,
-  inbox: string,
-  safeLink: (link: string) => string,
+  items: readonly DigestItem[],
+  links: { appUrl: string; inbox: string; safeLink: (link: string) => string },
+  listed: Set<DigestItem>,
 ): string[] {
+  const { appUrl, inbox, safeLink } = links;
   if (decisions.shown.length === 0) return [];
   const lines = ["Decide first", ""];
   for (const [i, d] of decisions.shown.entries()) {
@@ -170,8 +178,11 @@ function decisionLines(
         ? `${inbox}?item=${encodeURIComponent(first.id)}`
         : inbox;
     const reach = decisionReach(d);
+    const item = d.kind === "judgement" ? itemOf(d, items) : null;
+    if (item) listed.add(item);
     lines.push(
       `${i + 1}. ${d.halting ? "Blocking all work: " : ""}${decisionLine(d)}`,
+      ...(item ? [`  ${plainLine(item.line, LINE_LONG)}`] : []),
       ...(reach ? [`  ${reach}`] : []),
       `  ${safeLink(link)}`,
       "",
@@ -180,6 +191,14 @@ function decisionLines(
   if (decisions.more > 0)
     lines.push(`…and ${count(decisions.more, "more decision")}: ${inbox}`, "");
   return lines;
+}
+
+/** The ask item a one-row decision names, matched by its inbox row's id. */
+function itemOf(d: NeedsYouDecision, items: readonly DigestItem[]): DigestItem | null {
+  if (d.rows.length > 1) return null;
+  const ids = new Set(d.rows.map((r) => r.id));
+  if (ids.size === 0 && d.id.startsWith("row:")) ids.add(d.id.slice("row:".length));
+  return items.find((i) => !isNews(i) && i.rowId !== undefined && ids.has(i.rowId)) ?? null;
 }
 
 /** The digest's settings, with the defaults for a record stored before AI-558. */
@@ -410,16 +429,18 @@ export function composeDigest(
                   : "Nothing waits on you.",
           "",
         ];
+  // AI-1379: an item Decide first already lists, with its ask, is not listed again below.
+  const listed = new Set<DigestItem>();
   if (asks.length > 0 && decisions)
-    lines.push(...decisionLines(decisions, appUrl, inbox, safeLink));
+    lines.push(...decisionLines(decisions, asks, { appUrl, inbox, safeLink }, listed));
   for (const section of SECTIONS) {
-    const inSection = items.filter((i) => sectionOf(i) === section.id);
+    const inSection = items.filter((i) => sectionOf(i) === section.id && !listed.has(i));
     if (inSection.length === 0) continue;
     lines.push(`${section.title} (${inSection.length})`, "");
     for (const item of inSection.slice(0, DIGEST_SECTION_MAX)) {
       lines.push(
         `${plainLine(item.project, 20)} · ${plainLine(item.label)}`,
-        `  ${plainLine(item.line, 300)}`,
+        `  ${plainLine(item.line, LINE_LONG)}`,
         `  ${safeLink(item.link)}`,
         ...(item.extra ?? []).map((line) => `  ${plainLine(line, 300)}`),
         ...(item.details ?? []).map((d) => `  ${plainLine(d, 300)}`),
