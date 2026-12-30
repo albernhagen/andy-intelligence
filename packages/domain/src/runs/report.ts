@@ -17,8 +17,9 @@ import {
 } from "@andy/contracts";
 import { fileHandOffs } from "./hand-offs";
 import { stopCancelledBuild } from "./hand-cancel";
-import { needsYouReasonOf, systemReasonOf } from "../needs-you-reason";
+import { needsYouReasonOf } from "../needs-you-reason";
 import { classifyFailure } from "../failure-cause";
+import { fixingSyncComment } from "./second-route";
 import { mergedPrSentence } from "../conflict-source";
 import { costRatesOf, runCost } from "../cost";
 import { PROVIDER_BILLING } from "../provider-billing";
@@ -303,6 +304,12 @@ export abstract class RunReports extends RunWatchdog {
     // AI-880: an accepted preview verdict shows as the PR's table and its own ticket comment.
     const shown = preview && "verdict" in preview ? preview.verdict : null;
     if (shown) await this.showPreviewVerdict(done, shown);
+    // AI-1365: checks that failed after the merge get one fix task before Andy is flagged; null
+    // when it started. Before the report's comment, which then says so.
+    const second =
+      synced?.outcome === "checks_failed"
+        ? await this.fixAfterSync(done, synced, result.output)
+        : "";
     if (done.ticketId && !shown) {
       const asks = asked > 0 ? `\n\nAsked ${asked} question(s): answer them in Needs you.` : "";
       const pr = built?.pullRequest ? `\n\nPull request: ${built.pullRequest}` : "";
@@ -324,7 +331,7 @@ export abstract class RunReports extends RunWatchdog {
           ? `\n\nThe fix changes tooling or dependency files (the merge check won't merge it on its own): ${done.toolingFiles.join(", ")}`
           : "";
       const body = synced
-        ? `${syncComment(done, synced, status, error, summary)}${syncTooling}`
+        ? `${second === null ? fixingSyncComment(synced, summary) : syncComment(done, synced, status, error, summary)}${syncTooling}`
         : fixed
           ? `${fixComment(done, fixed, status, error, summary)}${fixTooling}`
           : status === "succeeded"
@@ -334,10 +341,15 @@ export abstract class RunReports extends RunWatchdog {
     }
     // A reported failure gets the watchdog policy (one retry, then Needs-you); a refine result
     // the control plane rejected is flagged at once: retrying the same agent rarely fixes it.
-    if (synced && SYNC_STOP_OUTCOMES.includes(synced.outcome!)) await this.stopSyncs(done, synced);
-    else if (result.status === "failed") {
+    if (synced && SYNC_STOP_OUTCOMES.includes(synced.outcome!)) {
+      await this.stopSyncs(done, synced, second);
+    } else if (result.status === "failed") {
       await this.retryOrFlag(done, "reported a failure", result.platformFailure === true);
-    } else if (done.step === "sync" && status === "failed") await this.flagTicket(done, error);
+    } else if (done.step === "sync" && status === "failed") {
+      // AI-1365: a push refused because the branch moved runs once more on the new head.
+      const again = await this.syncAgain(done);
+      if (again !== null) await this.flagTicket(done, `${error ?? ""}${again}` || null);
+    }
     // AI-881: a rejected verdict leaves the PR draft, as a reported failure does.
     else if (done.step === "preview-check" && status === "failed") {
       await this.retryOrFlag(done, "had its result rejected");
@@ -349,7 +361,9 @@ export abstract class RunReports extends RunWatchdog {
       fixed?.pushedSha == null &&
       !(status === "succeeded" && fixed?.outcome === "answered")
     ) {
-      await this.flagTicket(done, error);
+      // AI-1365: a fix after a stopped update from main flags with what both tries did.
+      if (fixed?.afterSync) await this.flagFixAfterSync(done, error);
+      else await this.flagTicket(done, error);
     } else if (done.step === "refine" && status === "failed") await this.flagFailedRefine(done);
     // AI-383: a rejected draft flags the epic, so Andy sees it was lost (the comment says why).
     else if (done.step === "plan-epic" && status === "failed") await this.flagTicket(done, error);
@@ -566,7 +580,12 @@ export abstract class RunReports extends RunWatchdog {
    * still conflicts (ADR-0280; `syncsStoppedOn`), and the ticket is flagged; the
    * comment with the reason and files is the run's report comment. Logs, never throws.
    */
-  protected async stopSyncs(run: Run, synced: SyncRunRecord): Promise<void> {
+  protected async stopSyncs(
+    run: Run,
+    synced: SyncRunRecord,
+    /** AI-1365: null when a fix task started instead of a flag; else words the flag adds. */
+    second: string | null = "",
+  ): Promise<void> {
     try {
       // A session PR (AI-715) has no build run: its stop is read from this run's own record.
       const buildRun = synced.buildRunId ? await this.runs.get(synced.buildRunId) : null;
@@ -586,7 +605,7 @@ export abstract class RunReports extends RunWatchdog {
           ["succeeded"],
         );
       }
-      await this.flagSyncStop(run, synced);
+      if (second !== null) await this.flagSyncStop(run, synced, second);
       log("WARNING", "sync stopped", { runId: run.id, outcome: synced.outcome });
     } catch (err) {
       log("ERROR", "sync stop not recorded", { runId: run.id, error: String(err) });
@@ -597,7 +616,7 @@ export abstract class RunReports extends RunWatchdog {
    * AI-715: a stopped update from main flags its ticket with `sync_stopped`, whose action opens
    * the PR (the conflict is settled on its branch), naming what stopped it and the files.
    */
-  protected async flagSyncStop(run: Run, synced: SyncRunRecord): Promise<void> {
+  protected async flagSyncStop(run: Run, synced: SyncRunRecord, also = ""): Promise<void> {
     if (!run.ticketId) return;
     const files = synced.conflictFiles;
     const named = files.length
@@ -610,18 +629,8 @@ export abstract class RunReports extends RunWatchdog {
     const said = synced.reason ? ` ${synced.reason}` : "";
     // AI-853: and the merged PR the conflict likely came from, so Andy knows whose change met it.
     const merged = mergedPrSentence(synced.mergedPr);
-    const note = `Update from main stopped on PR #${synced.number} (${why}).${said}${named}${merged}`;
-    await this.tracker.updateTicket(
-      run.projectId,
-      run.ticketId,
-      {
-        fields: {
-          needsAttention: true,
-          needsYouReason: systemReasonOf("sync_stopped", note, this.now(), run),
-        },
-      },
-      "system",
-    );
+    const note = `Update from main stopped on PR #${synced.number} (${why}).${said}${named}${merged}${also}`;
+    await this.flagSyncNote(run, note);
   }
 
   /**

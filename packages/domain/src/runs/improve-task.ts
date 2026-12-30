@@ -69,7 +69,7 @@ export abstract class RunImproveTasks extends RunAgentTasks {
         .some((r) => r.id === run.id) &&
       inProject.find((r) => r.step === "improve")?.id === run.id;
     if (!won) {
-      await this.fail(run.id, "another agent task started at the same time");
+      await this.dropDuplicate(run.id);
       throw new DomainError("run_limit", `project ${project.key} has no free agent task slot`);
     }
     // A refusal fails the run inside reserveSpend.
