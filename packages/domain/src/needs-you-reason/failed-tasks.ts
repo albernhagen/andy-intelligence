@@ -12,7 +12,7 @@ import { NEEDS_YOU_REASON_MAX } from "@andy/contracts";
 import { refusedPath, rejStep } from "../needs-you-held";
 import { FRESH_BUILD_ACTION } from "../fresh-build-marks";
 import { REVIEW_CHECKS } from "../gate";
-import { PROTECTED_PATH } from "../failure-cause";
+import { PLATFORM_CAUSES, PROTECTED_PATH } from "../failure-cause";
 import { PLATFORM_FIX_LABEL, PLATFORM_FIX_STEP } from "./platform";
 import type {
   CauseRules,
@@ -148,6 +148,20 @@ function fixNextStep(failure: RunFailure | null): string {
     : FIX_NEXT_STEP[failure?.cause ?? "unknown"];
 }
 
+/**
+ * A fix task the platform failed (AI-1390): nothing to finish on the PR and no build to start,
+ * whatever the cause. Platform causes keep their own words, which already say so.
+ */
+function fixPlatformStep(failure: RunFailure | null): string {
+  const cause = failure?.cause;
+  const own = cause && PLATFORM_CAUSES.has(cause) ? FAILURE_ADVICE[cause] : null;
+  if (own) return own.nextStep("fix");
+  if (cause === "setup_failed") {
+    return `Not your ticket's fault: the platform failed before the agent ran (the task log's first red step in the agent job is the cause). ${PLATFORM_FIX_STEP}`;
+  }
+  return NEXT_STEP.platform_failed("fix");
+}
+
 /** The failed fix task's PR as a link (AI-1390), or null. */
 function fixPrLink(url: string | null | undefined): NeedsYouLink | null {
   if (!url?.startsWith("https://")) return null;
@@ -161,8 +175,6 @@ export function failedTaskAdvice(r: RunNeedsYouReason, epic: boolean): NeedsYouA
   const platform = r.kind === "platform_failed" || failure?.platform === true;
   const advice = failure ? FAILURE_ADVICE[failure.cause] : null;
   const words = advice && !platform && advice.hint ? advice.hint : advice;
-  // AI-1390: the platform's words never say to start again, so they serve a fix task too.
-  const onPr = r.step === "fix" && !(platform && (!advice || advice.hint));
   return {
     kind: r.kind,
     cause: null,
@@ -171,13 +183,16 @@ export function failedTaskAdvice(r: RunNeedsYouReason, epic: boolean): NeedsYouA
     headline: words ? words.headline(r.step) : HEADLINE[r.kind](r.step),
     reason: r.reason,
     // A platform cause never words a restart (AI-653), whatever its kind was stored as.
-    nextStep: onPr
-      ? fixNextStep(failure)
-      : words
-        ? words.nextStep(r.step, failure)
-        : platform
-          ? NEXT_STEP.platform_failed(r.step)
-          : NEXT_STEP[r.kind](r.step),
+    nextStep:
+      r.step === "fix"
+        ? platform
+          ? fixPlatformStep(failure)
+          : fixNextStep(failure)
+        : words
+          ? words.nextStep(r.step, failure)
+          : platform
+            ? NEXT_STEP.platform_failed(r.step)
+            : NEXT_STEP[r.kind](r.step),
     move: null,
     step: r.step,
     runId: r.runId,

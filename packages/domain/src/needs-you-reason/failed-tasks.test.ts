@@ -322,6 +322,25 @@ describe("a failed fix task (AI-1390)", () => {
     expect(advise({ failure: { cause, evidence: "x", platform: false } }).nextStep).toMatch(words);
   });
 
+  it.each(FailureCause.options)(
+    "GivenAPlatformCause_%s_WhenAdvised_ThenPlatformWordsNotThePrOrABuild",
+    (cause) => {
+      const { nextStep } = advise({ failure: { cause, evidence: "x", platform: true } });
+      expect(nextStep).toMatch(/^Not your ticket's fault: .* Have the platform fix it files/);
+      expect(nextStep).not.toMatch(/finish|on the PR|start the build/i);
+      expect(nextStep).not.toMatch(RESTART);
+    },
+  );
+
+  it.each([
+    ["executor_limit", /hit a platform limit/],
+    ["sandbox_blocked", /sandbox blocked a host, path or permission/],
+    ["setup_failed", /first red step/],
+    ["quota", /the platform needs a fix/],
+  ] as const)("GivenAPlatformCause_%s_WhenAdvised_ThenItSaysWhatFailed", (cause, words) => {
+    expect(advise({ failure: { cause, evidence: "x", platform: true } }).nextStep).toMatch(words);
+  });
+
   it("GivenAProtectedPathRefusal_WhenAdvised_ThenAndyMakesThatChangeOnThePr", () => {
     const failure = {
       cause: "result_rejected" as const,
