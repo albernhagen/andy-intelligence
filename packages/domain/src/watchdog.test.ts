@@ -216,6 +216,33 @@ describe("RunService watchdog", () => {
     expect(await lastComment()).toContain("plan tasks were removed, so start the build instead");
   });
 
+  it("GivenAFixTask_WhenItFails_ThenTheTicketPointsAtThePrNotAnotherStart", async () => {
+    // AI-1390: nobody can start a fix task by hand.
+    const url = `${REPO.url}/pull/7`;
+    const started = await service.start(projectId, ticketId, "refine");
+    const fixRun = {
+      buildRunId: null,
+      pullRequest: url,
+      number: 7,
+      branch: "claude/x",
+      headSha: "a".repeat(40),
+      checks: ["ci"],
+      outcome: null,
+      pushedSha: null,
+      reason: null,
+    };
+    await runs.update(started.id, { step: "fix", fixRun } as never, ["queued"]);
+    finishWorkflow("1", "failure");
+    now = AFTER_DEADLINE;
+    expect(await service.checkDeadline(started.id)).toBe("flagged");
+    expect(await lastComment()).toMatch(/Check the task log, then finish the fix on the PR\.$/);
+    expect(needsYouAction(needsYouAdvice(await ticket())!, null)).toEqual({
+      kind: "link",
+      label: "Open PR #7",
+      url,
+    });
+  });
+
   it("GivenAWorkflowStillRunningAtItsDeadline_WhenTheCheckArrives_ThenItIsStoppedAndRetried", async () => {
     const run = await service.start(projectId, ticketId, "refine");
     workflow("1").run = { ...workflow("1").run, status: "in_progress" };
