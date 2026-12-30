@@ -152,7 +152,17 @@ function turnCapLine(result, maxTurns) {
   return `Agent stopped: max turns reached${counts}.`;
 }
 
-/** Builds { status, summary, tokensIn, tokensOut, costUsd, usage?, output?, rateLimits? } for the control plane. */
+/** AI-1420: the model id Claude Code says it runs, from its first message; null when unnamed. */
+export function ranModel(messages) {
+  const init = Array.isArray(messages)
+    ? messages.find((m) => m?.type === "system" && m.subtype === "init")
+    : undefined;
+  // `claude-opus-5-6[1m]` names the context window too: the version is what precedes it.
+  const id = typeof init?.model === "string" ? init.model.replace(/\[.*$/, "") : "";
+  return /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(id) ? id : null;
+}
+
+/** Builds { status, summary, tokensIn, tokensOut, costUsd, model?, usage?, output?, rateLimits? } for the control plane. */
 export function buildReport({ outcome, messages, reason, workspace, maxTurns }) {
   const result = Array.isArray(messages)
     ? messages.findLast((m) => m && typeof m === "object" && m.type === "result")
@@ -190,9 +200,11 @@ export function buildReport({ outcome, messages, reason, workspace, maxTurns }) 
   const limits = rateLimits(messages);
   const consumed = runUsage(result);
   const denied = deniedEdits(result, workspace);
+  const model = ranModel(messages);
   return {
     ...report,
     ...(denied.length === 0 ? {} : { deniedEdits: denied }),
+    ...(model === null ? {} : { model }),
     ...(consumed === null ? {} : { usage: consumed }),
     ...(output === null ? {} : { output }),
     ...(limits === null ? {} : { rateLimits: limits }),

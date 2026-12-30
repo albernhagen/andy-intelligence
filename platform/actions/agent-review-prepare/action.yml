@@ -60,6 +60,9 @@ inputs:
       added by anyone else the check fails. Removed on every push. Set it for the adversarial
       review only; "" turns it off.
     default: ""
+  model:
+    description: Claude family the review runs on; the model output is its current version (AI-1420).
+    default: sonnet
   github-token:
     description: Token for reading comments and removing the label.
     required: true
@@ -89,6 +92,11 @@ outputs:
   accepted:
     description: '"true" when the override label applies to this run.'
     value: ${{ steps.ctx.outputs.accepted }}
+  model:
+    description: >-
+      For --model: the full id of the model input's current version, from the control plane, or the
+      family name when that can't be read (ADR-0692).
+    value: ${{ steps.model.outputs.model }}
   schema:
     description: Compact JSON schema for --json-schema.
     value: ${{ steps.prep.outputs.schema }}
@@ -406,3 +414,15 @@ runs:
         fi
         echo "schema=$(jq -c . .review/schema.json)" >> "$GITHUB_OUTPUT"
         ls -la .review
+
+    - name: Resolve the model version
+      id: model
+      if: (steps.carry.outputs.mode || steps.scope.outputs.mode) == 'review'
+      shell: bash
+      env:
+        MODEL: ${{ inputs.model }}
+        BASELINE: ${{ steps.root.outputs.dir }}
+      run: |
+        model=$(node "$BASELINE/scripts/review-model.mjs" "$MODEL")
+        echo "model: $model"
+        echo "model=$model" >> "$GITHUB_OUTPUT"

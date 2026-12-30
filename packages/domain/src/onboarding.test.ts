@@ -757,10 +757,7 @@ describe("onboarding deploy environments (AI-109: M6.22)", () => {
     expect(s.how).toBe("hand");
     expect(s.status).toBe("not_yet");
     expect(o.complete).toBe(false);
-    expect(s.commands.map((c) => c.text)).toContain(
-      "terraform -chdir=infra plan -out=deploy.tfplan",
-    );
-    expect(s.commands.some((c) => c.text.includes(`--repo ${REPO} --body`))).toBe(true);
+    expect(s.commands.map((c) => c.text)).toEqual([`${BASELINE_CLI} deploy`]);
     expect(s.link?.url).toBe(`https://github.com/${REPO}/settings/variables/actions`);
   });
 
@@ -768,17 +765,6 @@ describe("onboarding deploy environments (AI-109: M6.22)", () => {
     const s = step(onboarding(facts({ deployKind: "cloud-run", deployed: true })), "deploy_env");
     expect(s.status).toBe("done");
     expect(s.commands).toEqual([]);
-  });
-
-  it("GivenACloudRunProject_WhenDecided_ThenVariablesAreSetOneByOneSoMultiLineValuesSurvive", () => {
-    const texts = step(onboarding(facts({ deployKind: "cloud-run" })), "deploy_env").commands.map(
-      (c) => c.text,
-    );
-    expect(texts.some((t) => t.includes('gh variable set "$name"') && t.includes("--body"))).toBe(
-      true,
-    );
-    expect(texts.some((t) => t.includes(" -f "))).toBe(false);
-    expect(texts.some((t) => t.includes("--public-access-prevention"))).toBe(true);
   });
 
   it("GivenACloudRunProjectMarkedDone_WhenDecided_ThenTheStepIsDone", () => {
@@ -800,6 +786,23 @@ describe("stepStatus", () => {
     expect(stepStatus("both", [{ label: "x", status: "unknown", detail: "403" }], false)).toBe(
       "unknown",
     );
+  });
+});
+
+describe("runbook project-env.md", () => {
+  it("GivenTheDeployEnvInstruction_WhenComparedToTheRunbook_ThenEachClaimedBehaviourIsInIt", () => {
+    const runbook = readFileSync(
+      new URL("../../../docs/runbooks/project-env.md", import.meta.url),
+      "utf8",
+    );
+    const s = step(onboarding(facts({ deployKind: "cloud-run" })), "deploy_env");
+    expect(s.instruction).toContain("applies them after you type yes");
+    expect(s.instruction).toContain("sets the repo variables");
+    expect(s.instruction).toContain("Steps already done are skipped");
+    expect(runbook).toContain("applies only after you type `yes`");
+    expect(runbook).toContain("it sets the repo variables");
+    expect(runbook).toContain("Steps already done are skipped");
+    expect(runbook).toContain(`${BASELINE_CLI} deploy`);
   });
 });
 

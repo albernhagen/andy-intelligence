@@ -40,7 +40,11 @@ locals {
   budget_nanos = floor((var.budget_amount_usd - floor(var.budget_amount_usd)) * 1000000000 + 0.5)
 }
 
-resource "google_billing_budget" "control_plane" {
+# Named `platform` since AI-1424; it was `control_plane`, with no `moved` block on purpose: the
+# old budget was linked to `budget-status` before Cloud Billing could publish there and never
+# published again (Dec 30). A new budget, created after the grant, links cleanly; the old one
+# is deleted in the same apply.
+resource "google_billing_budget" "platform" {
   billing_account = var.billing_account_id
   display_name    = "${var.project_id} monthly"
 

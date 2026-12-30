@@ -31,7 +31,10 @@ export const MAX_CASE_BYTES = 20_000;
  */
 export const SOURCES = ["subscription", "api-key", "stub", "local"];
 
-/** The agents a case can target, with the production prompt and model (`.github/workflows/*-review.yml`). */
+/**
+ * The agents a case can target, with the production prompt and model family (`.github/workflows/*-review.yml`).
+ * PRs run the family's current version (AI-1420); a case runs the one your Claude Code knows.
+ */
 export const AGENTS = {
   "adversarial-review": {
     procedure: "platform/procedures/adversarial-review.md",

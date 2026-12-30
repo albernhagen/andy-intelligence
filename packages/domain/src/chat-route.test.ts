@@ -36,7 +36,7 @@ describe("chatRouteFor", () => {
     expect(result).toEqual({
       kind: "route",
       tier: "strong",
-      route: { harness: "direct", provider: "claude-api", model: "claude-opus-5-5" },
+      route: { harness: "direct", provider: "claude-api", model: "claude-opus-5-6" },
     });
   });
 
@@ -53,13 +53,13 @@ describe("chatRouteFor", () => {
     };
     expect(chatRouteFor("summary-chat", effectiveRouting(strong, null))).toMatchObject({
       tier: "strong",
-      route: { model: "claude-opus-5-5" },
+      route: { model: "claude-opus-5-6" },
     });
   });
 
   it("GivenTheStepOnFast_ThenSonnet", () => {
     const result = chatRouteFor("plan-chat", effectiveRouting(withClaudeApi(true, "fast"), null));
-    expect(result).toMatchObject({ tier: "fast", route: { model: "claude-sonnet-5-5" } });
+    expect(result).toMatchObject({ tier: "fast", route: { model: "claude-sonnet-5-6" } });
   });
 
   it("GivenTheStepByTicketSize_ThenTheStrongTier", () => {
@@ -67,7 +67,7 @@ describe("chatRouteFor", () => {
       "plan-chat",
       effectiveRouting(withClaudeApi(true, "by_size"), null),
     );
-    expect(result).toMatchObject({ tier: "strong", route: { model: "claude-opus-5-5" } });
+    expect(result).toMatchObject({ tier: "strong", route: { model: "claude-opus-5-6" } });
   });
 
   it("GivenTheTierRoutedToFable_ThenChatUsesFable52", () => {
@@ -84,9 +84,9 @@ describe("chatRouteFor", () => {
 
   it.each([
     ["haiku", "claude-haiku-5-5"],
-    ["Sonnet[1m]", "claude-sonnet-5-5"],
+    ["Sonnet[1m]", "claude-sonnet-5-6"],
     ["claude-fable-5-2", "claude-fable-5-2"],
-    ["claude-opus-4-1", "claude-opus-5-5"],
+    ["claude-opus-4-1", "claude-opus-5-6"],
   ])("GivenTheTierFirstClaudeRouteIs%s_ThenChatUses%s", (model, expected) => {
     const config: RoutingConfig = {
       ...withClaudeApi(true),
@@ -152,7 +152,7 @@ describe("chatRouteFor", () => {
     expect(older).toMatchObject({ route: { model: "claude-haiku-4-5" } });
     expect(older.kind === "route" && older.route.effort).toBeFalsy();
     const plain = chatRouteFor("plan-chat", effectiveRouting(withClaudeApi(true), null));
-    expect(plain).toMatchObject({ route: { model: "claude-opus-5-5" } });
+    expect(plain).toMatchObject({ route: { model: "claude-opus-5-6" } });
     expect(plain.kind === "route" && plain.route.effort).toBeFalsy();
   });
 
@@ -165,7 +165,7 @@ describe("chatRouteFor", () => {
       },
     };
     const result = chatRouteFor("plan-chat", effectiveRouting(config, null));
-    expect(result).toMatchObject({ route: { model: "claude-sonnet-5-5" } });
+    expect(result).toMatchObject({ route: { model: "claude-sonnet-5-6" } });
   });
 
   it("GivenAProjectThatTurnsClaudeApiOff_ThenChatIsOff", () => {
@@ -182,8 +182,8 @@ describe("withClaudeApiPrices", () => {
 
   it("GivenAClaudeApiRoute_ThenItsListPrice", async () => {
     expect(
-      await prices({ harness: "direct", provider: "claude-api", model: "claude-opus-5-5" }),
-    ).toEqual(CLAUDE_API_PRICES["claude-opus-5-5"]);
+      await prices({ harness: "direct", provider: "claude-api", model: "claude-opus-5-6" }),
+    ).toEqual(CLAUDE_API_PRICES["claude-opus-5-6"]);
   });
 
   it("GivenAnUnlistedClaudeApiModel_ThenNoPrice", async () => {
@@ -206,8 +206,8 @@ describe("CHAT_MODEL_BY_TIER (AI-508)", () => {
   it("GivenTheDefaultTierModels_ThenEachTierFallsBackToItsAliasAsAPricedApiId", () => {
     expect(CHAT_MODEL_BY_TIER).toEqual({
       frontier: "claude-fable-5-2",
-      strong: "claude-opus-5-5",
-      fast: "claude-sonnet-5-5",
+      strong: "claude-opus-5-6",
+      fast: "claude-sonnet-5-6",
       cheap: "claude-haiku-5-5",
     });
     for (const id of Object.values(CHAT_MODEL_BY_TIER)) expect(CLAUDE_API_PRICES[id]).toBeDefined();

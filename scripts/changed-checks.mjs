@@ -16,8 +16,10 @@ import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   accessSync,
+  closeSync,
   constants,
   lstatSync,
+  openSync,
   readFileSync,
   readdirSync,
   writeFileSync,
@@ -378,6 +380,55 @@ function exec(step, root) {
   });
 }
 
+/** ANSI colour codes, which tools add to their output. */
+const ANSI = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "g");
+
+/**
+ * AI-1418: a path the output names that is in the checkout but can't be read: a file the sandbox
+ * blocks (its unreadable placeholder, AI-1405), whatever words the tool used. Only lines that also
+ * report a permission error count, so a real failure that merely mentions such a file stays the
+ * PR's. Each word of those lines (quotes, brackets and trailing punctuation dropped) is tried as a
+ * path; at most BLOCKED_READ_TRIES distinct words. `open` is injectable for tests.
+ */
+export function blockedRead(output, root, open = openWithoutWaiting) {
+  const words = new Set(
+    String(output ?? "")
+      .replace(ANSI, "")
+      .split("\n")
+      .filter((line) => PERMISSION_ERROR.test(line))
+      .flatMap((line) => line.split(/[\s"'`()[\]<>]+/))
+      .map((w) => w.replace(/[:,;.]+$/, ""))
+      .filter((w) => w.length > 0 && w.length <= 300),
+  );
+  const base = path.resolve(root);
+  let tries = 0;
+  for (const word of words) {
+    if (++tries > BLOCKED_READ_TRIES) break;
+    const abs = path.resolve(base, word);
+    if (abs === base || !abs.startsWith(`${base}${path.sep}`)) continue;
+    try {
+      open(abs);
+    } catch (error) {
+      if (error?.code === "EACCES" || error?.code === "EPERM") return path.relative(base, abs);
+    }
+  }
+  return null;
+}
+
+/** A line reporting that a read was refused, in the words Node, Go, Python and shells use. */
+const PERMISSION_ERROR = /\b(?:EACCES|EPERM)\b|permission denied|operation not permitted/i;
+
+/**
+ * Opens and closes a path without waiting: O_NONBLOCK makes opening a named pipe with no writer
+ * return at once (a socket fails with ENXIO), so no check-then-open race is needed.
+ */
+function openWithoutWaiting(p) {
+  closeSync(openSync(p, constants.O_RDONLY | constants.O_NONBLOCK));
+}
+
+/** Words of a failed step's output tried as paths (ADR-0191: a cap on reads). */
+export const BLOCKED_READ_TRIES = 5000;
+
 function report(result) {
   const verdict = result.code === 0 ? "PASS" : "FAIL";
   process.stdout.write(
@@ -449,6 +500,11 @@ export async function main(root, argv) {
   process.stdout.write(`\n=== changed-checks: ${results.length} run, ${failed.length} failed\n`);
   for (const r of results)
     process.stdout.write(`${r.code === 0 ? "PASS" : "FAIL"} ${r.step.label}\n`);
+  // AI-1418: last, so the executor sees it even when the middle of the output is cut.
+  for (const r of failed) {
+    const blocked = blockedRead(r.output, root);
+    if (blocked) process.stdout.write(`=== sandbox blocked: ${r.step.label} (${blocked})\n`);
+  }
   if (failed.length > 0) return 1;
   if (record) writeFileSync(record.file, JSON.stringify(record.data));
   return 0;

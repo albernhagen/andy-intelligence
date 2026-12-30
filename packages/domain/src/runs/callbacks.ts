@@ -10,6 +10,7 @@ import {
   type RunStep,
   type ScorerSampling,
 } from "@andy/contracts";
+import { modelIdFor } from "../model-catalog";
 import { PROVIDER_BILLING } from "../provider-billing";
 import { branchFor } from "../builds";
 import { withTaskLimits } from "../task-limits";
@@ -38,12 +39,19 @@ export abstract class RunCallbacks extends RunPreviewChecks {
     // before it is marked running; no reservation, no agent.
     const billingType = PROVIDER_BILLING[run.route.provider];
     const maxBudgetUsd = billingType === "pay_per_use" ? await this.reservedBudgetUsd(run) : null;
+    // AI-1420: a repeated read gets the version the task started on, though the catalog moved.
+    const model = run.modelVersion ?? modelIdFor(await this.modelCatalog(), run.route.model);
     if (run.status === "queued") {
       // AI-1256 (ADR-0606): the task starts now, so its sampling decision is made now, once.
       const scorerSampling = run.evalCase ? null : await this.scorerSamplingFor(run);
       run = await this.runs.update(
         run.id,
-        { status: "running", startedAt: this.now().toISOString(), scorerSampling },
+        {
+          status: "running",
+          startedAt: this.now().toISOString(),
+          scorerSampling,
+          modelVersion: model,
+        },
         ["queued"],
       );
     } else if (run.status !== "running") {
@@ -55,6 +63,7 @@ export abstract class RunCallbacks extends RunPreviewChecks {
       return this.evalContext(
         run,
         run.evalCase,
+        model,
         run.prompt,
         run.maxTurns,
         billingType,
@@ -65,7 +74,7 @@ export abstract class RunCallbacks extends RunPreviewChecks {
     return {
       runId: run.id,
       step: run.step,
-      model: run.route.model,
+      model,
       maxTurns: run.maxTurns,
       // AI-674: the task sees its real turn cap and time limit.
       prompt: withTaskLimits(run.prompt, run.maxTurns, run.step),
@@ -177,6 +186,7 @@ export abstract class RunCallbacks extends RunPreviewChecks {
   private async evalContext(
     run: Run,
     c: RunEvalCase,
+    model: string,
     prompt: string,
     maxTurns: number,
     billingType: BillingType,
@@ -185,7 +195,7 @@ export abstract class RunCallbacks extends RunPreviewChecks {
     return {
       runId: run.id,
       step: run.step,
-      model: run.route.model,
+      model,
       maxTurns,
       prompt: withTaskLimits(prompt, maxTurns, run.step),
       ticket: { projectId: run.projectId, key: c.ticketKey, title: c.ticketTitle },

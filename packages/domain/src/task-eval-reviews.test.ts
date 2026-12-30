@@ -124,7 +124,8 @@ describe("review cases' model (AI-1136)", () => {
   it("GivenTheLiveReviewWorkflows_WhenRead_ThenTheyPinTheModelReviewCasesRunOn", () => {
     for (const wf of ["adversarial-review.yml", "security-review.yml"]) {
       const text = readFileSync(join(__dirname, "../../../.github/workflows", wf), "utf8");
-      expect(text, wf).toContain(`--model ${REVIEW_EVAL_ROUTE.model}\n`);
+      expect(text, wf).toContain(`          model: ${REVIEW_EVAL_ROUTE.model} #`);
+      expect(text, wf).toContain("--model ${{ steps.prep.outputs.model }}\n");
     }
   });
 });

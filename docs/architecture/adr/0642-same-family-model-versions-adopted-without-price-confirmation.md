@@ -1,6 +1,6 @@
 ---
 title: A new same-family model version takes the replaced model's price with nothing for Andy to confirm
-status: proposed (AI-1330; accepted when its PR merges)
+status: proposed (AI-1330; accepted when its PR merges), amended by 0692 (only chat was on 5.6; agents now get the full id)
 date: 2026-12-28
 amends: 0190 (model catalog: provisional prices Andy confirms), 0284 (eval shown on the price-confirm item)
 ---

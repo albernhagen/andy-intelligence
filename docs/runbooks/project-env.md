@@ -1,6 +1,6 @@
 # Runbook: apply a project environment (Andy)
 
-For a managed project whose `deployKind` is `cloud-run`: one apply of the template root in the managed repo's `infra/` (AI-109: M6.22; the baseline PR seeds it, see [`deploy-scaffold.md`](../features/deploy-scaffold.md)). It calls `infra/modules/project-env` (AI-201: M6.16) and `infra/modules/project-budget` once per environment: once for `prod-only`, twice for `dev-and-prod`. You apply it locally the first time. After that, `terraform-apply.yml` applies merged changes from GitHub (AI-1370, ADR-0670; see **Applies from GitHub** below). Run every command from a clone of the managed repo. The setup path's step "Deploy environments" lists the same commands.
+For a managed project whose `deployKind` is `cloud-run`: one apply of the template root in the managed repo's `infra/` (AI-109: M6.22; the baseline PR seeds it, see [`deploy-scaffold.md`](../features/deploy-scaffold.md)). It calls `infra/modules/project-env` (AI-201: M6.16) and `infra/modules/project-budget` once per environment: once for `prod-only`, twice for `dev-and-prod`. You apply it locally the first time. After that, `terraform-apply.yml` applies merged changes from GitHub (AI-1370, ADR-0670; see **Applies from GitHub** below). Run every command from a clone of the managed repo. The setup path's step "Deploy environments" gives the guided deploy command (see **Deploy with one command** below); the by-hand commands in the sections after it are the fallback.
 
 ## Deploy with one command
 

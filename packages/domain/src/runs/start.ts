@@ -10,6 +10,7 @@ import {
   type TaskEvalCase,
   type Ticket,
 } from "@andy/contracts";
+import { modelIdFor } from "../model-catalog";
 import { PROVIDER_BILLING } from "../provider-billing";
 import { evalTicket } from "../task-eval-runs";
 import { REVIEW_EVAL_LIMITS, REVIEW_EVAL_ROUTE, reviewEvalPrompt } from "../task-eval-reviews";
@@ -500,7 +501,8 @@ export abstract class RunStarts extends RunTicketChecks {
         PROVIDER_BILLING[r.provider] === "subscription" &&
         JUDGE_MODEL_ID.test(r.model),
     );
-    return route?.model ?? null;
+    // AI-1420: the version the catalog names, never the family name.
+    return route ? modelIdFor(await this.modelCatalog(), route.model) : null;
   }
 
   /**

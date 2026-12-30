@@ -26,11 +26,11 @@ run "given_defaults_when_planned_then_ten_dollar_budget_publishes_its_status" {
   command = plan
 
   assert {
-    condition     = google_billing_budget.control_plane.amount[0].specified_amount[0].units == "10"
+    condition     = google_billing_budget.platform.amount[0].specified_amount[0].units == "10"
     error_message = "The control plane budget should default to $10/month, hosting's half of the platform's $20 (AI-1351)."
   }
   assert {
-    condition     = length(google_billing_budget.control_plane.all_updates_rule) == 1
+    condition     = length(google_billing_budget.platform.all_updates_rule) == 1
     error_message = "The budget should always publish its status, so the API can show this month's hosting cost."
   }
   assert {

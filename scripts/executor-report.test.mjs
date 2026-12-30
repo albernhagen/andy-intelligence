@@ -11,6 +11,7 @@ import {
   PROBLEM_FILE,
   buildReport,
   finishedOverTurnCap,
+  ranModel,
   readMessages,
   reasonWithCause,
   truncate,
@@ -317,5 +318,26 @@ describe("reasonWithCause (sandbox check cause)", () => {
     expect(reasonWithCause("Executor setup failed", dir)).toBe("Executor setup failed");
     expect(reasonWithCause("", dir)).toBe("");
     expect(reasonWithCause("x", undefined)).toBe("x");
+  });
+});
+
+describe("ranModel (AI-1420)", () => {
+  const init = (model) => ({ type: "system", subtype: "init", model });
+
+  it.each([
+    ["claude-opus-5-6", "claude-opus-5-6"],
+    ["claude-opus-5-6[1m]", "claude-opus-5-6"],
+    ["$(id)", null],
+    [undefined, null],
+  ])("GivenTheLogSays%s_WhenRead_Then%s", (said, model) => {
+    expect(ranModel([init(said)])).toBe(model);
+  });
+
+  it("GivenARun_WhenReported_ThenTheReportNamesItsModel", () => {
+    const messages = [init("claude-opus-5-6"), resultMessage()];
+    expect(buildReport({ outcome: "success", messages }).model).toBe("claude-opus-5-6");
+    expect(buildReport({ outcome: "success", messages: [resultMessage()] })).not.toHaveProperty(
+      "model",
+    );
   });
 });
