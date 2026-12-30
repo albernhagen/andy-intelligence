@@ -32,7 +32,7 @@ const ticket = (n: number, over: Partial<Ticket> = {}): Ticket =>
     archived: false,
     needsAttention: false,
     blockedBy: [],
-    touches: [`areas/${n}/*.ts`],
+    touches: [`areas/${n}/s*.ts`],
     overrides: {},
     parentId: null,
     milestoneId: null,

@@ -18,7 +18,7 @@ Sources: [`refine-sources.md`](refine-sources.md).
 2. **Intent**: the problem and who has it. For a bug: steps to reproduce and the actual behaviour.
 3. **Acceptance criteria**, testable, covering failure cases (errors, limits, retries). Feature: EARS form ("WHEN … the API shall …"). Rewrite a feature's non-EARS criteria into EARS, same meaning (AI-818); if one can't, ask. Return all, in order. Bug: the expected behaviour. Chore: a "done when" checklist. Spike: what its findings answer.
 4. **Size** S, M or L with a one-line reason, always, fitting the files it changes. Spike: the timebox.
-5. **Scope**: `outOfScope` (must not change) and `touches` (areas or path globs it edits, owner-merge files too: AI-1035).
+5. **Scope**: `outOfScope` (must not change) and `touches`: the files it edits, owner-merge files too (AI-1035); globs only for files not yet named; other tickets wait on them.
 6. **Dependencies**: tickets or changes needed first.
 7. **Assumptions**: anything you would have to guess.
 8. **Scores** by the rubric below; never block Ready.
@@ -49,9 +49,9 @@ Pick one:
 
 An epic never runs; split it:
 
-- Each child: an end-to-end change, mergeable on its own.
+- Each child: end to end, mergeable alone.
 - `blockedBy`: indexes (from 0) of siblings that must merge first, only for real dependencies; never itself, no cycles.
-- `touches` per child, disjoint where possible, so child tickets build in parallel.
+- `touches` per child: files, disjoint where possible, so they build in parallel.
 - Over 5: make 5 bigger ones that split again later.
 
 ## Gaps: the measured rule
@@ -74,13 +74,13 @@ Each gap must stand alone:
 - `options` (2-5; empty for an open question): each `{label, consequence}`, what choosing it does or costs.
 - `recommendation`: your pick (an option's exact label, if any) and why, in one line.
 
-No `?`, no context or an option without a consequence fails the result.
+No `?`, no context, or an option without a consequence fails it.
 
 Good: "Should agent evals (AI-6: Agent evals v1) bill Andy's Claude subscription or an API key?" Options: Subscription (uses the weekly quota), API key (about $2 a run). Recommendation: Subscription, no new bill.
 
 ## Re-refine
 
-If the snapshot has `focusGaps`, Andy answered those assumptions. Look only at them; use `outcome: ready` and at most one follow-up gap.
+`focusGaps`: Andy answered those. Look only at them; `outcome: ready`, at most one follow-up gap.
 
 ## Result
 
