@@ -368,9 +368,12 @@ describe("blockedRead (AI-1418)", () => {
   };
 
   it.each([
-    ['[error] Unable to read file "CODEOWNERS":\n[error] EACCES: permission denied', "CODEOWNERS"],
+    [
+      '[error] Unable to read file "CODEOWNERS":\n[error] EACCES: permission denied, open "/repo/CODEOWNERS"',
+      "CODEOWNERS",
+    ],
     ["open /repo/docs/adr/0124.md: permission denied", "docs/adr/0124.md"],
-    ["\u001b[31mError\u001b[39m: cannot read 'CODEOWNERS'.", "CODEOWNERS"],
+    ["\u001b[31mError\u001b[39m: EPERM: operation not permitted 'CODEOWNERS'.", "CODEOWNERS"],
   ])("GivenAToolNamingABlockedFile_%#_WhenRead_ThenItIsNamed", (output, path) => {
     expect(blockedRead(output, "/repo", denied(["CODEOWNERS", "0124.md"]))).toBe(path);
   });
@@ -381,9 +384,22 @@ describe("blockedRead (AI-1418)", () => {
     expect(blockedRead("expected EACCES, got permission denied", "/repo", open)).toBe(null);
   });
 
+  it("GivenARealFailureThatOnlyMentionsABlockedFile_WhenRead_ThenNone", () => {
+    const output = "FAIL owners.test.ts\nAssertionError: CODEOWNERS should list apps/web\n";
+    expect(blockedRead(output, "/repo", denied(["CODEOWNERS"]))).toBe(null);
+  });
+
+  it("GivenTheDefaultOpen_WhenAFileIsReadableOrAPipe_ThenNoneAndItDoesNotWait", () => {
+    const dir = mkdtempSync(join(tmpdir(), "blocked-read-"));
+    writeFileSync(join(dir, "ok.txt"), "x");
+    spawnSync("mkfifo", [join(dir, "pipe")]);
+    const output = "EACCES: permission denied ok.txt pipe absent.txt";
+    expect(blockedRead(output, dir)).toBe(null);
+  });
+
   it("GivenMoreWordsThanTheCap_WhenRead_ThenItStopsTrying", () => {
     let tries = 0;
-    const words = Array.from({ length: BLOCKED_READ_TRIES + 10 }, (_, i) => `w${i}`).join(" ");
+    const words = `EACCES ${Array.from({ length: BLOCKED_READ_TRIES + 10 }, (_, i) => `w${i}`).join(" ")}`;
     blockedRead(words, "/repo", () => {
       tries += 1;
     });
