@@ -634,15 +634,18 @@ export class SettingsRollout {
       log("INFO", "retired required checks replaced", { ...pr, retired });
       return applySections(gh, pr.repo, config, ["ruleset"]);
     });
-    // The first try's success leaves the ticket as it is: the merge's apply settles it.
-    if (outcome.result === "applied" && attempt === undefined) return outcome;
+    // The first try's success leaves the ticket as it is: the merge's apply settles it. So does a
+    // queued try that wrote nothing: the repo's row may be another apply's, which this step
+    // didn't redo (adversarial review).
+    if (outcome.result === "applied" && (attempt === undefined || !outcome.changed?.length))
+      return outcome;
     return this.settle(projects, label, outcome, attempt ?? 1);
   }
 
   /**
    * AI-1409: a queued settings try (`attempt`) reached `repo` while its update PR on `branch` is
-   * open: the same step as when it opened, for that PR's version (`openUpdateVersions`). Success
-   * takes the repo off the Needs-you ticket; a timeout or GitHub's limit queues the next try.
+   * open: the same step as when it opened, for that PR's version (`openUpdateVersions`). A write
+   * takes the repo off the Needs-you ticket (nothing to write leaves it); a timeout or GitHub's limit queues the next try.
    * Null when nothing runs. Throws when a record can't be read (the caller retries a limited read).
    */
   async retryUpdateOpened(repo: string, defaultBranch: string, branch: string, attempt: number) {

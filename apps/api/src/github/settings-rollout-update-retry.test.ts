@@ -159,6 +159,7 @@ describe("SettingsRollout retries the update PR's retired-check step (AI-1409)",
 
   it("GivenAFlaggedStep_WhenALaterQueuedTrySucceeds_ThenTheTicketCloses", async () => {
     openUpdatePr();
+    liveRuleset(["actionlint", "codeql (actions)", "security-review"]);
     // An earlier step's last try timed out: the project's ticket names the repo.
     await new SettingsRollout(host, tracker, 0).retryUpdateOpened(
       WEB,
@@ -168,13 +169,37 @@ describe("SettingsRollout retries the update PR's retired-check step (AI-1409)",
     );
     const [flagged] = await tracker.listTickets("web");
     expect(flagged?.needsAttention).toBe(true);
-    // Since then the checks were swapped (Apply settings, or GitHub answered late).
-    liveRuleset(["security-review", "check"]);
+    // GitHub keeps what the try writes, so the read after it matches.
+    const write = host.writeRepoSetting.bind(host);
+    host.writeRepoSetting = async (name, method, subpath, body) => {
+      const out = await write(name, method, subpath, body);
+      const key = `${name.toLowerCase()}#${subpath}`;
+      host.settings.set(key, { status: 200, data: { id: 9, ...(body as object) } });
+      return out;
+    };
     const results = await queuedTry(2);
+    expect(host.settingWrites.map((w) => w.key)).toEqual([`PUT ${WEB.toLowerCase()}#rulesets/9`]);
     expect(results).toMatchObject([{ repo: WEB, result: "applied", closedTicket: flagged?.key }]);
     const [after] = await tracker.listTickets("web");
     expect(after?.stage).toBe("done");
     expect(after?.needsAttention).toBe(false);
+  });
+
+  it("GivenAnotherApplysRow_WhenAQueuedTryWritesNothing_ThenTheRowStays", async () => {
+    // Apply settings timed out: its row names the repo, and a newer update PR is open.
+    await new SettingsRollout(host, tracker, 0).applyRecorded(WEB, "main");
+    const [flagged] = await tracker.listTickets("web");
+    expect(flagged?.body).toContain(`apply ${WEB}`);
+    openUpdatePr();
+    // No retired check is live, so the update PR's step has nothing to write.
+    liveRuleset(["security-review", "check"]);
+    const results = await queuedTry(2);
+    expect(host.settingWrites).toEqual([]);
+    expect(results).toMatchObject([{ repo: WEB, result: "applied" }]);
+    expect(results[0]).not.toHaveProperty("closedTicket");
+    const [after] = await tracker.listTickets("web");
+    expect(after?.needsAttention).toBe(true);
+    expect(after?.body).toBe(flagged?.body);
   });
 
   it("GivenTheUpdatePrClosedOrMerged_WhenTheQueuedTryRuns_ThenTheStepDoesNotRun", async () => {
