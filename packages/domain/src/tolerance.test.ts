@@ -287,6 +287,7 @@ describe("answerHold: live MEDI wordings (AI-1410)", () => {
       ],
       ["Should MEDI-5 merge with the main branch first, after PR #5?", "Wait for PR #5"],
       ["Has PR #5 merged, and did the 2025 rows get loaded?", "Build this after it"],
+      ["Has the data loaded for PR #5?", "Build this after it"],
       [
         "Has PR #5 merged? Does the water-factor card already hold the 2025 rows?",
         "Build this after it",
@@ -304,7 +305,7 @@ describe("answerHold: live MEDI wordings (AI-1410)", () => {
       ],
     ] as const) {
       expect(answerHold("facts", q(text, answer), answer, open)).not.toBeNull();
-      if (!text.includes("backfilled") && !text.includes("which database"))
+      if (!/backfilled|which database|data loaded|rows get loaded|already hold/.test(text))
         expect(answerHold("direction", q(text, answer), answer, open)).not.toBeNull();
     }
   });

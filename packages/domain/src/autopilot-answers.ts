@@ -110,6 +110,17 @@ export function answerItems(
   return [...asked, ...held];
 }
 
+/**
+ * The PRs worth reading for an item (AI-1431): those it names, when reading every one as open
+ * would let Autopilot take its answer. An item held whatever their state spends no read.
+ */
+function worthReading(item: AnswerItem): number[] {
+  const named = namedPrs(`${item.question}\n${item.answer ?? ""}`);
+  if (named.length === 0) return [];
+  const allOpen = new Map(named.map((n) => [n, "open" as const]));
+  return itemHold(item, allOpen) === null ? named : [];
+}
+
 /** Accepting a held question lets refine's assumption stand: its recommendation, or its text. */
 const heldAnswer = (a: Pick<Assumption, "text" | "recommendation">): string =>
   a.recommendation?.answer ?? a.text;
@@ -259,6 +270,10 @@ export class AutopilotAnswers {
       if (flagged.length === 0) return [];
       const open = await this.tracker.listQuestions({ projectId, status: "open" });
       const prs = this.prLookups(project.repos[0]);
+      // Reads go only where they can change the outcome (PR 1308 review), so held or settled
+      // tickets never use up the cap a newer question needs.
+      const log = this.prState ? await this.store.get(projectId) : null;
+      const undone = undoneSubjects(log);
       const taken: AutopilotAction[] = [];
       for (const ticket of flagged) {
         if (taken.length >= AUTOPILOT_LIMITS.answersPerPass) break;
@@ -267,9 +282,10 @@ export class AutopilotAnswers {
           open.filter((q) => q.ticketId === ticket.id),
         );
         if (items.length === 0) continue;
-        const states = await prs(
-          items.flatMap((i) => namedPrs(`${i.question}\n${i.answer ?? ""}`)),
-        );
+        const settled =
+          undone.has(ticket.id) ||
+          (log !== null && actedSince(log, ticket.id, Date.parse(flaggedAt(ticket))));
+        const states = settled ? undefined : await prs(items.flatMap(worthReading));
         const action = await this.actOn(projectId, ticket, items, states);
         if (action) taken.push(action);
       }

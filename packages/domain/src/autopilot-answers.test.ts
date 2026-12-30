@@ -564,6 +564,28 @@ describe("AutopilotAnswers", () => {
     expect((await read()).refineAssumptions[0]?.status).toBe("assumed");
   });
 
+  it("GivenAQuestionHeldWhateverThePrsState_WhenPassed_ThenNoReadIsSpent (AI-1431)", async () => {
+    await setUp({
+      refineAssumptions: [
+        held({
+          cost: "spend",
+          question: "Should this ticket wait until PR #628 merges?",
+          recommendation: { answer: "Wait for PR #628 to merge", reason: "Order." },
+        }),
+      ],
+    });
+    const reader = vi.fn(async () => "open" as const);
+    const a = new AutopilotAnswers(
+      tracker,
+      store,
+      tickets,
+      runs as unknown as ConstructorParameters<typeof AutopilotAnswers>[3],
+      { now, prState: reader },
+    );
+    expect(await a.pass("ai")).toEqual([]);
+    expect(reader).not.toHaveBeenCalled();
+  });
+
   it("GivenAutopilotOffOrPaused_WhenPassed_ThenNothingHappens", async () => {
     await setUp({ refineAssumptions: [held()] }, { autopilot: false });
     expect(await answers.pass("ai")).toEqual([]);

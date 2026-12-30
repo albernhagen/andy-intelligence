@@ -290,14 +290,13 @@ const secondAsk = (question: string): boolean =>
  * With every named PR read as open or merged, a question that asks a PR's state is ticket order
  * too: the platform has the fact Andy would give (AI-1431).
  */
-const ordersByPrState = (text: string): boolean =>
-  SPECIFIC.test(text) &&
-  !MERGE_POLICY.test(text.replace(NOT_ON_MAIN, " ")) &&
-  !MERGE_RULES.test(text) &&
-  text
-    .split(/[,;?.!\n]+/)
-    .filter((c) => /merg/i.test(c))
-    .every((c) => ORDER_CUE.test(c) || STATE_CLAUSE.test(c));
+const ordersByPrState = (text: string): boolean => {
+  if (!SPECIFIC.test(text) || MERGE_POLICY.test(text.replace(NOT_ON_MAIN, " "))) return false;
+  if (MERGE_RULES.test(text)) return false;
+  const merges = text.split(/[,;?.!\n]+/).filter((c) => /merg/i.test(c));
+  // At least one clause must be about the merge (PR 1308 security review).
+  return merges.length > 0 && merges.every((c) => ORDER_CUE.test(c) || STATE_CLAUSE.test(c));
+};
 
 /**
  * What the read PR states say (AI-1431): `known` the text names PRs and every one was read open or
@@ -326,7 +325,9 @@ function ticketOrder(
 ): { ordering: boolean; waits: boolean; unsure: boolean } {
   const { known, unsure } = prFacts(text, prs);
   if (unsure) return { ordering: ordersWork(text), waits: false, unsure };
-  const onlyOrders = onlyWaits(text, answer) || (known && buildsAfter(text, answer));
+  // "Build this after it" counts only beside a merge clause (PR 1308 security review).
+  const after = known && /merg/i.test(text) && buildsAfter(text, answer);
+  const onlyOrders = onlyWaits(text, answer) || after;
   // The PR-state path counts only when the answer just waits or builds after (PR 1308 review).
   const ordering = ordersWork(text) || (known && onlyOrders && ordersByPrState(text));
   const waits = ordering && !ANDYS_COSTS.has(cost) && onlyOrders;
