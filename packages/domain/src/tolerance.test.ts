@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { TOLERANCE_DEFAULT, answerHold, toleranceOf, toleranceText } from "./tolerance";
+import { TOLERANCE_DEFAULT, answerHold, namedPrs, toleranceOf, toleranceText } from "./tolerance";
 
 describe("toleranceOf", () => {
   it("GivenAProjectWithNoToleranceFields_WhenRead_ThenAnySize", () => {
@@ -247,6 +247,14 @@ describe("answerHold: live MEDI wordings (AI-1410)", () => {
     // A PR closed without merging holds even the plain wait rule.
     expect(answerHold("facts", medi535, wait, new Map([[628, "closed"]]))).toBe("facts_needed");
     expect(answerHold("direction", medi535, wait, new Map([[628, "closed"]]))).toBe("facts_needed");
+    // Every PR named is read: one closed (or unread) among them holds the question.
+    const two = q("Should MEDI-5 wait until PR #5 and #6 merge?", "Wait for PR #5 and #6");
+    const both = new Map([
+      [5, "open" as const],
+      [6, "closed" as const],
+    ]);
+    expect(answerHold("direction", two, "Wait for PR #5 and #6", both)).toBe("facts_needed");
+    expect(namedPrs("Wait for PR #700 to merge; PR 12 and #13")).toEqual([700, 12, 13]);
     // A read state never makes a merge decision Autopilot's.
     const open = new Map([[5, "open" as const]]);
     for (const [text, answer] of [
@@ -254,6 +262,14 @@ describe("answerHold: live MEDI wordings (AI-1410)", () => {
       ["Has PR #5 passed its checks, and should it merge?", "Merge it"],
       ["Should PR #5 merge into main once MEDI-4 lands?", "Wait for MEDI-4"],
       ["Has PR #5 merged, and which database does it read?", "Build this after it"],
+      // PR 1308 security review.
+      ["Is PR #5 safe to merge now?", "Yes"],
+      ["Will we merge PR #5?", "Yes"],
+      [
+        "Has PR #5 merged, and does the water-factor card already hold the 2025 rows?",
+        "Yes, it holds them; build this after it",
+      ],
+      ["Should MEDI-5 merge with the main branch first, after PR #5?", "Wait for PR #5"],
     ] as const) {
       expect(answerHold("facts", q(text, answer), answer, open)).not.toBeNull();
     }

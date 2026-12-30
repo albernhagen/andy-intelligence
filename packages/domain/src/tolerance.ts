@@ -179,7 +179,7 @@ export type AnswerHold = Extract<
  */
 const SPECIFIC = new RegExp(String.raw`\b${KEY}\b|\bPR\s*#?\d+|#\d+\b`);
 const MERGE_POLICY =
-  /\b(?:agents?|bots?|andy|owners?|humans?|reviews?|reviewers?|approv\w*|checks?|ci|tests?|fail\w*|pass\w*|green|red|yellow|broken|auto\w*|hand|by\s+hand|manual\w*|allow\w*|permit\w*|polic(?:y|ies)|modes?|queues?|gates?|rules?|prs|pull\s+requests|without|bypass\w*|skip\w*|forc\w*|dependabot|themselves|their\s+own|protect\w*|kept|(?:to|into|onto)\s+(?:the\s+)?(?:main|master|default\s+branch)|production|prod|deploy\w*|release\w*|straight|directly|even\s+if|regardless)\b/i;
+  /\b(?:agents?|bots?|andy|owners?|humans?|reviews?|reviewers?|approv\w*|checks?|ci|tests?|fail\w*|pass\w*|green|red|yellow|broken|auto\w*|hand|by\s+hand|manual\w*|allow\w*|permit\w*|polic(?:y|ies)|modes?|queues?|gates?|rules?|prs|pull\s+requests|without|bypass\w*|skip\w*|forc\w*|dependabot|themselves|their\s+own|protect\w*|kept|main|master|default\s+branch|production|prod|deploy\w*|release\w*|straight|directly|even\s+if|regardless)\b/i;
 /**
  * Every merge word must sit in a clause that orders work (PR 1296 review): one with a word like
  * wait, until, once, after, before, first, when or blocked. "Should MEDI-5 be merged now?" has
@@ -218,21 +218,31 @@ const onlyWaits = (text: string, answer: string): boolean => {
 /** The answer builds after the named PR, and the question asks nothing else (AI-1431). */
 const buildsAfter = (text: string, answer: string): boolean => {
   const question = text.endsWith(answer) ? text.slice(0, text.length - answer.length) : text;
-  return BUILDS_AFTER.test(answer) && !OTHER_ASK.test(question);
+  return BUILDS_AFTER.test(answer) && !OTHER_ASK.test(question) && !SECOND_ASK.test(question);
 };
+
+/**
+ * Where code is, not where a merge goes (AI-1431): "the code is not on main yet", "aren't on main".
+ * Only this phrasing is skipped; every other main, master or default branch is a policy word.
+ */
+const NOT_ON_MAIN =
+  /(?:\bnot|n['’]t)\s+(?:yet\s+)?(?:on|in)\s+(?:the\s+)?(?:main|master|default\s+branch)(?:\s+yet)?\b/gi;
 
 /** Whether the question only orders work by a ticket's merge (AI-1419). */
 export function ordersWork(text: string): boolean {
   return (
     SPECIFIC.test(text) &&
-    !MERGE_POLICY.test(text) &&
+    !MERGE_POLICY.test(text.replace(NOT_ON_MAIN, " ")) &&
     !MERGE_RULES.test(text) &&
     mergeClausesOrder(text)
   );
 }
 
-/** The PRs a question names by number ("PR #628", "PR 12"; AI-1431). */
-const PR_REF = /\bPR\s*#?(\d+)\b/gi;
+/**
+ * The PRs a question names by number ("PR #628", "PR 12", "#629"; AI-1431). A bare "#N" that is an
+ * issue reads as unknown, which never lifts a hold.
+ */
+const PR_REF = /(?:\bPR\s*#?|#)(\d+)\b/gi;
 export function namedPrs(text: string): number[] {
   return [...new Set([...text.matchAll(PR_REF)].map((m) => Number(m[1])))];
 }
@@ -243,10 +253,24 @@ export function namedPrs(text: string): number[] {
  */
 export type PrStates = ReadonlyMap<number, PullRequestState | null>;
 
-/** A merge clause about a PR's state ("Has PR #628 merged or been dropped?", "PR #628 will merge"). */
-const STATE_ASK = /\b(?:has|have|had|is|was|did|will)\b/i;
-/** An answer that builds after the PR ("PR #628 will merge; build this after it"). */
-const BUILDS_AFTER = /\b(?:build|start)\w*\s+(?:this|it)\s+(?:after|once|when)\b/i;
+/** A PR reference with an optional bracketed description: "PR #628 (MEDI-355: the job)". */
+const PR_NAMED = String.raw`PR\s*#?\d+(?:\s*\([^)]*\))?`;
+/**
+ * A merge clause that only asks or states a PR's state (PR 1308 security review): "Has PR #628
+ * merged or been dropped", "PR #628 will merge". "Is PR #5 safe to merge now?" is neither.
+ */
+const STATE_CLAUSE = new RegExp(
+  String.raw`^\W*(?:(?:has|did)\s+${PR_NAMED}\s+(?:been\s+)?merged?(?:\s+or\s+been\s+(?:dropped|closed))?|${PR_NAMED}\s+(?:will|has|is|was)\s+(?:been\s+)?merged?)\W*$`,
+  "i",
+);
+/** An answer that is only "build this after it", maybe after "PR #628 will merge;" (PR 1308 review). */
+const BUILDS_AFTER = new RegExp(
+  String.raw`^\W*(?:${PR_NAMED}\s+will\s+merge\s*[;,.]\s*)?(?:build|start)\s+(?:this|it)\s+(?:after|once|when)\s+(?:it|${PR_NAMED})(?:\s+(?:merges|has\s+merged|is\s+merged))?\W*$`,
+  "i",
+);
+/** A second yes/no ask joined to the first ("…, and does the card hold the rows?"). */
+const SECOND_ASK =
+  /\b(?:and|or)\s+(?:does|do|is|are|can|could|should|would|will|has|have|was|were)\b/i;
 
 /**
  * With every named PR read as open or merged, a question that asks a PR's state is ticket order
@@ -254,12 +278,12 @@ const BUILDS_AFTER = /\b(?:build|start)\w*\s+(?:this|it)\s+(?:after|once|when)\b
  */
 const ordersByPrState = (text: string): boolean =>
   SPECIFIC.test(text) &&
-  !MERGE_POLICY.test(text) &&
+  !MERGE_POLICY.test(text.replace(NOT_ON_MAIN, " ")) &&
   !MERGE_RULES.test(text) &&
   text
     .split(/[,;?.!\n]+/)
     .filter((c) => /merg/i.test(c))
-    .every((c) => ORDER_CUE.test(c) || STATE_ASK.test(c));
+    .every((c) => ORDER_CUE.test(c) || STATE_CLAUSE.test(c));
 
 /** What the read PR states say: `known` every named PR is open or merged; `dropped` one closed unmerged. */
 function prFacts(text: string, prs?: PrStates): { known: boolean; dropped: boolean } {
@@ -284,11 +308,10 @@ function ticketOrder(
 ): { ordering: boolean; waits: boolean } | "dropped" {
   const { known, dropped } = prFacts(text, prs);
   if (dropped) return "dropped";
-  const ordering = ordersWork(text) || (known && ordersByPrState(text));
-  const waits =
-    ordering &&
-    !ANDYS_COSTS.has(cost) &&
-    (onlyWaits(text, answer) || (known && buildsAfter(text, answer)));
+  const onlyOrders = onlyWaits(text, answer) || (known && buildsAfter(text, answer));
+  // The PR-state path counts only when the answer just waits or builds after (PR 1308 review).
+  const ordering = ordersWork(text) || (known && onlyOrders && ordersByPrState(text));
+  const waits = ordering && !ANDYS_COSTS.has(cost) && onlyOrders;
   return { ordering, waits };
 }
 

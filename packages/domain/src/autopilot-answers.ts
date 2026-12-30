@@ -267,7 +267,9 @@ export class AutopilotAnswers {
           open.filter((q) => q.ticketId === ticket.id),
         );
         if (items.length === 0) continue;
-        const states = await prs(items.flatMap((i) => namedPrs(i.question)));
+        const states = await prs(
+          items.flatMap((i) => namedPrs(`${i.question}\n${i.answer ?? ""}`)),
+        );
         const action = await this.actOn(projectId, ticket, items, states);
         if (action) taken.push(action);
       }
