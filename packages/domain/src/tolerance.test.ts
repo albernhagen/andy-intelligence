@@ -206,6 +206,14 @@ describe("answerHold: live MEDI wordings (AI-1410)", () => {
       ["Rent a GPU at $1 an hour?", "Yes"],
       ["Run it at $0.50 a day?", "Yes"],
       ["Call it at $.50 a call?", "Yes"],
+      // Security review of PR 1288: money the reader can't size fails closed.
+      ["Spend $  5000 a month on hosting?", "Cap at 10 a day"],
+      ["Spend\u00a0$\u00a05000 a month on hosting?", "Cap at 10 a day"],
+      ["Pay USD 5000 a month?", "Cap at 10 a day"],
+      ["Pay 5,000 CAD a month?", "Cap at 10 a day"],
+      ["Pay CHF 2000?", "Cap at 10 a day"],
+      ["Spend five thousand dollars?", "Cap at 10 a day"],
+      ["Is it free?", "$ five a month"],
     ] as const) {
       expect(answerHold("spend", q(question, answer), answer)).toBe("costly_answer");
     }

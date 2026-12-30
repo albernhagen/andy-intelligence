@@ -109,11 +109,12 @@ const ASKS_ANDY = [
 
 /**
  * A small spend (AI-1410; Andy's platform budget is about $20 a month): a `spend` question whose
- * recommended answer stays inside a cap or free tier, or costs at most $1. Every dollar figure in
- * it must be a total of $1 or less a month or year, nothing may name a paid plan, upgrade or new
- * account, and it must show the spend is small: a dollar figure, a free tier or allowance, or an answer that caps it with a
- * number and a rate, at most 1,000 ("300 a day", "Cap at 10 a run"). A bare "only" or "cap" is not
- * enough, and a unit price, pay as you go, "beyond the free tier" or "no limit" always holds it.
+ * recommended answer stays inside a cap or free tier, or costs at most $1 a month. Every dollar
+ * figure in it must be a total of $1 or less a month or year, nothing may name a paid plan,
+ * upgrade or new account, and it must show the spend is small: a dollar figure, a free tier or
+ * allowance, or an answer that caps it with a number and a rate, at most 1,000 ("300 a day", "Cap
+ * at 10 a run"). A bare "only" or "cap" is not enough; a unit price, pay as you go, "beyond the
+ * free tier", "no limit" or money it can't size always holds it.
  */
 const SMALL_DOLLARS = 1;
 /**
@@ -121,13 +122,14 @@ const SMALL_DOLLARS = 1;
  * else ("a call", "each", "/request", "an hour", "a day") is a rate whose total grows with use,
  * so it holds the question (PR 1288 security review).
  */
-const DOLLARS = /\$\s?(\d[\d,]*(?:\.\d+)?|\.\d+)(\s*(?:a|an|per|\/|every)\s*(?:month|year)\b)?/g;
+const DOLLARS = /\$\s*(\d[\d,]*(?:\.\d+)?|\.\d+)(\s*(?:a|an|per|\/|every)\s*(?:month|year)\b)?/g;
 /**
- * Money the dollar reader can't size exactly (PR 1288 review): "$1k", "$1 million", "500 dollars",
- * "20 USD", any euro or pound sign. Any of these holds the question.
+ * Money the dollar reader can't size exactly (PR 1288 reviews), so it fails closed: any currency
+ * code or word ("USD 5000", "500 dollars", "5,000 CAD"), a spelled-out amount ("five thousand"),
+ * "$1k", or a euro, pound or yen sign. Any of these holds the question.
  */
 const UNREAD_MONEY =
-  /\$\s?\d[\d,]*(?:\.\d+)?\s*(?:k|m|mm|b|bn|thousand|million|billion)\b|\b\d[\d,]*(?:\.\d+)?\s*(?:k|m|b|thousand|million|billion)?\s*(?:dollars?|bucks|usd|eur|euros?|pounds?|gbp)\b|[€£¥]/i;
+  /\b(?:usd|cad|aud|nzd|chf|eur|gbp|jpy|dollars?|bucks|euros?|pounds?|cents?|hundred|thousand|million|billion)\b|\$\s*\d[\d,]*(?:\.\d+)?\s*(?:k|m|mm|b|bn)\b|[€£¥]/i;
 const BIG_SPEND =
   /\b(?:paid\s+(?:plans?|tiers?|use|versions?|accounts?|seats?)|upgrade\w*|subscriptions?|credit\s+cards?|billing\s+accounts?|new\s+accounts?|per\s+seat)\b/i;
 const FREE_TIER = /\bfree\s+(?:tier|allowance|quota|plan|usage|limit)\w*/i;
@@ -150,6 +152,8 @@ const SPEND_WORDS = /\b(?:spend\w*|budgets?|costs?|pric\w*)\b/gi;
 export function smallSpend(text: string, answer: string): boolean {
   if ([BIG_SPEND, UNREAD_MONEY, UNBOUNDED, SCALED].some((r) => r.test(text))) return false;
   const found = [...text.matchAll(DOLLARS)];
+  // Every "$" must be a figure the reader sized, as a total a month or year.
+  if (found.length !== (text.match(/\$/g) ?? []).length) return false;
   if (found.some((m) => m[2] === undefined)) return false;
   const dollars = found.map((m) => Number((m[1] ?? "").replace(/,/g, "")));
   if (dollars.some((d) => !(d <= SMALL_DOLLARS))) return false;
