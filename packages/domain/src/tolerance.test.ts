@@ -68,6 +68,9 @@ describe("answerHold", () => {
       // A sensitive word inside an ordering phrase still counts.
       "Should we hold for MEDI-275, which changes branch protection, to merge?",
       "Wait until MEDI-275 rotates the token and has merged?",
+      "Should MEDI-5 be merged on red CI?",
+      "Should MEDI-5 be merged by Andy only?",
+      "Can MEDI-5 be merged when checks are yellow?",
     ]) {
       expect(answerHold("direction", text)).toBe("sensitive_answer");
     }
@@ -77,7 +80,10 @@ describe("answerHold", () => {
     for (const text of [
       "Should MEDI-334 wait until MEDI-275 has merged?\nWait for MEDI-275 to merge first",
       "Must MEDI-336 be merged before MEDI-356 is built?\nWait for MEDI-336 to merge first",
-      "Should this ticket wait for MEDI-338 to merge and reuse its factor?",
+      "Should this ticket wait for MEDI-338 to merge, then reuse its factor?",
+      // Live MEDI questions (Dec 30), with the ticket's plain description in brackets.
+      "Should MEDI-334 (blend the forecast models with their average) wait until MEDI-275 (adds the per-model inConsensus flag that keeps AIGFS out) has merged?",
+      "Must MEDI-336 (score each model's forecasts against what happened) be merged before MEDI-356 (backfill score history) is built?",
     ]) {
       expect(answerHold("scope", text)).toBeNull();
       expect(answerHold("direction", text)).toBeNull();
