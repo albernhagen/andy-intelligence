@@ -353,7 +353,7 @@ describe("AutopilotAnswers", () => {
       store,
       tickets,
       runs as unknown as ConstructorParameters<typeof AutopilotAnswers>[3],
-      now,
+      { now },
     );
     autopilot = new Autopilot(
       tracker,
@@ -472,6 +472,40 @@ describe("AutopilotAnswers", () => {
     await setUp({ refineAssumptions: [held({ cost: "spend" })] });
     expect(await answers.pass("ai")).toEqual([]);
     expect((await read()).refineAssumptions[0]?.status).toBe("assumed");
+  });
+
+  it("GivenAQuestionAboutAPrsState_WhenPassed_ThenItReadsThePrAndTakesTheAnswerOnlyWhenOpen (AI-1431)", async () => {
+    const prHeld = held({
+      cost: "facts",
+      question:
+        "Has PR #628 (MEDI-355: the water-factor job) merged or been dropped, since its waterfactor package and ADR-0181 aren't on main yet?",
+      recommendation: { answer: "PR #628 will merge; build this after it", reason: "Likely." },
+    });
+    const withReader = (state: "open" | "closed" | null) => {
+      const reader = vi.fn(async () => state);
+      const a = new AutopilotAnswers(
+        tracker,
+        store,
+        tickets,
+        runs as unknown as ConstructorParameters<typeof AutopilotAnswers>[3],
+        { now, prState: reader },
+      );
+      return { a, reader };
+    };
+
+    await setUp({ refineAssumptions: [prHeld] });
+    expect(await answers.pass("ai")).toEqual([]);
+    const closed = withReader("closed");
+    expect(await closed.a.pass("ai")).toEqual([]);
+    expect(closed.reader).toHaveBeenCalledWith("o/r", 628);
+    expect(await withReader(null).a.pass("ai")).toEqual([]);
+    expect((await read()).refineAssumptions[0]?.status).toBe("assumed");
+
+    const open = withReader("open");
+    const [action] = await open.a.pass("ai");
+    expect(action?.kind).toBe("accept_recommendation");
+    expect(open.reader).toHaveBeenCalledTimes(1);
+    expect((await read()).refineAssumptions[0]?.status).toBe("accepted");
   });
 
   it("GivenAutopilotOffOrPaused_WhenPassed_ThenNothingHappens", async () => {

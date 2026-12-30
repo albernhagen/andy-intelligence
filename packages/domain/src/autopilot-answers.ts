@@ -9,6 +9,7 @@ import {
   type AutopilotLogState,
   type EventActor,
   type GapCost,
+  type PullRequestState,
   type Question,
   type Ticket,
   type WorkTracker,
@@ -28,7 +29,7 @@ import { AUTOPILOT_ACTOR } from "./permissions";
 import { rankBetween } from "./ranks";
 import type { RunService } from "./runs";
 import type { TicketService } from "./tickets";
-import { answerHold } from "./tolerance";
+import { answerHold, namedPrs, type PrStates } from "./tolerance";
 
 /**
  * Autopilot takes recommended answers (AI-1015, ADR-0428; widened by AI-1364). On any ticket,
@@ -43,6 +44,12 @@ import { answerHold } from "./tolerance";
 
 /** Flagged tickets one pass reads at most (ADR-0191). */
 export const ANSWERS_SCAN_MAX = 50;
+
+/** PR states one pass reads at most (ADR-0191, AI-1431); a PR past it stays unread. */
+export const PR_LOOKUPS_PER_PASS = 10;
+
+/** Reads a PR's state in a repo (AI-1431); null when it can't be read. */
+export type PrStateReader = (repo: string, number: number) => Promise<PullRequestState | null>;
 
 /** One answer Autopilot could take: an open question, or a held question (an assumption). */
 export interface AnswerItem {
@@ -108,12 +115,12 @@ const heldAnswer = (a: Pick<Assumption, "text" | "recommendation">): string =>
   a.recommendation?.answer ?? a.text;
 
 /** Why one item waits for Andy; null: Autopilot may take its recommended answer. */
-export function itemHold(item: AnswerItem): AutopilotAskReason | null {
+export function itemHold(item: AnswerItem, prs?: PrStates): AutopilotAskReason | null {
   if (!item.answer) return "no_recommendation";
   // AI-1410: an unrated hand-off decision whose recommendation only closes its ticket is judged
   // as reversible (the keyword guards still read it); one that builds still waits (ADR-0570).
   const cost = item.cost ?? (item.closesOnly ? "reversible" : null);
-  return answerHold(cost, `${item.question}\n${item.answer}`, item.answer);
+  return answerHold(cost, `${item.question}\n${item.answer}`, item.answer, prs);
 }
 
 export interface AnswersContext extends AutopilotContext {
@@ -149,13 +156,14 @@ export function answersChoice(
   ticket: AnswersTicket,
   items: readonly AnswerItem[],
   ctx: AnswersContext,
+  prs?: PrStates,
 ): AnswersChoice | null {
   if (items.length === 0 || !inScope(ticket)) return null;
   if (!ctx.enabled) return { act: false, why: "off" };
   if (ctx.undone.has(ticket.id)) return { act: false, why: "undone" };
-  const takeable = items.filter((i) => itemHold(i) === null);
+  const takeable = items.filter((i) => itemHold(i, prs) === null);
   if (takeable.length === 0)
-    return { act: false, why: (items[0] && itemHold(items[0])) ?? "no_rule" };
+    return { act: false, why: (items[0] && itemHold(items[0], prs)) ?? "no_rule" };
   if (ctx.answersLastDay >= AUTOPILOT_LIMITS.answersPerDay) {
     return { act: false, why: "daily_cap" };
   }
@@ -223,8 +231,18 @@ export class AutopilotAnswers {
     private readonly store: AutopilotLog,
     private readonly tickets: Pick<TicketService, "answer" | "acceptAssumption" | "move">,
     private readonly runs: Pick<RunService, "activeForTicket" | "cancelForTicket">,
-    private readonly now: () => Date = () => new Date(),
-  ) {}
+    options: {
+      now?: () => Date;
+      /** AI-1431: reads the PRs a question names; absent, the rule reads the text alone. */
+      prState?: PrStateReader;
+    } = {},
+  ) {
+    this.now = options.now ?? (() => new Date());
+    this.prState = options.prState;
+  }
+
+  private readonly now: () => Date;
+  private readonly prState: PrStateReader | undefined;
 
   /**
    * Takes the recommended answers on the project's flagged tickets, oldest
@@ -240,6 +258,7 @@ export class AutopilotAnswers {
         .slice(0, ANSWERS_SCAN_MAX);
       if (flagged.length === 0) return [];
       const open = await this.tracker.listQuestions({ projectId, status: "open" });
+      const prs = this.prLookups(project.repos[0]);
       const taken: AutopilotAction[] = [];
       for (const ticket of flagged) {
         if (taken.length >= AUTOPILOT_LIMITS.answersPerPass) break;
@@ -248,7 +267,8 @@ export class AutopilotAnswers {
           open.filter((q) => q.ticketId === ticket.id),
         );
         if (items.length === 0) continue;
-        const action = await this.actOn(projectId, ticket, items);
+        const states = await prs(items.flatMap((i) => namedPrs(i.question)));
+        const action = await this.actOn(projectId, ticket, items, states);
         if (action) taken.push(action);
       }
       return taken;
@@ -258,10 +278,35 @@ export class AutopilotAnswers {
     }
   }
 
+  /**
+   * The pass's PR reader (AI-1431): each PR read once, at most `PR_LOOKUPS_PER_PASS` reads; a
+   * failed or skipped read is null, which never lifts a hold. Undefined with no reader or repo.
+   */
+  private prLookups(
+    repo: string | undefined,
+  ): (numbers: number[]) => Promise<PrStates | undefined> {
+    const reader = this.prState;
+    if (!reader || !repo) return () => Promise.resolve(undefined);
+    const seen = new Map<number, PullRequestState | null>();
+    return async (numbers) => {
+      if (numbers.length === 0) return undefined;
+      for (const n of numbers) {
+        if (seen.has(n)) continue;
+        if (seen.size >= PR_LOOKUPS_PER_PASS) {
+          seen.set(n, null);
+          continue;
+        }
+        seen.set(n, await reader(repo, n).catch(() => null));
+      }
+      return seen;
+    };
+  }
+
   private async actOn(
     projectId: string,
     ticket: Ticket,
     items: AnswerItem[],
+    prs?: PrStates,
   ): Promise<AutopilotAction | null> {
     const at = this.now();
     const id = configChangeId();
@@ -274,7 +319,7 @@ export class AutopilotAnswers {
       const current = state ?? { actions: [] };
       // Once per flag: a concurrent pass that already acted on it leaves it alone.
       if (actedSince(current, ticket.id, since)) return { state: current, result: null };
-      const choice = answersChoice(ticket, items, answersContext(current, at));
+      const choice = answersChoice(ticket, items, answersContext(current, at), prs);
       if (!choice?.act) return { state: current, result: null };
       const action = AutopilotAction.parse({
         id,

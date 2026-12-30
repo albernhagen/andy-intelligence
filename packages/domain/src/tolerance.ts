@@ -1,4 +1,4 @@
-import type { AutopilotAskReason, GapCost, Project, Size } from "@andy/contracts";
+import type { AutopilotAskReason, GapCost, Project, PullRequestState, Size } from "@andy/contracts";
 
 /**
  * The Tolerance (AI-1015, ADR-0428): per project, the largest ticket size at which work runs
@@ -179,7 +179,7 @@ export type AnswerHold = Extract<
  */
 const SPECIFIC = new RegExp(String.raw`\b${KEY}\b|\bPR\s*#?\d+|#\d+\b`);
 const MERGE_POLICY =
-  /\b(?:agents?|bots?|andy|owners?|humans?|reviews?|reviewers?|approv\w*|checks?|ci|tests?|fail\w*|pass\w*|green|red|yellow|broken|auto\w*|hand|by\s+hand|manual\w*|allow\w*|permit\w*|polic(?:y|ies)|modes?|queues?|gates?|rules?|prs|pull\s+requests|without|bypass\w*|skip\w*|forc\w*|dependabot|themselves|their\s+own|protect\w*|kept|main|master|default\s+branch|production|prod|deploy\w*|release\w*|straight|directly|even\s+if|regardless)\b/i;
+  /\b(?:agents?|bots?|andy|owners?|humans?|reviews?|reviewers?|approv\w*|checks?|ci|tests?|fail\w*|pass\w*|green|red|yellow|broken|auto\w*|hand|by\s+hand|manual\w*|allow\w*|permit\w*|polic(?:y|ies)|modes?|queues?|gates?|rules?|prs|pull\s+requests|without|bypass\w*|skip\w*|forc\w*|dependabot|themselves|their\s+own|protect\w*|kept|(?:to|into|onto)\s+(?:the\s+)?(?:main|master|default\s+branch)|production|prod|deploy\w*|release\w*|straight|directly|even\s+if|regardless)\b/i;
 /**
  * Every merge word must sit in a clause that orders work (PR 1296 review): one with a word like
  * wait, until, once, after, before, first, when or blocked. "Should MEDI-5 be merged now?" has
@@ -215,6 +215,12 @@ const onlyWaits = (text: string, answer: string): boolean => {
   return WAITS.test(answer) && !OTHER_ASK.test(question);
 };
 
+/** The answer builds after the named PR, and the question asks nothing else (AI-1431). */
+const buildsAfter = (text: string, answer: string): boolean => {
+  const question = text.endsWith(answer) ? text.slice(0, text.length - answer.length) : text;
+  return BUILDS_AFTER.test(answer) && !OTHER_ASK.test(question);
+};
+
 /** Whether the question only orders work by a ticket's merge (AI-1419). */
 export function ordersWork(text: string): boolean {
   return (
@@ -225,16 +231,84 @@ export function ordersWork(text: string): boolean {
   );
 }
 
+/** The PRs a question names by number ("PR #628", "PR 12"; AI-1431). */
+const PR_REF = /\bPR\s*#?(\d+)\b/gi;
+export function namedPrs(text: string): number[] {
+  return [...new Set([...text.matchAll(PR_REF)].map((m) => Number(m[1])))];
+}
+
+/**
+ * The states Autopilot read for the PRs a question names (AI-1431); null: it couldn't read one.
+ * Only the Autopilot pass passes them; without them the rule reads the text alone.
+ */
+export type PrStates = ReadonlyMap<number, PullRequestState | null>;
+
+/** A merge clause about a PR's state ("Has PR #628 merged or been dropped?", "PR #628 will merge"). */
+const STATE_ASK = /\b(?:has|have|had|is|was|did|will)\b/i;
+/** An answer that builds after the PR ("PR #628 will merge; build this after it"). */
+const BUILDS_AFTER = /\b(?:build|start)\w*\s+(?:this|it)\s+(?:after|once|when)\b/i;
+
+/**
+ * With every named PR read as open or merged, a question that asks a PR's state is ticket order
+ * too: the platform has the fact Andy would give (AI-1431).
+ */
+const ordersByPrState = (text: string): boolean =>
+  SPECIFIC.test(text) &&
+  !MERGE_POLICY.test(text) &&
+  !MERGE_RULES.test(text) &&
+  text
+    .split(/[,;?.!\n]+/)
+    .filter((c) => /merg/i.test(c))
+    .every((c) => ORDER_CUE.test(c) || STATE_ASK.test(c));
+
+/** What the read PR states say: `known` every named PR is open or merged; `dropped` one closed unmerged. */
+function prFacts(text: string, prs?: PrStates): { known: boolean; dropped: boolean } {
+  const named = namedPrs(text);
+  if (!prs || named.length === 0) return { known: false, dropped: false };
+  const states = named.map((n) => prs.get(n) ?? null);
+  return {
+    known: states.every((s) => s === "open" || s === "merged"),
+    dropped: states.some((s) => s === "closed"),
+  };
+}
+
+/**
+ * Whether the question only orders work, and whether its answer only waits (AI-1419); with read
+ * PR states (AI-1431), `dropped` when a named PR closed without merging.
+ */
+function ticketOrder(
+  cost: GapCost,
+  text: string,
+  answer: string,
+  prs?: PrStates,
+): { ordering: boolean; waits: boolean } | "dropped" {
+  const { known, dropped } = prFacts(text, prs);
+  if (dropped) return "dropped";
+  const ordering = ordersWork(text) || (known && ordersByPrState(text));
+  const waits =
+    ordering &&
+    !ANDYS_COSTS.has(cost) &&
+    (onlyWaits(text, answer) || (known && buildsAfter(text, answer)));
+  return { ordering, waits };
+}
+
 /**
  * Why one question waits for Andy, whatever the ticket's size, risk or confidence; null: Autopilot
  * may answer it. A question with no cost rating waits: only refine sets one, so a question an
  * agent asked through MCP or the ask route never gets answered on its own (ADR-0570). `text`
  * is the question and answer the keyword guard reads; `answer` alone is read for a task for Andy.
  */
-export function answerHold(cost: GapCost | null, text = "", answer = ""): AnswerHold | null {
+export function answerHold(
+  cost: GapCost | null,
+  text = "",
+  answer = "",
+  prs?: PrStates,
+): AnswerHold | null {
   if (cost === null) return "no_cost_rating";
-  const ordering = ordersWork(text);
-  const waits = ordering && !ANDYS_COSTS.has(cost) && onlyWaits(text, answer);
+  const order = ticketOrder(cost, text, answer, prs);
+  // A named PR closed without merging: waiting for it may never end, so Andy decides (AI-1431).
+  if (order === "dropped") return "facts_needed";
+  const { ordering, waits } = order;
   if ((cost === "facts" && !waits) || ASKS_ANDY.some((r) => r.test(answer))) return "facts_needed";
   const small = cost === "spend" && smallSpend(text, answer);
   if (ANDYS_COSTS.has(cost) && !small) return "costly_answer";

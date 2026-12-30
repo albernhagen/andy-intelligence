@@ -225,6 +225,40 @@ describe("answerHold: live MEDI wordings (AI-1410)", () => {
     expect(answerHold("facts", twoLines, "Wait for MEDI-4")).toBe("facts_needed");
   });
 
+  it("GivenAQuestionNamingAPr_WhenItsStateIsRead_ThenOnlyAnOpenOrMergedPrLiftsTheFacts (AI-1431)", () => {
+    // MEDI-535: "not on main yet" says where code is, not where a merge goes.
+    const wait = "Wait for PR #628 to merge";
+    const medi535 = q(
+      "Should this ticket wait until PR #628 (MEDI-355: store the water factors) merges, given that the water-factor code and ADR-0181 it changes are not on main yet?",
+      wait,
+    );
+    expect(answerHold("facts", medi535, wait)).toBeNull();
+    // MEDI-536 asks the PR's state: only a read state lifts it.
+    const after = "PR #628 will merge; build this after it";
+    const medi536 = q(
+      "Has PR #628 (MEDI-355: the water-factor job) merged or been dropped, since its waterfactor package and ADR-0181 aren't on main yet?",
+      after,
+    );
+    expect(answerHold("facts", medi536, after)).toBe("facts_needed");
+    expect(answerHold("facts", medi536, after, new Map([[628, "open"]]))).toBeNull();
+    expect(answerHold("facts", medi536, after, new Map([[628, "merged"]]))).toBeNull();
+    expect(answerHold("facts", medi536, after, new Map([[628, null]]))).toBe("facts_needed");
+    expect(answerHold("facts", medi536, after, new Map([[628, "closed"]]))).toBe("facts_needed");
+    // A PR closed without merging holds even the plain wait rule.
+    expect(answerHold("facts", medi535, wait, new Map([[628, "closed"]]))).toBe("facts_needed");
+    expect(answerHold("direction", medi535, wait, new Map([[628, "closed"]]))).toBe("facts_needed");
+    // A read state never makes a merge decision Autopilot's.
+    const open = new Map([[5, "open" as const]]);
+    for (const [text, answer] of [
+      ["Should PR #5 be merged now?", "Merge it now"],
+      ["Has PR #5 passed its checks, and should it merge?", "Merge it"],
+      ["Should PR #5 merge into main once MEDI-4 lands?", "Wait for MEDI-4"],
+      ["Has PR #5 merged, and which database does it read?", "Build this after it"],
+    ] as const) {
+      expect(answerHold("facts", q(text, answer), answer, open)).not.toBeNull();
+    }
+  });
+
   it("GivenMergePolicyWithAPronounOrPr_WhenChecked_ThenItStillWaits", () => {
     for (const text of [
       "Should agents wait for it, then be allowed to merge?",
