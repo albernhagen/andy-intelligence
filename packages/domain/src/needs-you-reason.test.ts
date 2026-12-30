@@ -190,6 +190,46 @@ describe("needsYouReasonOf", () => {
     );
   });
 
+  const fix = (extra: Partial<Run>) =>
+    ({
+      id: "run-1",
+      step: "fix",
+      links: {},
+      fixRun: {
+        pullRequest: "https://github.com/o/r/pull/7",
+        number: 7,
+        checks: ["adversarial-review", "security-review"],
+        reason: null,
+      },
+      ...extra,
+    }) as unknown as Pick<Run, "id" | "step" | "links" | "fixRun" | "failure">;
+
+  it("GivenAFixWithAClassifiedFailure_WhenStored_ThenTheCausesWordsNotTheSummary", () => {
+    const failure = {
+      cause: "turn_limit",
+      evidence: "used all 40 turns",
+      platform: false,
+    } as const;
+    const r = needsYouReasonOf(
+      fix({ failure }),
+      "task_failed",
+      "I answered the findings.",
+      new Date(AT),
+    );
+    expect(r.reason).toBe("used all 40 turns");
+  });
+
+  it("GivenAFixLeavingReviewFindingsOpen_WhenStored_ThenCountAndPrLink", () => {
+    const r = needsYouReasonOf(fix({}), "task_failed", "I answered the findings.", new Date(AT));
+    expect(r.reason).toContain("2 review checks");
+    expect(r.reason).toContain("https://github.com/o/r/pull/7");
+  });
+
+  it("GivenAFixWithNoCauseOrOpenReview_WhenStored_ThenTheFirstLine", () => {
+    const f = fix({ fixRun: { number: 7, checks: ["ci"], reason: null } as Run["fixRun"] });
+    expect(needsYouReasonOf(f, "task_failed", "first\nsecond", new Date(AT)).reason).toBe("first");
+  });
+
   it("GivenNoLogOrANonHttpsOne_WhenStored_ThenNoLink", () => {
     expect(needsYouReasonOf(run(), "task_failed", "why", new Date(AT)).logUrl).toBeNull();
     expect(
