@@ -72,9 +72,9 @@ export const AlertIncident = z.object({
       .optional(),
     /**
      * The alert policy's documentation as the notification renders it (AI-1349): the only log
-     * source, so the control plane needs no log read grant. A policy puts log lines here with its
-     * label extractors (`${log.extracted_label.KEY}`). A malformed value is dropped, never a reason
-     * to refuse the incident. The push body cap already bounds its size.
+     * source, so the control plane needs no log read grant. A policy puts log lines here, below a
+     * `Log lines:` line, with its label extractors (`${log.extracted_label.KEY}`). A malformed value
+     * is dropped, never a reason to refuse the incident. The push body cap already bounds its size.
      */
     documentation: z
       .object({

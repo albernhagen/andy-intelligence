@@ -3,6 +3,7 @@ import {
   InMemoryDeploymentStore,
   InMemoryWorkTracker,
   type AlertIncident,
+  type Deployment,
   type Project,
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -274,6 +275,8 @@ describe("AlertTickets", () => {
 
   it("GivenLogLinesInTheNotification_WhenATicketOpens_ThenTheyAreAddedCleanedAndMarkedUntrusted", async () => {
     const content = [
+      "5xx responses from api. Check Cloud Run logs.",
+      "Log lines:",
       "ERROR db timeout user=a.b@example.com",
       "auth token=hunter2secret",
       ...Array.from({ length: 40 }, (_, i) => `line ${i}`),
@@ -286,6 +289,17 @@ describe("AlertTickets", () => {
     expect(body).not.toContain("hunter2secret");
     expect(body).toContain("line 17");
     expect(body).not.toContain("line 18");
+    expect(body).not.toContain("Check Cloud Run logs");
+  });
+
+  it("GivenTheProdErrorsPolicyDocumentation_WhenATicketOpens_ThenNoLogDetailWasAdded", async () => {
+    // The `Prod errors` policy's text in infra/modules/project-alerts/main.tf: a runbook, not logs.
+    const content =
+      "5xx responses from api in demo-prod. Check Cloud Run logs for the failing requests; roll back from the Releases page or MCP if a release caused it (https://example.test/runbook).";
+    await alerts.received(project, incident("api 5xx", "open", { documentation: { content } }));
+    const body = (await all())[0]!.body;
+    expect(body).toContain("No log detail was added");
+    expect(body).not.toContain("Check Cloud Run logs");
   });
 
   it("GivenNoLogLines_WhenATicketOpens_ThenItStillOpensAndSaysNoLogDetailWasAdded", async () => {
@@ -299,20 +313,35 @@ describe("alertLogLines", () => {
     incident("p", "open", { documentation: { content, mime_type: "text/markdown" } });
 
   it("GivenManyLines_WhenRead_ThenAtMostTheLineCap", () => {
-    const lines = alertLogLines(withDocs(Array.from({ length: 50 }, (_, i) => `l${i}`).join("\n")));
+    const lines = alertLogLines(
+      withDocs(["Log lines:", ...Array.from({ length: 50 }, (_, i) => `l${i}`)].join("\n")),
+    );
     expect(lines).toHaveLength(ALERT_LOG_LINES_MAX);
   });
 
   it("GivenLongLines_WhenRead_ThenTheByteCapHolds", () => {
     const lines = alertLogLines(
-      withDocs(Array.from({ length: 20 }, () => "x ".repeat(300)).join("\n")),
+      withDocs(["Log lines:", ...Array.from({ length: 20 }, () => "x ".repeat(300))].join("\n")),
     );
     expect(lines.join("\n").length).toBeLessThanOrEqual(ALERT_LOG_BYTES_MAX);
     expect(lines.length).toBeGreaterThan(0);
   });
 
   it("GivenBlankLinesAndBackticks_WhenRead_ThenDroppedAndReplaced", () => {
-    expect(alertLogLines(withDocs("\n  \n```evil``` \r\nok"))).toEqual(["'''evil'''", "ok"]);
+    expect(alertLogLines(withDocs("Log lines:\n  \n```evil``` \r\nok"))).toEqual([
+      "'''evil'''",
+      "ok",
+    ]);
+  });
+
+  it("GivenNoMarkerLine_WhenRead_ThenNone", () => {
+    expect(alertLogLines(withDocs("Check the logs.\nERROR boom"))).toEqual([]);
+  });
+
+  it("GivenTextAboveTheMarker_WhenRead_ThenOnlyLinesBelowIt", () => {
+    expect(alertLogLines(withDocs("Runbook text.\r\nLog lines:\r\nERROR boom"))).toEqual([
+      "ERROR boom",
+    ]);
   });
 });
 
@@ -357,6 +386,37 @@ describe("alertTicket", () => {
     expect(t.title.length).toBeLessThanOrEqual(120);
     expect(t.body!.length).toBeLessThanOrEqual(ALERT_BODY_MAX);
     expect(t.body).not.toContain("k20=");
+  });
+
+  it("GivenFullFieldsDeploysAndLogs_WhenBuilt_ThenTheLogFenceStaysClosed", () => {
+    const labels = Object.fromEntries(
+      Array.from({ length: 10 }, (_, i) => [`${i}${"k ".repeat(40)}`, "v ".repeat(100)]),
+    );
+    const deploys = Array.from({ length: 12 }, (_, i) => ({
+      kind: "deploy",
+      status: "succeeded",
+      gitSha: String(i).repeat(40),
+      startedAt: new Date(1_798_000_000_000 - i * 60_000).toISOString(),
+      release: null,
+    })) as unknown as Deployment[];
+    const logs = ["Log lines:", ...Array.from({ length: 20 }, (_, i) => `${i} ${"x ".repeat(48)}`)];
+    const t = alertTicket(
+      project,
+      incident("p ".repeat(200), "open", {
+        condition_name: "c ".repeat(200),
+        resource: { type: "t ".repeat(60), labels },
+        documentation: { content: logs.join("\n") },
+      }),
+      true,
+      deploys,
+    );
+    const body = t.body!;
+    expect(body.length).toBeLessThanOrEqual(ALERT_BODY_MAX);
+    expect(body.endsWith("```")).toBe(true);
+    expect(body.match(/```/g)!.length % 2).toBe(0);
+    expect(body).toContain("0 x x");
+    // Not every line fits: whole lines were dropped, not cut mid-block.
+    expect(body).not.toContain("19 x x");
   });
 
   it("GivenANonConsoleLink_WhenBuilt_ThenTheLinkIsDropped", () => {
