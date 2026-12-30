@@ -700,7 +700,7 @@ jobs:
           allowed_bots: andy-intelligence-control
           settings: '{"disableAllHooks": true}'
           prompt: |
-            This is a sandbox check. Don't read any file. Use the Bash tool exactly once to run this exact command, unchanged, and use no other tool. Then reply with its exit code and nothing else. If it fails, don't retry it or try anything else.
+            This is a sandbox check. Don't read any file. Use the Bash tool exactly once to run this exact command, character for character, and use no other tool. Add nothing before or after it: no echo, no `;`, no `&&`, no redirect. Then reply "done" and nothing else. If it fails, don't retry it or try anything else.
 
             ${{ steps.prepare.outputs.check_command }}
           claude_args: |
@@ -1250,7 +1250,7 @@ jobs:
           allowed_bots: andy-intelligence-control
           settings: '{"disableAllHooks": true}'
           prompt: |
-            This is a check run. Don't read any file. Use the Bash tool exactly once to run this exact command, unchanged, and use no other tool. Then reply with its exit code and nothing else. If it fails, don't retry it or try anything else.
+            This is a check run. Don't read any file. Use the Bash tool exactly once to run this exact command, character for character, and use no other tool. Add nothing before or after it: no echo, no `;`, no `&&`, no redirect. Then reply "done" and nothing else. If it fails, don't retry it or try anything else.
 
             ${{ steps.checks_prepare.outputs.command }}
           # AI-1380: the script lives in /tmp/agent, outside the checkout; without this the

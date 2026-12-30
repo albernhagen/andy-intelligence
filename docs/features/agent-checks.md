@@ -22,7 +22,7 @@ After self-review edits, `--since-last-pass` checks only what changed since the 
 
 **Where it runs:** inside the build sandbox, offline (npm packages and Go modules come from the executor's install). CI's required checks still run the full suite and gate the merge.
 
-**The executor's own pass (sync and fix):** the commands are written to `$TMPDIR/sync-checks.sh` and the check run's model runs only `bash $TMPDIR/sync-checks.sh`, so it can't drop or edit a part of a long line (AI-1355). The check run gets `$TMPDIR` as a working directory (`--add-dir`), since the profile blocks reads outside them; the step deletes any `.claude/` or `CLAUDE.md` the agent left there first (AI-1380). If it runs anything else, the reason quotes what it ran. When a fix task's checks fail, nothing is pushed, but its patch stays in the run's `change-<run id>` artifact for 7 days, and the ticket comment names it and the Actions run.
+**The executor's own pass (sync and fix):** the commands are written to `$TMPDIR/sync-checks.sh` and the check run's model runs only `bash $TMPDIR/sync-checks.sh`, so it can't drop or edit a part of a long line (AI-1355). The check run gets `$TMPDIR` as a working directory (`--add-dir`), since the profile blocks reads outside them; the step deletes any `.claude/` or `CLAUDE.md` the agent left there first (AI-1380). If it runs anything else, the reason quotes what it ran. Its prompt asks for no exit code and says to add nothing to the command, since an appended `echo` fails the exact match (AI-1393). When a fix task's checks fail, nothing is pushed, but its patch stays in the run's `change-<run id>` artifact for 7 days, and the ticket comment names it and the Actions run.
 
 ## E2E command (AI-856)
 
