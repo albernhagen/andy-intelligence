@@ -193,9 +193,10 @@ function Section({ id, project }: { id: SectionId; project: Project }) {
       );
     case "baseline":
       return (
+        // AI-1408: each repo's state and actions first, what the project follows below.
         <div className="space-y-4">
-          <BaselineConfigTable projectId={project.id} />
           <BaselineStatus projectId={project.id} />
+          <BaselineConfigTable projectId={project.id} />
         </div>
       );
     case "logo":

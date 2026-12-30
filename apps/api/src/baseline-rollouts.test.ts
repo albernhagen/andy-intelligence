@@ -142,6 +142,7 @@ describe("BaselineRolloutsReader", () => {
     cli: "",
     catchUps: [],
     catchUpError: null,
+    settingsTicket: null,
   });
 
   it("GivenMoreProjectsThanTheCap_WhenRead_ThenTheRestAreNotCheckedAndNeverRead", async () => {

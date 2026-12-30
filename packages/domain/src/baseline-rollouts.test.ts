@@ -51,6 +51,7 @@ const project = (
     cli: "",
     catchUps,
     catchUpError,
+    settingsTicket: null,
   } satisfies ProjectBaselineStatus,
   error: null,
 });
