@@ -65,6 +65,13 @@ export function checkRunProblem(messages, command) {
   if (!result) return "the Bash call has no result";
   if (result.is_error === true) {
     const detail = errorText(result.content);
+    // AI-1406: the checks script exits 1 when a check fails, so Claude Code marks the call an
+    // error. Output with the changed-checks summary means the checks ran and failed: the PR's
+    // fault, not a platform stop (ADR-0674). A file the sandbox wouldn't let a tool read stays
+    // the platform's.
+    const text = toolText(result.content);
+    if (/^=== (changed-checks:|FAIL )/m.test(text) && !SANDBOX_READ_DENIED.test(text))
+      return `the checks didn't all pass: ${detail}`;
     return detail
       ? `the Bash call failed in the sandbox: ${detail}`
       : "the Bash call failed in the sandbox";
@@ -96,18 +103,29 @@ function noCallProblem(messages) {
 }
 
 /**
+ * A tool's own error line for a file the sandbox wouldn't let it read: Node's
+ * `EACCES: permission denied, open '<path>'` (prettier prints it after `[error]`). Only that line
+ * shape, so a failing test that mentions "permission denied" stays the PR's (AI-1406).
+ */
+const SANDBOX_READ_DENIED =
+  /^\s*(?:\[error\]\s*)?(?:Error:\s*)?EACCES: permission denied, (?:open|scandir|stat|lstat|access|opendir) /m;
+
+/** A tool result's text, its blocks joined by newlines. */
+function toolText(content) {
+  if (typeof content === "string") return content;
+  return Array.isArray(content)
+    ? content.map((c) => (typeof c?.text === "string" ? c.text : "")).join("\n")
+    : "";
+}
+
+/**
  * A tool result's text on one line, at most 400 characters (the sandbox's own error, or the
  * checks' output). AI-1404: a long one keeps its first 100 characters and its last 297, because
  * a sandbox error comes first but a failing check, and the `=== changed-checks` summary that
  * names it, come last.
  */
 function errorText(content) {
-  const text = Array.isArray(content)
-    ? content.map((c) => (typeof c?.text === "string" ? c.text : "")).join(" ")
-    : typeof content === "string"
-      ? content
-      : "";
-  const line = text.replace(/\s+/g, " ").trim();
+  const line = toolText(content).replace(/\s+/g, " ").trim();
   return line.length > 400 ? `${line.slice(0, 100)} … ${line.slice(-297)}` : line;
 }
 
