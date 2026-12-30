@@ -1,6 +1,6 @@
 output "budget_name" {
   description = "Budget resource name (contains the billing account ID; don't paste it anywhere public)."
-  value       = google_billing_budget.control_plane.name
+  value       = google_billing_budget.platform.name
   sensitive   = true
 }
 
