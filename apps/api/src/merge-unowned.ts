@@ -12,6 +12,8 @@ import type {
 import {
   ANDYS_MERGE_REASONS,
   DEPENDABOT_LOGIN,
+  REVIEW_COMMENT_CHARS,
+  REVIEW_MARKERS,
   effectiveMergeMode,
   headChecksState,
   isPackagesBranch,
@@ -187,15 +189,20 @@ export async function unownedHold(
   );
   const dependabot = listed?.authorKind === "bot" && listed.author === DEPENDABOT_LOGIN;
   const patches = dependabot ? await host.listChangedPatches(repo, pr.number) : null;
-  // AI-1435: a packages PR's rule also reads its files and that dependency review passed.
+  // AI-1435: a packages PR's rule also reads its files and what the security review looked at.
   const packages = listed?.authorKind === "app" && isPackagesBranch(pr.headRef);
-  const files = packages ? await host.listChangedFiles(repo, pr.number) : null;
+  const files = packages ? await host.listChangedPatches(repo, pr.number) : null;
+  const marker = REVIEW_MARKERS["security-review"] ?? "";
+  const comment = packages
+    ? await host.reviewComment(repo, pr.number, marker, REVIEW_COMMENT_CHARS)
+    : null;
   const miss = unownedMergeMiss(project.key, {
     listed,
     commits,
     patches,
     files,
     checks: at.checks,
+    review: { headSha: pr.headSha, comment },
     closedKey: at.closedKey,
   });
   if (miss) {

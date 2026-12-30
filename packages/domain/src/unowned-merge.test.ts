@@ -2,7 +2,6 @@ import {
   InMemoryCodeHost,
   InMemoryWorkTracker,
   fakeOpenPrs,
-  type ChangedFile,
   type ChangedPatch,
   type HeadCheck,
   type Listing,
@@ -140,21 +139,27 @@ describe("unownedMergeMiss", () => {
   describe("a packages PR (AI-1435)", () => {
     const app = "andy-intelligence[bot]";
     const own = { sha: sha(3), author: app, verified: true };
+    const patch = '@@ @@\n-    "a": "1.0.0"\n+    "a": "1.0.0",\n+    "@pw/test": "1.2.3"';
     const files = (...paths: string[]) => ({
-      items: paths.map((path) => ({ path, previousPath: null })),
+      items: paths.map((path) => ({ path, previousPath: null, patch })),
       complete: true,
     });
+    const head = sha(3);
+    const reviewed = (packages: string, at = head) =>
+      `<!-- security-review -->\n<!-- reviewed-sha: ${at} -->\n${packages}\n### ✅ Security review`;
     const green = [check("success", "scans"), check("success", "security-review")];
     const judge = (over: {
       commits?: Listing<PullRequestCommit>;
-      files?: Listing<ChangedFile> | null;
+      files?: Listing<ChangedPatch> | null;
       checks?: HeadCheck[];
+      review?: { headSha: string; comment: string | null };
     }) =>
       unownedMergeMiss("AI", {
         listed: open(9, { author: app, authorKind: "app", headRef: "packages/run1" }),
         commits: commits(own),
         patches: null,
         files: files("apps/web/package.json", "pnpm-lock.yaml"),
+        review: { headSha: head, comment: reviewed("<!-- new-packages: left-pad @pw/test -->") },
         ...over,
         checks: { items: over.checks ?? green, complete: true },
       });
@@ -171,6 +176,23 @@ describe("unownedMergeMiss", () => {
       ["one of two runs red", [...green, check("failure", "security-review")], /security review/],
     ])("GivenA packages PR with %s_WhenJudged_ThenAndyMergesIt", (_what, checks, why) => {
       expect(judge({ checks })).toMatch(why);
+    });
+
+    it.each([
+      ["was skipped by design", "<!-- security-review -->\n### ⏭️ Security review: skipped"],
+      ["has no comment", null],
+      ["names no package", reviewed("")],
+      ["names another package", reviewed("<!-- new-packages: @pw/tes -->")],
+      ["read an older head", reviewed("<!-- new-packages: @pw/test -->", sha(4))],
+      ["only quotes the marker lower down", reviewed("text\n<!-- new-packages: @pw/test -->")],
+    ])("GivenAGreenSecurityReviewThat %s_WhenJudged_ThenAndyMergesIt", (_what, comment) => {
+      expect(judge({ review: { headSha: head, comment } })).toMatch(/didn't look up every package/);
+    });
+
+    it("GivenAPackageJsonPatchThatCantBeRead_WhenJudged_ThenAndyMergesIt", () => {
+      const unread = { path: "package.json", previousPath: null, patch: null };
+      expect(judge({ files: { items: [unread], complete: true } })).toMatch(/didn't look up/);
+      expect(judge({ files: files("pnpm-lock.yaml") })).toMatch(/didn't look up/);
     });
 
     it("GivenAnythingButItsOneCommitOnPackageFiles_WhenJudged_ThenAndyMergesIt", () => {

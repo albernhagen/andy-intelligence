@@ -1,6 +1,5 @@
 import {
   PACKAGES_LOCKFILE,
-  type ChangedFile,
   type ChangedPatch,
   type HeadCheck,
   type Listing,
@@ -13,6 +12,7 @@ import {
 } from "@andy/contracts";
 import { isImproveBranch } from "./improve-prs";
 import { isPackagesBranch } from "./packages-prs";
+import { packagesReviewed } from "./packages-review";
 import { isOwnerTicketFor } from "./pr-owner-tickets";
 import { unownedKind } from "./unowned-kind";
 import { isNewer, manifestBumps, versionNumbers } from "./unowned-prs-supersede";
@@ -32,7 +32,8 @@ import { isNewer, manifestBumps, versionNumbers } from "./unowned-prs-supersede"
  *
  * A packages PR (`packages/` branch, AI-1435, ADR-0706) merges on its own only as the App opened
  * it: one commit, on package.json files and the lockfile alone, with dependency review and the
- * security review both finished and green rather than skipped or missing (`packagesMergeMiss`).
+ * security review both finished and green rather than skipped or missing, and that review's
+ * comment naming every added package as looked up (`packagesMergeMiss`).
  *
  * An Improve PR (`improve/` branch, ADR-0535) never merges on its own.
  *
@@ -98,13 +99,14 @@ const PACKAGES_CHECKS = [
 /**
  * Why a packages PR (AI-1435) is Andy's to merge; null when it may merge on its own. No person
  * reads the new packages, so dependency review and the security review must both have run and
- * passed on this very head; a skipped or missing one doesn't count. What the files hold was checked before the App committed them (`checkPackagesFiles`), and a second
- * commit would be something else.
+ * passed on this very head, and the review must have looked up each package; a skipped or missing
+ * one doesn't count. What the files hold was checked before the App committed them
+ * (`checkPackagesFiles`), and a second commit would be something else.
  */
-function packagesMergeMiss({ commits, files, checks }: UnownedFacts): string | null {
+function packagesMergeMiss({ commits, files, checks, review }: UnownedFacts): string | null {
   if (commits.items.length !== 1) return "a packages PR has more than its one commit";
   if (!files?.complete || files.items.length === 0) return "its changed files couldn't all be read";
-  const allowed = (f: ChangedFile) =>
+  const allowed = (f: ChangedPatch) =>
     !f.previousPath && (f.path === PACKAGES_LOCKFILE || basename(f.path) === "package.json");
   if (!files.items.every(allowed))
     return "it changes files other than package.json and the lockfile";
@@ -112,7 +114,10 @@ function packagesMergeMiss({ commits, files, checks }: UnownedFacts): string | n
     const runs = (checks?.items ?? []).filter((c) => c.name === name);
     return runs.length === 0 || runs.some((c) => c.conclusion !== "success");
   });
-  return missing ? `${missing.what} hasn't passed on it` : null;
+  if (missing) return `${missing.what} hasn't passed on it`;
+  return packagesReviewed(files.items, review)
+    ? null
+    : "the security review didn't look up every package it adds";
 }
 
 /** What the merge needs to know about an owned unowned PR beyond the usual verdict. */
@@ -122,9 +127,10 @@ export interface UnownedFacts {
   commits: Listing<PullRequestCommit>;
   /** Its changed files with patches; read for a Dependabot PR only, else null. */
   patches: Listing<ChangedPatch> | null;
-  /** Its changed files and head checks; read for a packages PR only (AI-1435), else absent. */
-  files?: Listing<ChangedFile> | null;
+  /** For a packages PR only (AI-1435): its files, head checks and security review comment. */
+  files?: Listing<ChangedPatch> | null;
   checks?: Listing<HeadCheck>;
+  review?: { headSha: string; comment: string | null };
   /** AI-1266: the ticket the PR names, when the merger read it as Done or Cancelled. */
   closedKey?: string | null;
 }
