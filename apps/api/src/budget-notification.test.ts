@@ -19,7 +19,7 @@ function push(status: object, publishTime = "2026-12-29T08:12:00.000Z") {
       messageId: "1",
       publishTime,
     },
-    subscription: "projects/p/subscriptions/budget-notifications-to-api",
+    subscription: "projects/p/subscriptions/budget-status-to-api",
   };
 }
 

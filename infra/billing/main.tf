@@ -93,12 +93,17 @@ resource "google_billing_budget" "control_plane" {
 }
 
 # ── Budget status topic (AI-1351) ─────────────────────────────────────────────
-# Always on. infra/control-plane owns the topic `budget-notifications` and the Pub/Sub API, and
+# Always on. infra/control-plane owns the topic `budget-status` and the Pub/Sub API, and
 # pushes it to the API (hosting cost on Insights → Spend); the opt-in kill switch
 # (kill-switch.tf) also triggers on it.
 locals {
-  budget_topic = "projects/${var.project_id}/topics/budget-notifications"
+  budget_topic = "projects/${var.project_id}/topics/budget-status"
 }
+
+# Before AI-1351 the kill switch owned a topic `budget-notifications` here (count = 1 when on).
+# The budget and the trigger now use `budget-status` from infra/control-plane, so with the
+# switch on this root deletes the old topic (the trigger moves first) and drops Pub/Sub from
+# its APIs (disable_on_destroy = false: the API stays on). Both are approval-lane changes.
 
 # Cloud Billing publishes budget status as this Google-managed identity. The grant lives here,
 # not with the topic: an access change sends this root to terraform-apply.yml's approval lane,
