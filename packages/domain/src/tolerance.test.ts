@@ -340,6 +340,11 @@ describe("answerHold: live MEDI wordings (AI-1410)", () => {
       ["Has PR #5 merged, and did the nightly job start after it merged?", "Build this after it"],
       ["Has PR #5 merged? Since then has the October data been backfilled?", "Build this after it"],
       [
+        "Has PR #5 merged? Since Tuesday has the October data been backfilled?",
+        "Build this after it",
+      ],
+      ["Has PR #5 merged, as well as the October backfill?", "Build this after it"],
+      [
         "Has PR #5 merged? Since then hasn't the October data been backfilled?",
         "Build this after it",
       ],
@@ -365,7 +370,7 @@ describe("answerHold: live MEDI wordings (AI-1410)", () => {
     ] as const) {
       expect(answerHold("facts", q(text, answer), answer, open)).not.toBeNull();
       if (
-        !/backfilled|which database|data loaded|rows get loaded|already hold|rows load|October data|data loaded|card hold|nightly job|2025 rows after|Since then/.test(
+        !/backfilled|which database|data loaded|rows get loaded|already hold|rows load|October data|data loaded|card hold|nightly job|2025 rows after|Since Tuesday|October backfill|Since then/.test(
           text,
         )
       )

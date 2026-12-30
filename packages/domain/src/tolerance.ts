@@ -283,29 +283,35 @@ const WORK_WAITS = new RegExp(
   String.raw`^\W*(?:(?:and|or|but)\s+)?(?:(?:should|must|can|could|would|will)\s+)?${WORK}\s+(?:be\s+)?(?:wait|hold|block|pause|start|buil[dt])\w*(?:\s+off)?\s+(?:for|on|until|till|after|once|when)\s+${MERGING}(?:\s+(?:has\s+|is\s+)?(?:to\s+)?merge[sd]?)?\W*$`,
   "i",
 );
-/** A clause that only explains why ("since its package isn't on main yet", "given that …"). */
-const EXPLAINS = /^\W*(?:since|given(?:\s+that)?|because|as|now\s+that)\b/i;
 /**
- * An explanation that is really a question, told by word order (PR 1308 review): an auxiliary,
- * negated or not, right after the opener ("since when does …", "since then hasn't …"). "since its
- * package and ADR-0181 are not on main yet" is a statement.
+ * A reason that only says where the code is or that the PR is open (PR 1308 reviews): "since its
+ * package and ADR-0181 aren't on main yet", "given that PR #628 is still open". Only these
+ * statements are exempt, and only after a comma in the sentence that asks; any other clause or
+ * sentence is a second ask.
  */
-const ASKS_INSIDE =
-  /^\W*(?:since|given(?:\s+that)?|because|as|now\s+that)\s+(?:(?:then|when|now|so)\s+)?(?:has|have|had|is|are|was|were|does|do|did|can|could|should|will|would|may|might|must)(?:n['’]t)?\b/i;
+const REASON = new RegExp(
+  String.raw`^\W*(?:since|given\s+that|because|now\s+that)\s+(?:[\w-]+\s+){0,8}?(?:(?:is|are|was|were)(?:\s+not|n['’]t)?\s+(?:yet\s+)?(?:on|in)\s+(?:the\s+)?(?:main|master|default\s+branch)(?:\s+yet)?|(?:${PR_NAMED}|it)\s+is\s+still\s+open)\W*$`,
+  "i",
+);
 /**
  * Anything besides the PR's state (PR 1308 reviews), turned around: on the PR-state path every
- * question clause must ask or state the PR's state, ask whether the work waits for a merge, or only explain why.
- * Any other clause (another yes/no ask in any wording) holds it.
+ * question clause must ask or state the PR's state, ask whether the work waits for a merge, or be
+ * a reason clause after a comma. Anything else holds it.
  */
 const secondAsk = (question: string): boolean =>
   question
-    .split(/[,;?.!\n]+/)
-    .filter((c) => /\w/.test(c))
-    .some(
-      (c) =>
-        !STATE_CLAUSE.test(c) &&
-        !(WORK_WAITS.test(c) && /merg/i.test(c)) &&
-        !(EXPLAINS.test(c) && !ASKS_INSIDE.test(c)),
+    .split(/[?.!\n]+/)
+    .filter((sentence) => /\w/.test(sentence))
+    .some((sentence) =>
+      sentence
+        .split(/[,;]+/)
+        .filter((c) => /\w/.test(c))
+        .some(
+          (c, i) =>
+            !STATE_CLAUSE.test(c) &&
+            !(WORK_WAITS.test(c) && /merg/i.test(c)) &&
+            !(i > 0 && REASON.test(c)),
+        ),
     );
 
 /**
