@@ -289,3 +289,101 @@ describe("needsYouAction for a failed task (AI-533)", () => {
     });
   });
 });
+
+describe("a failed fix task (AI-1390)", () => {
+  const PR = "https://github.com/o/r/pull/7";
+  const LOG = "https://github.com/o/r/actions/runs/1";
+  // An order to start, not "starting it again won't help".
+  const RESTART = /\bstart (the fix task|it|the task) again/i;
+  const advise = (over: Partial<RunNeedsYouReason>) =>
+    needsYouAdvice({ needsAttention: true, needsYouReason: reason({ step: "fix", ...over }) })!;
+  const failures = FailureCause.options.flatMap((cause) =>
+    [false, true].map((platform) => ({ cause, evidence: "the line", platform })),
+  );
+
+  it("GivenEveryCauseAndKind_WhenAdvised_ThenNoNextStepSaysToStartTheFixTaskAgain", () => {
+    for (const failure of [null, ...failures]) {
+      for (const kind of Object.keys(RUN_RESTART) as RunNeedsYouReason["kind"][]) {
+        const { nextStep } = advise({ kind, failure });
+        expect(nextStep, `${kind} ${failure?.cause} ${failure?.platform}`).not.toMatch(RESTART);
+        expect(nextStep).not.toBe("");
+      }
+    }
+  });
+
+  it.each([
+    ["checks_failed", /failing check .* fix it on the PR/],
+    ["quota", /usage limit .* finish the fix on the PR/],
+    ["turn_limit", /didn't fit .* finish it on the PR/],
+    ["timeout", /where it stalled, then finish the fix on the PR/],
+    ["result_rejected", /why, then finish the fix on the PR/],
+    ["unknown", /then finish the fix on the PR/],
+  ] as const)("GivenCause_%s_WhenAdvised_ThenItsOwnNextStep", (cause, words) => {
+    expect(advise({ failure: { cause, evidence: "x", platform: false } }).nextStep).toMatch(words);
+  });
+
+  it.each(FailureCause.options)(
+    "GivenAPlatformCause_%s_WhenAdvised_ThenPlatformWordsNotThePrOrABuild",
+    (cause) => {
+      const { nextStep } = advise({ failure: { cause, evidence: "x", platform: true } });
+      expect(nextStep).toMatch(/^Not your ticket's fault: .* Have the platform fix it files/);
+      expect(nextStep).not.toMatch(/finish|on the PR|start the build/i);
+      expect(nextStep).not.toMatch(RESTART);
+    },
+  );
+
+  it.each([
+    ["executor_limit", /hit a platform limit/],
+    ["sandbox_blocked", /sandbox blocked a host, path or permission/],
+    ["setup_failed", /first red step/],
+    ["quota", /the platform needs a fix/],
+  ] as const)("GivenAPlatformCause_%s_WhenAdvised_ThenItSaysWhatFailed", (cause, words) => {
+    expect(advise({ failure: { cause, evidence: "x", platform: true } }).nextStep).toMatch(words);
+  });
+
+  it("GivenAProtectedPathRefusal_WhenAdvised_ThenAndyMakesThatChangeOnThePr", () => {
+    const failure = {
+      cause: "result_rejected" as const,
+      evidence: ".github/workflows/ci.yml: protected (.github/**)",
+      platform: false,
+    };
+    expect(advise({ failure }).nextStep).toMatch(/protected-path change on the PR yourself/);
+  });
+
+  it("GivenAFixRun_WhenStored_ThenItsPrLinkIsKept", () => {
+    const run = (step: Run["step"], pullRequest: string) =>
+      ({
+        id: "run-1",
+        step,
+        links: {},
+        fixRun: { pullRequest, number: 7, checks: [], reason: null },
+      }) as unknown as Parameters<typeof needsYouReasonOf>[0];
+    const stored = (r: ReturnType<typeof run>) =>
+      needsYouReasonOf(r, "task_failed", "why", new Date(AT));
+    expect(stored(run("fix", PR)).pullRequest).toBe(PR);
+    expect(stored(run("fix", "http://github.com/o/r/pull/7")).pullRequest).toBeUndefined();
+    expect(stored(run("build", PR)).pullRequest).toBeUndefined();
+  });
+
+  it("GivenAKnownPr_WhenActed_ThenThePrLeadsAndTheTaskLogStaysALink", () => {
+    const advice = advise({ pullRequest: PR });
+    expect(needsYouAction(advice, null)).toEqual({ kind: "link", label: "Open PR #7", url: PR });
+    expect(needsYouLinks(advice, null)).toEqual([
+      { label: "Open PR #7", url: PR },
+      { label: "Task log", url: LOG },
+    ]);
+  });
+
+  it("GivenAPlatformFailure_WhenActed_ThenThePlatformFixStillLeadsAndThePrIsALink", () => {
+    const advice = advise({ kind: "platform_failed", pullRequest: PR });
+    expect(needsYouAction(advice, null)).toMatchObject({ kind: "platform_fix" });
+    expect(needsYouLinks(advice, null)).toContainEqual({ label: "Open PR #7", url: PR });
+  });
+
+  it("GivenAReasonStoredWithoutAPrLink_WhenAdvised_ThenANextStepAndTheTaskLog", () => {
+    const advice = advise({});
+    expect(advice.nextStep).toBe("Check the task log, then finish the fix on the PR.");
+    expect(needsYouAction(advice, null)).toMatchObject({ kind: "task", runId: "run-1" });
+    expect(needsYouLinks(advice, null)).toEqual([{ label: "Task log", url: LOG }]);
+  });
+});

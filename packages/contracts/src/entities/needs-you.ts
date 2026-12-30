@@ -71,6 +71,8 @@ export const RunNeedsYouReason = z.object({
   at: Timestamp,
   /** Why it failed (AI-653); absent on reasons stored before it. */
   failure: RunFailure.nullish(),
+  /** A fix task's PR (AI-1390): absent for other steps and on reasons stored before it. */
+  pullRequest: z.url().nullish(),
 });
 export type RunNeedsYouReason = z.infer<typeof RunNeedsYouReason>;
 

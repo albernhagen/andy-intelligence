@@ -10,6 +10,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AUTOPILOT_LIMITS, Autopilot, actionsInLastDay } from "./autopilot";
 import {
   AutopilotAnswers,
+  PR_LOOKUPS_PER_PASS,
+  type PrStateReader,
   answerItems,
   answersChoice,
   answersContext,
@@ -286,6 +288,25 @@ describe("Why you", () => {
     );
   });
 
+  it("GivenAQuestionNamingAPr_WhenAsked_ThenItNeverSaysNextPass (AI-1431)", () => {
+    // "Why you" reads no PR states, so it can't promise what a closed PR would stop.
+    const item = {
+      type: "ticket" as const,
+      ticket: flaggedTicket({ refineAssumptions: [] }),
+      openQuestions: 1,
+      questions: [
+        {
+          ...question("direction"),
+          text: "Should this ticket wait until PR #628 merges, given the code is not on main yet?",
+          recommendation: { answer: "Wait for PR #628 to merge", reason: "Order." },
+        },
+      ],
+    };
+    expect(whyYouReason(item, whyContext(true, log, NOW, true, TOLERANCE_DEFAULT))).toBe(
+      "facts_needed",
+    );
+  });
+
   it("GivenNoToleranceOrNoQuestionList_WhenAsked_ThenTheOldLineStands", () => {
     const item = { type: "ticket" as const, ticket: flaggedTicket(), openQuestions: 1 };
     expect(whyYouReason(item, whyContext(true, log, NOW))).toBe("answer_needed");
@@ -353,7 +374,7 @@ describe("AutopilotAnswers", () => {
       store,
       tickets,
       runs as unknown as ConstructorParameters<typeof AutopilotAnswers>[3],
-      now,
+      { now },
     );
     autopilot = new Autopilot(
       tracker,
@@ -471,6 +492,125 @@ describe("AutopilotAnswers", () => {
   it("GivenASpendHeldQuestion_WhenPassed_ThenItWaitsForAndy", async () => {
     await setUp({ refineAssumptions: [held({ cost: "spend" })] });
     expect(await answers.pass("ai")).toEqual([]);
+    expect((await read()).refineAssumptions[0]?.status).toBe("assumed");
+  });
+
+  it("GivenAQuestionAboutAPrsState_WhenPassed_ThenItReadsThePrAndTakesTheAnswerOnlyWhenOpen (AI-1431)", async () => {
+    const prHeld = held({
+      cost: "facts",
+      question:
+        "Has PR #628 (MEDI-355: the water-factor job) merged or been dropped, since its waterfactor package and ADR-0181 aren't on main yet?",
+      recommendation: { answer: "PR #628 will merge; build this after it", reason: "Likely." },
+    });
+    const withReader = (state: "open" | "closed" | null) => {
+      const reader = vi.fn(async () => state);
+      const a = new AutopilotAnswers(
+        tracker,
+        store,
+        tickets,
+        runs as unknown as ConstructorParameters<typeof AutopilotAnswers>[3],
+        { now, prState: reader },
+      );
+      return { a, reader };
+    };
+
+    await setUp({ refineAssumptions: [prHeld] });
+    expect(await answers.pass("ai")).toEqual([]);
+    const closed = withReader("closed");
+    expect(await closed.a.pass("ai")).toEqual([]);
+    expect(closed.reader).toHaveBeenCalledWith("o/r", 628);
+    expect(await withReader(null).a.pass("ai")).toEqual([]);
+    expect((await read()).refineAssumptions[0]?.status).toBe("assumed");
+
+    const open = withReader("open");
+    const [action] = await open.a.pass("ai");
+    expect(action?.kind).toBe("accept_recommendation");
+    expect(open.reader).toHaveBeenCalledTimes(1);
+    expect((await read()).refineAssumptions[0]?.status).toBe("accepted");
+  });
+
+  it("GivenAPrReadThatFailsOrIsPastTheCap_WhenPassed_ThenTheQuestionWaits (AI-1431)", async () => {
+    const make = (reader: PrStateReader) =>
+      new AutopilotAnswers(
+        tracker,
+        store,
+        tickets,
+        runs as unknown as ConstructorParameters<typeof AutopilotAnswers>[3],
+        { now, prState: reader },
+      );
+    const wait = (question: string, answer: string) =>
+      held({ cost: "facts", question, recommendation: { answer, reason: "Order." } });
+
+    await setUp({
+      refineAssumptions: [
+        wait("Should this ticket wait until PR #628 merges?", "Wait for PR #628 to merge"),
+      ],
+    });
+    const throwing = vi.fn(async () => {
+      throw new Error("502");
+    });
+    expect(await make(throwing).pass("ai")).toEqual([]);
+    expect(throwing).toHaveBeenCalledTimes(1);
+
+    const many = Array.from({ length: PR_LOOKUPS_PER_PASS + 1 }, (_, i) => `PR #${i + 1}`);
+    await setUp({
+      refineAssumptions: [
+        wait(`Should this ticket wait until ${many.join(" and ")} merge?`, "Wait for them"),
+      ],
+    });
+    const open = vi.fn(async () => "open" as const);
+    expect(await make(open).pass("ai")).toEqual([]);
+    expect(open).toHaveBeenCalledTimes(PR_LOOKUPS_PER_PASS);
+    expect((await read()).refineAssumptions[0]?.status).toBe("assumed");
+  });
+
+  it("GivenAQuestionHeldWhateverThePrsState_WhenPassed_ThenNoReadIsSpent (AI-1431)", async () => {
+    await setUp({
+      refineAssumptions: [
+        held({
+          cost: "spend",
+          question: "Should this ticket wait until PR #628 merges?",
+          recommendation: { answer: "Wait for PR #628 to merge", reason: "Order." },
+        }),
+      ],
+    });
+    const reader = vi.fn(async () => "open" as const);
+    const a = new AutopilotAnswers(
+      tracker,
+      store,
+      tickets,
+      runs as unknown as ConstructorParameters<typeof AutopilotAnswers>[3],
+      { now, prState: reader },
+    );
+    expect(await a.pass("ai")).toEqual([]);
+    expect(reader).not.toHaveBeenCalled();
+  });
+
+  it("GivenAProjectWithSeveralRepos_WhenPassed_ThenNoPrIsReadAndTheQuestionWaits (AI-1431)", async () => {
+    await setUp({
+      refineAssumptions: [
+        held({
+          cost: "facts",
+          question: "Has PR #628 merged or been dropped?",
+          recommendation: {
+            answer: "PR #628 will merge; build this after it",
+            reason: "Likely.",
+          },
+        }),
+      ],
+    });
+    const project = (await tracker.getProject("ai"))!;
+    vi.spyOn(tracker, "getProject").mockResolvedValue({ ...project, repos: ["o/r", "o/other"] });
+    const reader = vi.fn(async () => "open" as const);
+    const a = new AutopilotAnswers(
+      tracker,
+      store,
+      tickets,
+      runs as unknown as ConstructorParameters<typeof AutopilotAnswers>[3],
+      { now, prState: reader },
+    );
+    expect(await a.pass("ai")).toEqual([]);
+    expect(reader).not.toHaveBeenCalled();
     expect((await read()).refineAssumptions[0]?.status).toBe("assumed");
   });
 
