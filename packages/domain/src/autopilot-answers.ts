@@ -52,6 +52,11 @@ export interface AnswerItem {
   cost: GapCost | null;
   /** The recommended answer; null: none to take. */
   answer: string | null;
+  /**
+   * AI-1410: true when the recommended answer is a build hand-off option that only closes the
+   * ticket (ADR-0570 `effect: close`). Closing starts no paid run, so an unrated one may be taken.
+   */
+  closesOnly?: boolean;
 }
 
 /** A ticket as far as the rule reads it (the inbox's "Why you" passes the same shape). */
@@ -63,7 +68,7 @@ export type AnswersTicket = Pick<
 
 /** An open question as far as the rule reads it. */
 export type AnswersQuestion = Pick<Question, "id" | "text" | "suggestedAnswer"> &
-  Partial<Pick<Question, "cost" | "recommendation">>;
+  Partial<Pick<Question, "cost" | "recommendation" | "choices">>;
 
 /**
  * The answers Autopilot could take on the ticket: its open questions, then its held questions.
@@ -75,13 +80,18 @@ export function answerItems(
   open: readonly AnswersQuestion[],
 ): AnswerItem[] {
   const assumptions = ticket.refineAssumptions ?? [];
-  const asked = open.map<AnswerItem>((q) => ({
-    kind: "question",
-    id: q.id,
-    question: q.text,
-    cost: q.cost ?? assumptions.find((a) => a.questionId === q.id)?.cost ?? null,
-    answer: q.recommendation?.answer ?? q.suggestedAnswer ?? null,
-  }));
+  const asked = open.map<AnswerItem>((q) => {
+    const answer = q.recommendation?.answer ?? q.suggestedAnswer ?? null;
+    const chosen = q.choices?.find((c) => c.label === answer);
+    return {
+      kind: "question",
+      id: q.id,
+      question: q.text,
+      cost: q.cost ?? assumptions.find((a) => a.questionId === q.id)?.cost ?? null,
+      answer,
+      ...(chosen?.effect === "close" ? { closesOnly: true } : {}),
+    };
+  });
   const held = heldGaps(ticket).map<AnswerItem>((a) => ({
     kind: "held",
     id: a.id,
@@ -99,7 +109,10 @@ const heldAnswer = (a: Pick<Assumption, "text" | "recommendation">): string =>
 /** Why one item waits for Andy; null: Autopilot may take its recommended answer. */
 export function itemHold(item: AnswerItem): AutopilotAskReason | null {
   if (!item.answer) return "no_recommendation";
-  return answerHold(item.cost, `${item.question}\n${item.answer}`, item.answer);
+  // AI-1410: an unrated hand-off decision whose recommendation only closes its ticket is judged
+  // as reversible (the keyword guards still read it); one that builds still waits (ADR-0570).
+  const cost = item.cost ?? (item.closesOnly ? "reversible" : null);
+  return answerHold(cost, `${item.question}\n${item.answer}`, item.answer);
 }
 
 export interface AnswersContext extends AutopilotContext {

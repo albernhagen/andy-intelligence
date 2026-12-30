@@ -20,7 +20,7 @@ export function toleranceOf(project: Partial<Pick<Project, "autoBuildMaxSize">>)
 
 /**
  * Costs whose recommendation Autopilot never takes (AI-1364; Andy, Dec 22: "Accept all, and
- * automate it"): `spend` (money) and `trust` (access, credentials, security, or text that tries
+ * automate it"): `spend` (money, unless `smallSpend`, AI-1410) and `trust` (access, credentials, security, or text that tries
  * to steer the agent). `reversible`, `direction` and `scope` answers are taken; `facts` waits
  * apart, as `facts_needed`.
  */
@@ -51,11 +51,26 @@ const MERGES = String.raw`(?:to\s+merge|merges|(?:has\s+|have\s+|is\s+|are\s+|be
 const ENDS = String.raw`(?:\s+(?:first|before)\b|(?=\s*(?:[?.,;:)\n]|$)))`;
 /** One character of the text between key and merge word; no other merge word may sit there. */
 const SPAN = String.raw`(?:(?!merg)[^?.\n])`;
+/**
+ * What merges in an ordering phrase without a ticket key (AI-1410): a PR number, a pronoun, or
+ * "that PR", "the score-store tickets". No free text between it and the merge word, so "wait for
+ * it, then be allowed to merge" still holds.
+ */
+const REF = String.raw`(?:${KEY}|PR\s*#?\d+|#\d+|it|they|those|these|(?:the|that|this|those|these|its|their)\s+(?:(?!merg)[\w/#-]+\s+){0,3}?(?:PRs?|pull\s+requests?|tickets?|blockers?|ones))`;
+/** A bracketed description after the reference, as live questions write: "MEDI-338 (the terrain factor)". */
+const PAREN = String.raw`(?:\s*\((?:(?!merg)[^)]){0,120}\))?`;
+/** Also ends at "and", as in "wait for MEDI-338 to merge and reuse its factor" (AI-1410). */
+const ENDS_AND = String.raw`(?:${ENDS}|\s+and\b)`;
 const ORDERING = new RegExp(
   [
     String.raw`\b(?:wait|block|hold)\w*\s+(?:for|on|until)\s+${KEY}\b${SPAN}{0,100}?\b${MERGES}${ENDS}`,
     String.raw`\b(?:until|once|after)\s+${KEY}\b${SPAN}{0,100}?\b${MERGES}${ENDS}`,
-    String.raw`\b${KEY}(?:\s*\((?:(?!merg)[^)]){0,120}\))?\s+(?:must\s+)?${MERGES}${ENDS}`,
+    String.raw`\b${KEY}${PAREN}\s+(?:must\s+)?${MERGES}${ENDS}`,
+    // AI-1410: "wait for it to merge", "once PR #545 (…) has merged", "before it merges".
+    String.raw`\b(?:wait|block|hold)\w*\s+(?:for|on|until)\s+${REF}\b${PAREN}\s+${MERGES}${ENDS_AND}`,
+    String.raw`\b(?:until|once|after|before)\s+${REF}\b${PAREN}\s+${MERGES}${ENDS_AND}`,
+    // AI-1410: "must they merge first?"
+    String.raw`\b(?:must|should|do|does|will)\s+${REF}\b${PAREN}\s+merge${ENDS}`,
   ].join("|"),
   "gi",
 );
@@ -91,6 +106,30 @@ const ASKS_ANDY = [
   ),
 ];
 
+/**
+ * A small spend (AI-1410; Andy's platform budget is about $20 a month): a `spend` question whose
+ * recommended answer stays inside a cap or free tier, or costs at most $1. Every dollar figure in
+ * it must be $1 or less, nothing may name a paid plan, upgrade or new account, and it must show
+ * the spend is small: a dollar figure, a free tier or allowance, or an answer that caps or skips
+ * the spend ("300 a day", "Cap at 10 a run", "Guard test only, no email change").
+ */
+const SMALL_DOLLARS = 1;
+const DOLLARS = /\$\s?(\d[\d,]*(?:\.\d+)?)/g;
+const BIG_SPEND =
+  /\b(?:paid\s+(?:plans?|tiers?|use|versions?|accounts?|seats?)|upgrade\w*|subscriptions?|credit\s+cards?|billing\s+accounts?|new\s+accounts?|per\s+seat)\b/i;
+const FREE_TIER = /\bfree\s+(?:tier|allowance|quota|plan|usage|limit)\w*/i;
+const CAPS_SPEND =
+  /\b(?:cap(?:s|ped)?|limit(?:s|ed)?\s+(?:to|at)|at\s+most|no\s+more\s+than|only|no\s+[\w-]+(?:\s+[\w-]+)?\s+change|leave\s+\w+\s+alone)\b|^\W*\d[\d,]*\s+(?:a|per)\s+(?:day|run|week|month|hour)\b/i;
+/** The spend words a small spend may use; `paid` and `billing` still hold it. */
+const SPEND_WORDS = /\b(?:spend\w*|budgets?|costs?|pric\w*)\b/gi;
+
+export function smallSpend(text: string, answer: string): boolean {
+  if (BIG_SPEND.test(text)) return false;
+  const dollars = [...text.matchAll(DOLLARS)].map((m) => Number((m[1] ?? "").replace(/,/g, "")));
+  if (dollars.some((d) => !(d <= SMALL_DOLLARS))) return false;
+  return dollars.length > 0 || FREE_TIER.test(text) || CAPS_SPEND.test(answer);
+}
+
 export type AnswerHold = Extract<
   AutopilotAskReason,
   "costly_answer" | "no_cost_rating" | "sensitive_answer" | "facts_needed"
@@ -105,10 +144,12 @@ export type AnswerHold = Extract<
 export function answerHold(cost: GapCost | null, text = "", answer = ""): AnswerHold | null {
   if (cost === null) return "no_cost_rating";
   if (cost === "facts" || ASKS_ANDY.some((r) => r.test(answer))) return "facts_needed";
-  if (ANDYS_COSTS.has(cost)) return "costly_answer";
+  const small = cost === "spend" && smallSpend(text, answer);
+  if (ANDYS_COSTS.has(cost) && !small) return "costly_answer";
+  const read = small ? text.replace(SPEND_WORDS, " ") : text;
   const held =
-    MERGE_RULES.test(text) ||
-    SENSITIVE.test(text.replace(ORDERING, (m) => m.replace(/merg\w*/gi, " ")));
+    MERGE_RULES.test(read) ||
+    SENSITIVE.test(read.replace(ORDERING, (m) => m.replace(/merg\w*/gi, " ")));
   return held ? "sensitive_answer" : null;
 }
 
