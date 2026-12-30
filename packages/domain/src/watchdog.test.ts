@@ -216,6 +216,41 @@ describe("RunService watchdog", () => {
     expect(await lastComment()).toContain("plan tasks were removed, so start the build instead");
   });
 
+  it("GivenAFixTask_WhenItAndItsRetryFail_ThenTheTicketPointsAtThePrNotAnotherStart", async () => {
+    // AI-1390: nobody can start a fix task by hand. AI-1391: the first failure gets one more fix.
+    const url = `${REPO.url}/pull/7`;
+    const first = await service.start(projectId, ticketId, "refine");
+    const fixRun = {
+      buildRunId: null,
+      pullRequest: url,
+      number: 7,
+      branch: "claude/x",
+      headSha: "a".repeat(40),
+      checks: ["ci"],
+      outcome: null,
+      pushedSha: null,
+      reason: null,
+    };
+    await runs.update(first.id, { step: "fix", fixRun } as never, ["queued"]);
+    finishWorkflow("1", "failure");
+    now = AFTER_DEADLINE;
+    expect(await service.checkDeadline(first.id)).toBe("retried");
+    expect((await ticket()).needsAttention).toBe(false);
+
+    const second = await service.start(projectId, ticketId, "refine");
+    const retried = { ...fixRun, afterNoPush: first.id };
+    await runs.update(second.id, { step: "fix", fixRun: retried } as never, ["queued"]);
+    finishWorkflow("2", "failure");
+    now = new Date(second.deadline!);
+    expect(await service.checkDeadline(second.id)).toBe("flagged");
+    expect(await lastComment()).toMatch(/Check the task log, then finish the fix on the PR\.$/);
+    expect(needsYouAction(needsYouAdvice(await ticket())!, null)).toEqual({
+      kind: "link",
+      label: "Open PR #7",
+      url,
+    });
+  });
+
   it("GivenAWorkflowStillRunningAtItsDeadline_WhenTheCheckArrives_ThenItIsStoppedAndRetried", async () => {
     const run = await service.start(projectId, ticketId, "refine");
     workflow("1").run = { ...workflow("1").run, status: "in_progress" };

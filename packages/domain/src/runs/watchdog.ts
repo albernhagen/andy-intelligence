@@ -274,7 +274,9 @@ export abstract class RunWatchdog extends RunSecondRoutes {
       ? "The platform failed before the agent ran: starting it again won't help until that is fixed"
       : run.failure?.platform
         ? `The platform is at fault (${FAILURE_CAUSE_LABEL[run.failure.cause].toLowerCase()}): starting it again won't help until that is fixed`
-        : "Check the task log, then start it again";
+        : run.step === "fix"
+          ? "Check the task log, then finish the fix on the PR"
+          : "Check the task log, then start it again";
     await this.flagNeedsYou(run, `${why} (${run.id}). ${next}`, stored);
     return "flagged";
   }
