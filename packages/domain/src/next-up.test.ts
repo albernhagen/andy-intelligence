@@ -29,7 +29,7 @@ const ticket = (n: number, over: Partial<Ticket> = {}): Ticket =>
     archived: false,
     needsAttention: false,
     blockedBy: [],
-    touches: [`areas/${n}/*.ts`],
+    touches: [`areas/${n}/x*.ts`],
     overrides: {},
     parentId: null,
     milestoneId: null,
@@ -148,11 +148,11 @@ describe("nextUp", () => {
   });
 
   it("GivenTouchesOverlapARunInFlight_WhenDryRun_ThenSkippedNamingTheBuildingTicket", () => {
-    const building = ticket(1, { stage: "in_progress", touches: ["apps/web/**/*.ts"] });
+    const building = ticket(1, { stage: "in_progress", touches: ["apps/web/**/x*.ts"] });
     const r = nextUp(
       input({
         tickets: [building, ticket(2, { touches: ["apps/web/src/x.ts"] })],
-        activeRuns: [run("t1", { touches: ["apps/web/**/*.ts"] })],
+        activeRuns: [run("t1", { touches: ["apps/web/**/x*.ts"] })],
       }),
     );
     expect(r.items[0]).toMatchObject({
@@ -165,7 +165,7 @@ describe("nextUp", () => {
   it("GivenTwoReadyTicketsThatOverlap_WhenDryRun_ThenTheSecondWaitsOnTheFirst", () => {
     const r = nextUp(
       input({
-        tickets: [ticket(1, { touches: ["docs/**/*.md"] }), ticket(2, { touches: ["docs/a.md"] })],
+        tickets: [ticket(1, { touches: ["docs/**/a*.md"] }), ticket(2, { touches: ["docs/a.md"] })],
       }),
     );
     expect(statuses(r)).toEqual(["AI-1 starts_now", "AI-2 skipped"]);
