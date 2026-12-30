@@ -287,8 +287,8 @@ describe("the review workflows' turn limit (AI-1446)", () => {
     "GivenThe_%s_Workflow_WhenRead_ThenTheFinishStepIsToldTheAgentsOwnLimit",
     (role) => {
       const text = readFileSync(join(ROOT, `.github/workflows/${role}-review.yml`), "utf8");
-      expect(/--max-turns (\d+)/.exec(text)?.[1]).toBe("40");
-      expect(/max-turns: "(\d+)"/.exec(text)?.[1]).toBe("40");
+      expect(/--max-turns (\d+)/.exec(text)?.[1]).toBe("100");
+      expect(/max-turns: "(\d+)"/.exec(text)?.[1]).toBe("100");
     },
   );
 });
