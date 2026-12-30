@@ -586,6 +586,34 @@ describe("AutopilotAnswers", () => {
     expect(reader).not.toHaveBeenCalled();
   });
 
+  it("GivenAProjectWithSeveralRepos_WhenPassed_ThenNoPrIsReadAndTheQuestionWaits (AI-1431)", async () => {
+    await setUp({
+      refineAssumptions: [
+        held({
+          cost: "facts",
+          question: "Has PR #628 merged or been dropped?",
+          recommendation: {
+            answer: "PR #628 will merge; build this after it",
+            reason: "Likely.",
+          },
+        }),
+      ],
+    });
+    const project = (await tracker.getProject("ai"))!;
+    vi.spyOn(tracker, "getProject").mockResolvedValue({ ...project, repos: ["o/r", "o/other"] });
+    const reader = vi.fn(async () => "open" as const);
+    const a = new AutopilotAnswers(
+      tracker,
+      store,
+      tickets,
+      runs as unknown as ConstructorParameters<typeof AutopilotAnswers>[3],
+      { now, prState: reader },
+    );
+    expect(await a.pass("ai")).toEqual([]);
+    expect(reader).not.toHaveBeenCalled();
+    expect((await read()).refineAssumptions[0]?.status).toBe("assumed");
+  });
+
   it("GivenAutopilotOffOrPaused_WhenPassed_ThenNothingHappens", async () => {
     await setUp({ refineAssumptions: [held()] }, { autopilot: false });
     expect(await answers.pass("ai")).toEqual([]);

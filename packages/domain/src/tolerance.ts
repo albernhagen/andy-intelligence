@@ -276,9 +276,14 @@ const BUILDS_AFTER = new RegExp(
  * A clause about whether the work waits for the merge ("Should this wait until PR #628 merges"),
  * not one that only times something else by it ("backfilled after it merged"; PR 1308 review).
  */
-const WORK_WAITS = /\b(?:wait|hold|block|pause|start|build)\w*\b/i;
+const WORK_WAITS = new RegExp(
+  String.raw`^\W*(?:(?:and|or|but)\s+)?(?:(?:should|must|can|could|would|will|does|do)\s+)?(?:this(?:\s+ticket)?|the\s+ticket|it|${KEY})(?:\s*\([^)]*\))?\s+(?:(?:be\s+)?(?:wait|hold|block|pause|start|buil[dt])\w*)\b`,
+  "i",
+);
 /** A clause that only explains why ("since its package isn't on main yet", "given that …"). */
 const EXPLAINS = /^\W*(?:since|given(?:\s+that)?|because|as|now\s+that)\b/i;
+/** A question verb inside an explanation makes it an ask ("since when does the card …"). */
+const ASKS_INSIDE = /\b(?:has|have|is|are|does|do|did|was|were|can|could|should|will|would)\b/i;
 /**
  * Anything besides the PR's state (PR 1308 reviews), turned around: on the PR-state path every
  * question clause must ask or state the PR's state, ask whether the work waits for a merge, or only explain why.
@@ -289,7 +294,10 @@ const secondAsk = (question: string): boolean =>
     .split(/[,;?.!\n]+/)
     .filter((c) => /\w/.test(c))
     .some(
-      (c) => !STATE_CLAUSE.test(c) && !(WORK_WAITS.test(c) && /merg/i.test(c)) && !EXPLAINS.test(c),
+      (c) =>
+        !STATE_CLAUSE.test(c) &&
+        !(WORK_WAITS.test(c) && /merg/i.test(c)) &&
+        !(EXPLAINS.test(c) && !ASKS_INSIDE.test(c)),
     );
 
 /**
