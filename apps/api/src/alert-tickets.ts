@@ -134,6 +134,7 @@ export const publicRoutes: RouteModule = (app, s) => {
       ledger: cfg.ledger,
       tracker: s.tracker,
       tickets: s.service,
+      deployments: s.deps.deployments ?? null,
       now: s.now,
     }),
     now: s.now,

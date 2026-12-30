@@ -58,6 +58,21 @@ describe("AlertIdentity", () => {
 });
 
 describe("AlertIncident", () => {
+  it("GivenDocumentation_WhenParsed_ThenItsContentIsKept", () => {
+    const parsed = AlertIncident.parse({
+      incident: { policy_name: "p", state: "open", documentation: { content: "line" } },
+    });
+    expect(parsed.incident.documentation?.content).toBe("line");
+  });
+
+  it("GivenMalformedDocumentation_WhenParsed_ThenDroppedAndTheIncidentKept", () => {
+    const parsed = AlertIncident.safeParse({
+      incident: { policy_name: "p", state: "open", documentation: { content: 42 } },
+    });
+    expect(parsed.success).toBe(true);
+    expect(parsed.data?.incident.documentation).toBeNull();
+  });
+
   it("GivenAnUpperCaseState_WhenParsed_ThenLowerCased", () => {
     const parsed = AlertIncident.parse({ incident: { policy_name: "p", state: "OPEN" } });
     expect(parsed.incident.state).toBe("open");

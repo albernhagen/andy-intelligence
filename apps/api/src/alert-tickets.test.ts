@@ -71,6 +71,7 @@ describe("alert push endpoint", () => {
         ledger: new InMemoryAlertTicketLedger(),
         tracker,
         tickets: new TicketService(tracker, null, null, now),
+        deployments: null,
         now,
       }),
       now,
