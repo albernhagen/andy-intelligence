@@ -2,7 +2,6 @@ import { checkCommandLines } from "./check-commands";
 import {
   DEFAULT_CHECK_COMMANDS,
   PR_SYNC_EMPTY,
-  SYNC_STOP_OUTCOMES,
   type CodeHost,
   type PrSyncState,
   type Project,
@@ -31,6 +30,7 @@ import { repoOfPullRequestUrl } from "./pull-request-sweep";
 import { SyncFlags } from "./sync-flag-clearer";
 import { requestUpdateFromMain } from "./sync-update-request";
 import { noLongerConflicts } from "./sync-flags";
+import { firstSyncStopOn, isPlatformStop, syncStopHealed } from "./platform-stops";
 import { isNonSessionOwnerTicket } from "./pr-owner-tickets";
 
 /**
@@ -135,24 +135,24 @@ export const MAX_SESSION_LINK_READS_PER_TICK = 40;
  * ADR-0280). A stop on a head (conflict_unresolved, checks_failed) holds for 24 hours; then the
  * head gets one more sync, whatever its outcome, and after that none: a sync run on the head newer
  * than its first stop is that one retry. `runs` is newest first. A stop with no time holds.
+ * AI-1394 (ADR-0674): a first stop the platform caused (`isPlatformStop`) gets that retry as soon
+ * as `platformHealed` (the caller's `platformHealedFor` on it) says the platform works again.
  */
 export function syncsStoppedOn(
   runs: readonly Run[],
   ofPr: (record: SyncRunRecord) => boolean,
   headSha: string,
   now: Date,
+  platformHealed = false,
 ): boolean {
   const onHead = runs.filter(
     (r) => r.step === "sync" && r.syncRun?.headSha === headSha && ofPr(r.syncRun),
   );
-  const stops = onHead.filter((r) => {
-    const outcome = r.syncRun?.outcome;
-    return outcome != null && SYNC_STOP_OUTCOMES.includes(outcome);
-  });
-  const first = stops.at(-1);
+  const first = firstSyncStopOn(onHead, ofPr, headSha);
   if (!first) return false;
   // Newest first: anything before the first stop in the list started after it.
   if (onHead.indexOf(first) > 0) return true;
+  if (platformHealed && isPlatformStop(first)) return false;
   const at = Date.parse(first.endedAt ?? first.createdAt ?? "");
   return Number.isNaN(at) || now.getTime() - at < SYNC_RETRY_AFTER_MS;
 }
@@ -354,6 +354,17 @@ export class SyncRuns {
     }
   }
 
+  /** `syncsStoppedOn`, with AI-1394's early retry once the platform works again. */
+  private async stoppedOn(
+    runs: readonly Run[],
+    ofPr: (record: SyncRunRecord) => boolean,
+    headSha: string,
+  ): Promise<boolean> {
+    const now = this.now();
+    const healed = await syncStopHealed(this.runStore, runs, ofPr, headSha, now);
+    return syncsStoppedOn(runs, ofPr, headSha, now, healed);
+  }
+
   /**
    * One tick: for each open agent PR (at most `MAX_SYNC_PRS_PER_TICK`, least recently checked
    * first once there are more), asks the host whether its head lacks the default branch, then
@@ -412,7 +423,7 @@ export class SyncRuns {
       if (
         !pr ||
         !conflicts ||
-        (stoppedRuns && syncsStoppedOn(stoppedRuns, ofBuildRun(run.id), pr.headSha, now))
+        (stoppedRuns && (await this.stoppedOn(stoppedRuns, ofBuildRun(run.id), pr.headSha)))
       ) {
         // Closed, no conflict, or stopped on this head: nothing wanted.
         if (state.pendingSince || state.waiting || rotate) {
@@ -495,7 +506,7 @@ export class SyncRuns {
     }
     const ticketRuns = await this.runStore.listForTicket(project.id, ticket.id);
     const now = this.now();
-    if (syncsStoppedOn(ticketRuns, ofSessionPr(pr.url), pr.headSha, now)) return null;
+    if (await this.stoppedOn(ticketRuns, ofSessionPr(pr.url), pr.headSha)) return null;
     const verdict = maySync(project, {
       globalActive: (await this.runs.activeCounts(project.id)).global,
       quotaLevel,

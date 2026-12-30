@@ -20,6 +20,7 @@ import { stopCancelledBuild } from "./hand-cancel";
 import { needsYouReasonOf } from "../needs-you-reason";
 import { classifyFailure } from "../failure-cause";
 import { fixingSyncComment } from "./second-route";
+import { isPlatformStop, platformStopComment, retriesOnItsOwn } from "../platform-stops";
 import { mergedPrSentence } from "../conflict-source";
 import { costRatesOf, runCost } from "../cost";
 import { PROVIDER_BILLING } from "../provider-billing";
@@ -306,8 +307,14 @@ export abstract class RunReports extends RunWatchdog {
     if (shown) await this.showPreviewVerdict(done, shown);
     // AI-1365: checks that failed after the merge get one fix task before Andy is flagged; null
     // when it started. Before the report's comment, which then says so.
+    // AI-1394 (ADR-0674): the platform's own check run broke on a head's first try: no second
+    // route and no flag; the fix sweep or the update tick runs it once more on its own.
+    const onItsOwn =
+      isPlatformStop(done) &&
+      done.ticketId !== null &&
+      retriesOnItsOwn(done, await this.runs.listForTicket(done.projectId, done.ticketId));
     const second =
-      synced?.outcome === "checks_failed"
+      synced?.outcome === "checks_failed" && !onItsOwn
         ? await this.fixAfterSync(done, synced, result.output)
         : "";
     if (done.ticketId && !shown) {
@@ -330,19 +337,21 @@ export abstract class RunReports extends RunWatchdog {
         fixed && done.toolingFiles.length > 0
           ? `\n\nThe fix changes tooling or dependency files (the merge check won't merge it on its own): ${done.toolingFiles.join(", ")}`
           : "";
-      const body = synced
-        ? `${second === null ? fixingSyncComment(synced, summary) : syncComment(done, synced, status, error, summary)}${syncTooling}`
-        : fixed
-          ? `${fixComment(done, fixed, status, error, summary)}${fixTooling}`
-          : status === "succeeded"
-            ? `${summary ?? "The agent task finished without a summary."}${asks}${lateRefine}${pr}${tooling}${handOffs}`
-            : `The ${done.step} task failed.${error ? ` ${error}` : ""}${summary ? `\n\n${summary}` : ""}${kept}${needs}`;
+      const body = onItsOwn
+        ? `${platformStopComment(done, summary)}${synced ? syncTooling : fixTooling}`
+        : synced
+          ? `${second === null ? fixingSyncComment(synced, summary) : syncComment(done, synced, status, error, summary)}${syncTooling}`
+          : fixed
+            ? `${fixComment(done, fixed, status, error, summary)}${fixTooling}`
+            : status === "succeeded"
+              ? `${summary ?? "The agent task finished without a summary."}${asks}${lateRefine}${pr}${tooling}${handOffs}`
+              : `The ${done.step} task failed.${error ? ` ${error}` : ""}${summary ? `\n\n${summary}` : ""}${kept}${needs}`;
       await this.tracker.addComment(done.projectId, done.ticketId, body, `agent:${run.id}`);
     }
     // A reported failure gets the watchdog policy (one retry, then Needs-you); a refine result
     // the control plane rejected is flagged at once: retrying the same agent rarely fixes it.
     if (synced && SYNC_STOP_OUTCOMES.includes(synced.outcome!)) {
-      await this.stopSyncs(done, synced, second);
+      await this.stopSyncs(done, synced, onItsOwn ? null : second);
     } else if (result.status === "failed") {
       await this.retryOrFlag(done, "reported a failure", result.platformFailure === true);
     } else if (done.step === "sync" && status === "failed") {
@@ -358,6 +367,7 @@ export abstract class RunReports extends RunWatchdog {
     // AI-831: an answer pushes nothing on purpose; the fixer re-runs the reviews to read it.
     else if (
       done.step === "fix" &&
+      !onItsOwn &&
       fixed?.pushedSha == null &&
       !(status === "succeeded" && fixed?.outcome === "answered")
     ) {
