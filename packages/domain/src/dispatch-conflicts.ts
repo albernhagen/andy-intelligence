@@ -216,14 +216,15 @@ export function isSharedDoc(entry: string): boolean {
 
 /**
  * AI-1169: whether a normalized entry names a whole folder rather than files: its last part is
- * `**` or `*`, or it is a plain folder path (no `*`, no file extension). `overlaps` leaves these
+ * `**`, `*` or `*.<ext>` (`*.ts`, `*.test.ts`: every file of a kind in the folder, AI-1395),
+ * or it is a plain folder path (no `*`, no file extension). `overlaps` leaves these
  * out, as it does shared doc folders: a folder-wide pattern held back every build near it, and a
  * real conflict now settles itself (an open PR's lease narrows to its changed files, AI-1168, and
  * a conflicting PR gets an update from main, AI-715). Entries that name files still conflict.
  */
 export function isBroad(entry: string): boolean {
   const last = lastSegment(entry);
-  if (last === "**" || last === "*") return true;
+  if (last === "**" || last === "*" || last.startsWith("*.")) return true;
   return !entry.includes("*") && !namesFile(last) && !EXTENSIONLESS_FILES.has(last);
 }
 

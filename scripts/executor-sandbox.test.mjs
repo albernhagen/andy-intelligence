@@ -21,7 +21,13 @@ import {
   verifyChecks,
   runnerActionsDir,
 } from "./executor-sandbox.mjs";
+import { platformProblemOf } from "../packages/domain/src/platform-stops.ts";
 
+// The task's reason as the executor's settle step writes it (ADR-0674 reads it).
+const platformProblem = (problem) =>
+  platformProblemOf(
+    `The executor ran the project's checks after the agent and they did not pass (${problem}); nothing was pushed.`,
+  ) !== null;
 const COMMAND = "git update-index -q --refresh && env | cut -d= -f1 > .executor-sandbox-check";
 const use = (name, input, id = "t1") => ({
   type: "assistant",
@@ -120,6 +126,79 @@ const facts = (over = {}) =>
     "",
   ].join("\n");
 const opts = { nonce: "n0nce", hostPid1: HOST_PID1 };
+
+describe("failed checks reason (AI-1404)", () => {
+  const failedWith = (text) => ({
+    type: "user",
+    message: {
+      content: [
+        {
+          type: "tool_result",
+          tool_use_id: "t1",
+          is_error: true,
+          content: [{ type: "text", text }],
+        },
+      ],
+    },
+  });
+
+  it("GivenLongChecksOutputEndingInAFailure_WhenChecked_ThenTheReasonKeepsItsStartAndTheFailingCheck", () => {
+    const text = [
+      "Exit code 1",
+      "changed-checks: selected (17 changed files in 1 packages)",
+      "=== PASS pnpm run lint:changed (16 files) (12s)",
+      ...Array.from({ length: 80 }, (_, i) => `lint output line ${i}`),
+      "=== FAIL pnpm --filter @andy/api test (40s)",
+      "FAIL src/parity.test.ts > every route has an entry",
+      "=== changed-checks: 2 run, 1 failed",
+      "PASS pnpm run lint:changed (16 files)",
+      "FAIL pnpm --filter @andy/api test",
+    ].join("\n");
+    const reason = checkRunProblem([use("Bash", { command: COMMAND }), failedWith(text)], COMMAND);
+    expect(reason).toMatch(/^the checks didn't all pass: Exit code 1 changed-checks: selected/);
+    expect(reason).toContain(" … ");
+    expect(reason).toContain("FAIL src/parity.test.ts > every route has an entry");
+    expect(reason).toMatch(/FAIL pnpm --filter @andy\/api test$/);
+    expect(reason.length).toBeLessThanOrEqual("the checks didn't all pass: ".length + 400);
+  });
+
+  it("GivenTheChecksRanAndAFileWasUnreadable_WhenChecked_ThenItStaysAPlatformStop (AI-1406)", () => {
+    const text = [
+      "Exit code 1",
+      "=== FAIL pnpm run --if-present lint (7s)",
+      "[error] EACCES: permission denied, open 'CODEOWNERS'",
+    ].join("\n");
+    const reason = checkRunProblem([use("Bash", { command: COMMAND }), failedWith(text)], COMMAND);
+    expect(reason).toMatch(/^the Bash call failed in the sandbox: /);
+    expect(platformProblem(reason)).toBe(true);
+  });
+
+  it("GivenAFailingTestThatMentionsPermissionDenied_WhenChecked_ThenItIsThePrs (AI-1406)", () => {
+    const text = [
+      "Exit code 1",
+      "=== FAIL pnpm run test (9s)",
+      "AssertionError: expected 'permission denied for project p1' to be 'ok'",
+      "expected error code EACCES",
+      "=== changed-checks: 1 run, 1 failed",
+    ].join("\n");
+    const reason = checkRunProblem([use("Bash", { command: COMMAND }), failedWith(text)], COMMAND);
+    expect(reason).toMatch(/^the checks didn't all pass: /);
+    expect(platformProblem(reason)).toBe(false);
+  });
+
+  it("GivenTheChecksRanAndFailed_WhenChecked_ThenItIsThePrsNotAPlatformStop (AI-1406)", () => {
+    const text = "Exit code 1\n=== FAIL pnpm run test (9s)\n=== changed-checks: 1 run, 1 failed";
+    const reason = checkRunProblem([use("Bash", { command: COMMAND }), failedWith(text)], COMMAND);
+    expect(reason).toBe(`the checks didn't all pass: ${text.replace(/\s+/g, " ")}`);
+    expect(platformProblem(reason)).toBe(false);
+  });
+
+  it("GivenShortOutput_WhenChecked_ThenTheReasonShowsItWhole", () => {
+    const text = "x".repeat(400);
+    const reason = checkRunProblem([use("Bash", { command: COMMAND }), failedWith(text)], COMMAND);
+    expect(reason).toBe(`the Bash call failed in the sandbox: ${text}`);
+  });
+});
 
 describe("sandbox check facts", () => {
   it("GivenTheNonceItsOwnPid1AndNoCredentials_WhenChecked_ThenItPasses", () => {

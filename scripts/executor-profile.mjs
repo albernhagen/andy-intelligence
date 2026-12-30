@@ -17,8 +17,10 @@
 // Usage: executor-profile.mjs --make-dirs --settings <managed-settings.json> [--root <dir>]
 // Makes each CODEOWNERS-owned (anchored Edit-denied) directory the checkout lacks, empty (AI-661). For an absent deny path
 // Claude Code's sandbox mounts an unreadable placeholder, which lint tools that walk the checkout
-// (prettier, ESLint) fail on; a real empty directory is bound read-only instead. Prints each
-// directory it made.
+// (prettier, ESLint) fail on; a real empty directory is bound read-only instead. AI-1405: each
+// absent denied file (a CODEOWNERS `/CLAUDE.md` the repo lacks) is made empty the same way and
+// listed in .git/info/exclude, so git never shows or collects it. Prints each directory and file
+// it made.
 //
 // AI-677: Claude Code's Linux sandbox binds anchored paths only, so the profile's any-depth rules
 // (`Read(//**/x)`, `Edit(//**/x/**)`) hold the Read and Edit tools but not sandboxed Bash. For a
@@ -32,12 +34,16 @@
 // AI-964 (ADR-0405): the same scan adds the public registries the checkout's stack needs (Go,
 // PyPI, container images) to the sandbox's network allowlist; see STACK_REGISTRIES.
 import {
+  closeSync,
+  constants,
   existsSync,
   lstatSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
   writeFileSync,
+  writeSync,
 } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { dirname, join, relative, resolve, sep } from "node:path";
@@ -423,8 +429,9 @@ function segmentGlob(name) {
  * ending in a folder wildcard) as anchored rules for the sandbox (AI-677): one per checkout entry
  * matching the name at any depth (a folder rule only a folder), plus, for an Edit rule whose name has no glob, the checkout root's own path even if it
  * is absent, so Bash can't create it. `.git` is left to the sandbox's own .git paths (AI-42). An
- * absent root folder is made empty before the agent (--make-dirs); an absent root file gets a
- * placeholder the collect step drops (SANDBOX_PLACEHOLDERS in executor-publish.mjs). A Read rule
+ * absent root folder or file is made empty before the agent (--make-dirs; AI-1405), except the
+ * files in KEEP_PLACEHOLDER_FILES, whose placeholder the collect step drops (SANDBOX_PLACEHOLDERS
+ * in executor-publish.mjs). A Read rule
  * skips `tracked` paths (see trackedFiles).
  */
 export function anchoredRules(deny, root, entries, tracked = new Set()) {
@@ -629,6 +636,119 @@ export function makeDenyDirs(root, dirs) {
 }
 
 /**
+ * AI-1405: root-anchored file denies kept as sandbox placeholders, not made empty: tools read these
+ * at start, and an empty one changes what they do (an empty `.mcp.json` is bad JSON, an empty
+ * `.terraform-version` names no version). Their placeholders are listed in SANDBOX_PLACEHOLDERS
+ * (executor-publish-paths.mjs) and the managed `.prettierignore`. `.claude/` is skipped as a whole.
+ */
+export const KEEP_PLACEHOLDER_FILES = new Set([".mcp.json", ".terraform-version"]);
+
+/**
+ * AI-1405: the files, relative to `root`, that the settings' Edit denies name one by one, with no
+ * glob: `x` for a rule path `//<root>/x` (a CODEOWNERS file pattern such as `/CLAUDE.md`, or the
+ * profile's root `CODEOWNERS`, AI-677). A path also denied as `x/**` is still listed: CODEOWNERS
+ * gives a file pattern both. Folders are denyDirs'.
+ */
+export function denyFiles(settings, root) {
+  const anchor = `/${resolve(root)}/`.replace(/\/+$/, "/");
+  const files = new Set();
+  for (const rule of settings.permissions?.deny ?? []) {
+    const path = /^Edit\((.*)\)$/.exec(rule)?.[1];
+    if (typeof path !== "string" || !path.startsWith(anchor)) continue;
+    const rel = path.slice(anchor.length);
+    const parts = rel.split("/");
+    if (
+      rel === "" ||
+      GLOB.test(rel) ||
+      parts.some((p) => p === "" || p === "." || p === "..") ||
+      parts[0] === ".git" ||
+      parts[0] === ".claude" ||
+      KEEP_PLACEHOLDER_FILES.has(rel)
+    ) {
+      continue;
+    }
+    files.add(rel);
+  }
+  return [...files].sort();
+}
+
+/** One `.git/info/exclude` line matching exactly `path` from the checkout root. */
+function excludeLine(path) {
+  return `/${path.replace(/[\\*?[\]!#]/g, "\\$&").replace(/ $/, "\\ ")}`;
+}
+
+/**
+ * AI-1405: makes each absent denied file under `root` empty, with any folders above it, never
+ * through a symlink or a file, and lists each in `.git/info/exclude` so git never shows or collects
+ * it. For an absent anchored deny path Claude Code's sandbox binds an unreadable placeholder, which
+ * `prettier --check .` fails on with EACCES (MEDI lacks CLAUDE.md and the ADR-0124 files its
+ * CODEOWNERS names); a real empty file is bound read-only instead: readable, still not writable.
+ * The sandbox denies writes to `.git/info`, so the agent can't undo the exclude. Without a real
+ * `.git` folder nothing is made (the placeholder stays). Returns the files made.
+ */
+export function makeDenyFiles(root, files) {
+  const base = resolve(root);
+  const git = join(base, ".git");
+  if (!existsSync(git) || !lstatSync(git).isDirectory()) return [];
+  const info = join(git, "info");
+  try {
+    mkdirSync(info);
+  } catch (error) {
+    if (error.code !== "EEXIST") throw error;
+  }
+  if (!lstatSync(info).isDirectory()) return [];
+  const made = [];
+  for (const file of files) {
+    const parts = file.split("/");
+    let dir = base;
+    let ok = true;
+    for (const part of parts.slice(0, -1)) {
+      dir = join(dir, part);
+      try {
+        mkdirSync(dir);
+      } catch (error) {
+        if (error.code !== "EEXIST") throw error;
+        if (!lstatSync(dir).isDirectory()) {
+          ok = false;
+          break;
+        }
+      }
+    }
+    if (!ok) continue;
+    let fd;
+    try {
+      // O_EXCL: an existing file, or a symlink at the path, is left as it is.
+      fd = openSync(
+        join(dir, parts.at(-1)),
+        constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL,
+      );
+    } catch (error) {
+      if (error.code === "EEXIST") continue;
+      throw error;
+    }
+    closeSync(fd);
+    made.push(file);
+  }
+  if (made.length > 0) {
+    // O_NOFOLLOW: a symlink at the exclude file fails the step rather than write elsewhere.
+    const fd = openSync(
+      join(info, "exclude"),
+      constants.O_WRONLY | constants.O_CREAT | constants.O_APPEND | constants.O_NOFOLLOW,
+      0o644,
+    );
+    try {
+      writeSync(
+        fd,
+        `\n# Empty stand-ins for absent denied files (AI-1405)\n${made.map(excludeLine).join("\n")}\n`,
+      );
+    } finally {
+      closeSync(fd);
+    }
+  }
+  return made;
+}
+
+/**
  * The checkout's entries as git lists them: tracked files with their parent folders, and untracked
  * or ignored paths (`--others --directory`: an untracked folder is one entry, so the list stays
  * small). The fallback past the scan cap: nested protected names inside an untracked folder are
@@ -678,6 +798,9 @@ function makeDirsMain(values) {
   const root = values.root ?? process.cwd();
   for (const dir of makeDenyDirs(root, denyDirs(settings, root))) {
     process.stdout.write(`${dir}\n`);
+  }
+  for (const file of makeDenyFiles(root, denyFiles(settings, root))) {
+    process.stdout.write(`${file}\n`);
   }
 }
 

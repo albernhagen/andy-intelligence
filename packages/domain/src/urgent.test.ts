@@ -23,7 +23,7 @@ const ticket = (n: number, over: Partial<Ticket> = {}): Ticket =>
     archived: false,
     needsAttention: false,
     blockedBy: [],
-    touches: [`areas/${n}/*.ts`],
+    touches: [`areas/${n}/x*.ts`],
     overrides: {},
     parentId: null,
     milestoneId: null,
@@ -105,7 +105,7 @@ describe("the Ready list and the dispatcher's dry run (AI-1151)", () => {
   });
 
   it("GivenAnUrgentTicketWhoseFilesOverlapARunningBuild_WhenDryRun_ThenItSaysSo", () => {
-    const busy = ticket(3, { stage: "in_progress", touches: ["areas/2/*.ts"] });
+    const busy = ticket(3, { stage: "in_progress", touches: ["areas/2/x*.ts"] });
     const r = nextUp({
       project: { ...project, runsAtOnce: 3 },
       tickets: [ticket(1), ticket(2, { urgent: true }), busy],
@@ -116,7 +116,7 @@ describe("the Ready list and the dispatcher's dry run (AI-1151)", () => {
           ticketId: "t3",
           step: "build",
           status: "running",
-          touches: ["areas/2/*.ts"],
+          touches: ["areas/2/x*.ts"],
           deadline: null,
           createdAt: NOW.toISOString(),
         } as never,
@@ -141,7 +141,7 @@ describe("the Ready list and the dispatcher's dry run (AI-1151)", () => {
           ticketId: "t9",
           step: "build",
           status: "running",
-          touches: ["areas/9/*.ts"],
+          touches: ["areas/9/x*.ts"],
           deadline: null,
           createdAt: NOW.toISOString(),
         } as never,

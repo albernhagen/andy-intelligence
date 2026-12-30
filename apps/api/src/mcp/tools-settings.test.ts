@@ -134,9 +134,7 @@ describe("get_project_settings", () => {
       paused: true,
       milestonesInOrder: true,
       autoBuildMaxSize: "S",
-      tolerance: "Size up to S · low risk · fairly confident or better",
-      toleranceRisk: "low",
-      toleranceConfidence: "medium",
+      tolerance: "Size up to S",
       defaultWorker: "ask",
       emailNotifications: false,
       environments: "dev-and-prod",
@@ -298,32 +296,18 @@ describe("set_setting autoBuildMaxSize (AI-725)", () => {
   });
 });
 
-describe("set_setting Tolerance (AI-1015)", () => {
-  it("GivenTheDefault_WhenRiskAndConfidenceAreSet_ThenSavedLoggedAndReadBackAsOneLine", async () => {
+describe("set_setting Tolerance (AI-1369)", () => {
+  it("GivenTheRemovedRiskOrConfidenceSetting_WhenSet_ThenUnknownAndNotListed", async () => {
     const ctx = await setup();
-    const risk = await ctx.call("set_setting", {
-      project: "ai",
-      setting: "toleranceRisk",
-      value: "medium",
-    });
-    expect(risk.data).toEqual({ project: "AI", toleranceRisk: "medium" });
-    await ctx.call("set_setting", { project: "ai", setting: "toleranceConfidence", value: "high" });
-    const logged = await ctx.configChanges.listForProject("ai");
-    expect(logged.map((c) => c.diff)).toContainEqual({
-      toleranceRisk: { from: "low", to: "medium" },
-    });
+    for (const setting of ["toleranceRisk", "toleranceConfidence"]) {
+      const res = await ctx.call("set_setting", { project: "ai", setting, value: "medium" });
+      expect(res.isError).toBe(true);
+      expect(res.text).toContain(`unknown setting "${setting}"`);
+    }
     const read = await ctx.call("get_project_settings", { project: "ai" });
-    expect(read.data).toMatchObject({
-      tolerance: "Size up to M · up to medium risk · confident",
-      toleranceRisk: "medium",
-      toleranceConfidence: "high",
-    });
-    const bad = await ctx.call("set_setting", {
-      project: "ai",
-      setting: "toleranceRisk",
-      value: "extreme",
-    });
-    expect(bad.isError).toBe(true);
+    expect(read.data).toMatchObject({ tolerance: "Size up to M" });
+    expect(read.data).not.toHaveProperty("toleranceRisk");
+    expect(read.data).not.toHaveProperty("toleranceConfidence");
   });
 });
 

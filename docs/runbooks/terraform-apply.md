@@ -14,7 +14,7 @@ Check: the run's `terraform-check` job shows a plan for both roots, and nothing 
 2. **Adds and in-place updates of known-safe types apply by themselves** in `terraform-apply` (the allowlist `SAFE_TYPES` in `platform/actions/terraform-apply`, ADR-0665). You need do nothing.
 3. **Anything else** (a destroy, replace, forget or import; an access change such as an IAM grant, service account, sign-in settings, Firestore rules or the identity a resource runs as; a type outside the allowlist; a provisioner or an unknown data source; or a push that changed the apply workflow or action) waits in `terraform-apply-approval`. GitHub emails you. Open the run, read the `terraform-check` summary (counts and addresses; the values are in the PR), then **Review deployments → Approve and deploy**, or **Reject**. An open approval holds back later applies, so reject one you don't want.
 
-Each apply plans again and stops if the plan changed since the check: run the workflow again to see the new one. A changed runtime settings secret starts a deploy by itself.
+Each apply plans again and stops if the plan changed since the check: run the workflow again to see the new one. A changed runtime settings secret starts a deploy by itself (dispatched as `github-actions[bot]`, which `deploy.yml` lets through on a dispatch only, AI-1392).
 
 ## Change a private setting
 

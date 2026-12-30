@@ -79,6 +79,20 @@ export const AlertIncident = z.object({
       })
       .nullable()
       .optional(),
+    /**
+     * The alert policy's documentation as the notification renders it (AI-1349): the only log
+     * source, so the control plane needs no log read grant. A policy puts log lines here, below a
+     * `Log lines:` line, with its label extractors (`${log.extracted_label.KEY}`). A malformed value
+     * is dropped, never a reason to refuse the incident. The push body cap already bounds its size.
+     */
+    documentation: z
+      .object({
+        content: z.string().max(ALERT_PUSH_MAX_BYTES).optional(),
+        mime_type: Text(100).optional(),
+      })
+      .nullable()
+      .optional()
+      .catch(null),
   }),
 });
 export type AlertIncident = z.infer<typeof AlertIncident>;

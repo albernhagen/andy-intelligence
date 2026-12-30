@@ -15,5 +15,7 @@ AI-1347 (ADR-0657): a managed project's production alert, pushed by Pub/Sub, ope
 
 ## Data
 
-- The incident is untrusted. Only policy name, condition, start time, resource type, up to 10 resource labels and a monitoring console link reach the ticket or its comments: secrets and email addresses removed, backticks and control characters stripped, each field capped, the body capped at 4000 characters and marked as untrusted data for the agent.
+- The incident is untrusted. Only policy name, condition, start time, resource type, up to 10 resource labels and a monitoring console link reach the ticket or its comments: secrets and email addresses removed, backticks and control characters stripped, each field capped, the body capped at 6000 characters and marked as untrusted data for the agent.
+- Log lines (AI-1349): only from the policy's documentation text in the same incident, below a `Log lines:` line, never from a log read (the control plane holds no log grant). At most 20 lines, 200 characters each, 2000 bytes in all, each cleaned like the fields above, in a code block marked untrusted ([R-AI-1349](risks/R-AI-1349.md)). None: the ticket says no log detail was added.
+- Recent deploys (AI-1349): the project's prod deploys in the hour before the alert started, from the control plane's own deployment records (time, kind, status, commit, PR number), at most 10. Not from the incident. Unreadable: the ticket says so and still opens.
 - `config/alertTickets-{projectId}` (server only): each policy's latest ticket id and key and when it opened, at most 200 records, no incident text beyond the cleaned policy name.

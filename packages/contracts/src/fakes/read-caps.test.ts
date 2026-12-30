@@ -6,8 +6,8 @@ import {
   TICKET_LIST_READ_MAX,
   type NewRun,
 } from "../ports";
-import { InMemoryWorkTracker } from "./index";
 import { InMemoryRunStore } from "./run-store";
+import { InMemoryWorkTracker } from "./work-tracker";
 
 // The fakes cut a list read at the same caps as the adapters (AI-1079).
 describe("read caps on the in-memory fakes (AI-1079)", () => {

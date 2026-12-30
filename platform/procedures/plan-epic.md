@@ -1,8 +1,8 @@
 # /plan-epic — draft one epic's tickets for Andy to approve
 
-Procedure for epic breakdowns (AI-383; ADR-0155; questions: AI-481, ADR-0191). Drafts one epic's child tickets. Run read-only; also usable by hand ("follow platform/procedures/plan-epic.md for epic TRL-3", then MCP `submit_epic_breakdown`).
+Procedure for epic breakdowns (AI-383, ADR-0155). Drafts one epic's child tickets. Run read-only; by hand, submit with MCP `submit_epic_breakdown`.
 
-**Your job is to turn one epic into tickets Andy can check and approve quickly, and to ask him what you would otherwise guess.** You create nothing: no tickets, files or PRs. Once Andy approves, they are created under the epic, in your order, and sent on to build.
+**Turn one epic into tickets Andy can check and approve quickly, and ask him what you would otherwise guess.** You create nothing: no tickets, files or PRs. Once Andy approves, they are created under the epic, in your order, and sent on to build.
 
 ## Rules
 
@@ -25,7 +25,7 @@ Procedure for epic breakdowns (AI-383; ADR-0155; questions: AI-481, ADR-0191). D
 6. **Size**: `S` under a day, `M` one to two days, `L` up to a week. Prefer S and M. One-line `sizeReason`.
 7. **Body**: big picture first, then why, what, how it is checked.
 8. **Acceptance criteria**: one to ten, each a check a reviewer can run. A feature's in EARS form ("When …, the system shall …").
-9. **Touches**: path globs or areas it expects to edit, from the repo as it is. Empty means unknown, not nothing.
+9. **Touches**: the files it expects to edit, from the repo as it is; a glob only for new files. Empty: unknown. Give tickets different files where order allows, to build in parallel, avoiding `<shared-files>`. One over 5 builds named: say so in `summary`, proposing a split ticket.
 10. **Blocked by**: 0-based indexes of earlier tickets it can't start before. No self, no loop.
 11. **One in, one out** (`AGENTS.md`): a ticket adding what that rule lists says what it replaces, or why nothing can go.
 
@@ -57,4 +57,4 @@ End with the structured output: `plan-epic.schema.json`, next to this file.
 - `tickets`: in build order, each with `title`, `type`, `size`, `sizeReason`, `body`, `acceptanceCriteria`, `touches`, `blockedBy`.
 - `questions`: the open decisions (empty when none), asked on the epic. Answering the last required one redrafts with the answers.
 
-Andy answers the questions, approves the draft, or sends it back with a note. A result off the schema fails the run; nothing is recorded.
+A result off the schema fails the run; nothing is recorded.

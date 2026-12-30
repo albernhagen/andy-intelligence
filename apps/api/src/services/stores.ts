@@ -125,14 +125,7 @@ function needsYouNotices(input: AppDeps, late: LateServices) {
   const email = input.email
     ? new EmailNotifications({ tracker: input.tracker, ...input.email })
     : null;
-  const push = input.push
-    ? new NeedsYouPushes({
-        sender: input.push.sender,
-        store: input.push.store,
-        appUrl: input.push.appUrl,
-        ...(input.push.now ? { now: input.push.now } : {}),
-      })
-    : null;
+  const push = needsYouPushes(input.push);
   const notices =
     email || push
       ? new NeedsYouNotices(input.tracker, push, email, {
@@ -142,6 +135,20 @@ function needsYouNotices(input: AppDeps, late: LateServices) {
         })
       : null;
   return { email, notices };
+}
+
+/**
+ * The push sender for Needs-you items, or null while push is not configured. Its caps and
+ * grouping windows live in the subscription store, so each caller may build its own (AI-1368).
+ */
+export function needsYouPushes(push: AppDeps["push"]): NeedsYouPushes | null {
+  if (!push) return null;
+  return new NeedsYouPushes({
+    sender: push.sender,
+    store: push.store,
+    appUrl: push.appUrl,
+    ...(push.now ? { now: push.now } : {}),
+  });
 }
 
 /**

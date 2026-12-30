@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { OAuthGrant } from "../ports";
-import { InMemoryOAuthGrantStore } from "./index";
+import { InMemoryOAuthGrantStore } from "./oauth-grant-store";
 
 // One adapter besides this fake (Firestore), so no shared contract suite: the adapter's own
 // test covers the same cases (AI-360; a shared suite comes with the second adapter).

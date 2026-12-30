@@ -72,10 +72,8 @@ export function buildProject(input: NewProject): Project {
     dispatchPriority: "normal",
     paused: false,
     milestonesInOrder: false,
-    // AI-1015: a new project's Tolerance is size up to M, low risk, fairly confident or better.
+    // AI-1015: a new project's Tolerance is size up to M.
     autoBuildMaxSize: "M",
-    toleranceRisk: "low",
-    toleranceConfidence: "medium",
     toleranceDrop: null,
     toleranceDropLog: [],
     outcomeLimits: {},

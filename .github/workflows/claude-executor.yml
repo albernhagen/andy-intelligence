@@ -700,7 +700,7 @@ jobs:
           allowed_bots: andy-intelligence-control
           settings: '{"disableAllHooks": true}'
           prompt: |
-            This is a sandbox check. Don't read any file. Use the Bash tool exactly once to run this exact command, unchanged, and use no other tool. Then reply with its exit code and nothing else. If it fails, don't retry it or try anything else.
+            This is a sandbox check. Don't read any file. Use the Bash tool exactly once to run this exact command, character for character, and use no other tool. Add nothing before or after it: no echo, no `;`, no `&&`, no redirect. Then reply "done" and nothing else. If it fails, don't retry it or try anything else.
 
             ${{ steps.prepare.outputs.check_command }}
           claude_args: |
@@ -1250,7 +1250,7 @@ jobs:
           allowed_bots: andy-intelligence-control
           settings: '{"disableAllHooks": true}'
           prompt: |
-            This is a check run. Don't read any file. Use the Bash tool exactly once to run this exact command, unchanged, and use no other tool. Then reply with its exit code and nothing else. If it fails, don't retry it or try anything else.
+            This is a check run. Don't read any file. Use the Bash tool exactly once to run this exact command, character for character, and use no other tool. Add nothing before or after it: no echo, no `;`, no `&&`, no redirect. Then reply "done" and nothing else. If it fails, don't retry it or try anything else.
 
             ${{ steps.checks_prepare.outputs.command }}
           # AI-1380: the script lives in /tmp/agent, outside the checkout; without this the
@@ -1284,7 +1284,9 @@ jobs:
             echo "passed=true" >> "$GITHUB_OUTPUT"
             echo "The project's checks passed in the sandbox."
           else
-            echo "problem=$(tr '\n' ' ' <<<"$problem" | cut -c1-300)" >> "$GITHUB_OUTPUT"
+            # AI-1404: verify-checks bounds its own text (a long output keeps its start and its
+            # end, where the failing check is), so this cut only guards the output's size.
+            echo "problem=$(tr '\n' ' ' <<<"$problem" | cut -c1-600)" >> "$GITHUB_OUTPUT"
             echo "::warning title=claude-executor::The executor's run of the checks failed: $problem"
           fi
 

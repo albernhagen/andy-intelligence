@@ -7,7 +7,7 @@ import {
   type PullRequestSweep,
 } from "@andy/domain";
 import type { Services } from "../services";
-import type { WebhookDeps } from "./webhooks";
+import type { WebhookDeps } from "./webhook-deps";
 
 // Split from webhooks.ts (AI-917, AI-847: max-lines): the delivery's bounded waits and auto offer.
 

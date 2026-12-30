@@ -12,6 +12,10 @@ import type { FileLeases } from "./file-leases";
  *
  * AI-1168: a complete listing also narrows the ticket's file lease to the changed files, so a PR
  * waiting for its merge holds back only builds that edit those files.
+ *
+ * AI-1395: the executor opens the PR seconds before its build task reports, so the `opened` event
+ * finds the build still running, with no branch recorded yet. That build counts as the owner too;
+ * before, its lease stayed as wide as its touches until a later push.
  */
 
 const MAX_LISTED = 20;
@@ -53,7 +57,10 @@ export class PrTouchesCheck {
     if (run.touchesCheck === state && run.touchesOutside.join("\n") === shown.join("\n")) {
       return { result: state, commented: false };
     }
-    await this.runs.update(run.id, { touchesCheck: state, touchesOutside: shown }, ["succeeded"]);
+    await this.runs.update(run.id, { touchesCheck: state, touchesOutside: shown }, [
+      "running",
+      "succeeded",
+    ]);
     const body = commentFor(number, state, outside);
     // An unreadable listing that stays unreadable is said once.
     if (!body || (state === "unavailable" && run.touchesCheck === "unavailable")) {
@@ -122,16 +129,16 @@ export class PrTouchesCheck {
   }
 }
 
-/** The build run that opened this branch's PR (same checks as the gate's `agentPr`). */
+/**
+ * The build run that opened this branch's PR (same checks as the gate's `agentPr`), or the build
+ * still running whose id the branch names: it records its branch only when it reports (AI-1395).
+ */
 function ownsPr(run: Run, project: Project, headRef: string): boolean {
-  return (
-    !!run.ticketId &&
-    run.projectId === project.id &&
-    run.step === "build" &&
-    run.status === "succeeded" &&
-    run.branch === headRef &&
-    !run.outcome
-  );
+  if (!run.ticketId || run.projectId !== project.id || run.step !== "build" || run.outcome) {
+    return false;
+  }
+  if (run.status === "succeeded") return run.branch === headRef;
+  return run.status === "running" && (run.branch === null || run.branch === headRef);
 }
 
 function commentFor(number: number, state: State, outside: readonly string[]): string | null {

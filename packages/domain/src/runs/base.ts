@@ -26,6 +26,7 @@ import {
   type RouteSkip,
 } from "@andy/contracts";
 import type { FileLeases } from "../file-leases";
+import { sharedFiles, sharedFilesLines } from "../shared-files";
 import type { PlatformFixer } from "../platform-fixes";
 import { globalCap, isInFlight } from "../dispatch-caps";
 import { cascadesFrom, withEpicOverrides } from "../overrides";
@@ -60,6 +61,10 @@ import {
   EDITING_STEPS,
   DUPLICATE_START,
 } from "./shared";
+
+/** AI-1401: how far back, and how many ended runs, the shared-files list reads. */
+const SHARED_FILES_DAYS = 90;
+const SHARED_FILES_READ_MAX = 500;
 
 /**
  * The run service's state and the helpers every step shares: its ports and settings, run and
@@ -284,6 +289,31 @@ export abstract class RunServiceBase {
   /** The project's live file leases; empty when none are kept. */
   async heldLeases(projectId: string): Promise<FileLease[]> {
     return this.fileLeases ? this.fileLeases.held(projectId) : [];
+  }
+
+  /**
+   * AI-1401: the shared-files block for a refine or plan-epic prompt (`sharedFiles`): the
+   * project's build tasks that ended in the last 90 days, at most 500 runs read (ADR-0191), and its
+   * live leases. Empty when there is too little history or the reads fail: the task still starts.
+   */
+  protected async sharedFilesBlock(projectId: string): Promise<string[]> {
+    try {
+      const to = this.now();
+      const from = new Date(to.getTime() - SHARED_FILES_DAYS * 24 * 60 * 60_000);
+      const [{ runs }, leases] = await Promise.all([
+        this.runs.listEndedBetween(
+          projectId,
+          from.toISOString(),
+          to.toISOString(),
+          SHARED_FILES_READ_MAX,
+        ),
+        this.heldLeases(projectId),
+      ]);
+      return sharedFilesLines(sharedFiles(runs, leases));
+    } catch (err) {
+      log("WARNING", "shared files unreadable", { project: projectId, error: String(err) });
+      return [];
+    }
   }
 
   /**
