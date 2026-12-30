@@ -94,6 +94,136 @@ describe("answerHold", () => {
   });
 });
 
+describe("answerHold: live MEDI wordings (AI-1410)", () => {
+  // Question and recommendation as stored on MEDI's held questions, Dec 30.
+  const q = (question: string, answer: string) => `${question}\n${answer}`;
+
+  it("GivenATicketOrPrOrderingQuestion_WhenChecked_ThenAutopilotMayTakeIt", () => {
+    for (const text of [
+      q(
+        "Should this ticket wait for MEDI-338 (the per-model terrain factor for mountain water) to merge and reuse its factor and page label pattern exactly?",
+        "Wait for MEDI-338 to merge",
+      ),
+      q(
+        "Which ticket adds the terrain factor and its SNOTEL station to the forecast API, and must MEDI-358 (show the terrain-adjusted total on the forecast page) wait for it to merge?",
+        "Wait for a separate API ticket",
+      ),
+      q(
+        "Which tickets store the daily model-against-station scores and fit the correction factors that this report (MEDI-359: report raw against adjusted totals on held-out days) reads, and must they merge first?",
+        "Block on the score-store and factor-fit tickets",
+      ),
+      q(
+        "Which ticket builds the cmd/benchmark command that this daily job runs, and should MEDI-368 (run the benchmark recording daily in production) wait until it merges?",
+        "Wait for the ticket that builds cmd/benchmark",
+      ),
+      q(
+        "Should the ADR-0139 wording fix for MEDI-409 (make the save-an-area decision record match the code) go onto the open PR #545 for MEDI-311 (save an area in one step), or wait for that PR to merge and then be built as a separate ticket?",
+        "Put the fix on the PR #545 branch before it merges",
+      ),
+      q(
+        "Once PR #545 (MEDI-311, save an area in one step) has merged, should the wrong line in ADR-0139 (save an area in one step with no coordinate forms) be edited in place, or corrected in a new ADR that supersedes it?",
+        "Edit the ADR-0139 sentence in place as a factual correction",
+      ),
+      q(
+        "Should the ADR-0139 sentence be fixed inside PR #545 (MEDI-311, save an area in one step) before it merges, instead of by this ticket after?",
+        "Fix the sentence in PR #545 and close this ticket",
+      ),
+    ]) {
+      expect(answerHold("direction", text)).toBeNull();
+      expect(answerHold("scope", text)).toBeNull();
+    }
+  });
+
+  it("GivenMergePolicyWithAPronounOrPr_WhenChecked_ThenItStillWaits", () => {
+    for (const text of [
+      "Should agents wait for it, then be allowed to merge?",
+      "Wait for it to merge without review?",
+      "Should they merge without a review?",
+      "Wait for PR #5 to merge and skip the review?",
+      "Should it merge before checks pass?",
+      "Must they merge by hand?",
+      "Once it has merged, turn on auto-merge?",
+      "Should the agents' PRs merge on their own?",
+      // Adversarial review of PR 1288.
+      "Should the agent PRs merge?",
+      "Should the PRs merge before Andy has looked?",
+      "Should the agent PRs merge first?",
+      "Should they merge before Andy looks?",
+    ]) {
+      expect(answerHold("direction", text)).toBe("sensitive_answer");
+    }
+  });
+
+  it("GivenASmallSpend_WhenChecked_ThenAutopilotMayTakeIt", () => {
+    for (const [question, answer] of [
+      [
+        "What daily Open-Meteo cap should the benchmark recording (MEDI-367) get, given the API's 8,000 and the digest's 1,500 leave 500 under the free tier's 10,000?",
+        "300 a day",
+      ],
+      [
+        "Is a 4th Cloud Scheduler job, at about $0.10 a month on top of the free allowance, fine for the daily benchmark run?",
+        "Add a 4th scheduler job",
+      ],
+      [
+        "How many of the 40 daily Claude requests may the video summaries for MEDI-408 (Chris Tomer video summary per saved area) use in one run?",
+        "Cap video summaries at 10 a run",
+      ],
+    ] as const) {
+      expect(answerHold("spend", q(question, answer), answer)).toBeNull();
+    }
+  });
+
+  it("GivenARealSpend_WhenChecked_ThenItStillWaits", () => {
+    for (const [question, answer] of [
+      ["Add a second Cloud SQL instance at about $9 a month?", "Add it"],
+      ["Move to the paid plan to lift the cap?", "Cap at the paid plan's 100 a day"],
+      ["Upgrade the API tier, then cap it?", "Cap at 1,000 a day"],
+      ["Which data source should the fit use?", "Andy runs a committed fetch script once"],
+      ["Raise the free tier cap and spend $3 a day above it?", "Only $3 a day"],
+      ["Open a new account for the map tiles, in its free tier?", "Use the free tier"],
+      ["Which approach?", "A"],
+      // Security review of PR 1288: a bare "only" or "cap" shows nothing about the amount.
+      ["Buy the extra capacity?", "Buy the extra capacity, only for the pilot"],
+      ["Raise the request cap?", "Cap it higher"],
+      // Adversarial review of PR 1288: money the dollar reader can't size holds it.
+      ["Add a $1k a month monitoring plan?", "Cap at 10 a day"],
+      ["Spend up to $1M on compute?", "Cap at 10 a day"],
+      ["Spend $1 million on compute?", "Cap at 10 a day"],
+      ["Spend 500 dollars a month on logs?", "Cap at 10 a day"],
+      ["Run it in Europe at €0.50 a month?", "Cap at 10 a day"],
+      // Security review of PR 1288: unbounded or per-use spend, and big caps, hold it.
+      ["Keep the free tier?", "Beyond the free tier, pay per use with no limit"],
+      ["How many calls?", "Run 1,000,000 calls a day"],
+      ["How many calls?", "Cap at 5 million calls a day"],
+      ["How many calls?", "2k a day"],
+      ["How many calls?", "10 a day, then 1,000,000 a day"],
+      ["Use the hosted API at $0.50 per request?", "Yes"],
+      ["Go over the free tier quota?", "Yes"],
+      ["Call the model at $0.50 a call?", "Run it on every PR"],
+      ["Each run costs $1 each?", "Run it on every PR"],
+      ["Use the hosted API at $1/request?", "Run it on every PR"],
+      ["Spend $0.50 once?", "Yes"],
+      ["Rent a GPU at $1 an hour?", "Yes"],
+      ["Run it at $0.50 a day?", "Yes"],
+      ["Call it at $.50 a call?", "Yes"],
+      // Security review of PR 1288: money the reader can't size fails closed.
+      ["Spend $  5000 a month on hosting?", "Cap at 10 a day"],
+      ["Spend\u00a0$\u00a05000 a month on hosting?", "Cap at 10 a day"],
+      ["Pay USD 5000 a month?", "Cap at 10 a day"],
+      ["Pay 5,000 CAD a month?", "Cap at 10 a day"],
+      ["Pay CHF 2000?", "Cap at 10 a day"],
+      ["Spend five thousand dollars?", "Cap at 10 a day"],
+      ["Is it free?", "$ five a month"],
+    ] as const) {
+      expect(answerHold("spend", q(question, answer), answer)).toBe("costly_answer");
+    }
+    // A small spend still waits on a security or access word.
+    expect(
+      answerHold("spend", q("Give the job a new token, at $0.10 a month?", "Yes"), "Yes"),
+    ).toBe("sensitive_answer");
+  });
+});
+
 describe("answerHold: answers only Andy has (AI-1199)", () => {
   it("GivenAFactsGap_WhenChecked_ThenItWaitsForAndy", () => {
     expect(answerHold("facts", "How many turns were cut off?\n12 of 40", "12 of 40")).toBe(

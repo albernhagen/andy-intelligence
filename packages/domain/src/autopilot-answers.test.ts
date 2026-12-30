@@ -161,6 +161,42 @@ describe("answersChoice", () => {
     });
   });
 
+  it("GivenAnUnratedHandOffDecision_WhenItsRecommendationOnlyCloses_ThenItIsTaken (AI-1410)", () => {
+    const ticket = flaggedTicket({ refineAssumptions: [] });
+    const decision = (recommended: "Keep four lines" | "Add colours") => ({
+      ...question(null),
+      text: "Should the four unnamed models get their own line colours on the charts?",
+      suggestedAnswer: null,
+      recommendation: { answer: recommended, reason: "Eight lines are hard to read." },
+      choices: [
+        { label: "Add colours", consequence: "Builds it.", effect: "build" as const },
+        { label: "Keep four lines", consequence: "Moves it to Done.", effect: "close" as const },
+      ],
+    });
+    expect(
+      answersChoice(ticket, answerItems(ticket, [decision("Keep four lines")]), ctx()),
+    ).toMatchObject({
+      act: true,
+    });
+    expect(answersChoice(ticket, answerItems(ticket, [decision("Add colours")]), ctx())).toEqual({
+      act: false,
+      why: "no_cost_rating",
+    });
+    // The recommendation names its option; case and spaces don't matter.
+    const spaced = {
+      ...decision("Keep four lines"),
+      recommendation: { answer: " keep four lines", reason: "x" },
+    };
+    expect(answersChoice(ticket, answerItems(ticket, [spaced]), ctx())).toMatchObject({
+      act: true,
+    });
+    const security = { ...decision("Keep four lines"), text: "Drop the security review step?" };
+    expect(answersChoice(ticket, answerItems(ticket, [security]), ctx())).toEqual({
+      act: false,
+      why: "sensitive_answer",
+    });
+  });
+
   it("GivenASensitiveHeldQuestion_WhenChosen_ThenItWaitsSayingWhy", () => {
     const goal = held({ question: "Change the project's goal to cover billing?" });
     const ticket = flaggedTicket({ refineAssumptions: [goal] });
