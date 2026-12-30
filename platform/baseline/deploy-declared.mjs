@@ -59,18 +59,22 @@ const KINDS = {
   },
 };
 
+/** The built-in kind called `name`, or null: "constructor" is on every object but isn't a kind. */
+const kindNamed = (name) =>
+  typeof name === "string" && Object.hasOwn(KINDS, name) ? KINDS[name] : null;
+
 /** One problem per bad field of a declared step (empty when it is good). */
 function stepProblems(s, i) {
   const at = `step ${i + 1}`;
   if (!s || typeof s !== "object" || Array.isArray(s)) return [`${at}: must be a JSON object`];
-  const kind = KINDS[s.kind];
+  const kind = kindNamed(s.kind);
   if (!kind)
     return [
       `${at}: unknown kind ${printable(JSON.stringify(s.kind))} (known: ${Object.keys(KINDS).join(", ")})`,
     ];
   const problems = [];
   for (const key of Object.keys(s))
-    if (!(key in kind.fields)) problems.push(`${at}: unknown field ${printable(key)}`);
+    if (!Object.hasOwn(kind.fields, key)) problems.push(`${at}: unknown field ${printable(key)}`);
   for (const [key, re] of Object.entries(kind.fields)) {
     if (!re) continue;
     if (typeof s[key] !== "string" || !re.test(s[key]))
