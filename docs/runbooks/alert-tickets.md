@@ -22,7 +22,7 @@ module "alert_tickets" {
 }
 ```
 
-Then add `module.alert_tickets.notification_channel_id` to each alert policy's `notification_channels` whose incidents should open tickets (the 5xx alert at least), keeping the email channel. That project's apply plans 7 adds and 1 in-place change per policy. Output `service_account_email` is the alert identity. The apply needs a login that can create service accounts and set IAM on a service account and a topic (project Owner does).
+Then add `module.alert_tickets.notification_channel_id` to each alert policy's `notification_channels` whose incidents should open tickets (the 5xx alert at least), keeping the email channel. That project's apply plans 7 adds and 1 in-place change per policy. Output `service_account_email` is the alert identity. If a first apply fails because Google hasn't yet created the Pub/Sub or Monitoring service agent, apply again. The apply needs a login that can create service accounts and set IAM on a service account and a topic (project Owner does).
 
 ## 2. Set the alert identity
 

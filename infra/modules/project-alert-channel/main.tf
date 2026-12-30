@@ -72,7 +72,7 @@ resource "google_monitoring_notification_channel" "pubsub" {
 }
 
 # Monitoring creates its notification service agent with the project's first Pub/Sub channel, so
-# the grant waits for the channel.
+# the grant waits for the channel. Either agent can lag a fresh API enable; a re-apply fixes that.
 resource "google_pubsub_topic_iam_member" "monitoring_publisher" {
   project = var.project_id
   topic   = google_pubsub_topic.alerts.name
