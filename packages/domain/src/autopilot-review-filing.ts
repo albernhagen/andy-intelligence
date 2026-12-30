@@ -15,6 +15,7 @@ import {
 import { actionComment, withAction } from "./autopilot";
 import { DomainError } from "./errors";
 import { AUTOPILOT_ACTOR } from "./permissions";
+import { openTicketWithSubject } from "./review-deferrals";
 import type { SystemReviewsPage } from "./system-reviews-page";
 import type { TicketService } from "./tickets";
 import { weekOf } from "./weekly-reviews";
@@ -24,8 +25,8 @@ import { weekOf } from "./weekly-reviews";
  * ADR-0463, epic AI-938). While a project's Autopilot is on, a weekly review that stores a high or
  * critical open finding gets it filed as an Ideas ticket (the finding marked ticketed, as Andy's
  * Create ticket does), and a weekly summary that lands gets its next tickets filed the same way.
- * A candidate whose title matches an open ticket is skipped, and at most `REVIEW_FILINGS_PER_WEEK`
- * are filed per project per week. Each filing is logged with Undo, which cancels the ticket and
+ * A candidate whose subject matches an open ticket's is skipped (AI-1414), and at most
+ * `REVIEW_FILINGS_PER_WEEK` are filed per project per week. Each filing is logged with Undo, which cancels the ticket and
  * opens the finding again; Autopilot never files that finding a second time. Medium and low
  * findings, and dismissals, stay Andy's.
  */
@@ -38,25 +39,6 @@ const FILED_SEVERITIES = ["critical", "high"] as const;
 
 /** Findings and summary tickets one call reads at most (ADR-0191). */
 const CANDIDATES_MAX = 20;
-
-/** A title as compared for duplicates: case, spacing and punctuation at the ends don't count. */
-export const titleKey = (title: string): string =>
-  title
-    .toLowerCase()
-    .replace(/\s+/g, " ")
-    .replace(/^[\s.:;,-]+|[\s.:;,-]+$/g, "");
-
-/** Whether `ticket` is open (not done, cancelled or archived) with the same title as a candidate. */
-export function matchesOpenTicket(
-  titles: readonly string[],
-  tickets: readonly Pick<Ticket, "title" | "stage" | "archived">[],
-): boolean {
-  const wanted = new Set(titles.map(titleKey));
-  return tickets.some(
-    (t) =>
-      !t.archived && t.stage !== "done" && t.stage !== "cancelled" && wanted.has(titleKey(t.title)),
-  );
-}
 
 /** Filings logged in `at`'s week, undone ones too (the slot was spent). */
 export function filingsThisWeek(
@@ -94,10 +76,8 @@ function log(severity: "INFO" | "ERROR", message: string, fields: Record<string,
 
 /** What one filing makes: its Ideas ticket, and the finding it settles, if any. */
 interface Candidate {
-  /** The ticket's title. */
+  /** The ticket's title; its subject is what an open ticket may already carry. */
   title: string;
-  /** Titles an open ticket may already carry for it. */
-  titles: string[];
   reason: string;
   finding: { runId: string; findingId: string } | null;
   make: () => Promise<Ticket>;
@@ -164,7 +144,6 @@ export class AutopilotReviewFiling {
         project,
         summary.nextTickets.slice(0, CANDIDATES_MAX).map((t) => ({
           title: t.title,
-          titles: [t.title],
           reason: `Filed the weekly summary's recommended next ticket in Ideas: ${t.why}`.slice(
             0,
             500,
@@ -203,7 +182,6 @@ export class AutopilotReviewFiling {
     const title = `${label} review: ${f.title}`.slice(0, 200);
     return {
       title,
-      titles: [title, f.title],
       reason: `Filed the weekly ${run.type} review's ${f.severity} finding ${f.id} in Ideas.`,
       finding: { runId: run.id, findingId: f.id },
       make: async () => {
@@ -221,28 +199,38 @@ export class AutopilotReviewFiling {
   }
 
   /**
-   * Files each candidate in turn: skipped when an open ticket has its title or Autopilot already
-   * filed that finding (undone or not); stops at the week's cap. A slot is taken in the log before
-   * the ticket is made, so two calls can't pass the cap together; a failed make gives it back.
+   * Files each candidate in turn: skipped when an open ticket has its subject, an earlier
+   * candidate in this call had it, or Autopilot already filed that finding (undone or not); stops
+   * at the week's cap. A slot is taken in the log before the ticket is made, so two calls can't
+   * pass the cap together; a failed make gives it back.
    */
   private async fileAll(project: Project, candidates: Candidate[]): Promise<AutopilotAction[]> {
     const taken: AutopilotAction[] = [];
-    const open: Pick<Ticket, "title" | "stage" | "archived">[] = [
-      ...(await this.tracker.listTickets(project.id)),
-    ];
+    type Known = Pick<Ticket, "title" | "stage" | "archived"> & { key: string | null };
+    const known: Known[] = [...(await this.tracker.listTickets(project.id))];
     for (const c of candidates) {
-      if (matchesOpenTicket(c.titles, open)) continue;
-      const action = await this.fileOne(project.id, c);
-      if (action === "cap") break;
-      if (!action) continue;
-      taken.push(action);
-      // Later candidates in this call match this one's title too.
-      open.push({ title: c.title, stage: "backlog", archived: false });
+      const match = openTicketWithSubject(c.title, known);
+      if (match) {
+        log("INFO", "autopilot skipped a review ticket: an open ticket has its subject", {
+          projectId: project.id,
+          title: c.title,
+          match: match.key,
+        });
+        continue;
+      }
+      const filed = await this.fileOne(project.id, c);
+      if (filed === "cap") break;
+      // Later candidates in this call with this subject are skipped, filed or not.
+      known.push({ title: c.title, stage: "backlog", archived: false, key: filed?.key ?? null });
+      if (filed) taken.push(filed.action);
     }
     return taken;
   }
 
-  private async fileOne(projectId: string, c: Candidate): Promise<AutopilotAction | "cap" | null> {
+  private async fileOne(
+    projectId: string,
+    c: Candidate,
+  ): Promise<{ action: AutopilotAction; key: string } | "cap" | null> {
     const at = this.now();
     const id = this.newId();
     const slot = await this.store.update<AutopilotAction | "cap" | "filed">(projectId, (state) => {
@@ -308,7 +296,7 @@ export class AutopilotReviewFiling {
         log("ERROR", "autopilot follow-up failed: comment", { projectId, error: String(err) }),
       );
     log("INFO", "autopilot filed a review ticket", { projectId, ticket: ticket.key });
-    return done;
+    return { action: done, key: ticket.key };
   }
 
   /**
