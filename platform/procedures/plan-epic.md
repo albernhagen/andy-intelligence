@@ -25,7 +25,7 @@ Procedure for epic breakdowns (AI-383; ADR-0155; questions: AI-481, ADR-0191). D
 6. **Size**: `S` under a day, `M` one to two days, `L` up to a week. Prefer S and M. One-line `sizeReason`.
 7. **Body**: big picture first, then why, what, how it is checked.
 8. **Acceptance criteria**: one to ten, each a check a reviewer can run. A feature's in EARS form ("When …, the system shall …").
-9. **Touches**: the files it expects to edit, from the repo as it is; a glob only for new files. Give tickets different files where order allows, so they build in parallel. Empty means unknown.
+9. **Touches**: the files it expects to edit, from the repo as it is; a glob only for new files. Give tickets different files where order allows, to build in parallel. Empty: unknown.
 10. **Blocked by**: 0-based indexes of earlier tickets it can't start before. No self, no loop.
 11. **One in, one out** (`AGENTS.md`): a ticket adding what that rule lists says what it replaces, or why nothing can go.
 

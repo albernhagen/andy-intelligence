@@ -18,7 +18,7 @@ Sources: [`refine-sources.md`](refine-sources.md).
 2. **Intent**: the problem and who has it. For a bug: steps to reproduce and the actual behaviour.
 3. **Acceptance criteria**, testable, covering failure cases (errors, limits, retries). Feature: EARS form ("WHEN … the API shall …"). Rewrite a feature's non-EARS criteria into EARS, same meaning (AI-818); if one can't, ask. Return all, in order. Bug: the expected behaviour. Chore: a "done when" checklist. Spike: what its findings answer.
 4. **Size** S, M or L with a one-line reason, always, fitting the files it changes. Spike: the timebox.
-5. **Scope**: `outOfScope` (must not change) and `touches`: the files it edits, owner-merge files too (AI-1035); a glob only for files not yet named; other tickets wait on them.
+5. **Scope**: `outOfScope` (must not change) and `touches`: the files it edits, owner-merge files too (AI-1035); globs only for files not yet named; other tickets wait on them.
 6. **Dependencies**: tickets or changes needed first.
 7. **Assumptions**: anything you would have to guess.
 8. **Scores** by the rubric below; never block Ready.
@@ -51,7 +51,7 @@ An epic never runs; split it:
 
 - Each child: end to end, mergeable alone.
 - `blockedBy`: indexes (from 0) of siblings that must merge first, only for real dependencies; never itself, no cycles.
-- `touches` per child: files, disjoint where possible, so children build in parallel.
+- `touches` per child: files, disjoint where possible, so they build in parallel.
 - Over 5: make 5 bigger ones that split again later.
 
 ## Gaps: the measured rule
