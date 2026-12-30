@@ -42,6 +42,8 @@ const PLATFORM_PROBLEMS = [
   "the Bash call has no result",
   "the Bash call failed in the sandbox",
   "the checks did not run",
+  // AI-1418: changed-checks found the file the sandbox blocked for every failed step.
+  "the sandbox blocked a file the checks read",
 ];
 
 /** The executor's check-run problem in a stopped task's reason, when it is the platform's. */

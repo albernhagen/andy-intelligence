@@ -70,6 +70,11 @@ describe("platformProblemOf", () => {
     expect(
       platformProblemOf(executorSaid("the Bash call failed in the sandbox: denied")),
     ).not.toBeNull();
+    expect(
+      platformProblemOf(
+        executorSaid("the sandbox blocked a file the checks read (CODEOWNERS): Exit code 1"),
+      ),
+    ).toMatch(/^the sandbox blocked a file/);
     expect(platformProblemOf(REALLY_FAILED)).toBeNull();
     expect(platformProblemOf(executorSaid("the check run changed .git: HEAD"))).toBeNull();
     expect(platformProblemOf("The failing test needs a credential.")).toBeNull();

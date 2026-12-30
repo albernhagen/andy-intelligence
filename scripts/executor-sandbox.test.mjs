@@ -193,6 +193,49 @@ describe("failed checks reason (AI-1404)", () => {
     expect(platformProblem(reason)).toBe(false);
   });
 
+  // AI-1418: prettier's real output for a root CODEOWNERS the sandbox blocks (MEDI-342, PR 596).
+  const PRETTIER = [
+    "Exit code 1",
+    "changed-checks: selected (21 changed files in 1 packages)",
+    "=== FAIL pnpm run --if-present lint (7s)",
+    '[error] Unable to read file "CODEOWNERS":',
+    "[error] EACCES: permission denied, open '/home/runner/work/medi/medi/CODEOWNERS'",
+    "All matched files use Prettier code style!",
+    "=== PASS pnpm run --if-present test (40s)",
+    "=== changed-checks: 2 run, 1 failed",
+    "FAIL pnpm run --if-present lint",
+    "PASS pnpm run --if-present test",
+  ];
+  const run = (lines) =>
+    checkRunProblem([use("Bash", { command: COMMAND }), failedWith(lines.join("\n"))], COMMAND);
+
+  it("GivenEveryFailedStepHasABlockedRead_WhenChecked_ThenItIsAPlatformStop (AI-1418)", () => {
+    const reason = run([
+      ...PRETTIER,
+      "=== sandbox blocked: pnpm run --if-present lint (CODEOWNERS)",
+    ]);
+    expect(reason).toMatch(/^the sandbox blocked a file the checks read \(CODEOWNERS\): /);
+    expect(platformProblem(reason)).toBe(true);
+  });
+
+  it("GivenAnotherStepFailedForReal_WhenChecked_ThenItIsThePrs (AI-1418)", () => {
+    const lines = PRETTIER.filter((l) => !l.includes("EACCES")).map((l) =>
+      l.replace("PASS pnpm run --if-present test", "FAIL pnpm run --if-present test"),
+    );
+    const reason = run([
+      ...lines.map((l) => l.replace("2 run, 1 failed", "2 run, 2 failed")),
+      "=== sandbox blocked: pnpm run --if-present lint (CODEOWNERS)",
+    ]);
+    expect(reason).toMatch(/^the checks didn't all pass: /);
+    expect(platformProblem(reason)).toBe(false);
+  });
+
+  it("GivenAColouredEaccesLine_WhenChecked_ThenItStaysAPlatformStop (AI-1418)", () => {
+    const esc = String.fromCharCode(27);
+    const reason = run(PRETTIER.map((l) => l.replace("[error]", `${esc}[31m[error]${esc}[39m`)));
+    expect(platformProblem(reason)).toBe(true);
+  });
+
   it("GivenShortOutput_WhenChecked_ThenTheReasonShowsItWhole", () => {
     const text = "x".repeat(400);
     const reason = checkRunProblem([use("Bash", { command: COMMAND }), failedWith(text)], COMMAND);

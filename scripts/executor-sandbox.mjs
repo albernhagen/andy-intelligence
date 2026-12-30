@@ -69,7 +69,9 @@ export function checkRunProblem(messages, command) {
     // error. Output with the changed-checks summary means the checks ran and failed: the PR's
     // fault, not a platform stop (ADR-0674). A file the sandbox wouldn't let a tool read stays
     // the platform's.
-    const text = toolText(result.content);
+    const text = toolText(result.content).replace(ANSI, "");
+    const blocked = sandboxBlocked(text);
+    if (blocked) return `the sandbox blocked a file the checks read (${blocked}): ${detail}`;
     if (/^=== (changed-checks:|FAIL )/m.test(text) && !SANDBOX_READ_DENIED.test(text))
       return `the checks didn't all pass: ${detail}`;
     return detail
@@ -109,6 +111,29 @@ function noCallProblem(messages) {
  */
 const SANDBOX_READ_DENIED =
   /^\s*(?:\[error\]\s*)?(?:Error:\s*)?EACCES: permission denied, (?:open|scandir|stat|lstat|access|opendir) /m;
+
+/** ANSI colour codes: a coloured `[error]` hid prettier's EACCES line from the pattern above. */
+const ANSI = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "g");
+
+/**
+ * AI-1418: the file the sandbox blocked, when changed-checks' summary (the end of its output, so
+ * never cut) has a `=== sandbox blocked: <step> (<path>)` line for every step that failed; null
+ * when any step failed for another reason, which keeps the stop the PR's.
+ */
+export function sandboxBlocked(text) {
+  const at = text.lastIndexOf("\n=== changed-checks: ");
+  if (at < 0) return null;
+  const summary = text.slice(at);
+  const failed = [...summary.matchAll(/^FAIL (.+)$/gm)].map((m) => m[1].trim());
+  const blocked = new Map(
+    [...summary.matchAll(/^=== sandbox blocked: (.+) \(([^()\n]+)\)$/gm)].map((m) => [
+      m[1].trim(),
+      m[2],
+    ]),
+  );
+  if (failed.length === 0 || !failed.every((f) => blocked.has(f))) return null;
+  return [...new Set(failed.map((f) => blocked.get(f)))].join(", ");
+}
 
 /** A tool result's text, its blocks joined by newlines. */
 function toolText(content) {
