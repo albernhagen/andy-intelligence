@@ -128,15 +128,9 @@
       "count": 1
     }
   },
-  "apps/api/src/github/webhooks.ts": {
+  "apps/api/src/github/webhook-pull-request.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
-    },
-    "complexity": {
-      "count": 1
-    },
-    "max-lines-per-function": {
-      "count": 2
     }
   },
   "apps/api/src/logo-sanitize.ts": {
@@ -1274,11 +1268,6 @@
   },
   "packages/domain/src/model-catalog-service.ts": {
     "@typescript-eslint/no-redundant-type-constituents": {
-      "count": 1
-    }
-  },
-  "packages/domain/src/needs-you-reason.ts": {
-    "complexity": {
       "count": 1
     }
   },

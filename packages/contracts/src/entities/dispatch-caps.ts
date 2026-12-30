@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { Id, Size, Timestamp } from "./common";
-import { Confidence, Risk } from "./scores";
 import { SCORER_SAMPLE_RATE_DEFAULT, ScorerSampleRate } from "./scorers";
 
 /** Project dispatch settings and the dispatcher's last decision (ADR-0079). */
@@ -67,11 +66,12 @@ export const LastDispatch = z.object({
 });
 export type LastDispatch = z.infer<typeof LastDispatch>;
 
-/** A Tolerance's three parts, as stored on a project (AI-1015). */
+/**
+ * A Tolerance as a drop stores it (AI-1015): its size, the only part since AI-1369 (ADR-0669).
+ * A stored drop that still holds the old risk and confidence parts parses; they are dropped.
+ */
 export const ToleranceLevel = z.object({
   size: Size.nullable(),
-  risk: Risk,
-  confidence: Confidence,
 });
 export type ToleranceLevel = z.infer<typeof ToleranceLevel>;
 
@@ -164,14 +164,8 @@ export const projectDispatchFields = {
    * waits for Andy's start. Null (default): any size. Andy's own start is never held by it.
    */
   autoBuildMaxSize: Size.nullable().default(null),
-  /**
-   * The Tolerance's risk part (AI-1015, ADR-0428): the highest risk at which Autopilot accepts a
-   * recommended answer on its own. Its size part is `autoBuildMaxSize`, which also limits what
-   * auto-build starts; its confidence part is `toleranceConfidence`.
-   */
-  toleranceRisk: Risk.default("low"),
-  /** The Tolerance's confidence part (AI-1015): the lowest confidence Autopilot answers at. */
-  toleranceConfidence: Confidence.default("medium"),
+  // AI-1369 (ADR-0669): `toleranceRisk` and `toleranceConfidence` are gone; a stored project that
+  // still holds them parses, and they are dropped. The Tolerance is `autoBuildMaxSize` alone.
   /** AI-1069: the weekly outcome guard's last drop; null until its first. Never a setting. */
   toleranceDrop: ToleranceDrop.nullable().default(null),
   /** AI-1250: the guard's drops, oldest first, for the limits review. Never a setting. */
@@ -200,8 +194,6 @@ export const projectDispatchPatch = {
   paused: z.boolean().optional(),
   milestonesInOrder: z.boolean().optional(),
   autoBuildMaxSize: Size.nullable().optional(),
-  toleranceRisk: Risk.optional(),
-  toleranceConfidence: Confidence.optional(),
   toleranceDrop: ToleranceDrop.nullable().optional(),
   toleranceDropLog: z.array(ToleranceDropRecord).max(TOLERANCE_DROP_LOG_MAX).optional(),
   outcomeLimits: OutcomeLimits.optional(),

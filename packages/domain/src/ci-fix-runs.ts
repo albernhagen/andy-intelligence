@@ -24,6 +24,7 @@ import { agentPrRuns, prNumberOf, rotate } from "./agent-pr-runs";
 import { AGENT_BRANCH, mayBeAgentBranch, type ChecksRunning } from "./check-delivery";
 import { isInFlight } from "./dispatch-caps";
 import { mayFix } from "./fix-may-start";
+import { fixRetryWanted, freePlatformStop, platformHealedFor } from "./platform-stops";
 import { REVIEW_CHECKS } from "./gate";
 import { dispatchLevel } from "./quota";
 import type { RunService } from "./runs";
@@ -62,6 +63,9 @@ import type { FailedCheck, ReviewFindings } from "./review-comments";
  * threw, the GitHub-limit skip), and then nothing recorded the PR as wanting a fix, so it sat red
  * in review with no fix task and no Needs-you (MEDI-16, Dec 13). An hourly fix sweep per project
  * (`maybeSweep`, started by the webhook beside the PR sweep) runs the same look on open agent PRs.
+ *
+ * AI-1394 (ADR-0674): a fix the platform stopped (the executor's own check run broke) gets one
+ * more fix on its head once the platform works again (`platform-stops.ts`), not counted in the cap.
  *
  * AI-1226 (ADR-0560): the sweep also looks at a ticket's linked session PR (`linkedSessionPrs`)
  * and starts a fix there once its checks have stayed red on one head for `SESSION_FIX_AFTER_MS`.
@@ -432,7 +436,12 @@ export class CiFixRuns {
     // One fix run per head: a head already tried is Andy's (its run's report flagged the ticket),
     // except one whose run only answered review findings (AI-831): its reviews run again first.
     const onHead = fixes.find((f) => f.fixRun?.headSha === pr.headSha);
-    if (onHead) {
+    // AI-1394 (ADR-0674): except a fix the platform stopped, which runs once more on the head
+    // once the platform works again.
+    const platformStop = onHead ? fixRetryWanted(fixes, pr.headSha) : null;
+    const retry =
+      platformStop !== null && (await platformHealedFor(this.runStore, platformStop, now));
+    if (onHead && !retry) {
       if (!run) return null;
       if (onHead.fixRun?.outcome === "answered" && reviewFailed.length > 0) {
         await this.afterAnswers(repo, pr, run, ticket, state, onHead, reviewFailed);
@@ -460,7 +469,10 @@ export class CiFixRuns {
     ];
     // CI fixes (a failed preview check among them) and review-only fixes have their own caps.
     const reviewOnly = failed.length === 0 && !preview;
-    const used = fixes.filter((f) => isReviewFix(f) === reviewOnly).length;
+    // A head's first platform stop did no work on the PR: it uses none of its fix tasks (AI-1394).
+    const used = fixes.filter(
+      (f) => !freePlatformStop(f, fixes) && isReviewFix(f) === reviewOnly,
+    ).length;
     const cap = reviewOnly ? MAX_REVIEW_FIX_RUNS_PER_PR : MAX_FIX_RUNS_PER_PR;
     if (used >= cap) {
       if (quiet || state.capFlaggedHeadSha === pr.headSha) return null;
@@ -520,7 +532,13 @@ export class CiFixRuns {
         reviews,
       );
       await this.setState(run, { wantedHeadSha: null, waiting: null });
-      log("INFO", "fix started", { ticket: ticket.key, pr: pr.number, runId: started.id, names });
+      log("INFO", "fix started", {
+        ticket: ticket.key,
+        pr: pr.number,
+        runId: started.id,
+        names,
+        platformRetry: retry,
+      });
       return started;
     } catch (err) {
       if (!(err instanceof DomainError)) throw err;

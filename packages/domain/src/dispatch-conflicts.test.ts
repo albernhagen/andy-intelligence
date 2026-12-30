@@ -52,22 +52,27 @@ describe("overlaps", () => {
     [["apps/web/src/**/chat*"], ["apps/web/src/**/inbox*"], false],
     [["apps/web/src/**/chat*"], ["apps/web/src/components/**"], false],
     [["apps/web/src/**/chat*"], ["apps/web/src/components/Dashboard*.tsx"], false],
-    [["apps/web/src/**/*.tsx"], ["apps/web/src/components/Dashboard*"], true],
-    [["packages/*/src/*.ts"], ["packages/domain/src/*.test.ts"], true],
+    [["apps/web/src/**/Dash*.tsx"], ["apps/web/src/components/Dashboard*"], true],
+    [["packages/*/src/gate*.ts"], ["packages/domain/src/gate.test.ts"], true],
     [["docs/*.md"], ["docs/*.json"], false],
-    [["packages/*/src"], ["packages/domain/src/*.ts"], true],
+    [["packages/*/src"], ["packages/domain/src/gate*.ts"], true],
     [["**/*.yml"], [".github"], false],
     // AI-1169: a folder-wide entry is left out; entries naming files still conflict.
-    [["packages/store/**/*.ts"], ["packages/store/src/run-store.ts"], true],
-    [["packages/**/*.ts"], ["packages/domain/*.ts"], true],
+    // AI-1395: every file of a kind (`*.ts`, `*.test.ts`) is folder-wide too.
+    [["packages/store/**/*.ts"], ["packages/store/src/run-store.ts"], false],
+    [["packages/**/*.ts"], ["packages/domain/*.ts"], false],
+    [["packages/domain/src/*.test.ts"], ["packages/domain/src/gate.test.ts"], false],
+    [["packages/store/**/run*.ts"], ["packages/store/src/run-store.ts"], true],
     [["apps/api/src/mcp/*"], ["apps/api/src/mcp/tools-chat.ts"], false],
-    [["apps/api/src/mcp/*.ts"], ["apps/api/src/mcp/tools-chat.ts"], true],
+    [["apps/api/src/mcp/*.ts"], ["apps/api/src/mcp/tools-chat.ts"], false],
+    [["apps/api/src/mcp/tools-*.ts"], ["apps/api/src/mcp/tools-chat.ts"], true],
     [["apps/web/src", "apps/web/src/a.tsx"], ["apps/web/src/a.tsx"], true],
     [["infra/Dockerfile"], ["infra/Dockerfile"], true],
     [["Makefile"], ["**/Makefile"], true],
     [["apps/web/src"], ["apps/web/src"], false],
     [["packages/domain/src/**"], ["packages/domain/src/**"], false],
-    [["**/*.yml"], [".github/workflows/ci.yml"], true],
+    [["**/*.yml"], [".github/workflows/ci.yml"], false],
+    [["**/ci*.yml"], [".github/workflows/ci.yml"], true],
     [["**/*.yml"], [".github/workflows/ci.ts"], false],
     [["a.ts", "b.ts"], ["c.ts", "b.ts"], true],
   ])("GivenTouches_%j_And_%j_WhenCompared_ThenOverlapIs_%s", (a, b, expected) => {
@@ -144,7 +149,7 @@ describe("untrusted touches (safe subset, no regular expressions)", () => {
 });
 
 describe("blockingRun", () => {
-  const ticket = { id: "t9", touches: ["packages/domain/**/*.ts"] };
+  const ticket = { id: "t9", touches: ["packages/domain/**/x.ts"] };
 
   it("GivenNothingInFlight_WhenATicketHasNoTouches_ThenNothingBlocksIt", () => {
     expect(blockingRun({ id: "t9", touches: [] }, [])).toBeNull();
@@ -159,7 +164,7 @@ describe("blockingRun", () => {
     const newer = run({
       id: "r2",
       createdAt: "2026-11-09T11:00:00.000Z",
-      touches: ["packages/**/*.ts"],
+      touches: ["packages/**/x.ts"],
     });
     const older = run({ id: "r1", touches: ["packages/domain/src/x.ts"] });
     expect(blockingRun(ticket, [newer, older])?.id).toBe("r1");
@@ -231,7 +236,7 @@ describe("overlappingKey", () => {
     branch: null,
     pullRequest: null,
     startedAt: null,
-    touches: ["packages/domain/**/*.ts"],
+    touches: ["packages/domain/**/x.ts"],
     reservedAdr: null,
     ...over,
   });
@@ -244,7 +249,7 @@ describe("overlappingKey", () => {
   });
 
   it("GivenOnlyTheTicketsOwnRunOrDisjointOnes_WhenAsked_ThenNull", () => {
-    const ticket = { key: "AI-12", touches: ["packages/domain/**/*.ts"] };
+    const ticket = { key: "AI-12", touches: ["packages/domain/**/x.ts"] };
     expect(overlappingKey(ticket, [view({})])).toBeNull();
     expect(overlappingKey({ key: "AI-13", touches: ["apps/**"] }, [view({})])).toBeNull();
   });
@@ -270,8 +275,10 @@ describe("shared doc folders (AI-1089)", () => {
   });
 
   it("GivenADocsGlobWiderThanTheSharedFolders_WhenCompared_ThenItStillOverlaps", () => {
-    expect(overlaps(["docs/**/*.md"], ["docs/runbooks/x.md"])).toBe(true);
-    expect(overlaps(["docs/architecture/review-gate.md"], ["docs/architecture/*.md"])).toBe(true);
+    expect(overlaps(["docs/**/x*.md"], ["docs/runbooks/x.md"])).toBe(true);
+    expect(overlaps(["docs/architecture/review-gate.md"], ["docs/architecture/review*.md"])).toBe(
+      true,
+    );
   });
 
   it("GivenOnlySharedDocsOnBothSides_WhenAsked_ThenNoRunOrLeaseHoldsTheTicket", () => {
@@ -303,7 +310,7 @@ describe("shared doc folders (AI-1089)", () => {
 describe("a list with known paths and prose (AI-1131)", () => {
   const building = [
     "packages/domain/src/a.ts",
-    "apps/api/src/**/*.ts",
+    "apps/api/src/**/tickets*.ts",
     "apps/api/src/**/*.ts (weekly review and summary write hooks, autopilot undo)",
   ];
 
@@ -375,22 +382,22 @@ describe("shared hub files (AI-1137)", () => {
   it("GivenAGlobOverTheHubFilesFolder_WhenCompared_ThenItOverlapsTheHubFileToo", () => {
     expect(
       overlaps(
-        ["packages/contracts/src/entities/*.ts"],
+        ["packages/contracts/src/entities/in*.ts"],
         ["packages/contracts/src/entities/index.ts"],
       ),
     ).toBe(true);
     expect(
       overlaps(
-        ["packages/contracts/src/entities/*.ts"],
+        ["packages/contracts/src/entities/r*.ts"],
         ["packages/contracts/src/entities/run.ts"],
       ),
     ).toBe(true);
   });
 
   it("GivenABroadGlobOverAHubFile_WhenAHubOnlyTicketIsCompared_ThenItStillOverlaps", () => {
-    expect(overlaps(["apps/api/src/services.ts"], ["apps/api/**/*.ts"])).toBe(true);
-    expect(overlaps(["apps/api/**/*.ts"], ["apps/api/src/services.ts"])).toBe(true);
-    expect(overlaps(["apps/api/src/services/*.ts"], ["apps/api/src/services/fields.ts"])).toBe(
+    expect(overlaps(["apps/api/src/services.ts"], ["apps/api/**/serv*.ts"])).toBe(true);
+    expect(overlaps(["apps/api/**/serv*.ts"], ["apps/api/src/services.ts"])).toBe(true);
+    expect(overlaps(["apps/api/src/services/f*.ts"], ["apps/api/src/services/fields.ts"])).toBe(
       true,
     );
   });

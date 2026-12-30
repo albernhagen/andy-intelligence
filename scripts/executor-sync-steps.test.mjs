@@ -320,6 +320,16 @@ describe("sync steps of the executor workflow", () => {
     expect(prep).toContain("steps.report.outputs.agent_synced == 'true'");
   });
 
+  it("GivenTheCheckRunPrompts_WhenRead_ThenTheyAskForNothingTheModelCouldAppendToTheCommand", () => {
+    // AI-1393: "reply with its exit code" led Haiku to run `<command>; echo "exit code: $?"`,
+    // which the exact-command match rejects. The verify step reads the result from the log.
+    for (const name of ["Run the checks (sync)", "Check the sandbox (build)"]) {
+      const block = stepBlock(name).join("\n");
+      expect(block, name).not.toContain("exit code");
+      expect(block, name).toContain("Add nothing before or after it");
+    }
+  });
+
   it("GivenTheChecksScriptInTmpAgent_WhenTheCheckRunStarts_ThenTmpAgentIsAWorkingDirectoryWithNoAgentSettings", () => {
     // AI-1380: blockReadsOutsideWorkingDirectories refused `bash /tmp/agent/sync-checks.sh`.
     const block = stepBlock("Run the checks (sync)").join("\n");

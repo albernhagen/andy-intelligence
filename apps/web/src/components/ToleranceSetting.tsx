@@ -2,19 +2,12 @@ import type { Project } from "@andy/contracts";
 import { toleranceOf, toleranceText } from "@andy/domain";
 import { PickerRow } from "@/components/SettingRow";
 import { useUpdateProject } from "@/lib/project-settings-queries";
-import {
-  AUTO_BUILD_SIZE_OPTIONS,
-  SETTING_LABELS,
-  TOLERANCE_CONFIDENCE_OPTIONS,
-  TOLERANCE_RISK_OPTIONS,
-} from "@/lib/settings-labels";
+import { AUTO_BUILD_SIZE_OPTIONS, SETTING_LABELS } from "@/lib/settings-labels";
 
 /**
- * The Tolerance (AI-1015, ADR-0428), right under Autonomy: the largest start score at which work
- * runs without Andy. Its size part is the largest auto-build size (it replaced that setting's own
- * row), and decides what auto-build starts. Since AI-1364 no part of it decides which recommended
- * answers Autopilot takes (`answerHold`); risk and confidence are stored and shown only, and the
- * Tolerance guard never lowers them (it lowers size only).
+ * The Tolerance (AI-1015, ADR-0428), right under Autonomy: the largest ticket size auto-build
+ * starts without Andy (it replaced that setting's own row). Since AI-1364 it decides none of
+ * Autopilot's answers (`answerHold`); since AI-1369 (ADR-0669) size is its only part.
  */
 export function ToleranceSetting({ project }: { project: Project }) {
   const update = useUpdateProject(project.id);
@@ -37,24 +30,6 @@ export function ToleranceSetting({ project }: { project: Project }) {
         options={AUTO_BUILD_SIZE_OPTIONS}
         disabled={update.isPending}
         onValueChange={(size) => update.mutate({ autoBuildMaxSize: size === "any" ? null : size })}
-        state={update}
-      />
-      <PickerRow
-        label={SETTING_LABELS.toleranceRisk}
-        description="Limits nothing now: not Autopilot's answers, and the weekly Tolerance drop no longer lowers it."
-        value={project.toleranceRisk}
-        options={TOLERANCE_RISK_OPTIONS}
-        disabled={update.isPending}
-        onValueChange={(toleranceRisk) => update.mutate({ toleranceRisk })}
-        state={update}
-      />
-      <PickerRow
-        label={SETTING_LABELS.toleranceConfidence}
-        description="Limits nothing now: not Autopilot's answers, and the weekly Tolerance drop no longer lowers it."
-        value={project.toleranceConfidence}
-        options={TOLERANCE_CONFIDENCE_OPTIONS}
-        disabled={update.isPending}
-        onValueChange={(toleranceConfidence) => update.mutate({ toleranceConfidence })}
         state={update}
       />
     </section>

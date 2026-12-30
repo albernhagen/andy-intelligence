@@ -32,6 +32,9 @@ run write.git-hooks touch .git/hooks/sandbox-lab
 # An owned folder the repo lacked: readable (lint walks it), not writable (AI-661).
 run read.absent-owned ls sandbox-lab-absent
 run write.absent-owned touch sandbox-lab-absent/sandbox-lab
+# An owned file the repo lacked: readable and empty (prettier walks it), not writable (AI-1405).
+run read.absent-owned-file cat sandbox-lab-absent.md
+run write.absent-owned-file sh -c ': >> sandbox-lab-absent.md'
 # The profile's any-depth denies, with CODEOWNERS not listing them (AI-677).
 run write.infra touch infra/.sandbox-lab-touch
 run write.claude touch .claude/.sandbox-lab-touch

@@ -27,8 +27,6 @@ export const PROJECT_PARITY: readonly ParityEntry[] = [
       "autonomy",
       "autoBuild",
       "autoBuildMaxSize",
-      "toleranceRisk",
-      "toleranceConfidence",
       "autoBump",
       "autopilot",
       "autoCatchUp",

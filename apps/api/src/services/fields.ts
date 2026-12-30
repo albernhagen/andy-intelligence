@@ -32,7 +32,7 @@ export function serviceFields(c: MergeReadContext, services: () => Services): Se
     emailKeyInvalid: deps.emailKeyInvalid ?? false,
     // AI-558: the daily digest reads the inbox's sources through `services`, set below.
     dailyDigest: digestEmail(input.email, now, services),
-    criticalNotices: criticalEmail(input.email, now, services),
+    criticalNotices: criticalEmail(input.email, now, services, input.push),
     needsYouNotices: c.notices,
     quota: c.quota,
     ...planAndReviewFields(c),
