@@ -152,10 +152,6 @@ describe("answerHold: live MEDI wordings (AI-1410)", () => {
   it("GivenASmallSpend_WhenChecked_ThenAutopilotMayTakeIt", () => {
     for (const [question, answer] of [
       [
-        "Since the daily email never shows anything past day 7, should this ticket leave it alone and just add a test that guards that limit, rather than adding ensemble calls to the email job?",
-        "Guard test only, no email change",
-      ],
-      [
         "What daily Open-Meteo cap should the benchmark recording (MEDI-367) get, given the API's 8,000 and the digest's 1,500 leave 500 under the free tier's 10,000?",
         "300 a day",
       ],
@@ -181,6 +177,9 @@ describe("answerHold: live MEDI wordings (AI-1410)", () => {
       ["Raise the free tier cap and spend $3 a day above it?", "Only $3 a day"],
       ["Open a new account for the map tiles, in its free tier?", "Use the free tier"],
       ["Which approach?", "A"],
+      // Security review of PR 1288: a bare "only" or "cap" shows nothing about the amount.
+      ["Buy the extra capacity?", "Buy the extra capacity, only for the pilot"],
+      ["Raise the request cap?", "Cap it higher"],
     ] as const) {
       expect(answerHold("spend", q(question, answer), answer)).toBe("costly_answer");
     }

@@ -110,16 +110,17 @@ const ASKS_ANDY = [
  * A small spend (AI-1410; Andy's platform budget is about $20 a month): a `spend` question whose
  * recommended answer stays inside a cap or free tier, or costs at most $1. Every dollar figure in
  * it must be $1 or less, nothing may name a paid plan, upgrade or new account, and it must show
- * the spend is small: a dollar figure, a free tier or allowance, or an answer that caps or skips
- * the spend ("300 a day", "Cap at 10 a run", "Guard test only, no email change").
+ * the spend is small: a dollar figure, a free tier or allowance, or an answer that caps it with a
+ * number and a rate ("300 a day", "Cap at 10 a run"). A bare "only" or "cap" is not enough.
  */
 const SMALL_DOLLARS = 1;
 const DOLLARS = /\$\s?(\d[\d,]*(?:\.\d+)?)/g;
 const BIG_SPEND =
   /\b(?:paid\s+(?:plans?|tiers?|use|versions?|accounts?|seats?)|upgrade\w*|subscriptions?|credit\s+cards?|billing\s+accounts?|new\s+accounts?|per\s+seat)\b/i;
 const FREE_TIER = /\bfree\s+(?:tier|allowance|quota|plan|usage|limit)\w*/i;
+/** A capping answer must carry a number with a rate: "300 a day", "Cap at 10 a run", "at most 5 per week". */
 const CAPS_SPEND =
-  /\b(?:cap(?:s|ped)?|limit(?:s|ed)?\s+(?:to|at)|at\s+most|no\s+more\s+than|only|no\s+[\w-]+(?:\s+[\w-]+)?\s+change|leave\s+\w+\s+alone)\b|^\W*\d[\d,]*\s+(?:a|per)\s+(?:day|run|week|month|hour)\b/i;
+  /\b\d[\d,]*\s+(?:[\w-]+\s+){0,2}?(?:a|per|each)\s+(?:day|run|week|month|hour)\b/i;
 /** The spend words a small spend may use; `paid` and `billing` still hold it. */
 const SPEND_WORDS = /\b(?:spend\w*|budgets?|costs?|pric\w*)\b/gi;
 
