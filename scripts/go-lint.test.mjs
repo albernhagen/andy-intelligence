@@ -15,6 +15,9 @@ import {
 } from "./go-lint.mjs";
 
 describe("pickBase", () => {
+  it("GivenABranchWhoseHeadMergedMainIn_WhenPicking_ThenItTakesTheForkPoint (AI-1416)", () => {
+    expect(pickBase({ parents: "m branch main\n", fork: "main" })).toBe("main");
+  });
   it("GivenPrMergeCommit_WhenPicked_ThenReturnsFirstParent", () => {
     expect(pickBase({ parents: "m base head\n", fork: null })).toBe("base");
   });

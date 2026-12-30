@@ -75,14 +75,17 @@ export function staleDocTags(file, text, tag) {
 
 /**
  * The commit to compare this checkout with. `parents`: `git rev-list --parents -n 1 HEAD`
- * output (HEAD then its parents); `fork`: where HEAD left origin/main, or null. A PR's merge
- * commit (CI, `check` fetches depth 2) has two parents: the base is the first. Else the fork
- * point, unless it is HEAD itself (on main), when HEAD is the base and only uncommitted work is
- * checked. Null when nothing could be read.
+ * output (HEAD then its parents); `fork`: where HEAD left origin/main, or null. The fork point
+ * when there is one and it isn't HEAD. Else a merge commit's first parent: CI's PR merge commit
+ * (`check` fetches depth 2, no origin/main) has the base first. Else HEAD (on main), so only
+ * uncommitted work is checked. Null when nothing could be read.
  */
 export function pickBase({ parents, fork }) {
   const shas = (parents ?? "").trim().split(/\s+/).filter(Boolean);
-  if (shas.length === 3) return shas[1];
   const head = shas[0] ?? null;
-  return fork && fork !== head ? fork : head;
+  // The fork point first: a branch's own "merge main" commit also has two parents, and its first
+  // is the branch, not main (AI-1416).
+  if (fork && fork !== head) return fork;
+  if (shas.length === 3) return shas[1];
+  return head;
 }

@@ -105,8 +105,11 @@ describe("staleDocTags", () => {
 });
 
 describe("pickBase", () => {
-  it("GivenAPrMergeCommit_WhenPicking_ThenItTakesTheBaseParent", () => {
-    expect(pickBase({ parents: "m b h\n", fork: "f" })).toBe("b");
+  it("GivenAPrMergeCommitAndNoOriginMain_WhenPicking_ThenItTakesTheBaseParent", () => {
+    expect(pickBase({ parents: "m b h\n", fork: null })).toBe("b");
+  });
+  it("GivenABranchWhoseHeadMergedMainIn_WhenPicking_ThenItTakesTheForkPointNotTheBranch (AI-1416)", () => {
+    expect(pickBase({ parents: "m branch main\n", fork: "main" })).toBe("main");
   });
   it("GivenABranchThatLeftMain_WhenPicking_ThenItTakesTheForkPoint", () => {
     expect(pickBase({ parents: "h p", fork: "f" })).toBe("f");

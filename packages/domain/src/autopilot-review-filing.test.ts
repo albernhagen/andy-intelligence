@@ -12,8 +12,8 @@ import {
   AutopilotReviewFiling,
   REVIEW_FILINGS_PER_WEEK,
   fileableFindings,
-  matchesOpenTicket,
 } from "./autopilot-review-filing";
+import { openTicketWithSubject } from "./review-deferrals";
 import { SystemReviewsPage } from "./system-reviews-page";
 import { TicketService } from "./tickets";
 
@@ -47,20 +47,33 @@ describe("fileableFindings", () => {
   });
 });
 
-describe("matchesOpenTicket", () => {
+describe("openTicketWithSubject", () => {
   const t = (title: string, stage: Ticket["stage"] = "backlog", archived = false) => ({
+    key: "AI-1",
     title,
     stage,
     archived,
   });
-  it("GivenTheSameTitleOpen_WhenMatched_ThenTrueIgnoringCase", () => {
-    expect(matchesOpenTicket(["Fix  the Thing."], [t("fix the thing")])).toBe(true);
+  it("GivenTheSameTitleOpen_WhenMatched_ThenItIsFoundIgnoringCase", () => {
+    expect(openTicketWithSubject("Fix  the Thing.", [t("fix the thing")])?.key).toBe("AI-1");
   });
-  it.each([["done"], ["cancelled"]] as const)("GivenA%sTicket_WhenMatched_ThenFalse", (stage) => {
-    expect(matchesOpenTicket(["x"], [t("x", stage)])).toBe(false);
+  it("GivenAReviewPrefix_WhenMatched_ThenOnlyTheSubjectCounts", () => {
+    expect(
+      openTicketWithSubject("Design review: Fix the thing", [t("Review follow-up: fix the thing")]),
+    ).toBeTruthy();
   });
-  it("GivenAnArchivedTicket_WhenMatched_ThenFalse", () => {
-    expect(matchesOpenTicket(["x"], [t("x", "backlog", true)])).toBe(false);
+  it("GivenACutTitle_WhenTheFullTitleStartsWithIt_ThenItMatches", () => {
+    const long = "A finding title long enough that the follow-up filer had to cut it short here";
+    expect(
+      openTicketWithSubject(long, [t(`Review follow-up: ${long.slice(0, 50)}…`)]),
+    ).toBeTruthy();
+    expect(openTicketWithSubject("Fix the thing", [t("Review follow-up: Fix…")])).toBeNull();
+  });
+  it.each([["done"], ["cancelled"]] as const)("GivenA%sTicket_WhenMatched_ThenNull", (stage) => {
+    expect(openTicketWithSubject("x", [t("x", stage)])).toBeNull();
+  });
+  it("GivenAnArchivedTicket_WhenMatched_ThenNull", () => {
+    expect(openTicketWithSubject("x", [t("x", "backlog", true)])).toBeNull();
   });
 });
 
@@ -146,6 +159,71 @@ describe("AutopilotReviewFiling (AI-943)", () => {
     );
     expect(done).toEqual([]);
     expect(await tracker.listTickets("ai")).toHaveLength(1);
+  });
+
+  describe("subjects (AI-1414)", () => {
+    const SENTENCE =
+      "ADR-0139 says reviews run on every push, but the review workflow skips draft pull requests";
+    const logs = () => vi.mocked(console.log).mock.calls.map((c) => String(c[0]));
+
+    it("GivenThreeFindingsForTheSameAdr0139Sentence_WhenTheRunLands_ThenOneTicketIsFiled", async () => {
+      const run = await reviews.put(
+        weekly([
+          finding("f409", "high", SENTENCE),
+          finding("f410", "high", `${SENTENCE.toUpperCase()}.`),
+          finding("f411", "critical", `  ${SENTENCE}`),
+        ]),
+      );
+      expect(await filing.onRun(run)).toHaveLength(1);
+      const [ticket, ...rest] = await tracker.listTickets("ai");
+      expect(rest).toEqual([]);
+      expect(logs().filter((l) => l.includes(`"match":"${ticket!.key}"`))).toHaveLength(2);
+    });
+
+    it("GivenAnOpenReviewFollowUpWithTheSubject_WhenTheRunLands_ThenItIsSkippedAndLogged", async () => {
+      // The deferral filer cuts its titles at 90 characters.
+      const open = await tracker.createTicket(
+        "ai",
+        { title: `Review follow-up: ${SENTENCE}`.slice(0, 89) + "…" },
+        "andy",
+      );
+      const run = await reviews.put(weekly([finding("f1", "high", SENTENCE)]));
+      expect(await filing.onRun(run)).toEqual([]);
+      expect(await tracker.listTickets("ai")).toHaveLength(1);
+      expect(logs().some((l) => l.includes(`"match":"${open.key}"`))).toBe(true);
+    });
+
+    it("GivenTheFirstCandidatesTicketFailsToBeMade_WhenTheRunLands_ThenTheNextWithItsSubjectIsFiled", async () => {
+      const create = tracker.createTicket.bind(tracker);
+      vi.spyOn(tracker, "createTicket")
+        .mockRejectedValueOnce(new Error("tracker down"))
+        .mockImplementation(create);
+      const run = await reviews.put(
+        weekly([finding("f1", "high", SENTENCE), finding("f2", "high", `${SENTENCE}.`)]),
+      );
+      expect(await filing.onRun(run)).toHaveLength(1);
+      expect(await tracker.listTickets("ai")).toHaveLength(1);
+      expect(logs().some((l) => l.includes('"match":null'))).toBe(false);
+    });
+
+    it.each([["done"], ["cancelled"]] as const)(
+      "GivenOnlyA%sTicketWithTheSubject_WhenTheRunLands_ThenItIsFiled",
+      async (stage) => {
+        const old = await tracker.createTicket(
+          "ai",
+          { title: `Review follow-up: ${SENTENCE}` },
+          "andy",
+        );
+        await tracker.updateTicket(
+          "ai",
+          old.id,
+          { stage: { to: stage, forced: true, reason: null } },
+          "andy",
+        );
+        const run = await reviews.put(weekly([finding("f1", "high", SENTENCE)]));
+        expect(await filing.onRun(run)).toHaveLength(1);
+      },
+    );
   });
 
   it("GivenMoreThanTheWeeklyCap_WhenFiling_ThenOnlyTheCapIsFiled", async () => {
