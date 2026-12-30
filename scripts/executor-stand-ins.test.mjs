@@ -42,8 +42,8 @@ describe("stand-ins through the sandbox check (AI-1417)", () => {
       .match(
         /node "\$RUNNER_TEMP\/platform\/scripts\/executor-profile\.mjs" --make-dirs[^\n]*\n[^\n]*\n/,
       )[0]
-      .replace("/etc/claude-code/managed-settings.json", settings)
-      .replace("$RUNNER_TEMP/platform/scripts/", `${process.cwd()}/scripts/`);
+      .replace("/etc/claude-code/managed-settings.json", '"$TEST_SETTINGS"')
+      .replace("$RUNNER_TEMP/platform/scripts/", "$TEST_SCRIPTS/");
     const manifest = workflow.match(
       /^ *\{?[^\n]*git ls-files -z --cached --others --exclude-standard[^\n]*workspace-before\.manifest"\n/m,
     )[0];
@@ -55,6 +55,8 @@ describe("stand-ins through the sandbox check (AI-1417)", () => {
           ...cleanGitEnv(),
           RUNNER_TEMP: temp,
           GITHUB_WORKSPACE: root,
+          TEST_SETTINGS: settings,
+          TEST_SCRIPTS: join(process.cwd(), "scripts"),
         },
       },
     );
