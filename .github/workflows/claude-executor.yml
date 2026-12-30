@@ -45,6 +45,9 @@ permissions: {}
 env:
   # The control plane's public URL (also the OIDC audience). Not secret.
   CONTROL_PLANE_URL: https://ai.andybernhagen.com
+  # Claude Code caps a model it doesn't know yet at 32,000 output tokens a reply, too few for a
+  # large file write. This is the limit it gives the models it does know (ADR-0692).
+  CLAUDE_CODE_MAX_OUTPUT_TOKENS: "128000"
 
 jobs:
   context:

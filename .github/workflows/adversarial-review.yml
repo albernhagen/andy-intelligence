@@ -108,6 +108,8 @@ jobs:
         continue-on-error: true # agent failure → Finish posts "not reviewed" and fails the check (ADR-0140)
         timeout-minutes: 15
         uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
+        env:
+          CLAUDE_CODE_MAX_OUTPUT_TOKENS: "128000" # 32,000 for a model Claude Code doesn't know yet (ADR-0692)
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ github.token }}
