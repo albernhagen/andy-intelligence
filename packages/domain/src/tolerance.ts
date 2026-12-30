@@ -47,7 +47,7 @@ const ANDYS_COSTS: ReadonlySet<GapCost> = new Set(["spend", "trust"]);
  * still Andy's.
  */
 const SENSITIVE =
-  /\b(secrets?|credentials?|tokens?|passwords?|api keys?|iam|permissions?|auth\w*|security|encrypt\w*|spend\w*|budgets?|billing|costs?|pric\w*|paid|merg\w*|kept paths?|protected paths?|branch protection|rulesets?|goals?|milestones?|access)\b/i;
+  /\b(secrets?|credentials?|tokens?|passwords?|api keys?|iam|permissions?|auth\w*|security|encrypt\w*|spend\w*|budgets?|billing|costs?|pric\w*|paid|merg\w*|kept paths?|protected paths?|branch protection|rulesets?|goals?|milestones?|access|bypass\w*|skip\w*\s+(?:the\s+)?reviews?|without\s+(?:andy|(?:a\s+)?reviews?))\b/i;
 
 /**
  * Phrases that only order work by another ticket's merge (AI-1379): a ticket key as what merges,
@@ -61,14 +61,14 @@ const MERGES = String.raw`(?:to\s+merge|merges|(?:has\s+|have\s+|is\s+|are\s+|be
 /** An ordering phrase ends at "first", "before" or the clause's end: "on red CI" or "by Andy" don't. */
 const ENDS = String.raw`(?:\s+(?:first|before)\b|(?=\s*(?:[?.,;:)\n]|$)))`;
 /** One character of the text between key and merge word; no other merge word may sit there. */
-const SPAN = String.raw`(?:(?![Mm]erg)[^?.\n])`;
+const SPAN = String.raw`(?:(?!merg)[^?.\n])`;
 const ORDERING = new RegExp(
   [
-    String.raw`\b(?:[Ww]ait|[Bb]lock|[Hh]old)\w*\s+(?:for|on|until)\s+${KEY}\b${SPAN}{0,100}?\b${MERGES}${ENDS}`,
-    String.raw`\b(?:[Uu]ntil|[Oo]nce|[Aa]fter)\s+${KEY}\b${SPAN}{0,100}?\b${MERGES}${ENDS}`,
-    String.raw`\b${KEY}(?:\s*\((?:(?![Mm]erg)[^)]){0,120}\))?\s+(?:must\s+)?${MERGES}${ENDS}`,
+    String.raw`\b(?:wait|block|hold)\w*\s+(?:for|on|until)\s+${KEY}\b${SPAN}{0,100}?\b${MERGES}${ENDS}`,
+    String.raw`\b(?:until|once|after)\s+${KEY}\b${SPAN}{0,100}?\b${MERGES}${ENDS}`,
+    String.raw`\b${KEY}(?:\s*\((?:(?!merg)[^)]){0,120}\))?\s+(?:must\s+)?${MERGES}${ENDS}`,
   ].join("|"),
-  "g",
+  "gi",
 );
 
 /**

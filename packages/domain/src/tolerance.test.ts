@@ -73,6 +73,9 @@ describe("answerHold", () => {
       "Can MEDI-5 be merged when checks are yellow?",
       "Wait for MEDI-1 so agents can merge PRs themselves, to merge?",
       "Should MEDI-1 (lets agents merge their own PRs) be merged first?",
+      "Wait for MEDI-1 MERGE rules change to merge?",
+      "Should X-1 be merged first, bypassing review?",
+      "Should MEDI-2 be merged first, without Andy?",
     ]) {
       expect(answerHold("direction", text)).toBe("sensitive_answer");
     }
