@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { cleanGitEnv } from "../../scripts/git-env.mjs";
 import {
   CHOICES,
@@ -323,6 +323,19 @@ describe("deployCommand", () => {
 });
 
 describe("deployIo", () => {
+  // deployIo runs git with the process env. Under a git hook (lefthook pre-push) GIT_DIR and
+  // friends point at this checkout, so the temp repos below would read it instead.
+  const saved = {};
+  beforeEach(() => {
+    for (const key of Object.keys(process.env).filter((k) => k.startsWith("GIT_"))) {
+      saved[key] = process.env[key];
+      delete process.env[key];
+    }
+  });
+  afterEach(() => {
+    Object.assign(process.env, saved);
+    for (const key of Object.keys(saved)) delete saved[key];
+  });
   const git = (cwd, ...args) => spawnSync("git", args, { cwd, env: cleanGitEnv() });
 
   it("GivenARepoWithoutTheIgnoreLine_WhenChoicesSaved_ThenGitIgnoresTheFileAndItIsPrivate", () => {
