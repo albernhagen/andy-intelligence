@@ -26,7 +26,7 @@ Then add `module.alert_tickets.notification_channel_id` to each alert policy's `
 
 ## 2. Check the alert identity
 
-Nothing to set. A project with a prod GCP project ID uses `ai-alerts-push@<prod project>.iam.gserviceaccount.com` as its alert identity until its owner saves another one or turns it off (AI-1375). Check it in the project's Settings, Defaults, Alert identity: "In use: …" names the email the push must present, and it should match the module's output. "Off" or "None" means pushes are refused (403) and Pub/Sub drops each after a day of retries, so the channel is safe to create first. Turn off stops alert tickets and stays off; Use the default goes back. MCP `set_setting` `alertIdentity` does the same (an email, `"off"`, or null for the default).
+A project with a prod GCP project ID (`gcpProdProjectId`) uses `ai-alerts-push@<prod project>.iam.gserviceaccount.com` as its alert identity until its owner saves another one or turns it off (AI-1375). Check it in the project's Settings, Defaults, Alert identity: "In use: …" names the email the push must present, and it should match the module's output. "Off" or "None" means pushes are refused (403) and Pub/Sub drops each after a day of retries, so the channel is safe to create first. Turn off stops alert tickets and stays off; Use the default goes back. MCP `set_setting` `alertIdentity` does the same (an email, `"off"`, or null for the default). No route, MCP tool or Settings control writes `gcpProdProjectId` yet, so a project starts without one and shows "None": until it has one, paste the module's `service_account_email` output into Alert identity, or MCP `set_setting` `alertIdentity`. That is the only hand step left (AI-1359).
 
 ## 3. Check it
 
