@@ -537,6 +537,17 @@ describe("SyncRuns", () => {
   });
 
   describe("session PRs (AI-715)", () => {
+    it("GivenMoreAgentPrsThanTheTickCap_WhenMainMoves_ThenAConflictingSessionPrStillGetsItsUpdate", async () => {
+      // AI-1491: up to 50 agent PRs may wait for Andy; they must not use up the session PRs' reads.
+      for (let i = 0; i < MAX_SYNC_PRS_PER_TICK + 5; i++) await agentPr(100 + i, sha("b"));
+      const pr = await sessionPr(50, sha("a"));
+      host.conflictsWithDefault.add(sha("a"));
+
+      await sync.defaultBranchMoved(projectId);
+
+      expect(await syncRunsOf(pr.ticket.id)).toHaveLength(1);
+    });
+
     it("GivenAConflictingSessionPr_WhenMainMoves_ThenAnUpdateFromMainStartsOnItsBranch", async () => {
       const pr = await sessionPr(50, sha("a"));
       host.conflictsWithDefault.add(sha("a"));

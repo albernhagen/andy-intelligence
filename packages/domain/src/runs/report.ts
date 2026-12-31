@@ -23,7 +23,7 @@ import { fixAgainComment, noPushOf } from "../fix-no-push";
 import { fixingSyncComment } from "./second-route";
 import { neededNames, packagesWaitComment } from "../packages-prs";
 import { isPlatformStop, platformStopComment, retriesOnItsOwn } from "../platform-stops";
-import { mergedPrSentence } from "../conflict-source";
+import { syncStopNote } from "../conflict-source";
 import { costRatesOf, runCost } from "../cost";
 import { PROVIDER_BILLING } from "../provider-billing";
 import { branchFor, isPullRequestOf } from "../builds";
@@ -669,19 +669,7 @@ export abstract class RunReports extends RunWatchdog {
    */
   protected async flagSyncStop(run: Run, synced: SyncRunRecord, also = ""): Promise<void> {
     if (!run.ticketId) return;
-    const files = synced.conflictFiles;
-    const named = files.length
-      ? ` Files: ${files.slice(0, 5).join(", ")}${files.length > 5 ? ", …" : ""}.`
-      : "";
-    const why =
-      synced.outcome === "checks_failed"
-        ? "checks failed after merging main"
-        : "a conflict it couldn't resolve";
-    const said = synced.reason ? ` ${synced.reason}` : "";
-    // AI-853: and the merged PR the conflict likely came from, so Andy knows whose change met it.
-    const merged = mergedPrSentence(synced.mergedPr);
-    const note = `Update from main stopped on PR #${synced.number} (${why}).${said}${named}${merged}${also}`;
-    await this.flagSyncNote(run, note);
+    await this.flagSyncNote(run, `${syncStopNote(synced)}${also}`);
   }
 
   /**

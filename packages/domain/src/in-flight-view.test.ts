@@ -346,6 +346,10 @@ describe("InFlightViewReader", () => {
 
     // One Ready ticket plus the capped in-review ones (ADR-0191).
     expect(runStore.listForTicket).toHaveBeenCalledTimes(1 + IN_REVIEW_READS_MAX);
+    // AI-1491: the cap reads only builds; the Ready ticket's build limit reads every task.
+    expect(IN_REVIEW_READS_MAX).toBe(60);
+    expect(runStore.listForTicket).toHaveBeenCalledWith("ai", "t100", "build");
+    expect(runStore.listForTicket).toHaveBeenCalledWith("ai", "t2", undefined);
   });
 
   it("GivenAnUnknownProject_WhenRead_ThenNotFound", async () => {

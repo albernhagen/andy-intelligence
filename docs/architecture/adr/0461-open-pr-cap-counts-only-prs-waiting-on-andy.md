@@ -1,6 +1,6 @@
 ---
 title: The open-PR cap counts only PRs waiting on Andy
-status: accepted
+status: accepted, amended by 0740
 date: 2026-12-22
 amends: 0079 (cap on waiting PRs)
 ---
