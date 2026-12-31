@@ -6,11 +6,11 @@ import {
   GITHUB_WAIT_NOTE,
   LIVE_CHECK_RUN,
   LiveCheckUnanswered,
-  MAX_GITHUB_WAIT_MS,
   MAX_LIVE_CHECK_RUNS_PER_TICKET,
   capEvidence,
   criteriaProblem,
   gitHubWait,
+  gitHubWaitState,
   isLiveCheck,
   liveCheckPrompt,
   type LiveCheckFound,
@@ -132,8 +132,8 @@ export abstract class RunLiveChecks extends RunStarts {
   }
 
   /**
-   * The evidence. While GitHub can't answer, throws the wait; once its reads failed for
-   * `MAX_GITHUB_WAIT_MS`, that is the gap, so the ticket goes back instead of waiting forever.
+   * The evidence. While GitHub can't answer, throws the wait; once its reads kept
+   * failing for `MAX_GITHUB_WAIT_MS`, that is the gap, so the ticket goes back instead of waiting forever.
    */
   private async readEvidence(
     reader: LiveCheckReader,
@@ -152,7 +152,7 @@ export abstract class RunLiveChecks extends RunStarts {
     }
   }
 
-  /** Notes on the ticket that its start waits for GitHub, once; true when it waited too long. */
+  /** Notes on the ticket that its start waits for GitHub; true when reads failed for too long. */
   private async waitedTooLong(ticket: Ticket): Promise<boolean> {
     const [events, runs] = await Promise.all([
       this.tracker.listEvents(ticket.projectId, ticket.id),
@@ -163,12 +163,13 @@ export abstract class RunLiveChecks extends RunStarts {
       ...runs.flatMap((r) => r.createdAt ?? []),
       ...events.filter((e) => e.kind === "stage_changed").map((e) => e.createdAt),
     ].reduce((a, b) => (a > b ? a : b), "");
-    const note = events.find(
-      (e) => e.actor === "system" && e.body === GITHUB_WAIT_NOTE && e.createdAt >= from,
-    );
-    if (note) return this.now().getTime() - Date.parse(note.createdAt) >= MAX_GITHUB_WAIT_MS;
-    await this.tracker.addComment(ticket.projectId, ticket.id, GITHUB_WAIT_NOTE, "system");
-    return false;
+    const notedAt = events
+      .filter((e) => e.actor === "system" && e.body === GITHUB_WAIT_NOTE && e.createdAt >= from)
+      .map((e) => e.createdAt);
+    const { tooLong, note } = gitHubWaitState(notedAt, this.now());
+    if (note)
+      await this.tracker.addComment(ticket.projectId, ticket.id, GITHUB_WAIT_NOTE, "system");
+    return tooLong;
   }
 
   private async checkLiveCheckCap(ticket: Ticket): Promise<void> {

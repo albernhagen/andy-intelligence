@@ -20,7 +20,7 @@ Some tickets ask for no change: did a fix task's commit reach the PR, what did a
 - **Private data.** GitHub Actions prints a step's inputs, so the prompt is in the workflow log. When the task's repo isn't known to be private, evidence from a repo not known to be public is left out before it is read.
 - **The control plane checks the verdict.** Each `proved` or `wrong` must quote a line that is in the evidence it cites; else the criterion is unsettled. What an agent said of its own work (comments, summary, own checks) is marked as a claim and settles nothing. Logs are read without what GitHub prints before each step (script, `with:`, `env:`), since the executor passes the agent's report there.
 - **What each result does.** All proved: Done. Any wrong: one bug ticket that blocks this one, so the check runs again after the fix. The same criterion wrong again once its bug is closed: Up next, for refine to list newer evidence, never a second bug for it. A criterion without a bug gets one. Otherwise: Ideas, with what is missing. No new Needs-you reason.
-- **Failed reads.** GitHub's limit or an outage makes the start wait; only a read that was answered counts as missing evidence, or one that kept failing for 6 hours. The ticket says once that it waits.
+- **Failed reads.** GitHub's limit or an outage makes the start wait; only a read that was answered counts as missing evidence, or one that kept failing for 6 hours without a long gap. The ticket says that it waits, at most hourly.
 - **Unmarking.** Refine's explicit null, the ticket page or MCP removes the mark.
 - **Caps.** 7 logs read, 30 turns, 45 minutes, 3 tasks per ticket, and the usual dial, quota and spend rules.
 

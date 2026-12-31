@@ -322,17 +322,29 @@ describe("live check tasks", () => {
       expect(await runs.startQueued(projectId)).toMatchObject({ step: "live-check" });
     });
 
-    it("WhenItKeepsFailing_ThenTheTicketSaysItWaitsOnceAndGoesBackAfterSixHours", async () => {
+    const RETRY_MS = 5 * 60_000;
+    const notes = async (id: string) =>
+      (await comments(id)).filter((c) => c === GITHUB_WAIT_NOTE).length;
+    /** Starts it every 5 minutes for `forMs`, as the retries do. */
+    const retryFor = async (forMs: number) => {
+      const until = ms + forMs;
+      while (ms < until) {
+        ms += RETRY_MS;
+        await dispatcher.next(projectId);
+      }
+    };
+
+    it("WhenItKeepsFailing_ThenTheTicketSaysItWaitsHourlyAndGoesBackAfterSixHours", async () => {
       const ticket = await liveTicket();
       unreadable = Object.assign(new Error("HTTP 502"), { status: 502 });
       await dispatcher.next(projectId);
-      ms += MAX_GITHUB_WAIT_MS / 2;
-      await dispatcher.next(projectId);
+      await retryFor(RETRY_MS * 6);
+      expect(await notes(ticket.id)).toBe(1);
+      await retryFor(MAX_GITHUB_WAIT_MS - RETRY_MS * 9);
       await waits(ticket);
-      expect((await comments(ticket.id)).filter((c) => c === GITHUB_WAIT_NOTE)).toHaveLength(1);
+      expect(await notes(ticket.id)).toBeLessThanOrEqual(6);
 
-      ms += MAX_GITHUB_WAIT_MS / 2;
-      await dispatcher.next(projectId);
+      await retryFor(RETRY_MS * 4);
       const after = await get(ticket.id);
       expect(after).toMatchObject({ stage: "backlog", needsAttention: false });
       expect(after.sentBackReason).toContain("GitHub kept failing for 6 hours");
@@ -343,6 +355,23 @@ describe("live check tasks", () => {
       await tracker.updateTicket(projectId, ticket.id, ready, "andy");
       await dispatcher.next(projectId);
       expect((await get(ticket.id)).stage).toBe("ready");
+    });
+
+    it("WhenTwoReadsFailHoursApartWithNoneBetween_ThenTheTicketStaysReadyAndANewWaitBegins", async () => {
+      const ticket = await liveTicket();
+      unreadable = Object.assign(new Error("HTTP 502"), { status: 502 });
+      await dispatcher.next(projectId);
+      // Paused, say: no read is tried for 7 hours.
+      ms += MAX_GITHUB_WAIT_MS + 60 * 60_000;
+      await dispatcher.next(projectId);
+      await waits(ticket);
+      expect(await notes(ticket.id)).toBe(2);
+
+      // The six hours count from the second failure, and end the wait all the same.
+      await retryFor(MAX_GITHUB_WAIT_MS / 2);
+      await waits(ticket);
+      await retryFor(MAX_GITHUB_WAIT_MS / 2 + RETRY_MS);
+      expect((await get(ticket.id)).stage).toBe("backlog");
     });
 
     it("WhenAFailedTaskIsRetried_ThenTheRetryWaitsAndNothingIsFlagged", async () => {

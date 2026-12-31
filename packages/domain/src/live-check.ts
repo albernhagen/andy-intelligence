@@ -40,9 +40,33 @@ const GITHUB_RETRY_MS = 5 * 60_000;
  * forever.
  */
 export const MAX_GITHUB_WAIT_MS = 6 * 60 * 60_000;
-/** Said on the ticket once per wait; its time is when the wait began. */
+/** Said on the ticket when a wait begins, then hourly: the record that reads kept failing. */
 export const GITHUB_WAIT_NOTE =
-  "Live check waits: GitHub failed to answer a read. The start is tried again every few minutes; after 6 hours the ticket goes back to Ideas.";
+  "Live check waits: GitHub failed to answer a read. The start is tried again every few minutes; after 6 hours of failing the ticket goes back to Ideas.";
+const GITHUB_WAIT_NOTE_MS = 60 * 60_000;
+/** Notes further apart than this (the next one was due, then three retries) are separate waits. */
+const GITHUB_WAIT_GAP_MS = GITHUB_WAIT_NOTE_MS + 3 * GITHUB_RETRY_MS;
+
+/**
+ * What a read that failed at `now` means, from the times of the earlier wait notes, oldest first:
+ * whether reads kept failing too long, and whether to note it. A gap with no failed read (a
+ * pause, no free slot) begins a new wait, so two failures hours apart don't add up.
+ */
+export function gitHubWaitState(
+  notedAt: readonly string[],
+  now: Date,
+): { tooLong: boolean; note: boolean } {
+  let since = -Infinity;
+  let last = -Infinity;
+  for (const at of notedAt.map((n) => Date.parse(n))) {
+    if (at - last > GITHUB_WAIT_GAP_MS) since = at;
+    last = at;
+  }
+  const quiet = now.getTime() - last;
+  if (quiet > GITHUB_WAIT_GAP_MS) return { tooLong: false, note: true };
+  const tooLong = now.getTime() - since >= MAX_GITHUB_WAIT_MS;
+  return { tooLong, note: !tooLong && quiet >= GITHUB_WAIT_NOTE_MS };
+}
 
 /**
  * The wait `err` asks for when GitHub can't answer for now: its limit is used up, or it failed (a
