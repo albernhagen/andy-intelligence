@@ -162,6 +162,27 @@ describe("nextUp", () => {
     });
   });
 
+  it("GivenALiveCheck_WhenDryRun_ThenNoBuildHoldAppliesUntilItsOwnCap (AI-1468)", () => {
+    const live = ticket(2, {
+      size: "L",
+      touches: ["apps/web/src/x.ts"],
+      liveCheck: { reads: [{ kind: "ticket", project: "AI", id: "AI-1" }] },
+    });
+    const over: Partial<NextUpInput> = {
+      project: { ...project, autoBuildMaxSize: "S" },
+      tickets: [ticket(1, { stage: "in_progress" }), live],
+      activeRuns: [run("t1", { touches: ["apps/web/src/x.ts"] })],
+    };
+    expect(statuses(nextUp(input(over)))).toEqual(["AI-2 starts_now"]);
+
+    const executor = { repo: "a/b", ref: "main", externalId: "1" };
+    const ran = [1, 2, 3].map((n) =>
+      run("t2", { id: `r${n}`, step: "live-check", status: "succeeded", executor }),
+    );
+    const capped = nextUp(input({ ...over, ticketRuns: new Map([["t2", ran]]) }));
+    expect(capped.items[0]!.reason).toMatch(/live check ran 3 times/);
+  });
+
   it("GivenTwoReadyTicketsThatOverlap_WhenDryRun_ThenTheSecondWaitsOnTheFirst", () => {
     const r = nextUp(
       input({

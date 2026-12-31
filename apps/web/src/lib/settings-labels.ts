@@ -247,6 +247,10 @@ export const STEP_LABELS: Record<RoutedStep, RoutingLabel> = {
     name: "Integrator",
     description: "Epic whose tickets all merged → its e2e command's result on the epic",
   },
+  "live-check": {
+    name: "Live check",
+    description: "Ticket that asks what really happened → proved, wrong or what is missing",
+  },
   "merged-pr-audit": {
     name: "Weekly merged PR audit",
     description: "A few of the week's merged PRs vs their tickets → tickets in Ideas",

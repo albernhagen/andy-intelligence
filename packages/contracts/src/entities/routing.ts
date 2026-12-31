@@ -131,6 +131,7 @@ export const STEP_GROUP_OF = {
   "ideate-chat": "planning",
   improve: "weekly-reviews",
   integrate: "reviewing",
+  "live-check": "reviewing",
   "merged-pr-audit": "weekly-reviews",
   "milestone-chat": "planning",
   "milestone-review": "weekly-reviews",

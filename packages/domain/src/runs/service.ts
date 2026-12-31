@@ -7,7 +7,7 @@ import { RunReports } from "./report";
  * proving on every call that it is the run that was dispatched.
  *
  * The methods live in one module per concern, each class extending the one before it:
- * `base` (state and shared helpers), `dispatch`, `ticket-checks`, `start`, `tasks`,
+ * `base` (state and shared helpers), `dispatch`, `ticket-checks`, `start`, `live-check`, `tasks`,
  * `callbacks`, `watchdog` and `report`. A module calls only methods from its own class or the
  * ones below it.
  */

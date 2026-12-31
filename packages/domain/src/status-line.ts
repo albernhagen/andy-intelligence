@@ -298,6 +298,7 @@ const RUN_VERBS: Record<RunStep, string> = {
   "ideate-chat": "Chatting about an idea",
   improve: "Proposing weekly fixes",
   integrate: "Running the e2e command",
+  "live-check": "Checking what happened",
   "merged-pr-audit": "Auditing merged PRs",
   "milestone-chat": "Interviewing about a milestone",
   "milestone-review": "Reviewing a milestone",

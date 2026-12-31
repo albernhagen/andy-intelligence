@@ -16,7 +16,7 @@ import {
   type SyncRunRecord,
 } from "@andy/contracts";
 import { fileHandOffs } from "./hand-offs";
-import { stopCancelledBuild } from "./hand-cancel";
+import { stopCancelledTask } from "./hand-cancel";
 import { needsYouReasonOf } from "../needs-you-reason";
 import { classifyFailure } from "../failure-cause";
 import { fixAgainComment, noPushOf } from "../fix-no-push";
@@ -190,6 +190,13 @@ export abstract class RunReports extends RunWatchdog {
           log("ERROR", "integrate verdict not applied", { runId: run.id, error });
         }
       }
+    }
+    // AI-1468: the finding goes on the ticket and moves it, or the rejected result fails the run.
+    if (run.step === "live-check" && status === "succeeded") {
+      const applied = await this.applyLiveCheckResult(run, result.output);
+      if (applied.error) status = "failed";
+      error = applied.error;
+      summary = applied.summary?.slice(0, RUN_SUMMARY_MAX) ?? summary;
     }
     // AI-879: the verdict is kept on the run, or the rejected result fails it.
     const preview =
@@ -402,7 +409,8 @@ export abstract class RunReports extends RunWatchdog {
     } else if (done.step === "refine" && status === "failed") await this.flagFailedRefine(done);
     // AI-383: a rejected draft flags the epic, so Andy sees it was lost (the comment says why).
     else if (done.step === "plan-epic" && status === "failed") await this.flagTicket(done, error);
-    else if (done.step === "build" && status === "failed") await this.flagTicket(done, error);
+    else if ((done.step === "build" || done.step === "live-check") && status === "failed")
+      await this.flagTicket(done, error);
     // After the retry, so a retry keeps the project's run slot.
     await this.runEnded(done);
     return "recorded";
@@ -500,8 +508,8 @@ export abstract class RunReports extends RunWatchdog {
 
   /**
    * A run whose workflow run was cancelled (by hand in GitHub Actions, AI-1262): ended
-   * `cancelled`, never retried, flagged or given a platform fix; a build's ticket goes to Ideas
-   * (`stopCancelledBuild`). A platform cancel already ended it, so its report is a duplicate.
+   * `cancelled`, never retried, flagged or given a platform fix; a build's or live check's ticket goes to Ideas
+   * (`stopCancelledTask`). A platform cancel already ended it, so its report is a duplicate.
    */
   protected async recordCancelled(
     run: Run,
@@ -520,7 +528,7 @@ export abstract class RunReports extends RunWatchdog {
     }
     log("WARNING", "run reported cancelled", { runId: run.id });
     await this.closeSpend(run, usage);
-    await stopCancelledBuild(this.tracker, run);
+    await stopCancelledTask(this.tracker, run);
     await this.runEnded(run);
     return "recorded";
   }

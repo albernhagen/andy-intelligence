@@ -3,6 +3,7 @@ import { Id, Size, Stage, TicketType, Timestamp, Urgency } from "./common";
 import { EpicE2e } from "./integrate";
 import { PreviewCheckRequest } from "./preview-check";
 import { GapConfidence, GapCost } from "./gap";
+import { LiveCheck } from "./live-check";
 import { MilestoneId } from "./milestone";
 import { TicketScores } from "./scores";
 import { questionFormatFields } from "./question-format";
@@ -210,6 +211,12 @@ export const Ticket = z.object({
     .max(POST_DEPLOY_CRITERIA_MAX)
     .nullable()
     .default(null),
+  /**
+   * AI-1468 (ADR-0733): set, the ticket is a live check: a Ready one runs a read-only task on what
+   * this lists instead of a build, and opens no PR. Refine sets it; null makes it a build again.
+   * Absent or null on older documents and every other ticket.
+   */
+  liveCheck: LiveCheck.nullable().optional(),
   ...TicketScores,
   createdAt: Timestamp,
   updatedAt: Timestamp,

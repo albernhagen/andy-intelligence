@@ -102,11 +102,22 @@ export class NoRoute extends DomainError {
  * full slot; auto-build skips the ticket without flagging it.
  */
 export class GitHubLimited extends DomainError {
-  constructor(readonly until: Date) {
-    super(
-      "rate_limited",
-      `GitHub's API limit for the App is used up until ${until.toISOString().slice(11, 16)} UTC`,
-    );
+  constructor(
+    readonly until: Date,
+    message = `GitHub's API limit for the App is used up until ${until.toISOString().slice(11, 16)} UTC`,
+  ) {
+    super("rate_limited", message);
+  }
+}
+
+/**
+ * A live check's start stopped because GitHub failed for the moment while its evidence was read
+ * (AI-1468): nothing is known to be missing, so the ticket stays where it is and the start is
+ * tried again after `until`, as for the limit.
+ */
+export class GitHubUnanswered extends GitHubLimited {
+  constructor(until: Date) {
+    super(until, `GitHub didn't answer; try again after ${until.toISOString().slice(11, 16)} UTC`);
   }
 }
 

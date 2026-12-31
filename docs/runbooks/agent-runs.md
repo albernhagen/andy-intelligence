@@ -73,7 +73,7 @@ Expect **0 to add, 1 to change, 0 to destroy**: `google_cloud_run_v2_service.con
 4. Cancel the retry the same way. Expect: no third run; the ticket is flagged **Needs you** (home page) with a comment naming the reason.
 5. The flag stays until cleared; the UI has no toggle yet, so `PATCH /api/projects/ai/tickets/{id}` with `{"needsAttention": false}`.
 
-**Cancelling on purpose:** **Cancel workflow** in Actions just stops the task (AI-1262): the `report` job sends `cancelled`, so nothing retries, nothing is flagged and no "Fix platform" ticket is filed. A cancelled build's ticket goes to Ideas with "Its build was cancelled by hand…"; move it to Up next to build it again. Only a cancel that stops `report` too (cancel twice) falls to the watchdog, which still retries once. A job GitHub cancelled on its own (runner shutdown, AI-1252) doesn't cancel the run, so it still reports `failed` and retries.
+**Cancelling on purpose:** **Cancel workflow** in Actions just stops the task (AI-1262): the `report` job sends `cancelled`, so nothing retries, nothing is flagged and no "Fix platform" ticket is filed. A cancelled build's ticket goes to Ideas with "Its build was cancelled by hand…"; move it to Up next to build it again. A cancelled live check's ticket does the same (AI-1468). Only a cancel that stops `report` too (cancel twice) falls to the watchdog, which still retries once. A job GitHub cancelled on its own (runner shutdown, AI-1252) doesn't cancel the run, so it still reports `failed` and retries.
 
 A check delivered before the deadline answers `503` and Cloud Tasks retries it later; a check for a run that already reported is a no-op.
 

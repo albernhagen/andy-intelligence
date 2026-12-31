@@ -170,6 +170,7 @@ export const FIELD_WORDS: Record<string, string> = {
   needsCheck: "wait for your check",
   e2e: "end-to-end check",
   previewCheck: "preview check",
+  liveCheck: "live check",
   milestoneId: "milestone",
 };
 

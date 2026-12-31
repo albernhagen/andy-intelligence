@@ -35,11 +35,14 @@ export function StartRuns({
   path,
   runs,
   openPr = null,
+  liveCheck = false,
 }: {
   path: TicketPath;
   runs: Run[] | undefined;
   /** AI-1245: the ticket's open PR; a build waits for it to merge or close. */
   openPr?: number | null;
+  /** AI-1468: the ticket is a live check: its build start runs the read-only check. */
+  liveCheck?: boolean;
 }) {
   const start = useStartRun(path);
   const inFlight = runs?.some(isActiveRun) ?? false;
@@ -57,7 +60,7 @@ export function StartRuns({
             variant="outline"
             disabled={inFlight || (step === "build" && openPr !== null)}
           >
-            Start {step} task
+            {step === "build" && liveCheck ? "Start live check" : `Start ${step} task`}
           </ActionButton>
         ))}
       </div>
