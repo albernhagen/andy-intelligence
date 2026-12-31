@@ -75,6 +75,12 @@ export function stallStoreContract(name: string, make: () => Promise<StallStore>
       expect(await store.writeLadder("p", "a", null, one)).toBe(true);
       // A second instance with the same expected state loses.
       expect(await store.writeLadder("p", "a", null, one)).toBe(false);
+      // A hold is part of the state: only one instance records it or takes the step after it.
+      const held = { ...one, heldAt: T1 };
+      expect(await store.writeLadder("p", "a", one, held)).toBe(true);
+      expect((await store.listOpen("p"))[0]?.ladder).toEqual(held);
+      expect(await store.writeLadder("p", "a", one, held)).toBe(false);
+      expect(await store.writeLadder("p", "a", held, one)).toBe(true);
       // No record, or the wrong stall: nothing written.
       expect(await store.writeLadder("p", "zz", null, one)).toBe(false);
       expect(await store.writeLadder("p", "a", one, { stallSince: T2, rungs: [] })).toBe(false);

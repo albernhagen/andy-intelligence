@@ -82,6 +82,8 @@ export type LadderRung = z.infer<typeof LadderRung>;
 export const StallLadder = z.object({
   stallSince: Timestamp,
   rungs: z.array(LadderRung).max(LADDER_STEPS.length),
+  /** When a pass last found the next step held by quota (AI-1502); absent once a step runs. */
+  heldAt: Timestamp.optional(),
 });
 export type StallLadder = z.infer<typeof StallLadder>;
 
@@ -94,6 +96,7 @@ export function sameLadder(a: StallLadder | null, b: StallLadder | null): boolea
   if (!a || !b) return a === b;
   return (
     a.stallSince === b.stallSince &&
+    a.heldAt === b.heldAt &&
     a.rungs.length === b.rungs.length &&
     a.rungs.every((r, i) => {
       const o = b.rungs[i];
