@@ -1,6 +1,6 @@
 ---
 title: The Terraform plan identity and its secrets live in a plan environment behind the secrets check
-status: proposed (AI-1280; accepted when Andy merges its PR)
+status: accepted (AI-1280), amended by 0720
 date: 2026-12-27
 amends: 0596 (a third environment the secrets check approves), 0011 (CI plan credentials)
 ---

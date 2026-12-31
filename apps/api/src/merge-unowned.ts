@@ -1,4 +1,5 @@
 import type {
+  ChangedFile,
   CodeHost,
   HeadCheck,
   Listing,
@@ -152,13 +153,15 @@ export async function unownedSubject(
   project: Project,
   repo: string,
   pr: PullRequest,
-  at: { checks: Listing<HeadCheck>; closed: Pick<Ticket, "key"> | null },
+  at: {
+    checks: Listing<HeadCheck>;
+    changed: Listing<ChangedFile>;
+    closed: Pick<Ticket, "key"> | null;
+  },
 ) {
   const owner = await ownerTicketOf(deps.tracker, project, repo, pr);
   const closedKey = at.closed?.key ?? null;
-  const hold = owner
-    ? await unownedHold(deps.host, project, repo, pr, { checks: at.checks, closedKey })
-    : null;
+  const hold = owner ? await unownedHold(deps.host, project, repo, pr, { ...at, closedKey }) : null;
   return { owner, hold };
 }
 
@@ -166,7 +169,8 @@ export async function unownedSubject(
  * AI-992 (ADR-0485): what keeps a PR no ticket names, judged through its owner ticket, from
  * merging on its own: `outsideBotClass` (author, commits, Dependabot's npm class) and the gate
  * reason for a head whose checks haven't all passed (ADR-0116 counts every check, not only the
- * required ones). Reads one open PR page, the PR's commits and, for a Dependabot PR, its patches.
+ * required ones, but not an `infra/` PR's plan checks: AI-1451). Reads one open PR page, the PR's
+ * commits and, for a Dependabot PR, its patches.
  * Kept out of `merge.ts` for its size (max-lines).
  */
 export async function unownedHold(
@@ -174,7 +178,7 @@ export async function unownedHold(
   project: Project,
   repo: string,
   pr: PullRequest,
-  at: { checks: Listing<HeadCheck>; closedKey: string | null },
+  at: { checks: Listing<HeadCheck>; changed: Listing<ChangedFile>; closedKey: string | null },
 ): Promise<{
   outsideBotClass: boolean;
   npmClass: boolean;
@@ -217,7 +221,7 @@ export async function unownedHold(
       }),
     );
   }
-  const state = headChecksState(at.checks);
+  const state = headChecksState(at.checks, at.changed);
   return {
     outsideBotClass: miss !== null,
     // ADR-0561 (AI-1159), ADR-0706 (AI-1435): in the npm class or a packages PR that passed its

@@ -6,6 +6,9 @@
 // have no CI plan identity, so this is for this repo only. Safe to run again: it does only what
 // is missing.
 //
+// First it creates `plan-approval` (AI-1451, ADR-0720): a PR's plan run waits there for Andy, its
+// only reviewer, and it holds no secrets.
+//
 //   pnpm plan-env [owner/repo] [--no-apply]
 //
 // Secret values go only to `gh secret set`; they are never printed.
@@ -15,12 +18,15 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { must } from "../platform/baseline/apply-environments.mjs";
 import { ghApi } from "../platform/baseline/baseline.mjs";
 import { realIo } from "../platform/baseline/onboard.mjs";
 import { DEFAULT_REPO, ensureAppRule } from "./claude-token.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const ENV = "plan";
+/** Where a PR's plan run waits for Andy; `PLAN_APPROVAL_ENVIRONMENT` in packages/domain. */
+const APPROVAL_ENV = "plan-approval";
 const WORKFLOW = ".github/workflows/terraform-plan.yml";
 
 /** The plan's secrets: name, its terraform.tfvars key, and whether the plan fails without it. */
@@ -36,9 +42,11 @@ const API_KEY = "ANTHROPIC_API_KEY";
 const RETIRED = ["AGENT_EVALS_ANTHROPIC_API_KEY"];
 
 const USAGE = `Usage: pnpm plan-env [owner/repo] [--no-apply]
-Sets up the plan environment for ${DEFAULT_REPO} (default): creates it, copies the TF_VAR_*
-secrets from infra/control-plane/terraform.tfvars, enables the App's secrets check, deletes the
-repo-level copies, then runs terraform apply in infra/bootstrap (it asks before changing anything).
+Sets up the plan environments for ${DEFAULT_REPO} (default): plan-approval, where a PR's plan
+waits for your approval, and plan, with the TF_VAR_* secrets from
+infra/control-plane/terraform.tfvars and the App's secrets check. Then it deletes the repo-level
+copies and runs terraform apply in infra/bootstrap (it asks before changing anything).
+Needs gh, signed in as the repository's owner.
   --no-apply   skip the infra/bootstrap apply`;
 
 export function parseArgs(argv) {
@@ -100,6 +108,56 @@ function ensureEnvironment(api, repo, io) {
   io.log(`${repo}: created environment ${ENV}`);
 }
 
+/** What keeps `plan-approval` from being "only this person approves, no secrets"; null when it is. */
+function approvalEnvironmentMiss(api, repo, reviewerId) {
+  const base = `repos/${repo}/environments/${APPROVAL_ENV}`;
+  const got = api("GET", base);
+  if (got.status === 404) return "it doesn't exist";
+  const env = must(got, `read environment ${APPROVAL_ENV}`);
+  const rules = env.protection_rules ?? [];
+  const reviewers = rules.flatMap((r) => r.reviewers ?? []);
+  if (
+    reviewers.length !== 1 ||
+    reviewers[0].type !== "User" ||
+    reviewers[0].reviewer?.id !== reviewerId
+  )
+    return "you aren't its only required reviewer";
+  // Andy opens PRs himself: a self-review ban would leave him nobody to approve them.
+  if (rules.some((r) => r.type !== "required_reviewers" || r.prevent_self_review))
+    return "it has another protection rule";
+  if (env.deployment_branch_policy) return "it is limited to some branches";
+  const secrets = must(api("GET", `${base}/secrets`), `read ${APPROVAL_ENV} secrets`);
+  return secrets.total_count === 0 ? null : "it holds secrets";
+}
+
+/**
+ * AI-1451: `plan-approval`, with the signed-in repository owner as its only reviewer (the secrets
+ * check counts nobody else's approval) and no secrets. Reads it back; throws on anything else.
+ */
+function ensureApprovalEnvironment(api, repo, io) {
+  const me = must(api("GET", "user"), "read your GitHub user");
+  const owner = repo.split("/")[0];
+  if (me.login.toLowerCase() !== owner.toLowerCase())
+    throw new Error(`gh is signed in as ${me.login}: sign in as ${owner}, who approves the plans`);
+  if (approvalEnvironmentMiss(api, repo, me.id) === null) return;
+  const settings = {
+    wait_timer: 0,
+    reviewers: [{ type: "User", id: me.id }],
+    prevent_self_review: false,
+    deployment_branch_policy: null,
+  };
+  must(
+    api("PUT", `repos/${repo}/environments/${APPROVAL_ENV}`, settings),
+    `set environment ${APPROVAL_ENV}`,
+  );
+  const miss = approvalEnvironmentMiss(api, repo, me.id);
+  if (miss)
+    throw new Error(
+      `GitHub's environment ${APPROVAL_ENV} isn't right: ${miss}. Fix it in Settings → Environments, then run this again`,
+    );
+  io.log(`${repo}: a PR's Terraform plan now waits in ${APPROVAL_ENV} for ${me.login}`);
+}
+
 /** Copies each plan secret the environment lacks; returns the names still missing. */
 function copySecrets(api, repo, io, values) {
   const missing = [];
@@ -156,6 +214,7 @@ function settleApiKey(api, repo, io) {
  * environment is complete and main's workflow names it, so infra/bootstrap may be applied.
  */
 export function setUp({ api, io, repo, values }) {
+  ensureApprovalEnvironment(api, repo, io);
   ensureEnvironment(api, repo, io);
   const missing = copySecrets(api, repo, io, values);
   ensureAppRule(api, repo, ENV, io);

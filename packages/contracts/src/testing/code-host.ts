@@ -296,6 +296,12 @@ export function codeHostContract(
       expect(await host.getWorkflowRun(unknownRepo, "1")).toBeNull();
     });
 
+    it("GivenAnUnknownRun_WhenItsApprovalsAreRead_ThenNull", async () => {
+      const { host, knownRepo, unknownRepo } = await make();
+      expect(await host.listRunApprovals(knownRepo, "999999999999")).toBeNull();
+      expect(await host.listRunApprovals(unknownRepo, "1")).toBeNull();
+    });
+
     it("GivenAnUnknownPullRequest_WhenRead_ThenNull", async () => {
       const { host, knownRepo, unknownRepo } = await make();
       expect(await host.getPullRequest(knownRepo, 999_999_999)).toBeNull();

@@ -122,14 +122,17 @@ describe("waiting merges", () => {
 
   // AI-733: the card lists the files the gate recorded on the build's agent task.
   it("GivenARunWithProtectedFiles_WhenRead_ThenTheMergeCarriesThem", async () => {
-    await inReview("Infra", ["kept_path"], { protectedFiles: ["infra/a.tf", ".github/x.yml"] });
+    const files = ["infra/a.tf", ".github/x.yml", "infra/deploy.sh"];
+    await inReview("Infra", ["kept_path"], { protectedFiles: files });
 
     const { merges } = await reader.read();
 
-    expect(merges.map((m) => m.protectedFiles)).toEqual([["infra/a.tf", ".github/x.yml"]]);
+    expect(merges.map((m) => m.protectedFiles)).toEqual([files]);
     // ADR-0659: grouped by kind, each with what to check.
     expect(merges[0]!.protectedAsk!.groups.map((g) => [g.kind, g.files])).toEqual([
       ["workflow", [".github/x.yml"]],
+      // AI-1452: scripts apart from Terraform.
+      ["infra_script", ["infra/deploy.sh"]],
       ["infra", ["infra/a.tf"]],
     ]);
   });

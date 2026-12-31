@@ -85,11 +85,38 @@ export function noPushOf(end: FixEnd): FixNoPush | null {
 }
 
 /**
+ * AI-1449 (ADR-0725): the platform fix that `stop`, a fix task the platform failed, waited on
+ * closed: why it pushed nothing, now with a retry (`fixes`: the PR's, newest first). `spent`: it was
+ * itself the one more try on its commit. Null: it pushed, a newer fix ran on the commit, this
+ * close was handled before, or AI-1394's own retry has it.
+ */
+export function retryAfterPlatformFix(
+  stop: Run,
+  fixes: readonly Run[],
+): FixNoPush | "spent" | null {
+  const record = stop.fixRun;
+  if (!record || freePlatformStop(stop, fixes)) return null;
+  const [newest, earlier] = countedOn(fixes, record.headSha);
+  if (newest?.id !== stop.id) return null;
+  if (earlier) return "spent";
+  const { error, summary, failure } = stop;
+  // A task that ended before AI-1391 has no stored reason.
+  const noPush =
+    record.noPush ?? noPushOf({ record, executorError: null, error, summary, failure });
+  return noPush && !noPush.retry ? { ...noPush, retry: true } : null;
+}
+
+/** The fix tasks that count on `headSha`: all but a first platform stop (AI-1394). */
+const countedOn = (fixes: readonly Run[], headSha: string) =>
+  fixes.filter((f) => f.fixRun?.headSha === headSha && !freePlatformStop(f, fixes));
+
+/**
  * The fix task on `headSha` that gets its one retry (`fixes`: the PR's, newest first): the only
- * one that counted on the head, ended with nothing pushed for a cause a retry can cure.
+ * one that counted on the head, ended with nothing pushed for a cause a retry can cure (for the
+ * platform's fault: once its platform fix closed, `retryAfterPlatformFix`).
  */
 export function noPushRetryWanted(fixes: readonly Run[], headSha: string): Run | null {
-  const counted = fixes.filter((f) => f.fixRun?.headSha === headSha && !freePlatformStop(f, fixes));
+  const counted = countedOn(fixes, headSha);
   const [only] = counted;
   return counted.length === 1 && only?.fixRun?.noPush?.retry ? only : null;
 }

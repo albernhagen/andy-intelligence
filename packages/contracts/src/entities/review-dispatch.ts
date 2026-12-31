@@ -26,7 +26,8 @@ export type ReviewDispatchVerdict = z.infer<typeof ReviewDispatchVerdict>;
 
 /**
  * `open`: started, no result yet. `done`: a result came. `superseded`: the PR got a newer commit.
- * `lost`: no result in time. `not_started`: the code host refused the start.
+ * `not_started`: the code host refused the start, or the run gave no result in time; started again
+ * while attempts are left. `lost`: given up.
  */
 export const ReviewDispatchStatus = z.enum(["open", "done", "superseded", "lost", "not_started"]);
 export type ReviewDispatchStatus = z.infer<typeof ReviewDispatchStatus>;

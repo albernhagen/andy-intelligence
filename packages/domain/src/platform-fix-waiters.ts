@@ -1,6 +1,10 @@
-import type { Ticket, WorkTracker } from "@andy/contracts";
+import type { Run, Ticket, WorkTracker } from "@andy/contracts";
+import { flagForAndy } from "./needs-you-reason";
 
-/** The tickets that wait on a platform fix (AI-1460): when they are many, and a cancelled fix. */
+/**
+ * The tickets that wait on a platform fix: when they are many and a cancelled fix (AI-1460), and
+ * a waiting fix task's one more try (AI-1449).
+ */
 
 export const PLATFORM_FIX_PREFIX = "Fix platform: ";
 /**
@@ -107,6 +111,117 @@ export async function restartedOnCancel(
   );
 }
 
-function log(severity: "WARNING" | "ERROR", message: string, fields: object) {
+/**
+ * AI-1449: what the fix dispatcher does for a fix task the platform failed, now that its platform
+ * fix closed (`RunService.fixAfterPlatformFix`). `queued`: one more on the same commit at the next
+ * dispatch; `next_sweep`: the same for a session's PR, at the hourly sweep; `capped`: the PR's fix
+ * tasks are used up, so the `fix_cap` rules follow; `spent`: the platform failed the extra one
+ * too; `closed`: the PR was closed without merging, so no rule looks at it again; `nothing`: the PR
+ * moved on or merged, or another rule or an earlier look has it.
+ */
+export type FixAfterPlatformFix =
+  "queued" | "next_sweep" | "capped" | "spent" | "closed" | "nothing";
+
+/** The publish step's policy refusals: a GitHub rule, or a permission the App doesn't have. */
+const POLICY_REFUSAL =
+  /refusing to allow|protected branch|hook declined|rule violation|\bGH\d{3}\b|hasn't accepted workflows write/i;
+
+/**
+ * AI-1464: whether a new try would be refused the same way: a sandbox block, or a publish policy
+ * refusal. A size cap or a cancelled publish job can pass. The run's error is read too, since the
+ * reason may be cut from the evidence line.
+ */
+export const refusalRepeats = ({ error, failure }: Pick<Run, "error" | "failure">): boolean =>
+  failure?.cause === "sandbox_blocked" ||
+  (failure?.cause === "executor_limit" &&
+    POLICY_REFUSAL.test(`${error ?? ""}\n${failure.evidence}`));
+
+/** When the extra fix task runs, as the ticket's comment ends; none is due for the other answers. */
+const RUNS_AGAIN: Partial<Record<FixAfterPlatformFix, string>> = {
+  queued: "",
+  next_sweep: " at the next hourly look at session PRs",
+};
+
+/** What `restartFixTask` works with. */
+interface FixTaskDeps {
+  tracker: Pick<WorkTracker, "listTickets" | "addComment" | "updateTicket">;
+  runs: { fixAfterPlatformFix(stop: Run, ticket: Ticket): Promise<FixAfterPlatformFix> };
+  now: () => Date;
+}
+
+/**
+ * AI-1449 (ADR-0725): `fix` closed and `stop` is the newest platform failure of `t`, which waits
+ * on it: a stopped fix task runs once more on the same commit, or Andy is asked when that one
+ * failed too or it couldn't be queued. A ticket another open platform fix holds waits for that
+ * one. False: not a fix task that starts again here (an update from main, or the fix after one),
+ * its PR was closed without merging, or the fix was cancelled and the refusal would repeat; after a
+ * cancelled fix the ticket is then handed back.
+ */
+export async function restartFixTask(
+  deps: FixTaskDeps,
+  t: Ticket,
+  fix: Ticket,
+  stop: Run,
+): Promise<boolean> {
+  const record = stop.fixRun;
+  if (stop.step !== "fix" || !record || record.afterSync || !stop.failure?.platform) return false;
+  if (fix.stage === "cancelled" && refusalRepeats(stop)) return false;
+  if (await heldByAnother(deps.tracker, t, fix)) return true;
+  const pr = `PR #${record.number}`;
+  let next: FixAfterPlatformFix;
+  try {
+    next = await deps.runs.fixAfterPlatformFix(stop, t);
+  } catch (err) {
+    const error = (err instanceof Error ? err.message : String(err)).slice(0, 300);
+    log("ERROR", "fix task not queued after platform fix", { fix: fix.key, ticket: t.key, error });
+    const note = `the fix task on ${pr} couldn't be queued to run again: ${error}. Open ${pr} and finish the fix there, unless a later look at the PR starts it.`;
+    await askOnPr(deps, t, fix, note);
+    return true;
+  }
+  log("INFO", "fix task looked at after platform fix", { fix: fix.key, ticket: t.key, next });
+  if (next === "closed") return false;
+  if (next === "spent" && !toldStalled(t)) {
+    const note = `the platform stopped the extra fix task on ${pr} too (${stop.id}), so no third one starts on this commit. Open ${pr} and finish the fix there; a new commit gets its own checks.`;
+    await askOnPr(deps, t, fix, note);
+  }
+  const when = RUNS_AGAIN[next];
+  if (when !== undefined) {
+    const note = `Platform fix ${closedWords(fix)}: its fix task on ${pr} runs again on the same commit${when}.`;
+    await deps.tracker.addComment(t.projectId, t.id, note, "system");
+  }
+  return true;
+}
+
+const closedWords = (fix: Ticket) =>
+  `${fix.key} ${fix.stage === "cancelled" ? CANCELLED_WORDS : "is Done"}`;
+
+/** Whether an open platform fix besides `fix` holds the ticket too. */
+async function heldByAnother(
+  tracker: Pick<WorkTracker, "listTickets">,
+  t: Ticket,
+  fix: Ticket,
+): Promise<boolean> {
+  const others = t.blockedBy.filter((k) => k !== fix.key);
+  if (others.length === 0) return false;
+  return (await tracker.listTickets(fix.projectId)).some(
+    (o) => isOpen(o) && others.includes(o.key) && o.title.startsWith(PLATFORM_FIX_PREFIX),
+  );
+}
+
+/** Whether the ticket was already told so: the same close may be handled twice. */
+const toldStalled = (t: Ticket) =>
+  t.needsAttention && t.needsYouReason?.kind === "system" && t.needsYouReason.cause === "stalled";
+
+/** Flags a waiting fix task's ticket `stalled`, whose action opens the PR. */
+const askOnPr = (deps: FixTaskDeps, t: Ticket, fix: Ticket, note: string) =>
+  flagForAndy(
+    deps.tracker,
+    t,
+    "stalled",
+    `Needs you: platform fix ${closedWords(fix)}, but ${note}`,
+    deps.now(),
+  );
+
+function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: object) {
   console.log(JSON.stringify({ severity, message, component: "platform-fixes", ...fields }));
 }

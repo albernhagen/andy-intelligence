@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_PROFILE } from "./executor-profile.mjs";
+import { OPEN_INFRA_PROFILE } from "./executor-profile-testlib.mjs";
 import { PublishRefused, gitRunner, publishSync, unresolvedFiles } from "./executor-publish.mjs";
 
 /**
@@ -190,6 +191,25 @@ describe("sync publish", () => {
     // Refused before anything was applied: the checkout and its index hold the merge only.
     expect(existsSync(join(root, ".github/workflows/x.yml"))).toBe(false);
     expect(sh(root, "diff", "--cached", "--name-only", "--", ".github")).toBe("");
+  });
+
+  it("GivenAProfileAndCodeownersWithoutInfra_WhenAResolutionEditsInfra_ThenItIsRefused", async () => {
+    // AI-1452: only a build publishes infra/.
+    const { root, head, main } = repo();
+    const tree = mergeTree(root, main);
+    const patch = resolution(root, main, {
+      "a.txt": "one\nresolved\nthree\n",
+      "infra/main.tf": "x\n",
+    });
+    const h = harness(root, {
+      PATCH: patch,
+      HEAD_SHA: head,
+      MAIN_SHA: main,
+      MERGE_TREE: tree,
+      PROFILE: OPEN_INFRA_PROFILE,
+    });
+    await expect(h.run()).rejects.toThrow(/infra\/main\.tf: protected/);
+    expect(h.pushes).toEqual([]);
   });
 
   it("GivenAResolutionThatTouchesADependencyFile_WhenPublished_ThenItIsPushedAndFlagged", async () => {

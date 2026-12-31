@@ -92,7 +92,6 @@ export {
   MAX_CHANGED_FILES,
   SANDBOX_PLACEHOLDERS,
   TOOLING_GLOBS,
-  WORKFLOW_GLOBS,
   checkChange,
   deniedGlobs,
   dropSandboxPlaceholders,

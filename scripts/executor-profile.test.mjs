@@ -28,6 +28,7 @@ import {
   makeDenyFiles,
   toRulePaths,
 } from "./executor-profile.mjs";
+import { OPEN_INFRA_PROFILE } from "./executor-profile-testlib.mjs";
 
 const profile = JSON.parse(readFileSync(DEFAULT_PROFILE, "utf8"));
 const ROOT = "/work/proj";
@@ -91,6 +92,20 @@ describe("buildProfile", () => {
       expect(build(step).permissions.deny).toContain("Edit(//**/.github/workflows/**)");
     }
     expect(build("build").permissions.deny).not.toContain("Edit(//**/.github/workflows/**)");
+  });
+
+  it("GivenAProfileWithoutTheInfraDeny_WhenBuilt_ThenOnlyTheBuildStepMayEditInfra", () => {
+    // AI-1452: the guard holds without the profile's own infra/ rule or a CODEOWNERS line.
+    const open = JSON.parse(readFileSync(OPEN_INFRA_PROFILE, "utf8"));
+    const denies = (step) =>
+      buildProfile({ profile: open, step, codeowners: "/docs/ @andy\n", root: ROOT }).permissions
+        .deny;
+    for (const step of ["sync", "fix", "improve"]) {
+      // The Edit tool's rule, and the anchored one that also holds sandboxed Bash (AI-677).
+      expect(denies(step)).toContain("Edit(//**/infra/**)");
+      expect(denies(step)).toContain("Edit(//work/proj/infra/**)");
+    }
+    expect(denies("build").filter((r) => r.includes("infra"))).toEqual([]);
   });
 
   it("GivenCodeownersKeepsGithub_WhenASyncOrFixStepIsBuilt_ThenWorkflowsStayDenied", () => {
