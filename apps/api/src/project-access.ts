@@ -7,8 +7,8 @@ import { actorOf, type AuthEnv } from "./auth";
  * One project-access check for every API route and MCP tool that names a project (AI-252: M8.3).
  * A project the caller can't read looks the same as one that doesn't exist: 404 on the API, a
  * "not found" tool error on MCP, never 403. A route or tool names its project in its path or
- * input; the rest are listed below as cross-project (M8.7 filters them), and anything else is
- * refused (fail closed). Today every allow-listed caller is the owner.
+ * input; the rest are listed below as cross-project, and anything else is refused (fail closed).
+ * Today every allow-listed caller is the owner.
  */
 export interface ProjectAccess {
   canRead(actor: EventActor, projectId: string): Promise<boolean>;
@@ -16,20 +16,20 @@ export interface ProjectAccess {
 
 /**
  * Today's rule, passed explicitly by `main.ts` and the tests (there is no default): one owner, so
- * every caller past the allow-list reads every project. M8.5 replaces it with membership lookups.
+ * every caller past the allow-list reads every project.
  */
 export function ownerOnlyAccess(): ProjectAccess {
   return { canRead: () => Promise.resolve(true) };
 }
 
 /**
- * `/api` routes that name no project in their path, each with how M8.7 (cross-project lists per
- * member) will filter it. Any other route without a project in its path is refused.
+ * `/api` routes that name no project in their path, each with what it reads and any
+ * check its handler makes. Any other route without a project in its path is refused.
  */
 export const CROSS_PROJECT_ROUTES: Readonly<Record<string, string>> = {
   "GET /api/baseline/rollouts":
     "Platform files rollouts (AI-1057), every managed project's state: readable projects only (canRead, enforced before any read).",
-  "GET /api/config-changes": "Pending changes of every project: keep readable projects.",
+  "GET /api/config-changes": "Pending changes of every project.",
   "GET /api/dashboard": "Every project's counts: readable projects only (canRead, enforced).",
   "GET /api/github": "GitHub App connection: owner only.",
   "GET /api/github/manifest": "GitHub App setup: owner only.",
@@ -37,26 +37,23 @@ export const CROSS_PROJECT_ROUTES: Readonly<Record<string, string>> = {
     "Add project's repo picker (AI-562): owner only (`register_project`, enforced); lists every project's repos.",
   "GET /api/me": "The caller's own identity: nothing to filter.",
   "GET /api/needs-you":
-    "Every project's inbox: keep readable projects; its blockers (AI-901) are readable projects only (canRead, enforced).",
+    "Every project's inbox; its blockers (AI-901) are readable projects only (canRead, enforced).",
   "GET /api/notify/email": "Needs-you email setting: owner only.",
-  "GET /api/epic-breakdowns/waiting":
-    "Every project's waiting epic breakdown: keep readable projects.",
+  "GET /api/epic-breakdowns/waiting": "Every project's waiting epic breakdown.",
   "GET /api/plan-changes/waiting":
     "Every project's waiting plan change (AI-774): the owner's only; anyone else gets an empty list.",
   "GET /api/now":
-    "The inbox's Now strip over every project's board (AI-545; a `project` query is checked), as GET /api/work: keep readable projects.",
-  "GET /api/projects": "Every project: keep readable projects.",
+    "The inbox's Now strip over every project's board (AI-545; a `project` query is checked), as GET /api/work.",
+  "GET /api/projects": "Every project.",
   "GET /api/roadmap": "Every project's roadmap: readable projects only (canRead, enforced).",
   "GET /api/tolerance-review":
     "Tolerance limits review (AI-1250) over every project's weekly outcomes: readable projects only (canRead, enforced).",
   "POST /api/tolerance-review/accept":
     "Accept a tolerance limit (AI-1250) on the readable projects: change_project_settings on each, checked before any write.",
-  "GET /api/routing":
-    "Every project's routing (a `projectId` query is checked): keep readable projects.",
+  "GET /api/routing": "Every project's routing (a `projectId` query is checked).",
   "GET /api/routing/changes":
     "Global routing's change log (AI-275): owner only (`change_routing`, enforced).",
-  "GET /api/work":
-    "Every project's open tickets (a `project` query is checked): keep readable projects.",
+  "GET /api/work": "Every project's open tickets (a `project` query is checked).",
   "GET /api/quota": "Subscription quota: owner only.",
   "GET /api/task-evals":
     "Task eval runs (AI-700), platform-wide over every project's cases: owner only (`start_task_evals`, enforced).",
@@ -67,13 +64,15 @@ export const CROSS_PROJECT_ROUTES: Readonly<Record<string, string>> = {
   "GET /api/system-reviews":
     "Every project's review state (AI-584): readable projects only (canRead, enforced).",
   "POST /api/config-changes/decide":
-    "Check the named changes' one project (AI-540: Accept all; refused across projects).",
+    "The named changes of one project (AI-540: Accept all; refused across projects): owner only (`decide_config_change`, enforced).",
   "GET /api/config-changes/:changeId":
     "One change (AI-897): its project readable (canRead, enforced), else the same 422 as unknown.",
-  "POST /api/config-changes/:changeId/accept": "Check the change's project.",
-  "POST /api/config-changes/:changeId/reject": "Check the change's project.",
+  "POST /api/config-changes/:changeId/accept":
+    "One change: owner only (`decide_config_change`, enforced).",
+  "POST /api/config-changes/:changeId/reject":
+    "One change: owner only (`decide_config_change`, enforced).",
   "POST /api/config-changes/:changeId/scope":
-    "Check the change's project (AI-567); a platform route files into project AI as the owner.",
+    "One change (AI-567): owner only (`change_project_settings`, enforced); a platform route files into project AI as the owner.",
   "POST /api/needs-you/do-all/preview":
     "Do all's rows (AI-925; AI-1222: or a whole `section`): a body `projectId` is checked; without one every project's group, each project owner only (`requireCan` per project, enforced).",
   "POST /api/needs-you/do-all/run":
@@ -94,7 +93,8 @@ export const CROSS_PROJECT_ROUTES: Readonly<Record<string, string>> = {
   "POST /api/push/test":
     "Phone notifications (AI-792): a test push to the caller's own devices, 5 an hour; no project.",
   "POST /api/projects": "Creates a project: owner only.",
-  "POST /api/questions/:questionId/answer": "Check the question's ticket's project.",
+  "POST /api/questions/:questionId/answer":
+    "One question: owner only (`answer_question`, enforced).",
   "POST /api/quota/clear": "Subscription quota: owner only.",
   "POST /api/routing/changes/:changeId/revert":
     "Reverts a global or project routing change (AI-275): the change's project is checked with canRead.",
@@ -115,12 +115,12 @@ export const CROSS_PROJECT_ROUTES: Readonly<Record<string, string>> = {
  * still checked). Any other tool called without one is refused.
  */
 export const CROSS_PROJECT_TOOLS: Readonly<Record<string, string>> = {
-  accept_config_change: "Check the change's project.",
+  accept_config_change: "One change: owner only (`decide_config_change`, enforced).",
   accept_tolerance_limit:
     "Tolerance limits review (AI-1250): the readable projects, change_project_settings on each, checked before any write.",
   act_on_group:
     "Do all (AI-925): with `project` checked; without, every project's group, owner only per project and per row (`requireCan`, enforced).",
-  answer_question: "Check the question's ticket's project.",
+  answer_question: "One question: owner only (`answer_question`, enforced).",
   baseline_status:
     "Without `project`, the platform files rollouts (AI-1057) over every managed project: readable projects only (canRead, enforced before any read).",
   clear_quota_idle: "Subscription quota: owner only.",
@@ -132,22 +132,22 @@ export const CROSS_PROJECT_TOOLS: Readonly<Record<string, string>> = {
   get_quota: "Subscription quota: owner only.",
   get_routing: "Without `project`, the global routing: nothing to filter.",
   list_config_changes:
-    "Without `project`, every project's changes: keep readable projects. With `id` (AI-897): its project readable (canRead, enforced), else the same error as unknown.",
+    "Without `project`, every project's changes. With `id` (AI-897): its project readable (canRead, enforced), else the same error as unknown.",
   list_installed_repos:
     "Add project's repo picker (AI-562): owner only (`register_project`, enforced); no project yet.",
-  list_needs_me: "Every project's inbox: keep readable projects.",
-  list_projects: "Every project: keep readable projects.",
+  list_needs_me: "Every project's inbox.",
+  list_projects: "Every project.",
   improve_runs:
     "Without `project`, every project's Improve runs (AI-1119): readable projects only (canRead, enforced before any run is read).",
   list_routing_changes:
     "Global routing's change log (AI-275): owner only (`change_routing`, enforced).",
-  list_work: "Without `project`, every project's open tickets: keep readable projects.",
-  now: "Without `project`, the Now strip over every project's board (AI-545): keep readable projects.",
-  reject_config_change: "Check the change's project.",
+  list_work: "Without `project`, every project's open tickets.",
+  now: "Without `project`, the Now strip over every project's board (AI-545).",
+  reject_config_change: "One change: owner only (`decide_config_change`, enforced).",
   set_up_next:
     "Names its projects through `ticket` or `tickets` (AI-999), both checked; with neither it refuses before any read.",
   set_config_change_scope:
-    "Check the change's project (AI-567); a platform route files into project AI as the owner.",
+    "One change (AI-567): owner only (`change_project_settings`, enforced); a platform route files into project AI as the owner.",
   revert_routing_change:
     "Reverts a global or project routing change (AI-275): the change's project is checked with canRead.",
   get_model_catalog: "The model catalog (AI-477): global, nothing per project to filter.",
@@ -158,7 +158,7 @@ export const CROSS_PROJECT_TOOLS: Readonly<Record<string, string>> = {
     "Without `project`, every project's roadmap: readable projects only (canRead, enforced).",
   set_setting:
     "Without `project`, a global setting (AI-780): global spend caps (`change_spend_caps`), routing (`change_routing`) and the daily digest (`change_email_settings`), each owner only, enforced by its service; a project setting is refused without one.",
-  status: "Without `ticket`, every project's counts: keep readable projects.",
+  status: "Without `ticket`, every project's counts.",
   system_reviews:
     "Without `project`, every project's review state (AI-584): readable projects only (canRead, enforced).",
   task_evals: "Task eval runs (AI-700), platform-wide: owner only (`start_task_evals`, enforced).",

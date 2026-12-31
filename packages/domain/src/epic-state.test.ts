@@ -12,7 +12,6 @@ import {
   EPIC_SYNC_FAILED,
   EPIC_SYNC_RETRIES,
   epicStage,
-  epicStageFixes,
   epicStateOf,
   recomputeEpicStage,
   stageCounts,
@@ -408,46 +407,7 @@ describe("epic moves are refused (ADR-0164)", () => {
   });
 });
 
-describe("syncEpicStage and epicStageFixes (the fix-up)", () => {
-  const t = (id: string, over: Partial<Ticket>): Ticket =>
-    ({
-      id,
-      key: `AI-${id}`,
-      title: id,
-      type: "feature",
-      parentId: null,
-      stage: "backlog",
-      needsCheck: false,
-      urgent: false,
-      archived: false,
-      ...over,
-    }) as Ticket;
-
-  it("GivenStaleEpics_WhenPlanned_ThenChildEpicsComeBeforeTheirParentsAndCancelledAreLeft", () => {
-    const tickets = [
-      t("1", { type: "epic", stage: "ready" }),
-      t("2", { type: "epic", parentId: "1" }),
-      t("3", { parentId: "2", stage: "done" }),
-      t("4", { type: "epic", stage: "cancelled" }),
-      t("5", { parentId: "4", stage: "done" }),
-      t("6", { type: "epic", stage: "done" }),
-      t("7", { parentId: "6", stage: "done", archived: true }),
-    ];
-    expect(epicStageFixes(tickets).map((f) => [f.key, f.from, f.to])).toEqual([
-      ["AI-2", "backlog", "done"],
-      ["AI-1", "ready", "done"],
-    ]);
-  });
-
-  it("GivenEpicsInStep_WhenPlanned_ThenNothingToDo", () => {
-    expect(
-      epicStageFixes([
-        t("1", { type: "epic", stage: "done" }),
-        t("2", { parentId: "1", stage: "done" }),
-      ]),
-    ).toEqual([]);
-  });
-
+describe("syncEpicStage", () => {
   it("GivenAStaleEpic_WhenSyncedTwice_ThenTheSecondWritesNothing", async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
     const tracker = new InMemoryWorkTracker();
