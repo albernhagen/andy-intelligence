@@ -103,6 +103,9 @@ export function refineFills(ticket: Ticket, output: RefineOutput): TicketFields 
     ...(ticket.outcome === null && (ticket.type ?? output.type) === "epic" && output.epicOutcome
       ? { outcome: output.epicOutcome }
       : {}),
+    // AI-1468: what a live check reads goes stale between tries, so refine's list replaces an older
+    // one. Refine never unmarks a live check: that is a person's edit.
+    ...(output.liveCheck ? { liveCheck: output.liveCheck } : {}),
     // ADR-0270: judged once; Andy's marks (or an earlier judgement) win, like the fields above.
     ...(ticket.postDeployCriteria === null && output.postDeployCriteria !== null
       ? {

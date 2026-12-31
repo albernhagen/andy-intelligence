@@ -21,6 +21,7 @@ import {
   type VerifyTickets,
 } from "@andy/domain";
 import type { Ticket } from "@andy/contracts";
+import { liveCheckReader } from "../live-check-evidence";
 import type { BaseContext, spendServices } from "./spend";
 import { PLATFORM_PROJECT_ID, need } from "./types";
 
@@ -198,6 +199,23 @@ export function runServices(c: WeeklyContext) {
   late.runs = runs;
   late.epicMergedStart = (epic) => runs.integrateEpic(epic.projectId, epic.id);
   runs.setImprove(c.improve); // AI-1117: the Improve task's results
+  // AI-1468: a live check's evidence, and the ticket moves its result makes (the ticket service is
+  // built later). Without GitHub they don't start.
+  runs.setLiveChecks(
+    host
+      ? {
+          reader: liveCheckReader({
+            tracker: deps.tracker,
+            runs: deps.runs,
+            host,
+            canRead: (actor, projectId) => deps.projectAccess.canRead(actor, projectId),
+          }),
+          tickets: {
+            move: (...args) => need(late.service, "the ticket service").move(...args),
+          },
+        }
+      : null,
+  );
   const refiner = new RefineDispatcher(deps.tracker, deps.runs, runs, now, milestones);
   const builder = new BuildDispatcher(deps.tracker, deps.runs, runs, now, quota, milestones);
   const syncer = new SyncRuns(deps.tracker, deps.runs, runs, host, now, quota);

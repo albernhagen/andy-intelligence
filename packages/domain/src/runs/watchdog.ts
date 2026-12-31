@@ -5,6 +5,7 @@ import { classifyFailure, PLATFORM_CAUSES } from "../failure-cause";
 import { AUTO_FIX_STEPS, findsCause, groupableBlocker } from "../platform-fixes";
 import { rankBetween } from "../ranks";
 import { DomainError, GitHubLimited } from "../errors";
+import { LiveCheckUnanswered } from "../live-check";
 import { afterFailure, deadlineAction, MAX_RUN_ATTEMPTS } from "../watchdog";
 import {
   type WatchdogOutcome,
@@ -228,24 +229,27 @@ export abstract class RunWatchdog extends RunSecondRoutes {
       // AI-656: an executor limit or sandbox block the executor reported repeats on a retry.
       why += "; it isn't retried, since the same refusal would repeat";
     } else if (afterFailure(run) === "retry" && !isProtectedRefusal(run)) {
+      // AI-1468: a live check starts as its ticket's build would.
+      const step = run.step === "live-check" ? "build" : run.step;
       try {
-        const retry = await this.start(run.projectId, run.ticketId, run.step, run);
+        const retry = await this.start(run.projectId, run.ticketId, step, run);
         log("INFO", "run retried", { runId: run.id, retryId: retry.id, reason });
         return "retried";
       } catch (err) {
         // AI-917: GitHub's limit clears itself: the retry waits in line for the reset, unflagged.
-        if (err instanceof GitHubLimited && run.ticketId && isStartable(run.step)) {
+        if (err instanceof GitHubLimited && run.ticketId && isStartable(step)) {
           await this.retryAfterLimit(err.until);
           await this.queueStart(
             run.projectId,
             run.ticketId,
-            run.step,
+            step,
             "system",
-            limitQueuedText(run.step, err.until),
+            limitQueuedText(step, err.until),
           );
           log("INFO", "automatic retry waits for GitHub's limit", { runId: run.id });
           return "waiting";
         }
+        if (err instanceof LiveCheckUnanswered) return "waiting";
         const message = err instanceof Error ? err.message : String(err);
         log("ERROR", "automatic retry failed to start", { runId: run.id, error: message });
         why += `, and the retry couldn't start: ${message}`;

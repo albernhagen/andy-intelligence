@@ -1,6 +1,7 @@
 // Andy's starts that wait for a free agent task slot (AI-899, ADR-0298).
-import type { EventActor, Run, StartFailure } from "@andy/contracts";
+import type { EventActor, Run, StartFailure, Ticket } from "@andy/contracts";
 import { DomainError, GitHubLimited, SlotFull } from "../errors";
+import { LiveCheckUnanswered } from "../live-check";
 import { requireCan } from "../permissions";
 import { flagStartFailed } from "../needs-you-reason";
 import { startRefusalOf } from "../start-refusal";
@@ -12,7 +13,7 @@ import {
   type StartableStep,
   type StartOutcome,
 } from "./shared";
-import { RunStarts } from "./start";
+import { RunLiveChecks } from "./live-check";
 import { urgentFirst } from "../urgent";
 
 /** How long after GitHub's limit resets the queued starts are tried again (clock skew). */
@@ -33,7 +34,7 @@ function queuedRefusal(err: unknown, step: string): StartFailure | undefined {
 const SYSTEM_WAITS: ReadonlySet<string> = new Set(["integrate", "preview-check"]);
 
 /** Queueing Andy's start at a full slot, and starting queued starts when one frees. */
-export abstract class RunQueuedStarts extends RunStarts {
+export abstract class RunQueuedStarts extends RunLiveChecks {
   /**
    * Andy's start (web, API, MCP), queued when no slot is free (AI-899, ADR-0298): at the
    * project's dial or the cap across all projects, the ticket records the step to start, its
@@ -192,6 +193,17 @@ export abstract class RunQueuedStarts extends RunStarts {
     return { step, at, message };
   }
 
+  /** Whether a refused queued start is settled already, so it isn't a failure to flag. */
+  private async leftQueue(err: unknown, ticket: Ticket): Promise<boolean> {
+    // AI-1468: the ticket already says what is missing, and left the queue.
+    if (err instanceof LiveCheckUnanswered) return true;
+    // A concurrent dispatch started it meanwhile: its run is the queued start.
+    const active = await this.runs.listActive(ticket.projectId);
+    if (!active.some((r) => r.ticketId === ticket.id)) return false;
+    await this.clearQueued(ticket);
+    return true;
+  }
+
   /**
    * Starts the project's queued starts (AI-899), urgent tickets' first (AI-1151), then oldest
    * first, by Andy's start rules, until no slot is free. A start refused for any other reason leaves the queue and flags the ticket
@@ -233,11 +245,7 @@ export abstract class RunQueuedStarts extends RunStarts {
             capped = true;
             break;
           }
-          // A concurrent dispatch started it meanwhile: its run is the queued start.
-          if ((await this.runs.listActive(projectId)).some((r) => r.ticketId === ticket.id)) {
-            await this.clearQueued(ticket);
-            continue;
-          }
+          if (await this.leftQueue(err, ticket)) continue;
           const message = err instanceof Error ? err.message : String(err);
           log("WARNING", "queued start refused", { ticket: ticket.key, step, error: message });
           await this.clearQueued(ticket);

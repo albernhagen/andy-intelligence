@@ -68,6 +68,20 @@ describe("needsYouAction (AI-533)", () => {
       kind: "recompute_epic",
       label: "Recompute the epic's stage",
     });
+    // AI-1468: a failed live check starts again through its ticket's build start.
+    const failed = needsYouAdvice({
+      needsAttention: true,
+      type: "chore",
+      needsYouReason: {
+        kind: "task_failed",
+        step: "live-check",
+        runId: "r1",
+        reason: "ran out of turns",
+        logUrl: null,
+        at: AT,
+      },
+    })!;
+    expect(needsYouAction(failed, null)).toMatchObject({ kind: "start", step: "build" });
     // Old plan flags (history only, AI-769) now offer a build.
     expect(needsYouAction(flagged("plan_rejected"), null)).toMatchObject({ step: "build" });
   });

@@ -31,6 +31,7 @@ export function refinePrompt(
     outOfScope: ticket.outOfScope,
     touches: ticket.touches,
     refineAssumptions: ticket.refineAssumptions.map((a) => a.text),
+    liveCheck: ticket.liveCheck ?? null,
     answeredQuestions: answered.map((q) => ({ question: q.text, answer: q.answer })),
     epicAnsweredQuestions: epicAnswers,
     // AI-654: why it came back, e.g. its build failed its checks twice.

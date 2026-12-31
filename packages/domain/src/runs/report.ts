@@ -191,6 +191,13 @@ export abstract class RunReports extends RunWatchdog {
         }
       }
     }
+    // AI-1468: the finding goes on the ticket and moves it, or the rejected result fails the run.
+    if (run.step === "live-check" && status === "succeeded") {
+      const applied = await this.applyLiveCheckResult(run, result.output);
+      if (applied.error) status = "failed";
+      error = applied.error;
+      summary = applied.summary?.slice(0, RUN_SUMMARY_MAX) ?? summary;
+    }
     // AI-879: the verdict is kept on the run, or the rejected result fails it.
     const preview =
       run.step === "preview-check" && status === "succeeded"
@@ -400,7 +407,8 @@ export abstract class RunReports extends RunWatchdog {
     } else if (done.step === "refine" && status === "failed") await this.flagFailedRefine(done);
     // AI-383: a rejected draft flags the epic, so Andy sees it was lost (the comment says why).
     else if (done.step === "plan-epic" && status === "failed") await this.flagTicket(done, error);
-    else if (done.step === "build" && status === "failed") await this.flagTicket(done, error);
+    else if ((done.step === "build" || done.step === "live-check") && status === "failed")
+      await this.flagTicket(done, error);
     // After the retry, so a retry keeps the project's run slot.
     await this.runEnded(done);
     return "recorded";

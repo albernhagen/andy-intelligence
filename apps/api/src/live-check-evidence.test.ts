@@ -1,0 +1,187 @@
+import {
+  InMemoryCodeHost,
+  InMemoryRunStore,
+  InMemoryWorkTracker,
+  LIVE_CHECK_LIMITS,
+  type FakePullRequest,
+  type LiveCheckRead,
+  type Project,
+  type Repo,
+} from "@andy/contracts";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { liveCheckReader } from "./live-check-evidence";
+
+/** AI-1468 (ADR-0733): what a live check may read, and what a public workflow log never shows. */
+const repo = (fullName: string, isPrivate: boolean): Repo => ({
+  fullName,
+  defaultBranch: "main",
+  private: isPrivate,
+  url: `https://github.com/${fullName}`,
+});
+const SHA = "a".repeat(40);
+const pr = (number: number, title: string): FakePullRequest => ({
+  pullRequest: {
+    number,
+    state: "open",
+    draft: false,
+    title,
+    bodyFirstLine: "",
+    fromFork: false,
+    intoDefaultBranch: true,
+    headRef: "agent/AI-1/x",
+    headSha: SHA,
+    baseRef: "main",
+    url: `https://github.com/acme/app/pull/${number}`,
+  },
+  files: { items: [], complete: true },
+  checks: {
+    items: [{ name: "ci", status: "completed", conclusion: "success", sourceId: null }],
+    complete: true,
+  },
+  commits: { items: [{ sha: SHA, author: "agent" }], complete: true },
+});
+
+describe("liveCheckReader", () => {
+  let tracker: InMemoryWorkTracker;
+  let runs: InMemoryRunStore;
+  let host: InMemoryCodeHost;
+  let ai: Project;
+  let medi: Project;
+  let readable: (projectId: string) => boolean;
+
+  beforeEach(async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    tracker = new InMemoryWorkTracker();
+    runs = new InMemoryRunStore();
+    host = new InMemoryCodeHost([repo("acme/app", false), repo("acme/medi", true)]);
+    ai = await tracker.createProject({ name: "Platform", key: "AI", repos: ["acme/app"] });
+    medi = await tracker.createProject({ name: "Medi", key: "MEDI", repos: ["acme/medi"] });
+    readable = () => true;
+    host.pullRequests.set(7, pr(7, "Fix it"));
+  });
+
+  const read = async (project: Project, body: string, reads: LiveCheckRead[]) => {
+    const made = await tracker.createTicket(project.id, { title: "Check it", body }, "andy");
+    const ticket = await tracker.updateTicket(
+      project.id,
+      made.id,
+      { fields: { liveCheck: { reads } } },
+      "andy",
+    );
+    const canRead = vi.fn(async (_actor: string, id: string) => readable(id));
+    const reader = liveCheckReader({ tracker, runs, host, canRead });
+    return { ...(await reader.read(ticket, project, project.repos[0]!)), canRead };
+  };
+  const pullRequest = (project: string): LiveCheckRead => ({
+    kind: "pull_request",
+    project,
+    id: "7",
+  });
+  const task = (projectId: string, ticketId: string | null, prompt = "SECRET PROMPT") =>
+    runs.create({
+      projectId,
+      ticketId,
+      step: "fix",
+      route: { harness: "claude-code", provider: "claude-sub", model: "sonnet" },
+      tier: "fast",
+      prompt,
+      maxTurns: 1,
+    });
+
+  it("GivenATicketRead_WhenRead_ThenItsPrAndTasksComeWithItAndPeoplesWordsDoNot", async () => {
+    const source = await tracker.createTicket(ai.id, { title: "The fix" }, "andy");
+    const link = { number: 7, url: "https://github.com/acme/app/pull/7", state: "open" as const };
+    await tracker.linkPullRequest(ai.id, source.id, link, "system");
+    await tracker.addComment(ai.id, source.id, "The fix task pushed", "system");
+    await tracker.addComment(ai.id, source.id, "a person's private words", "user:abc");
+    for (let i = 0; i < 5; i += 1) await task(ai.id, source.id);
+
+    const { items, gaps } = await read(ai, "", [{ kind: "ticket", project: "AI", id: source.key }]);
+
+    expect(gaps).toEqual([]);
+    expect(items.map((i) => i.source.replace(/task .*/, "task"))).toEqual([
+      `Ticket ${source.key}`,
+      "AI PR #7",
+      ...Array(3).fill("AI agent task"),
+    ]);
+    const all = JSON.stringify(items);
+    expect(all).toContain("The fix task pushed");
+    expect(all).toContain(SHA);
+    expect(all).not.toContain("private words");
+    expect(all).not.toContain("SECRET PROMPT");
+  });
+
+  it("GivenATicketWhosePrIsInAnotherRepo_WhenRead_ThenThatNumberIsNotReadHere", async () => {
+    const source = await tracker.createTicket(ai.id, { title: "The fix" }, "andy");
+    const link = { number: 7, url: "https://github.com/acme/other/pull/7", state: "open" as const };
+    await tracker.linkPullRequest(ai.id, source.id, link, "system");
+    const { items } = await read(ai, "", [{ kind: "ticket", project: "AI", id: source.key }]);
+    expect(items.map((i) => i.source)).toEqual([`Ticket ${source.key}`]);
+  });
+
+  it("GivenAWorkflowRun_WhenRead_ThenItsResultAndTheEndOfItsLogComeWithIt", async () => {
+    const d = (await host.dispatchWorkflow("acme/app", "deploy.yml", {}))!;
+    host.runLogs.logs.set(d.id, `${"old line\n".repeat(5_000)}the last line`);
+    const { items } = await read(ai, "", [{ kind: "workflow_run", project: "AI", id: d.id }]);
+    expect(items).toHaveLength(2);
+    expect(items[1]!.text.endsWith("the last line")).toBe(true);
+    expect(items[1]!.text.length).toBeLessThanOrEqual(LIVE_CHECK_LIMITS.itemChars);
+  });
+
+  it("GivenAPrivateRepoAndAPublicRunLog_WhenRead_ThenNothingOfItIsReadAndOnlyTheTicketNamesIt", async () => {
+    const getPullRequest = vi.spyOn(host, "getPullRequest");
+    const { items, gaps } = await read(ai, "Look at MEDI-1", [pullRequest("MEDI")]);
+    expect(items).toEqual([]);
+    expect(getPullRequest).not.toHaveBeenCalled();
+    expect(gaps[0]!.text).toContain("file the check in project MEDI");
+    expect(gaps[0]!.promptText).not.toMatch(/MEDI/);
+  });
+
+  it("GivenARepoWhoseVisibilityIsUnknown_WhenRead_ThenItCountsAsPrivate", async () => {
+    vi.spyOn(host, "getRepo").mockImplementation(async (name) => {
+      if (name === "acme/medi") throw new Error("503");
+      return repo(name, false);
+    });
+    expect((await read(ai, "Look at MEDI-1", [pullRequest("MEDI")])).items).toEqual([]);
+  });
+
+  it("GivenACheckInAPrivateRepo_WhenRead_ThenBothItsOwnAndAPublicRepoAreRead", async () => {
+    const own = await read(medi, "See AI-1", [pullRequest("MEDI"), pullRequest("AI")]);
+    expect(own.items.map((i) => i.source)).toEqual(["MEDI PR #7", "AI PR #7"]);
+  });
+
+  it("GivenAProjectTheTicketDoesNotNameOrItsOwnerCannotRead_WhenRead_ThenTheGapsLookTheSame", async () => {
+    const reads = [pullRequest("MEDI")];
+    const unnamed = await read(ai, "", reads);
+    readable = (id) => id !== "medi";
+    const refused = await read(ai, "See MEDI-1", reads);
+    expect(refused.canRead).toHaveBeenCalledWith("andy", "medi");
+    expect(unnamed.items).toEqual([]);
+    expect(refused.items).toEqual([]);
+    expect(unnamed.gaps).toEqual(refused.gaps);
+  });
+
+  it("GivenAnotherProjectsTaskUnderThisProject_WhenRead_ThenItIsNotFound", async () => {
+    const other = await task(medi.id, null);
+    const { items, gaps } = await read(ai, "", [
+      { kind: "agent_task", project: "AI", id: other.id },
+    ]);
+    expect(items).toEqual([]);
+    expect(gaps[0]!.text).toContain("not found");
+  });
+
+  it("GivenOneReadFails_WhenRead_ThenTheRestStillComeAndTheGapSaysSo", async () => {
+    const source = await tracker.createTicket(ai.id, { title: "The fix" }, "andy");
+    vi.spyOn(host, "getPullRequest").mockRejectedValue(new Error("503"));
+    const { items, gaps } = await read(ai, "", [
+      pullRequest("AI"),
+      { kind: "ticket", project: "AI", id: source.key },
+      { kind: "pull_request", project: "AI", id: "not-a-number" },
+    ]);
+    expect(items.map((i) => i.source)).toEqual([`Ticket ${source.key}`]);
+    expect(gaps.map((g) => g.text)).toEqual([
+      "AI PR #7: reading it failed",
+      "AI PR #not-a-number: not found",
+    ]);
+  });
+});
