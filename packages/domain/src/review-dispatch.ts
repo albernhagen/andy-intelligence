@@ -167,19 +167,21 @@ export class ReviewDispatches {
   }
 
   /**
-   * Ends reviews with no result in time and starts them again while the PR is still open on that
-   * commit, up to `REVIEW_ATTEMPTS_PER_COMMIT`. Returns how many were lost and started again.
+   * Ends reviews with no result in time, and those the host refused to start. Starts them again
+   * while the PR is still open on that commit, up to `REVIEW_ATTEMPTS_PER_COMMIT`. Returns how
+   * many it ended and how many it started again.
    */
   async sweep(projectId: string): Promise<{ lost: number; restarted: number }> {
     const now = this.now();
-    const stale = (d: ReviewDispatch) =>
-      d.status === "open" && now.getTime() - Date.parse(d.createdAt) >= REVIEW_LOST_AFTER_MS;
+    const stale = (d: ReviewDispatch, _: number, all: ReviewDispatch[]) =>
+      (d.status === "open" && now.getTime() - Date.parse(d.createdAt) >= REVIEW_LOST_AFTER_MS) ||
+      retryable(d, all);
     // A plain read first: most passes find nothing, and then nothing is written.
     if (!(await this.dispatches(projectId)).some(stale)) return { lost: 0, restarted: 0 };
     const lost = await this.deps.ledger.update<ReviewDispatch[]>(projectId, (state) => {
       const all = state?.dispatches ?? [];
       return {
-        state: { dispatches: all.map((d) => (stale(d) ? ended(d, "lost", now) : d)) },
+        state: { dispatches: all.map((d, i) => (stale(d, i, all) ? ended(d, "lost", now) : d)) },
         result: all.filter(stale),
       };
     });
@@ -279,7 +281,12 @@ export class ReviewDispatches {
       log("review run not started", dispatch, err);
       await this.change(projectId, dispatch.id, (d) => ended(d, "not_started", this.now()));
       await this.postBoth(dispatch, (role) =>
-        reviewStopped(role, "The review run couldn't be started. Push to try again."),
+        reviewStopped(
+          role,
+          dispatch.attempt < REVIEW_ATTEMPTS_PER_COMMIT
+            ? "The review run couldn't be started. It is tried again within 30 minutes."
+            : "The review run couldn't be started. Push to try again.",
+        ),
       );
       return "failed: the review run couldn't be started";
     }
@@ -350,6 +357,12 @@ const ended = (d: ReviewDispatch, status: ReviewDispatch["status"], now: Date): 
   status,
   endedAt: now.toISOString(),
 });
+
+/** The host refused this start, attempts are left, and the PR has no newer record (AI-1477). */
+const retryable = (d: ReviewDispatch, all: ReviewDispatch[]) =>
+  d.status === "not_started" &&
+  d.attempt < REVIEW_ATTEMPTS_PER_COMMIT &&
+  all.findLast((other) => pullKey(other) === pullKey(d)) === d;
 
 /** Whether `next` starts: once per commit and attempt, ending the PR's older open reviews. Pure. */
 function decide(all: ReviewDispatch[], next: ReviewDispatch, now: Date): Update {

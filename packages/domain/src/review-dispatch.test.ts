@@ -242,6 +242,34 @@ describe("ReviewDispatches", () => {
     expect(await reviews.pullRequestUpdated(P, REPO, 7)).toContain("started");
   });
 
+  it("GivenARefusedStart_WhenSwept_ThenTriedAgainUpToThreeTimes", async () => {
+    host.failDispatch = new Error("502");
+    await reviews.pullRequestUpdated(P, REPO, 7);
+    expect(host.postedChecks.at(-1)?.check.summary).toContain("tried again");
+    expect(await reviews.sweep(P.id)).toEqual({ lost: 1, restarted: 0 });
+    expect(await reviews.sweep(P.id)).toEqual({ lost: 1, restarted: 0 });
+    expect(host.postedChecks.at(-1)?.check.summary).toContain("Push to try again");
+    expect((await records()).map((d) => [d.attempt, d.status])).toEqual([
+      [1, "lost"],
+      [2, "lost"],
+      [3, "not_started"],
+    ]);
+    expect(await reviews.sweep(P.id)).toEqual({ lost: 0, restarted: 0 });
+  });
+
+  it("GivenARefusedStart_WhenSweptAfterItWorks_ThenOnlyThePrsNewestRecordIsStarted", async () => {
+    host.failDispatch = new Error("502");
+    await reviews.pullRequestUpdated(P, REPO, 7);
+    setPr(8);
+    await reviews.pullRequestUpdated(P, REPO, 8);
+    host.failDispatch = null;
+    // PR 7 was reopened meanwhile: its running review is left alone.
+    expect(await reviews.pullRequestUpdated(P, REPO, 7)).toBe("started: run 1");
+    expect(await reviews.sweep(P.id)).toEqual({ lost: 1, restarted: 1 });
+    expect((await last()).pullNumber).toBe(8);
+    expect(await reviews.isOpenRun(P.id, REPO, "1")).toBe(true);
+  });
+
   it("GivenARunWithNoResult_WhenSwept_ThenStartedAgainUpToThreeTimes", async () => {
     await reviews.pullRequestUpdated(P, REPO, 7);
     expect(await reviews.sweep(P.id)).toEqual({ lost: 0, restarted: 0 });
