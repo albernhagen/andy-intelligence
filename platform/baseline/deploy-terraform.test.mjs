@@ -6,6 +6,7 @@ import {
   riskyChanges,
   setTfvars,
   TERRAFORM_STEPS,
+  terraformErrors,
   tfvarsValues,
 } from "./deploy-terraform.mjs";
 import { DEPLOY_STEPS, runSteps } from "./deploy.mjs";
@@ -439,5 +440,38 @@ describe("the Terraform steps", () => {
       expect(w.text()).toContain(said);
       expect(w.calls.some((c) => c.includes("terraform apply"))).toBe(false);
     }
+  });
+});
+
+describe("terraformErrors", () => {
+  const error = (name, message) =>
+    `\nError: ${message}\nDetails:\n[\n  { "reason": "x" }\n]\n, accessNotConfigured\n\n  with ${name},\n  on main.tf line 57, in resource "x" "y":\n  57: resource "x" "y" {\n`;
+
+  it("GivenSeveralErrors_WhenShown_ThenEachNamesItsResourceAndMessageAndSaysToWaitForTheApi", () => {
+    const stderr = error("module.prod.a", "IAM API off") + error("module.prod.b[0]", "also off");
+    expect(terraformErrors({ stderr, stdout: "" }).split("\n  ")).toEqual([
+      "module.prod.a: IAM API off",
+      "module.prod.b[0]: also off",
+      expect.stringContaining("wait 2 minutes, then run deploy again"),
+    ]);
+  });
+
+  it("GivenABoxedErrorWithNoResource_WhenShown_ThenTheMessageOnly", () => {
+    expect(terraformErrors({ stderr: "╷\n│ Error: No configuration files\n│\n╵\n" })).toBe(
+      "No configuration files",
+    );
+  });
+
+  it("GivenManyErrors_WhenShown_ThenTenAndACount", () => {
+    const stderr = Array.from({ length: 12 }, (_, i) => `\nError: e${i}\n`).join("");
+    const shown = terraformErrors({ stderr }).split("\n  ");
+    expect(shown).toHaveLength(11);
+    expect(shown.at(-1)).toBe("and 2 more");
+  });
+
+  it("GivenNoErrorBlock_WhenShown_ThenTheLastLines", () => {
+    expect(terraformErrors({ stderr: "", stdout: "1\n2\n3\n4\n5\n6" })).toBe(
+      "2\n  3\n  4\n  5\n  6",
+    );
   });
 });

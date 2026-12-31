@@ -7,10 +7,10 @@ For a managed project whose `deployKind` is `cloud-run`: one apply of the templa
 Inside a clone of the managed repo:
 
 ```bash
-npx -y github:albernhagen/andy-intelligence#v1.13.0 deploy
+npx -y github:albernhagen/andy-intelligence#v1.14.0 deploy
 ```
 
-It checks gcloud, terraform and gh are signed in, asks you to pick the project IDs (two for `dev-and-prod`) and the billing account from lists gcloud gives, and pre-fills the region (`us-central1`) and alert email (your gcloud account). Then it creates any missing project, links billing, turns on the APIs Terraform needs first, creates the state bucket, writes `infra/terraform.tfvars` (gitignored; `github_repository_id` from `gh api`), plans, and applies only after you type `yes`. Then it sets the repo variables from `repo_variables`, and last it asks to turn on later applies from GitHub (**Applies from GitHub** below). Steps already done are skipped, so after any stop, fix what it names and run it again. It stops on any change or destroy in the plan ([guided deploy: cloud-run steps](../features/guided-deploy-cloud-run.md), [Terraform steps](../features/guided-deploy-terraform.md)).
+It checks gcloud, terraform and gh are signed in, asks you to pick the project IDs (two for `dev-and-prod`) and the billing account from lists gcloud gives, and pre-fills the region (`us-central1`) and alert email (your gcloud account). Then it creates any missing project, links billing, turns on the APIs the deploy uses, creates the state bucket, writes `infra/terraform.tfvars` (gitignored; `github_repository_id` from `gh api`), plans, and applies only after you type `yes`. Then it sets the repo variables from `repo_variables`, and last it asks to turn on later applies from GitHub (**Applies from GitHub** below). Steps already done are skipped, so after any stop, fix what it names and run it again. It stops on any change or destroy in the plan ([guided deploy: cloud-run steps](../features/guided-deploy-cloud-run.md), [Terraform steps](../features/guided-deploy-terraform.md)).
 
 If the repo has `.andy/deploy-steps.json`, its own steps run too ([a project's own steps](../features/guided-deploy-declared-steps.md)). Read that file before you run deploy: its steps act with your gcloud login. A secret step asks for the value at a hidden prompt (paste it; nothing echoes) and puts it in Secret Manager. A Cloudflare step reads its API token from Secret Manager and writes the zone ID into `infra/terraform.tfvars`; if it pauses, fix what it names (the token's zone access, the domain) and run deploy again.
 

@@ -10,7 +10,7 @@
 //     action?(ctx) => runs it (no person needed); a string it returns stops the deploy with that
 //       message, or
 //     person?: { action: what Andy does, link: where, confirm?(ctx): runs when he says it's
-//       done, before the check } (the CLI waits for him) }
+//       done, before the check, so his word is the check } (the CLI waits for him) }
 // ctx: { root, cwd (the step's folder), choices, run(cmd, args) in cwd, io }.
 import { spawnSync } from "node:child_process";
 import {
@@ -262,7 +262,11 @@ async function checkStep(step, ctx) {
 
 /** Waits for Andy to do a person step; true once its check passes, false if he stops. */
 async function waitForPerson(step, ctx, io, failed) {
-  io.log(`\nYour turn: ${step.person.action}\n  ${step.person.link}\nNot done yet: ${failed}`);
+  // With `confirm` nothing can be checked: his Enter is what marks the step done (AI-1482).
+  const then = step.person.confirm
+    ? "The deploy can't check this step. Do it at the link, then press Enter to mark it done."
+    : `Not done yet: ${failed}`;
+  io.log(`\nYour turn: ${step.person.action}\n  ${step.person.link}\n${then}`);
   if (!io.interactive) {
     io.log("Do it, then run deploy again.");
     return false;

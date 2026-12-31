@@ -147,6 +147,31 @@ export const stateBucket = (prodProjectId) => `${prodProjectId}-tfstate`;
 const hasRoot = (ctx) => ctx.io.readFile(path.join(ctx.cwd, "main.tf")) !== null;
 const tail = (r) => (r.stderr || r.stdout).trim().split("\n").slice(-5).join("\n  ");
 
+const SHOWN_ERRORS = 10;
+const API_NOT_ON = /accessNotConfigured|SERVICE_DISABLED|has not been used in project/;
+
+/**
+ * What failed in a Terraform command, for the terminal: each error's message and the resource it is
+ * about (AI-1482: the last lines alone name a resource but not the problem), or the last lines when
+ * Terraform printed no error block. Says so when Google was still turning an API on.
+ */
+export function terraformErrors(r) {
+  const text = r.stderr || r.stdout;
+  const blocks = text.split(/^[ \t│|]*Error: /m).slice(1);
+  if (blocks.length === 0) return tail(r);
+  const shown = blocks.map((block) => {
+    const resource = /^[ \t│|]*with ([^\n]+),\s*$/m.exec(block)?.[1];
+    return `${resource ? `${resource}: ` : ""}${block.split("\n")[0].trim().slice(0, 500)}`;
+  });
+  const lines = shown.slice(0, SHOWN_ERRORS);
+  if (shown.length > SHOWN_ERRORS) lines.push(`and ${shown.length - SHOWN_ERRORS} more`);
+  if (API_NOT_ON.test(text))
+    lines.push(
+      "Google hasn't finished turning on an API this needs: wait 2 minutes, then run deploy again.",
+    );
+  return lines.join("\n  ");
+}
+
 function init(ctx) {
   const tfvars = tfvarsValues(ctx.io.readFile(path.join(ctx.cwd, TFVARS)));
   const prod =
@@ -158,7 +183,7 @@ function init(ctx) {
     "-reconfigure",
     `-backend-config=bucket=${stateBucket(prod)}`,
   ]);
-  return r.status === 0 ? null : `terraform init failed:\n  ${tail(r)}`;
+  return r.status === 0 ? null : `terraform init failed:\n  ${terraformErrors(r)}`;
 }
 
 /** The tfvars inputs each saved choice sets; the cloud-run choices only when chosen (AI-1337). */
@@ -262,7 +287,7 @@ const applyStep = {
     if (r.status === 0) return true;
     return r.status === 2
       ? "the plan has changes to apply"
-      : `terraform plan failed:\n  ${tail(r)}`;
+      : `terraform plan failed:\n  ${terraformErrors(r)}`;
   },
   async action(ctx) {
     const { io } = ctx;
@@ -270,7 +295,7 @@ const applyStep = {
       const failed = init(ctx);
       if (failed) return failed;
       const plan = ctx.run("terraform", ["plan", "-input=false", "-no-color", `-out=${PLAN_FILE}`]);
-      if (plan.status !== 0) return `terraform plan failed:\n  ${tail(plan)}`;
+      if (plan.status !== 0) return `terraform plan failed:\n  ${terraformErrors(plan)}`;
       const shown = ctx.run("terraform", ["show", "-json", PLAN_FILE]);
       let json;
       try {
@@ -297,7 +322,7 @@ const applyStep = {
       const applied = ctx.run("terraform", ["apply", "-input=false", "-no-color", PLAN_FILE], {
         live: true,
       });
-      if (applied.status !== 0) return `terraform apply failed:\n  ${tail(applied)}`;
+      if (applied.status !== 0) return `terraform apply failed:\n  ${terraformErrors(applied)}`;
     } finally {
       // The saved plan holds sensitive values in plain text.
       io.removeFile(path.join(ctx.cwd, PLAN_FILE));

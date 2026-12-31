@@ -15,11 +15,25 @@ import {
   tfvarsValues,
 } from "./deploy-terraform.mjs";
 
-/** APIs a new project needs before Terraform can turn on the rest (project-env enables those). */
+/**
+ * APIs turned on before Terraform runs. Terraform needs the first three to start; it turns the rest
+ * on itself, but a new API takes a while to work everywhere, so a first apply that uses it seconds
+ * later can fail (AI-1482). A test keeps the list the same as the Terraform modules'.
+ */
 export const BOOTSTRAP_APIS = [
   "cloudresourcemanager.googleapis.com",
   "serviceusage.googleapis.com",
   "storage.googleapis.com",
+  "artifactregistry.googleapis.com",
+  "billingbudgets.googleapis.com",
+  "iam.googleapis.com",
+  "iamcredentials.googleapis.com",
+  "logging.googleapis.com",
+  "monitoring.googleapis.com",
+  "pubsub.googleapis.com",
+  "run.googleapis.com",
+  "secretmanager.googleapis.com",
+  "sts.googleapis.com",
 ];
 /** Old state versions the bucket keeps (state holds the alert email and IDs; R-AI-109). */
 export const KEEP_VERSIONS = 10;
@@ -193,7 +207,7 @@ function missingApis(ctx, id) {
   return BOOTSTRAP_APIS.filter((api) => !on.has(api));
 }
 
-/** Turns on the APIs Terraform needs before it can turn on the rest. */
+/** Turns on the APIs before Terraform uses them. */
 const apisStep = {
   id: "gcp-apis",
   title: "Turn on the APIs Terraform needs first",

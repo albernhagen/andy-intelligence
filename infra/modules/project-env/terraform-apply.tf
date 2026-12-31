@@ -29,6 +29,8 @@ resource "google_service_account" "tf_check" {
   account_id   = "${var.service_name}-tf-check"
   display_name = "Terraform plan on main before apply (read-only)"
   description  = "terraform-apply.yml check job on main of ${var.github_repository}, environment apply (AI-1370)"
+
+  depends_on = [google_project_service.apis]
 }
 
 resource "google_project_iam_member" "tf_check" {
@@ -60,6 +62,8 @@ resource "google_service_account" "tf_apply" {
   account_id   = "${var.service_name}-tf-apply"
   display_name = "Terraform apply from main"
   description  = "terraform-apply.yml apply jobs on main of ${var.github_repository}, environments apply and apply-approval (AI-1370)"
+
+  depends_on = [google_project_service.apis]
 }
 
 resource "google_project_iam_member" "tf_apply" {

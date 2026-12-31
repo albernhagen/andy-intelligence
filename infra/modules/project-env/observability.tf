@@ -134,7 +134,8 @@ module "alert_channel" {
   source = "../project-alert-channel"
   count  = local.alert_channel_enabled ? 1 : 0
 
-  project_id    = var.project_id
+  # Read off the API, so the channel's resources wait until it is on (AI-1482).
+  project_id    = google_project_service.apis["iam.googleapis.com"].project
   push_endpoint = var.alert_push_endpoint
 }
 

@@ -409,6 +409,8 @@ describe("person step", () => {
     const f = fakeIo({ files: stepFile(person), answers: [""] });
     expect(await runSteps(load(f).end, { root: ROOT, choices: CHOICES }, f.io)).toBe(0);
     expect(f.text()).toContain("Your turn: Invite the first users in Firebase");
+    expect(f.text()).toContain("then press Enter to mark it done");
+    expect(f.text()).not.toContain("Not done yet");
     expect(JSON.parse(f.files[`${ROOT}/${DONE_FILE}`])).toEqual(["invite"]);
     const again = fakeIo({ files: f.files });
     expect(await runSteps(load(again).end, { root: ROOT, choices: CHOICES }, again.io)).toBe(0);

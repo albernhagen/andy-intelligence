@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   BOOTSTRAP_APIS,
@@ -365,5 +366,39 @@ describe("the pure parts", () => {
     const tfvars = 'service_name = "example"\ngithub_repository = "o/n"\n';
     expect(repoInputsNeeded(EXAMPLE, tfvars)).toEqual(["github_repository_id", "service_name"]);
     expect(repoInputsNeeded(null, tfvars)).toEqual([]);
+  });
+});
+
+describe("the APIs a new project's first apply uses (AI-1482)", () => {
+  const read = (file) => readFileSync(new globalThis.URL(`../../${file}`, import.meta.url), "utf8");
+  const ENV = "infra/modules/project-env";
+
+  it("GivenTheTerraformModules_WhenCompared_ThenTheDeployTurnsOnEveryApiTheyEnable", () => {
+    const sources = [
+      `${ENV}/main.tf`,
+      "infra/modules/project-alert-channel/main.tf",
+      "template/infra/cloud-run/prod-only/main.tf",
+      "template/infra/cloud-run/dev-and-prod/main.tf",
+    ];
+    // Only the enabling blocks: other text names APIs too (metric types, sign-in endpoints).
+    const enabled = sources.flatMap((file) =>
+      [...read(file).matchAll(/^resource "google_project_service"[\s\S]*?^}/gm)].flatMap(
+        ([block]) => block.match(/\w+\.googleapis\.com/g),
+      ),
+    );
+    expect([...new Set(enabled)].sort()).toEqual(
+      BOOTSTRAP_APIS.filter((api) => !/^(cloudresourcemanager|serviceusage|storage)\./.test(api)),
+    );
+  });
+
+  it("GivenEachServiceAccountInProjectEnv_WhenRead_ThenItWaitsForTheApis", () => {
+    const accounts = ["identities.tf", "terraform-apply.tf"].flatMap((file) =>
+      [...read(`${ENV}/${file}`).matchAll(/^resource "google_service_account" [\s\S]*?^}/gm)].map(
+        ([block]) => block,
+      ),
+    );
+    expect(accounts).toHaveLength(7);
+    for (const block of accounts)
+      expect(block).toContain("depends_on = [google_project_service.apis]");
   });
 });
