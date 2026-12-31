@@ -20,6 +20,10 @@ export const sourceRulesetUrl = (publicUrl: string, number: number, mergeSha: st
 export const watchdogUrl = (publicUrl: string, runId: string) =>
   `${publicUrl}/runs/${encodeURIComponent(runId)}/watchdog`;
 
+/** Whether a run's agent job left GitHub's queue (apps/api `RUNNER_CHECK_PATH`, AI-1495). */
+export const runnerCheckUrl = (publicUrl: string, runId: string) =>
+  `${publicUrl}/runs/${encodeURIComponent(runId)}/runner-check`;
+
 /** A ticket's Verifying check (apps/api `VERIFYING_CHECK_PATH`, AI-181). */
 export const verifyingUrl = (publicUrl: string, projectId: string, ticketId: string) =>
   `${publicUrl}/projects/${encodeURIComponent(projectId)}/tickets/${encodeURIComponent(ticketId)}/verifying-check`;
@@ -147,6 +151,8 @@ const CHECK_URLS: {
   config_accept: (base, c) => configAcceptUrl(base, c.projectId, c.changeId),
   settings_retry: (base, c) => settingsRetryUrl(base, c.projectId, c.attempt),
   update_retry: (base, c) => updateRetryUrl(base, c.projectId),
+  runner: (base, c) => runnerCheckUrl(base, c.runId),
+  run_deadline: (base, c) => watchdogUrl(base, c.runId),
   source_ruleset: (base, c) => sourceRulesetUrl(base, c.number, c.mergeSha),
 };
 

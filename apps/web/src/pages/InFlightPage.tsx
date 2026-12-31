@@ -81,6 +81,7 @@ function Lists({ projectId, view }: { projectId: string; view: InFlightView }) {
                   status: t.status,
                   startedAt: t.startedAt,
                   createdAt: t.startedAt,
+                  runnerWaitSince: t.runnerWaitSince,
                 },
                 now,
               )}

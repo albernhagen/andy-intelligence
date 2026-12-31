@@ -37,13 +37,13 @@ import {
   syncComment,
   type BuildRecord,
 } from "./result-checks";
-import { RunWatchdog } from "./watchdog";
+import { RunRunnerWaits } from "./runner-wait";
 import { scorerGradesOf } from "./scorer-sampling";
 import { evalOutputProblem, refineReadyProblem } from "../task-eval-runs";
 import { gradeReviewFindings } from "../task-eval-reviews";
 
 /** Recording a run's result when it reports back, and what each step's result changes. */
-export abstract class RunReports extends RunWatchdog {
+export abstract class RunReports extends RunRunnerWaits {
   /**
    * Records the run's result once; a replayed or late report is a no-op ("duplicate"). The
    * summary goes on the ticket as a comment by `agent:<runId>`.
@@ -53,6 +53,7 @@ export abstract class RunReports extends RunWatchdog {
     caller: RunCaller,
     result: RunResult,
   ): Promise<"recorded" | "duplicate"> {
+    if (await this.isReplacedJob(runId, caller)) return "duplicate";
     const run = await this.requireCaller(runId, caller);
     if (!ACTIVE_RUN_STATUSES.includes(run.status)) {
       // A replay after a crash between ending the run and closing its spend closes it now.

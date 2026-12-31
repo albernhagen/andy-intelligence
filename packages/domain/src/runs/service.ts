@@ -8,7 +8,7 @@ import { RunReports } from "./report";
  *
  * The methods live in one module per concern, each class extending the one before it:
  * `base` (state and shared helpers), `dispatch`, `ticket-checks`, `start`, `live-check`, `tasks`,
- * `callbacks`, `watchdog` and `report`. A module calls only methods from its own class or the
- * ones below it.
+ * `callbacks`, `watchdog`, `runner-wait` and `report`. A module calls only methods from its own
+ * class or the ones below it.
  */
 export class RunService extends RunReports {}

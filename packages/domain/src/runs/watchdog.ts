@@ -6,7 +6,7 @@ import { AUTO_FIX_STEPS, findsCause, groupableBlocker } from "../platform-fixes"
 import { rankBetween } from "../ranks";
 import { DomainError, GitHubLimited } from "../errors";
 import { LiveCheckUnanswered } from "../live-check";
-import { afterFailure, deadlineAction, MAX_RUN_ATTEMPTS } from "../watchdog";
+import { afterFailure, deadlineAction, MAX_RUN_ATTEMPTS, RUNNER_CHECK_MS } from "../watchdog";
 import {
   type WatchdogOutcome,
   isProtectedRefusal,
@@ -17,7 +17,7 @@ import {
 } from "./shared";
 import { noPushOf } from "../fix-no-push";
 import { limitQueuedText } from "./queued";
-import { handleOf } from "./result-checks";
+import { handleOf, replacedHandleOf } from "./result-checks";
 import { RunSecondRoutes } from "./second-route";
 
 const isStartable = (step: string): step is StartableStep =>
@@ -40,7 +40,7 @@ export abstract class RunWatchdog extends RunSecondRoutes {
     const active = await this.activeForTicket(projectId, ticketId);
     const cancelled: Run[] = [];
     for (const run of active) {
-      const handle = handleOf(run);
+      const handle = handleOf(run) ?? replacedHandleOf(run);
       if (handle) {
         if (!this.executor) {
           throw new DomainError(
@@ -94,12 +94,19 @@ export abstract class RunWatchdog extends RunSecondRoutes {
       await this.closeSpend(run);
       return "settled";
     }
-    if (run.deadline && Date.parse(run.deadline) > this.now().getTime()) {
+    const left = run.deadline ? Date.parse(run.deadline) - this.now().getTime() : 0;
+    // AI-1495: a run dispatched again has a later deadline, with its own check.
+    if (run.runnerRestart && left > RUNNER_CHECK_MS) return "settled";
+    if (left > 0) {
       log("WARNING", "watchdog check before the deadline", { runId, deadline: run.deadline });
       return "early";
     }
-    const handle = this.executor ? handleOf(run) : null;
-    const status = handle ? (await this.executor!.status(handle)).status : null;
+    // AI-1495: a job the run let go of can't finish it, so it is stopped without being asked.
+    const replaced = this.executor ? replacedHandleOf(run) : null;
+    const current = this.executor ? handleOf(run) : null;
+    const handle = current ?? replaced;
+    const asked = current ? (await this.executor!.status(current)).status : null;
+    const status = replaced ? "queued" : asked;
     const action = deadlineAction(status);
     if (action.kind === "end" && action.cancel && handle) {
       await this.executor!.cancel(handle).catch((e: unknown) =>
@@ -290,7 +297,7 @@ export abstract class RunWatchdog extends RunSecondRoutes {
    * queue skips, so the ticket is flagged Needs-you. Only for the head the ticket still asks to
    * check (a newer head has its own check) and when nothing else flagged it first.
    */
-  private async flagFailedPreviewCheck(run: Run, reason: string): Promise<"flagged" | "waiting"> {
+  protected async flagFailedPreviewCheck(run: Run, reason: string): Promise<"flagged" | "waiting"> {
     const ticket = run.ticketId ? await this.tracker.getTicket(run.projectId, run.ticketId) : null;
     if (!ticket || ticket.needsAttention) return "waiting";
     if (!run.previewCheck || ticket.previewCheck?.gitSha !== run.previewCheck.gitSha) {

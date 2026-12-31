@@ -1,10 +1,12 @@
 import type {
+  AgentJob,
   CodeHost,
   Executor,
   RunHandle,
   RunReport,
   RunRequest,
   RunStatus,
+  WorkflowJob,
   WorkflowRun,
 } from "@andy/contracts";
 import { RunRequest as RunRequestSchema } from "@andy/contracts";
@@ -91,9 +93,48 @@ export class ClaudeCodeActionsExecutor implements Executor {
     };
   }
 
+  async agentJob(handle: RunHandle): Promise<AgentJob> {
+    const repo = handle.executor?.repo;
+    const jobs = repo ? await this.host.listRunJobs(repo, handle.externalId) : null;
+    // A run GitHub doesn't know never starts and never ends here: its deadline check settles it.
+    if (!repo || !jobs) return { state: "pending", queuedSince: null };
+    if (jobs.length === 0) {
+      // GitHub ends a run it can't start (`startup_failure`) with no jobs: it is over, not queued,
+      // so it isn't dispatched again here; its deadline check records the failure.
+      const run = await this.host.getWorkflowRun(repo, handle.externalId);
+      if (run?.status === "completed") return { state: "started", queuedSince: null };
+    }
+    return agentJobOf(jobs);
+  }
+
   async cancel(handle: RunHandle): Promise<void> {
+    // AI-1495: a cancelled run may be dispatched again under the same run ID.
+    this.started.delete(handle.runId);
     if (handle.executor) await this.host.cancelWorkflowRun(handle.executor.repo, handle.externalId);
   }
+}
+
+/** The jobs of `claude-executor.yml` the agent works in: `preview` for a preview check. */
+const AGENT_JOBS = ["agent", "preview"];
+
+const isAgentJob = (job: WorkflowJob) =>
+  AGENT_JOBS.some((name) => job.name === name || job.name.endsWith(` / ${name}`));
+
+/**
+ * AI-1495: where the agent's job stands, from its run's jobs. GitHub lists a job once the jobs it
+ * needs are done, so before that the first job (`context`) decides. No jobs at all, on a run that
+ * isn't over: it waits behind another one of the same task, which is waiting too.
+ */
+export function agentJobOf(jobs: readonly WorkflowJob[]): AgentJob {
+  if (jobs.length === 0) return { state: "queued", queuedSince: null };
+  const listed = jobs.filter(isAgentJob);
+  const agent = listed.find((j) => !j.skipped);
+  // Both skipped: the context job failed, and only the report is left.
+  if (!agent && listed.length === AGENT_JOBS.length) return { state: "started", queuedSince: null };
+  const job = agent ?? jobs.find((j) => !isAgentJob(j) && j.status !== "completed");
+  if (job?.status === "queued") return { state: "queued", queuedSince: job.createdAt };
+  const started = agent && (agent.status === "in_progress" || agent.status === "completed");
+  return { state: started ? "started" : "pending", queuedSince: null };
 }
 
 function toRunStatus(run: WorkflowRun): RunStatus {

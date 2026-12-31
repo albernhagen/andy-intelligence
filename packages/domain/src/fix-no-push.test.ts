@@ -405,7 +405,8 @@ describe("a fix task that pushed nothing", () => {
       fixRun: { noPush: { cause: "no_change", retry: false } },
     });
     expect(await fixes()).toHaveLength(1);
-    expect(queue.queued.size).toBe(0);
+    // Only the started tasks' own runner checks (AI-1495).
+    expect([...queue.queued.values()].filter((c) => c.kind !== "runner")).toEqual([]);
     const row = await ticket();
     expect(row.needsAttention).toBe(true);
     const why = whyYouReason(
