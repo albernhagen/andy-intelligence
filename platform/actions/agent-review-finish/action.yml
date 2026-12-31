@@ -36,6 +36,9 @@ inputs:
   execution-file:
     description: The agent's execution file (usage line).
     default: ""
+  max-turns:
+    description: The agent step's --max-turns, so a run past it is named as the cause. Empty = not named.
+    default: ""
   deferral-bot:
     description: >-
       AI-982 (ADR-0481): login of the App whose comment names the follow-up tickets in deferred
@@ -62,6 +65,7 @@ runs:
         ACCEPTED: ${{ inputs.accepted }}
         FINDINGS: ${{ inputs.findings }}
         EXECUTION_FILE: ${{ inputs.execution-file }}
+        MAX_TURNS: ${{ inputs.max-turns }}
         SHA: ${{ github.event.pull_request.head.sha }}
         CARRIED_FROM: ${{ inputs.carried-from }}
         DEFERRAL_BOT: ${{ inputs.deferral-bot }}
@@ -73,6 +77,12 @@ runs:
         if [ "$MODE" = review ] && [ "$OUTCOME" != success ]; then
           MODE=unavailable
           REASON="the agent run failed (quota, outage or error); see the run log"
+          # AI-1446: the action drops a review that finished past its turn limit. Say that, not quota.
+          turns=$(jq -r 'if type == "array" then . else [.] end | map(select(.type == "result")) | last | .num_turns // empty' \
+            "$EXECUTION_FILE" 2>/dev/null) || turns=""
+          if [[ "$turns" =~ ^[0-9]{1,4}$ && "$MAX_TURNS" =~ ^[0-9]{1,4}$ ]] && [ "$turns" -ge "$MAX_TURNS" ]; then
+            REASON="the agent used $turns turns, at or past its limit of $MAX_TURNS, so its result was dropped"
+          fi
         fi
         # Fork PRs get a read-only token, so they get no comment.
         id=""
