@@ -24,6 +24,7 @@ const prRun = (pullRequest: number, state: "passed" | "failed"): TaskEvalRun => 
       runId: null,
       projectId: null,
       model: "opus",
+      modelVersion: null,
       effort: null,
       costUsd: 1,
       turns: 10,

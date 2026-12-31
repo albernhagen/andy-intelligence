@@ -330,6 +330,33 @@ describe("sync steps of the executor workflow", () => {
     }
   });
 
+  it("GivenTheSandboxCheck_WhenItRuns_ThenTheScriptedModelAnswersWithNoCredential (ADR-0703)", () => {
+    // AI-1429: a hosted model refused the check's command; the test bed's scripted model can't.
+    const start = stepBlock("Start the scripted model (build)").join("\n");
+    expect(start).toContain('node "$RUNNER_TEMP/platform/scripts/sandbox-lab/stub-model.mjs"');
+    expect(start).toContain("STUB_PORT=47615");
+    expect(start).toContain("scripted model didn't start, so the agent did not run");
+    const check = stepBlock("Check the sandbox (build)").join("\n");
+    expect(check).toContain("ANTHROPIC_BASE_URL: http://127.0.0.1:47615");
+    expect(check).toContain("anthropic_api_key: scripted-model");
+    expect(check).toContain("steps.scripted_model.outcome == 'success'");
+    expect(check).not.toMatch(/secrets\.|claude_code_oauth_token|--max-budget-usd/);
+    const verify = stepBlock("Verify the sandbox check (build)").join("\n");
+    expect(verify).toContain('kill "$(cat "$RUNNER_TEMP/stub-model.pid" 2>/dev/null)"');
+    const report = stepBlock("Build the run report").join("\n");
+    expect(report).toContain("scripted model did not start, so the agent did not run");
+  });
+
+  it("GivenTheSandboxCheckPrompt_WhenRead_ThenItSaysWhoRunsTheCommandAndWhyItIsSafe", () => {
+    // AI-1427: Haiku refused the bare command ("I won't ...") because it reads /proc/1/cmdline
+    // and lists env names, which look like probing. The prompt now says it is the platform's own
+    // fixed CI self-check, run in a throwaway runner, so the model has no reason to refuse.
+    const block = stepBlock("Check the sandbox (build)").join("\n");
+    expect(block).toContain("automated self-test of this CI runner's sandbox");
+    expect(block).toContain("fixed by the platform");
+    expect(block).toContain("only variable names");
+  });
+
   it("GivenTheChecksScriptInTmpAgent_WhenTheCheckRunStarts_ThenTmpAgentIsAWorkingDirectoryWithNoAgentSettings", () => {
     // AI-1380: blockReadsOutsideWorkingDirectories refused `bash /tmp/agent/sync-checks.sh`.
     const block = stepBlock("Run the checks (sync)").join("\n");

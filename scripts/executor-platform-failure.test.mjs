@@ -161,7 +161,9 @@ describe("executor report: a cancelled workflow run (AI-1262)", () => {
 
   it("GivenTheWorkflow_WhenRead_ThenTheCancelSignalIsAJobThatRunsOnlyOnACancelledRun", () => {
     expect(WORKFLOW).toMatch(/\n {2}run_cancelled:\n(?: {4}.*\n)*? {4}if: cancelled\(\)\n/);
-    expect(WORKFLOW).toContain("needs: [context, agent, preview, publish, run_cancelled]");
+    expect(WORKFLOW).toContain(
+      "needs: [context, agent, preview, packages, publish, run_cancelled]",
+    );
     expect(stepBlock(REPORT_STEP).join("\n")).toContain(
       "RUN_CANCELLED: ${{ needs.run_cancelled.result == 'success' }}",
     );

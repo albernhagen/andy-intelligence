@@ -64,7 +64,7 @@
         "packages": {
           "type": "array",
           "maxItems": 5,
-          "description": "Packages the work needs that the repo does not have yet, each once; empty if none. Nothing installs them for you: also name them in neededPackages and stop.",
+          "description": "Packages the work needs that the repo does not have yet, each once; empty if none. Also name them in neededPackages and stop: the platform adds them in its own pull request and starts the build again.",
           "items": {
             "type": "object",
             "additionalProperties": false,
@@ -156,7 +156,7 @@
         "maxLength": 214,
         "pattern": "^(@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*$"
       },
-      "description": "npm packages the work needs that are not installed. Name them here and stop: do not work around them. Andy adds them in a pull request of his own. Empty otherwise."
+      "description": "npm packages the work needs that are not installed. Name them here, and in plan.packages with their kind and workspace, and stop: do not work around them or hand them off. The platform adds them in its own pull request, then starts the build again. Empty otherwise."
     },
     "deletePaths": {
       "type": "array",

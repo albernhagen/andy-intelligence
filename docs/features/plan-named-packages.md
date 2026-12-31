@@ -1,9 +1,23 @@
 # Packages a build needs
 
-A build can't install npm packages the repo doesn't have, so when it needs one it stops and asks Andy to add it (AI-386, ADR-0156; since AI-769, ADR-0285, no plan step installs them first).
+A build can't install npm packages the repo doesn't have. When it needs one, the platform adds it in a pull request of its own and starts the build again (AI-1435, ADR-0706).
 
-**How it works:** the build agent task stops instead of working around it and reports the packages in `neededPackages`. The control plane moves the ticket to Needs-you with the list ("the build needs packages the repo doesn't have: X. Add them to the repo in a pull request of your own, then start the build again.").
+**How it works:** the platform opens the pull request, waits for it, and starts the build again.
 
-**How to use:** add the packages in a PR of your own (the PR's dependency review and lockfile checks run as usual), merge it, then **Start build task** on the ticket (or MCP `build`).
+1. The build stops and names the packages in `neededPackages`, with the kind and workspace of each in its plan.
+2. The executor's `packages` job, which holds no credentials, picks each version (the newest at least 7 days old) and changes only `package.json` and `pnpm-lock.yaml`. No package code runs.
+3. The control plane checks the change and opens the PR "Add X" from a `packages/` branch, with its own ticket. The build's ticket goes back to Ready and waits on it.
+4. The PR merges on its own when every check is green and dependency review and the security review both passed on it. The security review must have looked up every package the PR adds. Under the Manual merge mode, Andy merges it.
+5. The build starts again.
 
-**Removed:** the executor's trusted `deps` job (and its AI-773 new-workspace step), which installed plan-named packages before the build, was removed in AI-796 after AI-769 left it unused.
+**How to use:** nothing to do. To stop a package, close its PR: the ticket comes back to Needs-you.
+
+**When it needs Andy:** the ticket goes to Needs-you with the reason when the packages can't be added (not on npm, too new, not a pnpm repo, a workspace that isn't on the default branch yet, or a fourth packages PR for one ticket), or when the PR is closed. A PR that stays red for 2 hours flags its own ticket. A PR that conflicts is closed and the build asks again by itself.
+
+**Where to see it:** the build's agent task page ("Packages the repo doesn't have") links the PR with each version, or says why there is none. MCP `get_run` has the same in `packagesRequest`.
+
+**Limits:** 5 packages per build, 3 packages PRs per ticket, and the 10 automatic merges a project gets each day. pnpm 10.19 or later.
+
+**Managed projects:** the job and the control plane parts apply at once. The PR's reviews run only once the repo has the platform files that ship with this change; until then the PR stays open and Andy is asked.
+
+**Code:** `scripts/executor-packages.mjs`, `packages/domain/src/packages-prs.ts`, `packages-check.ts`, `unowned-merge.ts` (`packagesMergeMiss`), `packages-review.ts`.

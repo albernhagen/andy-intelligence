@@ -115,7 +115,7 @@ export const HIGH_RISK_PATHS: readonly string[] = [
 /**
  * ADR-0561 (AI-1159): the high-risk "Dependencies" rows a Dependabot PR in the npm class (ADR-0116:
  * patches and 1.0+ minors, manifests and lockfiles only, its own signed commits) may change in
- * `low-risk` mode. `.npmrc` stays high risk: the npm class never changes it.
+ * `low-risk` mode, and the App's packages PR too (ADR-0706). `.npmrc` stays high risk: the npm class never changes it.
  */
 export const NPM_CLASS_HIGH_RISK_PATHS: readonly string[] = [
   "**/package.json",

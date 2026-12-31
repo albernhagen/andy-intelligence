@@ -46,4 +46,18 @@ describe("records stored before the local runner was removed", () => {
     };
     expect(RunNeedsYouReason.parse(reason).kind).toBe("task_lost");
   });
+
+  it("GivenAFailedTaskReason_WhenReadWithOrWithoutAPrLink_ThenTheLinkIsKept (AI-1390)", () => {
+    const old = {
+      kind: "task_failed",
+      step: "fix",
+      runId: "run-1",
+      reason: "why",
+      logUrl: null,
+      at: "2026-11-04T12:10:00.000Z",
+    };
+    expect(RunNeedsYouReason.parse(old)).not.toHaveProperty("pullRequest");
+    const url = "https://github.com/o/r/pull/7";
+    expect(RunNeedsYouReason.parse({ ...old, pullRequest: url }).pullRequest).toBe(url);
+  });
 });

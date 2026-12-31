@@ -56,12 +56,20 @@ function finish({
   findings = "",
   cwd = undefined,
   putFails = false,
+  turns = undefined,
+  maxTurns = "",
 }) {
   const fake = mkdtempSync(join(tmpdir(), "review-finish-"));
   writeFileSync(join(fake, "gh"), FAKE_GH);
   chmodSync(join(fake, "gh"), 0o755);
   writeFileSync(join(fake, "id"), previous ? "123\n" : "");
   writeFileSync(join(fake, "previous.md"), previous);
+  const execution = join(fake, "execution.json");
+  if (turns !== undefined)
+    writeFileSync(
+      execution,
+      JSON.stringify([{ type: "system" }, { type: "result", num_turns: turns }]),
+    );
   const result = spawnSync(
     "bash",
     ["-eo", "pipefail", "-c", runScript(ACTION_DIR, "Gate and comment")],
@@ -84,7 +92,8 @@ function finish({
         OUTCOME: outcome,
         ACCEPTED: "false",
         FINDINGS: findings,
-        EXECUTION_FILE: "",
+        EXECUTION_FILE: turns === undefined ? "" : execution,
+        MAX_TURNS: maxTurns,
         SHA: HEAD,
         CARRIED_FROM: carriedFrom,
         ...(putFails ? { FAKE_PUT_FAIL: "1" } : {}),
@@ -123,6 +132,24 @@ describe("agent-review-finish: Gate and comment", () => {
     const result = finish({ mode: "carried", carriedFrom: FROM });
     expect(result.status).toBe(1);
     expect(result.comment).toContain("not reviewed");
+  });
+
+  it("GivenARunPastItsTurnLimit_WhenFinished_ThenTheCommentNamesTheLimitAndTheCheckFails", () => {
+    const result = finish({ mode: "review", outcome: "failure", turns: 41, maxTurns: "40" });
+    expect(result.status).toBe(1);
+    expect(result.comment).toContain("used 41 turns, at or past its limit of 40");
+    expect(result.comment).not.toContain("quota, outage");
+  });
+
+  it.each([
+    { turns: 12, maxTurns: "40" },
+    { turns: 41, maxTurns: "" },
+    { turns: "x", maxTurns: "40" },
+    { turns: undefined, maxTurns: "40" },
+  ])("GivenAFailedRunNotKnownPastItsLimit_%o_WhenFinished_ThenTheGeneralReasonStays", (run) => {
+    const result = finish({ mode: "review", outcome: "failure", ...run });
+    expect(result.status).toBe(1);
+    expect(result.comment).toContain("quota, outage or error");
   });
 
   it("GivenAnAgentRunThatFailed_WhenFinished_ThenTheCheckFails", () => {
@@ -253,4 +280,15 @@ describe("agent-review-finish: Gate and comment", () => {
       expect(result.status).toBe(1);
     });
   });
+});
+
+describe("the review workflows' turn limit (AI-1446)", () => {
+  it.each(["security", "adversarial"])(
+    "GivenThe_%s_Workflow_WhenRead_ThenTheFinishStepIsToldTheAgentsOwnLimit",
+    (role) => {
+      const text = readFileSync(join(ROOT, `.github/workflows/${role}-review.yml`), "utf8");
+      expect(/--max-turns (\d+)/.exec(text)?.[1]).toBe("100");
+      expect(/max-turns: "(\d+)"/.exec(text)?.[1]).toBe("100");
+    },
+  );
 });

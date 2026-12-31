@@ -139,6 +139,17 @@ describe("previousAttempt", () => {
   });
 });
 
+describe("a build that stopped for packages (AI-1435)", () => {
+  it("GivenItStartsAgain_WhenPrompted_ThenItIsToldThePackagesMayBeInTheRepoNow", () => {
+    const error = "It stopped: it needs packages the repo doesn't have (zod).";
+    const [intro] = previousAttemptLines(
+      "build",
+      previousAttempt(failed({ step: "build", error })),
+    );
+    expect(intro).toContain("They may be in package.json now");
+  });
+});
+
 describe("capHead and capTail", () => {
   it("GivenShortText_ThenUnchanged", () => {
     expect(capHead("abc", 5)).toBe("abc");

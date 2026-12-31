@@ -303,6 +303,14 @@ describe("classifyFailure (AI-653)", () => {
           "It stopped: it needs packages its plan didn't name (express-rate-limit, quota-lib).",
       }),
     ).toMatchObject({ cause: "setup_failed", platform: false });
+    // AI-1435: today's wording, with the reason the platform couldn't add them after it.
+    expect(
+      classifyFailure({
+        ...build,
+        error:
+          "It stopped: it needs packages the repo doesn't have (zod). The platform couldn't add them: pnpm timed out.",
+      }),
+    ).toMatchObject({ cause: "setup_failed", platform: false });
     for (const name of ["permission denied", "the cap is 5", "passed its deadline"]) {
       expect(
         classifyFailure({

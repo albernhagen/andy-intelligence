@@ -1,6 +1,6 @@
 ---
 title: Ticket-order questions are recognised by what they leave out, not by their wording
-status: proposed (AI-1419; accepted when its PR merges)
+status: accepted; amended by 0701 (AI-1431: named PR states)
 date: 2026-12-30
 amends: 0683 (Autopilot takes ticket-order answers, small spends and close-only decisions)
 ---
