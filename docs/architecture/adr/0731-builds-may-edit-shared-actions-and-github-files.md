@@ -11,7 +11,7 @@ Andy wants the platform to build whatever a session can. Of 103 session PRs merg
 
 ## Decision
 
-- **Builds may edit all of `.github/` and `platform/actions/`.** The profile drops `Edit(//**/.github/*.*)`, `Edit(//**/.github/actions/**)` and `Edit(//**/platform/actions/**)`; `BUILD_DENIED_GLOBS` follows. Auto-build no longer skips those tickets.
+- **Builds may edit all of `.github/` and `platform/actions/`.** The profile drops `Edit(//**/.github/*.*)`, `Edit(//**/.github/actions/**)` and `Edit(//**/platform/actions/**)`; `BUILD_DENIED_GLOBS` follows. Auto-build no longer skips those tickets. The secrets check guards the root `.github/` only, the one GitHub runs. A copy in another folder (`template/.github/`) is plain text that no job with a secret runs, so its PR keeps both agent reviews; Andy still merges it.
 - **Still refused to every step:** `CODEOWNERS`, `platform/executor/**`, `.mcp.json`, `.claude/**`, `.terraform-version` and, until AI-1453, `infra/**`.
 - **Sync, improve and agent deletes stay refused.** `BUILD_ONLY_GLOBS` is now `**/.github/**`, `**/platform/actions/**` and `**/infra/**`, whatever the profile or CODEOWNERS says.
 - **A fix may edit an owner-merge file only when its PR already changes that same file.** Before, a build could open such a PR but no fix task could repair it. Publish works out the PR's files itself (PR head against its merge base on the default branch) and refuses the whole fix for any other one. The agent job leaves out the matching `Edit` rules, which cover whole folders, so publish is the control.
