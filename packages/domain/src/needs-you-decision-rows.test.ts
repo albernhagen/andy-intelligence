@@ -214,7 +214,13 @@ describe("inboxDecisions", () => {
   // AI-1331: every kind the Needs-you total counts has a decision, linked to where it's decided.
   it("GivenDocEditsAndAPlanChange_WhenDecided_ThenEachIsADecisionLinkedToItsPage", () => {
     const at = "2026-12-14T00:00:00.000Z";
-    const rest = { otherChanges: false, docsPrOpen: false, heldUntil: null, sendFailedAt: null };
+    const rest = {
+      otherChanges: false,
+      docsPrOpen: false,
+      heldUntil: null,
+      sendFailedAt: null,
+      privateTextAt: null,
+    };
     const sectionProposals = [
       {
         projectId: "ai",

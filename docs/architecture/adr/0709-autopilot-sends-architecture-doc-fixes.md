@@ -1,6 +1,6 @@
 ---
 title: Autopilot sends the weekly review's Architecture doc fixes as a docs PR that only Andy merges
-status: proposed
+status: proposed; amended by 0729 (a fix that may hold private text is not sent)
 date: 2026-12-30
 amends: 0247 (a new Autopilot action and permission), 0286 (a docs PR sent without Andy's click)
 ---

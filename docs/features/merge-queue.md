@@ -24,4 +24,4 @@ Every control-plane merge into a default branch (the gate, MCP `merge_pr`, the i
 
 **How it works:** the control plane keeps one stored queue record per repo, held by a lease. GitHub events and an hourly pass on Cloud Tasks wake it; it sorts entries, judges the head, updates or merges it with the App's identity and files fix tickets.
 
-**How to use:** merge on GitHub, or Merge all in the inbox; Merge all and `merge_pr` answer `merged`, queued with its place and note, or what holds it. Logs: `merge queue …` (component `merge-queue`).
+**How to use:** merge on GitHub, or Merge all in the inbox (it leaves out docs PRs Autopilot sent, which you read and merge one by one, AI-1463); Merge all and `merge_pr` answer `merged`, queued with its place and note, or what holds it. Logs: `merge queue …` (component `merge-queue`).

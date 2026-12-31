@@ -8,6 +8,7 @@ import {
   type MergeWaitReason,
   type WaitingMerge,
 } from "@andy/contracts";
+import { isAutopilotDocsBranch } from "./docs-pr-branch";
 import { DomainError } from "./errors";
 import { requireCan } from "./permissions";
 
@@ -16,7 +17,8 @@ import { requireCan } from "./permissions";
  * green, conflict-free PRs waiting for Andy through the same call as his Merge button, in the
  * order the group lists them, and says which it skipped and why. Web app only: MCP sessions use
  * Andy's sign-in, so the platform can't tell him from an agent there (ADR-0157); over MCP the
- * group previews and merges nothing.
+ * group previews and merges nothing. AI-1463: it never merges a docs PR Autopilot opened; Andy
+ * reads that one and merges it by itself.
  */
 
 export const MERGE_ALL_LABEL = "Merge all";
@@ -61,8 +63,8 @@ export interface MergeAllOutcome {
 export interface MergeAllPort {
   /** The PRs waiting now, green and conflict-free, in merge order; one project's or all. */
   waiting(projectId: string | null): Promise<readonly WaitingMerge[]>;
-  /** The PR's head commit now; null when it can't be read. */
-  head(m: WaitingMerge): Promise<string | null>;
+  /** The PR's head commit and branch now; null when they can't be read. */
+  head(m: WaitingMerge): Promise<{ sha: string; branch: string } | null>;
   /** Andy's Merge click on one of them. */
   merge(actor: EventActor, m: WaitingMerge): Promise<MergeAllOutcome>;
 }
@@ -90,6 +92,9 @@ function previewText(m: WaitingMerge, i: number): string {
 const CHANGED =
   "Skipped: its head commit changed since you saw it. Review it and run Merge all again.";
 
+const AUTOPILOT_DOCS =
+  "Left out: a docs PR Autopilot sent, with text you haven't read. Read it and merge it by itself.";
+
 const NO_LONGER =
   "Skipped: it is no longer waiting for your merge (not green or conflict-free now, or already merged).";
 
@@ -101,16 +106,20 @@ export class MergeAll {
     requireCan(actor, "merge_pr", projectId);
     const all = await this.port.waiting(projectId);
     const shown = all.slice(0, DO_ALL_MAX);
-    const rows: DoAllRow[] = await Promise.all(
-      shown.map(async (m, i) => ({
+    const heads = await Promise.all(shown.map((m) => this.port.head(m)));
+    let place = 0;
+    const rows: DoAllRow[] = shown.map((m, i) => {
+      const head = heads[i];
+      const out = !!head && isAutopilotDocsBranch(head.branch);
+      return {
         projectId: m.projectId,
         subject: subjectOf(m),
-        act: true,
+        act: !out,
         why: null,
-        text: previewText(m, i),
-        pin: await this.port.head(m),
-      })),
-    );
+        text: out ? AUTOPILOT_DOCS : previewText(m, place++),
+        pin: out ? null : (head?.sha ?? null),
+      };
+    });
     return {
       cluster: "merge",
       label: MERGE_ALL_LABEL,
@@ -138,12 +147,14 @@ export class MergeAll {
     const results: DoAllResult[] = [];
     for (const m of now) {
       const pin = pins[m.ticketKey];
-      if (!pin || (await this.port.head(m)) !== pin) {
+      const head = await this.port.head(m);
+      const out = !!head && isAutopilotDocsBranch(head.branch);
+      if (out || !pin || head?.sha !== pin) {
         results.push({
           projectId: m.projectId,
           subject: subjectOf(m),
           outcome: "skipped",
-          text: CHANGED,
+          text: out ? AUTOPILOT_DOCS : CHANGED,
           actionId: null,
         });
         continue;
