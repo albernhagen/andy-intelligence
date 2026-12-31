@@ -3,15 +3,18 @@ import {
   InMemoryFileLeaseStore,
   InMemoryQuotaStore,
   InMemoryRunStore,
+  InMemoryWatchdogQueue,
   InMemoryWorkTracker,
   NEEDS_YOU_REASON_MAX,
   type HeadCheck,
   type Run,
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { AUTOPILOT_ASK_TEXT } from "./autopilot";
+import { whyContext, whyYouReason } from "./autopilot-why";
 import { CiFixRuns } from "./ci-fix-runs";
 import { FileLeases } from "./file-leases";
-import { noPushWords } from "./fix-no-push";
+import { PUSH_LIMIT_WAIT_MS, noPushWords } from "./fix-no-push";
 import { RunService, type RunResult } from "./runs";
 import { WorkflowExecutor, buildOutput } from "./test-executor";
 
@@ -29,8 +32,12 @@ const PR = 40;
 /** The executor's words for an agent that answered but claimed fixes it didn't make. */
 const NOTHING_POSTED =
   "The agent said it answered the review findings but gave no answers, or claimed fixes it did not make; nothing was posted.";
-const PUBLISH_REFUSED =
-  "The publish job failure: the change was not pushed or no PR was opened (The PR was pushed to while the fix ran; nothing was pushed).";
+/** The executor's words when its publish job didn't push, with that job's own reason. */
+const publishFailed = (why: string) =>
+  `The publish job failure: the change was not pushed or no PR was opened (${why}).`;
+const PUBLISH_CANCELLED =
+  "The publish job cancelled: the change was not pushed or no PR was opened.";
+const GITHUB_LIMIT = publishFailed("API rate limit exceeded for installation ID 1");
 const CHECKS_FAILED =
   "The executor ran the project's checks after the agent and they did not pass (the checks didn't all pass); nothing was pushed.";
 
@@ -85,6 +92,7 @@ describe("a fix task that pushed nothing", () => {
   let executor: WorkflowExecutor;
   let fixer: CiFixRuns;
   let leases: FileLeases;
+  let queue: InMemoryWatchdogQueue;
   let projectId: string;
   let ticketId: string;
   let branch: string;
@@ -171,13 +179,14 @@ describe("a fix task that pushed nothing", () => {
     host.requiredChecks = [{ name: "ci", sourceId: null }];
     leases = new FileLeases(new InMemoryFileLeaseStore(), clock);
     executor = new WorkflowExecutor(host);
+    queue = new InMemoryWatchdogQueue();
     // As the API wires it: a task ending runs the project's fix dispatch.
     runs = new RunService(
       tracker,
       store,
       executor,
       clock,
-      null,
+      queue,
       async (id) => void (await fixer.next(id)),
       host,
     );
@@ -262,17 +271,124 @@ describe("a fix task that pushed nothing", () => {
     const first = await firstFix({
       status: "failed",
       output: output("fixed"),
-      executorError: PUBLISH_REFUSED,
+      executorError: PUBLISH_CANCELLED,
     });
 
     expect(first.fixRun?.noPush).toEqual({
       cause: "push_failed",
-      reason: PUBLISH_REFUSED,
+      reason: PUBLISH_CANCELLED,
       retry: true,
     });
     expect((await ticket()).needsAttention).toBe(false);
     expect(await lastComment()).toContain("Started a fix task");
     expect(await fixes()).toHaveLength(2);
+  });
+
+  it.each([
+    ["pushed to", publishFailed("the PR was pushed to while the fix ran"), { headSha: sha("b") }],
+    [
+      "refused by git",
+      publishFailed("git push failed: ! [rejected] (fetch first)"),
+      { headSha: sha("b") },
+    ],
+    [
+      "closed",
+      publishFailed("the PR was closed or merged while the fix ran"),
+      { state: "closed" as const },
+    ],
+  ])(
+    "GivenAPrThatMovedOnMeanwhile_When%s_ThenNoRetryIsPromisedOrStarted",
+    async (_, executorError, moved) => {
+      reviewFailed(sha("a"));
+      await completed();
+      const [run] = await fixes();
+      Object.assign(host.pullRequests.get(PR)!.pullRequest, moved);
+      await report(run!, { status: "failed", output: output("fixed"), executorError });
+
+      expect(await fixes()).toHaveLength(1);
+      expect(await lastComment()).toContain("The PR moved on, so the checks on its new commit");
+      expect(await lastComment()).not.toContain("One more fix task");
+      expect((await ticket()).needsAttention).toBe(false);
+      expect((await store.get(buildId))!.prFix).toMatchObject({ wantedHeadSha: null });
+
+      if (!("headSha" in moved)) return;
+      reviewFailed(moved.headSha);
+      await completed();
+      const [, next] = await fixes();
+      expect(next!.fixRun).toMatchObject({ headSha: sha("b"), afterNoPush: null });
+    },
+  );
+
+  it.each(["API rate limit exceeded for installation ID 1", "You hit a secondary rate limit"])(
+    "GivenAPushGitHubsLimitRefused_When%s_ThenTheRetryWaitsForTheReset",
+    async (why) => {
+      const first = await firstFix({
+        status: "failed",
+        output: output("fixed"),
+        executorError: publishFailed(why),
+      });
+      expect(first).toMatchObject({
+        failure: { cause: "quota" },
+        fixRun: { noPush: { cause: "push_failed", retry: true } },
+      });
+      expect(await lastComment()).toContain("in about 60 minutes");
+      expect((await ticket()).needsAttention).toBe(false);
+
+      // Neither a dispatch nor another check result starts it early.
+      const held = Date.parse(first.endedAt!) + PUSH_LIMIT_WAIT_MS;
+      now = new Date(held - 1);
+      await completed();
+      await fixer.next(projectId);
+      expect(await fixes()).toHaveLength(1);
+      expect((await store.get(buildId))!.prFix).toMatchObject({
+        wantedHeadSha: sha("a"),
+        waiting: "github_limit",
+      });
+      expect(queue.takeDue(now).filter((c) => c.kind === "dispatch")).toEqual([]);
+
+      now = new Date(held + 60_000);
+      expect(queue.takeDue(now)).toEqual([{ kind: "dispatch", projectId, at: now.toISOString() }]);
+      await fixer.next(projectId);
+      const all = await fixes();
+      expect(all).toHaveLength(2);
+      expect(all[1]!.fixRun).toMatchObject({ headSha: sha("a"), afterNoPush: first.id });
+    },
+  );
+
+  it("GivenTheFixCapIsSpent_WhenGitHubsLimitRefusesTheLastPush_ThenAndyIsAskedWithoutTheWait", async () => {
+    await firstFix({ output: output("fixed"), branch, headSha: sha("b") });
+    reviewFailed(sha("b"));
+    await completed();
+    const [, second] = await fixes();
+    await report(second!, {
+      status: "failed",
+      output: output("fixed"),
+      executorError: GITHUB_LIMIT,
+    });
+
+    expect((await ticket()).needsYouReason).toMatchObject({ kind: "system", cause: "fix_cap" });
+  });
+
+  it("GivenTheAgentHitItsUsageLimit_WhenReported_ThenAndyIsAskedAndNoOtherTryIsClaimed", async () => {
+    const first = await firstFix({ status: "failed", summary: "Claude usage limit reached" });
+
+    expect(first).toMatchObject({
+      failure: { cause: "quota" },
+      fixRun: { noPush: { cause: "no_change", retry: false } },
+    });
+    expect(await fixes()).toHaveLength(1);
+    expect(queue.queued.size).toBe(0);
+    const row = await ticket();
+    expect(row.needsAttention).toBe(true);
+    const why = whyYouReason(
+      { type: "ticket", ticket: row, openQuestions: 0 },
+      whyContext(true, null, now),
+    );
+    expect(why).toBe("fix_pushed_nothing");
+    for (const said of [AUTOPILOT_ASK_TEXT[why!], await lastComment()]) {
+      expect(said).not.toMatch(/another|already/);
+      expect(said).toMatch(/no more fix tasks start/);
+    }
   });
 
   it.each([
@@ -347,7 +463,7 @@ describe("a fix task that pushed nothing", () => {
     const failed = {
       status: "failed" as const,
       output: output("answered", "", [reply]),
-      executorError: PUBLISH_REFUSED,
+      executorError: PUBLISH_CANCELLED,
     };
     const first = await firstFix(failed, "question");
 

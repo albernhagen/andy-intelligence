@@ -16,7 +16,9 @@ On Dec 29 and 30 the fix tasks of three medi PRs (543, 545, 546) ended with thei
 ## Decision
 
 - **Cause:** a fix task that ends with no commit pushed records `no_change` (the agent left nothing to push) or `push_failed` (there was a change and the executor didn't push it), with the executor's reason first, else the agent's.
-- **One retry:** when a retry can cure it, one more fix task starts on the same head, inside the PR's cap of 2, told in fixed words that blockers, security findings and failed checks need a code change (Andy, Dec 30). Curable: a text answer or a claimed fix with no change, a push that lost to a moved branch or to GitHub's API limit, a rejected result, a failure with no known cause.
+- **One retry:** when a retry can cure it, one more fix task starts on the same head, inside the PR's cap of 2, told in fixed words that blockers, security findings and failed checks need a code change (Andy, Dec 30). Curable: a text answer or a claimed fix with no change, a cancelled publish job, a push GitHub's API limit refused, a rejected result, a failure with no known cause.
+- **GitHub's API limit:** that retry waits 60 minutes, since the limit resets hourly and a retry at once would hit it again. A dispatch is queued for then.
+- **The PR moved on:** when the push was refused because the PR got a new commit, was closed or was merged, nobody is flagged and no retry is promised. The dispatcher looks at the PR: a new head's own checks decide, and a closed or merged PR needs no fix.
 - **Not retried:** the agent's own "couldn't fix", project checks that failed on its change, a protected path, a platform fault (it files its own fix), a usage limit, a timeout, a cancelled task, a fix after a stopped update from main.
 - **Text answers:** an answer to findings that need a fix ends the task `not_fixed`, not failed. It never clears them. Answers to a should-fix or question still go to the review, as ADR-0293 says.
 - **Then Andy:** a retry that pushes nothing either flags the ticket. With the cap already spent, the `fix_cap` rules apply at once (follow-up tickets, one fresh build, or Andy).

@@ -236,7 +236,7 @@ describe("whyYouReason", () => {
       ),
       { ...ctx, refined: new Set(["t1"]) },
     ],
-    // AI-1391: a failed fix task already had the one retry that could help.
+    // AI-1391: a failed fix task is Andy's, whether or not a retry ran.
     ["fix_pushed_nothing", card(ticket({ needsYouReason: failed({ step: "fix" }) })), ctx],
     ["no_rule", card(ticket({ needsYouReason: failed({ kind: "task_lost" }) })), ctx],
     ["no_rule", card(ticket({ needsYouReason: null })), ctx],

@@ -6,7 +6,7 @@ import {
   type Run,
   type RunFailure,
 } from "@andy/contracts";
-import { PROTECTED_PATH } from "./failure-cause";
+import { GITHUB_API_LIMIT, PROTECTED_PATH, saysPrMoved } from "./failure-cause";
 import { freePlatformStop } from "./platform-stops";
 
 /**
@@ -35,6 +35,9 @@ const ANSWERED_WITH_CHANGE =
 /** `checkFix`: the agent said fixed, and no push of its branch was reported. */
 export const NOT_PUSHED = "It finished without pushing a fix to the PR branch.";
 
+/** How long a retry waits after a push GitHub's API limit refused: the limit resets hourly. */
+export const PUSH_LIMIT_WAIT_MS = 60 * 60_000;
+
 export interface FixEnd {
   /** The checked record, before `noPush`. */
   record: FixRunRecord;
@@ -46,7 +49,7 @@ export interface FixEnd {
   failure: RunFailure | null;
 }
 
-/** Whether one more fix task on the same head can end differently. */
+/** Whether one more look at the head can end differently (`FixNoPush.retry`). */
 function curable(end: FixEnd, pushFailed: boolean, reason: string): boolean {
   // A fix after a stopped update from main is already that update's second route (ADR-0664).
   if (end.record.afterSync) return false;
@@ -54,8 +57,8 @@ function curable(end: FixEnd, pushFailed: boolean, reason: string): boolean {
   // The agent's own `not_fixed` (a design decision, a protected path) repeats on a retry.
   if (!failure) return TEXT_ONLY.test(reason) || ANSWERED_WITH_CHANGE.test(reason);
   if (failure.platform || PROTECTED_PATH.test(reason)) return false;
-  // Usage limits clear at their reset, not on a retry now; GitHub's (the push) clears by itself.
-  if (failure.cause === "quota") return pushFailed;
+  // The agent's usage limit is Andy's; GitHub's (the push) clears within the hour the retry waits.
+  if (failure.cause === "quota") return pushFailed && GITHUB_API_LIMIT.test(reason);
   return failure.cause === "result_rejected" || failure.cause === "unknown";
 }
 
@@ -91,6 +94,14 @@ export function noPushRetryWanted(fixes: readonly Run[], headSha: string): Run |
   return counted.length === 1 && only?.fixRun?.noPush?.retry ? only : null;
 }
 
+/** Until when the retry of a push that GitHub's API limit refused waits; null: no wait. */
+export function noPushHeldUntil(fix: Run): Date | null {
+  const noPush = fix.fixRun?.noPush;
+  if (noPush?.cause !== "push_failed" || !GITHUB_API_LIMIT.test(noPush.reason)) return null;
+  const ended = Date.parse(fix.endedAt ?? "");
+  return Number.isNaN(ended) ? null : new Date(ended + PUSH_LIMIT_WAIT_MS);
+}
+
 const CAUSE_WORDS: Record<FixNoPush["cause"], string> = {
   no_change: "The agent made no change",
   push_failed: "The platform couldn't push the fix",
@@ -115,6 +126,18 @@ export function noPushWords(record: FixRunRecord, noPush: FixNoPush, behind: str
   return `${head}${cut}${behind}`;
 }
 
+/** What happens next, for the comment below: a retry is promised only when one can start. */
+function nextStep(noPush: FixNoPush): string {
+  if (noPush.cause === "push_failed" && saysPrMoved(noPush.reason)) {
+    return "The PR moved on, so the checks on its new commit decide what happens next; a closed or merged PR needs no fix.";
+  }
+  const when =
+    noPush.cause === "push_failed" && GITHUB_API_LIMIT.test(noPush.reason)
+      ? `in about ${PUSH_LIMIT_WAIT_MS / 60_000} minutes, once GitHub's limit has reset`
+      : "on its own";
+  return `One more fix task starts on this head ${when}, if the PR has one left; you are asked only when it hasn't, or when that one pushes nothing too.`;
+}
+
 /** The ticket comment when a fix task pushed nothing and the platform looks at the PR again. */
 export function fixAgainComment(
   record: FixRunRecord,
@@ -122,5 +145,5 @@ export function fixAgainComment(
   summary: string | null,
 ): string {
   const detail = summary ? `\n\n${summary}` : "";
-  return `The fix task for ${record.checks.join(", ")} on PR #${record.number} pushed nothing. ${CAUSE_WORDS[noPush.cause]}: ${sentence(noPush.reason)} One more fix task starts on this head on its own, if the PR has one left; you are asked only when it hasn't, or when that one pushes nothing too.${detail}`;
+  return `The fix task for ${record.checks.join(", ")} on PR #${record.number} pushed nothing. ${CAUSE_WORDS[noPush.cause]}: ${sentence(noPush.reason)} ${nextStep(noPush)}${detail}`;
 }

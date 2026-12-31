@@ -12,7 +12,8 @@ import {
 import { isBranchMovedPush } from "../failure-cause";
 import { behindLeaseWords } from "../file-leases";
 import { fixRunsOf, isReviewFix } from "../fix-cap-note";
-import { noPushRetryWanted, noPushWords } from "../fix-no-push";
+import { noPushHeldUntil, noPushRetryWanted, noPushWords } from "../fix-no-push";
+import { queuedSoon } from "../dispatch-soon";
 import { mayFix } from "../fix-may-start";
 import { systemReasonOf } from "../needs-you-reason";
 import { isInFlight } from "../dispatch-caps";
@@ -266,8 +267,9 @@ export abstract class RunSecondRoutes extends RunCallbacks {
   /**
    * AI-1391 (ADR-0708): a fix task that pushed nothing for a cause a retry can cure: true when its
    * PR head is wanted again, so nobody is flagged. The fix dispatcher (`CiFixRuns`) then starts
-   * the one retry, or flags `fix_cap` when the PR's fix tasks are spent. A session's PR stores
-   * nothing (AI-1226): the hourly sweep looks at it. Never throws.
+   * the one retry (after GitHub's API limit, once it reset: a dispatch is queued for then), flags
+   * `fix_cap` when the PR's fix tasks are spent, or leaves a PR that moved on to its new head's
+   * checks. A session's PR stores nothing (AI-1226): the hourly sweep looks at it. Never throws.
    */
   protected async fixAgain(run: Run): Promise<boolean> {
     const record = run.fixRun;
@@ -282,6 +284,12 @@ export abstract class RunSecondRoutes extends RunCallbacks {
       if (build?.step !== "build" || build.projectId !== run.projectId) return false;
       const prFix = { ...PR_FIX_EMPTY, ...build.prFix, wantedHeadSha: headSha, waiting: null };
       await this.runs.update(build.id, { prFix }, ["succeeded"]);
+      const held = noPushHeldUntil(run);
+      if (held) {
+        const at = new Date(held.getTime() + 60_000).toISOString();
+        // Not queued: the head stays wanted, so any later dispatch starts it.
+        await queuedSoon(this.watchdog, { kind: "dispatch", projectId: run.projectId, at });
+      }
       return true;
     } catch (err) {
       log("ERROR", "fix that pushed nothing not tried again", {

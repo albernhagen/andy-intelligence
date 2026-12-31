@@ -226,7 +226,7 @@ function ticketReason(
   if (r?.kind === "platform_failed" || (r?.kind === "task_failed" && r.failure?.platform)) {
     return "platform_fault";
   }
-  // AI-1391: the fix dispatcher already gave it the one retry that could help.
+  // AI-1391: any failed fix task (retried or not, or from before causes were kept): Andy's.
   if (r?.kind === "task_failed" && r.step === "fix") return "fix_pushed_nothing";
   const failed = failedTask(ticket as Ticket);
   if (failed) {

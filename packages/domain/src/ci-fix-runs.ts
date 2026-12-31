@@ -25,7 +25,7 @@ import { AGENT_BRANCH, mayBeAgentBranch, type ChecksRunning } from "./check-deli
 import { isInFlight } from "./dispatch-caps";
 import { mayFix } from "./fix-may-start";
 import { fixRetryWanted, freePlatformStop, platformHealedFor } from "./platform-stops";
-import { noPushRetryWanted } from "./fix-no-push";
+import { noPushHeldUntil, noPushRetryWanted } from "./fix-no-push";
 import { REVIEW_CHECKS } from "./gate";
 import { dispatchLevel } from "./quota";
 import type { RunService } from "./runs";
@@ -69,8 +69,9 @@ import type { FailedCheck, ReviewFindings } from "./review-comments";
  * more fix on its head once the platform works again (`platform-stops.ts`), not counted in the cap.
  *
  * AI-1391 (ADR-0708): a fix that pushed nothing for a cause a retry can cure (it only answered
- * blockers in text, or its push lost to a moved branch) gets one more fix on its head, counted in
+ * blockers in text, or its publish job was cancelled) gets one more fix on its head, counted in
  * the cap; the task's report marks the head wanted, so the next tick starts it (`fix-no-push.ts`).
+ * After GitHub's API limit it waits an hour; on a PR that moved on, the new head's checks decide.
  *
  * AI-1226 (ADR-0560): the sweep also looks at a ticket's linked session PR (`linkedSessionPrs`)
  * and starts a fix there once its checks have stayed red on one head for `SESSION_FIX_AFTER_MS`.
@@ -500,6 +501,11 @@ export class CiFixRuns {
         fixes,
         reviewOnly,
       });
+      return null;
+    }
+    // AI-1391: a retry now would hit the same GitHub limit; a tick is queued for when it's over.
+    if (noPush && (noPushHeldUntil(noPush)?.getTime() ?? 0) > now.getTime()) {
+      await this.wait(run, ticket, state, pr.headSha, "github_limit");
       return null;
     }
     // The caller's project may be a cached copy: pause and Builds are read fresh before a start.

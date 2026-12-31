@@ -140,7 +140,7 @@ export const AUTOPILOT_ASK_TEXT: Record<AutopilotAskReason, string> = {
   fresh_build_once:
     "This ticket already had its one fresh build from main, and its PR's fix tasks ran out again, so it waits for you: fix the PR's branch by hand or close it.",
   fix_pushed_nothing:
-    "Its fix task pushed nothing, and another try already did the same or would: fix the PR's branch by hand, or close the PR.",
+    "Its fix task pushed nothing, and no more fix tasks start on that commit on their own: fix the PR's branch by hand, or close the PR.",
   deploy_fix_once:
     "Autopilot already started one fix build for this ticket's failed deploy, so it waits for you: read the deploy run and the fix build's result, then start a fix build again or move the ticket by hand.",
   eval_fix_once:

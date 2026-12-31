@@ -46,6 +46,8 @@ export const FixWaitReason = z.enum([
    * task can't make it report, so none starts and Andy is told once per head.
    */
   "required_check_missing",
+  /** AI-1391: the last fix's push hit GitHub's API limit; its retry waits for the reset. */
+  "github_limit",
 ]);
 export type FixWaitReason = z.infer<typeof FixWaitReason>;
 
@@ -114,7 +116,10 @@ export const FixNoPush = z.object({
   cause: z.enum(["no_change", "push_failed"]),
   /** The executor's or the agent's words: untrusted text, shown as plain text only. */
   reason: z.string().max(FIX_LIMITS.reason),
-  /** Whether one more fix run on the same head can cure it. */
+  /**
+   * Whether the fix dispatcher looks at the head once more before Andy is asked: one more fix run
+   * starts if the PR still stands on it; a PR that moved on is left to its new head's checks.
+   */
   retry: z.boolean(),
 });
 export type FixNoPush = z.infer<typeof FixNoPush>;

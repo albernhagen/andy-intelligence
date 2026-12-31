@@ -223,7 +223,7 @@ export abstract class RunWatchdog extends RunSecondRoutes {
     } else if (run.step === "fix") {
       // AI-1391 (ADR-0708): one more on the head when a retry can cure it, within the PR's cap.
       if (await this.fixAgain(run)) return "retried";
-      why += "; another fix task wouldn't help, or already ran";
+      why += "; no more fix tasks start on this commit on their own";
     } else if (run.failure?.platform && PLATFORM_CAUSES.has(run.failure.cause)) {
       // AI-656: an executor limit or sandbox block the executor reported repeats on a retry.
       why += "; it isn't retried, since the same refusal would repeat";

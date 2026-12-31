@@ -76,6 +76,16 @@ export function isBranchMovedPush(run: Pick<Run, "error" | "failure">): boolean 
   );
 }
 
+/** AI-971: the PR was closed, merged or pushed to while a fix task ran (the publish job's words). */
+const PR_MOVED = /PR was (closed or merged|pushed to) while the fix ran/i;
+
+/** AI-1391: whether a fix's refused push says its PR moved on: a new head, closed or merged. */
+export const saysPrMoved = (reason: string) =>
+  PR_MOVED.test(reason) || BRANCH_MOVED_PUSH.test(reason);
+
+/** AI-915: GitHub's own API limit, as GitHub words it. It clears by itself. */
+export const GITHUB_API_LIMIT = /API rate limit exceeded|secondary rate limit/i;
+
 /**
  * Causes that are the platform's fault, not the ticket's, when the executor itself says so: a
  * restart repeats the failure.
@@ -139,7 +149,7 @@ const RULES: readonly {
   // rule below, which would call "publish job failure ... API rate limit exceeded" the platform's.
   {
     cause: "quota",
-    pattern: /API rate limit exceeded|secondary rate limit/i,
+    pattern: GITHUB_API_LIMIT,
     trusted: true,
   },
   // AI-1001: the branch moved while the task ran, so git refused the push. A fresh task, started
@@ -163,7 +173,7 @@ const RULES: readonly {
   // from the PR's new head, answers there (or finds the PR gone): not a platform limit.
   {
     cause: "result_rejected",
-    pattern: /PR was (closed or merged|pushed to) while the fix ran/i,
+    pattern: PR_MOVED,
     trusted: true,
   },
   // AI-1252: GitHub cancelled the publish job (a runner shutdown, a superseded run) and the
