@@ -10,6 +10,7 @@ import type {
 } from "@andy/contracts";
 import type { GoModVerdict } from "./gate-go-mod";
 import type { ManifestVerdict } from "./gate-manifest";
+import type { WorkflowVerdict } from "./gate-workflow";
 import { KEPT_UNLESS_AUTOPILOT_PATHS } from "./merge-paths";
 import { judgedScans } from "./code-scanning";
 import { missingReason, missingRequiredChecks } from "./missing-checks";
@@ -312,6 +313,7 @@ export function outsideDocs(files: ChangedFile[]): string[] {
 
 const NO_MANIFESTS: ManifestVerdict = { cleared: [], notes: [] };
 const NO_GO_MODS: GoModVerdict = { held: [], notes: [] };
+const NO_WORKFLOWS: WorkflowVerdict = { cleared: [], notes: [] };
 
 export interface GateFacts {
   verification: Run["verification"];
@@ -332,6 +334,8 @@ export interface GateFacts {
   manifests?: ManifestVerdict | undefined;
   /** What `judgeGoMods` said of the changed go.mod and go.work files (AI-1475), in every mode. */
   goMods?: GoModVerdict | undefined;
+  /** What `judgeWorkflows` said of the changed workflows (AI-1434), on Autopilot; absent: all hold. */
+  workflows?: WorkflowVerdict | undefined;
   /** When the facts were read: a required check silent long enough is missing (AI-994). */
   now?: Date | undefined;
   /** The build run's review deferral (AI-982, ADR-0481), if any: see `afterDeferral`. */
@@ -348,8 +352,8 @@ export interface GateDecision {
   reasons: GateReason[];
   protectedFiles: string[];
   /**
-   * Why each package.json (AI-1372, on Autopilot only) or go.mod (AI-1475) among `protectedFiles`
-   * holds the PR.
+   * Why each package.json (AI-1372, on Autopilot only), go.mod (AI-1475) or workflow (AI-1434,
+   * on Autopilot only) among `protectedFiles` holds the PR.
    */
   manifestNotes: string[];
   /** A spike's changed paths outside `docs/` (AI-99); empty for other types. */
@@ -530,8 +534,12 @@ export function decideGate(facts: GateFacts): GateDecision {
   }
   const autopilot = facts.autopilot === true;
   const owners = autopilot ? withoutAutopilotKept(facts.codeowners) : facts.codeowners;
-  const { goMods = NO_GO_MODS, manifests = NO_MANIFESTS } = facts;
-  const listed = protectedFiles(facts.files.items, owners, autopilot, manifests.cleared);
+  const { goMods = NO_GO_MODS, manifests = NO_MANIFESTS, workflows = NO_WORKFLOWS } = facts;
+  // AI-1434 (ADR-0745): a cleared workflow holds under no list, CODEOWNERS' `.github/` line included.
+  const judged = autopilot
+    ? facts.files.items.filter((f) => !workflows.cleared.includes(f.path))
+    : facts.files.items;
+  const listed = protectedFiles(judged, owners, autopilot, manifests.cleared);
   const hits = [...new Set([...listed, ...goMods.held])];
   if (hits.length > 0) reasons.push("protected_path");
   if (!facts.files.complete) reasons.push("files_incomplete");
@@ -550,7 +558,7 @@ export function decideGate(facts: GateFacts): GateDecision {
     wouldAutoMerge: reasons.length === 0,
     reasons,
     protectedFiles: hits.slice(0, 50).map((p) => p.slice(0, 300)),
-    manifestNotes: [...manifests.notes, ...goMods.notes],
+    manifestNotes: [...manifests.notes, ...goMods.notes, ...workflows.notes],
     outsideDocs: stray.slice(0, 50).map((p) => p.slice(0, 300)),
     flag: reasons.some((r) => FLAGGED_REASONS.includes(r)),
     ciFailed: checks.ciFailed,

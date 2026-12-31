@@ -11,6 +11,8 @@
  * PR on them was judged by nobody but Andy. `KEPT_UNLESS_AUTOPILOT_PATHS` holds the rest only when
  * Autopilot is off. CODEOWNERS lists both lists: sync agents may edit neither, and fix agents only
  * a file the PR already changes (ADR-0731).
+ * AI-1434 (ADR-0745): on Autopilot a `.github/workflows/` edit that adds no access leaves the list
+ * once both reviews started from the default branch passed (`judgeWorkflows`).
  * PRs that need Andy's hands (Terraform apply, a secret, an external account) and doubt stay
  * procedural; the infra line here covers the first.
  */

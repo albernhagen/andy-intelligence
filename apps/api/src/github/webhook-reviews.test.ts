@@ -1,4 +1,5 @@
 import {
+  type ChangedFile,
   InMemoryCodeEventLog,
   InMemoryCodeHost,
   InMemoryCodeHostConnectionStore,
@@ -83,7 +84,7 @@ describe("reviews from main, webhook to secrets check", () => {
         baseRef: "main",
         url: `https://github.com/${REPO}/pull/12`,
       },
-      files: { items: [], complete: true },
+      files: { items: [{ path: ".github/workflows/ci.yml" } as ChangedFile], complete: true },
       checks: { items: [], complete: true },
       commits: { items: [], complete: true },
     });

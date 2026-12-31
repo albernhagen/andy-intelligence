@@ -1,10 +1,10 @@
 name: Review from main
 
 # Both PR review agents, run from main's code (AI-1433, ADR-0715). A `pull_request` run uses the
-# PR's own workflow, so a PR that changes the review can't be reviewed there. The control plane
-# starts this one instead, keeps the commit it reviews and the verdict, and posts the checks
-# `security-review-main` and `adversarial-review-main`. They run beside the required reviews and
-# decide nothing yet.
+# PR's own workflow, so a PR that changes a file the review jobs run gets no review there. The
+# control plane starts this one for such a PR, keeps the commit it reviews and the verdict, and
+# posts the checks `security-review-main` and `adversarial-review-main`. Not required, but a
+# workflow edit merges without Andy only when both passed (AI-1434, ADR-0745).
 #
 # The PR is never checked out: it arrives as git objects and as inert files in `.review/`. No cache
 # and no artifact, both of which a PR's run can write. Inputs name a record; what it says comes

@@ -1,13 +1,13 @@
 import type { CodeHostEvent, Project, WorkTracker } from "@andy/contracts";
-import { projectForRepo, type OpenReviewRun } from "@andy/domain";
+import { projectForRepo, type OpenReviewRun, type ReviewedFromMain } from "@andy/domain";
 import { PLATFORM_REPO } from "@andy/github";
 import type { Services } from "../services";
 import { bounded } from "./webhook-bounded";
 import { PR_COMMIT_ACTIONS } from "./webhook-task-evals";
 
 // AI-1433 (ADR-0715): a PR's new commit starts both reviews from the default branch's workflow
-// (`ReviewDispatches`), and the secrets check asks which runs are theirs. Only this repo until the
-// required checks move to these reviews (AI-1434): beside the required ones they double the quota.
+// (`ReviewDispatches`) when the PR's own reviews get no token, and the secrets check asks which
+// runs are theirs. Only this repo: managed repos don't have the workflow yet.
 
 type ReviewStart = (project: Project, repo: string, number: number) => Promise<string>;
 
@@ -15,6 +15,8 @@ export interface ReviewStartDeps {
   /** A PR opened, reopened, turned ready or pushed; resolves to the log line. */
   onPullRequestForReviews?: ReviewStart;
   openReviewRun?: OpenReviewRun;
+  /** AI-1434: the gate's question, whether both reviews passed on a PR's commit. */
+  reviewedFromMain?: ReviewedFromMain;
 }
 
 /** Whether a run is the one started for an open review of the repo's project. */
@@ -40,6 +42,7 @@ export function reviewsOnPrs(
     onPullRequestForReviews: (project, repo, number) =>
       reviews.pullRequestUpdated(project, repo, number),
     openReviewRun: open,
+    reviewedFromMain: (...head) => reviews.passedOn(...head),
   };
 }
 

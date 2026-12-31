@@ -180,5 +180,7 @@ export function evalsAndVerification(c: TicketContext) {
     host && deps.reviewDispatches
       ? new ReviewDispatches({ ledger: deps.reviewDispatches, codeHost: host, now })
       : null;
+  // AI-1434 (ADR-0745): a workflow edit merges without Andy only once both of these passed.
+  c.merges.reviewedFromMain = reviewDispatches && ((...head) => reviewDispatches.passedOn(...head));
   return { taskEvals, verification, reviewDispatches };
 }
