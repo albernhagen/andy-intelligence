@@ -4,6 +4,7 @@ import { autopilotDocsPrefix, isAutopilotDocsBranch } from "./docs-pr-branch";
 import type { DocsPrCap } from "./docs-pr-cap";
 import { docsErrorText, logDocs, type DocsRepo } from "./docs-repo";
 import { DomainError } from "./errors";
+import { mayHoldPrivateText } from "./private-text";
 import { isSpentReviewFix } from "./sections";
 
 /**
@@ -57,6 +58,24 @@ export class DocFixSends {
       (p) => !p.docsPullRequest && isDeepStrictEqual(p.pendingSectionChanges, read),
     );
     throw new DomainError("not_acceptable", "a section changed since its fix was written");
+  }
+
+  /**
+   * AI-1463 (ADR-0729): opening the PR publishes its text, so it is checked first. True: something
+   * may be private; the fixes saved up to the newest one are kept on the project as held, so
+   * "Why you" says so and they aren't tried again. A read that fails throws: nothing is sent.
+   */
+  async holdPrivate(project: Project): Promise<boolean> {
+    const repo = await this.docs.repoOf(project);
+    const changes = project.pendingSectionChanges;
+    const read = (file: string) =>
+      this.docs.host().readFile(repo.fullName, file, repo.defaultBranch);
+    if (!(await mayHoldPrivateText(changes, read))) return false;
+    const newest = changes.reduce((max, c) => (c.at > max ? c.at : max), "");
+    await this.tracker.updateProject(project.id, { docFixesPrivateAt: newest }, (p) =>
+      isDeepStrictEqual(p.pendingSectionChanges, changes),
+    );
+    return true;
   }
 
   /** `takeBack`, its failure only logged: the send stays `sending`, so a later check retries it. */

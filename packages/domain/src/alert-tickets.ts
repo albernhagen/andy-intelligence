@@ -10,6 +10,7 @@ import type {
   WorkTracker,
 } from "@andy/contracts";
 import { ALERT_TICKETS_MAX, AlertIdentity } from "@andy/contracts";
+import { EMAIL_PATTERN, TOKEN_PATTERNS } from "./private-text";
 import type { TicketService } from "./tickets";
 
 /**
@@ -51,15 +52,8 @@ const TITLE_MAX = 120;
 const POLICY_KEY_MAX = 200;
 const CONSOLE = "https://console.cloud.google.com/";
 
-const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 const SECRETS: readonly RegExp[] = [
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)/g,
-  /\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*/g,
-  /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})/g,
-  /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g,
-  /\bAIza[0-9A-Za-z_-]{30,}/g,
-  /\b(?:sk|pk|rk)-[A-Za-z0-9_-]{16,}/g,
-  /\bxox[abposr]-[A-Za-z0-9-]{10,}/g,
+  ...TOKEN_PATTERNS,
   /\b(password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|authorization|bearer)(["']?\s*[:=]\s*|\s+)["']?[^\s"',;&]+/gi,
   /[A-Za-z0-9+/_-]{40,}={0,2}/g,
 ];
@@ -78,7 +72,7 @@ export function cleanAlertText(text: string, max: number = ALERT_FIELD_MAX): str
     );
   }
   out = out
-    .replace(EMAIL, "[email removed]")
+    .replace(EMAIL_PATTERN, "[email removed]")
     .replace(/`/g, "'")
     // eslint-disable-next-line no-control-regex
     .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ")
