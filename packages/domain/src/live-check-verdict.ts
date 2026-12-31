@@ -220,6 +220,21 @@ export async function applyLiveCheck(
     const lead = "Live check: the ticket moved while it ran, so nothing was changed.";
     return { summary: report(lead, summary, criteria) };
   }
+  if (!ticket.liveCheck) {
+    // Made a build while the check ran: the finding is a comment, and the ticket can be built.
+    if (ticket.stage === "in_progress") {
+      const reason = "It was made a build while its live check ran";
+      await tracker.updateTicket(
+        ticket.projectId,
+        ticket.id,
+        { stage: { to: "ready", forced: false, reason } },
+        "system",
+      );
+    }
+    const lead =
+      "Live check: the ticket was made a build while it ran, so its result changes nothing.";
+    return { summary: report(lead, summary, criteria) };
+  }
   if (!sameCriteria(ticket, criteria)) {
     const why = "its acceptance criteria changed while the check ran, so it has to run again";
     await sendBackUnanswered(tracker, ticket, why);

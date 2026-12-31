@@ -495,6 +495,23 @@ async function readTask(reading: Reading, project: Project, run: Run): Promise<I
   return [...items, ...log, ...failed.filter((f) => f.text !== log[0]?.text)];
 }
 
+/**
+ * What a task's agent said, null when nothing. `classifyFailure` can copy the agent's report into
+ * the failure, so its text is the agent's words too.
+ */
+function agentWords(run: Run): Record<string, unknown> | null {
+  const { failure, neededPackages } = run;
+  const reason = run.fixRun?.reason ?? run.syncRun?.reason ?? null;
+  const lists = neededPackages.length + run.verification.length;
+  if (!run.summary && !reason && !failure && lists === 0) return null;
+  return {
+    summary: clip(run.summary ?? "", SUMMARY_CHARS),
+    reason,
+    failure: failure && { evidence: failure.evidence, blocker: failure.blocker ?? null },
+    neededPackages,
+  };
+}
+
 /** What a task recorded, without its prompt; what its agent reported is an item of its own. */
 function taskItems(project: Project, run: Run): Item[] {
   const source = `${project.key} agent task ${run.id}`;
@@ -510,19 +527,17 @@ function taskItems(project: Project, run: Run): Item[] {
       startedAt: run.startedAt,
       endedAt: run.endedAt,
       error: run.error,
-      failure: run.failure,
+      failure: run.failure && { cause: run.failure.cause, platform: run.failure.platform },
       branch: run.branch,
       pullRequest: run.links.pullRequest ?? null,
-      neededPackages: run.neededPackages,
       packagesRequest: run.packagesRequest ?? null,
       fix: run.fixRun ? { ...run.fixRun, reason: undefined } : null,
       sync: run.syncRun ? { ...run.syncRun, reason: undefined } : null,
       gateReasons: run.gateReasons,
     }),
   };
-  const reason = run.fixRun?.reason ?? run.syncRun?.reason ?? null;
-  if (!run.summary && !reason && run.verification.length === 0) return [record];
-  const words = { summary: clip(run.summary ?? "", SUMMARY_CHARS), reason };
+  const words = agentWords(run);
+  if (!words) return [record];
   return [
     record,
     {

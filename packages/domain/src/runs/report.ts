@@ -16,7 +16,7 @@ import {
   type SyncRunRecord,
 } from "@andy/contracts";
 import { fileHandOffs } from "./hand-offs";
-import { stopCancelledBuild } from "./hand-cancel";
+import { stopCancelledTask } from "./hand-cancel";
 import { needsYouReasonOf } from "../needs-you-reason";
 import { classifyFailure } from "../failure-cause";
 import { fixAgainComment, noPushOf } from "../fix-no-push";
@@ -506,8 +506,8 @@ export abstract class RunReports extends RunWatchdog {
 
   /**
    * A run whose workflow run was cancelled (by hand in GitHub Actions, AI-1262): ended
-   * `cancelled`, never retried, flagged or given a platform fix; a build's ticket goes to Ideas
-   * (`stopCancelledBuild`). A platform cancel already ended it, so its report is a duplicate.
+   * `cancelled`, never retried, flagged or given a platform fix; a build's or live check's ticket goes to Ideas
+   * (`stopCancelledTask`). A platform cancel already ended it, so its report is a duplicate.
    */
   protected async recordCancelled(
     run: Run,
@@ -526,7 +526,7 @@ export abstract class RunReports extends RunWatchdog {
     }
     log("WARNING", "run reported cancelled", { runId: run.id });
     await this.closeSpend(run, usage);
-    await stopCancelledBuild(this.tracker, run);
+    await stopCancelledTask(this.tracker, run);
     await this.runEnded(run);
     return "recorded";
   }

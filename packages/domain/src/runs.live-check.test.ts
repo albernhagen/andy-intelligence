@@ -420,6 +420,33 @@ describe("live check tasks", () => {
     expect((await get(ticket.id)).stage).toBe("backlog");
   });
 
+  it.each([["proved"], ["wrong"]])(
+    "GivenItWasMadeABuildWhileItRan_WhenReported%s_ThenItWaitsToBeBuiltAndNothingElseChanges",
+    async (result) => {
+      const ticket = await liveTicket();
+      const run = (await dispatcher.next(projectId))!;
+      await tracker.updateTicket(projectId, ticket.id, { fields: { liveCheck: null } }, "andy");
+      await tracker.updateProject(projectId, { autoBuild: false });
+      await report(run, [result, result]);
+      expect(await get(ticket.id)).toMatchObject({ stage: "ready", blockedBy: [] });
+      expect((await comments(ticket.id)).at(-1)).toContain("made a build while it ran");
+      expect((await tracker.listTickets(projectId)).filter((t) => t.type === "bug")).toEqual([]);
+    },
+  );
+
+  it("GivenItsWorkflowRunIsCancelledByHand_WhenReported_ThenTheTicketGoesToIdeasUnflagged", async () => {
+    const ticket = await liveTicket();
+    const run = (await dispatcher.next(projectId))!;
+    await report(run, [], { status: "cancelled", summary: "cancelled" });
+    expect(await store.listForTicket(projectId, ticket.id)).toHaveLength(1);
+    expect(await get(ticket.id)).toMatchObject({
+      stage: "backlog",
+      upNextRank: null,
+      needsAttention: false,
+      sentBackReason: expect.stringContaining("live check was cancelled by hand"),
+    });
+  });
+
   it("GivenATicketCancelledWhileItRan_WhenReported_ThenItStaysCancelled", async () => {
     const ticket = await liveTicket();
     const run = (await dispatcher.next(projectId))!;

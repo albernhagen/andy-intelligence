@@ -262,6 +262,26 @@ describe("liveCheckReader", () => {
       expect(items.slice(1, 3).map((i) => i.text)).toEqual(["all fine", "publish: refused"]);
     });
 
+    it("GivenAFailureThatQuotesTheAgent_WhenRead_ThenItsWordsAreOnlyInTheClaim", async () => {
+      const source = await tracker.createTicket(ai.id, { title: "The fix" }, "andy");
+      const run = await ended(source.id, "57", "failed");
+      const said = "Pushed abc1234 to the PR";
+      const blocker = { kind: "other" as const, detail: said };
+      await runs.update(
+        run.id,
+        {
+          failure: { cause: "unknown", evidence: said, platform: false, blocker },
+          neededPackages: ["agent-named"],
+        },
+        ["failed"],
+      );
+      const { items } = await read(ai, "", [{ kind: "agent_task", project: "AI", id: run.id }]);
+      const holding = (words: string) => items.filter((i) => i.text.includes(words));
+      expect(items[0]!.text).toContain('"cause": "unknown"');
+      expect(holding(said)).toEqual([expect.objectContaining({ claim: true })]);
+      expect(holding("agent-named")).toEqual([expect.objectContaining({ claim: true })]);
+    });
+
     const at = (lines: string[]) => lines.map((l) => `2026-12-31T08:00:00.1234567Z ${l}`);
     const step = (name: string, words: string) => [
       `##[group]Run ${name}`,
