@@ -19,6 +19,7 @@ import { fileHandOffs } from "./hand-offs";
 import { stopCancelledBuild } from "./hand-cancel";
 import { needsYouReasonOf } from "../needs-you-reason";
 import { classifyFailure } from "../failure-cause";
+import { fixAgainComment, noPushOf } from "../fix-no-push";
 import { fixingSyncComment } from "./second-route";
 import { packagesWaitComment } from "../packages-prs";
 import { isPlatformStop, platformStopComment, retriesOnItsOwn } from "../platform-stops";
@@ -245,6 +246,12 @@ export abstract class RunReports extends RunWatchdog {
             deniedEdits: result.deniedEdits ?? [],
           })
         : null;
+    // AI-1391 (ADR-0708): why a fix pushed nothing: no change, or the publish step's reason.
+    if (fixed) {
+      const { executorError } = result;
+      const noPush = noPushOf({ record: fixed, executorError, error, summary, failure });
+      if (noPush) fixed = { ...fixed, noPush };
+    }
     const usage = result.usage ?? null;
     const billing = PROVIDER_BILLING[run.route.provider];
     const rates = costRatesOf(await this.modelCatalog());
@@ -320,6 +327,8 @@ export abstract class RunReports extends RunWatchdog {
       synced?.outcome === "checks_failed" && !onItsOwn
         ? await this.fixAfterSync(done, synced, result.output)
         : "";
+    // AI-1391: a fix that pushed nothing gets its one retry before Andy is flagged.
+    const fixAgain = !onItsOwn && (await this.fixAgain(done));
     // AI-1435: a build stopped for packages waits on the PR that adds them, unflagged.
     const packagesPr = status === "failed" ? (done.packagesRequest?.pullRequest ?? null) : null;
     const waits = packagesPr && (await this.packagesPrs?.hold(done)) ? packagesPr : null;
@@ -349,11 +358,13 @@ export abstract class RunReports extends RunWatchdog {
           ? `${platformStopComment(done, summary)}${synced ? syncTooling : fixTooling}`
           : synced
             ? `${second === null ? fixingSyncComment(synced, summary) : syncComment(done, synced, status, error, summary)}${syncTooling}`
-            : fixed
-              ? `${fixComment(done, fixed, status, error, summary)}${fixTooling}`
-              : status === "succeeded"
-                ? `${summary ?? "The agent task finished without a summary."}${asks}${lateRefine}${pr}${tooling}${handOffs}`
-                : `The ${done.step} task failed.${error ? ` ${error}` : ""}${summary ? `\n\n${summary}` : ""}${kept}${needs}`;
+            : fixed?.noPush && fixAgain
+              ? fixAgainComment(fixed, fixed.noPush, summary)
+              : fixed
+                ? `${fixComment(done, fixed, status, error, summary)}${fixTooling}`
+                : status === "succeeded"
+                  ? `${summary ?? "The agent task finished without a summary."}${asks}${lateRefine}${pr}${tooling}${handOffs}`
+                  : `The ${done.step} task failed.${error ? ` ${error}` : ""}${summary ? `\n\n${summary}` : ""}${kept}${needs}`;
       await this.tracker.addComment(done.projectId, done.ticketId, body, `agent:${run.id}`);
     }
     // A reported failure gets the watchdog policy (one retry, then Needs-you); a refine result
@@ -362,6 +373,8 @@ export abstract class RunReports extends RunWatchdog {
       // Nothing to retry or flag: the ticket is in Ready behind the PR's ticket.
     } else if (synced && SYNC_STOP_OUTCOMES.includes(synced.outcome!)) {
       await this.stopSyncs(done, synced, onItsOwn ? null : second);
+    } else if (fixAgain) {
+      log("INFO", "fix pushed nothing; its PR is looked at again", { runId: done.id });
     } else if (result.status === "failed") {
       await this.retryOrFlag(done, "reported a failure", result.platformFailure === true);
     } else if (done.step === "sync" && status === "failed") {
@@ -664,11 +677,9 @@ export abstract class RunReports extends RunWatchdog {
    */
   protected async flagTicket(run: Run, rejected: string | null): Promise<void> {
     if (!run.ticketId) return;
-    const needsYouReason = needsYouReasonOf(
+    const needsYouReason = await this.withNoPush(
       run,
-      "task_failed",
-      rejected ?? run.error ?? run.summary,
-      this.now(),
+      needsYouReasonOf(run, "task_failed", rejected ?? run.error ?? run.summary, this.now()),
     );
     await this.tracker.updateTicket(
       run.projectId,

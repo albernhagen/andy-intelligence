@@ -11,6 +11,7 @@ import {
 } from "@andy/contracts";
 import type { RunResult } from "./shared";
 import { mergedPrSentence } from "../conflict-source";
+import { NOT_PUSHED, TEXT_ONLY_PREFIX } from "../fix-no-push";
 
 /** Up to five schema issues, one line. */
 export function issuesOf(error: {
@@ -95,23 +96,21 @@ export function checkFix(
   // AI-831: an answer pushes nothing; the publish job posted the replies (it fails the run if not).
   if (out.outcome === "answered") {
     // Only a run the control plane marked answerable may answer: no failed CI check, no blocker
-    // or security finding (ADR-0293). The agent's own word doesn't decide it.
+    // or security finding (ADR-0293). The agent's own word doesn't decide it. AI-1391: a refused
+    // answer isn't a failed task: it fixed nothing (`not_fixed`), and a retry is told so.
+    const textOnly = (why: string) => ({
+      record: { ...record, outcome: "not_fixed" as const, reason: `${TEXT_ONLY_PREFIX}${why}` },
+      summary: out.summary,
+      error: null,
+    });
     if (!base.answerable) {
-      return {
-        record: { ...record, outcome: null },
-        summary: out.summary,
-        error:
-          "It answered findings that need a fix (a failed CI check, a blocker or a security finding); nothing was pushed.",
-      };
+      return textOnly(
+        ", but they need a code change (a failed CI check, a blocker or a security finding); nothing was pushed.",
+      );
     }
     const answers = out.replies.filter((r) => r.answer === "not_a_problem");
     if (answers.length === 0 || answers.length !== out.replies.length) {
-      return {
-        record: { ...record, outcome: null },
-        summary: out.summary,
-        error:
-          "It said it answered the review findings but gave no answers, or also claimed fixes.",
-      };
+      return textOnly(" but gave no answers, or also claimed fixes; nothing was pushed.");
     }
     return { record, summary: out.summary, error: null };
   }
@@ -124,7 +123,7 @@ export function checkFix(
     return {
       record: { ...record, outcome: null },
       summary: out.summary,
-      error: "It finished without pushing a fix to the PR branch.",
+      error: NOT_PUSHED,
     };
   }
   return { record: { ...record, pushedSha: pushed }, summary: out.summary, error: null };

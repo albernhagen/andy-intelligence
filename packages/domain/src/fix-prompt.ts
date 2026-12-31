@@ -20,7 +20,16 @@ export interface FixTarget {
    * its check output, and the merge wasn't pushed. Absent: the PR's own checks failed.
    */
   afterSync?: string | null;
+  /** AI-1391: the fix task on this head that pushed nothing, when this is its one retry. */
+  afterNoPush?: string | null;
 }
+
+/**
+ * AI-1391: what the one retry of a fix task that pushed nothing is told. Fixed text: the earlier
+ * task's own words are untrusted and stay out of the instructions.
+ */
+const AFTER_NO_PUSH_LINE =
+  "An earlier fix task on this head pushed nothing, and this is the last try. Blockers, security findings and failed checks need a code change: a text answer can't clear them. If you can't make that change, return `not_fixed` and say what is needed.";
 
 /** AI-1365: what a fix task after a stopped update from main is asked to do. */
 export const AFTER_SYNC_LINE =
@@ -57,6 +66,7 @@ export function fixPrompt(
     reviews.length > 0 && !mayAnswer(failures, reviews)
       ? "The outcome `answered` is not allowed here: a failed CI check, a blocker or a security finding needs a fix."
       : null,
+    target.afterNoPush ? AFTER_NO_PUSH_LINE : null,
   ]
     .filter(Boolean)
     .join(" ");

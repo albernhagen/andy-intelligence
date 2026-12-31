@@ -5,6 +5,7 @@ import {
   isTouchPath,
   type FileLease,
   type FileLeaseStore,
+  type WorkTracker,
 } from "@andy/contracts";
 import { isSharedDoc, knownTouches, overlaps } from "./dispatch-conflicts";
 
@@ -73,6 +74,45 @@ export function blockingLease(
       (l) => l.ticketId !== ticket.id && leaseBlocks(l) && overlaps(ticket.touches, l.paths),
     ) ?? null
   );
+}
+
+/** Ticket keys a Needs-you row names as waiting behind a lease; the rest are counted. */
+const BEHIND_NAMED = 5;
+
+/**
+ * AI-1391: how many Ready tickets the ticket's lease holds back, and which, as a sentence with a
+ * leading space for its Needs-you row; "" when none (or the read failed, logged). `released`:
+ * the lease is dropped as the row is written, so they waited until now.
+ */
+export async function behindLeaseWords(
+  tracker: Pick<WorkTracker, "listTickets">,
+  leases: Pick<FileLeases, "held">,
+  ticket: { projectId: string; id: string },
+  released = false,
+): Promise<string> {
+  try {
+    const lease = (await leases.held(ticket.projectId)).find((l) => l.ticketId === ticket.id);
+    if (!lease) return "";
+    const ready = await tracker.listTickets(ticket.projectId, { stage: "ready" });
+    const keys = ready.filter((t) => !t.archived && blockingLease(t, [lease])).map((t) => t.key);
+    if (keys.length === 0) return "";
+    const more = keys.length - BEHIND_NAMED;
+    const named = `${keys.slice(0, BEHIND_NAMED).join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
+    const count = keys.length === 1 ? "1 ticket" : `${keys.length} tickets`;
+    const wait = released ? "waited" : keys.length === 1 ? "waits" : "wait";
+    return ` ${count} ${wait} on its files${released ? " (released now)" : ""}: ${named}.`;
+  } catch (err) {
+    console.log(
+      JSON.stringify({
+        severity: "WARNING",
+        message: "tickets behind a file lease unread",
+        component: "file-leases",
+        ticketId: ticket.id,
+        error: String(err),
+      }),
+    );
+    return "";
+  }
 }
 
 /**
