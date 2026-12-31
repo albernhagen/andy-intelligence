@@ -1,6 +1,6 @@
 # Control-plane image: API (bundled) + built SPA, served by one Cloud Run service.
 # Base image pinned tag@digest (every stage the same); Dependabot's docker updates move both (AI-399).
-FROM node:24-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530 AS build
+FROM node:24-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS build
 WORKDIR /repo
 RUN corepack enable
 COPY . .
@@ -9,7 +9,7 @@ RUN pnpm --filter @andy/api --filter @andy/web build
 # Production-only node_modules for the API.
 RUN pnpm --filter @andy/api deploy --prod --legacy /out
 
-FROM node:24-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530
+FROM node:24-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
 # Image scan (AI-495): take Debian's security fixes newer than the pinned base, and drop npm,
 # corepack and yarn, which the server never runs (their bundled packages carry most findings).
 # A new value each UTC day (the build passes the date) re-runs this layer, so a cached layer

@@ -4,7 +4,7 @@
 # with /health answering 200 for the deploy smoke check and the uptime check (infra/ project-env).
 # Base image pinned tag@digest (the multi-arch index; both stages the same). Dependabot's monthly
 # docker group moves the digest; the Node major moves with .nvmrc by hand.
-FROM node:24-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530 AS build
+FROM node:24-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS build
 WORKDIR /app
 RUN corepack enable
 COPY package.json pnpm-lock.yaml ./
@@ -12,7 +12,7 @@ RUN pnpm install --frozen-lockfile --ignore-scripts
 COPY . .
 RUN pnpm build && pnpm prune --prod --ignore-scripts
 
-FROM node:24-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530
+FROM node:24-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
 # The baseline's image scan fails on fixable high/critical findings: take Debian's security fixes
 # newer than the pinned base, and drop npm, corepack and yarn, which the server never runs.
 # A new value each UTC day (the build passes the date) re-runs this layer, so a cached layer
