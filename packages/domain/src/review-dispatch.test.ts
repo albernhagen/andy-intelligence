@@ -250,21 +250,41 @@ describe("ReviewDispatches", () => {
     expect(await reviews.sweep(P.id)).toEqual({ lost: 1, restarted: 0 });
     expect(host.postedChecks.at(-1)?.check.summary).toContain("Push to try again");
     expect((await records()).map((d) => [d.attempt, d.status])).toEqual([
-      [1, "lost"],
-      [2, "lost"],
+      [1, "not_started"],
+      [2, "not_started"],
       [3, "not_started"],
     ]);
     expect(await reviews.sweep(P.id)).toEqual({ lost: 0, restarted: 0 });
   });
 
-  it("GivenARefusedStartSweptWhileThePrIsADraft_WhenTurnedReady_ThenTheReviewStarts", async () => {
-    host.failDispatch = new Error("502");
+  it.each([
+    ["refused", "started: run 1"],
+    ["lost", "started: run 2"],
+  ])("GivenA%sReviewSweptWhileADraft_WhenTurnedReady_ThenItStarts", async (kind, started) => {
+    if (kind === "refused") host.failDispatch = new Error("502");
     await reviews.pullRequestUpdated(P, REPO, 7);
     host.failDispatch = null;
+    later(REVIEW_LOST_AFTER_MS);
     setPr(7, { draft: true });
     expect(await reviews.sweep(P.id)).toEqual({ lost: 1, restarted: 0 });
     setPr(7);
-    expect(await reviews.pullRequestUpdated(P, REPO, 7)).toBe("started: run 1");
+    expect(await reviews.pullRequestUpdated(P, REPO, 7)).toBe(started);
+  });
+
+  it("GivenANewCommitWhileALostReviewsPrIsUnreadable_WhenSwept_ThenOnlyTheNewReviewIsOpen", async () => {
+    await reviews.pullRequestUpdated(P, REPO, 7);
+    later(REVIEW_LOST_AFTER_MS);
+    const read = host.getPullRequest.bind(host);
+    host.getPullRequest = async () => {
+      host.getPullRequest = read;
+      setPr(7, { headSha: H2 });
+      await reviews.pullRequestUpdated(P, REPO, 7);
+      return null;
+    };
+    await reviews.sweep(P.id);
+    expect(await reviews.isOpenRun(P.id, REPO, "1")).toBe(false);
+    expect(await reviews.isOpenRun(P.id, REPO, "2")).toBe(true);
+    expect(await reviews.sweep(P.id)).toEqual({ lost: 0, restarted: 0 });
   });
 
   it.each(["refused", "lost"])(
@@ -287,6 +307,22 @@ describe("ReviewDispatches", () => {
       expect(await reviews.sweep(P.id)).toEqual({ lost: 1, restarted: 0 });
       expect(host.postedChecks.at(-1)?.check.summary).toContain("Push to try again");
       expect(await reviews.sweep(P.id)).toEqual({ lost: 0, restarted: 0 });
+    },
+  );
+
+  it.each(["refused", "lost"])(
+    "GivenA%sReview_WhenTheRestartCantBeSaved_ThenTheNextPassStartsIt",
+    async (kind) => {
+      if (kind === "refused") host.failDispatch = new Error("502");
+      await reviews.pullRequestUpdated(P, REPO, 7);
+      host.failDispatch = null;
+      later(REVIEW_LOST_AFTER_MS);
+      const update = ledger.update.bind(ledger);
+      let calls = 0;
+      ledger.update = (...args) =>
+        ++calls === 2 ? Promise.reject(new Error("contention")) : update(...args);
+      expect(await reviews.sweep(P.id)).toEqual({ lost: 1, restarted: 0 });
+      expect(await reviews.sweep(P.id)).toEqual({ lost: 1, restarted: 1 });
     },
   );
 
@@ -313,8 +349,8 @@ describe("ReviewDispatches", () => {
     later(REVIEW_LOST_AFTER_MS);
     expect(await reviews.sweep(P.id)).toEqual({ lost: 1, restarted: 0 });
     expect((await records()).map((d) => [d.attempt, d.status])).toEqual([
-      [1, "lost"],
-      [2, "lost"],
+      [1, "not_started"],
+      [2, "not_started"],
       [3, "lost"],
     ]);
     expect(host.workflowRuns.get("1")?.run.conclusion).toBe("cancelled");
