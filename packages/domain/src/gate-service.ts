@@ -18,6 +18,7 @@ import {
 import { AGENT_BRANCH, FAILING_CONCLUSIONS, mayBeAgentBranch } from "./check-delivery";
 import type { ChecksRunning } from "./check-delivery";
 import { CODEOWNERS_PATHS, codeownersGlobs, decideGate, type GateDecision } from "./gate";
+import { judgeManifests } from "./gate-manifest";
 import {
   mainFactsFor,
   openFindingsFor,
@@ -593,6 +594,16 @@ export class PullRequestGate {
       this.runs.listActive(run.projectId),
     ]);
     const decision = decideGate({
+      // AI-1372: off Autopilot every package.json change holds, so nothing is read.
+      manifests: project.autopilot
+        ? await judgeManifests(this.host, {
+            repo,
+            pr,
+            files: files.items,
+            required,
+            checks: checks.items,
+          })
+        : undefined,
       verification: run.verification,
       draft: pr.draft,
       intoDefaultBranch: pr.intoDefaultBranch,
@@ -638,7 +649,8 @@ export class PullRequestGate {
     const files = [...new Set([...decision.protectedFiles, ...decision.outsideDocs])]
       .slice(0, MAX_LISTED_FILES)
       .join(", ");
-    const note = `PR #${number} is green and only you merge it (${decision.reasons.join(", ")})${files ? `: ${files}` : ""}. Review it, then merge it yourself or send it back.`;
+    const why = decision.manifestNotes.map((n) => ` ${n}.`).join("");
+    const note = `PR #${number} is green and only you merge it (${decision.reasons.join(", ")})${files ? `: ${files}` : ""}.${why} Review it, then merge it yourself or send it back.`;
     await this.tickets.flag(ticket.projectId, ticket.id, "system", { cause: "merge_hold", note });
     await this.tracker.addComment(ticket.projectId, ticket.id, note, "system");
   }

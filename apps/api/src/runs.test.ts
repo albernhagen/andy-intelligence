@@ -2,7 +2,7 @@ import { CLAUDE_EXECUTOR_REF } from "@andy/github";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { REPO, createdApp, githubApp } from "./github/test-app";
 import type { ActionsClaims } from "./github/token";
-import { RUN_REPORT_MAX_BYTES } from "./runs";
+import { RUN_PACKAGES_MAX_BYTES, RUN_REPORT_MAX_BYTES } from "./runs";
 
 /** Stand-in for Actions OIDC verification: the bearer is the JSON of its claims. */
 const verify = async (jwt: string): Promise<ActionsClaims> => {
@@ -288,6 +288,23 @@ describe("run callbacks", () => {
     const { claims, callback } = await dispatched();
     expect((await callback(`/runs/nope/context`, claims)).status).toBe(404);
     expect((await callback(`/runs/..%2F..%2Fx/context`, claims)).status).toBe(404);
+  });
+
+  it("GivenAPackagesRequest_WhenSentWithoutItsOwnTokenOrShape_ThenItIsRefused (AI-1435)", async () => {
+    const { run, claims, callback } = await dispatched();
+    const send = (body: unknown, by: ActionsClaims | null = claims, id = run.id) =>
+      callback(`/runs/${id}/packages`, by, { method: "POST", body: JSON.stringify(body) });
+    const good = { error: "pnpm couldn't add zod: 404" };
+    expect((await send(good, null)).status).toBe(401);
+    expect((await send(good, { ...claims, run_id: "999" })).status).toBe(403);
+    expect((await send(good, claims, "nope")).status).toBe(404);
+    expect((await send({ baseSha: "main", files: [] })).status).toBe(400);
+    const workflow = { path: ".github/workflows/ci.yml", content: "x" };
+    const lock = { path: "pnpm-lock.yaml", content: "x" };
+    expect((await send({ baseSha: "a".repeat(40), files: [workflow, lock] })).status).toBe(400);
+    expect((await send({ error: "x".repeat(RUN_PACKAGES_MAX_BYTES) })).status).toBe(413);
+    // Only a build may ask: this is a refine task.
+    expect((await send(good)).status).toBe(403);
   });
 
   it("GivenTheRunReports_WhenReplayed_ThenRecordedOnceAndTheTicketGetsTheSummaryAndQuestions", async () => {

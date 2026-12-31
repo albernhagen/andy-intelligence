@@ -51,8 +51,9 @@ inputs:
   agent-branch-prefix:
     description: >-
       Space-separated branch prefixes of the PRs that App opens (ADR-0206): builds (agent/), baseline
-      PRs (baseline/), architecture, brief and spec drafts. Each must end with "/"; others are ignored.
-    default: agent/ baseline/ architecture/ brief/ ideate/
+      PRs (baseline/), architecture, brief and spec drafts, and the packages a build needs
+      (packages/, ADR-0706). Each must end with "/"; others are ignored.
+    default: agent/ baseline/ architecture/ brief/ ideate/ packages/
   deferral-label:
     description: >-
       AI-982 (ADR-0481): the label agent-bot adds after filing this head's leftover should-fix

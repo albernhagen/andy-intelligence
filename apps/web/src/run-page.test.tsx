@@ -192,6 +192,37 @@ describe("agent task page", () => {
     expect(needed.textContent).toContain("date-fns");
   });
 
+  it("GivenABuildStoppedForPackages_WhenItsPageOpens_ThenItLinksThePrOrSaysWhyThereIsNone", async () => {
+    // AI-1435: the platform's own PR adds them; without one, the reason and the step are shown.
+    const h = await setup();
+    const at = "2026-12-30T12:00:00.000Z";
+    const pullRequest = {
+      number: 41,
+      url: "https://github.com/a/b/pull/41",
+      ticket: "AI-9",
+      packages: [{ name: "zod", version: "4.1.2", kind: "runtime" as const, workspace: "." }],
+    };
+    const page = async (packagesRequest: Run["packagesRequest"], text: string) => {
+      const run = await h.newRun();
+      await h.runs.update(run.id, { status: "failed", neededPackages: ["zod"], packagesRequest }, [
+        "queued",
+      ]);
+      await open(h, `/p/ai/runs/${run.id}`);
+      const section = { name: "Packages the repo doesn't have" };
+      await waitFor(() => expect(screen.getByRole("region", section).textContent).toContain(text));
+      return screen.getByRole("region", section);
+    };
+    const opened = await page({ at, pullRequest, note: null }, "zod 4.1.2");
+    expect(opened.textContent).toContain("starts again on its own when it merges");
+    expect(within(opened).getByRole("link", { name: "PR #41" }).getAttribute("href")).toBe(
+      pullRequest.url,
+    );
+    await page(
+      { at, pullRequest: null, note: "pnpm timed out" },
+      "couldn't add them: pnpm timed out. Add them to the repo",
+    );
+  });
+
   it("GivenAFailedTaskThatReportedBlockers_WhenItsPageOpens_ThenTheyShowAsPlainText", async () => {
     // AI-669: blockers are the task's own words, listed by kind.
     const h = await setup();
