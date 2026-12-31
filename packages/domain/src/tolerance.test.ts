@@ -412,6 +412,8 @@ describe("answerHold: live MEDI wordings (AI-1410)", () => {
       "Wait for PR #5 to merge before building the old collection's replacement",
       "Block on PR #5 until merged, then delete the old collection",
       "Wait for MEDI-355 (PR #5 deletes the old collection) to merge",
+      // The wording-only rule reads "this ticket"; the PR-state path doesn't (AI-1456 review).
+      "Wait for PR #5 to merge before building this ticket",
     ]) {
       expect(answerHold("facts", q(asked, answer), answer, open), answer).toBe("facts_needed");
       expect(answerHold("direction", q(asked, answer), answer, open), answer).not.toBeNull();
@@ -439,6 +441,17 @@ describe("answerHold: live MEDI wordings (AI-1410)", () => {
       "Wait for MEDI-4 to merge before deleting the old collection",
       // A merge-policy word in the added action doesn't turn the rule off.
       "Wait for MEDI-4 to merge, then run the tests",
+      // A second article marks a verb's object, not a ticket's description.
+      "Wait for MEDI-4 and the build deletes the old tickets",
+      "Wait for MEDI-4, its job purges the stale PRs",
+      "Wait for the ticket that builds the job deletes the old tickets",
+      "Wait for MEDI-4 (the build deletes the old tickets)",
+      "Wait for MEDI-4 (the build deletes everything)",
+      // Other wordings that open with a wait.
+      "Wait, then delete the old collection",
+      "Waiting is fine; delete the old collection",
+      "Yes, wait for MEDI-4, then delete the old collection",
+      "Block this on MEDI-4, then delete the old collection",
     ]) {
       for (const cost of COSTS) {
         expect(answerHold(cost, q(asked, answer), answer), `${cost}: ${answer}`).not.toBeNull();
@@ -473,10 +486,45 @@ describe("answerHold: live MEDI wordings (AI-1410)", () => {
       "Wait for a separate API ticket",
       "Block on the score-store and factor-fit tickets",
       "Wait for the ticket that builds cmd/benchmark",
+      "Wait for the ticket that adds the season endpoint",
+      "Wait for MEDI-4 to be done",
+      "Wait for MEDI-4 to be closed",
+      "Wait for MEDI-4 to be completed",
+      "Wait until MEDI-4 ships",
+      "Wait until after MEDI-4 merges",
+      "Wait until MEDI-4 and MEDI-6 have both merged",
+      "Wait for MEDI-4 to merge and MEDI-6 to merge",
+      "Wait for both MEDI-4 and MEDI-6 to merge",
+      "Wait for MEDI-338 (the terrain factor) to merge",
+      "Wait for MEDI-338 (MEDI-4: the job) to merge",
     ]) {
       for (const cost of COSTS) {
         expect(answerHold(cost, q(asked, answer), answer), `${cost}: ${answer}`).toBeNull();
       }
+    }
+  });
+
+  it("GivenAWaitFactsNeverTook_WhenOrderByWording_ThenOtherCostsStillTakeIt (AI-1456)", () => {
+    const asked = "Should MEDI-5 wait for MEDI-4 to merge?";
+    for (const answer of [
+      "Yes, wait for MEDI-4",
+      "Block this on MEDI-4",
+      "Hold off building until MEDI-4 merges",
+      "Wait to build until MEDI-4 merges",
+    ]) {
+      for (const cost of ["direction", "scope", "reversible"] as const) {
+        expect(answerHold(cost, q(asked, answer), answer), `${cost}: ${answer}`).toBeNull();
+      }
+    }
+  });
+
+  it("GivenARepeatedItemAnswer_WhenChecked_ThenItIsReadQuickly (AI-1456)", () => {
+    const asked = "Should MEDI-5 wait for MEDI-4 to merge?";
+    for (const item of ["the PR,", "that PR and ", "the ticket from MEDI-1,"]) {
+      const answer = `Wait for ${item.repeat(Math.floor(280 / item.length))} x`;
+      const start = performance.now();
+      expect(answerHold("direction", q(asked, answer), answer), item).toBe("answer_needed");
+      expect(performance.now() - start, item).toBeLessThan(1000);
     }
   });
 

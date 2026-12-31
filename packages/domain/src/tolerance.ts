@@ -275,19 +275,10 @@ const BUILDS_AFTER = new RegExp(
 );
 /** A PR, ticket or pronoun a wait names: "PR #628", "#629", "MEDI-4", "it". */
 const WAITED_ON = String.raw`(?:(?:PRs?|pull\s+requests?)\s*#?\d+|#\d+|${KEY}|it|them|(?:that|the)\s+PR)`;
-/** How a wait answer opens: "Wait for", "Block on", "Hold off until". */
-const WAIT_OPENS = String.raw`^\W*(?:wait|block|hold(?:\s+off)?|pause)\w*\s+(?:for|on|until|till)\b`;
-/** A whole answer that only waits, anchored at both ends: what it waits on, then how it ends. */
-const wholeWait = (item: string, between: string, ends: string): RegExp =>
-  new RegExp(
-    String.raw`${WAIT_OPENS}\s+${item}(?:${between}${item})*${ends}(?:\s+first)?(?:\s+before\s+(?:building|starting)(?:\s+(?:this(?:\s+ticket)?|it))?)?\W*$`,
-    "i",
-  );
-/** The PR-state path's wait names each thing by number or pronoun (AI-1454). */
-const WHOLE_WAIT = wholeWait(
-  WAITED_ON,
-  String.raw`\s*(?:,|and|&)\s*`,
-  String.raw`(?:\s+(?:until\s+(?:(?:it|they)\s+)?)?(?:to\s+be\s+merged|${MERGES}))?`,
+/** A whole answer that only waits, anchored at both ends (AI-1454). */
+const WHOLE_WAIT = new RegExp(
+  String.raw`^\W*(?:wait|block|hold(?:\s+off)?|pause)\w*\s+(?:for|on|until|till)\s+${WAITED_ON}(?:\s*(?:,|and|&)\s*${WAITED_ON})*(?:\s+(?:until\s+(?:(?:it|they)\s+)?)?(?:to\s+be\s+merged|${MERGES}))?(?:\s+first)?(?:\s+before\s+(?:building|starting)(?:\s+(?:this|it))?)?\W*$`,
+  "i",
 );
 /** A bracket that only names a ticket or PR, "(MEDI-4)", "(PR #5)": any other is more than the wait. */
 const REF_ASIDE = new RegExp(
@@ -299,22 +290,64 @@ const isWholeWait = (answer: string): boolean => {
   const plain = answer.replace(REF_ASIDE, "");
   return !plain.includes("(") && (WHOLE_WAIT.test(plain) || BUILDS_AFTER.test(plain));
 };
-/** A word of a description; not one that would start a second clause or action. */
-const WORD = String.raw`(?!(?:then|and|or|but|so|also|plus|to|before|after|while|until|once|when|instead)\b)[\w/'’-]+`;
+/**
+ * A word of a description; not one that would start a second clause or action. A second article
+ * ("the build deletes the old tickets") marks a verb's object, so it ends a description too.
+ */
+const NOT_A_WORD = String.raw`then|and|or|but|so|also|plus|to|before|after|while|until|once|when|instead|the|a|an|that|those|these|its|their`;
+const WORD = String.raw`(?!(?:${NOT_A_WORD})(?![\w/'’-]))[\w/'’-]+`;
 const DET = String.raw`(?:the|a|an|that|those|these|its|their|both)`;
-const HYPHENATED = String.raw`\w+(?:-\w+)+`;
 /**
  * Tickets named by a description (AI-1456): "a separate API ticket", "the score-store and
  * factor-fit tickets", "the ticket that builds cmd/benchmark", "the BC adapter from MEDI-354".
  */
-const DESCRIBED = String.raw`(?:${KEY}['’]s\s+(?:PR|pull\s+request|ticket|merge)\b|${DET}\s+(?:${HYPHENATED}\s+and\s+${HYPHENATED}\s+)?(?:${WORD}\s+){0,5}?(?:tickets?|PRs?|pull\s+requests?|blockers?|merge)\b(?:\s+from\s+${KEY}|\s+that\s+(?:builds?|adds?|creates?|ships?|writes?|makes?)(?:\s+${WORD}){1,5}?)?|${DET}\s+(?:${WORD}\s+){1,5}?from\s+${KEY})`;
-/** A whole answer that only waits, on tickets or PRs named by number, pronoun or description. */
-const NAMED_WAIT = wholeWait(
-  String.raw`(?:${WAITED_ON}|${DESCRIBED})`,
-  String.raw`(?:\s*,\s*(?:and\s+)?|\s+and\s+|\s*&\s*)(?:(?:for|on)\s+)?`,
-  String.raw`(?:\s+(?:until\s+(?:(?:it|they)\s+)?)?(?:to\s+(?:be\s+)?(?:merged?|land|ship|finish)|${MERGES}|lands|(?:is|are|has|have)\s+(?:been\s+)?(?:done|landed|shipped|finished)))?`,
+const DESCRIBED = String.raw`(?:${KEY}['’]s\s+(?:PR|pull\s+request|ticket|merge)\b|${DET}\s+(?:${WORD}\s+){0,5}?(?:tickets?|PRs?|pull\s+requests?|blockers?|merge)\b(?:\s+from\s+${KEY}|\s+that\s+(?:builds?|adds?|creates?|ships?|writes?|makes?)(?:\s+(?:the|a|an))?(?:\s+${WORD}){1,5}?)?|${DET}\s+(?:${WORD}\s+){1,5}?from\s+${KEY})`;
+/** How one waited-on thing may end: "to merge", "ships", "is done", "have both merged". */
+const DONE = String.raw`(?:done|closed|completed|merged|landed|shipped|finished)`;
+const ENDING = String.raw`(?:\s+(?:until\s+(?:(?:it|they)\s+)?)?(?:to\s+(?:be\s+${DONE}|merged?|land|ship|finish|close)|(?:is|are|has|have|gets?)\s+(?:(?:both|all)\s+)?(?:been\s+)?${DONE}|${MERGES}|(?:merge|land|ship)s?))?`;
+/** One thing a wait names, by number, pronoun or description, with its own ending. */
+const NAMED_ITEM = new RegExp(
+  String.raw`^(?:both\s+)?(?:${WAITED_ON}|${DESCRIBED})${ENDING}$`,
+  "i",
 );
-const OPENS_WITH_WAIT = new RegExp(WAIT_OPENS, "i");
+/** Words ahead of the wait itself: "Yes, wait for …". */
+const LEAD = /^\W*(?:(?:yes|ok|okay|please|first)\b\W+)?/i;
+/** The answer starts with a wait, in any wording: "Wait, then …", "Block this on …". */
+const OPENS_WITH_WAIT =
+  /^(?:wait\w*|(?:block|hold|pause)\w*(?:\s+(?:this(?:\s+ticket)?|it|the\s+build))?\s+(?:for|on|until|till|off))\b/i;
+/** The opening of a wait that is taken: "Wait for", "Hold off building until". */
+const NAMED_OPENS =
+  /^(?:wait|block|hold(?:\s+off)?|pause)\w*(?:\s+(?:this(?:\s+ticket)?|it|the\s+build))?(?:\s+(?:building|starting|to\s+(?:build|start)))?\s+(?:for|on|until|till)(?:\s+after)?\s+/i;
+const WAIT_TAIL =
+  /(?:\s+first)?(?:\s+before\s+(?:building|starting)(?:\s+(?:this(?:\s+ticket)?|it))?)?\W*$/i;
+/** "the score-store and factor-fit tickets" is one description, not two things. */
+const HYPHENATED_PAIR =
+  /\b((?:the|a|an|those|these|its|their|both)\s+[a-z]+(?:-[a-z]+)+)\s+and\s+(?=[a-z]+(?:-[a-z]+)+\b)/gi;
+/** A word of a bracketed name: no conjunction, pronoun or helping verb. */
+const NAME_WORD = String.raw`(?!(?:it|them|is|are|was|were|be|been|being|gets?|will|should|must|can)(?![\w-]))${WORD}`;
+/**
+ * A bracket that only says what a ticket is, "(the terrain factor)": an article and up to four
+ * words. Only the last may end in a single "s": "(the build deletes everything)" is an action.
+ */
+const NAME_ASIDE = new RegExp(
+  String.raw`\s*\(\s*(?:${KEY}\s*:\s*)?(?:the|a|an)(?:\s+(?![\w/'’-]*[^s\s]s\s+\w)${NAME_WORD}){0,3}\s+${NAME_WORD}\s*\)`,
+  "gi",
+);
+/**
+ * The whole answer is a wait, on tickets or PRs. Each thing waited on is checked on its own: one
+ * pattern repeating the item backtracks exponentially, as "the PR" reads two ways.
+ */
+const isNamedWait = (answer: string): boolean => {
+  const plain = answer.replace(REF_ASIDE, "").replace(NAME_ASIDE, "").replace(LEAD, "");
+  const opens = NAMED_OPENS.exec(plain);
+  if (!opens) return false;
+  return plain
+    .slice(opens[0].length)
+    .replace(WAIT_TAIL, "")
+    .replace(HYPHENATED_PAIR, "$1 ")
+    .split(/,\s*and\b|,|&|\band\b/i)
+    .every((part) => NAMED_ITEM.test(part.trim().replace(/^(?:for|on)\s+/i, "")));
+};
 /**
  * Where the question's wording alone makes it ticket order, a wait answer that adds anything
  * ("…, then delete the old collection") is Andy's (AI-1456). The question is also read without
@@ -322,9 +355,9 @@ const OPENS_WITH_WAIT = new RegExp(WAIT_OPENS, "i");
  * rule off. An unrecognised wording only leaves the question with Andy.
  */
 const addsToWait = (text: string, answer: string): boolean =>
-  OPENS_WITH_WAIT.test(answer) &&
+  OPENS_WITH_WAIT.test(answer.replace(LEAD, "")) &&
   (ordersWork(text) || ordersWork(questionOf(text, answer))) &&
-  !NAMED_WAIT.test(answer.replace(REF_ASIDE, ""));
+  !isNamedWait(answer);
 
 /**
  * A clause about whether the work waits for the merge ("Should this wait until PR #628 merges"),
