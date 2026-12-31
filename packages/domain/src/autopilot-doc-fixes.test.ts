@@ -509,6 +509,62 @@ describe("AutopilotDocFixes (AI-1415)", () => {
     expect(await t.why()).toBe("other_doc_changes");
   });
 
+  it("GivenAFixThatMayBePrivate_WhenPassesRun_ThenNothingIsSentAndWhyYouDoesNotRepeatIt", async () => {
+    const t = await setup();
+    const logged = vi.mocked(console.log);
+    await t.review("architecture.components", "Ask pat@corp.example for access.");
+    await t.review("architecture.data", "New data.");
+
+    expect(await t.slice.pass(P, 5)).toEqual([]);
+    expect(await t.slice.pass(P, 5)).toEqual([]);
+
+    expect(t.host.proposals).toEqual([]);
+    const project = await t.project();
+    expect(project.pendingSectionChanges).toHaveLength(2);
+    expect(project.docFixSend).toBeNull();
+    expect((await t.log.get(P))?.actions).toEqual([]);
+    expect(await t.why()).toBe("doc_fixes_private_text");
+    expect(AUTOPILOT_ASK_TEXT.doc_fixes_private_text).not.toContain("corp.example");
+    expect(logged.mock.calls.join("\n")).not.toContain("corp.example");
+    // The review's newer fixes are checked again.
+    t.tick(HOUR);
+    await t.review("architecture.components", "Ask the owner for access.");
+    await t.review("architecture.data", "Newer data.");
+    expect(await t.slice.pass(P, 5)).toHaveLength(1);
+  });
+
+  it("GivenALinkToAHostTheDocsAlreadyLinkTo_WhenAPassRuns_ThenItIsSent", async () => {
+    const t = await setup();
+    t.host.files.set("docs/product/users.md", "See https://docs.example.com/users.\n");
+    await t.review("architecture.components", "Parts: https://docs.example.com/parts.");
+    expect(await t.slice.pass(P, 5)).toHaveLength(1);
+  });
+
+  it("GivenALinkToANewHost_WhenAPassRuns_ThenItIsHeld", async () => {
+    const t = await setup();
+    await t.review("architecture.components", "Parts: https://wiki.corp.internal/parts.");
+    expect(await t.slice.pass(P, 5)).toEqual([]);
+    expect(t.host.proposals).toEqual([]);
+    expect(await t.why()).toBe("doc_fixes_private_text");
+  });
+
+  it("GivenTheDocsCantBeRead_WhenAPassRuns_ThenNothingIsSentAndALaterPassTriesAgain", async () => {
+    const t = await setup();
+    await t.review("architecture.components", "Parts: https://wiki.corp.internal/parts.");
+    const readFile = t.host.readFile.bind(t.host);
+    const read = vi.spyOn(t.host, "readFile").mockImplementation(async (name, path, ref) => {
+      if (path === "docs/product/brief.md") throw new Error("GitHub is down");
+      return readFile(name, path, ref);
+    });
+    expect(await t.slice.pass(P, 5)).toEqual([]);
+    expect(t.host.proposals).toEqual([]);
+    expect((await t.log.get(P))?.actions).toEqual([]);
+    expect((await t.project()).docFixesPrivateAt).toBeNull();
+    read.mockRestore();
+    expect(await t.slice.pass(P, 5)).toEqual([]);
+    expect(await t.why()).toBe("doc_fixes_private_text");
+  });
+
   it("GivenAutopilotsActor_WhenItEditsDiscardsSendsAllOrSendsAnothersChange_ThenRefused", async () => {
     const t = await setup();
     await t.review("architecture.components");
@@ -536,6 +592,7 @@ describe("AutopilotDocFixes (AI-1415)", () => {
       docsPrOpen: false,
       heldUntil: null,
       sendFailedAt: null,
+      privateTextAt: null,
     };
     const ctx = {
       enabled: false,

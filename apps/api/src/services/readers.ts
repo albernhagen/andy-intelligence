@@ -80,7 +80,8 @@ export function mergeReads(c: AutopilotContext) {
             head: async (m) => {
               const ref = pullRequestRef(m.prUrl);
               if (!ref || !host) return null;
-              return (await host.getPullRequest(ref.repo, ref.number))?.headSha ?? null;
+              const pr = await host.getPullRequest(ref.repo, ref.number);
+              return pr && { sha: pr.headSha, branch: pr.headRef };
             },
             merge: (actor, m) => {
               const ref = pullRequestRef(m.prUrl);

@@ -289,6 +289,8 @@ export const AutopilotAskReason = z.enum([
   "doc_fixes_sent_once",
   /** Autopilot's docs PR for these fixes couldn't be finished, so it was not kept (AI-1415). */
   "doc_fixes_send_failed",
+  /** A fix may hold a secret, an email address or a link to a new host (AI-1463). */
+  "doc_fixes_private_text",
   /** The hourly docs PR cap is used up (AI-1415). */
   "docs_pr_cap",
 ]);
