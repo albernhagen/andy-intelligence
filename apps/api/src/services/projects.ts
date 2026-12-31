@@ -95,6 +95,7 @@ function digestServices({ deps, now, runs, tickets, mergeHolds, quotaStore, ...c
     c.milestones,
     autopilotLog,
     deps.stalls ?? null,
+    runs,
   );
   // AI-323 (ADR-0137): Andy's first digest read after a day ends starts its summary task.
   const digestSummaries =

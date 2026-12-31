@@ -225,9 +225,26 @@ export function dispatchQuotaLevel(
 }
 
 /**
- * The lowest warn and pause levels `provider` has in any of `routings` (global and each
- * project's): the readings at that pause level hold at least one project at its reserve, so
- * clearing a quota idle (AI-74) discards them all. With none, the §5 defaults.
+ * The quota level update-from-main and fix tasks start by (AI-1497): claude-sub's under the
+ * project's routing, as for builds. Their start takes the step's first route with no quota
+ * fallback, so claude-sub at its pause level holds them even while claude-api has room (a build
+ * would move there). With claude-sub off, the other providers' level. No store: unknown.
+ */
+export async function syncFixQuotaLevel(
+  store: Pick<QuotaStore, "latest"> | null,
+  routing: EffectiveRouting,
+  now: Date,
+): Promise<QuotaLevel> {
+  if (!store) return "unknown";
+  const levels = await subscriptionQuotaLevels(store, routing, now);
+  return levels["claude-sub"] ?? dispatchQuotaLevel(levels, routing.providers);
+}
+
+/**
+ * The lowest warn and pause levels `provider` has in any of `routings` (each project's effective
+ * routing): the readings at that pause level hold at least one project at its reserve, so
+ * clearing a quota idle (AI-74) discards them all, and the quota status names that level
+ * (AI-1497). With none, the §5 defaults.
  */
 export function lowestThresholds(
   provider: ProviderKey,

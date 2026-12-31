@@ -90,7 +90,7 @@ export const HALTING_CAUSES: Record<HaltingCause, HaltingCauseRule> = {
   },
   quota_paused: {
     title: "Agent work paused for quota",
-    why: "Auto-build starts no agent task in any project until usage drops below the pause level.",
+    why: "No project whose pause level usage has reached starts an agent task until usage drops below it.",
     action: "Clear quota idle, if you don't believe the reading",
   },
   github_limited: {

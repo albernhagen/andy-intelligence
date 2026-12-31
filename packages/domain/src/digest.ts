@@ -23,7 +23,7 @@ import { ticketCost } from "./cost";
 import { isInFlight } from "./dispatch-caps";
 import { idleText, nextUp, type DispatchFacts, type DispatchProject } from "./next-up";
 import { openPrs } from "./open-prs";
-import { quotaStatus } from "./quota";
+import { quotaStatus, type QuotaThresholds } from "./quota";
 import { openBlockerKeys, runLabel, syncWaiting, ticketStatusLine } from "./status-line";
 import { resolveWorker } from "./worker";
 import { epicOf, withEpicOverrides } from "./overrides";
@@ -59,6 +59,8 @@ export interface DigestData {
   /** History (oldest first) of the tickets that changed in the window, by ticket id. */
   ticketEvents: ReadonlyMap<string, readonly TicketEvent[]>;
   quota: readonly QuotaReading[];
+  /** The project's claude-sub levels from its routing (AI-1497); absent: the §5 defaults. */
+  quotaThresholds?: QuotaThresholds;
   /** Quota readings Andy cleared in the window (AI-74), newest first. */
   quotaClears: readonly QuotaClear[];
   /** Repos whose merges are held while their default branch is red (AI-382); absent: none read. */
@@ -381,7 +383,7 @@ function mergesHeld(data: DigestData): DigestException[] {
 const WINDOW_NAMES: Record<string, string> = { "5h": "5-hour", weekly: "Weekly" };
 
 function quotaAtReserve(data: DigestData): DigestException[] {
-  const status = quotaStatus("claude-sub", [...data.quota], data.now);
+  const status = quotaStatus("claude-sub", [...data.quota], data.now, data.quotaThresholds);
   return status.windows
     .filter((w) => w.level === "pause")
     .map((w) => ({

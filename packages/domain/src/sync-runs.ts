@@ -21,7 +21,7 @@ import {
 import { rotate } from "./agent-pr-runs";
 import { latestMergedPr } from "./conflict-source";
 import { atGlobalCap, atWarnCap, isInFlight } from "./dispatch-caps";
-import { dispatchLevel } from "./quota";
+import { syncFixQuotaLevel } from "./route-fallback";
 import type { RunService } from "./runs";
 import { DomainError } from "./tickets";
 import { flagForAndy } from "./needs-you-reason";
@@ -419,7 +419,7 @@ export class SyncRuns {
       if (stoppedRuns)
         log("INFO", "sync retries a stopped head", { ticket: ticket.key, pr: pr.number });
       const ticketRuns = stoppedRuns ?? (await this.runStore.listForTicket(projectId, ticket.id));
-      quotaLevel ??= await this.quotaLevel();
+      quotaLevel ??= await this.quotaLevel(projectId);
       const verdict = maySync(project, {
         globalActive: (await this.runs.activeCounts(projectId)).global,
         quotaLevel,
@@ -462,7 +462,7 @@ export class SyncRuns {
     const left = Math.max(MIN_SYNC_SESSION_PRS_PER_TICK, MAX_SYNC_PRS_PER_TICK - all.length);
     const session = await this.sessionPrs(projectId, repo, all, left);
     for (const { ticket, pr } of session) {
-      quotaLevel ??= await this.quotaLevel();
+      quotaLevel ??= await this.quotaLevel(projectId);
       first ??= await this.startSessionSync(project, ticket, pr, quotaLevel);
     }
     return first;
@@ -539,7 +539,7 @@ export class SyncRuns {
   async updateOwnedPr(project: Project, ticket: Ticket, pr: PullRequest): Promise<Run | null> {
     if (!isSessionPr(pr)) return null;
     if (!project.buildEnabled || project.paused) return null;
-    return this.startSessionSync(project, ticket, pr, await this.quotaLevel());
+    return this.startSessionSync(project, ticket, pr, await this.quotaLevel(project.id));
   }
 
   /**
@@ -762,10 +762,7 @@ export class SyncRuns {
     );
   }
 
-  private async quotaLevel(): Promise<QuotaLevel> {
-    if (!this.quota) return "unknown";
-    const now = this.now();
-    // AI-1123: the same rule as build dispatch, so a never-read window doesn't hold these at 4.
-    return dispatchLevel("claude-sub", await this.quota.latest("claude-sub"), now);
+  private async quotaLevel(projectId: string): Promise<QuotaLevel> {
+    return syncFixQuotaLevel(this.quota, await this.runs.routingOf(projectId), this.now());
   }
 }

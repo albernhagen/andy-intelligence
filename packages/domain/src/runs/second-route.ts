@@ -5,7 +5,6 @@ import {
   PR_FIX_EMPTY,
   SyncOutput,
   type FixRunRecord,
-  type QuotaLevel,
   type Run,
   type RunNeedsYouReason,
   type SyncRunRecord,
@@ -26,7 +25,7 @@ import type { FixAfterPlatformFix } from "../platform-fix-waiters";
 import { mayFix } from "../fix-may-start";
 import { systemReasonOf } from "../needs-you-reason";
 import { isInFlight } from "../dispatch-caps";
-import { dispatchQuotaLevel, subscriptionQuotaLevels } from "../route-fallback";
+import { syncFixQuotaLevel } from "../route-fallback";
 import type { FailedCheck } from "../review-comments";
 import {
   MAX_SYNC_RUNS_PER_PR_PER_DAY,
@@ -114,14 +113,6 @@ export function fixingSyncComment(synced: SyncRunRecord, summary: string | null)
  * already tried, the caller flags the ticket with what each try did.
  */
 export abstract class RunSecondRoutes extends RunCallbacks {
-  /** The quota level the sync and fix dispatchers start by, for the project's providers. */
-  private async quotaLevelOf(projectId: string): Promise<QuotaLevel> {
-    if (!this.quota) return "unknown";
-    const routing = await this.routingOf(projectId);
-    const levels = await subscriptionQuotaLevels(this.quota, routing, this.now());
-    return dispatchQuotaLevel(levels, routing.providers);
-  }
-
   /**
    * An update from main that failed: null when it runs once more on the PR's new head; else the
    * words the Needs-you note adds (none when the failure wasn't a moved branch). Never throws.
@@ -209,7 +200,11 @@ export abstract class RunSecondRoutes extends RunCallbacks {
     const now = this.now();
     return {
       globalActive: (await this.activeCounts(run.projectId)).global,
-      quotaLevel: await this.quotaLevelOf(run.projectId),
+      quotaLevel: await syncFixQuotaLevel(
+        this.quota,
+        await this.routingOf(run.projectId),
+        this.now(),
+      ),
       ticketBusy: ticketRuns.some((r) => r.id !== run.id && isInFlight(r, now)),
     };
   }

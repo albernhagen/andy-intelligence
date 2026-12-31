@@ -149,7 +149,7 @@ What it does (ADR-0083): when `main` moves, every open agent PR whose head lacks
 
 ## 11. Dispatch says `quota_reserve` and you don't believe it (AI-74)
 
-Dispatch stops while a fresh quota reading is at 80% or more (ADR-0079). A plausible but false high holds it for up to 6 hours, and neither **Paused** nor the dial clears it.
+A project's builds, updates from main and fix tasks stop while a fresh quota reading is at its routing's pause level or more (80% by default, ADR-0079). A plausible but false high holds it for up to 6 hours, and neither **Paused** nor the dial clears it.
 
 1. Check the real usage on Claude's own usage page. If it really is at the reserve, wait: the reserve protects your own Claude use.
 2. If it isn't: click **Clear quota idle** in the quota banner or beside "Nothing new starts: subscription quota is at its reserve." in Project settings, or call MCP `clear_quota_idle` (`POST /api/quota/clear`).

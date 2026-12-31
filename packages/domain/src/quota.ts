@@ -217,12 +217,18 @@ export function dispatchLevel(
  * with nothing to read waits for Andy.
  */
 export function quotaResetSince(status: QuotaStatus, failedAt: Date, now: Date): boolean {
-  if (status.windows.some((w) => w.level === "pause")) return false;
+  // Judged at the default levels, not the status's (AI-1497): readings lag the real limit, so a
+  // project's 90% must not count an 85% reading as proof of a reset.
+  const windows = status.windows.map((w) => ({
+    ...w,
+    level: w.usedPct === null ? w.level : quotaLevel(w.usedPct, CLAUDE_SUB_THRESHOLDS),
+  }));
+  if (windows.some((w) => w.level === "pause")) return false;
   const after = failedAt.getTime();
   // A low reading proves a reset only when no other window is near the limit: the failure may
   // have been on that other window, and windows are read together.
-  const nearLimit = status.windows.some((w) => w.level === "warn");
-  return status.windows.some((w) => {
+  const nearLimit = windows.some((w) => w.level === "warn");
+  return windows.some((w) => {
     const reset = w.resetsAt ? Date.parse(w.resetsAt) : null;
     if (reset !== null && reset > after && reset <= now.getTime()) return true;
     const taken = w.takenAt ? Date.parse(w.takenAt) : null;
@@ -257,19 +263,21 @@ export class QuotaClearer {
     /** Dispatches every project again. */
     private readonly wake: () => Promise<void> = async () => {},
     /**
-     * The levels dispatch pauses claude-sub at (AI-261: M10.14): the lowest in any project's
-     * routing, so every reading holding some project at its reserve is cleared.
+     * The levels dispatch warns and pauses claude-sub at (AI-261: M10.14): the lowest in any
+     * project's routing, so every reading holding some project at its reserve is cleared, and
+     * the status names a level a project uses (AI-1497).
      */
     private readonly thresholds: () => Promise<QuotaThresholds> = async () => CLAUDE_SUB_THRESHOLDS,
   ) {}
 
   /**
    * The Claude subscription quota now (AI-286): the latest reading per window, its freshness and
-   * level. One read of the store's latest readings (one per window). No store: unknown.
+   * level at `thresholds`. One read of the store's latest readings (one per window) and of each
+   * project's routing. No store: unknown.
    */
   async status(): Promise<ReturnType<typeof quotaStatus>> {
     const readings = this.store ? await this.store.latest("claude-sub") : [];
-    return quotaStatus("claude-sub", readings, this.now());
+    return quotaStatus("claude-sub", readings, this.now(), await this.thresholds());
   }
 
   /** Owner-only (`clear_quota_idle`, AI-19); `by.email` is recorded on the discarded readings. */
