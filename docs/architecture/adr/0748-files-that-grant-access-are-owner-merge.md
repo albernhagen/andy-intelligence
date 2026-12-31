@@ -1,6 +1,6 @@
 ---
 title: Files that grant access are owner-merge files
-status: proposed (Andy approved protecting sign-in, token and sandbox code on 2026-12-31; accepted when he merges its PR)
+status: proposed (Andy chose "Only files that grant access" on 2026-12-31; accepted when he merges its PR)
 date: 2026-12-31
 amends: 0124, 0659 (the owner-merge list gains the files that grant access)
 ---
