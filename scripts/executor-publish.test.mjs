@@ -848,6 +848,18 @@ describe("executor publish job", () => {
     expect(error.message).not.toContain("Agent-Run");
   });
 
+  it("GivenARefusedPush_WhenReported_ThenGitHubsReasonComesBeforeTheEvidenceCut", () => {
+    const stderr = [
+      "To https://github.com/albernhagen/medi.git",
+      ` ! [remote rejected] ${"a".repeat(40)} -> claude/a-long-session-branch-name (refusing to allow a GitHub App to create or update workflow \`.github/workflows/ci.yml\` without \`workflows\` permission)`,
+      "error: failed to push some refs to 'https://github.com/albernhagen/medi.git'",
+    ].join("\n");
+    const { message } = new GitError("push", 1, stderr);
+    expect(message).toMatch(
+      /^git push failed \(exit 1\): ! \[remote rejected\] \(refusing to allow a GitHub App/,
+    );
+  });
+
   it("GivenAgentTextWithNewlinesAndWorkflowCommands_WhenLogged_ThenItStaysOnOneLine", () => {
     expect(oneLine("a.ts\n::add-mask::x")).toBe("a.ts : :add-mask: :x");
   });

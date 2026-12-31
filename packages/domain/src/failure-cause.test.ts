@@ -117,6 +117,18 @@ describe("classifyFailure (AI-653)", () => {
     expect(f).toMatchObject({ cause: "executor_limit", platform: true });
   });
 
+  it.each([
+    "the GitHub App hasn't accepted workflows write: accept it at https://github.com/settings/installations/12345678, then update from main again",
+    "every change is a workflow file, and the GitHub App hasn't accepted workflows write on this repo: accept it on https://github.com/settings/installations/12345678",
+  ])("AI-1496: a missing workflows permission is Andy's to accept: %s", (why) => {
+    const f = classifyFailure({
+      step: "sync",
+      error: `The publish job failure: the change was not pushed or no PR was opened (${why}).`,
+    });
+    expect(f).toMatchObject({ cause: "result_rejected", platform: false });
+    expect(f.evidence).toContain("workflows write");
+  });
+
   describe("AI-965: edits the task runner refused (deniedEdits)", () => {
     const NO_PR =
       "It finished without opening a pull request (no changes, or the PR couldn't be opened).";
