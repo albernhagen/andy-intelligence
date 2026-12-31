@@ -33,7 +33,7 @@ import {
   systemReasonOf,
   queueTicketFacts,
 } from "@andy/domain";
-import { approvedDiffOf, clearedWorkflows } from "./merge-head";
+import { accessOf, approvedDiffOf, clearedWorkflows } from "./merge-head";
 import { FixedWindowLimiter } from "./mcp/rate-limit";
 import { baselineHold, withReleaseCheck, type Asker, type ReleaseMatcher } from "./merge-baseline";
 import { headMarksOf, type RefusedMerge } from "./merge-deferral";
@@ -200,6 +200,7 @@ export class PullRequestMerger {
       verdict: result.verdict,
       reasons: result.reasons,
       gateReasons: result.gateReasons,
+      keptWhy: result.keptWhy,
       mode: result.mode,
     };
   }
@@ -475,6 +476,8 @@ export class PullRequestMerger {
         // ADR-0659: on Autopilot only the short kept list holds it.
         autopilot: project.autopilot === true,
         clearedWorkflows: await clearedWorkflows(host, this.workflowChecks, at),
+        // AI-1506 (ADR-0748): held only when the security review says access widens, or didn't say.
+        access: await accessOf(host, this.workflowChecks, at),
         ...(hold ? { outsideBotClass: hold.outsideBotClass, npmClass: hold.npmClass } : {}),
         // AI-596 (ADR-0219): main's checks, and whether this head fixes a red main.
         ...(await mainFactsFor(host, repo, pr, baseSha, { required, checks }, "merge-pr")),
@@ -500,6 +503,7 @@ export class PullRequestMerger {
       reasons: verdict.reasons,
       gateReasons: allGateReasons,
       keptFiles: verdict.keptFiles,
+      keptWhy: verdict.keptWhy,
       highRiskFiles: verdict.highRiskFiles,
       merged: false,
       mergeSha: null,

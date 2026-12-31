@@ -16,6 +16,8 @@ export interface MergePrResult {
   /** The checks, draft and branch reasons behind `gate_not_clean`. */
   gateReasons: string[];
   keptFiles: string[];
+  /** Why it is Andy's, in a sentence: who gets what new access (AI-1506). */
+  keptWhy: string[];
   highRiskFiles: string[];
   merged: boolean;
   /** The squash commit, when the host reported one. */

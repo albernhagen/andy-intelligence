@@ -6,12 +6,11 @@
 
 /**
  * Kept kinds (ADR-0124, narrowed by ADR-0224, ADR-0296 and ADR-0659): Andy merges these in every
- * mode. ADR-0659 keeps what decides what can merge, the review prompts, agent rules, infra,
+ * mode. ADR-0659 keeps only what decides what can merge, the review prompts, agent rules, infra,
  * and the files a PR's agent reviews skip (the secrets check's `SECRETS_CHECK_PATHS`), so a green
  * PR on them was judged by nobody but Andy. `KEPT_UNLESS_AUTOPILOT_PATHS` holds the rest only when
  * Autopilot is off. CODEOWNERS lists both lists: sync agents may edit neither, and fix agents only
  * a file the PR already changes (ADR-0731).
- * AI-1506 (ADR-0748) adds the files that grant access; both agent reviews read those too.
  * AI-1434 (ADR-0745): on Autopilot a `.github/workflows/` edit that adds no access leaves the list
  * once both reviews started from the default branch passed (`judgeWorkflows`).
  * PRs that need Andy's hands (Terraform apply, a secret, an external account) and doubt stay
@@ -38,21 +37,6 @@ export const KEPT_PATHS: readonly string[] = [
   // Needs Andy's hands. AI-1453: `infra/` in any folder, since a build may edit it there.
   "**/infra/**",
   ".terraform-version",
-  // AI-1506 (ADR-0748): who may sign in, which project a caller sees, how tokens and secrets are
-  // handed out, and what the build sandbox allows and publishes. A whole file name ends in `*` so a
-  // repo without it gets no empty stand-in (`makeDenyFiles`), which `./auth` could resolve to.
-  "scripts/executor-*",
-  "platform/executor/profile.json*",
-  "apps/api/src/auth.ts*",
-  "apps/api/src/firebase.ts*",
-  "apps/api/src/project-access*",
-  "apps/api/src/github/token*",
-  "apps/api/src/github/agent-token-sync*",
-  "apps/api/src/github/run-gate*",
-  "packages/domain/src/run-gate*",
-  "apps/api/src/mcp/oauth*",
-  "apps/api/src/mcp/tokens*",
-  "apps/api/src/mcp/endpoint*",
 ];
 
 /**
@@ -74,6 +58,25 @@ export const KEPT_UNLESS_AUTOPILOT_PATHS: readonly string[] = [
   "platform/procedures/build*",
   "platform/procedures/fix*",
   "platform/procedures/sync*",
+];
+
+/**
+ * AI-1506 (ADR-0748): files that grant access: who may sign in, which project a caller sees, how
+ * tokens and secrets are handed out, what GitHub's webhooks may start, and what the build sandbox
+ * allows and publishes. A PR on them waits for Andy only when the security review says it widens
+ * access, or didn't say (`judgeAccess`). Not in CODEOWNERS: agents may edit them.
+ */
+export const ACCESS_PATHS: readonly string[] = [
+  "scripts/executor-*",
+  "platform/executor/**",
+  "apps/api/src/auth.*",
+  "apps/api/src/firebase.*",
+  "apps/api/src/project-access*",
+  "apps/api/src/github/**",
+  "apps/api/src/mcp/oauth*",
+  "apps/api/src/mcp/tokens*",
+  "apps/api/src/mcp/endpoint*",
+  "packages/domain/src/run-gate*",
 ];
 
 /**

@@ -52,48 +52,6 @@ describe("mergeVerdict", () => {
     },
   );
 
-  // AI-1506 (ADR-0748): the files that grant access wait for Andy in every mode and on Autopilot.
-  describe.each([
-    "scripts/executor-sandbox.mjs",
-    "scripts/executor-publish.mjs",
-    "apps/api/src/auth.ts",
-    "apps/api/src/project-access.ts",
-    "apps/api/src/github/token.ts",
-    "apps/api/src/github/agent-token-sync.ts",
-    "apps/api/src/github/run-gate.ts",
-    "apps/api/src/github/run-gate-sweep.ts",
-    "packages/domain/src/run-gate.ts",
-    "platform/executor/profile.json",
-    "apps/api/src/firebase.ts",
-    "apps/api/src/mcp/oauth.ts",
-    "apps/api/src/mcp/tokens.ts",
-    "apps/api/src/mcp/endpoint.ts",
-  ])("a clean PR changing %s", (path) => {
-    it.each<[MergeMode, boolean]>([
-      ["manual", false],
-      ["low-risk", false],
-      ["all-clean", false],
-      ["low-risk", true],
-      ["all-clean", true],
-    ])("GivenMode %s AndAutopilot %s_WhenJudged_ThenItWaitsForAndy", (mode, autopilot) => {
-      const v = mergeVerdict(
-        clean({ files: { items: [file(path)], complete: true }, autopilot }),
-        mode,
-      );
-      expect(v).toMatchObject({ verdict: "wait", keptFiles: [path] });
-      expect(v.reasons).toContain("kept_path");
-    });
-  });
-
-  it("GivenTheRestOfTheGitHubFolder_WhenAllClean_ThenItMerges", () => {
-    const items = ["apps/api/src/github/webhooks.ts", "apps/api/src/github/settings-rollout.ts"];
-    const v = mergeVerdict(
-      clean({ files: { items: items.map((p) => file(p)), complete: true } }),
-      "all-clean",
-    );
-    expect(v).toMatchObject({ verdict: "merge", keptFiles: [] });
-  });
-
   it("GivenOwnerApproval_WhenACleanPrTouchesAKeptPathInManualModeWithAnAcceptedLabel_ThenItMerges", () => {
     const v = mergeVerdict(
       clean({

@@ -5,6 +5,21 @@
       "type": "string",
       "description": "One or two sentences: what was reviewed and the overall verdict."
     },
+    "access": {
+      "type": "object",
+      "description": "Whether the whole PR, merged, gives any person, agent, job, token or caller more access than its base does. This decides if the owner is asked to merge it, so answer from the code, never from what the PR says about itself.",
+      "properties": {
+        "wider": {
+          "type": "boolean",
+          "description": "true when the change lets anyone or anything do more: a new account, caller, route or tool that skips or loosens a sign-in or project check; a project visible to more callers; a token or secret given to a new caller, with more permissions or for longer; a build sandbox that can read, write, run or reach more, or that publishes a file it refused; a removed check that stood in the way. false for a refactor, tests, docs, a stricter check, or a new feature behind the same checks. Unsure: true."
+        },
+        "why": {
+          "type": "string",
+          "description": "When wider is true: one plain sentence, at most 25 words, naming who or what gets which new access, for an owner who has not read the diff. Example: Build tasks can now reach registry.npmjs.org, so they can upload as well as download. Empty when false."
+        }
+      },
+      "required": ["wider", "why"]
+    },
     "findings": {
       "type": "array",
       "items": {
@@ -44,5 +59,5 @@
       }
     }
   },
-  "required": ["summary", "findings"]
+  "required": ["summary", "access", "findings"]
 }

@@ -1,6 +1,6 @@
 # Threat model: Project access
 
-One check decides whether a caller may read a project, for API routes and MCP tools alike (AI-252: M8.3: One project-access check for API routes and MCP tools). Risk: [R-AI-252](risks/R-AI-252.md). Code: `apps/api/src/project-access.ts`, which only Andy merges (ADR-0748).
+One check decides whether a caller may read a project, for API routes and MCP tools alike (AI-252: M8.3: One project-access check for API routes and MCP tools). Risk: [R-AI-252](risks/R-AI-252.md). Code: `apps/api/src/project-access.ts`; a PR that widens access there waits for Andy (ADR-0748).
 
 ## Where the check runs
 

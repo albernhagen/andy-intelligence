@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { globToRegExp } from "./gate";
+import { globToRegExp } from "./gate-glob";
 import { KEPT_PATHS } from "./merge-paths";
 import { BUILD_DENIED_GLOBS, deniedPathsNote, deniedTouches } from "./protected-route";
 

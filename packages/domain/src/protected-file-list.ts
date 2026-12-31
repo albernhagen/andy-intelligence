@@ -141,9 +141,9 @@ const SIGN_IN = /^apps\/api\/src\/(auth|firebase)\.ts[^/]*$/i;
 const PROJECT_ACCESS = /^apps\/api\/src\/project-access[^/]*$/i;
 const TOKENS =
   /^apps\/api\/src\/github\/(token|agent-token-sync|run-gate)[^/]*$|^apps\/api\/src\/mcp\/(oauth|tokens|endpoint)[^/]*$|^packages\/domain\/src\/run-gate/i;
-const SANDBOX = /^scripts\/executor-[^/]*$|^platform\/executor\/profile\.json[^/]*$/i;
+const SANDBOX = /^scripts\/executor-[^/]*$|^platform\/executor\//i;
 const ACCESS =
-  /(^|\/)(auth|authn[^/]*|authz[^/]*|oauth[^/]*)(\/|\.|$)|(^|\/)firestore\.rules$|^scripts\/(claude-token|git-env)\.mjs$|^apps\/api\/src\/(public-routes|watchdog[^/]*)\.ts$/i;
+  /(^|\/)(auth|authn[^/]*|authz[^/]*|oauth[^/]*)(\/|\.|$)|(^|\/)firestore\.rules$|^scripts\/(claude-token|git-env)\.mjs$|^apps\/api\/src\/(github\/[^/]+|public-routes|watchdog[^/]*)\.ts$/i;
 const AGENT_RULES =
   /(^|\/)(AGENTS\.md|CLAUDE\.md)$|(^|\/)\.claude\/|^\.mcp\.json$|^docs\/BUILD-PROMPT\.md$|^platform\/procedures\//i;
 const GIT_HOOKS = /(^|\/)(\.?lefthook\.yml|\.gitattributes)$|(^|\/)(\.husky|\.githooks)\//i;
