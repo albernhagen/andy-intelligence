@@ -150,19 +150,42 @@ const tail = (r) => (r.stderr || r.stdout).trim().split("\n").slice(-5).join("\n
 const SHOWN_ERRORS = 10;
 const API_NOT_ON = /accessNotConfigured|SERVICE_DISABLED|has not been used in project/;
 
+/** `text` on one line, at most `max` characters. */
+function oneLine(text, max) {
+  const flat = text.replace(/\s+/g, " ").trim();
+  return flat.length > max ? `${flat.slice(0, max)}...` : flat;
+}
+
 /**
- * What failed in a Terraform command, for the terminal: each error's message and the resource it is
- * about (AI-1482: the last lines alone name a resource but not the problem), or the last lines when
- * Terraform printed no error block. Says so when Google was still turning an API on.
+ * One error block as text: its resource, first line and file line, then its explanation. Google's
+ * errors say it all on the first line; Terraform's own ("Invalid value for variable") explain
+ * themselves in the paragraphs after the quoted code.
+ */
+function errorText(block) {
+  const text = block.replace(/^[ \t]*[│|╵╷][ \t]?/gm, "");
+  const resource = /^[ \t]*with ([^\n]+),\s*$/m.exec(text)?.[1];
+  const where = /^[ \t]*on (\S+ line \d+)/m.exec(text)?.[1];
+  const [head, ...rest] = text.split(/\n[ \t]*\n/);
+  const detail = rest.filter((p) => !/^\s*(with |on \S+ line )/.test(p)).join(" ");
+  return [
+    `${resource ? `${resource}: ` : ""}${oneLine(head.split("\n")[0], 500)}`,
+    where && `(${where})`,
+    oneLine(detail, 500),
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+/**
+ * What failed in a Terraform command, for the terminal: each error's message, resource and
+ * explanation (AI-1482: the last lines alone name a resource but not the problem), or the last
+ * lines when Terraform printed no error block. Says so when Google was still turning an API on.
  */
 export function terraformErrors(r) {
   const text = r.stderr || r.stdout;
   const blocks = text.split(/^[ \t│|]*Error: /m).slice(1);
   if (blocks.length === 0) return tail(r);
-  const shown = blocks.map((block) => {
-    const resource = /^[ \t│|]*with ([^\n]+),\s*$/m.exec(block)?.[1];
-    return `${resource ? `${resource}: ` : ""}${block.split("\n")[0].trim().slice(0, 500)}`;
-  });
+  const shown = blocks.map(errorText);
   const lines = shown.slice(0, SHOWN_ERRORS);
   if (shown.length > SHOWN_ERRORS) lines.push(`and ${shown.length - SHOWN_ERRORS} more`);
   if (API_NOT_ON.test(text))

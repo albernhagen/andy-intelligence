@@ -450,8 +450,8 @@ describe("terraformErrors", () => {
   it("GivenSeveralErrors_WhenShown_ThenEachNamesItsResourceAndMessageAndSaysToWaitForTheApi", () => {
     const stderr = error("module.prod.a", "IAM API off") + error("module.prod.b[0]", "also off");
     expect(terraformErrors({ stderr, stdout: "" }).split("\n  ")).toEqual([
-      "module.prod.a: IAM API off",
-      "module.prod.b[0]: also off",
+      "module.prod.a: IAM API off (main.tf line 57)",
+      "module.prod.b[0]: also off (main.tf line 57)",
       expect.stringContaining("wait 2 minutes, then run deploy again"),
     ]);
   });
@@ -459,6 +459,26 @@ describe("terraformErrors", () => {
   it("GivenABoxedErrorWithNoResource_WhenShown_ThenTheMessageOnly", () => {
     expect(terraformErrors({ stderr: "╷\n│ Error: No configuration files\n│\n╵\n" })).toBe(
       "No configuration files",
+    );
+  });
+
+  it("GivenAFailedValidation_WhenShown_ThenTheVariableFileAndReasonToo", () => {
+    const stderr = [
+      "╷",
+      "│ Error: Invalid value for variable",
+      "│ ",
+      '│   on main.tf line 58, in module "prod":',
+      "│   58:   runtime_project_roles = var.runtime_project_roles",
+      "│     ├────────────────",
+      "│     │ var.runtime_project_roles is list of string with 1 element",
+      "│ ",
+      "│ Basic roles such as roles/editor are refused.",
+      "│ ",
+      "│ This was checked by the validation rule at variables.tf:70,3-13.",
+      "╵",
+    ].join("\n");
+    expect(terraformErrors({ stderr })).toBe(
+      "Invalid value for variable (main.tf line 58) Basic roles such as roles/editor are refused. This was checked by the validation rule at variables.tf:70,3-13.",
     );
   });
 

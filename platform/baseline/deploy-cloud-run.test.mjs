@@ -5,6 +5,7 @@ import {
   bucketProblems,
   CLOUD_RUN_FINISH_STEPS,
   CLOUD_RUN_SETUP_STEPS,
+  KILL_SWITCH_APIS,
   LIFECYCLE,
   listBillingAccounts,
   repoInputsNeeded,
@@ -389,6 +390,30 @@ describe("the APIs a new project's first apply uses (AI-1482)", () => {
     expect([...new Set(enabled)].sort()).toEqual(
       BOOTSTRAP_APIS.filter((api) => !/^(cloudresourcemanager|serviceusage|storage)\./.test(api)),
     );
+  });
+
+  it("GivenTheKillSwitch_WhenItsModuleIsRead_ThenTheTwoListsCoverItsApis", () => {
+    const list = /kill_switch_api\s*=\s*\[(.*?)\]/s.exec(
+      read("infra/modules/project-budget/kill-switch.tf"),
+    )[1];
+    const apis = list.match(/\w+\.googleapis\.com/g);
+    expect(apis.filter((api) => !BOOTSTRAP_APIS.includes(api))).toEqual(KILL_SWITCH_APIS);
+  });
+
+  it("GivenTfvarsThatTurnOnTheKillSwitch_WhenRun_ThenItsApisAreTurnedOnToo", async () => {
+    const steps = CLOUD_RUN_SETUP_STEPS.filter((s) => s.id === "gcp-apis");
+    for (const [value, apis] of [
+      ["true", KILL_SWITCH_APIS],
+      ["false", []],
+    ]) {
+      const tfvars = `kill_switch_enabled = ${value} # opt in\n`;
+      const w = cloud({
+        files: repo(EXAMPLE, { [`${INFRA}/terraform.tfvars`]: tfvars }),
+        apis: { "widgets-prod": BOOTSTRAP_APIS },
+      });
+      expect(await runSteps(steps, { root: ROOT, choices: PROD }, w.io)).toBe(0);
+      expect(w.state.apis["widgets-prod"]).toEqual([...BOOTSTRAP_APIS, ...apis]);
+    }
   });
 
   it("GivenEachServiceAccountInProjectEnv_WhenRead_ThenItWaitsForTheApis", () => {
