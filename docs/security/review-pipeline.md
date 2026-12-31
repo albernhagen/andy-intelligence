@@ -45,6 +45,7 @@ The weekly review (`system-security-review.yml`) must prove what it read. `scrip
 ## Merge card evidence (AI-548)
 
 - **What it reads.** For each PR waiting for Andy's merge, with the App's existing read access: the PR (size, head), the branch's required checks, the head's check runs, recorded review findings, and the notes (`check-runs/{id}/annotations`) of at most 2 finished checks from the trusted reporter (`*test*` jobs, then `check`). No new permission or credential.
+- **Moved findings (AI-1439).** The card reads the recorded move from the build run the inbox already loaded and judges it with the merge check's own rules (deferred findings, above): adversarial runs finished before the move and that head's adversarial should-fix findings are left out. Blockers and security findings still count.
 - **Display only.** Shown on the inbox card and MCP `list_needs_me`; the merge verdict and the gate never read it. Only parsed numbers reach the card and MCP: the coverage line is rebuilt from them, never CI's own words.
 - **Forged coverage.** Coverage comes only from a check whose reporter is the one the branch rules trust; a PR's code can still print the notice inside that job, so the card labels it CI-reported. Residual: [R-AI-548](risks/R-AI-548.md).
 - **Caps (ADR-0028).** At most 20 PRs per read; about 4 calls per PR plus 2 annotation reads, cached a minute per PR with concurrent reads sharing one fetch.

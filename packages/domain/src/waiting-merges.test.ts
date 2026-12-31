@@ -8,8 +8,10 @@ import {
   type RunPatch,
   type Ticket,
   emptyMergeQueue,
+  PR_FIX_EMPTY,
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import type { MergeEvidenceReader } from "./pr-evidence";
 import { WaitingMergesReader, pullRequestRef, waitingRun } from "./waiting-merges";
 
 /** AI-218: "Waiting for your merge", read from the gate's verdict on each build. */
@@ -277,11 +279,15 @@ describe("waiting merges", () => {
     );
     const t = await inReview("Lanes", ["kept_path"]);
     expect((await withEvidence.read()).merges[0]!.evidence).toEqual(evidence);
-    expect(read).toHaveBeenCalledWith(expect.objectContaining({ key: t.key }), {
-      repo: "albernhagen/andy-intelligence",
-      number: Number(t.key.split("-")[1]),
-      url: `${REPO_URL}/pull/${t.key.split("-")[1]}`,
-    });
+    expect(read).toHaveBeenCalledWith(
+      expect.objectContaining({ key: t.key }),
+      {
+        repo: "albernhagen/andy-intelligence",
+        number: Number(t.key.split("-")[1]),
+        url: `${REPO_URL}/pull/${t.key.split("-")[1]}`,
+      },
+      null,
+    );
 
     await tracker.updateTicket(
       "ai",
@@ -296,6 +302,43 @@ describe("waiting merges", () => {
     clock += 60_000;
     await withEvidence.read();
     expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  // AI-1439: the card judges the adversarial review by the move recorded on the build run.
+  it("GivenARunWithMovedFindings_WhenRead_ThenTheEvidenceReaderGetsTheMoveFromThatRun", async () => {
+    const deferral = {
+      headSha: "a".repeat(40),
+      at: "2026-11-22T09:00:00.000Z",
+      token: "t",
+      tickets: ["AI-9"],
+    };
+    const read = vi.fn<MergeEvidenceReader["read"]>(async () => ({
+      headSha: "a".repeat(40),
+      checks: [],
+      reviews: [],
+      diff: null,
+      risk: null,
+      coverage: null,
+      missing: [],
+    }));
+    const withEvidence = new WaitingMergesReader(
+      tracker,
+      runs,
+      null,
+      undefined,
+      () => new Date(clock),
+      null,
+      { read },
+    );
+    await inReview("Lanes", ["kept_path"], { prFix: { ...PR_FIX_EMPTY, deferral } });
+    const listed = vi.spyOn(runs, "listForTicket");
+    const got = vi.spyOn(runs, "get");
+
+    await withEvidence.read();
+
+    expect(read.mock.calls[0]![2]).toEqual(deferral);
+    expect(listed).toHaveBeenCalledTimes(1);
+    expect(got).not.toHaveBeenCalled();
   });
 
   it("GivenTwoReadsAtOnce_WhenEvidenceIsRead_ThenTheyShareOneHostRead", async () => {

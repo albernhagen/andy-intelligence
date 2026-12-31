@@ -282,7 +282,114 @@ describe("merge evidence", () => {
     expect(securityEvidence(failed, skippedRun)).toMatchObject({ state: "failed" });
   });
 
-  // AI-1436: the card filters review runs itself, so this fails if it or the gate changes alone.
+  // AI-1439: a recorded move of this head's review findings to follow-up tickets.
+  const moved = {
+    headSha: pr.headSha,
+    at: "2026-12-05T12:00:00.000Z",
+    tickets: ["AI-9"],
+  };
+  const before = "2026-12-05T11:00:00.000Z";
+  const after = "2026-12-05T13:00:00.000Z";
+  const reviewRun = (
+    conclusion: HeadCheck["conclusion"],
+    completedAt: string | null,
+    path: string,
+    name = "adversarial-review",
+  ) => check(name, { conclusion, completedAt, url: `${URL}/${path}` });
+  const failedBefore = reviewRun("failure", before, "before");
+  const reviewState = (name: string, items: HeadCheck[], deferral: typeof moved | null = moved) =>
+    checkEvidence([{ name, sourceId: APP }], { complete: true, items }, `${URL}/checks`, {
+      deferral,
+      headSha: pr.headSha,
+    }).reviews.find((r) => r.name === name);
+
+  it("GivenAFailureBeforeTheMoveAndAPassAfter_WhenChecked_ThenPassedAndLinkedToTheLaterRun", () => {
+    const passedAfter = reviewRun("success", after, "after");
+    expect(reviewState("adversarial-review", [failedBefore, passedAfter])).toMatchObject({
+      state: "passed",
+      url: `${URL}/after`,
+    });
+  });
+
+  it("GivenAFailureAfterTheMoveOrWithNoTime_WhenChecked_ThenFailed", () => {
+    for (const completedAt of [after, null]) {
+      const failed = reviewRun("failure", completedAt, "f");
+      expect(reviewState("adversarial-review", [failedBefore, failed])?.state).toBe("failed");
+    }
+  });
+
+  it("GivenNoReviewRunSinceTheMove_WhenChecked_ThenNeitherPassedNorFailed", () => {
+    const passedBefore = reviewRun("success", before, "p");
+    expect(reviewState("adversarial-review", [failedBefore, passedBefore])).toMatchObject({
+      state: "missing",
+      url: `${URL}/checks`,
+    });
+    const skippedAfter = reviewRun("skipped", after, "s");
+    expect(reviewState("adversarial-review", [failedBefore, skippedAfter])?.state).toBe("missing");
+  });
+
+  it("GivenAMoveThatDoesNotApply_WhenChecked_ThenEveryReviewRunCounts", () => {
+    const items = [failedBefore, reviewRun("success", after, "after")];
+    const others = [
+      null,
+      { ...moved, headSha: "def5678" },
+      { ...moved, tickets: [] },
+      { ...moved, at: "not a time" },
+    ];
+    for (const deferral of others) {
+      expect(reviewState("adversarial-review", items, deferral)?.state).toBe("failed");
+    }
+  });
+
+  it("GivenAMove_WhenTheSecurityReviewIsChecked_ThenItsEarlierFailureStillCounts", () => {
+    const items = [
+      reviewRun("failure", before, "before", "security-review"),
+      reviewRun("success", after, "after", "security-review"),
+    ];
+    expect(reviewState("security-review", items)).toEqual(
+      reviewState("security-review", items, null),
+    );
+    expect(reviewState("security-review", items)?.state).toBe("failed");
+  });
+
+  it("GivenAMove_WhenTheCardIsRead_ThenOnlyAdversarialShouldFixFindingsLeaveTheCount", async () => {
+    const recorded = [
+      finding({ reviewer: "adversarial", severity: "should-fix" }),
+      finding({ reviewer: "adversarial", severity: "blocker" }),
+      finding({ reviewer: "security", severity: "should-fix" }),
+      finding({ reviewer: "security", severity: "high" }),
+    ];
+    const findings = { recent: vi.fn(async () => []), forPull: vi.fn(async () => recorded) };
+    const h = host({
+      listHeadChecks: vi.fn(async () => ({
+        complete: true,
+        items: [
+          failedBefore,
+          reviewRun("success", after, "after"),
+          check("security-review"),
+          check("check"),
+        ],
+      })),
+    });
+    const reader = new MergeEvidenceReader(h, findings);
+    const at = { repo: REPO, number: 9, url: URL };
+    const counted = async (deferral: typeof moved | null) =>
+      (await reader.read(ticket, at, deferral)).reviews?.map((r) => [r.state, r.openFindings]);
+
+    expect(await counted(moved)).toEqual([
+      ["passed", 1],
+      ["passed", 2],
+    ]);
+    for (const none of [null, { ...moved, at: "not a time" }, { ...moved, tickets: [] }]) {
+      expect(await counted(none)).toEqual([
+        ["failed", 2],
+        ["passed", 2],
+      ]);
+    }
+  });
+
+  // AI-1436, AI-1439: the card filters review runs itself, so this fails if it or the gate changes
+  // alone.
   it("GivenAnyPairOfReviewRuns_WhenJudged_ThenTheCardAndTheGateAgree", () => {
     const conclusions: HeadCheck["conclusion"][] = [
       "success",
@@ -296,8 +403,11 @@ describe("merge evidence", () => {
       "other",
       null,
     ];
+    // Finished before the recorded move, after it, or at no readable time.
     const runs = (name: string) => [
-      ...conclusions.map((conclusion) => check(name, { conclusion })),
+      ...conclusions.flatMap((conclusion) =>
+        [before, after, null].map((completedAt) => check(name, { conclusion, completedAt })),
+      ),
       check(name, { status: "in_progress", conclusion: null }),
     ];
     const gateReasons = {
@@ -308,22 +418,32 @@ describe("merge evidence", () => {
     };
     const names = ["security-review", "adversarial-review"];
     const required = names.map((name) => ({ name, sourceId: APP }));
+    // Collected and asserted once: an assertion per pair is too slow for this many.
+    const disagreements: string[] = [];
 
     for (const name of names) {
       const other = names.filter((n) => n !== name).map((n) => check(n));
-      for (const first of runs(name)) {
-        for (const second of runs(name)) {
-          const head = { complete: true, items: [first, second, ...other] };
-          const card = checkEvidence(required, head, `${URL}/checks`).reviews.find(
-            (r) => r.name === name,
-          );
-          const pair = [first, second].map((c) => `${c.status}:${c.conclusion}`).join(" + ");
-          expect(assessChecks(required, head).reasons, `${name} ${pair}`).toEqual(
-            gateReasons[card?.state ?? "missing"],
-          );
+      for (const deferral of [null, moved]) {
+        const move = { deferral, headSha: pr.headSha };
+        for (const first of runs(name)) {
+          for (const second of runs(name)) {
+            const head = { complete: true, items: [first, second, ...other] };
+            const card = checkEvidence(required, head, `${URL}/checks`, move).reviews.find(
+              (r) => r.name === name,
+            );
+            const gate = assessChecks(required, head, undefined, move).reasons;
+            const expected = gateReasons[card?.state ?? "missing"];
+            if (gate.join() !== expected.join()) {
+              const pair = [first, second]
+                .map((c) => `${c.status}:${c.conclusion}:${c.completedAt}`)
+                .join(" + ");
+              disagreements.push(`${name} ${deferral ? "moved" : "no move"} ${pair}`);
+            }
+          }
         }
       }
     }
+    expect(disagreements).toEqual([]);
   });
 
   it("GivenFindings_WhenCounted_ThenOnlyOpenOnesOnThisHeadCountPerReviewer", () => {
