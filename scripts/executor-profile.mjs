@@ -58,7 +58,7 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { matchesPrFile, readPaths } from "./executor-globs.mjs";
-import { sandboxProblems } from "./executor-sandbox-rules.mjs";
+import { denyHomes, otherHomes, sandboxProblems } from "./executor-sandbox-rules.mjs";
 import {
   WEB_SEARCH_STEPS,
   requireSafeWebSearch,
@@ -535,6 +535,7 @@ export function buildProfile({
   previewHost = "",
   prFiles = [],
   webSearchCap,
+  homes,
   scan = () => ({ entries: [], tracked: new Set() }),
 }) {
   const preview = step === PREVIEW_CHECK_STEP;
@@ -547,6 +548,7 @@ export function buildProfile({
   const anchored = [];
   if (stepRules.sandbox) {
     settings.sandbox = withRoot(stepRules.sandbox, root ?? process.cwd());
+    denyHomes(settings.sandbox, homes);
     const { entries, tracked } = scan();
     // The preview check's browser reaches the preview host only: no registry joins it.
     if (!preview) withStackRegistries(settings.sandbox, entries);
@@ -844,6 +846,7 @@ function main() {
     previewHost: values["preview-host"] ?? "",
     prFiles: readPaths(values["pr-files"]),
     webSearchCap: Number(values["web-search-cap"] || 0),
+    homes: otherHomes(),
     scan: () => scanCheckout(values.root ?? process.cwd()),
   });
   writeFileSync(values.out, `${JSON.stringify(settings, null, 2)}\n`);
