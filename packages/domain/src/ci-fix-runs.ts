@@ -1,6 +1,5 @@
 import {
   FIX_LIMITS,
-  MAX_FIX_RUNS_PER_PR,
   MAX_REVIEW_FIX_RUNS_PER_PR,
   PR_FIX_EMPTY,
   type CodeHost,
@@ -24,7 +23,7 @@ import { agentPrRuns, prNumberOf, rotate } from "./agent-pr-runs";
 import { AGENT_BRANCH, mayBeAgentBranch, type ChecksRunning } from "./check-delivery";
 import { isInFlight } from "./dispatch-caps";
 import { mayFix } from "./fix-may-start";
-import { fixRetryWanted, freePlatformStop, platformHealedFor } from "./platform-stops";
+import { fixRetryWanted, platformHealedFor } from "./platform-stops";
 import { noPushHeldUntil, noPushRetryWanted } from "./fix-no-push";
 import { REVIEW_CHECKS } from "./gate";
 import { dispatchLevel } from "./quota";
@@ -32,7 +31,13 @@ import type { RunService } from "./runs";
 import { DomainError } from "./tickets";
 import { isSessionPr, linkedSessionPrs } from "./sync-runs";
 import { flagFixCap, type CapListeners } from "./fix-cap-flag";
-import { fixCapNote, fixRunsOf, isReviewFix, type FixCapNoteInput } from "./fix-cap-note";
+import {
+  fixCapNote,
+  fixCapUse,
+  fixRunsOf,
+  isReviewFix,
+  type FixCapNoteInput,
+} from "./fix-cap-note";
 import { urgentFirst } from "./urgent";
 import { previewFailureLine, previewFailureOn } from "./preview-gate";
 import { judgedRequired, missingRequiredChecks } from "./missing-checks";
@@ -72,6 +77,7 @@ import type { FailedCheck, ReviewFindings } from "./review-comments";
  * blockers in text, or its publish job was cancelled) gets one more fix on its head, counted in
  * the cap; the task's report marks the head wanted, so the next tick starts it (`fix-no-push.ts`).
  * After GitHub's API limit it waits an hour; on a PR that moved on, the new head's checks decide.
+ * AI-1449 (ADR-0725): a fix the platform failed gets the same one retry once its platform fix closed.
  *
  * AI-1226 (ADR-0560): the sweep also looks at a ticket's linked session PR (`linkedSessionPrs`)
  * and starts a fix there once its checks have stayed red on one head for `SESSION_FIX_AFTER_MS`.
@@ -478,11 +484,7 @@ export class CiFixRuns {
     ];
     // CI fixes (a failed preview check among them) and review-only fixes have their own caps.
     const reviewOnly = failed.length === 0 && !preview;
-    // A head's first platform stop did no work on the PR: it uses none of its fix tasks (AI-1394).
-    const used = fixes.filter(
-      (f) => !freePlatformStop(f, fixes) && isReviewFix(f) === reviewOnly,
-    ).length;
-    const cap = reviewOnly ? MAX_REVIEW_FIX_RUNS_PER_PR : MAX_FIX_RUNS_PER_PR;
+    const { used, cap } = fixCapUse(fixes, reviewOnly);
     if (used >= cap) {
       if (quiet || state.capFlaggedHeadSha === pr.headSha) return null;
       if (!run && (ticket.needsAttention || this.sessionCapFlagged.get(pr.url) === pr.headSha)) {

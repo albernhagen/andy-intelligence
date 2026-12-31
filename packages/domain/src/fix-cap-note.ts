@@ -1,7 +1,14 @@
-import { NEEDS_YOU_NOTE_MAX, type BlockerKind, type Run } from "@andy/contracts";
+import {
+  MAX_FIX_RUNS_PER_PR,
+  MAX_REVIEW_FIX_RUNS_PER_PR,
+  NEEDS_YOU_NOTE_MAX,
+  type BlockerKind,
+  type Run,
+} from "@andy/contracts";
 import { wasDispatched } from "./dispatch-caps";
 import { FRESH_BUILD_SPENT } from "./fresh-build-marks";
 import { REVIEW_CHECKS } from "./gate";
+import { freePlatformStop } from "./platform-stops";
 
 /**
  * The `fix_cap` note when a PR's fix tasks run out (AI-996): the failing checks, what each fix
@@ -52,6 +59,21 @@ export interface FixCapNoteInput {
 export function isReviewFix(run: Run): boolean {
   const names = run.fixRun?.checks ?? [];
   return names.length > 0 && names.every((n) => REVIEW_CHECKS.includes(n));
+}
+
+/**
+ * How many of the PR's fix tasks (`fixes`, newest first) count against its cap, and the cap: CI
+ * fixes and review-only fixes have their own. A head's first platform stop did no work on the PR,
+ * so it uses none (AI-1394).
+ */
+export function fixCapUse(
+  fixes: readonly Run[],
+  reviewOnly: boolean,
+): { used: number; cap: number } {
+  return {
+    used: fixes.filter((f) => !freePlatformStop(f, fixes) && isReviewFix(f) === reviewOnly).length,
+    cap: reviewOnly ? MAX_REVIEW_FIX_RUNS_PER_PR : MAX_FIX_RUNS_PER_PR,
+  };
 }
 
 /** The first sandbox or platform blocker any fix task reported, as one line; null when none. */

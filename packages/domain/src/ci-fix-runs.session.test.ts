@@ -9,7 +9,9 @@ import {
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CiFixRuns, SESSION_FIX_AFTER_MS } from "./ci-fix-runs";
+import { PlatformFixes, isPlatformFix } from "./platform-fixes";
 import { RunService } from "./runs";
+import { TicketService } from "./tickets";
 import { WorkflowExecutor } from "./test-executor";
 
 // AI-1226: fix tasks on a session's PR linked to a ticket, once its checks stay red 2 hours.
@@ -169,6 +171,43 @@ describe("CiFixRuns on session PRs", () => {
     now = new Date(now.getTime() + HOUR);
     await sweep();
     expect(await fixRunsOf(pr.ticket.id)).toHaveLength(1);
+  });
+
+  // AI-1449: a session's PR stores no wanted fix, so the sweep starts the extra one.
+  it("GivenItsFixTaskFailedForThePlatform_WhenThePlatformFixIsDone_ThenTheNextSweepStartsOneMore", async () => {
+    runs = new RunService(tracker, store, new WorkflowExecutor(host), clock, null, null, host);
+    fixer = new CiFixRuns(tracker, store, runs, host, clock, new InMemoryQuotaStore());
+    const platform = (await tracker.createProject({ name: "P", key: "P", repos: ["a/p"] })).id;
+    const service = new TicketService(tracker, null, async () => {}, clock);
+    const platformFixes = new PlatformFixes(tracker, () => service, runs, store, platform, clock);
+    runs.setPlatformFixer(platformFixes);
+    const pr = await sessionPr(56, sha("a"));
+    head(56, sha("a"), red(SESSION_FIX_AFTER_MS));
+    const first = (await sweep())!;
+    await runs.context(first.id, first.executor!);
+    await runs.report(first.id, first.executor!, {
+      ...{ status: "failed", summary: null, tokensIn: 1, tokensOut: 1, costUsd: 0 },
+      executorError:
+        "The publish job failure: the change was not pushed or no PR was opened (The change is 23178325 bytes; the cap is 5242880).",
+    });
+    now = new Date(now.getTime() + HOUR);
+    await sweep();
+    expect(await fixRunsOf(pr.ticket.id)).toHaveLength(1);
+
+    const fix = (await tracker.listTickets(platform)).find(isPlatformFix)!;
+    const stage = { to: "done" as const, forced: true, reason: null };
+    await platformFixes.closed(await tracker.updateTicket(platform, fix.id, { stage }, "system"));
+    const events = await tracker.listEvents(projectId, pr.ticket.id);
+    expect(events.map((e) => e.body)).toContain(
+      `Platform fix ${fix.key} is Done: its fix task on PR #56 runs again on the same commit at the next hourly look at session PRs.`,
+    );
+
+    await sweep();
+    now = new Date(now.getTime() + HOUR);
+    await sweep();
+    const fixes = await fixRunsOf(pr.ticket.id);
+    expect(fixes).toHaveLength(2);
+    expect(fixes[0]!.fixRun).toMatchObject({ headSha: sha("a"), afterNoPush: first.id });
   });
 
   it("GivenASessionPrRedForLessThanTwoHours_WhenTheSweepRuns_ThenNoFixStartsUntilTwoHoursPass", async () => {
