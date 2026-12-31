@@ -15,7 +15,7 @@ import { whyContext, whyYouReason } from "./autopilot-why";
 import { CiFixRuns } from "./ci-fix-runs";
 import { FileLeases } from "./file-leases";
 import { PUSH_LIMIT_WAIT_MS, noPushWords } from "./fix-no-push";
-import { CAUSE_RULES } from "./needs-you-reason";
+import { CAUSE_RULES, needsYouAdvice } from "./needs-you-reason";
 import { PlatformFixes, isPlatformFix } from "./platform-fixes";
 import { RunService, type RunResult } from "./runs";
 import { WorkflowExecutor, buildOutput } from "./test-executor";
@@ -395,6 +395,25 @@ describe("a fix task that pushed nothing", () => {
     });
 
     expect((await ticket()).needsYouReason).toMatchObject({ kind: "system", cause: "fix_cap" });
+  });
+
+  it("GivenTheAppLacksWorkflowsWrite_WhenTheFixIsRefused_ThenNoSecondFixStartsAndAndyIsAsked", async () => {
+    const first = await firstFix({
+      status: "failed",
+      output: output("fixed"),
+      executorError: publishFailed(
+        "the fix changes a workflow file, and the GitHub App hasn't accepted workflows write on this repo",
+      ),
+    });
+
+    expect(first.failure).toMatchObject({ cause: "result_rejected", platform: false });
+    expect(await fixes()).toHaveLength(1);
+    const flagged = await ticket();
+    expect(flagged.needsAttention).toBe(true);
+    const { nextStep } = needsYouAdvice(flagged)!;
+    expect(nextStep).toContain("workflows permission");
+    expect(nextStep).toContain("Then finish the fix on the PR");
+    expect(await lastComment()).toContain("Accept the GitHub App's workflows permission");
   });
 
   it("GivenTheAgentHitItsUsageLimit_WhenReported_ThenAndyIsAskedAndNoOtherTryIsClaimed", async () => {

@@ -1,7 +1,8 @@
 // Part of the run service (AI-727: split from runs.ts).
 import { ACTIVE_RUN_STATUSES, compareRanks, WorkTrackerError, type Run } from "@andy/contracts";
 import { FAILURE_CAUSE_LABEL, needsYouReasonOf, flagForAndy } from "../needs-you-reason";
-import { classifyFailure, PLATFORM_CAUSES } from "../failure-cause";
+import { classifyFailure, isWorkflowsRefusal, PLATFORM_CAUSES } from "../failure-cause";
+import { workflowsAcceptStep } from "../needs-you-held";
 import { AUTO_FIX_STEPS, findsCause, groupableBlocker } from "../platform-fixes";
 import { rankBetween } from "../ranks";
 import { DomainError, GitHubLimited } from "../errors";
@@ -220,13 +221,18 @@ export abstract class RunWatchdog extends RunSecondRoutes {
       const again = await this.syncAgain(run);
       if (again === null) return "retried";
       second = again;
-      why += again || "; update-from-main tasks aren't retried";
+      // AI-1496: one refused for the workflows permission is tried again a day later.
+      why += again || (isWorkflowsRefusal(run) ? "" : "; update-from-main tasks aren't retried");
     } else if (run.step === "fix") {
       // AI-1391 (ADR-0708): one more on the head when a retry can cure it, within the PR's cap.
       if (await this.fixAgain(run)) return "retried";
       why += "; no more fix tasks start on this commit on their own";
-    } else if (run.failure?.platform && PLATFORM_CAUSES.has(run.failure.cause)) {
+    } else if (
+      isWorkflowsRefusal(run) ||
+      (run.failure?.platform && PLATFORM_CAUSES.has(run.failure.cause))
+    ) {
       // AI-656: an executor limit or sandbox block the executor reported repeats on a retry.
+      // AI-1496: so does a push refused until Andy accepts the App's workflows permission.
       why += "; it isn't retried, since the same refusal would repeat";
     } else if (afterFailure(run) === "retry" && !isProtectedRefusal(run)) {
       // AI-1468: a live check starts as its ticket's build would.
@@ -276,11 +282,13 @@ export abstract class RunWatchdog extends RunSecondRoutes {
     // though the agent may have run; only `platformFailure` means it never did.
     const next = platformFailure
       ? "The platform failed before the agent ran: starting it again won't help until that is fixed"
-      : run.failure?.platform
-        ? `The platform is at fault (${FAILURE_CAUSE_LABEL[run.failure.cause].toLowerCase()}): starting it again won't help until that is fixed`
-        : run.step === "fix"
-          ? "Check the task log, then finish the fix on the PR"
-          : "Check the task log, then start it again";
+      : isWorkflowsRefusal(run)
+        ? workflowsAcceptStep(run.step)
+        : run.failure?.platform
+          ? `The platform is at fault (${FAILURE_CAUSE_LABEL[run.failure.cause].toLowerCase()}): starting it again won't help until that is fixed`
+          : run.step === "fix"
+            ? "Check the task log, then finish the fix on the PR"
+            : "Check the task log, then start it again";
     await this.flagNeedsYou(run, `${why} (${run.id}). ${next}`, stored);
     return "flagged";
   }

@@ -117,7 +117,6 @@ describe("a cancelled platform fix", () => {
     "git push failed (exit 1): ! [remote rejected] HEAD -> b (refusing to allow a GitHub App to create or update workflow)",
     "git push failed (exit 1): remote: error: GH013: Repository rule violations found",
     "git push failed (exit 1): ! [remote rejected] HEAD -> b (protected branch hook declined)",
-    "every change is a workflow file, and the GitHub App hasn't accepted workflows write on this repo",
   ])("GivenAPolicyPublishRefusal_WhenCancelled_ThenNothingStarts: %s", async (why) => {
     // The reason may be cut from the 200-character evidence line: the run's error holds it.
     const error = published(why);
@@ -126,6 +125,19 @@ describe("a cancelled platform fix", () => {
     expect(start).not.toHaveBeenCalled();
     expect((await reload(ticket)).needsYouReason).toMatchObject({ cause: "platform_restart" });
   });
+
+  // AI-1496: a ticket can wait under the old cause, or on a fix Andy asked for.
+  it.each(["executor_limit", "result_rejected"] as const)(
+    "GivenAMissingWorkflowsPermission_WhenCancelled_ThenNothingStarts: %s",
+    async (cause) => {
+      const why = "the GitHub App hasn't accepted workflows write on this repo";
+      const failure = { cause, evidence: why, platform: true };
+      const { ticket, fix } = await waiting(medi, failure, published(why));
+      await cancel(fix);
+      expect(start).not.toHaveBeenCalled();
+      expect((await reload(ticket)).needsYouReason).toMatchObject({ cause: "platform_restart" });
+    },
+  );
 
   it.each([
     published("The change is 23178325 bytes; the cap is 5242880"),

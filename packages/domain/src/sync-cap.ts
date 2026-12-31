@@ -1,5 +1,6 @@
 import type { Run, SyncRunRecord } from "@andy/contracts";
 import { isInFlight, wasDispatched } from "./dispatch-caps";
+import { isWorkflowsRefusal } from "./failure-cause";
 
 /** The daily cap on a PR's updates from main (ADR-0083), and when reaching it needs Andy (AI-1460). */
 
@@ -30,6 +31,23 @@ export function syncsOfPrInLastDay(runs: readonly Run[], pullRequest: string, no
       wasDispatched(r) &&
       now.getTime() - Date.parse(r.createdAt ?? "") < DAY_MS,
   ).length;
+}
+
+/**
+ * AI-1496: whether the PR's updates from main wait because its latest one was refused for the
+ * App's missing workflows permission. Another is refused the same way until Andy accepts it, so
+ * only one a day is tried. `runs` are the ticket's, newest first.
+ */
+export function heldForWorkflowsAccept(
+  runs: readonly Run[],
+  ofPr: (record: SyncRunRecord) => boolean,
+  now: Date,
+): boolean {
+  const latest = runs.find(
+    (r) => r.step === "sync" && !!r.syncRun && ofPr(r.syncRun) && wasDispatched(r),
+  );
+  if (!latest || !isWorkflowsRefusal(latest)) return false;
+  return now.getTime() - Date.parse(latest.endedAt ?? latest.createdAt ?? "") < DAY_MS;
 }
 
 /**

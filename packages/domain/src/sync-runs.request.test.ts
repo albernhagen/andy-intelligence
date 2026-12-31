@@ -1,5 +1,6 @@
 import { InMemoryCodeHost, InMemoryRunStore, InMemoryWorkTracker, type Run } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { needsYouAdvice } from "./needs-you-reason";
 import { RunService, type RunResult } from "./runs";
 import { MAX_SYNC_RUNS_PER_PR_PER_DAY, SyncRuns } from "./sync-runs";
 import { WorkflowExecutor, buildOutput } from "./test-executor";
@@ -12,7 +13,7 @@ const REPO = {
 };
 const sha = (c: string) => c.repeat(40);
 
-/** AI-658: Andy's "Start an update from main" on a ticket flagged `sync_cap`. */
+/** AI-658: Andy's "Start an update from main" on a ticket flagged `sync_cap`; AI-1496's refusals. */
 describe("SyncRuns.requestStart", () => {
   let now: Date;
   let tracker: InMemoryWorkTracker;
@@ -76,6 +77,16 @@ describe("SyncRuns.requestStart", () => {
       commits: { items: [], complete: true },
     });
     return { ticket, build: (await store.get(run.id))! };
+  }
+
+  /** The session PR below, on a ticket in Ready for review, as the dispatcher finds one. */
+  async function sessionPrInReview(n: number) {
+    const ticket = await sessionPr(n);
+    for (const to of ["ready", "in_progress", "ready_for_review"] as const) {
+      const stage = { to, forced: true, reason: null };
+      await tracker.updateTicket(projectId, ticket.id, { stage }, "andy");
+    }
+    return { ticket };
   }
 
   const syncRunsOf = async (ticketId: string) =>
@@ -298,4 +309,40 @@ describe("SyncRuns.requestStart", () => {
   it("GivenNoUpdateStarterIsWired_WhenRunServiceIsAskedForAnUpdate_ThenItIsRefused", async () => {
     await expect(runs.requestUpdate(projectId, "t1", "andy")).rejects.toThrow(/aren't available/);
   });
+
+  it.each(["agent", "session"])(
+    "AI-1496: the %s PR's update refused for the workflows permission is tried once a day",
+    async (kind) => {
+      const { ticket } =
+        kind === "agent" ? await agentPr(40, sha("a")) : await sessionPrInReview(40);
+      host.conflictsWithDefault.add(sha("a"));
+      const refuse = async () => {
+        const [latest] = await syncRunsOf(ticket.id);
+        await reportSync(latest!, {
+          status: "failed",
+          executorError:
+            "The publish job failure: the change was not pushed or no PR was opened (the GitHub App hasn't accepted workflows write: accept it at https://github.com/settings/installations/1).",
+        });
+      };
+      const flagged = async () => (await tracker.getTicket(projectId, ticket.id))!;
+      const tickAfter = async (hours: number) => {
+        now = new Date(now.getTime() + hours * 3_600_000);
+        await sync.defaultBranchMoved(projectId);
+        return (await syncRunsOf(ticket.id)).length;
+      };
+      await sync.defaultBranchMoved(projectId);
+      await refuse();
+
+      expect(needsYouAdvice(await flagged())!.nextStep).toContain("tried again on its own");
+      expect(await tickAfter(0)).toBe(1);
+      expect(await tickAfter(23)).toBe(1);
+      expect(await tickAfter(2)).toBe(2);
+      // The new task replaces the refused one's flag; refused again, it waits another day.
+      expect((await flagged()).needsAttention).toBe(false);
+      await refuse();
+      expect((await flagged()).needsAttention).toBe(true);
+      expect(await tickAfter(23)).toBe(2);
+      expect(await tickAfter(2)).toBe(3);
+    },
+  );
 });

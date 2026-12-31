@@ -133,7 +133,8 @@ const POLICY_REFUSAL =
  */
 export const refusalRepeats = ({ error, failure }: Pick<Run, "error" | "failure">): boolean =>
   failure?.cause === "sandbox_blocked" ||
-  (failure?.cause === "executor_limit" &&
+  // AI-1496: a missing workflows permission is a rejected result, refused the same way.
+  ((failure?.cause === "executor_limit" || failure?.cause === "result_rejected") &&
     POLICY_REFUSAL.test(`${error ?? ""}\n${failure.evidence}`));
 
 /** When the extra fix task runs, as the ticket's comment ends; none is due for the other answers. */

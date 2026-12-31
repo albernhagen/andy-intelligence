@@ -1,6 +1,7 @@
 import type { AutopilotAskReason, Run, RunNeedsYouReason, Ticket } from "@andy/contracts";
 import { AUTOPILOT_LIMITS, type AutopilotContext } from "./autopilot";
 import { isHaltingTicket } from "./critical-blockers";
+import { WORKFLOWS_NOT_ACCEPTED } from "./failure-cause";
 import { MAX_RUN_ATTEMPTS } from "./watchdog";
 import { NO_PULL_REQUEST_ERROR } from "./runs";
 
@@ -77,6 +78,8 @@ export function failedTask(ticket: Ticket): RunNeedsYouReason | null {
   const r = ticket.needsYouReason;
   if (r?.kind !== "task_failed" || r.failure?.platform) return null;
   if (r.step !== "refine" && r.step !== "build") return null;
+  // AI-1496: refused until Andy accepts the App's workflows permission.
+  if (WORKFLOWS_NOT_ACCEPTED.test(r.failure?.evidence ?? "")) return null;
   return r;
 }
 

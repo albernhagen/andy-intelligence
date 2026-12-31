@@ -291,6 +291,22 @@ describe("RunService build runs", () => {
     expect(await runs.listForTicket(projectId, ticket.id)).toHaveLength(1);
   });
 
+  it("AI-1496: a build refused for the workflows permission starts no second build", async () => {
+    const { ticket, run } = await started();
+    await report(run, {
+      status: "failed",
+      output: undefined,
+      executorError:
+        "The publish job failure: the change was not pushed or no PR was opened (every change is a workflow file, and the GitHub App hasn't accepted workflows write on this repo).",
+    });
+    expect(await runs.listForTicket(projectId, ticket.id)).toHaveLength(1);
+    const flagged = (await tracker.getTicket(projectId, ticket.id))!;
+    expect(flagged.needsAttention).toBe(true);
+    expect(needsYouAdvice(flagged)!.nextStep).toContain("Then start the build task again");
+    const said = (await tracker.listEvents(projectId, ticket.id)).map((e) => e.body).join("\n");
+    expect(said).toContain("Accept the GitHub App's workflows permission");
+  });
+
   it("GivenAMalformedResult_WhenReported_ThenTheRunFailsAndTheTicketIsFlagged", async () => {
     const { ticket, run } = await started();
     await report(run, { output: { summary: "x" }, pullRequest: `${REPO.url}/pull/9` });

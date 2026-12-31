@@ -96,9 +96,10 @@ function resolution(root, main, files) {
 }
 
 /** publishSync with `push` intercepted; `after(args, env)` runs after each other git call. */
-function harness(root, env, after = () => {}) {
+function harness(root, env, after = () => {}, grant = {}) {
   const real = gitRunner(root);
   const pushes = [];
+  const grants = [];
   const git = (args, extra = {}) => {
     if (args[0] === "push") {
       pushes.push({ args, env: extra });
@@ -109,8 +110,11 @@ function harness(root, env, after = () => {}) {
     return out;
   };
   const reply = (body) => ({ ok: true, status: 200, json: async () => body, text: async () => "" });
-  const fetch = async (url) =>
-    String(url).includes("/github/token") ? reply({ token: "ghs_secret" }) : reply({ value: "o" });
+  const fetch = async (url, init) => {
+    if (!String(url).includes("/github/token")) return reply({ value: "o" });
+    grants.push(JSON.parse(init.body));
+    return reply({ token: "ghs_secret", ...grant });
+  };
   const outputs = {};
   const lines = [];
   const run = () =>
@@ -133,7 +137,19 @@ function harness(root, env, after = () => {}) {
       emit: (l) => lines.push(l),
       output: (k, v) => (outputs[k] = v),
     });
-  return { pushes, outputs, lines, run };
+  return { pushes, grants, outputs, lines, run };
+}
+
+/** A clean merge where main also added a workflow file after the PR branched off. */
+function repoWithMainWorkflow() {
+  const { root, head, main } = repo({ conflict: false });
+  sh(root, "checkout", "-q", main);
+  write(root, ".github/workflows/ci.yml", "on: push\n");
+  sh(root, "add", "-A");
+  sh(root, "commit", "-q", "-m", "ci on main");
+  const withWorkflow = sh(root, "rev-parse", "HEAD");
+  sh(root, "checkout", "-q", head);
+  return { root, head, main: withWorkflow };
 }
 
 describe("sync publish", () => {
@@ -168,6 +184,33 @@ describe("sync publish", () => {
     const result = await h.run();
     expect(sh(root, "show", `${result.headSha}:a.txt`)).toBe("one\nTWO from the PR\nthree\nfour");
     expect(h.pushes).toHaveLength(1);
+  });
+
+  it("GivenAWorkflowFileComingFromMain_WhenPublished_ThenTheTokenAsksForWorkflowsWrite", async () => {
+    const { root, head, main } = repoWithMainWorkflow();
+    const env = { HEAD_SHA: head, MAIN_SHA: main, MERGE_TREE: mergeTree(root, main) };
+    const h = harness(root, env, undefined, { workflows: true });
+    await h.run();
+    expect(h.grants).toEqual([{ runId: "sync1", workflows: true }]);
+    expect(h.pushes).toHaveLength(1);
+  });
+
+  it("GivenTheAppLacksWorkflowsWrite_WhenMainBringsAWorkflow_ThenItSaysWhereToAcceptAndPushesNothing", async () => {
+    const { root, head, main } = repoWithMainWorkflow();
+    const env = { HEAD_SHA: head, MAIN_SHA: main, MERGE_TREE: mergeTree(root, main) };
+    const acceptUrl = "https://github.com/settings/installations/12345678";
+    const h = harness(root, env, undefined, { workflows: false, acceptUrl });
+    await expect(h.run()).rejects.toThrow(
+      `the GitHub App hasn't accepted workflows write: accept it at ${acceptUrl}`,
+    );
+    expect(h.pushes).toEqual([]);
+  });
+
+  it("GivenNoWorkflowFileComingFromMain_WhenPublished_ThenTheTokenDoesNotAskForWorkflowsWrite", async () => {
+    const { root, head, main } = repo({ conflict: false });
+    const h = harness(root, { HEAD_SHA: head, MAIN_SHA: main, MERGE_TREE: mergeTree(root, main) });
+    await h.run();
+    expect(h.grants).toEqual([{ runId: "sync1" }]);
   });
 
   it("GivenConflictMarkersLeft_WhenPublished_ThenItIsRefusedAndNothingIsPushed", async () => {

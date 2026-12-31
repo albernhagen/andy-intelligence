@@ -83,6 +83,20 @@ const PR_MOVED = /PR was (closed or merged|pushed to) while the fix ran/i;
 export const saysPrMoved = (reason: string) =>
   PR_MOVED.test(reason) || BRANCH_MOVED_PUSH.test(reason);
 
+/**
+ * AI-1496: a publish refusal because the App's installation hasn't accepted workflows write
+ * (ADR-0643, ADR-0744). Andy accepts it on GitHub; no platform fix can.
+ */
+export const WORKFLOWS_NOT_ACCEPTED = /hasn't accepted workflows write/i;
+
+/** AI-1496: whether the run was refused until Andy accepts that permission: a retry repeats it. */
+export function isWorkflowsRefusal(run: Pick<Run, "error" | "failure">): boolean {
+  return (
+    run.failure?.cause === "result_rejected" &&
+    WORKFLOWS_NOT_ACCEPTED.test(`${run.error ?? ""}\n${run.failure.evidence}`)
+  );
+}
+
 /** AI-915: GitHub's own API limit, as GitHub words it. It clears by itself. */
 export const GITHUB_API_LIMIT = /API rate limit exceeded|secondary rate limit/i;
 
@@ -190,6 +204,13 @@ const RULES: readonly {
   {
     cause: "result_rejected",
     pattern: PROTECTED_PATH,
+    trusted: true,
+    ticket: true,
+  },
+  // AI-1496: the App lacks a permission only Andy can accept: a fix ticket can't help.
+  {
+    cause: "result_rejected",
+    pattern: WORKFLOWS_NOT_ACCEPTED,
     trusted: true,
     ticket: true,
   },

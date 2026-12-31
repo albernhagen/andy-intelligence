@@ -36,6 +36,10 @@ export class GitError extends Error {
   constructor(subcommand, status, stderr) {
     super(
       `git ${subcommand} failed (exit ${status ?? "?"}): ${String(stderr ?? "")
+        // AI-1496: a refused push's URL and refs would push GitHub's reason past the 200
+        // characters the ticket keeps.
+        .replace(/^To \S+\n/m, "")
+        .replace(/^( *! \[[^\]\n]*\]) +\S+ -> \S+/gm, "$1")
         .trim()
         .slice(0, 300)}`,
     );
@@ -118,6 +122,19 @@ export async function repoGrant({ env, fetchImpl, emit, workflows = false }) {
     workflows: workflows && granted?.workflows === true,
     acceptUrl: typeof url === "string" && url.startsWith("https://github.com/") ? url : null,
   };
+}
+
+/**
+ * The token of a push that can't leave its workflow files out (a fix's commit, a sync's merge).
+ * With `workflows` it needs workflows write (ADR-0643, ADR-0744): when the App's installation
+ * hasn't accepted it, refused with `refusal(page to accept it on)`.
+ */
+export async function pushToken({ env, fetchImpl, emit, workflows, refusal }) {
+  const grant = await repoGrant({ env, fetchImpl, emit, workflows });
+  if (workflows && !grant.workflows) {
+    throw new PublishRefused([refusal(grant.acceptUrl ?? "the App's installation page")]);
+  }
+  return grant.token;
 }
 
 /**

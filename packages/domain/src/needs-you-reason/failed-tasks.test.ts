@@ -21,6 +21,21 @@ describe("needsYouAdvice for a failed task", () => {
     expect(advice.nextStep).toContain("Leave the protected path out");
   });
 
+  it("AI-1496: a missing workflows permission says to accept it before starting again", () => {
+    const advice = needsYouAdvice({
+      needsAttention: true,
+      needsYouReason: reason({
+        failure: {
+          cause: "result_rejected",
+          evidence: "the GitHub App hasn't accepted workflows write: accept it at https://g…",
+          platform: false,
+        },
+      }),
+    })!;
+    expect(advice.platform).toBe(false);
+    expect(advice.nextStep).toContain("Accept the GitHub App's workflows permission");
+  });
+
   it("GivenATicketAFailedTaskFlagged_WhenAdvised_ThenTheReasonAndARestart", () => {
     const advice = needsYouAdvice({ needsAttention: true, needsYouReason: reason() })!;
     expect(advice).toMatchObject({

@@ -14,7 +14,7 @@ import {
   applyChange,
   json,
   pushRef,
-  repoGrant,
+  pushToken,
   repoToken,
 } from "./executor-publish-git.mjs";
 import { fixRefusals, parseRaw, toolingFiles, workflowChanges } from "./executor-publish-paths.mjs";
@@ -137,21 +137,6 @@ function prFilesOf({ env, git }) {
 }
 
 /**
- * The fix's push token. A changed workflow file (one its PR already changes) needs workflows
- * write (ADR-0643); without it GitHub refuses the push, so the fix stops with the page to accept it.
- */
-async function fixToken({ env, fetchImpl, emit, entries }) {
-  const workflows = workflowChanges(entries).length > 0;
-  const grant = await repoGrant({ env, fetchImpl, emit, workflows });
-  if (workflows && !grant.workflows) {
-    throw new PublishRefused([
-      `the fix changes a workflow file, and the GitHub App hasn't accepted workflows write on this repo: accept it on ${grant.acceptUrl ?? "the App's installation page"}, then run the fix again`,
-    ]);
-  }
-  return grant.token;
-}
-
-/**
  * A fix run's publish (AI-443, ADR-0178). On a build's branch or, since AI-1143 (ADR-0560), a
  * session's PR branch. In the project checkout at the PR head the agent started from, it checks the agent's patch (`fixRefusals`:
  * an owner-merge file only when the PR already changes it; in a scratch index first; an empty
@@ -224,7 +209,15 @@ export async function publishFix({ env, git, fetch: fetchImpl = globalThis.fetch
     "-m",
     `Agent-Run: ${env.RUN_ID}`,
   ]).trim();
-  const token = await fixToken({ env, fetchImpl, emit, entries });
+  // A changed workflow file is one the PR already changes (`fixRefusals`).
+  const token = await pushToken({
+    env,
+    fetchImpl,
+    emit,
+    workflows: workflowChanges(entries).length > 0,
+    refusal: (page) =>
+      `the fix changes a workflow file, and the GitHub App hasn't accepted workflows write on this repo: accept it on ${page}, then run the fix again`,
+  });
   if (replies.length > 0) {
     const body = answersComment({ replies, runId: env.RUN_ID, commit });
     await postAnswers({ env, fetchImpl, token, headSha: env.HEAD_SHA, body });

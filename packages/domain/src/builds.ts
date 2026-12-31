@@ -1,6 +1,6 @@
 import { ALREADY_PRESENT_LINE } from "./already-present";
 import { checkCommandLines } from "./check-commands";
-import { PROTECTED_PATH } from "./failure-cause";
+import { PROTECTED_PATH, WORKFLOWS_NOT_ACCEPTED } from "./failure-cause";
 import { adrLabel } from "./dispatch-conflicts";
 import {
   DEFAULT_CHECK_COMMANDS,
@@ -235,6 +235,19 @@ const packagesAdvice = (previous: PreviousAttempt): string | null =>
     ? "It stopped for packages the repo didn't have. They may be in package.json now, or in go.mod for Go modules: if so, use them; stop for one again only if it is still missing."
     : null;
 
+/** What to do differently after a rejected result, by what was refused. */
+function rejectedAdvice(evidence: string): string {
+  if (PROTECTED_PATH.test(evidence))
+    return "It changed a protected path, which no agent build may change: leave that path out; don't retry the same change.";
+  if (WORKFLOWS_NOT_ACCEPTED.test(evidence))
+    return "Its push needed a GitHub App permission that wasn't accepted, and nothing was wrong with its result: redo the change normally.";
+  if (/publish job cancelled/i.test(evidence))
+    return "Its publish step was cancelled by the platform; nothing was refused and its result was fine: redo the change normally.";
+  if (/git push failed/i.test(evidence))
+    return "Its push was refused by the remote and nothing was wrong with its result: start from the latest default branch and redo the change.";
+  return "Its result didn't match the result schema: return output that matches it exactly.";
+}
+
 /** What to do differently, by the previous attempt's cause (AI-673). */
 function previousAttemptAdvice(previous: PreviousAttempt): string {
   switch (previous.cause) {
@@ -248,13 +261,7 @@ function previousAttemptAdvice(previous: PreviousAttempt): string {
     case "executor_limit":
       return "A command, host or path was refused. The platform may have fixed that since: try the normal path once, and if it is refused again, don't work around it; report it as a blocker.";
     case "result_rejected":
-      if (PROTECTED_PATH.test(previous.evidence ?? ""))
-        return "It changed a protected path, which no agent build may change: leave that path out; don't retry the same change.";
-      if (/publish job cancelled/i.test(previous.evidence ?? ""))
-        return "Its publish step was cancelled by the platform; nothing was refused and its result was fine: redo the change normally.";
-      if (/git push failed/i.test(previous.evidence ?? ""))
-        return "Its push was refused by the remote and nothing was wrong with its result: start from the latest default branch and redo the change.";
-      return "Its result didn't match the result schema: return output that matches it exactly.";
+      return rejectedAdvice(previous.evidence ?? "");
     default:
       return "Find why it failed from what it reported, and do that part differently.";
   }

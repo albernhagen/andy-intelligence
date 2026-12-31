@@ -103,6 +103,22 @@ describe("previousAttempt", () => {
     expect(text).not.toContain("result schema");
   });
 
+  it("AI-1496: after a missing workflows permission the retry redoes the change", () => {
+    const previous = previousAttempt(
+      failed({
+        step: "build",
+        failure: {
+          cause: "result_rejected",
+          evidence: "the GitHub App hasn't accepted workflows write on this repo",
+          platform: false,
+        },
+      }),
+    );
+    const text = previousAttemptLines("build", previous).join("\n");
+    expect(text).toContain("GitHub App permission that wasn't accepted");
+    expect(text).not.toContain("result schema");
+  });
+
   it("AI-1344: a refused push tells the retry to redo the change, not that the schema broke", () => {
     const previous = previousAttempt(
       failed({
