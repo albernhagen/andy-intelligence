@@ -1,16 +1,19 @@
 // Starting a live check task and applying its result (AI-1468, ADR-0733).
 import { notFound, type Project, type Run, type Ticket } from "@andy/contracts";
 import { countsTowardBuildLimit } from "../dispatch-caps";
-import { BuildLimit, DomainError, SlotFull } from "../errors";
+import { BuildLimit, DomainError, GitHubUnanswered, SlotFull } from "../errors";
 import {
+  GITHUB_WAIT_NOTE,
   LIVE_CHECK_RUN,
   LiveCheckUnanswered,
+  MAX_GITHUB_WAIT_MS,
   MAX_LIVE_CHECK_RUNS_PER_TICKET,
   capEvidence,
   criteriaProblem,
   gitHubWait,
   isLiveCheck,
   liveCheckPrompt,
+  type LiveCheckFound,
   type LiveCheckReader,
 } from "../live-check";
 import { applyLiveCheck, sendBackUnanswered, type LiveCheckTickets } from "../live-check-verdict";
@@ -111,11 +114,8 @@ export abstract class RunLiveChecks extends RunStarts {
   ): Promise<string> {
     let missing = criteriaProblem(ticket);
     if (!missing) {
-      const found = await reader.read(ticket, project, repo).catch((err: unknown) => {
-        throw gitHubWait(err, this.now()) ?? err;
-      });
-      const evidence = capEvidence(found);
-      // A log read answers nothing when the limit runs out under it: wait, don't judge without it.
+      const evidence = capEvidence(await this.readEvidence(reader, ticket, project, repo));
+      // The limit may have run out under the reads: wait, don't judge without what they missed.
       this.checkGitHubLimit();
       if (evidence.items.length > 0) return liveCheckPrompt(ticket, repo, evidence);
       missing = evidence.gaps.map((g) => g.text).join("; ") || "nothing it lists could be read";
@@ -129,6 +129,46 @@ export abstract class RunLiveChecks extends RunStarts {
     );
     log("INFO", "live check has nothing to read", { ticket: ticket.key });
     throw new LiveCheckUnanswered(ticket.key, missing);
+  }
+
+  /**
+   * The evidence. While GitHub can't answer, throws the wait; once its reads failed for
+   * `MAX_GITHUB_WAIT_MS`, that is the gap, so the ticket goes back instead of waiting forever.
+   */
+  private async readEvidence(
+    reader: LiveCheckReader,
+    ticket: Ticket,
+    project: Project,
+    repo: string,
+  ): Promise<LiveCheckFound> {
+    try {
+      return await reader.read(ticket, project, repo);
+    } catch (err) {
+      const wait = gitHubWait(err, this.now());
+      if (!(wait instanceof GitHubUnanswered)) throw wait ?? err;
+      if (!(await this.waitedTooLong(ticket))) throw wait;
+      const text = "GitHub kept failing for 6 hours on something this ticket lists";
+      return { items: [], gaps: [{ text }] };
+    }
+  }
+
+  /** Notes on the ticket that its start waits for GitHub, once; true when it waited too long. */
+  private async waitedTooLong(ticket: Ticket): Promise<boolean> {
+    const [events, runs] = await Promise.all([
+      this.tracker.listEvents(ticket.projectId, ticket.id),
+      this.runs.listForTicket(ticket.projectId, ticket.id),
+    ]);
+    // A wait ends when a task started or the ticket moved: an older note isn't this one's.
+    const from = [
+      ...runs.flatMap((r) => r.createdAt ?? []),
+      ...events.filter((e) => e.kind === "stage_changed").map((e) => e.createdAt),
+    ].reduce((a, b) => (a > b ? a : b), "");
+    const note = events.find(
+      (e) => e.actor === "system" && e.body === GITHUB_WAIT_NOTE && e.createdAt >= from,
+    );
+    if (note) return this.now().getTime() - Date.parse(note.createdAt) >= MAX_GITHUB_WAIT_MS;
+    await this.tracker.addComment(ticket.projectId, ticket.id, GITHUB_WAIT_NOTE, "system");
+    return false;
   }
 
   private async checkLiveCheckCap(ticket: Ticket): Promise<void> {

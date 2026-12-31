@@ -220,6 +220,44 @@ describe("GitHubCodeHost", () => {
       expect(await h.workflowRunLog("albernhagen/andy-intelligence", "not-a-run", 100)).toBeNull();
     });
 
+    // AI-1468: a live check waits for a read that failed and names a missing log as a gap.
+    it("GivenALogReadThatFails_WhenRead_ThenItThrowsItsStatusAndOnlyAMissingLogIsNull", async () => {
+      const jobsOf = (id: number) => () =>
+        json(200, { total_count: 1, jobs: [{ id, name: "agent", conclusion: "success" }] });
+      const redirect = (path: string) => () =>
+        new Response(null, { status: 302, headers: { location: `https://logs.example${path}` } });
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/actions/runs/60/jobs`]: () => json(503, { message: "down" }),
+        [`GET ${R}/actions/runs/61/jobs`]: jobsOf(1),
+        [`GET ${R}/actions/jobs/1/logs`]: () => json(502, { message: "down" }),
+        [`GET ${R}/actions/runs/62/jobs`]: jobsOf(2),
+        [`GET ${R}/actions/jobs/2/logs`]: redirect("/down"),
+        "GET /down": () => new Response("busy", { status: 503 }),
+        [`GET ${R}/actions/runs/63/jobs`]: jobsOf(3),
+        [`GET ${R}/actions/jobs/3/logs`]: redirect("/timeout"),
+        "GET /timeout": () => {
+          throw new DOMException("timed out", "TimeoutError");
+        },
+        [`GET ${R}/actions/runs/64/jobs`]: jobsOf(4),
+        [`GET ${R}/actions/jobs/4/logs`]: () => json(410, { message: "expired" }),
+        [`GET ${R}/actions/runs/65/jobs`]: jobsOf(5),
+        [`GET ${R}/actions/jobs/5/logs`]: redirect("/gone"),
+        "GET /gone": () => new Response("no such blob", { status: 404 }),
+        [`GET ${R}/check-runs/1`]: () => json(200, { output: { title: "red", summary: null } }),
+      });
+      const h = host(fetch);
+      const read = (id: string) => h.workflowRunLog("albernhagen/andy-intelligence", id, 100);
+      await expect(read("60")).rejects.toMatchObject({ status: 503 });
+      await expect(read("61")).rejects.toMatchObject({ status: 502 });
+      await expect(read("62")).rejects.toMatchObject({ status: 503 });
+      await expect(read("63")).rejects.toMatchObject({ status: 500 });
+      expect(await read("64")).toBeNull();
+      expect(await read("65")).toBeNull();
+      // A check's log still falls back to the check's own summary.
+      expect(await h.checkLog("albernhagen/andy-intelligence", 1, 100)).toBe("red");
+    });
+
     // AI-1468: a job of the called executor workflow is listed under the calling job's name.
     it("GivenAJobsName_WhenItsRunsLogIsRead_ThenThatJobsLogReturnsAndNoOther", async () => {
       const jobs = [

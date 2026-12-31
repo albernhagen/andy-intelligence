@@ -101,8 +101,41 @@ function fitted(
 /** A long text with its cut said, so its end doesn't read as all there was. */
 const clip = (text: string, max: number) =>
   text.length > max ? `${text.slice(0, max)}… (cut)` : text;
+/** Read from a log's end before its step inputs are dropped: they can be most of it. */
+const LOG_READ_CHARS = 200_000;
+/** The time GitHub starts each log line with. */
+const LOG_TIME = /^\uFEFF?\d{4}-\d\d-\d\dT[\d:.]+Z /;
+
+/**
+ * A log without what GitHub prints before each step runs: its script, `with:` and `env:`, from
+ * `##[group]Run …` to `##[endgroup]`. The executor hands an agent's whole report from step to step
+ * in `env:`, so there an agent's claim would read as something that happened. A log whose start
+ * was cut inside a group loses that part too, since the group's name is gone.
+ */
+function withoutStepInputs(log: string): string {
+  const kept: string[] = [];
+  let inputs = false;
+  let anyGroup = false;
+  for (const line of log.replace(/\r\n?/g, "\n").split("\n")) {
+    const text = line.replace(LOG_TIME, "").trimEnd();
+    if (text === "##[endgroup]") {
+      if (!anyGroup) kept.length = 0;
+      else if (!inputs) kept.push(line);
+      inputs = false;
+      anyGroup = true;
+    } else if (!inputs) {
+      kept.push(line);
+      if (text.startsWith("##[group]")) {
+        inputs = text.startsWith("##[group]Run ");
+        anyGroup = true;
+      }
+    }
+  }
+  return kept.join("\n");
+}
 /** A log's end is what settles a check, so a long one loses its start. */
-const logEnd = (text: string) => runLogTail(text).slice(-LIVE_CHECK_LIMITS.itemChars);
+const logEnd = (text: string) =>
+  runLogTail(withoutStepInputs(text)).slice(-LIVE_CHECK_LIMITS.itemChars);
 
 /** Records first, then logs, then agents' own words, so the prompt's cap drops the weakest first. */
 const weight = (item: Item) => (item.claim ? 2 : item.source.includes(LOG_OF) ? 1 : 0);
@@ -381,7 +414,7 @@ async function readPullRequest(
 /**
  * The end of one workflow run's log as an item: `job`'s, or without one the first failed job's,
  * else the last job's. Its source names the job, so a line missing from it proves nothing about
- * another job. None: the gap says so.
+ * another job. None: the gap says so; one GitHub can't answer for now throws.
  */
 async function readLog(
   reading: Reading,
@@ -396,12 +429,18 @@ async function readLog(
     return [];
   }
   reading.logsLeft -= 1;
-  const log = await reading.host.workflowRunLog(repo, runId, LIVE_CHECK_LIMITS.itemChars, job);
-  if (!log) {
+  const log = await reading.host
+    .workflowRunLog(repo, runId, LOG_READ_CHARS, job)
+    .catch((err: unknown) => {
+      throwIfPassing(err);
+      return null;
+    });
+  const text = logEnd(log ?? "");
+  if (text.trim() === "") {
     reading.gaps.push({ text: `${of.source}: no log to read (${which})` });
     return [];
   }
-  return [{ source: `${of.source}${LOG_OF}${which}`, link: of.link, text: logEnd(log) }];
+  return [{ source: `${of.source}${LOG_OF}${which}`, link: of.link, text }];
 }
 
 async function readWorkflowRun(

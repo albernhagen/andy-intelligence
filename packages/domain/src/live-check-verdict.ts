@@ -79,6 +79,11 @@ async function filedBugs(tracker: VerdictTracker, ticket: Ticket): Promise<Ticke
 
 const isClosed = (t: Ticket) => t.stage === "done" || t.stage === "cancelled" || t.archived;
 
+/** Whether `bug` was filed for this criterion: in its criteria, or in its text if those were edited. */
+const lists = (bug: Ticket, c: JudgedCriterion) =>
+  bug.acceptanceCriteria.some((own) => oneLine(own) === oneLine(c.text)) ||
+  bug.body.includes(`- **Wrong:** ${oneLine(c.text)}. `);
+
 /**
  * Wrong again though the bug it filed is closed: what it reads may be from before the fix (a PR
  * that merged without the commit stays that way), and another bug would repeat the first. Refine
@@ -147,7 +152,11 @@ export async function sendBackUnanswered(
   );
 }
 
-/** A wrong result: the ticket waits for its one bug, or goes to refine once that is closed. */
+/**
+ * A wrong result. Criteria no earlier bug of this ticket lists get one bug, which it waits for;
+ * without any, it waits for the open bugs that list the wrong ones, or goes to refine once those
+ * are closed.
+ */
 async function applyWrong(
   tracker: VerdictTracker,
   ticket: Ticket,
@@ -156,35 +165,44 @@ async function applyWrong(
   now: Date,
 ): Promise<string> {
   const filed = await filedBugs(tracker, ticket);
-  const closed = filed.at(-1);
-  const open = filed.find((t) => !isClosed(t));
+  const fresh = wrong.filter((c) => !filed.some((bug) => lists(bug, c)));
+  const known = filed.filter((bug) => wrong.some((c) => lists(bug, c)));
+  const open = known.filter((t) => !isClosed(t));
+  const closed = known.at(-1);
   const linkTo = (t: Ticket) => `[${t.key}](${ticketHref(t.projectId, t.key)})`;
-  if (closed && !open) {
+  if (closed && open.length === 0 && fresh.length === 0) {
     await sendToRefine(tracker, ticket, closed, now);
     return `Live check: wrong again, though ${linkTo(closed)} is closed. No second bug was filed: the ticket is in Up next, for refine to list newer evidence.`;
   }
-  const bug =
-    open ??
-    (await tracker.createTicket(ticket.projectId, liveCheckBug(ticket, runId, wrong), "system"));
-  const stage = { to: "ready" as const, forced: false, reason: `Live check: see ${bug.key}` };
+  const bugs = [...open];
+  if (fresh.length > 0) {
+    const bug = liveCheckBug(ticket, runId, fresh);
+    bugs.push(await tracker.createTicket(ticket.projectId, bug, "system"));
+  }
+  const keys = bugs.map((b) => b.key);
+  const stage = {
+    to: "ready" as const,
+    forced: false,
+    reason: `Live check: see ${keys.join(", ")}`,
+  };
   await tracker.updateTicket(
     ticket.projectId,
     ticket.id,
     {
-      fields: { blockedBy: [...new Set([...ticket.blockedBy, bug.key])] },
+      fields: { blockedBy: [...new Set([...ticket.blockedBy, ...keys])] },
       ...(ticket.stage === "in_progress" ? { stage } : {}),
     },
     "system",
   );
-  return `Live check: wrong. Filed ${linkTo(bug)}; this ticket waits for it, then runs again.`;
+  return `Live check: wrong. Filed ${bugs.map(linkTo).join(", ")}; this ticket waits for that, then runs again.`;
 }
 
 /**
  * Applies a live check's result (AI-1468). Wrong: one bug ticket, which blocks this one, so the
- * check runs again after the fix; wrong again after that: refine, never a second bug. Every
- * criterion proved: Done. Anything else: back to Ideas with what is missing. The summary is the
- * ticket's comment and stays on the ticket. Safe to replay: a ticket that already moved on is left
- * alone, and a bug already filed is reused.
+ * check runs again after the fix. The same criterion wrong again after that: refine, never a second
+ * bug for it. Every criterion proved: Done. Anything else: back to Ideas with what is missing. The
+ * summary is the ticket's comment and stays on the ticket. Safe to replay: a ticket that already
+ * moved on is left alone, and a bug already filed is reused.
  */
 export async function applyLiveCheck(
   tracker: VerdictTracker,

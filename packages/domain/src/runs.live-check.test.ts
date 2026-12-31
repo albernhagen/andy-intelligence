@@ -11,7 +11,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BuildDispatcher } from "./build-dispatch";
 import { GitHubLimited, GitHubUnanswered } from "./errors";
 import {
+  GITHUB_WAIT_NOTE,
   LiveCheckUnanswered,
+  MAX_GITHUB_WAIT_MS,
   MAX_LIVE_CHECK_RUNS_PER_TICKET,
   type LiveCheckFound,
 } from "./live-check";
@@ -232,6 +234,47 @@ describe("live check tasks", () => {
       },
     );
 
+    it("WhenAnotherCriterionIsWrongNow_ThenItGetsItsOwnBugAndTheTicketWaitsForIt", async () => {
+      const ticket = await liveTicket();
+      await report((await dispatcher.next(projectId))!, ["wrong", "proved"]);
+      const bugs = async () =>
+        (await tracker.listTickets(projectId)).filter((t) => t.type === "bug");
+      const [first] = await bugs();
+      const done = { stage: { to: "done" as const, forced: true, reason: null } };
+      await tracker.updateTicket(projectId, first!.id, done, "andy");
+      const again = (await dispatcher.next(projectId))!;
+      // The first is wrong again too: only the new one gets a bug.
+      await report(again, ["wrong", "wrong"]);
+      await report(again, ["wrong", "wrong"]); // a replayed report
+
+      const second = (await bugs()).filter((b) => b.id !== first!.id);
+      expect(second.map((b) => b.acceptanceCriteria)).toEqual([["The PR has one commit"]]);
+      const after = await get(ticket.id);
+      expect(after).toMatchObject({ stage: "ready", needsAttention: false });
+      expect(after.blockedBy).toContain(second[0]!.key);
+    });
+
+    it("WhenTheBugsCriteriaWereRewritten_ThenItsTextStillShowsWhatItWasFiledFor", async () => {
+      const ticket = await liveTicket();
+      const run = (await dispatcher.next(projectId))!;
+      const wrong = (n: number) => ({
+        n,
+        result: "wrong",
+        source: "E1",
+        quote: LINE,
+        missing: null,
+      });
+      const output = { summary: "Wrong.", criteria: [wrong(1), wrong(2)] };
+      await applyLiveCheck(tracker, service, run, output, now());
+      const bugs = async () =>
+        (await tracker.listTickets(projectId)).filter((t) => t.type === "bug");
+      const rewritten = { fields: { acceptanceCriteria: ["WHEN it pushes, it SHALL land"] } };
+      await tracker.updateTicket(projectId, (await bugs())[0]!.id, rewritten, "andy");
+      await applyLiveCheck(tracker, service, run, output, now());
+      expect(await bugs()).toHaveLength(1);
+      expect((await get(ticket.id)).blockedBy).toEqual([(await bugs())[0]!.key]);
+    });
+
     it("WhenAutoRefineIsOff_ThenAndyIsAsked", async () => {
       await tracker.updateProject(projectId, { autoRefine: false });
       const { after, bugs } = await wrongTwice("done");
@@ -277,6 +320,29 @@ describe("live check tasks", () => {
       expect((await get(ticket.id)).queuedStep).toBe("build");
       unreadable = null;
       expect(await runs.startQueued(projectId)).toMatchObject({ step: "live-check" });
+    });
+
+    it("WhenItKeepsFailing_ThenTheTicketSaysItWaitsOnceAndGoesBackAfterSixHours", async () => {
+      const ticket = await liveTicket();
+      unreadable = Object.assign(new Error("HTTP 502"), { status: 502 });
+      await dispatcher.next(projectId);
+      ms += MAX_GITHUB_WAIT_MS / 2;
+      await dispatcher.next(projectId);
+      await waits(ticket);
+      expect((await comments(ticket.id)).filter((c) => c === GITHUB_WAIT_NOTE)).toHaveLength(1);
+
+      ms += MAX_GITHUB_WAIT_MS / 2;
+      await dispatcher.next(projectId);
+      const after = await get(ticket.id);
+      expect(after).toMatchObject({ stage: "backlog", needsAttention: false });
+      expect(after.sentBackReason).toContain("GitHub kept failing for 6 hours");
+      expect(await store.listForTicket(projectId, ticket.id)).toEqual([]);
+
+      // Moved back to Ready, it waits anew: the old note doesn't count.
+      const ready = { stage: { to: "ready" as const, forced: true, reason: null } };
+      await tracker.updateTicket(projectId, ticket.id, ready, "andy");
+      await dispatcher.next(projectId);
+      expect((await get(ticket.id)).stage).toBe("ready");
     });
 
     it("WhenAFailedTaskIsRetried_ThenTheRetryWaitsAndNothingIsFlagged", async () => {

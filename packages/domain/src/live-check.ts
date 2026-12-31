@@ -34,6 +34,15 @@ export class LiveCheckUnanswered extends DomainError {
 
 /** How long a start waits when GitHub fails for the moment. */
 const GITHUB_RETRY_MS = 5 * 60_000;
+/**
+ * How long one ticket's starts wait for a GitHub read that keeps failing before it counts as
+ * missing evidence: longer than an outage usually lasts, so a read that never works isn't retried
+ * forever.
+ */
+export const MAX_GITHUB_WAIT_MS = 6 * 60 * 60_000;
+/** Said on the ticket once per wait; its time is when the wait began. */
+export const GITHUB_WAIT_NOTE =
+  "Live check waits: GitHub failed to answer a read. The start is tried again every few minutes; after 6 hours the ticket goes back to Ideas.";
 
 /**
  * The wait `err` asks for when GitHub can't answer for now: its limit is used up, or it failed (a

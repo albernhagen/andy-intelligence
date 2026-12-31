@@ -262,6 +262,69 @@ describe("liveCheckReader", () => {
       expect(items.slice(1, 3).map((i) => i.text)).toEqual(["all fine", "publish: refused"]);
     });
 
+    const at = (lines: string[]) => lines.map((l) => `2026-12-31T08:00:00.1234567Z ${l}`);
+    const step = (name: string, words: string) => [
+      `##[group]Run ${name}`,
+      "shell: /usr/bin/bash -e {0}",
+      "env:",
+      `  REPORT: {"status":"succeeded","summary":"${words}"}`,
+      "##[endgroup]",
+    ];
+
+    it("GivenALogThatPrintsTheAgentsReport_WhenRead_ThenOnlyWhatTheStepsPrintedIsInIt", async () => {
+      const source = await tracker.createTicket(ai.id, { title: "The fix" }, "andy");
+      const run = await ended(source.id, "57", "succeeded");
+      const log = [
+        // The start of the log was cut inside a step's env.
+        '  REPORT: {"summary":"I pushed fffffff"}',
+        ...at([
+          "##[endgroup]",
+          "remote: push refused",
+          ...step("node settle.mjs", "I pushed fffffff"),
+          "##[group]Checks",
+          "3 passed",
+          "##[endgroup]",
+          "nothing pushed",
+        ]),
+      ];
+      host.runLogs.logs.set("57/agent", log.join("\r\n"));
+      const { items } = await read(ai, "", [{ kind: "agent_task", project: "AI", id: run.id }]);
+      const text = items.find((i) => i.source.includes("end of its"))!.text;
+      expect(text).not.toContain("fffffff");
+      expect(text.replace(/^\S+Z /gm, "").split("\n")).toEqual([
+        "remote: push refused",
+        "##[group]Run node settle.mjs",
+        "##[group]Checks",
+        "3 passed",
+        "##[endgroup]",
+        "nothing pushed",
+      ]);
+    });
+
+    it("GivenAReportLongerThanAnItem_WhenRead_ThenTheLinesBeforeItStillCome", async () => {
+      const source = await tracker.createTicket(ai.id, { title: "The fix" }, "andy");
+      const run = await ended(source.id, "58", "succeeded");
+      const long = "x".repeat(3 * LIVE_CHECK_LIMITS.itemChars);
+      host.runLogs.logs.set(
+        "58/agent",
+        at(["remote: push refused", ...step("node settle.mjs", long)]).join("\n"),
+      );
+      const { items } = await read(ai, "", [{ kind: "agent_task", project: "AI", id: run.id }]);
+      expect(items[1]!.text).toContain("remote: push refused");
+    });
+
+    it("GivenTheLogReadFails_WhenRead_ThenAnOutageThrowsAndARefusalIsAGap", async () => {
+      const source = await tracker.createTicket(ai.id, { title: "The fix" }, "andy");
+      const run = await ended(source.id, "59", "succeeded");
+      const reads: LiveCheckRead[] = [{ kind: "agent_task", project: "AI", id: run.id }];
+      const failing = vi.spyOn(host, "workflowRunLog").mockRejectedValue(httpError(503));
+      await expect(read(ai, "", reads)).rejects.toMatchObject({ status: 503 });
+      failing.mockRejectedValue(httpError(403));
+      const { items, gaps } = await read(ai, "", reads);
+      expect(items[0]!.source).toBe(`AI agent task ${run.id}`);
+      expect(gaps[0]!.text).toContain("no log to read (`agent` job's log)");
+    });
+
     it("GivenMoreLogsThanThePromptHolds_WhenRead_ThenTheRestAreNamedAndNotFetched", async () => {
       const reads: LiveCheckRead[] = [];
       for (let t = 0; t < 3; t += 1) {
