@@ -19,7 +19,7 @@ export interface FixTarget {
    * AI-1365: the update-from-main task whose checks failed after merging main; the failures are
    * its check output, and the merge wasn't pushed. Absent: the PR's own checks failed.
    */
-  afterSync?: string | null;
+  afterSync?: string | null | undefined;
   /** AI-1391: the fix task on this head that pushed nothing, when this is its one retry. */
   afterNoPush?: string | null;
 }

@@ -69,6 +69,21 @@ function curable(end: FixEnd, pushFailed: boolean, reason: string): boolean {
   return failure.cause === "result_rejected" || failure.cause === "unknown";
 }
 
+/** Failures of the work, not of the platform or the account: a stronger model may do better. */
+const MODEL_CAUSES = new Set<RunFailure["cause"]>(["checks_failed", "turn_limit", "timeout"]);
+
+/**
+ * AI-1507: whether a stronger model could end this differently, where the same one wouldn't
+ * (`curable`): the agent gave up, its change failed the project's checks, or it ran out of turns
+ * or time. The caller checks that the PR's next fix task does run on another model.
+ */
+export function strongerModelMayCure(end: FixEnd, noPush: FixNoPush): boolean {
+  if (noPush.retry || end.record.afterSync || PROTECTED_PATH.test(noPush.reason)) return false;
+  const { failure, record } = end;
+  if (!failure) return record.outcome === "not_fixed";
+  return !failure.platform && MODEL_CAUSES.has(failure.cause);
+}
+
 /** Why the executor didn't push the change there was; null when there was none to push. */
 function refusalOf({ record, executorError, error }: FixEnd): string | null {
   if (executorError?.trim()) return executorError.trim();

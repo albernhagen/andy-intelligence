@@ -1,4 +1,5 @@
 import { generateKeyPairSync } from "node:crypto";
+import { Octokit } from "@octokit/core";
 import { describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_SECONDARY_WAIT_MS,
@@ -8,6 +9,8 @@ import {
   MAX_ETAG_ENTRIES,
   MAX_LIMITED_MS,
   limitedUntil,
+  watchCalls,
+  type CallWatch,
   type GitHubCall,
 } from "./api-limit";
 import { GitHubCodeHost } from "./code-host";
@@ -177,6 +180,154 @@ describe("GitHubCodeHost limit (AI-917)", () => {
     const first = await t.host.getWorkflowRun(REPO, "7");
     if (first) first.name = "changed";
     expect((await t.host.getWorkflowRun(REPO, "7"))?.name).toBe("CI");
+  });
+});
+
+describe("what a stored ETag cache would save (AI-1513)", () => {
+  const PULLS = "GET /repos/{owner}/{repo}/pulls";
+  const owner = { owner: "albernhagen", repo: "andy-intelligence" };
+
+  /** Clients as the code host makes them: one per installation token, sharing one cache. */
+  function tokens(answer: Route) {
+    const calls: GitHubCall[] = [];
+    const watch: CallWatch = {
+      limit: new GitHubApiLimit(),
+      etags: new EtagCache(),
+      onCall: (c) => calls.push(c),
+    };
+    const fetch = fakeGitHub({ "GET /repos/albernhagen/andy-intelligence/pulls": answer });
+    const client = (mark: string) => {
+      const c = new Octokit({ request: { fetch } });
+      watchCalls(c, 42, watch, mark);
+      return c;
+    };
+    return { calls, client };
+  }
+
+  it("GivenNothingInMemory_WhenAHotReadIsAnswered_ThenOnlyTheFirstCountsAsCold", async () => {
+    const t = tokens((init) =>
+      new Headers(init?.headers).get("if-none-match")
+        ? json(304, null)
+        : json(200, [], { etag: '"v1"' }),
+    );
+    const first = t.client("a");
+
+    await first.request(PULLS, owner);
+    await first.request(PULLS, owner);
+
+    expect(t.calls.map((c) => [c.status, c.coldRead, c.oldToken])).toEqual([
+      [200, true, false],
+      [304, false, false],
+    ]);
+  });
+
+  it("GivenAnEtagFromAnEarlierToken_WhenGitHubAnswers304_ThenItCountsOncePerToken", async () => {
+    const t = tokens((init) =>
+      new Headers(init?.headers).get("if-none-match")
+        ? json(304, null)
+        : json(200, [], { etag: '"v1"' }),
+    );
+    await t.client("a").request(PULLS, owner);
+    const second = t.client("b");
+
+    await second.request(PULLS, owner);
+    await second.request(PULLS, owner);
+
+    expect(t.calls.map((c) => [c.status, c.oldToken])).toEqual([
+      [200, false],
+      [304, true],
+      [304, false],
+    ]);
+  });
+
+  it("GivenAnEtagFromAnEarlierToken_WhenGitHubSendsTheBodyAgain_ThenItIsNotColdButIsOldToken", async () => {
+    const t = tokens(() => json(200, [], { etag: '"v2"' }));
+    await t.client("a").request(PULLS, owner);
+
+    await t.client("b").request(PULLS, owner);
+
+    expect(t.calls[1]).toMatchObject({ status: 200, coldRead: false, oldToken: true });
+  });
+
+  it.each([
+    ["too big", () => json(200, ["x".repeat(130_000)], { etag: '"v2"' })],
+    ["without an ETag", () => json(200, ["x"])],
+  ])(
+    "GivenAKeptAnswer_WhenTheNextOneIsNotKept_%s_ThenItsOldEtagIsNotAskedOrCountedAgain",
+    async (_, notKept) => {
+      const asked: (string | null)[] = [];
+      const t = tokens((init) => {
+        asked.push(new Headers(init?.headers).get("if-none-match"));
+        return asked.length === 1 ? json(200, [], { etag: '"v1"' }) : notKept();
+      });
+      await t.client("a").request(PULLS, owner);
+      const second = t.client("b");
+
+      await second.request(PULLS, owner);
+      await second.request(PULLS, owner);
+
+      expect(asked).toEqual([null, '"v1"', null]);
+      expect(t.calls.map((c) => [c.coldRead, c.oldToken])).toEqual([
+        [true, false],
+        [false, true],
+        [false, false],
+      ]);
+    },
+  );
+
+  it.each([404, 500])(
+    "GivenAnEtagFromAnEarlierToken_WhenTheReadFailsWith%i_ThenItIsNotCountedAsOldToken",
+    async (status) => {
+      let reads = 0;
+      const t = tokens(() => (reads++ ? json(status, {}) : json(200, [], { etag: '"v1"' })));
+      await t.client("a").request(PULLS, owner);
+
+      await expect(t.client("b").request(PULLS, owner)).rejects.toMatchObject({ status });
+
+      expect(t.calls.at(-1)).toMatchObject({ status, oldToken: false });
+    },
+  );
+
+  it("GivenTheCodeHost_WhenAPrsFilesAreReadUnderANewToken_ThenTheFirstIsColdAndTheNextOldToken", async () => {
+    let grants = 0;
+    let tokenCount = 0;
+    const t = setup({
+      // A changed grant makes the code host mint another token once the installation is re-read.
+      "GET /repos/albernhagen/andy-intelligence/installation": () =>
+        json(200, {
+          id: 42,
+          permissions: grants++ ? { contents: "read" } : { contents: "write" },
+        }),
+      "POST /app/installations/42/access_tokens": () =>
+        json(201, {
+          token: `ghs_${++tokenCount}`,
+          expires_at: `2099-01-01T0${tokenCount}:00:00Z`,
+          permissions: {},
+          repository_selection: "selected",
+        }),
+      "GET /repos/albernhagen/andy-intelligence/pulls/7/files": (init) =>
+        new Headers(init?.headers).get("if-none-match")
+          ? json(304, null)
+          : json(200, [], { etag: '"v1"' }),
+    });
+
+    await t.host.listChangedFiles(REPO, 7);
+    t.advance(24 * 60 * 60_000);
+    await t.host.listChangedFiles(REPO, 7);
+
+    const reads = t.calls.filter((c) => c.route.endsWith("/files"));
+    expect(reads.map((c) => [c.status, c.coldRead, c.oldToken])).toEqual([
+      [200, true, false],
+      [304, false, true],
+    ]);
+  });
+
+  it("GivenAReadOutsideTheHotPaths_WhenItIsTheFirst_ThenItIsNotCold", async () => {
+    const t = setup({ [RUN_PATH]: () => json(200, RUN, { etag: '"v1"' }) });
+
+    await t.host.getWorkflowRun(REPO, "7");
+
+    expect(t.calls.at(-1)).toMatchObject({ status: 200, coldRead: false });
   });
 });
 
