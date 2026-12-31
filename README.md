@@ -9,7 +9,7 @@ What is built on `main` now. Target design: [ARCHITECTURE.md](docs/architecture/
 ```
  Browser UI ─┐                                   ┌─ Firestore (tickets, questions, history, runs, OAuth grants, webhook events)
              ├─▶ Cloud Run: control-plane ───────┤
- Claude (MCP)┤   API + /mcp + OAuth + SPA        ├─ Cloud Tasks queue (run-watchdog: one check per run at its deadline)
+ Claude (MCP)┤   API + /mcp + OAuth + SPA        ├─ Cloud Tasks queue (run-watchdog: checks each run's start and deadline)
  GitHub App ─┘   + /webhooks/github                ├─ Secret Manager (GitHub App key, webhook secret, Resend, VAPID keys)
                                                    └─ Resend (Needs-you email; off until configured)
  GitHub PRs ──▶ CI checks + review agents (GitHub Actions)
@@ -77,7 +77,7 @@ Strict lint (AI-497): `eslint.preset.js` (type-aware rules, layer boundaries, im
 
 Security checks on PRs, the project baseline and running locally: [`docs/develop-checks.md`](docs/develop-checks.md).
 
-Run watchdog (M1.6b: Claude Code executor: watchdog + retry): on when `PUBLIC_URL`, `WATCHDOG_QUEUE` (Cloud Tasks queue name, `projects/…/queues/run-watchdog`) and `WATCHDOG_INVOKER_EMAIL` (the `tasks-invoker` service account) are set; Terraform sets them. Off locally: no deadline check.
+Run watchdog (M1.6b: Claude Code executor: watchdog + retry): on when `PUBLIC_URL`, `WATCHDOG_QUEUE` (Cloud Tasks queue name, `projects/…/queues/run-watchdog`) and `WATCHDOG_INVOKER_EMAIL` (the `tasks-invoker` service account) are set; Terraform sets them. Off locally: no deadline check, no restart of a job GitHub never starts.
 
 Needs-you email (AI-77): on when `RESEND_API_KEY`, `EMAIL_FROM` and `EMAIL_TO` are set (Terraform, with `email_enabled`); else off, logged once. Flushes and the daily digest (AI-558) ride the `run-watchdog` queue. Setup: [`docs/runbooks/email-notifications.md`](docs/runbooks/email-notifications.md).
 

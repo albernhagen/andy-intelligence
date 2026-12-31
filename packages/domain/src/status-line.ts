@@ -22,8 +22,10 @@ import { sizeHoldText } from "./auto-build-size";
 import { deniedHold } from "./protected-route";
 import { epicOf } from "./overrides";
 import { needsYouAdvice, adviceLine } from "./needs-you-reason";
+import { WAITING_FOR_RUNNER, waitsForRunner } from "./watchdog";
 import { NOT_VERIFIED_WORDS } from "./verify-skip";
 import { QUEUED_TEXT } from "./runs/shared";
+import { MAX_SYNC_RUNS_PER_PR_PER_DAY } from "./sync-cap";
 
 /** The story panel's first line (ADR-0059): where the ticket is and what it waits for. */
 export type StatusTone = "default" | "attention" | "running" | "success" | "danger";
@@ -210,7 +212,7 @@ const waits = (why: string | null | undefined) => (why ? `update from main waits
 /** Plain words for why a wanted sync waits (status line, digest). */
 export const SYNC_WAIT_WORDS: Record<SyncWaitReason, string> = {
   builds_off: "builds are off, so no update-from-main tasks",
-  daily_cap: "3 updates from main in 24 hours",
+  daily_cap: `${MAX_SYNC_RUNS_PER_PR_PER_DAY} updates from main in 24 hours`,
   global_cap: "the global cap is reached",
   paused: "auto-build is paused",
   pr_cap: "not checked yet (more open PRs than one check covers); next in line",
@@ -318,13 +320,19 @@ const RUN_VERBS: Record<RunStep, string> = {
   verify: "Checking the deploy",
 };
 
-/** "Refining · 3 min" while running; "Refine queued · 2 hours" before it starts (`durationText`). */
+/**
+ * "Refining · 3 min" while running; "Refine queued · 2 hours" before it starts (`durationText`);
+ * "Refine waiting for a GitHub runner · 12 min" while its job is queued on GitHub (AI-1495).
+ */
 export function runLabel(run: NonNullable<TicketSummary["run"]>, now: number): string {
-  const since = run.startedAt ?? run.createdAt;
+  const waits = waitsForRunner(run);
+  const since = (waits ? run.runnerWaitSince : run.startedAt) ?? run.createdAt;
   const min = since ? Math.max(0, Math.floor((now - Date.parse(since)) / 60_000)) : null;
-  const what =
-    run.status === "queued"
-      ? `${run.step[0]!.toUpperCase()}${run.step.slice(1)} queued`
+  const step = `${run.step[0]!.toUpperCase()}${run.step.slice(1)}`;
+  const what = waits
+    ? `${step} ${WAITING_FOR_RUNNER}`
+    : run.status === "queued"
+      ? `${step} queued`
       : RUN_VERBS[run.step];
   return min === null ? what : `${what} · ${durationText(min)}`;
 }

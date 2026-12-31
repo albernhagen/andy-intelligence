@@ -19,6 +19,8 @@ import { leaseBlocks } from "./file-leases";
 import { MilestoneHolds, milestoneOrderOf, type MilestoneReader } from "./milestone-holds";
 import { nextUp, type DispatchFactsReader } from "./next-up";
 import { ProjectTickets } from "./ticket-snapshots";
+import { WAITING_FOR_RUNNER, waitsForRunner } from "./watchdog";
+import { stepNoun } from "./workflow-ticket";
 
 /**
  * The In flight view (AI-902): everything moving in a project that isn't waiting on Andy. One
@@ -49,6 +51,12 @@ const PR_TASK_WORDS: Partial<Record<Run["step"], Record<InFlightRun["status"], s
   sync: { running: "updating from main", queued: "update from main queued" },
 };
 
+function prTaskWords(run: InFlightRun): string | undefined {
+  // AI-1495: queued on GitHub, so nothing works on the PR yet.
+  if (waitsForRunner(run)) return `${stepNoun(run.step)} ${WAITING_FOR_RUNNER}`;
+  return PR_TASK_WORDS[run.step]?.[run.status];
+}
+
 /**
  * Each in-review PR with its row line: while a fix or an update from main runs on its ticket,
  * that task's words (with what it fixes), else what the PR waits on.
@@ -60,8 +68,9 @@ export function inFlightPrs(
 ): InFlightPr[] {
   return waits.map((w) => {
     const run = tasks.find((t) => t.ticketKey === w.ticketKey && PR_TASK_WORDS[t.step]);
-    const words = run ? PR_TASK_WORDS[run.step]?.[run.status] : undefined;
-    const task = run ? { runId: run.runId, step: run.step, status: run.status } : null;
+    const words = run ? prTaskWords(run) : undefined;
+    const status = run && waitsForRunner(run) ? "queued" : run?.status;
+    const task = run && status ? { runId: run.runId, step: run.step, status } : null;
     // A fix says what it fixes when the PR's wait names it (checks failed, a review finding).
     const fixing =
       run?.step === "fix" && (w.kind === "checks_failed" || w.kind === "review_finding")

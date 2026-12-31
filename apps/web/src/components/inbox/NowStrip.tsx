@@ -77,6 +77,7 @@ export function NowStrip({ projectId }: { projectId?: string | undefined }) {
                   status: r.status,
                   startedAt: r.since,
                   createdAt: r.since,
+                  runnerWaitSince: r.runnerWaitSince,
                 },
                 at,
               )}

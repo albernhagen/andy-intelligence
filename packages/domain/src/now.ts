@@ -32,6 +32,8 @@ export interface NowRunning extends NowTicketRef {
   status: NonNullable<BoardTicket["summary"]["run"]>["status"];
   /** When the task started, or was queued when it hasn't started. */
   since: string;
+  /** AI-1495: since when it waits for a GitHub runner; null: it doesn't. */
+  runnerWaitSince: string | null;
 }
 
 /**
@@ -113,6 +115,7 @@ export function nowStrip(boards: readonly NowBoard[], now: Date, since: Date): N
             step: run.step,
             status: run.status,
             since,
+            runnerWaitSince: run.runnerWaitSince ?? null,
           });
         }
         continue;

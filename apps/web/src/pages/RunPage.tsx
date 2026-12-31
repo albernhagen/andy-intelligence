@@ -6,6 +6,7 @@ import { TicketKey } from "@/components/TicketKey";
 import { Link, useParams } from "@tanstack/react-router";
 import { ChevronRight, ExternalLink } from "lucide-react";
 import type { BuildCheck, Question, Run, Ticket, TicketEvent } from "@andy/contracts";
+import { waitsForRunner } from "@andy/domain";
 import { PageHeader } from "@/components/PageHeader";
 import { Loading, QueryError } from "@/components/Status";
 import { Badge } from "@/components/ui/badge";
@@ -31,6 +32,8 @@ import {
   prLabel,
   runSummary,
   errorReason,
+  shownStatus,
+  WAITING_TEXT,
 } from "@/lib/run-text";
 
 /**
@@ -154,7 +157,7 @@ function RunDetail({
           </>
         }
       >
-        <Badge variant={STATUS_VARIANT[run.status]}>{statusText(run, now)}</Badge>
+        <Badge variant={STATUS_VARIANT[shownStatus(run)]}>{statusText(run, now)}</Badge>
       </PageHeader>
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_16rem] lg:gap-6">
@@ -525,7 +528,8 @@ export function timeline(
     const at = run.startedAt && run.startedAt < run.createdAt ? run.startedAt : run.createdAt;
     entries.push({ key: "queued", at, title: "Queued", detail: why, tone: "done" });
   }
-  if (run.startedAt) {
+  // AI-1495: until its job starts, only the short job before the agent's has run.
+  if (run.startedAt && !waitsForRunner(run)) {
     entries.push({
       key: "started",
       at: run.startedAt,
@@ -571,15 +575,17 @@ export function timeline(
             tone: "now",
             questions: waitingOn,
           }
-        : run.status === "queued"
-          ? { key: "now", at: null, title: "Waiting to start", tone: "now" }
-          : {
-              key: "now",
-              at: null,
-              title: `${going} now`,
-              detail: since ? `for ${about(now.getTime() - Date.parse(since))}` : undefined,
-              tone: "now",
-            },
+        : waitsForRunner(run)
+          ? { key: "now", at: null, title: WAITING_TEXT, tone: "now" }
+          : run.status === "queued"
+            ? { key: "now", at: null, title: "Waiting to start", tone: "now" }
+            : {
+                key: "now",
+                at: null,
+                title: `${going} now`,
+                detail: since ? `for ${about(now.getTime() - Date.parse(since))}` : undefined,
+                tone: "now",
+              },
     );
   }
   return entries.reverse();

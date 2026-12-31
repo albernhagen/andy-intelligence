@@ -193,6 +193,40 @@ describe("PullRequestGate with the merge queue (AI-110)", () => {
     expect((await queue.state(REPO.fullName)).entries).toEqual([]);
   });
 
+  it("GivenAWorkflowEditThatAddsNoAccess_WhenAssessed_ThenItMergesOnlyWithBothReviewsFromMain", async () => {
+    // AI-1434 (ADR-0745): CODEOWNERS and the kept list both name `.github/`.
+    const PATH = ".github/workflows/ci.yml";
+    host.files.set(".github/CODEOWNERS", "**/.github/ @andy\n");
+    host.files.set(
+      PATH,
+      "on: push\npermissions: {}\njobs: { a: { runs-on: x, steps: [{ run: ls }] } }\n",
+    );
+    const { pr } = await agentPr(await readyTicket("Workflow"));
+    host.pullRequests.get(pr.number)!.files.items = [{ path: PATH, previousPath: null }];
+    const unreviewed = gate();
+    expect(await unreviewed.apply(opened(pr), await project())).toEqual([
+      expect.objectContaining({ result: "assessed" }),
+    ]);
+    const reviewed = gate();
+    reviewed.workflowChecks = {
+      parseYaml: () => ({
+        on: "push",
+        permissions: {},
+        jobs: { a: { "runs-on": "x", steps: [{ run: "ls" }] } },
+      }),
+      reviewed: async (project_, repo, head) =>
+        project_ === projectId && repo === REPO.fullName && head.headSha === pr.headSha,
+    };
+    await tracker.updateProject(projectId, { autopilot: false });
+    expect(await reviewed.apply(opened(pr), await project())).toEqual([
+      expect.objectContaining({ result: "assessed" }),
+    ]);
+    await tracker.updateProject(projectId, { autopilot: true });
+    expect(await reviewed.apply(opened(pr), await project())).toEqual([
+      expect.objectContaining({ result: "merged", pr: pr.number }),
+    ]);
+  });
+
   it("GivenAConflictGitHubComputesOnlyAtMerge_WhenTheMergeIsRefused_ThenItIsSyncedNotDropped", async () => {
     const b = await agentPr(await readyTicket("B"));
     const merge = host.mergePullRequest.bind(host);

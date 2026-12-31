@@ -19,6 +19,9 @@ describe("BuildDispatcher dispatch retry (AI-931)", () => {
     status: async () => {
       throw new Error("never started");
     },
+    agentJob: async () => {
+      throw new Error("never started");
+    },
     cancel: async () => {},
   };
 

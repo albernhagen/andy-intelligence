@@ -79,7 +79,15 @@ export const NowBody = z.object({
   since: z.string(),
   counts: z.object({ running: Count, stuck: Count, shipped: Count }),
   running: z.array(
-    z.object({ ...NowRef, runId: z.string(), step: RunStep, status: RunStatus, since: z.string() }),
+    z.object({
+      ...NowRef,
+      runId: z.string(),
+      step: RunStep,
+      status: RunStatus,
+      since: z.string(),
+      /** AI-1495: since when it waits for a GitHub runner, so it isn't running yet; else null. */
+      runnerWaitSince: z.string().nullable(),
+    }),
   ),
   stuck: z.array(
     z.object({

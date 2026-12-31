@@ -51,6 +51,9 @@ export const RunPatch = Run.pick({
   blockers: true,
   stoppedAtCap: true,
   executor: true,
+  deadline: true,
+  runnerWaitSince: true,
+  runnerRestart: true,
   plan: true,
   branch: true,
   toolingFiles: true,
@@ -120,7 +123,8 @@ export interface RunStore {
   ): Promise<{ runs: Run[]; complete: boolean }>;
   /**
    * Applies the patch atomically, only if the run's status is one of `from` and, for a patch
-   * that sets `mergeAttemptedSha`, it isn't already that value; `conflict` otherwise, `not_found` when there
+   * that sets `mergeAttemptedSha`, it isn't already that value, and one that sets
+   * `runnerRestart` finds none set; `conflict` otherwise, `not_found` when there
    * is no such run.
    */
   update(runId: string, patch: RunPatch, from: readonly RunStatus[]): Promise<Run>;

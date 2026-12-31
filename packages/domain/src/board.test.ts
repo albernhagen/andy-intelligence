@@ -62,6 +62,7 @@ describe("BoardReader", () => {
       startedAt: NOW.toISOString(),
       createdAt: NOW.toISOString(),
       deadline: null,
+      runnerWaitSince: null,
     });
   });
 

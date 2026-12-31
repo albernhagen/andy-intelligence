@@ -113,6 +113,11 @@ export interface MergeFacts {
    * (`keptFiles`). Absent or false: the longer list, as before.
    */
   autopilot?: boolean;
+  /**
+   * AI-1434 (ADR-0745): changed workflows that add no access and that both reviews started from
+   * the default branch passed (`judgeWorkflows`). On Autopilot they hold no PR; off it they do.
+   */
+  clearedWorkflows?: readonly string[] | undefined;
 }
 
 export interface MergeVerdict {
@@ -213,7 +218,9 @@ export function mergeVerdict(
   if (!facts.gateClean) reasons.push("gate_not_clean");
   if (!facts.readyForReview) reasons.push("not_ready_for_review");
   if (!facts.files.complete) reasons.push("files_incomplete");
-  const kept = keptFiles(facts.files.items, facts.autopilot === true);
+  const autopilot = facts.autopilot === true;
+  const cleared = autopilot ? (facts.clearedWorkflows ?? []) : [];
+  const kept = keptFiles(facts.files.items, autopilot).filter((p) => !cleared.includes(p));
   if (kept.length > 0) reasons.push("kept_path");
   const risky =
     mode === "low-risk" ? highRiskFiles(facts.files.items, facts.npmClass === true) : [];

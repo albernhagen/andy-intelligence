@@ -406,6 +406,29 @@ describe("ticketWorkflow", () => {
     expect(w).toMatchObject({ actor: "system", running: { href: "/p/medi/runs/r9" } });
   });
 
+  // AI-1495: a build whose job GitHub hasn't started must not read as Building.
+  it("GivenABuildQueuedOnGitHub_WhenDerived_ThenItWaitsForARunnerUntilItsTimeCap", () => {
+    const run = {
+      runId: "r9",
+      since: SINCE,
+      step: "build",
+      status: "running",
+      runnerWaitSince: SINCE,
+    };
+    const w = ticketWorkflow(ticket({ stage: "in_progress", run }), NOW);
+    expect(w).toMatchObject({
+      actor: "system",
+      headline: "Build waiting for a GitHub runner.",
+      running: { label: "Build waiting for a GitHub runner (agent task)", since: SINCE },
+    });
+    expect(w.steps.find((s) => s.key === "working")?.detail).toBe("Build waiting");
+    const late = ticketWorkflow(
+      ticket({ stage: "in_progress", run: { ...run, deadline: SINCE } }),
+      NOW,
+    );
+    expect(late.running?.state).toBe("stuck");
+  });
+
   it("GivenAnOpenPrAndManualMerge_WhenInReview_ThenAndyReviewsIt", () => {
     const w = ticketWorkflow(
       ticket({

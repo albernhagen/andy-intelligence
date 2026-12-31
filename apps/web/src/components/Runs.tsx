@@ -1,13 +1,14 @@
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import type { Run, RunStatus, Ticket } from "@andy/contracts";
-import { adrLabel, branchFor } from "@andy/domain";
+import { adrLabel, branchFor, WAITING_FOR_RUNNER, waitsForRunner } from "@andy/domain";
 import { Badge } from "@/components/ui/badge";
 import { ActionButton } from "@/components/ui/action-button";
 import { Button } from "@/components/ui/button";
 import { formatQuotaDelta } from "@/components/TicketCostLine";
 import { isActiveRun, queuedMessage, useStartRun } from "@/lib/queries";
 import { count, dateTime, elapsed } from "@/lib/format";
+import { shownStatus } from "@/lib/run-text";
 import { Markdown } from "@/components/Markdown";
 
 type TicketPath = { projectId: string; ticketId: string };
@@ -94,7 +95,9 @@ export function RunItem({
   return (
     <li className="ml-4 space-y-1 rounded-md border border-border p-3 text-sm wrap-anywhere">
       <p className="flex flex-wrap items-center gap-2">
-        <Badge variant={STATUS_VARIANT[run.status]}>{run.status}</Badge>
+        <Badge variant={STATUS_VARIANT[shownStatus(run)]}>
+          {waitsForRunner(run) ? WAITING_FOR_RUNNER : run.status}
+        </Badge>
         {/* Opens the agent task's own page (AI-101); styled as the label it replaced. */}
         <Link
           to="/p/$projectId/runs/$runId"

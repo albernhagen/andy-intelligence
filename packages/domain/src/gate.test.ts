@@ -179,6 +179,7 @@ describe("protected paths", () => {
     // AI-1070: security headers, watchdog retry rules, public route modules.
     "apps/api/src/security-headers.ts",
     "packages/domain/src/watchdog.ts",
+    "packages/domain/src/runs/runner-wait.ts",
     "packages/domain/src/runs/watchdog.ts",
     "apps/api/src/deployments.ts",
     "apps/api/src/model-refresh.ts",

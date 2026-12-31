@@ -3,6 +3,7 @@ import {
   InMemoryCodeHost,
   InMemoryReviewDispatchLedger,
   REVIEW_DISPATCHES_MAX,
+  type ChangedFile,
   type PullRequest,
   type ReviewDispatch,
   type ReviewDispatchReport,
@@ -36,7 +37,12 @@ describe("ReviewDispatches", () => {
   let at: Date;
   let reviews: ReviewDispatches;
 
-  const setPr = (number: number, over: Partial<PullRequest> = {}) =>
+  const setPr = (
+    number: number,
+    over: Partial<PullRequest> = {},
+    files = [".github/workflows/ci.yml"],
+    complete = true,
+  ) =>
     host.pullRequests.set(number, {
       pullRequest: {
         number,
@@ -52,7 +58,7 @@ describe("ReviewDispatches", () => {
         url: `https://github.com/${REPO}/pull/${number}`,
         ...over,
       },
-      files: { items: [], complete: true },
+      files: { items: files.map((path) => ({ path }) as ChangedFile), complete },
       checks: { items: [], complete: true },
       commits: { items: [], complete: true },
     });
@@ -105,6 +111,39 @@ describe("ReviewDispatches", () => {
     expect(await reviews.pullRequestUpdated(P, REPO, 7)).toContain(why);
     expect(await reviews.pullRequestUpdated(P, REPO, 404)).toContain("couldn't be read");
     expect(host.workflowRuns.size).toBe(0);
+  });
+
+  it("GivenAPrItsOwnReviewsCover_WhenUpdated_ThenNoSecondReviewStarts", async () => {
+    setPr(7, {}, ["apps/web/src/a.tsx", "docs/x.md"]);
+    expect(await reviews.pullRequestUpdated(P, REPO, 7)).toContain("own review workflows");
+    expect(host.postedChecks).toEqual([]);
+    // A file list cut short may hide a workflow.
+    setPr(7, {}, ["apps/web/src/a.tsx"], false);
+    expect(await reviews.pullRequestUpdated(P, REPO, 7)).toContain("started");
+  });
+
+  it("GivenReviewsOfACommit_WhenAskedIfTheyPassed_ThenOnlyBothPassesOnThatCommitCount", async () => {
+    const passed = (over: { number?: number; headSha?: string } = {}, repo = REPO) =>
+      reviews.passedOn(P.id, repo, { number: 7, headSha: H1, ...over });
+    expect(await passed()).toBe(false);
+    await reviews.pullRequestUpdated(P, REPO, 7);
+    expect(await passed()).toBe(false);
+    await reviews.report(P.id, REPO, (await last()).id, "1", report(H1));
+    expect(await passed()).toBe(true);
+    expect(await passed({ headSha: H2 })).toBe(false);
+    expect(await passed({ number: 8 })).toBe(false);
+    expect(await passed({}, "acme/other")).toBe(false);
+    for (const [sha, verdict] of [
+      [H2, "failed"],
+      ["c".repeat(40), "skipped"],
+      ["d".repeat(40), "not_reviewed"],
+    ] as const) {
+      setPr(7, { headSha: sha });
+      await reviews.pullRequestUpdated(P, REPO, 7);
+      const d = await last();
+      await reviews.report(P.id, REPO, d.id, d.runId!, report(sha, verdict));
+      expect(await passed({ headSha: sha })).toBe(false);
+    }
   });
 
   it("GivenANewCommit_WhenUpdated_ThenTheOldReviewEndsAndItsLateResultIsDropped", async () => {
@@ -181,8 +220,8 @@ describe("ReviewDispatches", () => {
       ],
     });
     expect(checks(H1).slice(-2)).toEqual([
-      "security-review-main: neutral: Would fail: see the findings",
-      "adversarial-review-main: success: Would pass",
+      "security-review-main: failure: Failed: see the findings",
+      "adversarial-review-main: success: Passed",
     ]);
     setPr(7, { headSha: H2 });
     await reviews.pullRequestUpdated(P, REPO, 7);

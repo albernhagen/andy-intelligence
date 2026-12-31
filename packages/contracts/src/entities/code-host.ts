@@ -386,6 +386,20 @@ export const WorkflowRun = z.object({
 });
 export type WorkflowRun = z.infer<typeof WorkflowRun>;
 
+/**
+ * AI-1495: one job of a CI workflow run. `queued`: it waits for a machine. `held`: it waits for
+ * something else first, such as an approval.
+ */
+export const WorkflowJob = z.object({
+  /** A called workflow's job is named "<calling job> / <job>". */
+  name: z.string().max(500),
+  status: z.enum(["queued", "held", "in_progress", "completed"]),
+  /** The host skipped it: its condition was false. */
+  skipped: z.boolean(),
+  createdAt: Timestamp.nullable(),
+});
+export type WorkflowJob = z.infer<typeof WorkflowJob>;
+
 /** A CI workflow run just started on a repo's default branch. */
 export const WorkflowDispatch = z.object({
   id: z.string().min(1),

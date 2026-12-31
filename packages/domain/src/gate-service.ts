@@ -21,6 +21,7 @@ import type { ChecksRunning } from "./check-delivery";
 import { CODEOWNERS_PATHS, codeownersGlobs, decideGate, type GateDecision } from "./gate";
 import { judgeGoMods } from "./gate-go-mod";
 import { judgeManifests } from "./gate-manifest";
+import { judgeWorkflows, type WorkflowChecks, type WorkflowVerdict } from "./gate-workflow";
 import {
   mainFactsFor,
   openFindingsFor,
@@ -97,6 +98,9 @@ export class PullRequestGate {
 
   /** AI-1484: the fix tasks' look at a PR GitHub refused to merge over its alerts; null: none. */
   fixLook: FixLook | null = null;
+
+  /** AI-1434: what a workflow edit is judged with; null: every one waits for Andy. */
+  workflowChecks: WorkflowChecks | null = null;
 
   constructor(
     private readonly host: CodeHost,
@@ -384,7 +388,7 @@ export class PullRequestGate {
     { ticket, run }: AgentPr,
     project: Project,
     gateClean: boolean,
-    head: HeadFacts,
+    head: HeadFacts & { workflows?: WorkflowVerdict | undefined },
     /** The default branch's tip the head must contain; null: unknown (wait). */
     baseSha: string | null,
   ): Promise<{ mode: MergeMode | null; verdict: MergeVerdict }> {
@@ -407,6 +411,7 @@ export class PullRequestGate {
         readyForReview: ticket.stage === "ready_for_review",
         // ADR-0659: on Autopilot only the short kept list holds it.
         autopilot: fresh.autopilot === true,
+        clearedWorkflows: head.workflows?.cleared,
         // AI-596 (ADR-0219): main's checks, and whether this head fixes a red main.
         ...(await mainFactsFor(this.host, repo, pr, baseSha, head, "gate")),
       },
@@ -599,7 +604,7 @@ export class PullRequestGate {
     run: Run,
     ticket: Ticket,
     project: Project,
-  ): Promise<HeadFacts & { decision: GateDecision }> {
+  ): Promise<HeadFacts & { decision: GateDecision; workflows: WorkflowVerdict | undefined }> {
     const rules = pr.baseRef;
     const [files, codeowners, required, checks, active] = await Promise.all([
       this.host.listChangedFiles(repo, pr.number),
@@ -610,7 +615,12 @@ export class PullRequestGate {
       this.runs.listActive(run.projectId),
     ]);
     const head = { repo, pr, files: files.items, required, checks: checks.items };
+    // AI-1434 (ADR-0745): off Autopilot every workflow change holds, so nothing is read.
+    const workflows = project.autopilot
+      ? await judgeWorkflows(this.host, this.workflowChecks, { ...head, projectId: project.id })
+      : undefined;
     const decision = decideGate({
+      workflows,
       // AI-1372: off Autopilot every package.json change holds, so nothing is read.
       manifests: project.autopilot ? await judgeManifests(this.host, head) : undefined,
       goMods: await judgeGoMods(this.host, head),
@@ -634,7 +644,7 @@ export class PullRequestGate {
       scanRefusal: run.prFix?.scanRefusal ?? null,
       headSha: pr.headSha,
     });
-    return { decision, files, required, checks };
+    return { decision, files, required, checks, workflows };
   }
 
   /**

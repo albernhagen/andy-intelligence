@@ -3,6 +3,7 @@ import {
   InMemoryRunStore,
   InMemoryWatchdogQueue,
   InMemoryWorkTracker,
+  type AgentJob,
   type Executor,
   type RunHandle,
   type RunReport,
@@ -61,6 +62,9 @@ class WorkflowExecutor implements Executor {
       costUsd: null,
       costIsEstimate: false,
     };
+  }
+  async agentJob(): Promise<AgentJob> {
+    return { state: "started", queuedSince: null };
   }
   async cancel(handle: RunHandle): Promise<void> {
     await this.host.cancelWorkflowRun(REPO.fullName, handle.externalId);

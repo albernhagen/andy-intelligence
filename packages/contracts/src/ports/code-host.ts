@@ -25,6 +25,7 @@ import type {
   RunApproval,
   WaitingWorkflowRun,
   WorkflowDispatch,
+  WorkflowJob,
   WorkflowRun,
 } from "../entities";
 import type { DocsCommit } from "../entities/sections";
@@ -94,6 +95,11 @@ export interface CodeHost {
   ): Promise<WorkflowDispatch | null>;
   /** Null when the run or the repo isn't known. */
   getWorkflowRun(fullName: string, runId: string): Promise<WorkflowRun | null>;
+  /**
+   * AI-1495: the run's latest jobs (one page, at most 100). Empty while the run itself waits for
+   * another run. Null when the run or the repo isn't known; a failed read throws.
+   */
+  listRunJobs(fullName: string, runId: string): Promise<WorkflowJob[] | null>;
   /**
    * The end of a workflow run's log, at most `maxChars` characters (AI-647: a failed agent task's
    * log for its chat): its first failed job's log, else its last job's. With `job`, that job's log

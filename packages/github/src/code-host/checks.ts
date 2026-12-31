@@ -5,6 +5,7 @@ import {
   CommitCheck,
   HeadCheck,
   RequiredCheck,
+  WorkflowJob,
   type Listing,
   type NewAlerts,
   REVIEW_BOT_LOGIN,
@@ -233,6 +234,38 @@ export class ChecksHost extends ReposHost {
     throw Object.assign(new Error("the log file couldn't be read", { cause }), { status });
   }
 
+  /** AI-1495: one page of the run's latest jobs; an agent task's workflow has under ten. */
+  async listRunJobs(fullName: string, runId: string): Promise<WorkflowJob[] | null> {
+    if (!/^[0-9]{1,20}$/.test(runId)) return null;
+    const client = await this.repoClient(fullName);
+    const jobs = client ? await this.latestJobs(client, runId) : null;
+    if (!jobs) return null;
+    return jobs.map((j) =>
+      WorkflowJob.parse({
+        name: j.name.slice(0, 500),
+        // `waiting` (an environment approval), `pending` and `requested` don't wait for a runner.
+        status:
+          j.status === "queued" || j.status === "in_progress" || j.status === "completed"
+            ? j.status
+            : "held",
+        skipped: j.conclusion === "skipped",
+        createdAt: j.created_at ? new Date(j.created_at).toISOString() : null,
+      }),
+    );
+  }
+
+  private async latestJobs(client: RepoClient, runId: string) {
+    const res = await goneAsNull(() =>
+      client.octokit.request("GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs", {
+        ...client.repo,
+        run_id: Number(runId),
+        filter: "latest",
+        per_page: PER_PAGE,
+      }),
+    );
+    return res ? res.data.jobs : null;
+  }
+
   /**
    * AI-647: one page of the run's latest jobs, then the first failed job's log (else the last
    * job's; with `name`, that job's only): two calls and the log file. Null when the run, the
@@ -247,15 +280,7 @@ export class ChecksHost extends ReposHost {
     if (!/^[0-9]{1,20}$/.test(runId)) return null;
     const client = await this.repoClient(fullName);
     if (!client) return null;
-    const res = await goneAsNull(() =>
-      client.octokit.request("GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs", {
-        ...client.repo,
-        run_id: Number(runId),
-        filter: "latest",
-        per_page: PER_PAGE,
-      }),
-    );
-    const jobs = res?.data.jobs ?? [];
+    const jobs = (await this.latestJobs(client, runId)) ?? [];
     // A job of a called workflow is listed as "<calling job> / <job>".
     const job =
       name === undefined

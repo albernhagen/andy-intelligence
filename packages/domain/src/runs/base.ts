@@ -1,5 +1,6 @@
 // Part of the run service (AI-727: split from runs.ts).
 import {
+  ACTIVE_RUN_STATUSES,
   DEFAULT_ROUTING,
   checkCommandsOf,
   notFound,
@@ -31,6 +32,7 @@ import type { PackagesPrFlow } from "../packages-prs";
 import type { PlatformFixer } from "../platform-fixes";
 import { globalCap, isInFlight } from "../dispatch-caps";
 import { cascadesFrom, withEpicOverrides } from "../overrides";
+import { RUNNER_BACKUP_CHECK_MS, RUNNER_CHECK_MS } from "../watchdog";
 import { DEFAULT_MODEL_CATALOG } from "../model-catalog";
 import { PROVIDER_BILLING } from "../provider-billing";
 import { branchFor } from "../builds";
@@ -435,12 +437,49 @@ export abstract class RunServiceBase {
       return;
     }
     try {
-      await this.watchdog.schedule({ runId: run.id, at: run.deadline });
+      if (run.runnerRestart) {
+        await this.watchdog.scheduleCheck({
+          kind: "run_deadline",
+          runId: run.id,
+          at: run.deadline,
+        });
+      } else await this.watchdog.schedule({ runId: run.id, at: run.deadline });
     } catch (err) {
       // The run still works; without its check a lost report leaves it `running` (it stops
       // blocking new runs at the deadline, see inFlight).
       log("ERROR", "watchdog check not queued", { runId: run.id, error: String(err) });
     }
+  }
+
+  /** AI-1495: queues the next look at the run's agent job. Throws when the queue does. */
+  protected async queueRunnerCheck(runId: string, inMs = RUNNER_CHECK_MS): Promise<void> {
+    const at = new Date(this.now().getTime() + inMs).toISOString();
+    await this.watchdog?.scheduleCheck({ kind: "runner", runId, at });
+  }
+
+  /**
+   * AI-1495: starts the looks at a dispatched run's agent job, with one queued far ahead that
+   * picks them up again if one is lost. Either alone finds a stuck job, so one refused by the
+   * queue is only logged. With none queued, nothing would clear the wait, so the run shows as
+   * before. Never throws.
+   */
+  protected async watchRunner(run: Run): Promise<void> {
+    if (!run.runnerWaitSince) return;
+    let watched = false;
+    for (const inMs of [RUNNER_CHECK_MS, RUNNER_BACKUP_CHECK_MS]) {
+      try {
+        await this.queueRunnerCheck(run.id, inMs);
+        watched = true;
+      } catch (err) {
+        log("ERROR", "runner check not queued", { runId: run.id, inMs, error: String(err) });
+      }
+    }
+    if (watched) return;
+    await this.runs
+      .update(run.id, { runnerWaitSince: null }, ACTIVE_RUN_STATUSES)
+      .catch((err: unknown) =>
+        log("ERROR", "runner wait not cleared", { runId: run.id, error: String(err) }),
+      );
   }
 
   /**
@@ -488,6 +527,7 @@ export abstract class RunServiceBase {
           ticketTitle: ticket?.title ?? null,
           step: r.step,
           status: r.status === "queued" ? "queued" : "running",
+          runnerWaitSince: r.runnerWaitSince,
           branch:
             r.branch ??
             r.syncRun?.branch ??

@@ -12,6 +12,8 @@ const REPO = {
   url: "https://github.com/albernhagen/andy-intelligence",
 };
 const sha = (c: string) => c.repeat(40);
+/** A distinct head per update: more are needed than there are single hex digits. */
+const headNumber = (i: number) => i.toString(16).padStart(40, "0");
 
 /** AI-658: Andy's "Start an update from main" on a ticket flagged `sync_cap`; AI-1496's refusals. */
 describe("SyncRuns.requestStart", () => {
@@ -116,13 +118,14 @@ describe("SyncRuns.requestStart", () => {
     await tracker.updateProject(projectId, { buildEnabled: true, runsAtOnce: 4 });
   });
 
-  /** Three syncs ran yesterday and three today, and one more is wanted: flagged `sync_cap`. */
+  /** A full day of syncs ran yesterday and another today, and one more is wanted: flagged `sync_cap`. */
   async function cappedPr() {
     const pr = await agentPr(60, sha("a"));
-    for (const [i, head] of ["a", "b", "c", "d", "f", "0"].entries()) {
+    for (let i = 0; i < 2 * MAX_SYNC_RUNS_PER_PR_PER_DAY; i++) {
       if (i === MAX_SYNC_RUNS_PER_PR_PER_DAY) now = new Date(now.getTime() + 24 * 3_600_000);
-      host.pullRequests.get(60)!.pullRequest.headSha = sha(head);
-      host.conflictsWithDefault.add(sha(head));
+      const head = headNumber(i);
+      host.pullRequests.get(60)!.pullRequest.headSha = head;
+      host.conflictsWithDefault.add(head);
       await sync.defaultBranchMoved(projectId);
       const run = (await syncRunsOf(pr.ticket.id)).find((r) => r.status === "queued")!;
       await reportSync(run, { alreadyCurrent: true });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { RunHandle, RunReport, type Executor, type RunRequest } from "../ports";
+import { AgentJob, RunHandle, RunReport, type Executor, type RunRequest } from "../ports";
 
 /** @public Used by @andy/github through `exports.gen.ts`, which knip doesn't follow. */
 export function executorContract(
@@ -20,6 +20,16 @@ export function executorContract(
       const a = await executor.start(request("run-2"));
       const b = await executor.start(request("run-2"));
       expect(b.externalId).toBe(a.externalId);
+    });
+
+    // AI-1495: a run whose job never left the queue is cancelled, then dispatched again.
+    it("starts a cancelled run again as a new executor run", async () => {
+      const { executor, request } = await make();
+      const first = await executor.start(request("run-4"));
+      expect(AgentJob.safeParse(await executor.agentJob(first)).success).toBe(true);
+      await executor.cancel(first);
+      const second = await executor.start(request("run-4"));
+      expect(second.externalId).not.toBe(first.externalId);
     });
 
     it("cancel leaves the run in a terminal state", async () => {

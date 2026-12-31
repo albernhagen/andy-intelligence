@@ -167,6 +167,23 @@ export function runStoreContract(
       },
     );
 
+    // AI-1495: a queued job is replaced once, even by two checks at the same time.
+    itRaces("GivenTwoConcurrentRunnerRestarts_WhenApplied_ThenExactlyOneWins", async () => {
+      const store = await make();
+      const run = await store.create(newRun(project()));
+      const at = "2026-11-04T12:11:00.000Z";
+      const patch = {
+        deadline: "2026-11-04T13:11:00.000Z",
+        runnerRestart: { at, replaced: { repo: "a/b", ref: "x", externalId: "1" } },
+      };
+      const results = await Promise.allSettled([
+        store.update(run.id, patch, ["queued"]),
+        store.update(run.id, patch, ["queued"]),
+      ]);
+      expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+      expect(await store.get(run.id)).toMatchObject(patch);
+    });
+
     itRaces("GivenTwoConcurrentUpdatesFromQueued_WhenApplied_ThenExactlyOneWins", async () => {
       const store = await make();
       const run = await store.create(newRun(project()));

@@ -3,8 +3,8 @@ description: >-
   AI-1114 (ADR-0608). The Claude token lives in the `review` environment, and the control plane's
   secrets check refuses it to a run whose PR changes a file a review job runs (paths.json).
   `scope` lists those files and says whether the PR is an owner review; the review job then names
-  no environment and `report` passes its check as "Andy reviews this PR himself" (he merges every
-  such PR: the files are owner-merge files). It also self-tests that the job sees no repo-level
+  no environment and `report` passes its check as "Andy reviews this PR himself" (the files are
+  owner-merge files; ADR-0745 names the one kind of edit that merges without him). It also self-tests that the job sees no repo-level
   token (a warning) and fails when a PR workflow job reads the token but names no environment
   (AI-1274). Neither mode reads a secret; bare-jobs.mjs only reads the workflow files.
 
@@ -78,5 +78,5 @@ runs:
         echo "::notice title=$ROLE review::Andy reviews this PR himself: it changes files the review job runs ($shown), so the agent gets no token."
         {
           echo "### Andy reviews this PR himself"
-          echo "It changes files the $ROLE review job runs ($shown). The control plane gives such PRs no Claude token (ADR-0608), and only Andy merges them."
+          echo "It changes files the $ROLE review job runs ($shown), so the control plane gives this run no Claude token (ADR-0608). Andy merges it, unless reviews started from the default branch passed and it only edits workflows without adding access (ADR-0745)."
         } >> "$GITHUB_STEP_SUMMARY"

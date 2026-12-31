@@ -108,6 +108,24 @@ describe("runs UI", () => {
     ).toBe(false);
   });
 
+  it("GivenATaskQueuedOnGitHub_WhenViewed_ThenItsRowWaitsForARunner", async () => {
+    const { open, runs, ticket } = await setup();
+    const run = await runs.create({
+      projectId: "ai",
+      ticketId: ticket.id,
+      step: "refine",
+      route: DEFAULT_ROUTE,
+      tier: null,
+    });
+    const at = new Date().toISOString();
+    await runs.update(run.id, { status: "running", startedAt: at, runnerWaitSince: at }, [
+      "queued",
+    ]);
+    const section = await open();
+    expect(await within(section).findByText("waiting for a GitHub runner")).toBeTruthy();
+    expect(within(section).queryByText("running")).toBeNull();
+  });
+
   it("GivenAnAutomaticRetry_WhenViewed_ThenItIsMarkedAsARetry", async () => {
     const { open, runs, ticket } = await setup();
     const first = await runs.create({

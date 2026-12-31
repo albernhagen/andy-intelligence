@@ -245,7 +245,7 @@ describe("buildDigest", () => {
       expect.objectContaining({
         kind: "sync_waiting",
         prNumber: 9,
-        reason: "PR #9: update from main waits: 3 updates from main in 24 hours",
+        reason: "PR #9: update from main waits: 10 updates from main in 24 hours",
       }),
     );
   });

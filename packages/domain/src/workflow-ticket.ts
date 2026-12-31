@@ -44,6 +44,7 @@ import {
   type WorkflowSettings,
   type WorkflowShape,
 } from "./workflow";
+import { WAITING_FOR_RUNNER, waitsForRunner } from "./watchdog";
 import { coveringEpics } from "./epic-coverage";
 
 /** A ticket's workflow strip, and one ticket's or epic's from what its page reads (AI-536). */
@@ -70,7 +71,15 @@ export interface TicketWorkflowInput {
    * The run in flight, if any. `status` when known (the board's latest run may have ended): only a
    * queued or running refine makes the ticket Working (Refining), as on the board.
    */
-  run: (RunningFact & { step: string; status?: string; deadline?: string | null }) | null;
+  run:
+    | (RunningFact & {
+        step: string;
+        status?: string;
+        deadline?: string | null;
+        /** AI-1495: since when it waits for a GitHub runner; null or absent: it doesn't. */
+        runnerWaitSince?: string | null;
+      })
+    | null;
   /** The latest linked PR. */
   pr: { number: number; url: string; state: string } | null;
   /** Open blockers' keys. */
@@ -126,6 +135,10 @@ function refineInFlight(run: TicketWorkflowInput["run"]): boolean {
   return run.status === undefined || isRefining({ step: run.step, status: run.status });
 }
 
+/** AI-1495: its job is queued on GitHub; a run with no status is in flight by its caller. */
+const runnerWaits = (run: TicketWorkflowInput["run"]): boolean =>
+  run !== null && waitsForRunner({ ...run, status: run.status ?? "running" });
+
 /**
  * The task line: stuck once the task is queued or running past its deadline, its step's time cap;
  * else a refine is paused while the ticket waits on Andy's answer; else running (AI-1246).
@@ -141,6 +154,15 @@ function runningLine(t: TicketWorkflowInput, now: Date): WorkflowRunning | null 
   // Only refine waits on answers; a build, review or fix keeps running while a question is open.
   if (t.openQuestions > 0 && t.run.step === "refine") {
     return { label: `${noun} paused: waits on your answer`, since, href, state: "paused" };
+  }
+  if (runnerWaits(t.run)) {
+    const waiting = t.run.runnerWaitSince ?? since;
+    return {
+      label: `${noun} ${WAITING_FOR_RUNNER} (agent task)`,
+      since: waiting,
+      href,
+      state: "running",
+    };
   }
   return {
     label: `${RUN_WORDS[t.run.step] ?? "Running"} (agent task)`,
@@ -163,10 +185,11 @@ export function ticketWorkflow(t: TicketWorkflowInput, now: Date): Workflow {
   const sub = workingStep(shown);
   const running = runningLine(t, now);
   // A paused or stuck task names itself under Working, not "Refining" (AI-1246).
+  // AI-1495: nor "Building" while its job is still queued on GitHub.
+  const waits = running?.state === "running" && runnerWaits(t.run);
+  const state = waits ? "waiting" : running?.state;
   const detail =
-    t.run && running && running.state !== "running"
-      ? `${capitalized(stepNoun(t.run.step))} ${running.state}`
-      : null;
+    t.run && state && state !== "running" ? `${capitalized(stepNoun(t.run.step))} ${state}` : null;
   const w = (s: Omit<WorkflowShape, "current">) =>
     withWorkingDetail(workflowFrom(TICKET_STEPS, { current, running, ...s }), sub, detail);
   if (t.stage === "done" && !t.archived && t.verification === "not_verified") {
@@ -229,7 +252,7 @@ export function ticketWorkflow(t: TicketWorkflowInput, now: Date): Workflow {
   if (running) {
     return w({
       actor: "system",
-      headline: `${running.label.replace(" (agent task)", "")} now.`,
+      headline: `${running.label.replace(" (agent task)", "")}${waits ? "" : " now"}.`,
       next: "Nothing for you now.",
     });
   }
@@ -336,7 +359,8 @@ export interface SubjectWorkflowInput {
   /** The project's tickets (an epic counts its own under it); a plain ticket needs only its blockers. */
   tickets: readonly Ticket[];
   /** The ticket's runs. */
-  runs: readonly Pick<Run, "id" | "step" | "status" | "deadline" | "startedAt" | "createdAt">[];
+  runs: readonly (Pick<Run, "id" | "step" | "status" | "deadline" | "startedAt" | "createdAt"> &
+    Partial<Pick<Run, "runnerWaitSince">>)[];
   /** The ticket's questions. */
   questions: readonly Pick<Question, "id" | "status">[];
   /** An epic's breakdown; null: none or not an epic. */
@@ -413,6 +437,7 @@ export function subjectWorkflow(s: SubjectWorkflowInput, now: Date): Workflow {
             step: live.step,
             status: live.status,
             deadline: live.deadline,
+            runnerWaitSince: live.runnerWaitSince ?? null,
           }
         : null,
       pr: s.pr,
@@ -521,6 +546,7 @@ export function boardTicketWorkflow(
             step: run.step,
             status: run.status,
             deadline: run.deadline ?? null,
+            runnerWaitSince: run.runnerWaitSince ?? null,
           }
         : null,
       pr: pr ? { number: pr.number, url: pr.url, state: pr.state } : null,

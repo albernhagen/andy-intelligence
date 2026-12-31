@@ -1,6 +1,6 @@
 ---
 title: The control plane starts both PR reviews from main's code and keeps their verdicts
-status: proposed (Andy agreed on 2026-12-30; accepted when he merges its PR)
+status: proposed (Andy agreed on 2026-12-30; accepted when he merges its PR), amended by 0745 (only a PR its own reviews skip is reviewed from main, and the verdict now counts)
 date: 2026-12-31
 amends: 0608 (a PR that changes a review file got no agent review)
 ---

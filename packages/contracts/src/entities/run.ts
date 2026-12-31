@@ -164,6 +164,16 @@ export const Run = z.object({
    */
   stoppedAtCap: z.boolean().nullable().default(null),
   executor: RunExecutor.nullable().default(null),
+  /**
+   * AI-1495: since when its agent job waits for a machine to run on: set at dispatch, cleared once
+   * a check sees the job started. Null: it started, nothing checks it, or an older run.
+   */
+  runnerWaitSince: Timestamp.nullable().default(null),
+  /**
+   * AI-1495: set when a job that never left the queue was given up and the run dispatched again
+   * (at most once per run): when, and the job it replaced, whose late report changes nothing.
+   */
+  runnerRestart: z.object({ at: Timestamp, replaced: RunExecutor }).nullable().default(null),
   // Added in M1.6b: Claude Code executor: watchdog + retry.
   /** 1 for a run Andy started; 2 for its automatic retry (at most one, ADR-0028). */
   attempt: z.number().int().positive().default(1),

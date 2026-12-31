@@ -13,7 +13,7 @@ import {
   type ReviewerRole,
 } from "@andy/contracts";
 import { REVIEWERS, reviewFinished, reviewRunning, reviewStopped } from "./review-dispatch-checks";
-import { REVIEW_DISPATCH_WORKFLOW } from "./run-gate";
+import { REVIEW_DISPATCH_WORKFLOW, runGateProtected } from "./run-gate";
 import { prEvalRefusal } from "./task-eval-runs";
 
 /**
@@ -43,7 +43,7 @@ export interface ReviewDispatchDeps {
   ledger: ReviewDispatchLedger;
   codeHost: Pick<
     CodeHost,
-    "getPullRequest" | "dispatchWorkflow" | "postCheck" | "cancelWorkflowRun"
+    "getPullRequest" | "listChangedFiles" | "dispatchWorkflow" | "postCheck" | "cancelWorkflowRun"
   >;
   now?: (() => Date) | undefined;
 }
@@ -100,7 +100,44 @@ export class ReviewDispatches {
     if (!pr) return "skipped: the PR couldn't be read";
     const refusal = reviewRefusal(pr);
     if (refusal) return `skipped: ${refusal}`;
+    if (!(await this.needsReviewFromMain(repo, number))) {
+      return "skipped: the PR's own review workflows review it";
+    }
     return this.start(project.id, repo, pr);
+  }
+
+  /**
+   * AI-1434 (ADR-0745): only a PR that changes a file the review jobs run (`SECRETS_CHECK_PATHS`)
+   * is reviewed from the default branch, since its own reviews get no token. Every other PR has
+   * them, and two reviews of each push cost twice the quota. A file list cut short counts as one.
+   */
+  private async needsReviewFromMain(repo: string, number: number): Promise<boolean> {
+    const files = await this.deps.codeHost.listChangedFiles(repo, number);
+    const paths = files.items.flatMap((f) =>
+      f.previousPath ? [f.path, f.previousPath] : [f.path],
+    );
+    return !files.complete || runGateProtected(paths).length > 0;
+  }
+
+  /**
+   * AI-1434: whether both reviewers passed this exact commit. Read from the record, never from a
+   * check or comment, which the PR's own workflow can write.
+   */
+  async passedOn(
+    projectId: string,
+    repo: string,
+    pr: Pick<PullRequest, "number" | "headSha">,
+  ): Promise<boolean> {
+    const newest = (await this.dispatches(projectId)).findLast(
+      (d) => sameRepo(d.repo, repo) && d.pullNumber === pr.number,
+    );
+    return (
+      newest?.status === "done" &&
+      newest.headSha === pr.headSha &&
+      REVIEWERS.every((role) =>
+        newest.results.some((r) => r.role === role && r.verdict === "passed"),
+      )
+    );
   }
 
   /** What an open review's own run may read; `starting` until its run id is saved; null: refused. */

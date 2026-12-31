@@ -61,7 +61,7 @@ Enterprise-shaped (durable state, policy, gates, least privilege, audit, contrac
 
 ## 2. Core principles
 
-1. **LLMs decide; deterministic systems hold state.** Agents refine, split, size, design, implement, review. State lives in Firestore; the control-plane service itself is stateless. Flow is **event-driven** (callbacks, webhooks, queued tasks), not polling. The only active check of an external system is the per-run watchdog at its deadline (§7.1).
+1. **LLMs decide; deterministic systems hold state.** Agents refine, split, size, design, implement, review. State lives in Firestore; the control-plane service itself is stateless. Flow is **event-driven** (callbacks, webhooks, queued tasks), not polling. Only the per-run watchdog polls an external system: until the job starts, then at its deadline (§7.1).
 2. **Firestore is the system of record for work (tickets, questions, history), configuration, runs, and spend. GitHub is the system of record for code** (repos, PRs, CI, Actions as the agent runtime). Every ticket links to its runs, PRs, models, and costs in one place (ADR-0016).
 3. **Read freely, write with approval.** Agents hold read-only credentials everywhere. Code changes arrive as PRs. Infrastructure changes arrive as Terraform PRs. Prod changes require Andy.
 4. **Contract-first, adapters behind ports.** Vendor concepts never leak into the domain.

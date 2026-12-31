@@ -69,7 +69,7 @@ export interface SyncCounts {
   /** Runs in flight across all projects, of any step. */
   globalActive: number;
   quotaLevel: QuotaLevel;
-  /** Sync runs of this PR in the last 24 hours that reached the executor. */
+  /** Sync runs of this PR in the last 24 hours that count toward the daily cap (`sync-cap.ts`). */
   syncsToday: number;
   /** Another run of the PR's ticket is in flight. */
   ticketBusy: boolean;

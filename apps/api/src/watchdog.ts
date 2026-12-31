@@ -37,6 +37,8 @@ import { registerFollowUps, type FollowUpDeps } from "./watchdog-follow-ups";
  */
 
 export const RUN_WATCHDOG_PATH = "/runs/:runId/watchdog";
+/** Each minute until a dispatched run's agent job left GitHub's queue (AI-1495, ADR-0742). */
+export const RUNNER_CHECK_PATH = "/runs/:runId/runner-check";
 /** A ticket's 2-hour check, queued when it enters Verifying (AI-181, ADR-0114). */
 export const VERIFYING_CHECK_PATH = "/projects/:projectId/tickets/:ticketId/verifying-check";
 /** A release request's run check, queued after its dispatch (AI-199, ADR-0160). */
@@ -254,6 +256,19 @@ export function registerRunWatchdog(app: Hono<AuthEnv>, deps: RunWatchdogDeps): 
     log("INFO", "watchdog check done", { runId: runId.data, outcome });
     // Early: a non-2xx makes the queue deliver it again later (its retry policy).
     return c.json({ outcome }, outcome === "early" ? 503 : 200);
+  });
+
+  app.post(RUNNER_CHECK_PATH, async (c) => {
+    const runId = RunId.safeParse(c.req.param("runId"));
+    if (!runId.success) return c.json({ error: "not found" }, 404);
+    if (!(await verified(c.req.header("authorization"), runId.data))) {
+      return c.json({ error: "unauthenticated" }, 401);
+    }
+    if (!limiter.tryTake()) return c.json({ error: "rate limited" }, 429);
+    // A failed store or queue call throws (500), so the queue delivers the check again.
+    const outcome = await deps.runs.checkRunner(runId.data);
+    log("INFO", "runner check done", { runId: runId.data, outcome });
+    return c.json({ outcome }, 200);
   });
 
   const verifying = deps.verifying;

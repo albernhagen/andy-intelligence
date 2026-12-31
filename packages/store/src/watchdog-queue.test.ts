@@ -66,6 +66,22 @@ describe("CloudTasksWatchdogQueue", () => {
     ]);
   });
 
+  // AI-1495: a run dispatched again gets a second deadline check; its first took the run's name.
+  it("GivenARunsRunnerAndNewDeadlineChecks_WhenScheduled_ThenEachPostsToItsRoute", async () => {
+    const client = new FakeCloudTasks();
+    const queue = make(client);
+    const at = "2026-11-04T12:45:00.000Z";
+    await queue.schedule({ runId: "abc", at });
+    await queue.scheduleCheck({ kind: "runner", runId: "abc", at });
+    await queue.scheduleCheck({ kind: "run_deadline", runId: "abc", at });
+    const seconds = Date.parse(at) / 1000;
+    expect(client.tasks.map((t) => [t.task.name, t.task.httpRequest.url])).toEqual([
+      [`${QUEUE}/tasks/abc`, `${PUBLIC_URL}/runs/abc/watchdog`],
+      [`${QUEUE}/tasks/runner-abc-${seconds / 60}`, `${PUBLIC_URL}/runs/abc/runner-check`],
+      [`${QUEUE}/tasks/run-deadline-abc-${seconds}`, `${PUBLIC_URL}/runs/abc/watchdog`],
+    ]);
+  });
+
   it("GivenAReleaseCheck_WhenScheduled_ThenANamedTaskPostsToTheRequestsCheck", async () => {
     const client = new FakeCloudTasks();
     await make(client).scheduleCheck({

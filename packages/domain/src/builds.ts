@@ -260,6 +260,8 @@ function previousAttemptAdvice(previous: PreviousAttempt): string {
     case "setup_failed":
     case "executor_limit":
       return "A command, host or path was refused. The platform may have fixed that since: try the normal path once, and if it is refused again, don't work around it; report it as a blocker.";
+    case "not_started":
+      return "GitHub never started its job, so no agent ran and nothing was tried: do the work normally.";
     case "result_rejected":
       return rejectedAdvice(previous.evidence ?? "");
     default:
