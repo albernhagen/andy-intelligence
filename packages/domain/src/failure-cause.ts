@@ -89,6 +89,14 @@ export const saysPrMoved = (reason: string) =>
  */
 export const WORKFLOWS_NOT_ACCEPTED = /hasn't accepted workflows write/i;
 
+/** AI-1496: whether the run was refused until Andy accepts that permission: a retry repeats it. */
+export function isWorkflowsRefusal(run: Pick<Run, "error" | "failure">): boolean {
+  return (
+    run.failure?.cause === "result_rejected" &&
+    WORKFLOWS_NOT_ACCEPTED.test(`${run.error ?? ""}\n${run.failure.evidence}`)
+  );
+}
+
 /** AI-915: GitHub's own API limit, as GitHub words it. It clears by itself. */
 export const GITHUB_API_LIMIT = /API rate limit exceeded|secondary rate limit/i;
 

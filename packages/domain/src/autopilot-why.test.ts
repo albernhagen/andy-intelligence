@@ -168,6 +168,22 @@ describe("whyYouReason", () => {
       ctx,
     ],
     ["platform_fault", card(ticket({ needsYouReason: failed({ kind: "platform_failed" }) })), ctx],
+    // AI-1496: never restarted before Andy accepts the App's workflows permission.
+    [
+      "secrets_or_cloud",
+      card(
+        ticket({
+          needsYouReason: failed({
+            failure: {
+              cause: "result_rejected",
+              evidence: "the GitHub App hasn't accepted workflows write on this repo",
+              platform: false,
+            },
+          }),
+        }),
+      ),
+      ctx,
+    ],
     // AI-1412: a lowered-Tolerance row is moved to Done (the lower Tolerance kept), or says why not.
     ...(
       [

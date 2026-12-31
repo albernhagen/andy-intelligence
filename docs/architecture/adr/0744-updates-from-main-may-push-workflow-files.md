@@ -22,6 +22,7 @@ GitHub refuses a push that changes a file under `.github/workflows/` unless the 
 - Updates from main no longer stop on a workflow change.
 - One more kind of run can hold workflows write (R-AI-1496).
 - An update that conflicts inside a workflow file is still refused: no sync may resolve it.
+- A push refused for the missing permission is never retried at once, and Autopilot doesn't restart it. A PR's update from main is tried once a day until the permission is accepted.
 
 ## Rejected
 
