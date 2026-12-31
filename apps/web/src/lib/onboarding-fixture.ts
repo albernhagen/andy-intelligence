@@ -48,7 +48,8 @@ const BASE: Record<OnboardingStepKey, Base> = {
   deploy_env: {
     key: "deploy_env",
     label: "Deploy environments",
-    instruction: "Nothing to apply: this project doesn't deploy (deploy kind none).",
+    instruction:
+      "Nothing to apply: the deploy kind is none, and no workflow deploys on push to main.",
     commands: [],
     link: null,
     how: "live",
