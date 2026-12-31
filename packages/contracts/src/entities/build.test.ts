@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 import {
   BUILD_LIMITS,
   BuildCheck,
@@ -8,7 +9,7 @@ import {
   BuildReleaseNote,
   BuildSelfReview,
 } from "./index";
-import { PACKAGE_LIMITS, PlanPackage } from "./packages";
+import { PACKAGE_LIMITS, PackageScriptCommand, PackageScriptName, PlanPackage } from "./packages";
 
 // The schema the executor hands the build agent (`--json-schema`). It must stay in step with
 // BuildOutput, which the control plane checks the result against.
@@ -19,6 +20,12 @@ const schemaText = readFileSync(
 const schema = JSON.parse(schemaText);
 const plan = schema.properties.plan;
 const check = schema.properties.verification.items;
+
+/** A string schema's cap and pattern, as the agent's schema file writes them. */
+const shapeOf = (s: z.ZodString) => {
+  const { maxLength, pattern } = z.toJSONSchema(s);
+  return { maxLength, pattern };
+};
 
 const validBuildOutput = {
   summary: "Adds the build dispatcher.",
@@ -55,9 +62,13 @@ describe("BuildOutput", () => {
     expect(plan.properties.packages.maxItems).toBe(BUILD_LIMITS.maxPackages);
     expect(plan.properties.packages.items.properties.name.maxLength).toBe(PACKAGE_LIMITS.name);
     expect(plan.properties.packages.items.properties.why.maxLength).toBe(PACKAGE_LIMITS.why);
-    expect([...plan.properties.packages.items.required].sort()).toEqual(
-      Object.keys(PlanPackage.shape).sort(),
-    );
+    const pkg = plan.properties.packages.items;
+    expect(Object.keys(pkg.properties).sort()).toEqual(Object.keys(PlanPackage.shape).sort());
+    // AI-1455: the script is optional; every other field is required.
+    expect([...pkg.required, "script"].sort()).toEqual(Object.keys(PlanPackage.shape).sort());
+    const script = pkg.properties.script;
+    expect(script.properties.name).toMatchObject(shapeOf(PackageScriptName));
+    expect(script.properties.command).toMatchObject(shapeOf(PackageScriptCommand));
     expect(schema.properties.neededPackages.maxItems).toBe(PACKAGE_LIMITS.maxPackages);
     expect(schema.properties.deletePaths.maxItems).toBe(BUILD_LIMITS.maxDeletes);
     expect(schema.properties.deletePaths.items.maxLength).toBe(BUILD_LIMITS.path);

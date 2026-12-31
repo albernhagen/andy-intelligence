@@ -181,9 +181,14 @@ describe("unownedMergeMiss", () => {
       files?: Listing<ChangedPatch> | null;
       checks?: HeadCheck[];
       review?: { headSha: string; comment: string | null };
+      headRef?: string;
     }) =>
       unownedMergeMiss("AI", {
-        listed: open(9, { author: app, authorKind: "app", headRef: "packages/run1" }),
+        listed: open(9, {
+          author: app,
+          authorKind: "app",
+          headRef: over.headRef ?? "packages/run1",
+        }),
         commits: commits(own),
         patches: null,
         files: files("apps/web/package.json", "pnpm-lock.yaml"),
@@ -194,6 +199,13 @@ describe("unownedMergeMiss", () => {
 
     it("GivenBothSecurityChecksPassed_WhenJudged_ThenItMayMergeOnItsOwn", () => {
       expect(judge({})).toBeNull();
+    });
+
+    it("GivenItAlsoAddsAScript_WhenJudged_ThenOnlyAndyMergesIt", () => {
+      // AI-1455 (ADR-0732): every check green, and still his.
+      expect(judge({ headRef: "packages/scripts/run1" })).toMatch(
+        /adds a package.json script is always Andy's merge/,
+      );
     });
 
     it.each([

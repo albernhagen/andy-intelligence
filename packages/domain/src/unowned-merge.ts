@@ -14,7 +14,7 @@ import {
 } from "@andy/contracts";
 import { isAutopilotDocsBranch } from "./docs-pr-branch";
 import { isImproveBranch } from "./improve-prs";
-import { isPackagesBranch } from "./packages-prs";
+import { addsPackageScript, isPackagesBranch } from "./packages-prs";
 import { packagesReviewed } from "./packages-review";
 import { isOwnerTicketFor } from "./pr-owner-tickets";
 import { unownedKind } from "./unowned-kind";
@@ -36,7 +36,8 @@ import { isNewer, manifestBumps, versionNumbers } from "./unowned-prs-supersede"
  * A packages PR (`packages/` branch, AI-1435, ADR-0706) merges on its own only as the App opened
  * it: one commit, on package.json files and the lockfile alone, with dependency review and the
  * security review both finished and green rather than skipped or missing, and that review's
- * comment naming every added package as looked up (`packagesMergeMiss`).
+ * comment naming every added package as looked up (`packagesMergeMiss`). One that also adds a
+ * package.json script (AI-1455, ADR-0732) never does: CI may run the command.
  *
  * An Improve PR (`improve/` branch, ADR-0535) never merges on its own, nor does a docs PR Autopilot
  * sent (AI-1415, ADR-0709).
@@ -171,6 +172,9 @@ function andysBranch(headRef: string): string | null {
   if (isImproveBranch(headRef)) return "an Improve PR is always Andy's merge";
   // AI-1415 (ADR-0709): agent text nobody read before Autopilot sent it, in docs agents trust.
   if (isAutopilotDocsBranch(headRef)) return "a docs PR Autopilot sent is always Andy's merge";
+  // AI-1455 (ADR-0732): a command an agent wrote, which CI may run once it is on main.
+  if (addsPackageScript(headRef))
+    return "a packages PR that adds a package.json script is always Andy's merge";
   return null;
 }
 
