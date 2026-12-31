@@ -51,7 +51,7 @@ export interface ReviewDispatchDeps {
 type Decision =
   | { kind: "known" }
   | { kind: "capped"; why: string; ended: ReviewDispatch[] }
-  | { kind: "start"; ended: ReviewDispatch[] };
+  | { kind: "start"; next: ReviewDispatch; ended: ReviewDispatch[] };
 
 type Update = { state: ReviewDispatchState; result: Decision };
 
@@ -100,7 +100,7 @@ export class ReviewDispatches {
     if (!pr) return "skipped: the PR couldn't be read";
     const refusal = reviewRefusal(pr);
     if (refusal) return `skipped: ${refusal}`;
-    return this.start(project.id, repo, pr, 1);
+    return this.start(project.id, repo, pr);
   }
 
   /** What an open review's own run may read; `starting` until its run id is saved; null: refused. */
@@ -220,7 +220,7 @@ export class ReviewDispatches {
     const age = this.now().getTime() - Date.parse(lost.createdAt);
     if (!pr && age < REVIEW_RETRY_FOR_MS) return false;
     if (pr && !reviewRefusal(pr) && pr.headSha === lost.headSha) {
-      const outcome = await this.start(projectId, lost.repo, pr, lost.attempt + 1);
+      const outcome = await this.start(projectId, lost.repo, pr);
       // Its check already says which cap and when a push starts one.
       if (outcome === OVER_A_CAP) await giveUp();
       return outcome.startsWith("started");
@@ -232,12 +232,7 @@ export class ReviewDispatches {
     );
   }
 
-  private async start(
-    projectId: string,
-    repo: string,
-    pr: PullRequest,
-    attempt: number,
-  ): Promise<string> {
+  private async start(projectId: string, repo: string, pr: PullRequest): Promise<string> {
     const now = this.now();
     const dispatch: ReviewDispatch = {
       id: crypto.randomUUID(),
@@ -245,7 +240,7 @@ export class ReviewDispatches {
       pullNumber: pr.number,
       headSha: pr.headSha,
       baseRef: pr.baseRef,
-      attempt,
+      attempt: 1,
       runId: null,
       status: "open",
       results: [],
@@ -261,7 +256,8 @@ export class ReviewDispatches {
       dropped = dropped.filter((d) => !pulls.has(pullKey(d)));
       return { state: { dispatches: kept }, result: update.result };
     });
-    if (decision.kind === "known") return "skipped: this commit's reviews already started";
+    if (decision.kind === "known")
+      return "skipped: this commit's reviews already started, or used all their attempts";
     // The kept review text goes with the PR's last record, so it can't pile up.
     for (const d of dropped) {
       await this.deps.ledger.putReviews(projectId, d.repo, d.pullNumber, []);
@@ -271,7 +267,7 @@ export class ReviewDispatches {
       await this.postBoth(dispatch, (role) => reviewStopped(role, decision.why));
       outcome = OVER_A_CAP;
     } else {
-      outcome = await this.dispatch(projectId, dispatch);
+      outcome = await this.dispatch(projectId, decision.next);
     }
     for (const d of decision.ended) {
       await this.cancelRun(d);
@@ -387,26 +383,28 @@ const retryable = (d: ReviewDispatch, all: ReviewDispatch[]) =>
   d.attempt < REVIEW_ATTEMPTS_PER_COMMIT &&
   all.findLast((other) => pullKey(other) === pullKey(d)) === d;
 
-/** Whether `next` starts: once per commit and attempt, ending the PR's older open reviews. Pure. */
+/**
+ * Whether `next` starts, as which attempt on its commit; it ends the PR's older open reviews. Pure.
+ */
 function decide(all: ReviewDispatch[], next: ReviewDispatch, now: Date): Update {
   const pull = pullKey(next);
-  // Only a running or finished review counts: after any other end the PR may be back on the commit.
-  const known = all.some(
-    (d) =>
-      pullKey(d) === pull &&
-      d.headSha === next.headSha &&
-      d.attempt >= next.attempt &&
-      ["open", "done"].includes(d.status),
+  // A review stopped for a newer commit doesn't count: the PR may be back on it.
+  const sameCommit = all.filter(
+    (d) => pullKey(d) === pull && d.headSha === next.headSha && d.status !== "superseded",
   );
+  const known =
+    sameCommit.length >= REVIEW_ATTEMPTS_PER_COMMIT ||
+    sameCommit.some((d) => d.status === "open" || d.status === "done");
   if (known) return { state: { dispatches: all }, result: { kind: "known" } };
   const older = (d: ReviewDispatch) => d.status === "open" && pullKey(d) === pull;
   const before = all.filter(older);
   const rest = all.map((d) => (older(d) ? ended(d, "superseded", now) : d));
   const why = capReached(all, pull, now);
   if (why) return { state: { dispatches: rest }, result: { kind: "capped", why, ended: before } };
+  const started = { ...next, attempt: sameCommit.length + 1 };
   return {
-    state: { dispatches: [...rest, next] },
-    result: { kind: "start", ended: before },
+    state: { dispatches: [...rest, started] },
+    result: { kind: "start", next: started, ended: before },
   };
 }
 

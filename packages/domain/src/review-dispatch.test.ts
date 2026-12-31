@@ -326,6 +326,44 @@ describe("ReviewDispatches", () => {
     },
   );
 
+  it("GivenThreeAttemptsOnACommit_WhenThePrIsReopened_ThenNoMoreStartUntilANewCommit", async () => {
+    host.failDispatch = new Error("502");
+    await reviews.pullRequestUpdated(P, REPO, 7);
+    await reviews.pullRequestUpdated(P, REPO, 7);
+    await reviews.sweep(P.id);
+    expect((await records()).map((d) => d.attempt)).toEqual([1, 2, 3]);
+    host.failDispatch = null;
+    expect(await reviews.pullRequestUpdated(P, REPO, 7)).toContain("used all their attempts");
+    setPr(7, { headSha: H2 });
+    expect(await reviews.pullRequestUpdated(P, REPO, 7)).toBe("started: run 1");
+  });
+
+  it("GivenALostReviewOfAPrAtItsHourlyCap_WhenSwept_ThenGivenUpAndNotTriedAgain", async () => {
+    await reviews.pullRequestUpdated(P, REPO, 7);
+    later(REVIEW_LOST_AFTER_MS);
+    const first = await last();
+    await ledger.update(P.id, (s) => ({
+      state: {
+        dispatches: [
+          ...Array.from({ length: REVIEW_STARTS_PER_PULL_HOUR }, () => ({
+            ...first,
+            id: crypto.randomUUID(),
+            headSha: H2,
+            status: "superseded" as const,
+            createdAt: at.toISOString(),
+          })),
+          ...s!.dispatches,
+        ],
+      },
+      result: null,
+    }));
+    expect(await reviews.sweep(P.id)).toEqual({ lost: 1, restarted: 0 });
+    expect(host.workflowRuns.size).toBe(1);
+    expect((await last()).status).toBe("lost");
+    expect(host.postedChecks.at(-1)?.check.summary).toContain("in the last hour, the most allowed");
+    expect(await reviews.sweep(P.id)).toEqual({ lost: 0, restarted: 0 });
+  });
+
   it("GivenARefusedStart_WhenSweptAfterItWorks_ThenOnlyThePrsNewestRecordIsStarted", async () => {
     host.failDispatch = new Error("502");
     await reviews.pullRequestUpdated(P, REPO, 7);
