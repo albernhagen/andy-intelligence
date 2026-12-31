@@ -14,6 +14,7 @@ import {
   weeklyRegressionFiler,
 } from "@andy/domain";
 import { InMemoryFileLeaseStore } from "@andy/contracts";
+import { workflowChecks } from "../workflow-checks";
 import { gitHubLimit } from "../github/call-meter";
 import type { MergeContext, dispatchServices } from "./dispatch";
 import { PLATFORM_PROJECT_ID } from "./types";
@@ -181,6 +182,6 @@ export function evalsAndVerification(c: TicketContext) {
       ? new ReviewDispatches({ ledger: deps.reviewDispatches, codeHost: host, now })
       : null;
   // AI-1434 (ADR-0745): a workflow edit merges without Andy only once both of these passed.
-  c.merges.reviewedFromMain = reviewDispatches && ((...head) => reviewDispatches.passedOn(...head));
+  c.merges.workflowChecks = workflowChecks(reviewDispatches);
   return { taskEvals, verification, reviewDispatches };
 }

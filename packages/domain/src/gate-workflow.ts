@@ -1,5 +1,4 @@
 import type { ChangedFile, CodeHost, PullRequest } from "@andy/contracts";
-import { parseDocument } from "yaml";
 import { shown } from "./gate-manifest";
 
 /**
@@ -55,12 +54,16 @@ interface Workflow {
   jobs: Record<string, Json>;
 }
 
-/** The file as data; null when it isn't a plain workflow (aliases, duplicate or unknown keys). */
-function parseWorkflow(text: string): Workflow | null {
+/**
+ * Reads YAML as plain data. Must throw on anything two parsers could read differently: a syntax
+ * error or warning, a repeated key, an alias. The API brings it, so the domain needs no package.
+ */
+export type ParseYaml = (text: string) => unknown;
+
+/** The file as data; null when it isn't a plain workflow (unreadable YAML or an unknown key). */
+function parseWorkflow(parseYaml: ParseYaml, text: string): Workflow | null {
   try {
-    const doc = parseDocument(text, { uniqueKeys: true });
-    if (doc.errors.length > 0 || doc.warnings.length > 0) return null;
-    const root: unknown = doc.toJS({ maxAliasCount: 0 });
+    const root = parseYaml(text);
     if (!isMap(root) || !isMap(root.jobs) || !onlyKnown(root, "workflow")) return null;
     const jobs: [string, Json][] = [];
     for (const [id, job] of Object.entries(root.jobs)) {
@@ -227,10 +230,15 @@ const pasted = (w: Workflow) =>
  * Why a change of workflow `path` from `base` to `head` (their texts) is Andy's to merge, in plain words;
  * empty when it adds no access. Null text: a new or deleted file, or one that couldn't be read.
  */
-export function workflowChange(path: string, base: string | null, head: string | null): string[] {
+export function workflowChange(
+  parseYaml: ParseYaml,
+  path: string,
+  base: string | null,
+  head: string | null,
+): string[] {
   if (base === null) return ["it is new, or its base couldn't be read"];
   if (head === null) return ["it is deleted, or couldn't be read"];
-  const [from, to] = [parseWorkflow(base), parseWorkflow(head)];
+  const [from, to] = [parseWorkflow(parseYaml, base), parseWorkflow(parseYaml, head)];
   if (!from || !to) return ["its content couldn't be read as a plain workflow"];
   const own = ownAccess(path, from);
   if (own) return [own];
@@ -270,10 +278,18 @@ export type ReviewedFromMain = (
   pr: Pick<PullRequest, "number" | "headSha">,
 ) => Promise<boolean>;
 
+/** What the API brings to judge a workflow edit; null where it isn't wired: every one holds. */
+export interface WorkflowChecks {
+  parseYaml: ParseYaml;
+  reviewed: ReviewedFromMain;
+}
+
+const UNREVIEWED = "both reviews started from the default branch haven't passed on this commit";
+
 /** Judges each workflow the PR changes. Reads nothing when it changes none. */
 export async function judgeWorkflows(
   host: Pick<CodeHost, "readFile">,
-  reviewed: ReviewedFromMain | null,
+  checks: WorkflowChecks | null,
   head: {
     projectId: string;
     repo: string;
@@ -289,6 +305,10 @@ export async function judgeWorkflows(
   if (paths.length > read.length) {
     verdict.notes.push(`${paths.length - read.length} more workflows weren't read`);
   }
+  if (!checks) {
+    verdict.notes.push(...read.map((path) => `${shown(path)}: ${UNREVIEWED}`));
+    return verdict;
+  }
   const clean: string[] = [];
   await Promise.all(
     read.map(async (path) => {
@@ -298,7 +318,7 @@ export async function judgeWorkflows(
           host.readFile(repo, path, pr.baseRef),
           host.readFile(repo, path, pr.headSha),
         ]);
-        why = workflowChange(path, base, text);
+        why = workflowChange(checks.parseYaml, path, base, text);
       } catch {
         why = ["it couldn't be read"];
       }
@@ -307,11 +327,8 @@ export async function judgeWorkflows(
     }),
   );
   if (clean.length === 0) return verdict;
-  const passed = await reviewed?.(head.projectId, repo, pr).catch(() => false);
+  const passed = await checks.reviewed(head.projectId, repo, pr).catch(() => false);
   if (passed) verdict.cleared.push(...clean);
-  else {
-    const why = "both reviews started from the default branch haven't passed on this commit";
-    verdict.notes.push(...clean.map((path) => `${shown(path)}: ${why}`));
-  }
+  else verdict.notes.push(...clean.map((path) => `${shown(path)}: ${UNREVIEWED}`));
   return verdict;
 }

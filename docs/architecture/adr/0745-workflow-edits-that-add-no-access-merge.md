@@ -31,6 +31,6 @@ Tried on the 18 PRs that added no secret, permission or action by a text search:
 ## Consequences
 
 - Andy no longer reads some edits to the workflow that runs every agent task. A changed script line there could leak the model token, or weaken a check in `ci.yml`, and only the two reviews would catch it: [R-AI-1434](../../security/risks/R-AI-1434.md).
-- `@andy/domain` gets its first runtime package, `yaml` (no dependencies of its own, already in the lockfile).
+- `@andy/api` gets a runtime package, `yaml` (no dependencies of its own, already in the lockfile). It hands the parser to the rule, so `@andy/domain` still needs no package.
 - Managed repos: no change. They have no reviews started from `main`, so their workflow edits still wait.
 - To undo: turn Autopilot off for the project, or make `judgeWorkflows` clear nothing.

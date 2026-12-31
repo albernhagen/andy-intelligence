@@ -451,9 +451,7 @@ describe("build run flow", () => {
       expect(flag).toContain("): .github/workflows/ci.yml. ");
       // AI-1434: then why that workflow waits, naming it once more.
       expect(flag?.match(/\.github\/workflows\/ci\.yml/g)).toHaveLength(2);
-      expect(flag).toContain(
-        "`.github/workflows/ci.yml`: it is new, or its base couldn't be read.",
-      );
+      expect(flag).toContain("`.github/workflows/ci.yml`: both reviews started from");
     });
 
     it("GivenTwoFinishedChecks_WhenBothPass_ThenOnlyOneMergeIsAttempted", async () => {

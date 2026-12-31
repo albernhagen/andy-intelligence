@@ -1,5 +1,5 @@
 import type { ChangedFile, CodeHost, Listing, Project, PullRequest } from "@andy/contracts";
-import { DomainError, judgeWorkflows, type ReviewedFromMain } from "@andy/domain";
+import { DomainError, judgeWorkflows, type WorkflowChecks } from "@andy/domain";
 
 /** Reads of a PR's head that `PullRequestMerger` judges it by (split from merge.ts). */
 
@@ -32,7 +32,7 @@ export async function approvedDiffOf(
  */
 export async function clearedWorkflows(
   host: Pick<CodeHost, "readFile">,
-  reviewed: ReviewedFromMain | null,
+  checks: WorkflowChecks | null,
   at: {
     project: Pick<Project, "id" | "autopilot">;
     repo: string;
@@ -43,7 +43,7 @@ export async function clearedWorkflows(
   const { project, repo, pr, files } = at;
   if (project.autopilot !== true) return [];
   const head = { projectId: project.id, repo, pr, files: files.items };
-  const { cleared, notes } = await judgeWorkflows(host, reviewed, head);
+  const { cleared, notes } = await judgeWorkflows(host, checks, head);
   if (notes.length > 0) {
     console.log(
       JSON.stringify({

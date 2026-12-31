@@ -1,4 +1,5 @@
 import { OpenPrPass, PullRequestGate, StallLadder } from "@andy/domain";
+import { workflowChecks } from "./workflow-checks";
 import { gitHubCallBudget, gitHubQuotaLow } from "./github/call-meter";
 import { ConnectedCodeHost } from "./github/connection";
 import type { Services } from "./services";
@@ -28,8 +29,7 @@ export function openPrPass(s: Services): OpenPrPass | null {
     false,
   );
   gate.leases = s.fileLeases; // AI-1182: a PR only Andy merges holds no lease.
-  const reviews = s.reviewDispatches;
-  gate.reviewedFromMain = reviews && ((...head) => reviews.passedOn(...head)); // AI-1434
+  gate.workflowChecks = workflowChecks(s.reviewDispatches); // AI-1434
   gate.wake = s.wakeSoon; // AI-1232: a freed lease lets a waiting Ready ticket start now.
   return new OpenPrPass({
     tracker: s.tracker,

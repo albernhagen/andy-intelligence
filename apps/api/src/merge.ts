@@ -19,7 +19,7 @@ import {
   withOwnerFiles,
   effectiveMergeMode,
   assessChecks,
-  type ReviewedFromMain,
+  type WorkflowChecks,
   queueStateOf,
   mergeVerdict,
   openFindingsFor,
@@ -144,8 +144,8 @@ export class PullRequestMerger {
   private runs: Pick<RunStore, "get"> | null = null;
   /** AI-1432: says on an update PR whether it matches the release; set once at startup. */
   releases: ReleaseMatcher | null = null;
-  /** AI-1434: whether both reviews started from main passed on a head; set once at startup. */
-  reviewedFromMain: ReviewedFromMain | null = null;
+  /** AI-1434: what a workflow edit is judged with; set once at startup. */
+  workflowChecks: WorkflowChecks | null = null;
   /** AI-1484: sends a refused merge's code scanning alerts to a fix task; set once at startup. */
   refused: RefusedMerge = () => Promise.resolve("");
 
@@ -474,7 +474,7 @@ export class PullRequestMerger {
         readyForReview: subject?.stage === "ready_for_review" || baseline !== null,
         // ADR-0659: on Autopilot only the short kept list holds it.
         autopilot: project.autopilot === true,
-        clearedWorkflows: await clearedWorkflows(host, this.reviewedFromMain, at),
+        clearedWorkflows: await clearedWorkflows(host, this.workflowChecks, at),
         ...(hold ? { outsideBotClass: hold.outsideBotClass, npmClass: hold.npmClass } : {}),
         // AI-596 (ADR-0219): main's checks, and whether this head fixes a red main.
         ...(await mainFactsFor(host, repo, pr, baseSha, { required, checks }, "merge-pr")),

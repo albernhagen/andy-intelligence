@@ -208,8 +208,15 @@ describe("PullRequestGate with the merge queue (AI-110)", () => {
       expect.objectContaining({ result: "assessed" }),
     ]);
     const reviewed = gate();
-    reviewed.reviewedFromMain = async (project_, repo, head) =>
-      project_ === projectId && repo === REPO.fullName && head.headSha === pr.headSha;
+    reviewed.workflowChecks = {
+      parseYaml: () => ({
+        on: "push",
+        permissions: {},
+        jobs: { a: { "runs-on": "x", steps: [{ run: "ls" }] } },
+      }),
+      reviewed: async (project_, repo, head) =>
+        project_ === projectId && repo === REPO.fullName && head.headSha === pr.headSha,
+    };
     await tracker.updateProject(projectId, { autopilot: false });
     expect(await reviewed.apply(opened(pr), await project())).toEqual([
       expect.objectContaining({ result: "assessed" }),

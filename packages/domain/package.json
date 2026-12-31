@@ -10,7 +10,6 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@andy/contracts": "workspace:*",
-    "yaml": "2.9.1"
+    "@andy/contracts": "workspace:*"
   }
 }

@@ -21,7 +21,7 @@ import type { ChecksRunning } from "./check-delivery";
 import { CODEOWNERS_PATHS, codeownersGlobs, decideGate, type GateDecision } from "./gate";
 import { judgeGoMods } from "./gate-go-mod";
 import { judgeManifests } from "./gate-manifest";
-import { judgeWorkflows, type ReviewedFromMain, type WorkflowVerdict } from "./gate-workflow";
+import { judgeWorkflows, type WorkflowChecks, type WorkflowVerdict } from "./gate-workflow";
 import {
   mainFactsFor,
   openFindingsFor,
@@ -99,8 +99,8 @@ export class PullRequestGate {
   /** AI-1484: the fix tasks' look at a PR GitHub refused to merge over its alerts; null: none. */
   fixLook: FixLook | null = null;
 
-  /** AI-1434: whether both reviews started from the default branch passed; null: never. */
-  reviewedFromMain: ReviewedFromMain | null = null;
+  /** AI-1434: what a workflow edit is judged with; null: every one waits for Andy. */
+  workflowChecks: WorkflowChecks | null = null;
 
   constructor(
     private readonly host: CodeHost,
@@ -617,7 +617,7 @@ export class PullRequestGate {
     const head = { repo, pr, files: files.items, required, checks: checks.items };
     // AI-1434 (ADR-0745): off Autopilot every workflow change holds, so nothing is read.
     const workflows = project.autopilot
-      ? await judgeWorkflows(this.host, this.reviewedFromMain, { ...head, projectId: project.id })
+      ? await judgeWorkflows(this.host, this.workflowChecks, { ...head, projectId: project.id })
       : undefined;
     const decision = decideGate({
       workflows,

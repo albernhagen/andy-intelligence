@@ -1,7 +1,10 @@
 import type { ChangedFile } from "@andy/contracts";
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-import { expressions, judgeWorkflows, MAX_WORKFLOWS, workflowChange } from "./gate-workflow";
+import { expressions, judgeWorkflows, MAX_WORKFLOWS, workflowChange } from "@andy/domain";
+import { parseWorkflowYaml, workflowChecks } from "./workflow-checks";
+
+// The rule in `packages/domain/src/gate-workflow.ts`, tested here with the parser it really gets.
 
 const EXECUTOR = ".github/workflows/claude-executor.yml";
 /** A small `claude-executor.yml`: one job with the model token, one with an identity token. */
@@ -37,7 +40,7 @@ jobs:
 `;
 const edit = (from: string, to: string, base = BASE) => {
   expect(base).toContain(from);
-  return workflowChange(EXECUTOR, base, base.replace(from, to));
+  return workflowChange(parseWorkflowYaml, EXECUTOR, base, base.replace(from, to));
 };
 const RUN = 'run: echo "$RUN_ID"';
 
@@ -230,14 +233,18 @@ describe("workflowChange", () => {
     ],
   ])("GivenAWorkflowThat %s_WhenEditedAtAll_ThenItHolds", (_, from, to, why) => {
     const base = BASE.replace(from, to);
-    expect(workflowChange(EXECUTOR, base, base.replace(RUN, "run: ls"))).toEqual([
-      expect.stringContaining(why),
-    ]);
+    expect(workflowChange(parseWorkflowYaml, EXECUTOR, base, base.replace(RUN, "run: ls"))).toEqual(
+      [expect.stringContaining(why)],
+    );
   });
 
   it("GivenAFileThatIsNewOrGone_WhenCompared_ThenItHolds", () => {
-    expect(workflowChange(EXECUTOR, null, BASE)).toEqual([expect.stringContaining("new")]);
-    expect(workflowChange(EXECUTOR, BASE, null)).toEqual([expect.stringContaining("deleted")]);
+    expect(workflowChange(parseWorkflowYaml, EXECUTOR, null, BASE)).toEqual([
+      expect.stringContaining("new"),
+    ]);
+    expect(workflowChange(parseWorkflowYaml, EXECUTOR, BASE, null)).toEqual([
+      expect.stringContaining("deleted"),
+    ]);
   });
 
   // The rule against this repo's own workflows: which files wait whatever the edit.
@@ -256,7 +263,7 @@ describe("workflowChange", () => {
       new URL(`../../../.github/workflows/${name}`, import.meta.url),
       "utf8",
     );
-    expect(workflowChange(`.github/workflows/${name}`, text, text)).toEqual(
+    expect(workflowChange(parseWorkflowYaml, `.github/workflows/${name}`, text, text)).toEqual(
       why.map((w) => expect.stringContaining(w)),
     );
   });
@@ -273,8 +280,14 @@ describe("judgeWorkflows", () => {
   const judge = (
     host: ReturnType<typeof setup>,
     files: ChangedFile[],
-    reviewed: Parameters<typeof judgeWorkflows>[1] = async () => true,
-  ) => judgeWorkflows(host, reviewed, { projectId: "ai", repo: "acme/app", pr, files });
+    reviewed: (() => Promise<boolean>) | null = async () => true,
+  ) =>
+    judgeWorkflows(host, workflowChecks(reviewed && { passedOn: reviewed }), {
+      projectId: "ai",
+      repo: "acme/app",
+      pr,
+      files,
+    });
 
   it("GivenACleanEditAndBothReviews_WhenJudged_ThenItIsCleared", async () => {
     const reviewed = vi.fn(async () => true);
