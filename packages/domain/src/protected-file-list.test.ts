@@ -32,6 +32,7 @@ describe("protectedFileKind", () => {
     ["packages/store/firestore.rules", "access"],
     ["apps/web/src/auth/session.ts", "access"],
     ["infra/main.tf", "infra"],
+    ["apps/api/infra/main.tf", "infra"],
     ["apps/api/src/app.ts", "other"],
   ])("%s is %s", (path, kind) => {
     expect(protectedFileKind(path)).toBe(kind);

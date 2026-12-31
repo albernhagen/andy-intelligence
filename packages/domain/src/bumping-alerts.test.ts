@@ -145,7 +145,7 @@ describe("BumpingAlerts", () => {
     const stage = { to: "ready" as const, forced: true, reason: null };
     await tracker.updateTicket("ai", ticket.id, { stage }, "system");
     expect(await read()).not.toContain("js-yaml");
-    await set({ touches: ["infra/package.json"] });
+    await set({ touches: ["template/infra/package.json"] });
     expect(await read()).toContain("js-yaml");
     await set({ touches: [], blockedBy: ["AI-999"] });
     expect(await read()).toContain("js-yaml");

@@ -127,6 +127,9 @@ export const KEPT_PATH_STEPS = new Set(["build", "improve"]);
 /** AI-1281: the Edit deny every write step but build keeps on workflows. */
 export const WORKFLOW_DENY = "Edit(//**/.github/workflows/**)";
 
+/** AI-1453: the Edit deny every write step but build keeps on Terraform, in any folder. */
+export const INFRA_DENY = "Edit(//**/infra/**)";
+
 /**
  * A lowercase DNS host name: labels of letters, digits and inner hyphens, at least one dot, and a
  * last label that starts with a letter, so no IP address (a metadata endpoint) gets through.
@@ -530,12 +533,13 @@ function stepRulesFor(profile, step, { verifyHost, previewHost }) {
 }
 
 /**
- * AI-1281 (ADR-0643): only a build publishes workflows, so every other step that edits gets the
- * old deny back, whatever CODEOWNERS says (publish refuses them too: WORKFLOW_GLOBS).
+ * AI-1281 (ADR-0643), AI-1453 (ADR-0718): only a build publishes workflows and `infra/`, so every
+ * other step that edits gets the old denies back, whatever CODEOWNERS says (publish refuses them
+ * too: BUILD_ONLY_GLOBS).
  */
-function withWorkflowDeny(settings, step) {
+function withBuildOnlyDenies(settings, step) {
   if (!WRITE_STEPS.has(step) || step === "build") return settings;
-  settings.permissions.deny = [...(settings.permissions.deny ?? []), WORKFLOW_DENY];
+  settings.permissions.deny = [...(settings.permissions.deny ?? []), WORKFLOW_DENY, INFRA_DENY];
   return settings;
 }
 
@@ -550,7 +554,7 @@ export function buildProfile({
 }) {
   const preview = step === PREVIEW_CHECK_STEP;
   const stepRules = stepRulesFor(profile, step, { verifyHost, previewHost });
-  const settings = withWorkflowDeny(JSON.parse(JSON.stringify(profile.settings)), step);
+  const settings = withBuildOnlyDenies(JSON.parse(JSON.stringify(profile.settings)), step);
   const anchored = [];
   if (stepRules.sandbox) {
     settings.sandbox = withRoot(stepRules.sandbox, root ?? process.cwd());

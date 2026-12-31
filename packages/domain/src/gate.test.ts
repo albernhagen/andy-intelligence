@@ -46,6 +46,8 @@ describe("protected paths", () => {
     "platform/executor/run.sh",
     "scripts/executor-publish.mjs",
     "infra/live/main.tf",
+    "apps/api/infra/main.tf",
+    "template/infra/cloud-run/main.tf",
     "apps/api/src/auth.ts",
     "apps/api/src/mcp/oauth.ts",
     "apps/web/src/OAuthConsent.tsx",

@@ -10,12 +10,12 @@ import { codeownersPatterns } from "./executor-profile.mjs";
 export const MAX_CHANGED_FILES = 200;
 
 /**
- * Protected path globs (repo-relative): every any-depth Edit deny of the profile (rules like Edit of //, two stars, /x), the workflows, and every
+ * Protected path globs (repo-relative): every any-depth Edit deny of the profile (rules like Edit of //, two stars, /x), what only a build may change, and every
  * pattern CODEOWNERS lists (the kept paths, ADR-0124); a catch-all `*` line, if a repo still has
  * one, is skipped, since it would protect every file.
  */
 export function protectedGlobs(profile, codeowners) {
-  return [...new Set([...deniedGlobs(profile), ...WORKFLOW_GLOBS, ...keptGlobs(codeowners)])];
+  return [...new Set([...deniedGlobs(profile), ...BUILD_ONLY_GLOBS, ...keptGlobs(codeowners)])];
 }
 
 /**
@@ -23,6 +23,12 @@ export function protectedGlobs(profile, codeowners) {
  * and agent deletes refuse them, even in a repo whose CODEOWNERS dropped its `.github/` line.
  */
 export const WORKFLOW_GLOBS = ["**/.github/workflows/**"];
+
+/**
+ * What only a build may change, on a PR only Andy merges: workflows, and `infra/` in any folder
+ * (AI-1453, ADR-0718). Every other publish refuses them, whatever the repo's CODEOWNERS says.
+ */
+export const BUILD_ONLY_GLOBS = [...WORKFLOW_GLOBS, "**/infra/**"];
 
 /**
  * The profile's any-depth Edit denies as globs: refused at every publish, kept or not (AI-873).

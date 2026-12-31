@@ -54,7 +54,7 @@ export const PROTECTED_GLOBS = [
   // CI, deploy, infrastructure and the scripts that hold credentials, push or judge a PR.
   "**/.github/**",
   "**/CODEOWNERS",
-  "infra/**",
+  "**/infra/**",
   ".terraform-version",
   "platform/executor/**",
   "platform/actions/**",

@@ -103,7 +103,7 @@ const AGENT_RULES =
   /(^|\/)(AGENTS\.md|CLAUDE\.md)$|(^|\/)\.claude\/|^\.mcp\.json$|^docs\/BUILD-PROMPT\.md$|^platform\/procedures\//i;
 const GIT_HOOKS = /(^|\/)(\.?lefthook\.yml|\.gitattributes)$|(^|\/)(\.husky|\.githooks)\//i;
 const BASELINE = /^platform\/baseline\//i;
-const INFRA = /^infra\/|^\.terraform-version$/i;
+const INFRA = /(^|\/)infra\/|^\.terraform-version$/i;
 
 /** Which kind a protected path is: the first match, in this order. */
 export function protectedFileKind(path: string): ProtectedFileKind {
