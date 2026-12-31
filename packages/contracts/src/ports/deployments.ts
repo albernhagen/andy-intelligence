@@ -19,8 +19,9 @@ export interface DeploymentStore {
   record(deployment: NewDeployment): Promise<Deployment>;
   /**
    * Stores a finished deployment recorded from a workflow run (its `runUrl`), atomically and once
-   * per run and status (AI-1515): null, and nothing written, when the project's environment already
-   * has one with the same `runUrl` and `status`.
+   * per attempt and result (AI-1515): null, and nothing written, when the project's environment
+   * already has one with the same `runUrl`, `startedAt` and `status`. A re-run starts later, so it
+   * is stored as its own deployment. Times are compared as text: pass one text form.
    */
   recordRun(deployment: NewDeployment & { runUrl: string }): Promise<Deployment | null>;
   /**
@@ -31,10 +32,15 @@ export interface DeploymentStore {
   get(deploymentId: string): Promise<Deployment | null>;
   /**
    * Keeps a computed release on the deployment atomically (AI-183: M6.9), only if none is kept
-   * yet; returns the deployment as stored (with the earlier release if one was there).
-   * `not_found` if unknown.
+   * yet; returns the deployment as stored (with the earlier release if one was there). `stale` is a
+   * kept release the caller found out of date (AI-1515): it is replaced, unless another caller
+   * already put one there that names another previous deployment. `not_found` if unknown.
    */
-  cacheRelease(deploymentId: string, release: StoredRelease): Promise<Deployment>;
+  cacheRelease(
+    deploymentId: string,
+    release: StoredRelease,
+    stale?: Pick<StoredRelease, "previous"> | null,
+  ): Promise<Deployment>;
   /**
    * Sets the deployment's verification atomically (AI-188: M6.7), only if its current status is
    * one of `from` (null: none yet); `conflict` otherwise (nothing written), `not_found` if unknown.

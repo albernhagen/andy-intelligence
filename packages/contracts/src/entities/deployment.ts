@@ -122,7 +122,7 @@ export const Deployment = z
      * the report's verified token, never from the report body; null when the token named none.
      */
     runUrl: DeploymentUrl.nullable().default(null),
-    /** Its release, once computed (AI-183: M6.9): written at most once, by `cacheRelease`. */
+    /** Its release, once computed (AI-183: M6.9): written by `cacheRelease`, replaced only when stale. */
     release: StoredRelease.nullable().default(null),
     /** What the verification run did with it (AI-188: M6.7); null when it hasn't looked. */
     verification: DeploymentVerification.nullable().default(null),
@@ -196,10 +196,18 @@ export function finishedDeployment(current: Deployment, finish: DeploymentFinish
 
 /**
  * The deployment with its release cached (shared by every DeploymentStore): unchanged when one is
- * already cached, so a release is kept at most once.
+ * already cached, unless that one names the same previous deployment as `stale`, the release the
+ * caller found out of date (AI-1515).
  */
-export function withCachedRelease(current: Deployment, release: StoredRelease): Deployment {
-  if (current.release) return current;
+export function withCachedRelease(
+  current: Deployment,
+  release: StoredRelease,
+  stale: Pick<StoredRelease, "previous"> | null = null,
+): Deployment {
+  const kept = current.release;
+  if (kept && !(stale && kept.previous?.deploymentId === stale.previous?.deploymentId)) {
+    return current;
+  }
   return Deployment.parse({ ...current, release: StoredRelease.parse(release) });
 }
 

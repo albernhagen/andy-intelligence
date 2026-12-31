@@ -28,10 +28,10 @@ function ownDeployOutcome(project: OwnWorkflowProject, repo: string, run: Workfl
 }
 
 /**
- * Records a finished run when it is one of the project's deploys. Safe to repeat: a run is recorded
- * once per result, so a redelivery or a re-run with the same result adds nothing, and a re-run that
- * turns a failure into a success adds the success. Never throws: a store error is logged, and
- * redelivering the event records it.
+ * Records a finished run when it is one of the project's deploys. Safe to repeat: each
+ * attempt of a run is recorded once, known by its start time, so a redelivery adds nothing. A
+ * re-run is its own deployment even with the same result: re-running an older good deploy puts its
+ * commit live again. Never throws: a store error is logged, and redelivering the event records it.
  */
 export async function recordOwnWorkflowDeploy(
   deployments: Pick<DeploymentStore, "latestGood" | "recordRun">,

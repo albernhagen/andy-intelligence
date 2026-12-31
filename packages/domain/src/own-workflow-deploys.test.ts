@@ -110,14 +110,31 @@ describe("recordOwnWorkflowDeploy", () => {
     expect(latestGood).not.toHaveBeenCalled();
   });
 
-  it("GivenAFailedRun_WhenReRun_ThenOnlyADifferentResultIsRecorded", async () => {
+  it("GivenAFailedRun_WhenReRun_ThenEachAttemptIsRecordedOnce", async () => {
     await record({ conclusion: "failure" });
-    const again = { startedAt: "2026-12-31T11:00:00Z", finishedAt: "2026-12-31T11:05:00Z" };
-    await record({ conclusion: "failure", ...again });
-    expect(await recorded()).toHaveLength(1);
-    await record({ conclusion: "success", ...again });
-    await record({ conclusion: "success", ...again });
-    expect((await recorded()).map((d) => d.status)).toEqual(["succeeded", "failed"]);
+    const second = { startedAt: "2026-12-31T11:00:00Z", finishedAt: "2026-12-31T11:05:00Z" };
+    await record({ conclusion: "failure", ...second });
+    await record({ conclusion: "failure", ...second });
+    const third = { startedAt: "2026-12-31T12:00:00Z", finishedAt: "2026-12-31T12:05:00Z" };
+    await record({ conclusion: "success", ...third });
+    await record({ conclusion: "success", ...third });
+    expect((await recorded()).map((d) => d.status)).toEqual(["succeeded", "failed", "failed"]);
+  });
+
+  it("GivenAnOlderGoodRun_WhenReRunAndItSucceeds_ThenItsCommitIsLiveAgain", async () => {
+    await record();
+    await record({
+      id: "78",
+      headSha: "b".repeat(40),
+      startedAt: "2026-12-31T11:00:00Z",
+      finishedAt: "2026-12-31T11:05:00Z",
+    });
+    expect((await store.latestGood("medi", "prod"))?.gitSha).toBe("b".repeat(40));
+    const again = { startedAt: "2026-12-31T12:00:00Z", finishedAt: "2026-12-31T12:05:00Z" };
+    await record(again);
+    await record(again);
+    expect((await recorded()).map((d) => d.gitSha)).toEqual([SHA, "b".repeat(40), SHA]);
+    expect((await store.latestGood("medi", "prod"))?.gitSha).toBe(SHA);
   });
 
   it("GivenAnEarlierGoodDeploy_WhenTheNextIsRecorded_ThenItNamesTheOneItReplaced", async () => {

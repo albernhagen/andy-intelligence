@@ -121,15 +121,26 @@ export function deploymentStoreContract(
       runUrl: overrides.runUrl ?? "https://code.example/runs/7",
     });
 
-    test("GivenARecordedRun_WhenRecordedAgainWithTheSameResult_ThenNothingIsAdded", async () => {
+    test("GivenARecordedRun_WhenTheSameAttemptIsRecordedAgain_ThenNothingIsAdded", async () => {
       const store = await make();
       const first = await store.recordRun(run());
       expect(first).toMatchObject({ imageDigest: null, status: "failed", startedAt: at(0) });
       expect(await store.get(first!.id)).toEqual(first);
       expect(await store.recordRun(run())).toBeNull();
-      // A re-run starts later; it is the same run and result all the same.
-      expect(await store.recordRun(run({ startedAt: at(5), finishedAt: at(6) }))).toBeNull();
       expect(await store.list("ai", "prod")).toEqual([first]);
+    });
+
+    test("GivenAnOlderGoodRun_WhenReRunWithTheSameResult_ThenTheNewAttemptIsTheLatestGood", async () => {
+      const store = await make();
+      const good = (minutes: number, over: Partial<NewDeployment> = {}) =>
+        run({ status: "succeeded", startedAt: at(minutes), finishedAt: at(minutes + 1), ...over });
+      await store.recordRun(good(0));
+      await store.recordRun(good(5, { runUrl: "https://code.example/runs/8", gitSha: hex(3, 40) }));
+      const again = await store.recordRun(good(9));
+      expect(again).not.toBeNull();
+      expect(await store.recordRun(good(9))).toBeNull();
+      expect(startedAts(await store.list("ai", "prod"))).toEqual([at(9), at(5), at(0)]);
+      expect(await store.latestGood("ai", "prod")).toEqual(again);
     });
 
     test("GivenAFailedRun_WhenItsReRunSucceeds_ThenTheSuccessIsRecordedOnce", async () => {
@@ -215,6 +226,22 @@ export function deploymentStoreContract(
       const again = await store.cacheRelease(recorded.id, stored(at(2), "same_commit"));
       expect(again.release).toEqual(stored(at(1)));
       expect((await store.get(recorded.id))?.release).toEqual(stored(at(1)));
+    });
+
+    test("GivenACachedReleaseFoundStale_WhenCachedAgain_ThenItIsReplacedOnce", async () => {
+      const store = await make();
+      const { id } = await store.record(deployment());
+      const since = (deploymentId: string, minutes: number): StoredRelease => ({
+        ...stored(at(minutes), "same_commit"),
+        previous: { deploymentId, gitSha: hex(2, 40) },
+      });
+      const wrong = stored(at(1));
+      await store.cacheRelease(id, wrong);
+      expect((await store.cacheRelease(id, since("a", 2), wrong)).release).toEqual(since("a", 2));
+      // A second reader that saw the same stale release comes too late.
+      expect((await store.cacheRelease(id, since("b", 3), wrong)).release).toEqual(since("a", 2));
+      await store.cacheRelease(id, since("b", 4), since("a", 2));
+      expect((await store.get(id))?.release).toEqual(since("b", 4));
     });
 
     test("GivenAnUnknownDeployment_WhenItsReleaseIsCached_ThenNotFound", async () => {

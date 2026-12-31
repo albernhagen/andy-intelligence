@@ -6,7 +6,7 @@ A deployment's release notes: the PRs merged since the previous succeeded deploy
 
 **How to use:** MCP `list_releases` or `GET /api/projects/{id}/releases?env=&limit=` (AI-183: M6.9): `prod` (default) or `dev` deployments, newest first (20, at most 100), each with its shipped tickets and release notes. Code: `ReleaseReader` (`domain/src/releases.ts`).
 
-**Computed once:** kept on the deployment (`Deployment.release`) after the first read, so one compare per release. Not kept: `unavailable`, a `started` deployment, or one with a `started` deployment since the previous succeeded one. Epics and titles are read fresh each time.
+**Computed once:** kept on the deployment (`Deployment.release`) after the first read, so one compare per release. Not kept: `unavailable`, a `started` deployment, or one with a `started` deployment since the previous succeeded one. If an older deployment is recorded later and becomes the previous one, the next read works the release out again and replaces it (ADR-0763). Epics and titles are read fresh each time.
 
 | Answer (`status`) | When                                                                                                  |
 | ----------------- | ----------------------------------------------------------------------------------------------------- |

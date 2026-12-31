@@ -32,7 +32,10 @@ export class InMemoryDeploymentStore implements DeploymentStore {
 
   async recordRun(deployment: NewDeployment & { runUrl: string }): Promise<Deployment | null> {
     const seen = this.of(deployment.projectId, deployment.environment).some(
-      (d) => d.runUrl === deployment.runUrl && d.status === deployment.status,
+      (d) =>
+        d.runUrl === deployment.runUrl &&
+        d.startedAt === deployment.startedAt &&
+        d.status === deployment.status,
     );
     return seen ? null : this.record(deployment);
   }
@@ -54,10 +57,14 @@ export class InMemoryDeploymentStore implements DeploymentStore {
     return found ? structuredClone(found) : null;
   }
 
-  async cacheRelease(deploymentId: string, release: StoredRelease): Promise<Deployment> {
+  async cacheRelease(
+    deploymentId: string,
+    release: StoredRelease,
+    stale: Pick<StoredRelease, "previous"> | null = null,
+  ): Promise<Deployment> {
     const current = this.deployments.get(deploymentId);
     if (!current) throw new WorkTrackerError("not_found", `deployment ${deploymentId} not found`);
-    const next = withCachedRelease(current, release);
+    const next = withCachedRelease(current, release, stale);
     this.deployments.set(deploymentId, next);
     return structuredClone(next);
   }

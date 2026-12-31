@@ -103,9 +103,10 @@ describe("Own-workflow deploys (AI-1515)", () => {
   });
 
   it("GivenADeliveredRun_WhenDeliveredAgain_ThenOneDeploymentIsKept", async () => {
-    expect(await deliver(deployRun(), "d-same")).toBe("recorded");
-    expect(await deliver(deployRun(), "d-same")).toBe("duplicate");
-    await deliver(deployRun(), "d-other-id");
+    const run = deployRun();
+    expect(await deliver(run, "d-same")).toBe("recorded");
+    expect(await deliver(run, "d-same")).toBe("duplicate");
+    await deliver(run, "d-other-id");
     expect(await recorded()).toHaveLength(1);
   });
 
@@ -160,6 +161,27 @@ describe("Own-workflow deploys (AI-1515)", () => {
     };
     expect(dora.windows[0]!.metrics.deployments).toBe(2);
     expect(dora.latestGood.gitSha).toBe(sha("b"));
+  });
+
+  it("GivenAnOlderDeploy_WhenReRunAndItSucceeds_ThenReleasesAndListReleasesShowItsCommitLive", async () => {
+    await deliver(deployRun());
+    await deliver(
+      deployRun({ id: 502, head_sha: sha("b"), run_started_at: at(30), updated_at: at(25) }),
+    );
+    const again = deployRun({ run_started_at: at(10), updated_at: at(5) });
+    await deliver(again);
+    await deliver(again);
+
+    const listing = (await (await t.call("/api/projects/ai/releases")).json()) as ReleaseListing;
+    expect(listing.items.map((i) => i.deployment.gitSha)).toEqual([sha("a"), sha("b"), sha("a")]);
+    const mcp = await mcpCaller(t.app, grants, MCP_URL);
+    const { text } = await mcp("list_releases", { project: "AI" });
+    expect(text).toContain("AI prod releases: 3 deployments, newest first.");
+    expect(text.indexOf("aaaaaaa")).toBeLessThan(text.indexOf("bbbbbbb"));
+    const dora = (await (await t.call("/api/projects/ai/dora")).json()) as {
+      latestGood: { gitSha: string };
+    };
+    expect(dora.latestGood.gitSha).toBe(sha("a"));
   });
 
   it.each(["none", "cloud-run"] as const)(
