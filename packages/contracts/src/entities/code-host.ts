@@ -275,6 +275,26 @@ export interface Listing<T> {
   complete: boolean;
 }
 
+/** One file in a repo's tree (AI-1432): its git mode and the id git gives its content. */
+export interface TreeFile {
+  path: string;
+  /** `100644` for a plain file; `100755` executable, `120000` symbolic link. */
+  mode: string;
+  /** Git's SHA-1 of the content (its blob id): equal ids mean equal bytes. */
+  sha: string;
+}
+
+/**
+ * Every file at one commit, sorted by path; `truncated` when the host cut the list.
+ * @public Used by @andy/domain, @andy/github through `exports.gen.ts`, which knip doesn't follow.
+ */
+export interface RepoTree {
+  paths: string[];
+  /** The same files as `paths`, with mode and content id. Submodules are in neither. */
+  files: TreeFile[];
+  truncated: boolean;
+}
+
 /** A CI workflow run (GitHub Actions in v1.x); M1.6 correlates these with Runs. */
 export const WorkflowRun = z.object({
   id: z.string().min(1),
