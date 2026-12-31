@@ -112,7 +112,7 @@ export const START_REFUSAL_RULES: Record<StartRefusal, StartRefusalRule> = {
     action: startAgain,
     restart: "may_repeat",
     nextStep:
-      "GitHub refused the agent task, often for its hourly API limit. Start it again, or Autopilot tries once after an hour.",
+      "Starting the agent task failed: GitHub refused it (often its hourly API limit) or the platform hit an error. Start it again, or Autopilot tries once after an hour.",
   },
 };
 
@@ -163,3 +163,19 @@ startCodeRule(
   startAgain,
   START_REFUSAL_RULES.cap.nextStep,
 );
+
+/**
+ * What the platform's own failed restart stores (AI-1465). An error no rule covers (a store or
+ * tracker outage) is stored as `dispatch`, so it keeps a start again and Autopilot's one retry.
+ */
+export function restartRefusal(
+  err: unknown,
+  step: StartFailure["step"],
+): { start?: StartFailure; code?: string } {
+  const code = err instanceof DomainError ? err.code : undefined;
+  const refusedBy = startRefusalOf(err) ?? (code && START_CODE_RULES[code] ? null : "dispatch");
+  return {
+    ...(refusedBy ? { start: { refusedBy, step } } : {}),
+    ...(code ? { code } : {}),
+  };
+}

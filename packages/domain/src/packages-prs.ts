@@ -14,12 +14,12 @@ import {
 } from "@andy/contracts";
 import { appPrBody } from "./app-pr-note";
 import { MAX_BUILD_RUNS_PER_TICKET } from "./builds";
-import { BuildLimit, DomainError } from "./errors";
+import { BuildLimit } from "./errors";
 import { flagForAndy, flagStartFailed } from "./needs-you-reason";
 import { checkPackagesFiles } from "./packages-check";
 import { isOpenOwnerFor } from "./pr-owner-tickets";
 import type { RunService } from "./runs";
-import { startRefusalOf } from "./start-refusal";
+import { restartRefusal } from "./start-refusal";
 
 /**
  * A build that needs npm packages its repo lacks gets them from the platform (AI-1435, ADR-0706).
@@ -311,16 +311,12 @@ export class PackagesPrs implements PackagesPrFlow {
         );
         return;
       }
-      const refusedBy = startRefusalOf(err);
       await flagStartFailed(
         this.tracker,
         ticket,
         `Needs you: ${why}, but the build couldn't start again: ${errorText(err)}. Start it here once that is settled.`,
         this.now(),
-        {
-          ...(refusedBy ? { start: { refusedBy, step: "build" } } : {}),
-          ...(err instanceof DomainError ? { code: err.code } : {}),
-        },
+        restartRefusal(err, "build"),
       );
     }
   }

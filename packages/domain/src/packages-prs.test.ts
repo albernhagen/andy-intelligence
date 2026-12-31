@@ -9,7 +9,9 @@ import {
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AppPrTickets } from "./app-pr-tickets";
 import { BuildDispatcher } from "./build-dispatch";
-import { adviceLine, needsYouAdvice } from "./needs-you-reason";
+import { routineChoice, routineContext } from "./autopilot-routine";
+import { DomainError } from "./errors";
+import { adviceLine, needsYouAction, needsYouAdvice } from "./needs-you-reason";
 import { MAX_BUILD_RUNS_PER_TICKET } from "./builds";
 import { PackagesPrs } from "./packages-prs";
 import { RunService } from "./runs";
@@ -266,6 +268,25 @@ describe("a build that needs packages (AI-1435)", () => {
     expect(await now(ticket)).toMatchObject({
       needsAttention: true,
       needsYouReason: { cause: "start_failed", start: { refusedBy: "builds_off" } },
+    });
+  });
+
+  it.each([
+    ["AStoreError", new Error("14 UNAVAILABLE")],
+    ["AnErrorCodeWithNoRule", new DomainError("run_finished", "the task already ended")],
+  ])("GivenTheRestartHits%s_WhenThePrMerges_ThenItCanBeStartedAgain", async (_, err) => {
+    const { ticket, owner, pr } = await waiting();
+    vi.spyOn(service, "resumeBuild").mockRejectedValue(err);
+    await packages.settled(await end(owner, "done"), pr.number, "merged");
+    const flagged = await now(ticket);
+    const advice = needsYouAdvice(flagged)!;
+    expect(needsYouAction(advice, null)).toMatchObject({ kind: "start", step: "build" });
+    expect(advice.reason).toContain(err.message);
+    const inTwoHours = new Date(NOW.getTime() + 2 * 3_600_000);
+    expect(routineChoice(flagged, routineContext(null, inTwoHours))).toMatchObject({
+      act: true,
+      kind: "retry_start",
+      step: "build",
     });
   });
 
