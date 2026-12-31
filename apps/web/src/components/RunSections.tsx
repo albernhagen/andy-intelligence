@@ -53,6 +53,39 @@ export function NeededPackages({ run }: { run: Run }) {
 }
 
 /**
+ * AI-1472: every web search call the task made, from its own log. Queries are agent text: plain
+ * text. Nothing shows for a task that has no web search, or until it ends.
+ */
+export function WebSearches({ run }: { run: Run }) {
+  if (run.webSearchCap === null || !run.endedAt) return null;
+  const log = run.webSearches;
+  return (
+    <Section title="Web searches">
+      {log === null ? (
+        <p>Not recorded: the task ended without its log.</p>
+      ) : log.calls.length === 0 ? (
+        <p>None. It could make {run.webSearchCap}.</p>
+      ) : (
+        <ol className="list-decimal space-y-1 pl-5">
+          {log.calls.map((c, i) => (
+            <li key={i} className="wrap-anywhere">
+              <span>{c.query}</span>
+              {c.refused && (
+                <span className="text-muted-foreground"> (refused, over its limit)</span>
+              )}
+              {(c.searches ?? 0) > 1 && (
+                <span className="text-muted-foreground"> ({c.searches} searches in one call)</span>
+              )}
+            </li>
+          ))}
+        </ol>
+      )}
+      {log !== null && log.omitted > 0 && <p>{log.omitted} more not listed.</p>}
+    </Section>
+  );
+}
+
+/**
  * AI-669: what the task said stopped it, as it reported it (untrusted, plain text). The cause
  * on the ticket says whether the platform is at fault; a blocker alone never says so.
  */

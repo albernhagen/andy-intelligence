@@ -11,6 +11,7 @@ import type {
   RunExecutor,
   RunContextResponse,
   RunStep,
+  WebSearches,
 } from "@andy/contracts";
 import { PROTECTED_PATH } from "../failure-cause";
 import { MAX_RUN_ATTEMPTS } from "../watchdog";
@@ -134,6 +135,8 @@ export interface RunResult {
   executorError?: string | null | undefined;
   /** AI-965: checkout paths the task runner refused an edit on (its record, not the agent's). */
   deniedEdits?: string[] | undefined;
+  /** AI-1472: the web searches the task made, from its log; null or absent: not recorded. */
+  webSearches?: WebSearches | null | undefined;
   /** AI-701: an eval task's grades from the executor (`TaskEvalGrade`); unchecked JSON. */
   evalGrade?: unknown;
   /** AI-1256: a sampled task's scorer grades (`ScorerGrade[]`); unchecked JSON. */

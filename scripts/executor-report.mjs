@@ -6,14 +6,15 @@
 // send the agent's `structured_output` as `output`; the control plane checks it.
 //
 // Env: OUTCOME (the action step's outcome: success | failure | cancelled | skipped), EXECUTION_FILE
-// (path), MAX_TURNS (the step's --max-turns, AI-1197), REASON (optional one-line reason, used when
-// the agent left no answer), GITHUB_WORKSPACE
+// (path), MAX_TURNS (the step's --max-turns, AI-1197), WEB_SEARCH_CAP (AI-1472; empty: no web),
+// REASON (optional one-line reason, used when the agent left no answer), GITHUB_WORKSPACE
 // (the checkout: refused edits are sent relative to it, AI-965).
 // Prints the report JSON on one line to stdout.
 import { Buffer } from "node:buffer";
 import { readFileSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { webSearches, withFoundPages } from "./executor-web-search.mjs";
 
 /** Where `executor-sandbox.mjs verify-check` leaves its reason (in the runner temp dir). */
 export const PROBLEM_FILE = "sandbox-check-problem.txt";
@@ -163,7 +164,7 @@ export function ranModel(messages) {
 }
 
 /** Builds { status, summary, tokensIn, tokensOut, costUsd, model?, usage?, output?, rateLimits? } for the control plane. */
-export function buildReport({ outcome, messages, reason, workspace, maxTurns }) {
+export function buildReport({ outcome, messages, reason, workspace, maxTurns, webSearchCap }) {
   const result = Array.isArray(messages)
     ? messages.findLast((m) => m && typeof m === "object" && m.type === "result")
     : undefined;
@@ -186,7 +187,7 @@ export function buildReport({ outcome, messages, reason, workspace, maxTurns }) 
       (outcome ? `Agent step ${outcome}; no result in the execution file` : "Agent did not run");
   }
 
-  const output = succeeded ? structuredOutput(result) : null;
+  const output = succeeded ? withFoundPages(structuredOutput(result), messages) : null;
   const report = {
     status: succeeded ? "succeeded" : "failed",
     summary:
@@ -201,9 +202,11 @@ export function buildReport({ outcome, messages, reason, workspace, maxTurns }) 
   const consumed = runUsage(result);
   const denied = deniedEdits(result, workspace);
   const model = ranModel(messages);
+  const searches = webSearches(messages, webSearchCap);
   return {
     ...report,
     ...(denied.length === 0 ? {} : { deniedEdits: denied }),
+    ...(searches === null ? {} : { webSearches: searches }),
     ...(model === null ? {} : { model }),
     ...(consumed === null ? {} : { usage: consumed }),
     ...(output === null ? {} : { output }),
@@ -218,6 +221,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     reason: reasonWithCause(process.env.REASON ?? "", process.env.RUNNER_TEMP),
     workspace: process.env.GITHUB_WORKSPACE ?? "",
     maxTurns: Number.parseInt(process.env.MAX_TURNS ?? "", 10),
+    webSearchCap: Number.parseInt(process.env.WEB_SEARCH_CAP ?? "", 10),
   });
   process.stdout.write(`${JSON.stringify(report)}\n`);
 }

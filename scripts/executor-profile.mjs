@@ -8,6 +8,10 @@
 //
 // Usage: executor-profile.mjs --step <step> --out <file> [--codeowners <file>] [--root <dir>]
 //        [--profile <profile.json>] [--verify-host <host>] [--pr-files <file>]
+//        [--web-search-cap <n>]
+// --web-search-cap (AI-1472, ADR-0743): the most web searches the task may make. Needed by, and
+// only allowed with, the steps in WEB_SEARCH_STEPS; it goes into the settings' `env`, which the
+// project's own settings can't override.
 // --pr-files (the fix step, AI-1471): the files its PR changes, NUL-separated. An owner-merge rule
 // that matches one of them is left out, so the agent can repair that file; publish then refuses
 // every other file under the rule (fixRefusals).
@@ -54,6 +58,12 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { matchesPrFile, readPaths } from "./executor-globs.mjs";
+import { sandboxProblems } from "./executor-sandbox-rules.mjs";
+import {
+  WEB_SEARCH_STEPS,
+  requireSafeWebSearch,
+  withWebSearchCap,
+} from "./executor-web-search.mjs";
 
 export const DEFAULT_PROFILE = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -290,11 +300,7 @@ const INTEGRATE_ALLOWED = new Set(["Read", "Glob", "Grep", "Bash"]);
  */
 export function integrateProblems(settings) {
   const sandbox = settings.sandbox ?? {};
-  return [
-    ...integrateToolProblems(settings.permissions ?? {}),
-    ...heldSandboxProblems(sandbox),
-    ...scrubProblems(sandbox),
-  ];
+  return [...integrateToolProblems(settings.permissions ?? {}), ...sandboxProblems(sandbox)];
 }
 
 /** Every INTEGRATE_DENIED tool denied; nothing allowed beyond INTEGRATE_ALLOWED. */
@@ -308,44 +314,9 @@ function integrateToolProblems({ allow = [], deny = [] }) {
   return problems;
 }
 
-/** Bash held in a sandbox that can't be skipped, nothing excluded, a strict network allowlist. */
-function heldSandboxProblems(sandbox) {
-  const problems = [];
-  const held = sandbox.enabled && sandbox.failIfUnavailable;
-  if (!held || sandbox.allowUnsandboxedCommands !== false) {
-    problems.push("Bash is not held in the sandbox");
-  }
-  const excluded = sandbox.excludedCommands ?? [];
-  if (!Array.isArray(excluded) || excluded.length > 0) {
-    problems.push("commands are excluded from the sandbox");
-  }
-  const network = sandbox.network ?? {};
-  if (!network.strictAllowlist || !network.allowManagedDomainsOnly) {
-    problems.push("the sandbox's network isn't a strict allowlist");
-  }
-  return problems;
-}
-
-/** Every INTEGRATE_SCRUBBED credential denied to sandboxed commands. */
-function scrubProblems(sandbox) {
-  const envVars = sandbox.credentials?.envVars ?? [];
-  const scrubbed = new Set(envVars.filter((v) => v.mode === "deny").map((v) => v.name));
-  const unscrubbed = INTEGRATE_SCRUBBED.filter((name) => !scrubbed.has(name));
-  return unscrubbed.length > 0 ? [`credentials not denied: ${unscrubbed.join(", ")}`] : [];
-}
-
-/** The credentials the integrate sandbox must deny, at least: the model's and GitHub's. */
-const INTEGRATE_SCRUBBED = [
-  "CLAUDE_CODE_OAUTH_TOKEN",
-  "ANTHROPIC_API_KEY",
-  "GITHUB_TOKEN",
-  "GH_TOKEN",
-  "ACTIONS_RUNTIME_TOKEN",
-  "ACTIONS_ID_TOKEN_REQUEST_TOKEN",
-];
-
 /** The steps whose built settings are checked before use: preview-check and integrate. */
 function requireSafeStep(step, settings, previewHost) {
+  requireSafeWebSearch(step, settings);
   if (step === PREVIEW_CHECK_STEP) requireSafePreview(settings, previewHost);
   if (step === INTEGRATE_STEP) requireSafeIntegrate(settings);
 }
@@ -365,7 +336,7 @@ function requireOwnEntry(profile, step) {
 }
 
 /** The steps that edit the checkout: never read-only by default, and refused without their rules. */
-export const WRITE_STEPS = new Set(["build", "sync", "fix", "improve"]);
+export const WRITE_STEPS = new Set(["build", "sync", "fix", "improve", "spike"]);
 
 /** A step's name, as the workflow's context job checks it. */
 export const STEP_NAME = /^[a-z][a-z-]{0,31}$/;
@@ -534,7 +505,7 @@ function withSandboxFrom(profile, stepRules) {
 /** The step's own rules (or its alias's, or `unlistedStep`'s) with its hosts filled in. */
 function stepRulesFor(profile, step, { verifyHost, previewHost }) {
   if (step === PREVIEW_CHECK_STEP) requirePreviewStep(profile, step, previewHost);
-  if (step === INTEGRATE_STEP) requireOwnEntry(profile, step);
+  if (step === INTEGRATE_STEP || WEB_SEARCH_STEPS.has(step)) requireOwnEntry(profile, step);
   const rulesFor = Object.hasOwn(STEP_ALIASES, step) ? STEP_ALIASES[step] : step;
   const found = Object.hasOwn(profile.steps, rulesFor)
     ? withSandboxFrom(profile, profile.steps[rulesFor])
@@ -563,6 +534,7 @@ export function buildProfile({
   verifyHost = "",
   previewHost = "",
   prFiles = [],
+  webSearchCap,
   scan = () => ({ entries: [], tracked: new Set() }),
 }) {
   const preview = step === PREVIEW_CHECK_STEP;
@@ -571,7 +543,7 @@ export function buildProfile({
   const liftable = (paths) =>
     step === "fix" && matchesPrFile(paths, root ?? process.cwd(), prFiles);
   const base = JSON.parse(JSON.stringify(profile.settings));
-  const settings = withBuildOnlyDenies(base, step, liftable);
+  const settings = withWebSearchCap(withBuildOnlyDenies(base, step, liftable), step, webSearchCap);
   const anchored = [];
   if (stepRules.sandbox) {
     settings.sandbox = withRoot(stepRules.sandbox, root ?? process.cwd());
@@ -853,6 +825,7 @@ function main() {
       "verify-host": { type: "string" },
       "preview-host": { type: "string" },
       "pr-files": { type: "string" },
+      "web-search-cap": { type: "string" },
     },
   });
   if (values["make-dirs"]) return makeDirsMain(values);
@@ -870,6 +843,7 @@ function main() {
     verifyHost: values["verify-host"] ?? "",
     previewHost: values["preview-host"] ?? "",
     prFiles: readPaths(values["pr-files"]),
+    webSearchCap: Number(values["web-search-cap"] || 0),
     scan: () => scanCheckout(values.root ?? process.cwd()),
   });
   writeFileSync(values.out, `${JSON.stringify(settings, null, 2)}\n`);
