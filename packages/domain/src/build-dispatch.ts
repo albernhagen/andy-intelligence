@@ -379,12 +379,13 @@ export class BuildDispatcher {
     return found.filter((t): t is Ticket => t !== null);
   }
 
+  /** Reads only each in-review ticket's builds: all `capWaitOf` looks at (AI-1491). */
   private async prsWaiting(tickets: Ticket[]): Promise<number> {
     const waiting = await Promise.all(
       tickets
         .filter((t) => t.stage === "ready_for_review")
         .map(async (t) =>
-          waitsOnAndyForCap(t, await this.runStore.listForTicket(t.projectId, t.id)),
+          waitsOnAndyForCap(t, await this.runStore.listForTicket(t.projectId, t.id, "build")),
         ),
     );
     return waiting.filter(Boolean).length;

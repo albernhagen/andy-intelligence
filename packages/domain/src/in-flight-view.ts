@@ -77,10 +77,11 @@ export function inFlightPrs(
 }
 
 /**
- * In-review tickets whose agent tasks one read loads for the open-PR cap: twice the cap. Those
- * that may count are read first (`capReadRank`), so the count reaches the cap whenever it should.
+ * In-review tickets whose agent tasks one read loads for the open-PR cap: the cap plus room for
+ * PRs not judged yet that turn out not to count (AI-1491). Those that may count are read first
+ * (`capReadRank`), so the count reaches the cap whenever it should.
  */
-export const IN_REVIEW_READS_MAX = 2 * MAX_PRS_WAITING_PER_PROJECT;
+export const IN_REVIEW_READS_MAX = MAX_PRS_WAITING_PER_PROJECT + 10;
 
 /**
  * Read order for the open-PR cap: a PR the gate left for Andy first, then one not judged yet
@@ -199,8 +200,13 @@ export class InFlightViewReader {
           ? this.tracker.listQuestions({ projectId: project.id, status: "open" })
           : Promise.resolve([]),
         Promise.all(
-          [...first, ...inReview].map(
-            async (t) => [t.id, await this.runStore.listForTicket(project.id, t.id)] as const,
+          [
+            ...first.map((t) => ({ t, step: undefined })),
+            // The cap reads only builds (`capWaitOf`).
+            ...inReview.map((t) => ({ t, step: "build" as const })),
+          ].map(
+            async ({ t, step }) =>
+              [t.id, await this.runStore.listForTicket(project.id, t.id, step)] as const,
           ),
         ),
         Promise.all(first.map(async (t) => [t.id, await holds.reasonFor(t, tickets)] as const)),

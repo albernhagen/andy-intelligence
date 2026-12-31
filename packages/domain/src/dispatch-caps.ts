@@ -30,8 +30,11 @@ export const MAX_ACTIVE_RUNS_QUOTA_UNKNOWN = RUNS_AT_ONCE_UNKNOWN_QUOTA_MAX;
  */
 export const MAX_ACTIVE_RUNS_AT_WARN = 1;
 
-/** Agent PRs a project may have waiting for Andy, counting the runs that may open one (ADR-0079). */
-export const MAX_PRS_WAITING_PER_PROJECT = 10;
+/**
+ * Agent PRs a project may have waiting for Andy, counting the runs that may open one (ADR-0079).
+ * AI-1491: 50 (was 10), so a project keeps building while Andy is away.
+ */
+export const MAX_PRS_WAITING_PER_PROJECT = 50;
 
 /**
  * ADR-0461: what an in-review ticket's agent PR adds to the open-PR cap, or null when it adds
