@@ -216,7 +216,7 @@ export async function publishFix({ env, git, fetch: fetchImpl = globalThis.fetch
     emit,
     workflows: workflowChanges(entries).length > 0,
     refusal: (page) =>
-      `the fix changes a workflow file, and the GitHub App hasn't accepted workflows write on this repo: accept it on ${page}, then run the fix again`,
+      `the fix changes a workflow file, and the GitHub App hasn't accepted workflows write on this repo: accept it on ${page}, then finish the fix on the PR`,
   });
   if (replies.length > 0) {
     const body = answersComment({ replies, runId: env.RUN_ID, commit });

@@ -31,7 +31,7 @@ import { isHaltingMerge, isHaltingTicket } from "./critical-blockers";
 import { epicSyncChoice } from "./autopilot-epic-sync";
 import { moveChoice } from "./autopilot-moves";
 import { failedTask } from "./autopilot-task-choice";
-import { WORKFLOWS_NOT_ACCEPTED } from "./failure-cause";
+import { isWorkflowsRefusalFailure } from "./failure-cause";
 import { routineChoice } from "./autopilot-routine";
 import {
   answerItems,
@@ -251,7 +251,7 @@ function ticketReason(
   // AI-1391: any failed fix task (retried or not, or from before causes were kept): Andy's.
   if (r?.kind === "task_failed" && r.step === "fix") return "fix_pushed_nothing";
   // AI-1496: the App's workflows permission is an access setting only Andy accepts.
-  if (r?.kind === "task_failed" && WORKFLOWS_NOT_ACCEPTED.test(r.failure?.evidence ?? "")) {
+  if (r?.kind === "task_failed" && isWorkflowsRefusalFailure(r.failure)) {
     return "secrets_or_cloud";
   }
   const failed = failedTask(ticket as Ticket);

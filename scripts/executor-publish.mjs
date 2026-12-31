@@ -18,7 +18,7 @@
 //   install-drift (sync merge step): NUL-separated paths on stdin; prints the install inputs among them.
 //   drop-placeholders (agent job, before the change is collected): env WORKSPACE, MANIFEST.
 //   sync (AI-72, ADR-0083; checkout at the PR head with history): env PATCH (may be absent),
-//   PROFILE, CODEOWNERS, RUN_ID, BRANCH, REPO, HEAD_SHA, MAIN_SHA, MERGE_TREE, CONTROL_PLANE_URL,
+//   PROFILE, CODEOWNERS, RUN_ID, BRANCH, REPO, HEAD_SHA, MAIN_SHA, MERGE_TREE, DEFAULT_BRANCH, CONTROL_PLANE_URL,
 //   the two ACTIONS_ID_TOKEN_* variables, RUNNER_TEMP, GITHUB_OUTPUT. Writes outputs `branch`,
 //   `head_sha` and `tooling_files` (JSON array).
 //   sync, fix and publish also take DELETED: the NUL-separated paths the agent deleted (AI-652).

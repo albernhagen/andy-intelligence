@@ -89,6 +89,16 @@ export const saysPrMoved = (reason: string) =>
  */
 export const WORKFLOWS_NOT_ACCEPTED = /hasn't accepted workflows write/i;
 
+/**
+ * AI-1496: whether a kept failure is that refusal. The cause is checked too: another cause's
+ * evidence can be the agent's own words, which must never ask Andy to accept a permission.
+ */
+export function isWorkflowsRefusalFailure(
+  failure: Pick<RunFailure, "cause" | "evidence"> | null | undefined,
+): boolean {
+  return failure?.cause === "result_rejected" && WORKFLOWS_NOT_ACCEPTED.test(failure.evidence);
+}
+
 /** AI-1496: whether the run was refused until Andy accepts that permission: a retry repeats it. */
 export function isWorkflowsRefusal(run: Pick<Run, "error" | "failure">): boolean {
   return (

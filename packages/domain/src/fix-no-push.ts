@@ -63,7 +63,7 @@ function curable(end: FixEnd, pushFailed: boolean, reason: string): boolean {
   if (!failure) return TEXT_ONLY.test(reason) || ANSWERED_WITH_CHANGE.test(reason);
   if (failure.platform || PROTECTED_PATH.test(reason)) return false;
   // AI-1496: refused until Andy accepts the App's permission.
-  if (WORKFLOWS_NOT_ACCEPTED.test(reason)) return false;
+  if (failure.cause === "result_rejected" && WORKFLOWS_NOT_ACCEPTED.test(reason)) return false;
   // The agent's usage limit is Andy's; GitHub's (the push) clears within the hour the retry waits.
   if (failure.cause === "quota") return pushFailed && GITHUB_API_LIMIT.test(reason);
   return failure.cause === "result_rejected" || failure.cause === "unknown";

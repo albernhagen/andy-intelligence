@@ -23,16 +23,11 @@ import {
   workflowChanges,
 } from "./executor-publish-paths.mjs";
 
-/**
- * A sync run's publish (AI-72, ADR-0083). In the project checkout at the PR head (with history),
- * it repeats the executor's merge of the default branch commit, proves the result is the tree the
- * agent started from (MERGE_TREE), applies the agent's patch (its conflict resolutions and fixes
- * only) with the same path checks as a build, refuses leftover conflict markers, commits the merge
- * with both parents and pushes it as a fast forward of the PR branch. Never rebases or forces.
- * A merge that brings in workflow files from the default branch is pushed with workflows write
- * (AI-1496, ADR-0744); the agent's patch can't change one.
- */
-export async function publishSync({ env, git, fetch: fetchImpl = globalThis.fetch, emit, output }) {
+/** A branch name safe inside `refs/remotes/origin/<name>`. */
+const DEFAULT_BRANCH = /^(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$/;
+
+/** Refuses unexpected inputs, a checkout that moved and a merge commit that isn't on main. */
+function checkSyncInputs({ env, git }) {
   const reasons = [];
   const branch = env.BRANCH ?? "";
   if (!SYNC_BRANCH.test(branch) || branch.includes("..") || branch.endsWith(".lock")) {
@@ -43,10 +38,33 @@ export async function publishSync({ env, git, fetch: fetchImpl = globalThis.fetc
   for (const name of ["HEAD_SHA", "MAIN_SHA", "MERGE_TREE"]) {
     if (!SHA.test(env[name] ?? "")) reasons.push(`unexpected ${name}`);
   }
+  if (!DEFAULT_BRANCH.test(env.DEFAULT_BRANCH ?? "")) reasons.push("unexpected default branch");
   if (reasons.length > 0) throw new PublishRefused(reasons);
   if (git(["rev-parse", "HEAD"]).trim() !== env.HEAD_SHA) {
     throw new PublishRefused(["the checkout isn't the PR head the run started from"]);
   }
+  // MAIN_SHA comes from the job the agent ran in: only a commit really on the default branch may be
+  // merged, or the push could carry another branch's workflow files (AI-1496, ADR-0744).
+  try {
+    const tip = `refs/remotes/origin/${env.DEFAULT_BRANCH}`;
+    git(["merge-base", "--is-ancestor", env.MAIN_SHA, tip]);
+  } catch (err) {
+    if (!(err instanceof GitError)) throw err;
+    throw new PublishRefused(["the commit to merge isn't on the default branch"]);
+  }
+}
+
+/**
+ * A sync run's publish (AI-72, ADR-0083). In the project checkout at the PR head (with history),
+ * it repeats the executor's merge of the default branch commit, proves the result is the tree the
+ * agent started from (MERGE_TREE), applies the agent's patch (its conflict resolutions and fixes
+ * only) with the same path checks as a build, refuses leftover conflict markers, commits the merge
+ * with both parents and pushes it as a fast forward of the PR branch. Never rebases or forces.
+ * A merge that brings in workflow files from the default branch is pushed with workflows write
+ * (AI-1496, ADR-0744); the agent's patch can't change one.
+ */
+export async function publishSync({ env, git, fetch: fetchImpl = globalThis.fetch, emit, output }) {
+  checkSyncInputs({ env, git });
 
   git(["config", "user.name", "andy-intelligence-control[bot]"]);
   git(["config", "user.email", "andy-intelligence-control[bot]@users.noreply.github.com"]);
@@ -64,6 +82,13 @@ export async function publishSync({ env, git, fetch: fetchImpl = globalThis.fetc
   const conflicted = git(["diff", "--name-only", "--diff-filter=U", "-z"])
     .split("\0")
     .filter((p) => p !== "");
+  // A workflow deleted on one side and changed on the other leaves no markers to refuse below.
+  const workflows = conflicted.filter((p) => p.startsWith(".github/workflows/"));
+  if (workflows.length > 0) {
+    throw new PublishRefused(
+      workflows.map((p) => `${p}: conflicts with the default branch; resolve it on the PR`),
+    );
+  }
   git(["add", "-A"]);
   const base = git(["write-tree"]).trim();
   if (base !== env.MERGE_TREE) {
@@ -130,7 +155,7 @@ export async function publishSync({ env, git, fetch: fetchImpl = globalThis.fetc
     emit,
     workflows: workflowChanges(pushed).length > 0,
     refusal: (page) =>
-      `the GitHub App hasn't accepted workflows write: accept it at ${page}, then update from main again (main changed workflow files)`,
+      `the GitHub App hasn't accepted workflows write: accept it at ${page}; the update from main is then tried again on its own, once a day (main changed workflow files)`,
   });
   pushRef({ env, git, emit, token, source: commit });
   output("branch", env.BRANCH);

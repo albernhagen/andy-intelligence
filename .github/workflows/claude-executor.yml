@@ -2156,6 +2156,7 @@ jobs:
           HEAD_SHA: ${{ needs.context.outputs.head_sha }}
           MAIN_SHA: ${{ needs.agent.outputs.main_sha }}
           MERGE_TREE: ${{ needs.agent.outputs.merge_tree }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           mv .executor-platform "$RUNNER_TEMP/platform"
           # AI-451: the default branch's CODEOWNERS, never the PR head's.

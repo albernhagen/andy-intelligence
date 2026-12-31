@@ -23,7 +23,7 @@ import { briefContext } from "../brief-context";
 import { BuildLimit, DomainError } from "../errors";
 import { ticketByRef } from "../ticket-reads";
 import { verifyFindings } from "../verify-history";
-import { WORKFLOWS_NOT_ACCEPTED } from "../failure-cause";
+import { isWorkflowsRefusalFailure } from "../failure-cause";
 import { clearMergeHold } from "../merge-hold-flags";
 import type { SyncTarget } from "../sync-runs";
 import {
@@ -344,7 +344,7 @@ export abstract class RunTicketChecks extends RunDispatch {
   protected async clearRefusedSyncFlag(ticket: Ticket): Promise<void> {
     const r = ticket.needsYouReason;
     if (r?.kind !== "task_failed" || r.step !== "sync") return;
-    if (WORKFLOWS_NOT_ACCEPTED.test(r.failure?.evidence ?? "")) await this.clearStaleFlag(ticket);
+    if (isWorkflowsRefusalFailure(r.failure)) await this.clearStaleFlag(ticket);
   }
 
   /**

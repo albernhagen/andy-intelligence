@@ -15,6 +15,7 @@ GitHub refuses a push that changes a file under `.github/workflows/` unless the 
 
 - When the merge the publish job is about to push changes `.github/workflows/` against the PR head, it asks the run's one push grant with `workflows: true`. Otherwise it asks as before.
 - The agent's patch still can't change anything under `.github/`. The workflow content is only what git merged.
+- Before it merges, the publish job checks that the commit it was given is on the default branch. That commit's name comes from the job the agent ran in, so it isn't trusted.
 - If the App's installation hasn't accepted the permission, nothing is pushed. The reason names the page to accept it on, and the failure is not treated as the platform's to fix. Unlike a build (ADR-0643), the files can't be held back: a merge without them would undo `main`'s change on the branch.
 
 ## Consequences
