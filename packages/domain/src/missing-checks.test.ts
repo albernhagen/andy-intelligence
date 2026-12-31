@@ -44,6 +44,15 @@ describe("missingRequiredChecks", () => {
     expect(missingRequiredChecks(CI_ONLY, listing([]), LATE)).toEqual([]);
   });
 
+  it("GivenAnInfraPrsPlanStillWaitingForAndy_WhenAsked_ThenTheSilentCheckIsStillNamed", () => {
+    // AI-1451: the wait can last days, so it doesn't count as a check still running.
+    const waiting = run("plan-approval", null, "queued");
+    expect(missingRequiredChecks(CI_ONLY, listing([...PR_144, waiting]), LATE)).toEqual([
+      "check-go",
+    ]);
+    expect(missingRequiredChecks(CI_ONLY, listing([waiting]), LATE)).toEqual([]);
+  });
+
   it("GivenAFinishTimeThatCannotBeRead_WhenAsked_ThenNothingIsMissing", () => {
     const unread = [run("ci", "success", "completed", null)];
     expect(missingRequiredChecks(CI_ONLY, listing(unread), LATE)).toEqual([]);

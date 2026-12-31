@@ -29,6 +29,7 @@ export const OWNER_ACTIONS = {
   clear_quota_idle: "clear a quota idle",
   submit_brief: "submit a project brief",
   edit_sections: "edit, discard or send product and architecture sections",
+  send_review_fixes: "send the weekly review's architecture doc fixes on their own",
   chat: "chat with Andy Intelligence",
   register_project: "create a project",
   send_test_email: "send a test email",
@@ -76,6 +77,9 @@ export const AUTOPILOT_ACTIONS: ReadonlySet<OwnerAction> = new Set<OwnerAction>(
   // accepted. Undo reopens it.
   "answer_question",
   "accept_assumption",
+  // AI-1415 (ADR-0709): send the weekly review's Architecture fixes as a docs PR Andy merges.
+  // Never `edit_sections`: it can't save, edit or discard a section change, or send anyone else's.
+  "send_review_fixes",
 ]);
 
 /** The stored actor before AI-19; read as the owner forever (no migration). */

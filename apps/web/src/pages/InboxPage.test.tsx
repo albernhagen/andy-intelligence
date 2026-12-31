@@ -439,9 +439,17 @@ describe("InboxPage", () => {
       projectKey: projectId.toUpperCase(),
       projectName: projectId,
       sections: [
-        { id: "product.users", reason: "Users list misses runners" },
-        { id: "product.goals", reason: null },
+        {
+          id: "product.users",
+          reason: "Users list misses runners",
+          at: "2026-12-14T00:00:00.000Z",
+        },
+        { id: "product.goals", reason: null, at: "2026-12-14T00:00:00.000Z" },
       ],
+      otherChanges: false,
+      docsPrOpen: false,
+      heldUntil: null,
+      sendFailedAt: null,
     });
     data.sectionProposals = [row("ai"), row("ops")];
     try {

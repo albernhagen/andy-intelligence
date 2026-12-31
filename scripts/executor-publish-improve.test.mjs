@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { parseReleaseNote, prSectionProblems } from "../packages/domain/src/release-note.ts";
 import { BASELINE_SOURCE_REPO } from "../packages/domain/src/setup-checklist.ts";
 import { DEFAULT_PROFILE } from "./executor-profile.mjs";
+import { OPEN_INFRA_PROFILE } from "./executor-profile-testlib.mjs";
 import {
   AGENT_RULES_TEMPLATE,
   CATCH_UP_FALLBACK,
@@ -232,6 +233,18 @@ describe("publishImprove (AI-1189)", () => {
     await expect(h.run()).rejects.toBeInstanceOf(PublishRefused);
     expect(h.requests).toEqual([]);
   });
+
+  it.each(["infra/main.tf", ".github/workflows/ci.yml"])(
+    "GivenAProfileThatAllowsInfra_WhenAFixChanges %s_ThenItIsStillRefused",
+    async (path) => {
+      // AI-1452: only a build publishes these, whatever the profile or CODEOWNERS says.
+      const r = repo((root) => write(root, path, "x\n"));
+      const h = harness(r, [fix(1, [path])], { PROFILE: OPEN_INFRA_PROFILE });
+      await expect(h.run()).rejects.toThrow(/protected/);
+      expect(h.pushes).toEqual([]);
+      expect(h.requests).toEqual([]);
+    },
+  );
 
   it("GivenAFailedTaskOrMoreThanThreeFixes_WhenPublished_ThenNothingIsPushed", async () => {
     const r = repo(change);

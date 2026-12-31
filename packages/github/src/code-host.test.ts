@@ -148,9 +148,21 @@ describe("GitHubCodeHost", () => {
           head_sha: "abc",
           html_url: "https://github.com/albernhagen/andy-intelligence/actions/runs/123",
           created_at: "2026-12-28T10:00:00Z",
+          path: ".github/workflows/agent-run.yml@refs/heads/main",
+          triggering_actor: { login: starter },
         }),
     });
+    let starter = "andy-intelligence[bot]";
     const run = await host(fetch).getWorkflowRun("albernhagen/andy-intelligence", "123");
+    // AI-1433: anyone else's start or re-run isn't the control plane's.
+    expect(run).toMatchObject({
+      startedByControlPlane: true,
+      path: ".github/workflows/agent-run.yml",
+    });
+    for (starter of ["github-actions[bot]", "andy-intelligence", "albernhagen"]) {
+      const other = await host(fetch).getWorkflowRun("albernhagen/andy-intelligence", "123");
+      expect(other?.startedByControlPlane).toBe(false);
+    }
     expect(run).toMatchObject({
       id: "123",
       status: "completed",
@@ -196,6 +208,40 @@ describe("GitHubCodeHost", () => {
       "review",
     ]);
     expect(await h.listRunGateEnvironments("albernhagen/andy-intelligence", "x/1")).toBeNull();
+  });
+
+  it("GivenReviewersAnswers_WhenRead_ThenWhoAnsweredWhatComesBack", async () => {
+    const answer = (state: string, user: unknown) => ({
+      state,
+      comment: "",
+      environments: [{ id: 1, name: "plan-approval" }],
+      user,
+    });
+    let answers = [
+      answer("approved", { login: "albernhagen", type: "User" }),
+      answer("rejected", { login: "x[bot]", type: "Bot" }),
+      answer("pending", null),
+    ];
+    const fetch = fakeGitHub({
+      ...installed,
+      "GET /repos/albernhagen/andy-intelligence/actions/runs/9/approvals": () => json(200, answers),
+      "GET /repos/albernhagen/andy-intelligence/actions/runs/8/approvals": () =>
+        json(404, { message: "Not Found" }),
+      "GET /repos/albernhagen/andy-intelligence/actions/runs/7/approvals": () =>
+        json(502, { message: "down" }),
+    });
+    const read = (id: string) => host(fetch).listRunApprovals("albernhagen/andy-intelligence", id);
+    const environments = ["plan-approval"];
+    expect(await read("9")).toEqual([
+      { state: "approved", environments, by: "albernhagen", byPerson: true },
+      { state: "rejected", environments, by: "x[bot]", byPerson: false },
+      { state: "pending", environments, by: null, byPerson: false },
+    ]);
+    expect(await read("8")).toBeNull();
+    expect(await read("9/../8")).toBeNull();
+    await expect(read("7")).rejects.toThrow();
+    answers = [answer("something-new", null)];
+    await expect(read("9")).rejects.toThrow();
   });
 
   describe("appAccess", () => {

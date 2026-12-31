@@ -4,34 +4,31 @@
 // every name here.
 import { lstatSync, readFileSync, realpathSync, unlinkSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { codeownersPatterns } from "./executor-profile.mjs";
+import { BUILD_ONLY_GLOBS, codeownersPatterns } from "./executor-profile.mjs";
 
 /** Caps on one build run's change (ADR-0028). */
 export const MAX_CHANGED_FILES = 200;
 
 /**
- * Protected path globs (repo-relative): every any-depth Edit deny of the profile (rules like Edit of //, two stars, /x), what only a build may change, and every
- * pattern CODEOWNERS lists (the kept paths, ADR-0124); a catch-all `*` line, if a repo still has
- * one, is skipped, since it would protect every file.
+ * What a sync, a fix and an agent delete may not change (repo-relative globs): what an Improve run
+ * may not (`improveGlobs`), and every pattern CODEOWNERS lists (the kept paths, ADR-0124); a
+ * catch-all `*` line, if a repo still has one, is skipped, since it would protect every file.
  */
 export function protectedGlobs(profile, codeowners) {
-  return [...new Set([...deniedGlobs(profile), ...BUILD_ONLY_GLOBS, ...keptGlobs(codeowners)])];
+  return [...new Set([...improveGlobs(profile), ...keptGlobs(codeowners)])];
 }
 
 /**
- * AI-1281: only a build (and its PR, which Andy merges) may change workflows. Sync, fix, improve
- * and agent deletes refuse them, even in a repo whose CODEOWNERS dropped its `.github/` line.
+ * What an Improve run may not change: the profile's denies, and what only a build may change
+ * (BUILD_ONLY_GLOBS: workflows and `infra/`), whatever the repo's CODEOWNERS says.
  */
-export const WORKFLOW_GLOBS = ["**/.github/workflows/**"];
+export function improveGlobs(profile) {
+  return [...new Set([...deniedGlobs(profile), ...BUILD_ONLY_GLOBS])];
+}
 
 /**
- * What only a build may change, on a PR only Andy merges: workflows, and `infra/` in any folder
- * (AI-1453, ADR-0718). Every other publish refuses them, whatever the repo's CODEOWNERS says.
- */
-export const BUILD_ONLY_GLOBS = [...WORKFLOW_GLOBS, "**/infra/**"];
-
-/**
- * The profile's any-depth Edit denies as globs: refused at every publish, kept or not (AI-873).
+ * The profile's any-depth Edit denies as globs (rules like Edit of //, two stars, /x): refused at
+ * every publish, kept or not (AI-873). A build's publish refuses only these.
  */
 export function deniedGlobs(profile) {
   return profile.settings.permissions.deny

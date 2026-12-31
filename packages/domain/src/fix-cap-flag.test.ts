@@ -75,7 +75,10 @@ describe("flagFixCap releases a spent ticket's file lease (AI-1063)", () => {
   it("GivenTheReleaseWriteFails_WhenFlaggedFixCapWithTheFreshBuildSpent_ThenItIsLoggedAndTheFlagStands", async () => {
     await takeLease();
     await spendFreshBuild();
-    const failing = { drop: vi.fn(async () => Promise.reject(new Error("store down"))) };
+    const failing = {
+      drop: vi.fn(async () => Promise.reject(new Error("store down"))),
+      held: (id: string) => leases.held(id),
+    };
     await flagFixCap(tracker, ticket, words, { onCapFlagged: null, leases: failing });
 
     expect(failing.drop).toHaveBeenCalledWith(projectId, ticket.id);

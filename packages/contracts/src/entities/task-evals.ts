@@ -34,6 +34,8 @@ export const TASK_EVAL_LIMITS = {
   checkLog: 8000,
   summary: 2000,
   reason: 500,
+  /** AI-1450: after this long, a run with cases waiting for a task slot and none running ends. */
+  slotWaitMs: 24 * 60 * 60_000,
   /** AI-884: PRs one run holds to start after it ends, at most. */
   waitingPullRequests: 5,
   /** AI-884: runs one PR may start on its own in 24 hours, at most (ADR-0191 spend cap). */
@@ -425,8 +427,8 @@ export type TaskEvalConfiguration = z.infer<typeof TaskEvalConfiguration>;
 
 /**
  * AI-1193: one configuration's figures in a comparison, set when it ends. `passRate` is over the
- * cases that ran (not skipped); `costPerPassedUsd` is all its cases' cost over those passed (null
- * when none passed); `seconds` adds up its tasks' wall times.
+ * cases that ran; `skipped` counts those that never did (AI-1450); `costPerPassedUsd` is all its
+ * cases' cost over those passed (null when none passed); `seconds` adds up its tasks' wall times.
  */
 export const TaskEvalConfigurationScore = z.object({
   name: z.string().max(TASK_EVAL_LIMITS.configurationName),
@@ -444,7 +446,8 @@ const Actor = z.string().min(1).max(200);
 
 /**
  * One eval run (ADR-0245): its cases run one at a time, on the subscription only. `stopped`: the
- * quota reserve was reached, and the cases not started are `skipped` with the reason.
+ * quota reserve was reached, or no task slot came free in a day (AI-1450), and the cases not
+ * started are `skipped` with the reason.
  */
 export const TaskEvalRun = z.object({
   id: Id,

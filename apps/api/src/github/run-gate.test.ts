@@ -149,6 +149,18 @@ describe("run gate webhook", () => {
     expect(host.runGateAnswers.map((a) => a.approved)).toEqual([false]);
   });
 
+  it("GivenAnInfraPrAskingForPlan_WhenDelivered_ThenOnlyAndysApprovalOfTheRunOpensIt", async () => {
+    // AI-1451 (ADR-0720).
+    host.commitRanges.set(`main...${HEAD}`, range(["infra/control-plane/main.tf"]));
+    const plan = { ...payload(), environment: "plan" };
+    expect(await (await deliver(plan)).json()).toEqual({ result: "refused" });
+    host.runGateAnswers.length = 0;
+    host.runGate.approvals.set("77", [
+      { state: "approved", environments: ["plan-approval"], by: "albernhagen", byPerson: true },
+    ]);
+    expect(await (await deliver(plan)).json()).toEqual({ result: "approved" });
+  });
+
   it("GivenAFailedAnswer_WhenDelivered_ThenA500SoGitHubRedelivers", async () => {
     host.commitRanges.set(`main...${HEAD}`, range([]));
     host.answerRunGate = vi.fn(() => Promise.reject(new Error("down")));

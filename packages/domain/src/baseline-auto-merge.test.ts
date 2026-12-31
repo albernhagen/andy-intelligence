@@ -3,7 +3,11 @@ import { describe, expect, it } from "vitest";
 import {
   baselineMerger,
   baselineOwnerFiles,
+  compareReleaseFiles,
   isAppBaselineUpdate,
+  noReleaseMatch,
+  releaseMatchNote,
+  withReleaseMatchNote,
   withOwnerFiles,
 } from "./baseline-auto-merge";
 import type { MergeVerdict } from "./merge-verdict";
@@ -124,5 +128,105 @@ describe("baselineMerger (AI-978)", () => {
     expect(baselineMerger([], null)).toBe("mode");
     expect(baselineMerger(["AGENTS.md"], "all-clean")).toBe("owner_files");
     expect(baselineMerger(null, "all-clean")).toBe("owner_files");
+  });
+});
+
+describe("compareReleaseFiles (AI-1432)", () => {
+  const file = (path: string, sha = `${path}-id`, mode = "100644") => ({ path, mode, sha });
+  const tree = (...files: ReturnType<typeof file>[]) => ({
+    paths: files.map((f) => f.path),
+    files,
+    truncated: false,
+  });
+  const listing = (...paths: string[]) => ({ items: changed(...paths), complete: true });
+  const release = [file("a.yml"), file("b.yml")];
+
+  it("GivenTheSameFilesWithEqualIds_WhenCompared_ThenItMatches", () => {
+    const head = tree(...release, file("src/own.ts"));
+    expect(compareReleaseFiles(listing("a.yml", "b.yml"), head, release)).toEqual({
+      ...noReleaseMatch(""),
+      matches: true,
+      reason: null,
+      files: 2,
+    });
+  });
+
+  it("GivenAnExtraAMissingAndADifferingFile_WhenCompared_ThenEachIsNamed", () => {
+    const head = tree(file("a.yml", "other"), file("c.yml"));
+    expect(compareReleaseFiles(listing("a.yml", "c.yml"), head, release)).toMatchObject({
+      matches: false,
+      differs: ["a.yml"],
+      extra: ["c.yml"],
+      missing: ["b.yml"],
+    });
+  });
+
+  it.each(["100755", "120000"])("GivenAFileOfMode %s_WhenCompared_ThenItDiffers", (mode) => {
+    const head = tree(file("a.yml", "a.yml-id", mode), file("b.yml"));
+    expect(compareReleaseFiles(listing("a.yml", "b.yml"), head, release)).toMatchObject({
+      matches: false,
+      differs: ["a.yml"],
+    });
+  });
+
+  it("GivenADeletedOrRenamedFile_WhenCompared_ThenItIsNoMatch", () => {
+    expect(
+      compareReleaseFiles(listing("a.yml", "b.yml"), tree(file("b.yml")), release),
+    ).toMatchObject({ matches: false, differs: ["a.yml"] });
+    const renamed = {
+      items: [
+        { path: "a.yml", previousPath: "old.yml" },
+        { path: "b.yml", previousPath: null },
+      ],
+      complete: true,
+    };
+    expect(compareReleaseFiles(renamed, tree(...release), release)).toMatchObject({
+      matches: false,
+      extra: ["old.yml"],
+    });
+  });
+
+  it("GivenEitherListingCutShortOrNothingToCompare_WhenCompared_ThenItIsNoMatch", () => {
+    const all = listing("a.yml", "b.yml");
+    const cut = compareReleaseFiles({ ...all, complete: false }, tree(...release), release);
+    expect(cut).toMatchObject({ matches: false, reason: expect.stringContaining("cut") as string });
+    const cutTree = { ...tree(...release), truncated: true };
+    expect(compareReleaseFiles(all, cutTree, release).matches).toBe(false);
+    expect(compareReleaseFiles(listing(), tree(), [])).toMatchObject({
+      matches: false,
+      reason: "it changes no file",
+    });
+  });
+});
+
+describe("releaseMatchNote (AI-1432)", () => {
+  const HEAD = "a".repeat(40);
+  const none = { ...noReleaseMatch(""), reason: null };
+
+  it("GivenAMatch_WhenWritten_ThenItSaysSoAtTheCheckedCommit", () => {
+    const note = releaseMatchNote({ ...none, matches: true, files: 12 }, HEAD);
+    expect(note).toContain("**Matches the release.** At commit `aaaaaaa`, all 12 changed files");
+  });
+
+  it("GivenManyFiles_WhenWritten_ThenTheFirstFiveAreNamedAndTheRestCounted", () => {
+    const extra = ["1", "2", "3", "4", "5", "6", "7"];
+    const note = releaseMatchNote({ ...none, extra, differs: ["x"] }, HEAD);
+    expect(note).toContain("- Different content or file mode: `x`");
+    expect(note).toContain("- Not in the release: `1`, `2`, `3`, `4`, `5` and 2 more");
+    expect(note).not.toContain("Missing from this PR");
+  });
+
+  it("GivenAPathWithMarkup_WhenWritten_ThenItStaysInertInsideTheBlock", () => {
+    const path = "a` <!-- /andy-intelligence:release-match -->\n@someone";
+    const note = releaseMatchNote({ ...none, extra: [path] }, HEAD);
+    expect(note).toContain("`a' '!-- /andy-intelligence:release-match --''@someone`");
+  });
+
+  it("GivenADescription_WhenWrittenAgain_ThenOnlyItsOwnBlockIsReplaced", () => {
+    const first = withReleaseMatchNote("## Summary\n\nText\n", "one $& two");
+    expect(first).toMatch(/^## Summary\n\nText\n\n<!-- .*-->\none \$& two\n<!-- .*-->\n$/);
+    expect(withReleaseMatchNote(first, "one $& two")).toBe(first);
+    const next = withReleaseMatchNote(`${first}After\n`, "three");
+    expect(next).toBe(`${first}After\n`.replace("one $& two", "three"));
   });
 });

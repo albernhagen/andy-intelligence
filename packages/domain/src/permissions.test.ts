@@ -48,7 +48,10 @@ describe("permissions", () => {
       "recompute_epic_stage",
       "answer_question",
       "accept_assumption",
+      "send_review_fixes",
     ]);
+    // AI-1415: sending review fixes is not editing: no save, discard or owner's send.
+    expect(can(AUTOPILOT_ACTOR, "edit_sections", "ai")).toBe(false);
     expect(can(AUTOPILOT_ACTOR, "undo_autopilot", "ai")).toBe(false);
     expect(actorLabel(AUTOPILOT_ACTOR)).toBe("Autopilot");
   });

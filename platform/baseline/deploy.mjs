@@ -19,6 +19,7 @@ import {
   mkdirSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
@@ -29,6 +30,7 @@ import {
   listProjects,
 } from "./deploy-cloud-run.mjs";
 import { loadDeclaredSteps } from "./deploy-declared.mjs";
+import { GITHUB_APPLY_STEP } from "./deploy-github-apply.mjs";
 import { TERRAFORM_STEPS } from "./deploy-terraform.mjs";
 
 /** The choices file, from the repo root: gitignored, never committed. */
@@ -60,7 +62,8 @@ export const CHOICES = [
 
 /**
  * The steps of the first deploy: cloud-run setup (AI-1337), the repo's own `before-terraform`
- * steps (AI-1339), Terraform (AI-1336), the repo variables (AI-1337), then the repo's `end` steps.
+ * steps (AI-1339), Terraform (AI-1336), the repo variables (AI-1337), the repo's `end` steps, then
+ * Terraform applies from GitHub (AI-1376), last so saying no to it leaves nothing else undone.
  */
 export function deploySteps(declared = { "before-terraform": [], end: [] }) {
   return [
@@ -69,6 +72,7 @@ export function deploySteps(declared = { "before-terraform": [], end: [] }) {
     ...TERRAFORM_STEPS,
     ...CLOUD_RUN_FINISH_STEPS,
     ...declared.end,
+    GITHUB_APPLY_STEP,
   ];
 }
 
@@ -358,9 +362,9 @@ export async function deployCommand(io, { cwd = process.cwd(), steps } = {}) {
 
 /**
  * Git, the tools, the files, the network and the terminal for `deploy`. `ask` is the terminal
- * prompt; `askHidden` one that echoes nothing (for secrets, AI-1339).
+ * prompt; `askHidden` one that echoes nothing (for secrets, AI-1339); `api` is `ghApi` (AI-1376).
  */
-export function deployIo({ ask, askHidden }) {
+export function deployIo({ ask, askHidden, api, env = process.env }) {
   const exec = (cmd, args, { cwd, quiet, live, input } = {}) => {
     // Sign-in checks may print a token; it goes nowhere (never captured, never shown). A `live`
     // command (terraform apply) prints as it runs; only its stderr is kept, for the failure message.
@@ -386,6 +390,8 @@ export function deployIo({ ask, askHidden }) {
     exec,
     ask,
     askHidden,
+    api,
+    env,
     // One GET with a 15-second limit; the body is null when it isn't JSON.
     fetchJson: async (url, headers) => {
       const signal = globalThis.AbortSignal.timeout(15_000);
@@ -395,6 +401,7 @@ export function deployIo({ ask, askHidden }) {
     log: (s) => console.log(s),
     error: (s) => console.error(s),
     readFile: (file) => (existsSync(file) ? readFileSync(file, "utf8") : null),
+    modifiedAt: (file) => statSync(file).mtimeMs,
     writeFile: (file, text) => {
       mkdirSync(path.dirname(file), { recursive: true });
       writeFileSync(file, text, { mode: 0o600 });

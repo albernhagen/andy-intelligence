@@ -15,6 +15,7 @@ import {
   type Listing,
   RELEASE_TAG_PATTERN,
   type ReleaseTagResult,
+  type RepoTree,
 } from "@andy/contracts";
 import { PER_PAGE, type RepoClient } from "./base";
 import { PullsHost } from "./pulls";
@@ -149,10 +150,7 @@ export class FilesHost extends PullsHost {
       .sort();
   }
 
-  async listTree(
-    fullName: string,
-    ref: string,
-  ): Promise<{ paths: string[]; truncated: boolean } | null> {
+  async listTree(fullName: string, ref: string): Promise<RepoTree | null> {
     const client = await this.repoClient(fullName);
     if (!client) return null;
     // One call; the host cuts a very large tree (about 100,000 entries) and says so.
@@ -164,11 +162,11 @@ export class FilesHost extends PullsHost {
       }),
     );
     if (!res) return null;
-    const paths = res.data.tree
+    const files = res.data.tree
       .filter((entry) => entry.type === "blob")
-      .map((entry) => entry.path)
-      .sort();
-    return { paths, truncated: res.data.truncated };
+      .map(({ path, mode, sha }) => ({ path, mode, sha }))
+      .sort((a, b) => (a.path < b.path ? -1 : 1));
+    return { paths: files.map((f) => f.path), files, truncated: res.data.truncated };
   }
 
   async diffDigest(fullName: string, number: number): Promise<string | null> {

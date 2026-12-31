@@ -1,5 +1,5 @@
 import type { CodeHost, WorkTracker } from "@andy/contracts";
-import { GATED_ENVIRONMENTS } from "@andy/domain";
+import { GATED_ENVIRONMENTS, type OpenReviewRun } from "@andy/domain";
 import { answerRunGate } from "./run-gate";
 
 /**
@@ -52,6 +52,8 @@ export interface RunGateSweepReport {
 export interface RunGateSweepDeps {
   codeHost: CodeHost;
   tracker: Pick<WorkTracker, "listProjects">;
+  /** AI-1433: whether a run belongs to an open review; absent: no such run gets the token. */
+  openReviewRun?: OpenReviewRun | undefined;
   now?: () => Date;
   deadlineMs?: number;
 }
@@ -190,6 +192,7 @@ export class RunGateSweep {
           this.deps.codeHost,
           { repo, runId, environment, prNumbers },
           fields,
+          this.deps.openReviewRun,
         );
         if (!answered) report.notPosted += 1;
         else if (decision.approved) report.approved += 1;

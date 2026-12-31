@@ -127,6 +127,23 @@ describe("product page", () => {
     expect(within(goals).getByText(/Send would replace the newer text/)).toBeTruthy();
   });
 
+  it("GivenADocsPrAutopilotSent_WhenThePageOpens_ThenTheBarSaysAndyMergesIt", async () => {
+    const h = await open("/p/ai/product", { "docs/product/brief.md": brief });
+    await h.tracker.updateProject("ai", {
+      docsPullRequest: {
+        number: 7,
+        url: `https://github.com/${REPO}/pull/7`,
+        branch: "docs/ai-autopilot-20261230120000-abc123",
+        keptFiles: [],
+        openedAt: "2026-12-30T12:00:00.000Z",
+      },
+    });
+    await h.router.navigate({ href: "/p/ai/architecture" });
+    const bar = await screen.findByRole("status", { name: "Pending changes" }, PAGE_LOAD);
+    expect(bar.textContent).toContain("Autopilot sent it, so Andy merges it.");
+    expect(bar.textContent).not.toContain("merge mode");
+  });
+
   it("GivenAnOverCapPendingSection_WhenThePageOpens_ThenItNamesTheBriefSectionThatWillBeCut", async () => {
     const h = await open("/p/ai/product", {
       "docs/product/goals.md": "Ship.",

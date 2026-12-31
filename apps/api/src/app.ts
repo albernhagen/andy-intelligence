@@ -21,6 +21,7 @@ import {
   type DeploymentStore,
   type HealthProbe,
   type ReleaseRequestStore,
+  type ReviewDispatchLedger,
   type MilestoneStore,
   type EpicBreakdownStore,
   type SystemReviewStore,
@@ -162,6 +163,8 @@ export interface AppDeps {
    * Task eval runs (AI-700, ADR-0245). Absent: no task eval routes or tools, and none can start.
    */
   taskEvals?: TaskEvalStore | undefined;
+  /** PR reviews started from the default branch (AI-1433, ADR-0715). Absent: none start. */
+  reviewDispatches?: ReviewDispatchLedger | undefined;
   /** Change records (AI-941, ADR-0507). Absent: merges record none and no verdict pass runs. */
   changeRecords?: ChangeRecordStore | undefined;
   /** Improve runs (AI-1117, ADR-0513): absent, no weekly Improve task starts. */

@@ -5,15 +5,11 @@ import {
   type PullRequestState,
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { DOCS_PR_MAX_CHARS, renderDocsFile } from "./docs-file-render";
 import { DomainError } from "./errors";
 import type * as MergeVerdict from "./merge-verdict";
 import { AUTOPILOT_ACTOR } from "./permissions";
-import {
-  DOCS_PR_CHECK_MS,
-  DOCS_PR_MAX_CHARS,
-  SectionEditService,
-  renderDocsFile,
-} from "./section-edits";
+import { DOCS_PR_CHECK_MS, SectionEditService } from "./section-edits";
 import { sectionProposalRow } from "./section-proposals";
 import { SECTIONS_CACHE_MS, SECTION_MAP_PATH, SectionService } from "./sections";
 

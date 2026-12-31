@@ -33,7 +33,7 @@ import {
   queueTicketFacts,
 } from "@andy/domain";
 import { FixedWindowLimiter } from "./mcp/rate-limit";
-import { baselineHold } from "./merge-baseline";
+import { baselineHold, withReleaseCheck, type Asker, type ReleaseMatcher } from "./merge-baseline";
 import { deferralOf } from "./merge-deferral";
 import type { MergePrResult } from "./merge-result";
 import { judgedTicketOf, mergeRecord, modeOf, recordedTicketOf } from "./merge-record";
@@ -144,6 +144,8 @@ export class PullRequestMerger {
   private conflicts: ConflictResolver | null = null;
   /** AI-1235: build runs, so a build PR's review deferral counts here as in the gate. */
   private runs: Pick<RunStore, "get"> | null = null;
+  /** AI-1432: says on an update PR whether it matches the release; set once at startup. */
+  releases: ReleaseMatcher | null = null;
 
   constructor(
     private readonly tracker: WorkTracker,
@@ -158,13 +160,13 @@ export class PullRequestMerger {
     queue: MergeQueue | null = null,
   ) {
     this.queue = queue ?? (host ? new MergeQueue(new InMemoryMergeQueueStore(), host, now) : null);
-    this.queue?.register("merge_pr", {
+    const judge = withReleaseCheck(() => this.releases, {
       judge: (repo, entry) => this.judgeQueued(repo, entry),
       merge: (repo, entry, headSha) => this.mergeQueued(repo, entry, headSha),
       requestSync: (repo, entry, headSha) => this.syncQueued(repo, entry, headSha),
-      needsYou: (repo, entry, reason, flag, note) =>
-        this.queueNeedsYou(repo, entry, reason, flag, note),
+      needsYou: (...drop) => this.queueNeedsYou(...drop),
     });
+    this.queue?.register("merge_pr", judge);
   }
 
   /** AI-1235: wires the build runs in, once at startup; returns this merger. */
@@ -295,7 +297,7 @@ export class PullRequestMerger {
       );
     }
     const approvedDiff = ownerApproval ? await this.approvedDiffOf(repo, pr) : null;
-    const judged = await this.evaluate(project, repo, pr, ownerApproval);
+    const judged = await this.evaluate(project, repo, pr, ownerApproval ? "owner" : "caller");
     const base = {
       projectId: project.id,
       repo,
@@ -439,8 +441,11 @@ export class PullRequestMerger {
     return digest;
   }
 
-  /** The verdict for the PR's head, judged on the default branch's current tip. */
-  private async evaluate(project: Project, repo: string, pr: PullRequest, ownerApproval = false) {
+  /**
+   * The verdict for the PR's head, judged on the default branch's current tip. `by`: who asked for
+   * the merge, whose clean PR the queue takes whatever the mode merges on its own; null: no one.
+   */
+  private async evaluate(project: Project, repo: string, pr: PullRequest, by: Asker = null) {
     const host = this.host!;
     const { named, ticket } = await judgedTicketOf(this.tracker, project, pr);
     const [files, required, checks, baseSha, deferral] = await Promise.all([
@@ -458,13 +463,15 @@ export class PullRequestMerger {
     ];
     const fork = pr.fromFork ? ["from_fork"] : [];
     // AI-978 (ADR-0372): a ticketless baseline update PR the App alone wrote; null otherwise.
-    const baseline = ticket ? null : await baselineHold(host, project, repo, pr, files);
+    const at = { project, repo, pr, files, baseSha };
+    const baseline = ticket ? null : await baselineHold(host, at, this.releases);
     // AI-992 (ADR-0485): any other PR naming no ticket is judged through its owner ticket.
     const { owner, hold } =
       ticket || baseline
         ? { owner: null, hold: null }
         : await unownedSubject({ host, tracker: this.tracker }, project, repo, pr, {
             checks,
+            changed: files,
             closed: named,
           });
     if (hold?.checks && !gateReasons.includes(hold.checks)) gateReasons.push(hold.checks);
@@ -492,12 +499,15 @@ export class PullRequestMerger {
         ...(await mainFactsFor(host, repo, pr, baseSha, { required, checks }, "merge-pr")),
       },
       mode,
-      { ownerApproval },
+      { ownerApproval: by === "owner" },
     );
     const verdict = baseline
-      ? withOwnerFiles(judgedVerdict, baseline, ownerApproval)
+      ? withOwnerFiles(judgedVerdict, baseline, by === "owner")
       : judgedVerdict;
     const allGateReasons = [...gateReasons, ...fork];
+    const state = queueStateOf(verdict, allGateReasons);
+    // AI-1432: an edited description re-runs a required check, so not while the queue may merge it.
+    await this.releases?.say(repo, pr, { state, by, mode, owned: owner !== null });
     const result: MergePrResult = {
       repo,
       number: pr.number,
@@ -520,7 +530,7 @@ export class PullRequestMerger {
       result,
       verdict,
       baseSha,
-      state: queueStateOf(verdict, allGateReasons),
+      state,
       ticket: subject,
       baseline: baseline !== null,
       owned: owner !== null,
@@ -546,7 +556,7 @@ export class PullRequestMerger {
       }
       ownerApproval = true;
     }
-    const judged = await this.evaluate(project, repo, pr, ownerApproval);
+    const judged = await this.evaluate(project, repo, pr, ownerApproval ? "owner" : "caller");
     // ADR-0223: an automatic entry stands only while its mode still merges it on its own.
     if (isAuto(entry) && !autoMerges(judged.result.mode, judged.owned)) {
       return { state: "ineligible", headSha: pr.headSha, reasons: [NOT_ALL_CLEAN] };

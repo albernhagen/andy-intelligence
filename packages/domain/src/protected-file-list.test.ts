@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { KEPT_PATHS, KEPT_UNLESS_AUTOPILOT_PATHS } from "./merge-paths";
 import {
   PROTECTED_FILE_ASK,
+  PROTECTED_FILE_KINDS,
   PROTECTED_LIST_MAX,
   protectedFileKind,
   protectedFileList,
@@ -33,6 +34,19 @@ describe("protectedFileKind", () => {
     ["apps/web/src/auth/session.ts", "access"],
     ["infra/main.tf", "infra"],
     ["apps/api/infra/main.tf", "infra"],
+    [".terraform-version", "infra"],
+    // AI-1452: an access-like name under infra/ still gets the infrastructure ask.
+    ["infra/control-plane/auth.tf", "infra"],
+    ["infra/dns/.terraform.lock.hcl", "infra"],
+    ["infra/dns/terraform.tfvars.example", "infra"],
+    ["infra/modules/project-budget/kill-switch.workflow.yaml", "infra"],
+    ["infra/deploy.sh", "infra_script"],
+    ["infra/control-plane/scripts/migrate.mjs", "infra_script"],
+    ["infra/control-plane/oauth.py", "infra_script"],
+    ["infra/bin/apply", "infra_script"],
+    ["infra/Makefile", "infra_script"],
+    ["infra/AGENTS.md", "agent_rules"],
+    ["apps/api/infra/deploy.sh", "infra_script"],
     ["apps/api/src/app.ts", "other"],
   ])("%s is %s", (path, kind) => {
     expect(protectedFileKind(path)).toBe(kind);
@@ -74,6 +88,30 @@ describe("protectedFileList", () => {
 });
 
 describe("PROTECTED_FILE_ASK (ADR-0659)", () => {
+  it("GivenTerraformAndAScriptUnderInfra_WhenListed_ThenEachIsApartWithWhatToCheck", () => {
+    // AI-1452.
+    const { groups } = protectedFileList(["infra/main.tf", "infra/deploy.sh"]);
+    expect(groups.map((g) => [g.kind, g.files])).toEqual([
+      ["infra_script", ["infra/deploy.sh"]],
+      ["infra", ["infra/main.tf"]],
+    ]);
+    const [script, terraform] = groups;
+    expect(script!.controls).toMatch(/deploy workflows run them with cloud credentials after/i);
+    for (const topic of [/new resources.*costs/i, /IAM and service accounts/, /secrets/i]) {
+      expect(terraform!.check).toMatch(topic);
+    }
+    expect(terraform!.check).toMatch(/deletions/i);
+  });
+
+  it("GivenEveryAsk_WhenMeasured_ThenItFitsTheContract", () => {
+    for (const kind of PROTECTED_FILE_KINDS) {
+      const { label, controls, check } = PROTECTED_FILE_ASK[kind];
+      expect(label.length).toBeLessThanOrEqual(80);
+      expect(controls.length).toBeLessThanOrEqual(300);
+      expect(check.length).toBeLessThanOrEqual(300);
+    }
+  });
+
   it("GivenEveryKeptPath_WhenGrouped_ThenItHasASpecificAsk", () => {
     // A concrete file for each kept glob: `*` and `**` filled with a plain name.
     const sample = (glob: string) =>

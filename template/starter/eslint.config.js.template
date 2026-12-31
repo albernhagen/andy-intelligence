@@ -22,6 +22,11 @@ export default [
     boundedReads: { files: ["src/store/**/*.ts"] },
   }),
   {
+    // The platform's file, not this project's code: its size is checked where it is edited.
+    files: ["eslint.preset.js"],
+    rules: { complexity: "off", "max-lines-per-function": "off", "max-params": "off" },
+  },
+  {
     files: ["scripts/**/*.mjs"],
     languageOptions: { globals: { process: "readonly" } },
   },

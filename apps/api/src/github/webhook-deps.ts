@@ -22,12 +22,13 @@ import type {
   UnownedPullRequests,
 } from "@andy/domain";
 import type { LeaseDeps } from "./webhook-leases";
+import type { ReviewStartDeps } from "./webhook-reviews";
 import type { EvalRunDeps } from "./webhook-task-evals";
 
 // Split from webhooks.ts (AI-1399): the receiver's dependencies, shared by its event files.
 
 /** AI-884: `onPullRequestForEvals` starts a task eval run on a platform PR (`EvalRunDeps`). */
-export interface WebhookDeps extends EvalRunDeps, LeaseDeps {
+export interface WebhookDeps extends EvalRunDeps, LeaseDeps, ReviewStartDeps {
   /** The webhook secret, or null before GitHub is connected (deliveries then get 503). */
   secret: () => Promise<string | null>;
   /**

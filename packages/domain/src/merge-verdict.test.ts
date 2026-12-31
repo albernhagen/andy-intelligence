@@ -1,4 +1,9 @@
-import type { ChangedFile, MergeMode, ReviewFinding } from "@andy/contracts";
+import {
+  type ChangedFile,
+  type MergeMode,
+  MergeModeChoice,
+  type ReviewFinding,
+} from "@andy/contracts";
 import { describe, expect, it } from "vitest";
 import {
   highRiskFiles,
@@ -208,6 +213,19 @@ describe("mergeVerdict", () => {
       // AI-1326: medi PRs changing only apps/api/CLAUDE.md merged without Andy.
       for (const path of ["apps/api/CLAUDE.md", "packages/contracts/AGENTS.md"]) {
         const v = mergeVerdict(clean({ files: { items: [file(path)], complete: true } }), mode);
+        expect(v).toMatchObject({ verdict: "wait", keptFiles: [path] });
+        expect(v.reasons).toContain("kept_path");
+      }
+    },
+  );
+
+  it.each<MergeMode | null>([...MergeModeChoice.options, null])(
+    "GivenACleanInfraPr_WhenTheModeIs %s_ThenTheMergeIsLeftToAndy",
+    (mode) => {
+      // AI-1452: on Autopilot too, where the kept list is shortest.
+      for (const path of ["infra/control-plane/main.tf", "infra/deploy.sh"]) {
+        const files = { items: [file(path)], complete: true };
+        const v = mergeVerdict(clean({ files, autopilot: true }), mode);
         expect(v).toMatchObject({ verdict: "wait", keptFiles: [path] });
         expect(v.reasons).toContain("kept_path");
       }

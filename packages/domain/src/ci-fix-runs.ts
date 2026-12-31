@@ -1,6 +1,5 @@
 import {
   FIX_LIMITS,
-  MAX_FIX_RUNS_PER_PR,
   MAX_REVIEW_FIX_RUNS_PER_PR,
   PR_FIX_EMPTY,
   type CodeHost,
@@ -24,14 +23,21 @@ import { agentPrRuns, prNumberOf, rotate } from "./agent-pr-runs";
 import { AGENT_BRANCH, mayBeAgentBranch, type ChecksRunning } from "./check-delivery";
 import { isInFlight } from "./dispatch-caps";
 import { mayFix } from "./fix-may-start";
-import { fixRetryWanted, freePlatformStop, platformHealedFor } from "./platform-stops";
+import { fixRetryWanted, platformHealedFor } from "./platform-stops";
+import { noPushHeldUntil, noPushRetryWanted } from "./fix-no-push";
 import { REVIEW_CHECKS } from "./gate";
 import { dispatchLevel } from "./quota";
 import type { RunService } from "./runs";
 import { DomainError } from "./tickets";
 import { isSessionPr, linkedSessionPrs } from "./sync-runs";
 import { flagFixCap, type CapListeners } from "./fix-cap-flag";
-import { fixCapNote, fixRunsOf, isReviewFix, type FixCapNoteInput } from "./fix-cap-note";
+import {
+  fixCapNote,
+  fixCapUse,
+  fixRunsOf,
+  isReviewFix,
+  type FixCapNoteInput,
+} from "./fix-cap-note";
 import { urgentFirst } from "./urgent";
 import { previewFailureLine, previewFailureOn } from "./preview-gate";
 import { judgedRequired, missingRequiredChecks } from "./missing-checks";
@@ -66,6 +72,12 @@ import type { FailedCheck, ReviewFindings } from "./review-comments";
  *
  * AI-1394 (ADR-0674): a fix the platform stopped (the executor's own check run broke) gets one
  * more fix on its head once the platform works again (`platform-stops.ts`), not counted in the cap.
+ *
+ * AI-1391 (ADR-0708): a fix that pushed nothing for a cause a retry can cure (it only answered
+ * blockers in text, or its publish job was cancelled) gets one more fix on its head, counted in
+ * the cap; the task's report marks the head wanted, so the next tick starts it (`fix-no-push.ts`).
+ * After GitHub's API limit it waits an hour; on a PR that moved on, the new head's checks decide.
+ * AI-1449 (ADR-0725): a fix the platform failed gets the same one retry once its platform fix closed.
  *
  * AI-1226 (ADR-0560): the sweep also looks at a ticket's linked session PR (`linkedSessionPrs`)
  * and starts a fix there once its checks have stayed red on one head for `SESSION_FIX_AFTER_MS`.
@@ -439,8 +451,11 @@ export class CiFixRuns {
     // AI-1394 (ADR-0674): except a fix the platform stopped, which runs once more on the head
     // once the platform works again.
     const platformStop = onHead ? fixRetryWanted(fixes, pr.headSha) : null;
+    // AI-1391 (ADR-0708): or one that pushed nothing for a cause a retry can cure, once.
+    const noPush = noPushRetryWanted(fixes, pr.headSha);
     const retry =
-      platformStop !== null && (await platformHealedFor(this.runStore, platformStop, now));
+      noPush !== null ||
+      (platformStop !== null && (await platformHealedFor(this.runStore, platformStop, now)));
     if (onHead && !retry) {
       if (!run) return null;
       if (onHead.fixRun?.outcome === "answered" && reviewFailed.length > 0) {
@@ -469,11 +484,7 @@ export class CiFixRuns {
     ];
     // CI fixes (a failed preview check among them) and review-only fixes have their own caps.
     const reviewOnly = failed.length === 0 && !preview;
-    // A head's first platform stop did no work on the PR: it uses none of its fix tasks (AI-1394).
-    const used = fixes.filter(
-      (f) => !freePlatformStop(f, fixes) && isReviewFix(f) === reviewOnly,
-    ).length;
-    const cap = reviewOnly ? MAX_REVIEW_FIX_RUNS_PER_PR : MAX_FIX_RUNS_PER_PR;
+    const { used, cap } = fixCapUse(fixes, reviewOnly);
     if (used >= cap) {
       if (quiet || state.capFlaggedHeadSha === pr.headSha) return null;
       if (!run && (ticket.needsAttention || this.sessionCapFlagged.get(pr.url) === pr.headSha)) {
@@ -492,6 +503,11 @@ export class CiFixRuns {
         fixes,
         reviewOnly,
       });
+      return null;
+    }
+    // AI-1391: a retry now would hit the same GitHub limit; a tick is queued for when it's over.
+    if (noPush && (noPushHeldUntil(noPush)?.getTime() ?? 0) > now.getTime()) {
+      await this.wait(run, ticket, state, pr.headSha, "github_limit");
       return null;
     }
     // The caller's project may be a cached copy: pause and Builds are read fresh before a start.
@@ -527,6 +543,7 @@ export class CiFixRuns {
           number: pr.number,
           branch: pr.headRef,
           headSha: pr.headSha,
+          afterNoPush: noPush?.id ?? null,
         },
         failures,
         reviews,
@@ -537,7 +554,7 @@ export class CiFixRuns {
         pr: pr.number,
         runId: started.id,
         names,
-        platformRetry: retry,
+        retry,
       });
       return started;
     } catch (err) {
@@ -575,14 +592,15 @@ export class CiFixRuns {
     ticket: Ticket,
     state: PrFixState,
     pr: PullRequest,
-    note: Omit<FixCapNoteInput, "spent">,
+    note: Omit<FixCapNoteInput, "spent" | "behind">,
   ): Promise<void> {
     if (state.capFlaggedHeadSha === pr.headSha) return;
     await this.setState(run, { wantedHeadSha: null, waiting: null, capFlaggedHeadSha: pr.headSha });
     if (!run) this.sessionCapFlagged.set(pr.url, pr.headSha);
     // AI-1226: a session's PR isn't the agent's to rebuild: no fresh build, no lease release.
     const listeners = run ? this : { onCapFlagged: null, leases: null };
-    await flagFixCap(this.tracker, ticket, (spent) => fixCapNote({ ...note, spent }), listeners);
+    const words = (spent: boolean, behind: string) => fixCapNote({ ...note, spent, behind });
+    await flagFixCap(this.tracker, ticket, words, listeners);
   }
 
   /**
@@ -641,8 +659,8 @@ export class CiFixRuns {
     await flagFixCap(
       this.tracker,
       ticket,
-      () =>
-        `the fix task answered the review findings on PR #${pr.number}, but ${what}.${findingsLine(reviews)}${deferred} No more fix tasks start for this head.`,
+      (_spent, behind) =>
+        `the fix task answered the review findings on PR #${pr.number}, but ${what}.${behind}${findingsLine(reviews)}${deferred} No more fix tasks start for this head.`,
       this,
     );
   }

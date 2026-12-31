@@ -86,15 +86,41 @@ describe("npmClassMiss (ADR-0116's npm class)", () => {
   });
 });
 
+const changed = (path: string) => ({ items: [{ path, previousPath: null }], complete: true });
+
 describe("headChecksState (every check on the head, ADR-0116)", () => {
   it("GivenEachMix_WhenJudged_ThenOnlyAllFinishedAndPassedCounts", () => {
-    const of = (...items: HeadCheck[]) => headChecksState({ items, complete: true });
+    const of = (...items: HeadCheck[]) =>
+      headChecksState({ items, complete: true }, changed("a.ts"));
     expect(of(check("success"), check("skipped", "evals"), check("neutral", "x"))).toBe("passed");
     expect(of(check("success"), check("failure", "ui-screenshots"))).toBe("failed");
     expect(of(check("success"), check("cancelled", "review"))).toBe("failed");
     expect(of(check("success"), check(null, "review"))).toBe("pending");
     expect(of()).toBe("pending");
-    expect(headChecksState({ items: [check("success")], complete: false })).toBe("pending");
+    expect(headChecksState({ items: [check("success")], complete: false }, changed("a.ts"))).toBe(
+      "pending",
+    );
+  });
+
+  it("GivenAnInfraPrsPlanWaitingOrRefused_WhenJudged_ThenThePlanDoesNotHoldIt", () => {
+    // AI-1451: waiting for Andy, rejected by him, or refused by the secrets check.
+    const plans = [
+      [check(null, "plan-approval")],
+      [check("failure", "plan-approval"), check("skipped", "plan")],
+      [check("success", "plan-approval"), check("failure", "plan")],
+    ];
+    const renamed = { items: [{ path: "x.tf", previousPath: "infra/x.tf" }], complete: true };
+    for (const plan of plans) {
+      const checks = { items: [check("success"), ...plan], complete: true };
+      expect(headChecksState(checks, changed("infra/control-plane/main.tf"))).toBe("passed");
+      expect(headChecksState(checks, renamed)).toBe("passed");
+      expect(headChecksState(checks, changed("a.ts"))).not.toBe("passed");
+      const red = { ...checks, items: [...checks.items, check("failure", "ui-screenshots")] };
+      expect(headChecksState(red, changed("infra/x.tf"))).toBe("failed");
+    }
+    // The plan's checks alone never count as passed.
+    const only = { items: [check("success", "plan")], complete: true };
+    expect(headChecksState(only, changed("infra/x.tf"))).toBe("pending");
   });
 });
 
@@ -217,6 +243,16 @@ describe("unownedMergeMiss", () => {
     const improve = open(8, { author: app, authorKind: "app", headRef: "improve/run1/1" });
     const signed = commits({ sha: sha(5), author: app, verified: true });
     expect(miss(improve, signed, null)).toMatch(/Improve PR is always Andy's merge/);
+  });
+
+  it("GivenADocsPrAutopilotSent_WhenJudged_ThenAndyMergesIt_AndOneHeSentFollowsTheMode", () => {
+    const app = "andy-intelligence[bot]";
+    const signed = commits({ sha: sha(5), author: app, verified: true });
+    const docs = (headRef: string) => open(8, { author: app, authorKind: "app", headRef });
+    expect(miss(docs("docs/ai-autopilot-20261230120000-abc123"), signed, null)).toMatch(
+      /docs PR Autopilot sent is always Andy's merge/,
+    );
+    expect(miss(docs("docs/ai-20261230120000-abc123"), signed, null)).toBeNull();
   });
 
   it("GivenASessionPrWithAnotherAuthorsOrUnsignedCommit_WhenJudged_ThenTheCommitRuleDoesNotApply", () => {

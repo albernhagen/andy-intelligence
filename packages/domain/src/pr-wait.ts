@@ -77,8 +77,9 @@ const UNKNOWN_TEXT: readonly (readonly [string, string])[] = [
   ["required_check_missing", "a required check never reported"],
   ["checks_incomplete", "its checks couldn't all be read"],
   ["no_required_checks", "no required checks ran"],
-  ["no_verification_output", "the build reported no verification output"],
+  // AI-1479: ahead of the report's veto, so it isn't hidden: only Andy merges a protected path.
   ["protected_path", "touches a protected path"],
+  ["no_verification_output", "the build reported no verification output"],
   ["spike_outside_docs", "a spike changing files outside docs/"],
   ["not_default_branch", "targets a branch other than main"],
   ["from_fork", "comes from a fork"],

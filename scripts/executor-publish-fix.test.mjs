@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_PROFILE } from "./executor-profile.mjs";
+import { OPEN_INFRA_PROFILE } from "./executor-profile-testlib.mjs";
 import {
   ANSWERS_MARKER,
   PublishRefused,
@@ -164,6 +165,18 @@ describe("fix publish", () => {
     expect(h.pushes).toEqual([]);
     expect(existsSync(join(root, ".github/workflows/ci.yml"))).toBe(false);
     expect(sh(root, "diff", "--cached", "--name-only")).toBe("");
+  });
+
+  it("GivenAProfileAndCodeownersWithoutInfra_WhenAFixEditsInfra_ThenItIsRefused", async () => {
+    // AI-1452: only a build publishes infra/.
+    const { root, head } = repo();
+    const patch = change(root, {
+      "a.ts": "export const a: number = 1;\n",
+      "infra/main.tf": "x\n",
+    });
+    const h = harness(root, { PATCH: patch, HEAD_SHA: head, PROFILE: OPEN_INFRA_PROFILE });
+    await expect(h.run()).rejects.toThrow(/infra\/main\.tf: protected/);
+    expect(h.pushes).toEqual([]);
   });
 
   it("GivenAFixThatTouchesADependencyFile_WhenPublished_ThenItIsPushedAndFlagged", async () => {

@@ -30,6 +30,7 @@ import {
   type PullRequestDetails,
   type ProposedPullRequest,
   type RepoToken,
+  type RepoTree,
   type RequiredCheck,
   type WorkflowDispatch,
   type WorkflowRun,
@@ -41,6 +42,7 @@ import type {
   ReleaseTagResult,
   UpdateBranchResult,
 } from "../ports";
+import { fakeRefFiles, fakeTree } from "./repo-tree";
 import { FakeRunGate } from "./run-gate";
 import { FakeWorkflowRunLogs } from "./workflow-run-logs";
 
@@ -182,6 +184,8 @@ export class InMemoryCodeHost implements CodeHost {
         headBranch: repo.defaultBranch,
         headSha: "0000000",
         url,
+        path: `.github/workflows/${workflow}`,
+        startedByControlPlane: true,
       },
     });
     return { id, url };
@@ -201,6 +205,8 @@ export class InMemoryCodeHost implements CodeHost {
   listWaitingRuns: CodeHost["listWaitingRuns"] = (...a) => this.runGate.list(...a);
   listRunGateEnvironments: CodeHost["listRunGateEnvironments"] = (...a) =>
     this.runGate.environments(...a);
+  /** AI-1451: answers set in `runGate.approvals`. */
+  listRunApprovals: CodeHost["listRunApprovals"] = (...a) => this.runGate.listApprovals(...a);
 
   async cancelWorkflowRun(fullName: string, runId: string): Promise<void> {
     const run = await this.getWorkflowRun(fullName, runId);
@@ -334,11 +340,15 @@ export class InMemoryCodeHost implements CodeHost {
     return { items: [own, ...pushed], complete: true };
   }
 
-  async readFile(fullName: string, path: string): Promise<string | null> {
+  /** The files `ref` reads: its own (`fakeRefFiles(host)`, AI-1432), else the repo's, else `files`. */
+  private filesAt(repo: string, ref?: string): Map<string, string> {
+    const key = repo.toLowerCase();
+    return fakeRefFiles(this).get(`${key}@${ref}`) ?? this.repoFiles.get(key) ?? this.files;
+  }
+
+  async readFile(fullName: string, path: string, ref?: string): Promise<string | null> {
     const repo = await this.getRepo(fullName);
-    if (!repo) return null;
-    const own = this.repoFiles.get(repo.fullName.toLowerCase());
-    return (own ?? this.files).get(path) ?? null;
+    return repo ? (this.filesAt(repo.fullName, ref).get(path) ?? null) : null;
   }
 
   async listFiles(fullName: string, dir: string): Promise<string[] | null> {
@@ -351,11 +361,9 @@ export class InMemoryCodeHost implements CodeHost {
     return names.length > 0 ? names.sort() : null;
   }
 
-  async listTree(fullName: string): Promise<{ paths: string[]; truncated: boolean } | null> {
+  async listTree(fullName: string, ref?: string): Promise<RepoTree | null> {
     const repo = await this.getRepo(fullName);
-    if (!repo) return null;
-    const own = this.repoFiles.get(repo.fullName.toLowerCase());
-    return { paths: [...(own ?? this.files).keys()].sort(), truncated: false };
+    return repo ? fakeTree(this.filesAt(repo.fullName, ref)) : null;
   }
 
   async mergePullRequest(

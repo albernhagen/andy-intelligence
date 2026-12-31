@@ -1,8 +1,10 @@
 import {
+  PLAN_APPROVAL_ENVIRONMENT,
   PREVIEW_DEPLOY_ENVIRONMENT,
   type CodeHost,
   type CommitRange,
   type PullRequest,
+  type RunApproval,
   type WorkflowRun,
 } from "@andy/contracts";
 import { globToRegExp } from "./gate";
@@ -13,8 +15,9 @@ import { globToRegExp } from "./gate";
  * It approves only a run whose files nobody could have changed without Andy's merge in a way that
  * matters: a run on the default branch's own commits, or a run on an open, same-repo PR into the
  * default branch whose changes touch no file a gated job runs (`SECRETS_CHECK_PATHS`). In
- * `preview` only, a closed PR's close run passes on the same terms (AI-1299). Every other case, and
- * every failed or partial read, refuses.
+ * `preview` only, a closed PR's close run passes on the same terms (AI-1299). In `plan`, a PR that
+ * changes `infra/` also needs Andy's approval of that run (AI-1451). Every other case, and every
+ * failed or partial read, refuses.
  *
  * The changed files come from a compare of the default branch with the run's own commit, not from
  * the PR's file list: that list follows the PR's head, which can move while the gate reads it.
@@ -39,6 +42,16 @@ export const SECRETS_CHECK_PATHS = [
   "scripts/git-env.mjs",
 ];
 
+/** The environment that holds the Terraform plan identity and the plan's variable secrets. */
+const PLAN_ENVIRONMENT = "plan";
+
+/**
+ * AI-1451: whether any of these paths (old names of renames included) is in `infra/`, the
+ * Terraform a plan runs. Not in `SECRETS_CHECK_PATHS`: those also cost a PR its agent reviews.
+ */
+export const changesInfra = (paths: readonly string[]): boolean =>
+  paths.some((p) => p.startsWith("infra/"));
+
 /**
  * The only environments the secrets check may approve: the executor's `agent` environment, the
  * review agents' `review` environment (AI-1114) and the preview check's `preview-check`
@@ -53,7 +66,7 @@ export const GATED_ENVIRONMENTS = [
   "agent",
   "review",
   "preview-check",
-  "plan",
+  PLAN_ENVIRONMENT,
   PREVIEW_DEPLOY_ENVIRONMENT,
 ];
 
@@ -70,6 +83,17 @@ export const DEFAULT_BRANCH_TRIGGERS = ["push", "workflow_dispatch", "schedule"]
 /** Most PRs one secrets check reads; the host lists the PRs whose head is the run's commit. */
 export const MAX_GATED_PRS = 5;
 
+/** AI-1433: the workflow on the default branch that runs a PR's reviews (`ReviewDispatches`). */
+export const REVIEW_DISPATCH_WORKFLOW = "review-dispatch.yml";
+/** The environment that holds the review agents' model token. */
+const REVIEW_ENVIRONMENT = "review";
+
+/**
+ * AI-1433: whether a workflow run is the one started for a review record that is still open.
+ * Throws when it can't be read.
+ */
+export type OpenReviewRun = (repo: string, runId: string) => Promise<boolean>;
+
 export interface RunGateFacts {
   repo: string;
   environment: string;
@@ -79,6 +103,10 @@ export interface RunGateFacts {
   prs: PullRequest[];
   /** Compare of the default branch with the run's commit (`default...headSha`); null when unread. */
   range: CommitRange | null;
+  /** AI-1433: `OpenReviewRun`'s answer for this run; false when it wasn't asked. */
+  openReview?: boolean;
+  /** AI-1451: the reviewers' answers on this run; null or absent when unread or not needed. */
+  approvals?: RunApproval[] | null;
 }
 
 export interface RunGateDecision {
@@ -95,6 +123,24 @@ export function runGateProtected(paths: string[]): string[] {
   return [...new Set(paths.filter((p) => res.some((re) => re.test(p))))];
 }
 
+const isReviewDispatch = (run: WorkflowRun) =>
+  run.path === `.github/workflows/${REVIEW_DISPATCH_WORKFLOW}`;
+
+/**
+ * AI-1433 (ADR-0715): anyone with Actions write, a PR's own run included, can start the review
+ * workflow on the default branch. In `review`, a run of it passes only when this control plane's
+ * App started it for a record that is still open. A run whose workflow isn't known is refused.
+ */
+function judgeReviewRun(facts: RunGateFacts): RunGateDecision | null {
+  if (facts.environment !== REVIEW_ENVIRONMENT) return null;
+  if (!facts.run.path) return refuse("The run's workflow file couldn't be read.");
+  if (!isReviewDispatch(facts.run)) return null;
+  if (!facts.run.startedByControlPlane)
+    return refuse("The control plane didn't start this review run.");
+  if (!facts.openReview) return refuse("The review run matches no open review.");
+  return null;
+}
+
 function judgeDefaultBranchRun(facts: RunGateFacts): RunGateDecision {
   const { run, range } = facts;
   if (run.headBranch !== facts.defaultBranch)
@@ -103,6 +149,8 @@ function judgeDefaultBranchRun(facts: RunGateFacts): RunGateDecision {
     return refuse(`A ${run.trigger} run on the default branch isn't let through.`);
   if (!range || (range.status !== "identical" && range.status !== "behind"))
     return refuse("The run's commit isn't on the default branch.");
+  const refused = judgeReviewRun(facts);
+  if (refused) return refused;
   return { approved: true, reason: "The run uses the default branch's own files." };
 }
 
@@ -137,6 +185,37 @@ function judgePr(facts: RunGateFacts, pr: PullRequest): RunGateDecision | null {
   return null;
 }
 
+/** AI-1451: whether this answer depends on Andy's approval of the run. */
+const needsPlanApproval = (facts: Pick<RunGateFacts, "environment" | "prs" | "range">): boolean =>
+  facts.environment === PLAN_ENVIRONMENT &&
+  facts.prs.length > 0 &&
+  changesInfra(facts.range?.files?.items ?? []);
+
+/**
+ * AI-1451 (ADR-0720): a plan runs the PR's own providers and modules as an identity that reads the
+ * state bucket. So a PR that changes `infra/` gets `plan` only when the repo's owner, a person,
+ * approved this very run in `plan-approval`. Null: the PR needs no approval.
+ */
+function judgePlanApproval(facts: RunGateFacts, numbers: string): RunGateDecision | null {
+  if (!needsPlanApproval(facts)) return null;
+  if (!facts.approvals)
+    return refuse(`PR ${numbers} changes infra/, and this run's approvals couldn't be read.`);
+  const owner = facts.repo.split("/")[0]?.toLowerCase();
+  const approved = facts.approvals.some(
+    (a) =>
+      a.state === "approved" &&
+      a.byPerson &&
+      a.by !== null &&
+      a.by.toLowerCase() === owner &&
+      a.environments.includes(PLAN_APPROVAL_ENVIRONMENT),
+  );
+  return approved
+    ? { approved: true, reason: `The repository's owner approved this run's plan (PR ${numbers}).` }
+    : refuse(
+        `PR ${numbers} changes infra/, and the repository's owner hasn't approved this run in ${PLAN_APPROVAL_ENVIRONMENT}.`,
+      );
+}
+
 /** the secrets check's answer from facts already read. Pure. */
 export function decideRunGate(facts: RunGateFacts): RunGateDecision {
   const { run, repo, range } = facts;
@@ -161,7 +240,12 @@ export function decideRunGate(facts: RunGateFacts): RunGateDecision {
       `PR ${numbers} changes files a job with secrets runs (${hit.slice(0, 5).join(", ")}${more}).`,
     );
   }
-  return { approved: true, reason: `PR ${numbers} changes no file a job with secrets runs.` };
+  return (
+    judgePlanApproval(facts, numbers) ?? {
+      approved: true,
+      reason: `PR ${numbers} changes no file a job with secrets runs.`,
+    }
+  );
 }
 
 export interface RunGateRequest {
@@ -176,6 +260,8 @@ export interface RunGateRequest {
 export async function judgeRunGate(
   host: CodeHost,
   request: RunGateRequest,
+  /** AI-1433; absent: no review run started from the default branch passes. */
+  openReviewRun?: OpenReviewRun,
 ): Promise<RunGateDecision> {
   try {
     const [repo, run] = await Promise.all([
@@ -192,9 +278,19 @@ export async function judgeRunGate(
       prs.push(pr);
     }
     const range = await host.listCommitsBetween(repo.fullName, repo.defaultBranch, run.headSha);
+    const openReview =
+      isReviewDispatch(run) && openReviewRun !== undefined
+        ? await openReviewRun(repo.fullName, run.id)
+        : false;
+    const { environment } = request;
+    const approvals = needsPlanApproval({ environment, prs, range })
+      ? await host.listRunApprovals(repo.fullName, run.id)
+      : null;
     return decideRunGate({
+      openReview,
+      approvals,
       repo: repo.fullName,
-      environment: request.environment,
+      environment,
       defaultBranch: repo.defaultBranch,
       run,
       prs,

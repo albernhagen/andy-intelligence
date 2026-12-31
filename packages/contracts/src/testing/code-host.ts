@@ -296,6 +296,12 @@ export function codeHostContract(
       expect(await host.getWorkflowRun(unknownRepo, "1")).toBeNull();
     });
 
+    it("GivenAnUnknownRun_WhenItsApprovalsAreRead_ThenNull", async () => {
+      const { host, knownRepo, unknownRepo } = await make();
+      expect(await host.listRunApprovals(knownRepo, "999999999999")).toBeNull();
+      expect(await host.listRunApprovals(unknownRepo, "1")).toBeNull();
+    });
+
     it("GivenAnUnknownPullRequest_WhenRead_ThenNull", async () => {
       const { host, knownRepo, unknownRepo } = await make();
       expect(await host.getPullRequest(knownRepo, 999_999_999)).toBeNull();
@@ -311,6 +317,16 @@ export function codeHostContract(
       const { host, knownRepo, unknownRepo } = await make();
       expect(await host.listFiles(knownRepo, "no/such/folder", "main")).toBeNull();
       expect(await host.listFiles(unknownRepo, "docs", "main")).toBeNull();
+    });
+
+    it("GivenAKnownRepo_WhenItsTreeIsListed_ThenEachPathHasItsModeAndContentId", async () => {
+      const { host, knownRepo } = await make();
+      const tree = await host.listTree(knownRepo, "main");
+      expect(tree?.files.map((f) => f.path)).toEqual(tree?.paths);
+      for (const f of tree?.files ?? []) {
+        expect(f.mode).toMatch(/^1[0-9]{5}$/);
+        expect(f.sha).toMatch(/^[0-9a-f]{40}$/);
+      }
     });
 
     it("GivenAnUnknownRepo_WhenItsTreeIsListed_ThenNull", async () => {

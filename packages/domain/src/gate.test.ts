@@ -418,12 +418,51 @@ describe("decideGate", () => {
     expect(decideGate(facts({ verification })).reasons).toEqual(["no_verification_output"]);
   });
 
+  // AI-1479: `go vet`, `gofmt -l` and the like print nothing when they pass.
+  const silentPass = { command: "go vet ./...", passed: true, output: "" };
+  const loudPass = { command: "go test ./...", passed: true, output: "ok" };
+
+  it("GivenASilentPassingCheckBesideOneWithOutput_WhenDecided_ThenNoVeto", () => {
+    expect(decideGate(facts({ verification: [silentPass, loudPass] }))).toMatchObject({
+      wouldAutoMerge: true,
+      reasons: [],
+      flag: false,
+    });
+  });
+
+  it("GivenOnlySilentChecks_WhenDecided_ThenVetoed", () => {
+    const verification = [silentPass, { ...silentPass, command: "gofmt -l ." }];
+    expect(decideGate(facts({ verification })).reasons).toEqual(["no_verification_output"]);
+  });
+
+  it("GivenASilentFailedCheckBesideOneWithOutput_WhenDecided_ThenVetoed", () => {
+    const verification = [{ ...silentPass, passed: false, output: " \n" }, loudPass];
+    expect(decideGate(facts({ verification })).reasons).toEqual(["no_verification_output"]);
+  });
+
   it("GivenAProtectedPath_WhenDecided_ThenVetoedFlaggedAndListed", () => {
     const decision = decideGate(facts({ files: { items: [file("infra/a.tf")], complete: true } }));
     expect(decision).toMatchObject({
       wouldAutoMerge: false,
       reasons: ["protected_path"],
       protectedFiles: ["infra/a.tf"],
+      flag: true,
+    });
+  });
+
+  it("GivenAManagedRepoWithNoInfraLineInCodeowners_WhenACleanInfraPrIsDecided_ThenItIsHeldForAndy", () => {
+    // AI-1452: the gate's own list holds infra/, on Autopilot too.
+    const decision = decideGate(
+      facts({
+        files: { items: [file("infra/main.tf")], complete: true },
+        codeowners: codeownersGlobs("/billing/ @owner\n"),
+        autopilot: true,
+      }),
+    );
+    expect(decision).toMatchObject({
+      wouldAutoMerge: false,
+      reasons: ["protected_path"],
+      protectedFiles: ["infra/main.tf"],
       flag: true,
     });
   });

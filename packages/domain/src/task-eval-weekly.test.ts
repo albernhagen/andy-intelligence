@@ -330,7 +330,9 @@ describe("TaskEvalService.startWeekly (AI-1163)", () => {
         confidence: "high",
       },
     ]);
-    await store.put(taskEvalRun({ id: "busy", createdAt: now.toISOString() }), null);
+    const at = now.toISOString();
+    const cases = taskEvalRun().cases.map((c) => ({ ...c, state: "running" as const }));
+    await store.put(taskEvalRun({ id: "busy", cases, createdAt: at, updatedAt: at }), null);
     expect((await evals.startWeekly()).outcome).toBe("retry_later");
   });
 

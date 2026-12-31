@@ -10,7 +10,7 @@
 // registry text is printed as short one-line code spans. Anything that couldn't be looked up is
 // listed under "Not checked" with the reason, never left out.
 //
-// Usage: node scripts/review-packages.mjs <base-ref> <report.md> <result.json>
+// Usage: node scripts/review-packages.mjs <base-ref> <report.md> <result.json> [<head-ref>]
 // result.json: { direct, lookedUp, notChecked }. `direct`: the added direct dependencies that were
 // looked up in every version installed; review-gate.mjs puts them in the PR comment.
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -464,11 +464,11 @@ export function side(git, ref) {
   return { paths, links, read: (path) => git(["show", `${ref}:${path}`]) };
 }
 
-async function main([baseRef, reportFile, resultFile]) {
+async function main([baseRef, reportFile, resultFile, headRef = "HEAD"]) {
   const git = gitRunner(process.cwd());
-  const changed = git(["diff", "--name-only", "--no-renames", "-z", baseRef, "HEAD"]).split("\0");
+  const changed = git(["diff", "--name-only", "--no-renames", "-z", baseRef, headRef]).split("\0");
   const result = await review(
-    newPackages({ base: side(git, baseRef), head: side(git, "HEAD"), changed }),
+    newPackages({ base: side(git, baseRef), head: side(git, headRef), changed }),
   );
   // Never write through a file or link the PR committed at this path.
   rmSync(reportFile, { recursive: true, force: true });

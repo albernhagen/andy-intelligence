@@ -1,4 +1,4 @@
-import type { WaitingWorkflowRun } from "../entities";
+import type { RunApproval, WaitingWorkflowRun } from "../entities";
 import type { CodeHost } from "../ports/code-host";
 
 export interface FakeWaitingRun {
@@ -17,7 +17,7 @@ export interface FakeRunGateAnswer {
 }
 
 /** What the fake needs from its code host: its repos and its workflow runs. */
-export interface FakeRunGateHost extends Pick<CodeHost, "getRepo"> {
+export interface FakeRunGateHost extends Pick<CodeHost, "getRepo" | "getWorkflowRun"> {
   readonly workflowRuns: Map<string, unknown>;
 }
 
@@ -30,6 +30,8 @@ export interface FakeRunGateHost extends Pick<CodeHost, "getRepo"> {
 export class FakeRunGate {
   readonly answers: FakeRunGateAnswer[] = [];
   readonly waiting = new Map<string, FakeWaitingRun>();
+  /** AI-1451: reviewers' answers, by run ID. */
+  readonly approvals = new Map<string, RunApproval[]>();
 
   constructor(private readonly host: FakeRunGateHost) {}
 
@@ -64,5 +66,10 @@ export class FakeRunGate {
   async environments(fullName: string, runId: string): Promise<string[] | null> {
     const w = this.waiting.get(runId);
     return w && w.repo.toLowerCase() === fullName.toLowerCase() ? [...w.environments] : null;
+  }
+
+  async listApprovals(fullName: string, runId: string): Promise<RunApproval[] | null> {
+    if (!(await this.host.getWorkflowRun(fullName, runId))) return null;
+    return structuredClone(this.approvals.get(runId) ?? []);
   }
 }

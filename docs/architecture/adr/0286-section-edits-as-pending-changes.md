@@ -1,6 +1,6 @@
 ---
 title: Section edits are held as pending changes in the control plane and sent as one App docs PR
-status: proposed
+status: proposed; amended by 0709 (Autopilot may send weekly-review Architecture fixes; Andy merges that PR in every merge mode)
 date: 2026-12-11
 ---
 

@@ -4,11 +4,8 @@ import {
   APPROVAL_ENV,
   AUTO_ENV,
   BILLING_GRANTS,
-  billingAccount,
-  parseArgs,
-  readTfvars,
-  run,
-} from "./apply-environment.mjs";
+} from "../platform/baseline/apply-environments.mjs";
+import { billingAccount, parseArgs, readTfvars, run } from "./apply-environment.mjs";
 
 const REPO = "o/r";
 const ME = { id: 7, login: "andy" };

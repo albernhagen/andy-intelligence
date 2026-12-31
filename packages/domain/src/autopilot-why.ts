@@ -20,6 +20,12 @@ import {
   repairsSpent,
   type AutopilotContext,
 } from "./autopilot";
+import {
+  docFixChoice,
+  docFixesSent,
+  type DocFixRow,
+  type DocFixesSent,
+} from "./autopilot-doc-fixes";
 import { breakdownChoice } from "./autopilot-drafts";
 import { isHaltingMerge, isHaltingTicket } from "./critical-blockers";
 import { epicSyncChoice } from "./autopilot-epic-sync";
@@ -37,9 +43,9 @@ import type { Tolerance } from "./tolerance";
 /**
  * "Why you" (AI-721): on every Needs-you item of a project whose Autopilot is on, one line from
  * the act/ask rule saying why the item waits for Andy, or that Autopilot takes it on its next
- * pass. The same rules Autopilot acts by (`configChangeChoice`, `moveChoice`, `failedTask`, `routineChoice`,
- * `breakdownChoice`); items no rule covers say so. Pure: the inbox, MCP `list_needs_me` and the
- * web all call it with the project's log.
+ * pass. The same rules Autopilot acts by (`configChangeChoice`, `moveChoice`, `failedTask`,
+ * `routineChoice`, `breakdownChoice`, `docFixChoice`); items no rule covers say so. Pure: the
+ * inbox, MCP `list_needs_me` and the web all call it with the project's log.
  */
 
 /** A Needs-you item, as far as its "Why you" needs it. */
@@ -72,6 +78,8 @@ export type WhyYouItem =
   | { type: "merge"; reasons: readonly MergeWaitReason[]; ticketTitle?: string }
   /** A plan change or brief: what the project is for. */
   | { type: "plan" }
+  /** AI-1415: a project's weekly-review doc fixes. */
+  | { type: "doc_fixes"; row: DocFixRow }
   /** An epic with no tickets yet: drafting it is auto-plan's, not Autopilot's. */
   | { type: "epic_to_break_down" }
   /** A security alert or review row. */
@@ -105,13 +113,18 @@ export interface WhyContext extends AutopilotContext {
   tolerance?: Tolerance;
   /** AI-1015: tickets Autopilot took recommended answers on in the last 24 hours. */
   answersLastDay?: number;
+  /** AI-1415: the sections Autopilot sent doc fixes for. */
+  docFixesSent?: DocFixesSent;
   now: Date;
 }
 
 const DAY_MS = 86_400_000;
 
 /** What the context reads of a logged action (the API's view of the log fits it too). */
-export type LoggedAction = Pick<AutopilotAction, "kind" | "at" | "undoneAt" | "askedBy"> & {
+export type LoggedAction = Pick<
+  AutopilotAction,
+  "kind" | "at" | "undoneAt" | "askedBy" | "sections"
+> & {
   subject: Pick<AutopilotAction["subject"], "id">;
 };
 
@@ -147,6 +160,7 @@ export function whyContext(
     freshBuilt: ids((a) => a.kind === "fresh_build"),
     deployFixed: ids((a) => a.kind === "deploy_fix_build"),
     evalFixed: ids((a) => a.kind === "eval_fix_build"),
+    docFixesSent: docFixesSent(actions),
     ...(tolerance
       ? {
           tolerance,
@@ -185,6 +199,13 @@ export function whyYouReason(item: WhyYouItem, ctx: WhyContext): AutopilotAskRea
       return item.reasons.includes("kept_path") ? "kept_path" : "merge_mode";
     case "plan":
       return "goal_change";
+    case "doc_fixes": {
+      const choice = docFixChoice(item.row, {
+        ...ctx,
+        docFixesSent: ctx.docFixesSent ?? new Map(),
+      });
+      return choice.act ? "next_pass" : choice.why;
+    }
     case "epic_to_break_down":
       return "no_rule";
     case "security":
@@ -226,6 +247,8 @@ function ticketReason(
   if (r?.kind === "platform_failed" || (r?.kind === "task_failed" && r.failure?.platform)) {
     return "platform_fault";
   }
+  // AI-1391: any failed fix task (retried or not, or from before causes were kept): Andy's.
+  if (r?.kind === "task_failed" && r.step === "fix") return "fix_pushed_nothing";
   const failed = failedTask(ticket as Ticket);
   if (failed) {
     if (ctx.restartedToday.has(ticket.id)) return "restarted_once";

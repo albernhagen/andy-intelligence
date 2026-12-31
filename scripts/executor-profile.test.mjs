@@ -91,7 +91,8 @@ describe("buildProfile", () => {
   });
 
   it("GivenAnyWriteStep_WhenBuilt_ThenOnlyABuildMayEditInfraWhateverCodeownersSays", () => {
-    // AI-1453 (ADR-0718): a build's PR waits for Andy's merge; no other step may touch Terraform.
+    // AI-1453 (ADR-0718): a build's PR waits for Andy's merge; no other step may touch Terraform,
+    // though the profile and CODEOWNERS (none here) don't deny it (AI-1452).
     for (const step of ["sync", "fix", "improve"]) {
       const { deny } = build(step).permissions;
       expect(deny).toContain("Edit(//**/infra/**)");

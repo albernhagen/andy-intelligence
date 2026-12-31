@@ -57,6 +57,7 @@ export const DOC_COPY = {
   notSent: (n: number) => `${n} pending ${n === 1 ? "change" : "changes"}, not sent yet.`,
   inPullRequest: (n: number) => `${n} pending ${n === 1 ? "change is" : "changes are"} in`,
   modeMerge: "It merges by the project's merge mode.",
+  autopilotMerge: "Autopilot sent it, so Andy merges it.",
   keptMerge: (files: readonly string[]) =>
     `It changes owner-merge files (${files.join(", ")}), so Andy merges it.`,
   briefTrimmed: (titles: readonly string[]) =>

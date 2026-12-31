@@ -516,7 +516,7 @@ describe("CiFixRuns", () => {
     expect((await tracker.getTicket(projectId, pr.ticket.id))!.needsAttention).toBe(true);
   });
 
-  it("GivenASecurityFindingToo_WhenTheRunOnlyAnswers_ThenTheAnswerIsRejectedAndAndyIsTold", async () => {
+  it("GivenASecurityFindingToo_WhenTheRunOnlyAnswers_ThenNothingCountsAsFixedAndOneRetryStarts", async () => {
     const pr = await agentPr(40, sha("a"));
     const reviews = [
       check("adversarial-review", "failure", 9),
@@ -535,10 +535,15 @@ describe("CiFixRuns", () => {
     expect(context.prompt).toContain("`answered` is not allowed here");
     await reportFix(run!, { output: answered });
 
-    expect((await store.get(run!.id))!.status).toBe("failed");
-    expect((await tracker.getTicket(projectId, pr.ticket.id))!.needsAttention).toBe(true);
+    // AI-1391: a text answer isn't a failed task, but a security finding needs a code change.
+    expect((await store.get(run!.id))!).toMatchObject({
+      status: "succeeded",
+      fixRun: { outcome: "not_fixed", noPush: { cause: "no_change", retry: true } },
+    });
+    expect((await tracker.getTicket(projectId, pr.ticket.id))!.needsAttention).toBe(false);
     await fixer.next(projectId);
     expect(host.reruns).toEqual([]);
+    expect(await fixRunsOf(pr.ticket.id)).toHaveLength(2);
   });
 
   it("GivenAnAnsweredHeadWhoseReviewsWentGreen_WhenNextTicks_ThenItIsNotLookedAtAgain", async () => {
@@ -687,7 +692,7 @@ describe("CiFixRuns", () => {
     expect(await fixRunsOf(pr.ticket.id)).toHaveLength(1);
   });
 
-  it("GivenAFixedResultWithoutAPush_WhenReported_ThenTheRunFailsAndTheTicketIsFlagged", async () => {
+  it("GivenAFixedResultWithoutAPush_WhenReported_ThenTheRunFailsAndItsHeadIsWantedAgain", async () => {
     const pr = await agentPr(40, sha("a"));
     head(40, sha("a"), [check("ci", "failure", 1), check("e2e", "success")]);
     await completed(40, sha("a"));
@@ -699,7 +704,9 @@ describe("CiFixRuns", () => {
       fixRun: { outcome: null, pushedSha: null },
     });
     expect((await comments(pr.ticket.id)).join("\n")).toContain("without pushing a fix");
-    expect((await tracker.getTicket(projectId, pr.ticket.id))!.needsAttention).toBe(true);
+    // AI-1391: a retry can cure it, so the next tick starts one before Andy is asked.
+    expect((await tracker.getTicket(projectId, pr.ticket.id))!.needsAttention).toBe(false);
+    expect((await store.get(pr.build.id))!.prFix).toMatchObject({ wantedHeadSha: sha("a") });
   });
 
   it("GivenAPausedProject_WhenChecksFail_ThenTheFixWaitsAndStartsOnTheNextTickAfterResume", async () => {
@@ -1011,13 +1018,16 @@ describe("checkFix", () => {
       error: null,
       record: { outcome: "answered", pushedSha: null },
     });
-    expect(checkFix(reviewRun, result({ output: out([]) })).error).toMatch(/gave no answers/);
+    expect(checkFix(reviewRun, result({ output: out([]) })).record).toMatchObject({
+      outcome: "not_fixed",
+      reason: expect.stringMatching(/gave no answers/),
+    });
     expect(
-      checkFix(reviewRun, result({ output: out([reply("not_a_problem"), reply("fixed")]) })).error,
-    ).toMatch(/claimed fixes/);
+      checkFix(reviewRun, result({ output: out([reply("not_a_problem"), reply("fixed")]) })).record,
+    ).toMatchObject({ outcome: "not_fixed", reason: expect.stringMatching(/claimed fixes/) });
   });
 
-  it("GivenAnAnsweredResultOnARunWithFailedCiChecks_WhenChecked_ThenItIsAnError", () => {
+  it("GivenAnAnsweredResultOnARunWithFailedCiChecks_WhenChecked_ThenItFixedNothing", () => {
     const output = {
       ...fixOutput("answered"),
       replies: [{ finding: "f", answer: "not_a_problem", evidence: "e" }],
@@ -1026,7 +1036,10 @@ describe("checkFix", () => {
       ...run,
       fixRun: { ...run.fixRun!, checks: ["ci", "adversarial-review"] },
     } as unknown as Run;
-    expect(checkFix(mixed, result({ output })).error).toMatch(/need a fix/);
+    expect(checkFix(mixed, result({ output })).record).toMatchObject({
+      outcome: "not_fixed",
+      reason: expect.stringMatching(/need a code change/),
+    });
   });
 
   it("GivenAFixedResult_WhenChecked_ThenItNeedsThePushOfItsOwnBranch", () => {

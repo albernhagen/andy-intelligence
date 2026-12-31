@@ -2,13 +2,27 @@
 import {
   FIX_LIMITS,
   MAX_FIX_RUNS_PER_PR,
+  PR_FIX_EMPTY,
   SyncOutput,
+  type FixRunRecord,
   type QuotaLevel,
   type Run,
+  type RunNeedsYouReason,
   type SyncRunRecord,
+  type Ticket,
 } from "@andy/contracts";
 import { isBranchMovedPush } from "../failure-cause";
-import { fixRunsOf, isReviewFix } from "../fix-cap-note";
+import { behindLeaseWords } from "../file-leases";
+import { fixCapUse, fixRunsOf, isReviewFix } from "../fix-cap-note";
+import {
+  noPushHeldUntil,
+  noPushRetryWanted,
+  noPushWords,
+  otherHeadWaits,
+  retryAfterPlatformFix,
+} from "../fix-no-push";
+import { dispatchCheckAt, queuedSoon } from "../dispatch-soon";
+import type { FixAfterPlatformFix } from "../platform-fix-waiters";
 import { mayFix } from "../fix-may-start";
 import { systemReasonOf } from "../needs-you-reason";
 import { isInFlight } from "../dispatch-caps";
@@ -133,13 +147,20 @@ export abstract class RunSecondRoutes extends RunCallbacks {
     return ` on its second try too, after the first try (${run.retryOf}) was rejected the same way${said}`;
   }
 
-  /** The PR the update works on, still open on its branch; else why not. */
-  private async openPr(run: Run, record: SyncRunRecord) {
+  /** The run's project and PR #`number` (`pr` null: GitHub has none); null when it can't be read. */
+  private async readPr(run: Run, number: number) {
     const project = await this.tracker.getProject(run.projectId);
     const repo = project?.repos[0];
     const read = this.codeHost?.getPullRequest?.bind(this.codeHost);
-    if (!project || !repo || !read) return ", and its PR couldn't be read to try again";
-    const pr = await read(repo, record.number);
+    if (!project || !repo || !read) return null;
+    return { project, pr: await read(repo, number) };
+  }
+
+  /** The PR the update works on, still open on its branch; else why not. */
+  private async openPr(run: Run, record: SyncRunRecord) {
+    const found = await this.readPr(run, record.number);
+    if (!found) return ", and its PR couldn't be read to try again";
+    const { project, pr } = found;
     if (!pr || pr.state !== "open" || pr.headRef !== record.branch) {
       return `, and PR #${record.number} is no longer open on ${record.branch}`;
     }
@@ -257,6 +278,131 @@ export abstract class RunSecondRoutes extends RunCallbacks {
     } catch (err) {
       log("ERROR", "fix after a sync not flagged", { runId: fix.id, error: String(err) });
     }
+  }
+
+  /**
+   * AI-1391 (ADR-0708): a fix task that pushed nothing for a cause a retry can cure: true when its
+   * PR head is wanted again, so nobody is flagged. The fix dispatcher (`CiFixRuns`) then starts
+   * the one retry (after GitHub's API limit, once it reset: a dispatch is queued for then), flags
+   * `fix_cap` when the PR's fix tasks are spent, or leaves a PR that moved on to its new head's
+   * checks. A session's PR stores nothing (AI-1226): the hourly sweep looks at it. Never throws.
+   */
+  protected async fixAgain(run: Run): Promise<boolean> {
+    const record = run.fixRun;
+    if (!record?.noPush?.retry || !run.ticketId) return false;
+    try {
+      const { buildRunId, headSha, pullRequest } = record;
+      const ticketRuns = await this.runs.listForTicket(run.projectId, run.ticketId);
+      const fixes = fixRunsOf(ticketRuns, buildRunId, buildRunId ? null : pullRequest);
+      if (!noPushRetryWanted(fixes, headSha)) return false;
+      if (!buildRunId) return true;
+      const build = await this.prBuild(run, buildRunId);
+      if (!build) return false;
+      // A newer head whose checks failed while this fix ran already waits: it keeps its fix.
+      if (otherHeadWaits(build, headSha)) return true;
+      await this.wantFix(build, headSha);
+      const held = noPushHeldUntil(run);
+      if (held) {
+        const at = new Date(held.getTime() + 60_000).toISOString();
+        // Not queued: the head stays wanted, so any later dispatch starts it.
+        await queuedSoon(this.watchdog, { kind: "dispatch", projectId: run.projectId, at });
+      }
+      return true;
+    } catch (err) {
+      log("ERROR", "fix that pushed nothing not tried again", {
+        runId: run.id,
+        error: String(err),
+      });
+      return false;
+    }
+  }
+
+  /** The build run that opened the PR `run` fixes, or null. */
+  private async prBuild(run: Run, buildRunId: string): Promise<Run | null> {
+    const build = await this.runs.get(buildRunId);
+    return build?.step === "build" && build.projectId === run.projectId ? build : null;
+  }
+
+  /** Marks the build's PR head as wanting a fix, which the project's next dispatch looks at. */
+  private async wantFix(build: Run, headSha: string): Promise<void> {
+    const prFix = { ...PR_FIX_EMPTY, ...build.prFix, wantedHeadSha: headSha, waiting: null };
+    await this.runs.update(build.id, { prFix }, ["succeeded"]);
+  }
+
+  /**
+   * AI-1449 (ADR-0725): the platform fix that `stop`, a fix task the platform failed, waited on
+   * closed. While its PR still stands on that commit, `stop` gets the one retry a fix that pushed
+   * nothing gets: the fix dispatcher (`CiFixRuns`) starts it under every cap, or records why it
+   * waits, and a session's PR is left to the hourly sweep. A second platform failure on the commit
+   * is `spent`. Throws when the PR can't be read or the retry can't be recorded or queued.
+   */
+  async fixAfterPlatformFix(stop: Run, ticket: Ticket): Promise<FixAfterPlatformFix> {
+    const record = stop.fixRun;
+    if (!record) return "nothing";
+    const pr = await this.prAfterPlatformFix(stop, record, ticket);
+    if (pr !== "on_head") return pr;
+    const { buildRunId, headSha, pullRequest } = record;
+    const ticketRuns = await this.runs.listForTicket(ticket.projectId, ticket.id);
+    const fixes = fixRunsOf(ticketRuns, buildRunId, buildRunId ? null : pullRequest);
+    const noPush = retryAfterPlatformFix(stop, fixes);
+    if (noPush === null) return "nothing";
+    if (noPush === "spent") return "spent";
+    await this.runs.update(stop.id, { fixRun: { ...record, noPush } }, [stop.status]);
+    if (buildRunId) {
+      const build = await this.prBuild(stop, buildRunId);
+      if (!build) throw new Error("the build task that opened the PR is gone");
+      await this.wantFix(build, headSha);
+      await this.queueDispatch(stop.projectId);
+    }
+    const { used, cap } = fixCapUse(fixes, isReviewFix(stop));
+    if (used >= cap) return "capped";
+    return buildRunId ? "queued" : "next_sweep";
+  }
+
+  /**
+   * Whether the PR of the stopped fix is open on the commit it ran on (`on_head`), was closed
+   * without merging (`closed`), or is left to its new commit's checks or its merge (`nothing`). The platform fix held an In
+   * progress ticket in Ready, where fix tasks don't look and a new build would start: while its PR
+   * is open it goes back to In progress, also when a new commit is left to its own checks.
+   */
+  private async prAfterPlatformFix(
+    stop: Run,
+    record: FixRunRecord,
+    ticket: Ticket,
+  ): Promise<"on_head" | "closed" | "nothing"> {
+    const found = await this.readPr(stop, record.number);
+    if (!found) throw new Error("the PR couldn't be read: GitHub isn't connected");
+    const { pr } = found;
+    if (pr?.state === "merged") return "nothing";
+    if (pr?.state !== "open" || pr.headRef !== record.branch) return "closed";
+    if (ticket.stage === "ready") {
+      const reason = `Its platform fix closed and PR #${record.number} is still open`;
+      const stage = { to: "in_progress" as const, forced: false, reason };
+      const { projectId, id } = ticket;
+      await this.tracker.updateTicket(projectId, id, { fields: {}, stage }, "system");
+    }
+    return pr.headSha === record.headSha ? "on_head" : "nothing";
+  }
+
+  /** Queues the project's dispatch; with no queue (local dev) it runs now. Throws when it can't. */
+  private async queueDispatch(projectId: string): Promise<void> {
+    if (!this.watchdog) return this.onRunEnded?.(projectId);
+    const at = dispatchCheckAt(this.now());
+    await this.watchdog.scheduleCheck({ kind: "dispatch", projectId, at });
+  }
+
+  /**
+   * AI-1391: a failed task's stored reason; a fix task that pushed nothing says why, and which
+   * Ready tickets wait on its PR's files.
+   */
+  protected async withNoPush(run: Run, stored: RunNeedsYouReason): Promise<RunNeedsYouReason> {
+    const record = run.fixRun;
+    if (!record?.noPush || !run.ticketId) return stored;
+    const ticket = { projectId: run.projectId, id: run.ticketId };
+    const behind = this.fileLeases
+      ? await behindLeaseWords(this.tracker, this.fileLeases, ticket)
+      : "";
+    return { ...stored, reason: noPushWords(record, record.noPush, behind) };
   }
 
   /** Flags the run's ticket `sync_stopped` with `note`; its action opens the PR (AI-715). */

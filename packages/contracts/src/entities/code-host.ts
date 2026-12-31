@@ -185,26 +185,43 @@ export const HeadCheck = z.object({
 });
 export type HeadCheck = z.infer<typeof HeadCheck>;
 
-/** The one check name the control plane posts (AI-885). */
+/** The task evals' check name (AI-885). */
 export const TASK_EVALS_CHECK = "task-evals";
 
 /**
- * A check the control plane posts on a commit (AI-885: the `task-evals` check). In progress with
+ * AI-1433: the checks of the PR reviews started from the default branch, one per reviewer. Not
+ * required, and never the names of the required review checks.
+ */
+export const REVIEW_MAIN_CHECKS = {
+  security: "security-review-main",
+  adversarial: "adversarial-review-main",
+} as const;
+
+/** Every check name the control plane may post. */
+const POSTED_CHECKS = [
+  TASK_EVALS_CHECK,
+  REVIEW_MAIN_CHECKS.security,
+  REVIEW_MAIN_CHECKS.adversarial,
+] as const;
+
+/**
+ * A check the control plane posts on a commit (`POSTED_CHECKS`). In progress with
  * no conclusion, or completed with `success` or `failure`. Each post adds a new run of that name;
  * the code host shows the newest.
  */
 export const CommitCheck = z
   .object({
     /**
-     * Only `task-evals`: the App may write checks on every installed repo, so a check under
-     * another name (a required CI check's, say) could pass a merge gate it doesn't own.
+     * Only the control plane's own names: the App may write checks on every installed repo, so a
+     * check under another name (a required CI check's, say) could pass a merge gate it doesn't own.
      */
-    name: z.literal(TASK_EVALS_CHECK),
+    name: z.enum(POSTED_CHECKS),
     status: z.enum(["in_progress", "completed"]),
     /** AI-945: `neutral` for a run skipped on a person's PR: it passes a required check. */
     conclusion: z.enum(["success", "neutral", "failure"]).nullable(),
     title: z.string().min(1).max(200),
-    summary: z.string().max(4000),
+    /** The code host takes 65,535 characters. */
+    summary: z.string().max(60_000),
     /** The control plane's page for it; https only. */
     detailsUrl: z.url().startsWith("https://").nullable(),
   })
@@ -275,6 +292,26 @@ export interface Listing<T> {
   complete: boolean;
 }
 
+/** One file in a repo's tree (AI-1432): its git mode and the id git gives its content. */
+export interface TreeFile {
+  path: string;
+  /** `100644` for a plain file; `100755` executable, `120000` symbolic link. */
+  mode: string;
+  /** Git's SHA-1 of the content (its blob id): equal ids mean equal bytes. */
+  sha: string;
+}
+
+/**
+ * Every file at one commit, sorted by path; `truncated` when the host cut the list.
+ * @public Used by @andy/domain, @andy/github through `exports.gen.ts`, which knip doesn't follow.
+ */
+export interface RepoTree {
+  paths: string[];
+  /** The same files as `paths`, with mode and content id. Submodules are in neither. */
+  files: TreeFile[];
+  truncated: boolean;
+}
+
 /** A CI workflow run (GitHub Actions in v1.x); M1.6 correlates these with Runs. */
 export const WorkflowRun = z.object({
   id: z.string().min(1),
@@ -300,6 +337,11 @@ export const WorkflowRun = z.object({
    * secrets check compares it with a closed PR's `closedAt`.
    */
   createdAt: Timestamp.nullable().optional(),
+  /**
+   * AI-1433: this control plane's own App started this attempt of the run (a re-run by anyone else
+   * doesn't count); absent when not known.
+   */
+  startedByControlPlane: z.boolean().optional(),
 });
 export type WorkflowRun = z.infer<typeof WorkflowRun>;
 
@@ -320,6 +362,25 @@ export const WaitingWorkflowRun = z.object({
   prNumbers: z.array(z.number().int().positive()).max(100),
 });
 export type WaitingWorkflowRun = z.infer<typeof WaitingWorkflowRun>;
+
+/**
+ * AI-1451 (ADR-0720): the environment a PR's Terraform plan run waits in for Andy, its only
+ * reviewer, and the name of the check that waits. It holds no secrets.
+ * @public Used by @andy/domain through `exports.gen.ts`, which knip doesn't follow.
+ */
+export const PLAN_APPROVAL_ENVIRONMENT = "plan-approval";
+
+/**
+ * AI-1451: one answer a reviewer gave to a workflow run waiting on environments that need a
+ * review. `by` is the reviewer's login; `byPerson` is false for an app, a bot or an unknown one.
+ */
+export const RunApproval = z.object({
+  state: z.enum(["approved", "rejected", "pending"]),
+  environments: z.array(z.string().min(1)),
+  by: z.string().nullable(),
+  byPerson: z.boolean(),
+});
+export type RunApproval = z.infer<typeof RunApproval>;
 
 /** A short-lived token for one repo (contents + pull requests write), e.g. for a CI job. */
 export const RepoToken = z.object({

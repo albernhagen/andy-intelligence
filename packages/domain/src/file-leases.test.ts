@@ -11,6 +11,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   FILE_LEASE_MAX_AGE_MS,
   FileLeases,
+  behindLeaseWords,
   blockingLease,
   changedFileLease,
   leaseBlocks,
@@ -39,6 +40,43 @@ describe("changedFileLease (AI-1168)", () => {
     expect(changedFileLease([])).toBeNull();
     expect(changedFileLease(Array.from({ length: 101 }, (_, i) => `f${i}.ts`))).toBeNull();
     expect(changedFileLease(["a.ts", "my file.ts"])).toBeNull();
+  });
+});
+
+describe("behindLeaseWords (AI-1391)", () => {
+  const setup = async (waiting: number) => {
+    const tracker = new InMemoryWorkTracker(() => NOW);
+    const leases = new FileLeases(new InMemoryFileLeaseStore(), () => NOW);
+    const { id: projectId } = await tracker.createProject({ name: "AI", key: "AI", repos: [] });
+    const make = (title: string, touches: string[]) =>
+      tracker.createTicket(projectId, { title, touches }, "andy");
+    const red = await make("Red PR", ["a.ts"]);
+    for (let i = 0; i < waiting; i++) {
+      const t = await make(`Waits ${i}`, ["a.ts"]);
+      const stage = { to: "ready" as const, forced: true, reason: null };
+      await tracker.updateTicket(projectId, t.id, { stage }, "andy");
+    }
+    await make("Not Ready yet", ["a.ts"]);
+    await leases.acquire(projectId, { ticketId: red.id, ticketKey: red.key, paths: ["a.ts"] });
+    return { tracker, leases, red };
+  };
+
+  it("GivenManyTicketsBehindALease_WhenWorded_ThenTheCountIsWholeAndFiveAreNamed", async () => {
+    const { tracker, leases, red } = await setup(7);
+    expect(await behindLeaseWords(tracker, leases, red)).toBe(
+      " 7 tickets wait on its files: AI-2, AI-3, AI-4, AI-5, AI-6 and 2 more.",
+    );
+    expect(await behindLeaseWords(tracker, leases, red, true)).toMatch(
+      /^ 7 tickets waited on its files \(released now\): AI-2,/,
+    );
+  });
+
+  it("GivenNoTicketBehindOrAFailedRead_WhenWorded_ThenNothingIsSaid", async () => {
+    const { tracker, leases, red } = await setup(0);
+    expect(await behindLeaseWords(tracker, leases, red)).toBe("");
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const failing = { held: () => Promise.reject(new Error("store down")) };
+    expect(await behindLeaseWords(tracker, failing, red)).toBe("");
   });
 });
 

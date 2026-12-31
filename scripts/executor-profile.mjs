@@ -124,11 +124,12 @@ export const STEP_ALIASES = { sync: "build", fix: "build", improve: "build" };
  */
 export const KEPT_PATH_STEPS = new Set(["build", "improve"]);
 
-/** AI-1281: the Edit deny every write step but build keeps on workflows. */
-export const WORKFLOW_DENY = "Edit(//**/.github/workflows/**)";
-
-/** AI-1453: the Edit deny every write step but build keeps on Terraform, in any folder. */
-export const INFRA_DENY = "Edit(//**/infra/**)";
+/**
+ * Workflows (AI-1281) and infrastructure (AI-1452): only a build may change them, on a PR only
+ * Andy merges. Every other write step gets an Edit deny on each, and its publish refuses them,
+ * whatever the profile or the repo's CODEOWNERS says.
+ */
+export const BUILD_ONLY_GLOBS = ["**/.github/workflows/**", "**/infra/**"];
 
 /**
  * A lowercase DNS host name: labels of letters, digits and inner hyphens, at least one dot, and a
@@ -532,14 +533,11 @@ function stepRulesFor(profile, step, { verifyHost, previewHost }) {
   return withPreviewHost(withVerifyHost(found, verifyHost), previewHost);
 }
 
-/**
- * AI-1281 (ADR-0643), AI-1453 (ADR-0718): only a build publishes workflows and `infra/`, so every
- * other step that edits gets the old denies back, whatever CODEOWNERS says (publish refuses them
- * too: BUILD_ONLY_GLOBS).
- */
+/** Every step that edits, but build, gets an Edit deny per BUILD_ONLY_GLOBS entry (ADR-0643). */
 function withBuildOnlyDenies(settings, step) {
   if (!WRITE_STEPS.has(step) || step === "build") return settings;
-  settings.permissions.deny = [...(settings.permissions.deny ?? []), WORKFLOW_DENY, INFRA_DENY];
+  const denies = BUILD_ONLY_GLOBS.map((glob) => `Edit(//${glob})`);
+  settings.permissions.deny = [...(settings.permissions.deny ?? []), ...denies];
   return settings;
 }
 
