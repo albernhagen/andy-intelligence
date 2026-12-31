@@ -59,6 +59,11 @@
       "pin": true
     },
     {
+      "path": ".github/workflows/e2e-screenshots.yml",
+      "from": "template/.github/workflows/e2e-screenshots.yml",
+      "pin": true
+    },
+    {
       "path": ".github/workflows/e2e-stress.yml",
       "from": ".github/workflows/e2e-stress.yml",
       "pin": true

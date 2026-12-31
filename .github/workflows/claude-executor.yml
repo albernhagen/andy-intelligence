@@ -392,6 +392,8 @@ jobs:
       sync_publish: ${{ steps.settle.outputs.sync_publish }}
       # AI-831: a fix run that only answered review findings: the publish job posts the answers.
       fix_answer: ${{ steps.settle.outputs.fix_answer }}
+      # AI-1435: the packages a stopped build needs, JSON; "[]" when none.
+      packages: ${{ steps.packages.outputs.packages }}
     steps:
       # First, before any checkout: the credential the run asked for must be set, in the `agent`
       # environment or as the repo secret (AI-106). Its value never leaves the env of the steps
@@ -680,16 +682,38 @@ jobs:
           { echo "nonce=$(openssl rand -hex 16)"; echo "check_command=$check"; } >> "$GITHUB_OUTPUT"
           echo "bubblewrap $(bwrap --version) can make its namespaces."
 
+      # AI-1429 (ADR-0703): the sandbox check's one Bash call comes from the scripted model of the
+      # sandbox test bed (scripts/sandbox-lab/stub-model.mjs, AI-63), not a hosted model, so no
+      # model can refuse or edit the command. It listens on loopback only, serves at most 50
+      # requests, holds no credential, and the verify step stops it before the agent starts.
+      - name: Start the scripted model (build)
+        id: scripted_model
+        if: steps.mode.outputs.sandboxed == 'true' && steps.prepare.outcome == 'success'
+        env:
+          COMMAND: ${{ steps.prepare.outputs.check_command }}
+        run: |
+          printf '%s' "$COMMAND" > "$RUNNER_TEMP/stub-command"
+          STUB_COMMAND_FILE="$RUNNER_TEMP/stub-command" STUB_PORT=47615 \
+            nohup node "$RUNNER_TEMP/platform/scripts/sandbox-lab/stub-model.mjs" \
+            2> "$RUNNER_TEMP/stub-model.log" > /dev/null &
+          echo "$!" > "$RUNNER_TEMP/stub-model.pid"
+          for _ in $(seq 1 50); do
+            curl -s -o /dev/null http://127.0.0.1:47615/ && exit 0
+            sleep 0.1
+          done
+          echo "::error title=claude-executor::The sandbox check's scripted model didn't start, so the agent did not run: $(head -c 300 "$RUNNER_TEMP/stub-model.log" | tr '\n' ' ')"
+          exit 1
+
       # Build only (ADR-0071). One Bash call through Claude Code's own sandbox, under the same
       # managed settings, env and checkout the agent gets: git must write .git (update-index takes
       # index.lock), then the command writes facts (nonce, PID 1, env names) into the
       # checkout. The workflow judges: the verify step requires that exact command in the
-      # execution log (one Bash call, no error, no other tool) and asserts the facts. Capped
-      # (ADR-0028): Haiku, 3 turns, 5 minutes, $0.25 on the API key (AI-260; the run's reservation holds it back from the agent:
-      # `HELPER_CALLS` in packages/domain/src/runs.ts). Fixed prompt: no ticket text, no nonce.
+      # execution log (one Bash call, no error, no other tool) and asserts the facts. The scripted
+      # model above answers instead of a hosted one (ADR-0703): no credential, no spend. Capped
+      # (ADR-0028): 3 turns, 5 minutes. Fixed prompt: no ticket text, no nonce.
       - name: Check the sandbox (build)
         id: sandbox_check
-        if: steps.mode.outputs.sandboxed == 'true'
+        if: steps.mode.outputs.sandboxed == 'true' && steps.scripted_model.outcome == 'success'
         continue-on-error: true # the next step fails the job with the reason
         timeout-minutes: 5
         uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
@@ -697,9 +721,11 @@ jobs:
           CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
           TMPDIR: /tmp/agent
           SANDBOX_CHECK_NONCE: ${{ steps.prepare.outputs.nonce }}
+          # The scripted model (ADR-0703); its key is a placeholder, no real credential.
+          ANTHROPIC_BASE_URL: http://127.0.0.1:47615
+          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
         with:
-          claude_code_oauth_token: ${{ inputs.credential == 'subscription' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
-          anthropic_api_key: ${{ inputs.credential == 'api_key' && secrets.ANTHROPIC_API_KEY || '' }}
+          anthropic_api_key: scripted-model
           github_token: ${{ github.token }}
           allowed_bots: andy-intelligence-control
           settings: '{"disableAllHooks": true}'
@@ -712,17 +738,18 @@ jobs:
           claude_args: |
             --model haiku
             --max-turns 3
-            ${{ inputs.credential == 'api_key' && '--max-budget-usd 0.25' || '' }}
 
       - name: Verify the sandbox check (build)
         id: sandbox_verify
-        if: always() && steps.mode.outputs.sandboxed == 'true' && steps.prepare.outcome == 'success'
+        if: always() && steps.mode.outputs.sandboxed == 'true' && steps.scripted_model.outcome == 'success'
         env:
           EXECUTION_FILE: ${{ steps.sandbox_check.outputs.execution_file }}
           COMMAND: ${{ steps.prepare.outputs.check_command }}
           NONCE: ${{ steps.prepare.outputs.nonce }}
           CHECK_OUTCOME: ${{ steps.sandbox_check.outcome }}
         run: |
+          # The scripted model's job is done: stop it before anything else runs (ADR-0703).
+          kill "$(cat "$RUNNER_TEMP/stub-model.pid" 2>/dev/null)" 2>/dev/null || true
           # Whatever the check did, the checkout gets the pristine .git back first; a changed path
           # that steers git fails the job.
           tampered=$(PRISTINE="$RUNNER_TEMP/pristine.git" LIVE="$GITHUB_WORKSPACE/.git" \
@@ -1080,7 +1107,7 @@ jobs:
           EXECUTION_FILE: ${{ steps.claude.outputs.execution_file }}
           # AI-1197: a finished result one turn past the cap still counts (executor-report.mjs).
           MAX_TURNS: ${{ needs.context.outputs.max_turns }}
-          REASON: ${{ steps.sandbox_verify.outcome == 'failure' && 'The sandbox check failed, so the agent did not run (a sandboxed Bash call could not write the checkout and .git with credentials unset)' || (steps.claude.outcome == 'skipped' && 'Executor setup failed before the agent ran' || '') }}
+          REASON: ${{ steps.sandbox_verify.outcome == 'failure' && 'The sandbox check failed, so the agent did not run (a sandboxed Bash call could not write the checkout and .git with credentials unset)' || (steps.scripted_model.outcome == 'failure' && 'The sandbox check''s scripted model did not start, so the agent did not run' || (steps.claude.outcome == 'skipped' && 'Executor setup failed before the agent ran' || '')) }}
           # AI-444 (ADR-0177): the executor, not the ticket, failed before the agent ran (sandbox
           # check, or any other setup step). The ticket then says so.
           PLATFORM_FAILURE: ${{ steps.sandbox_verify.outcome == 'failure' || steps.claude.outcome == 'skipped' }}
@@ -1119,6 +1146,17 @@ jobs:
           fi
           delimiter="REPORT_$(openssl rand -hex 16)"
           printf 'report<<%s\n%s\n%s\n' "$delimiter" "$report" "$delimiter" >> "$GITHUB_OUTPUT"
+
+      # AI-1435 (ADR-0706): the packages a build stopped for, for the `packages` job. The names are
+      # the agent's words: the script keeps only well-formed npm names its plan also lists.
+      - name: Read the packages the build needs
+        id: packages
+        if: always() && needs.context.outputs.step == 'build' && needs.context.outputs.eval_sha == '' && steps.report.outcome == 'success'
+        env:
+          REPORT: ${{ steps.report.outputs.report }}
+        run: |
+          packages=$(node "$RUNNER_TEMP/platform/scripts/executor-packages.mjs" names) || packages='[]'
+          echo "packages=$packages" >> "$GITHUB_OUTPUT"
 
       # AI-701 (eval): a build or fix the agent finished is graded by the project's checks, run as
       # a sync's are below, with the case's hidden tests first written in from its known good
@@ -1826,12 +1864,81 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
+  # AI-1435 (ADR-0706): a build stopped because the repo lacks a package. This job works out the
+  # change to package.json and the lockfile, and the control plane opens a pull request of its own
+  # with it. Safety: the job holds no credential at all (no environment, no OIDC token, a read-only
+  # repo token no step passes on), checks out the default branch, never the agent's change, and
+  # runs no package or project code (scripts/executor-packages.mjs). Its artifact is data the
+  # control plane checks again before it commits anything.
+  packages:
+    needs: [context, agent]
+    if: >-
+      always() && needs.context.outputs.step == 'build' && needs.context.outputs.eval_sha == '' &&
+      needs.agent.outputs.packages != '' && needs.agent.outputs.packages != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read # checkout
+    outputs:
+      error: ${{ steps.add.outputs.error }}
+    steps:
+      - name: Check out the default branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Check out the platform
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: albernhagen/andy-intelligence
+          ref: ${{ needs.context.outputs.platform_sha || 'main' }}
+          path: .executor-platform
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout: scripts
+
+      - name: Set up pnpm (packages)
+        if: hashFiles('pnpm-lock.yaml') != ''
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - name: Set up Node (packages)
+        if: hashFiles('.nvmrc') != ''
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Add the packages
+        id: add
+        env:
+          PACKAGES: ${{ needs.agent.outputs.packages }}
+          WORKSPACE: ${{ github.workspace }}
+          OUT: ${{ runner.temp }}/packages.json
+          ERROR_FILE: ${{ runner.temp }}/packages-error.txt
+        run: |
+          mv .executor-platform "$RUNNER_TEMP/platform"
+          if ! node "$RUNNER_TEMP/platform/scripts/executor-packages.mjs" add; then
+            reason=$(head -c 300 "$ERROR_FILE" 2>/dev/null | tr -d '\r\n') || reason=""
+            echo "error=${reason:-the job that adds them failed}" >> "$GITHUB_OUTPUT"
+            echo "::error title=claude-executor::Couldn't add the packages: ${reason:-see the log}"
+            exit 1
+          fi
+
+      - name: Upload the change
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages-${{ inputs.run_id }}
+          path: ${{ runner.temp }}/packages.json
+          retention-days: 7
+          if-no-files-found: error
+
   publish:
     needs: [context, agent]
-    # AI-700 (ADR-0245): an eval task never publishes.
+    # AI-700 (ADR-0245): an eval task never publishes. AI-1435: nor does a build that stopped for
+    # packages; it starts again from scratch once they are in.
     if: >-
       always() && needs.context.outputs.eval_sha == '' && (
-        (needs.context.outputs.step == 'build' && needs.agent.outputs.has_change == 'true') ||
+        (needs.context.outputs.step == 'build' && needs.agent.outputs.has_change == 'true' && (needs.agent.outputs.packages == '' || needs.agent.outputs.packages == '[]')) ||
         (needs.context.outputs.step == 'improve' && needs.agent.outputs.has_change == 'true') ||
         (needs.context.outputs.step == 'sync' && needs.agent.outputs.sync_publish == 'true' && needs.agent.outputs.change_error == '') ||
         (needs.context.outputs.step == 'fix' && needs.agent.outputs.sync_publish == 'true' && needs.agent.outputs.change_error == '' && needs.agent.outputs.has_change == 'true') ||
@@ -2012,7 +2119,7 @@ jobs:
   # no "Fix platform" ticket. A job GitHub cancelled on its own (a runner shutdown, AI-1252) or a
   # step timeout leaves the run going, so this job is skipped and the report says `failed`.
   run_cancelled:
-    needs: [context, agent, preview, publish]
+    needs: [context, agent, preview, packages, publish]
     if: cancelled()
     runs-on: ubuntu-latest
     timeout-minutes: 2
@@ -2022,13 +2129,63 @@ jobs:
         run: echo "The workflow run was cancelled; the report ends the task as cancelled."
 
   report:
-    needs: [context, agent, preview, publish, run_cancelled]
+    needs: [context, agent, preview, packages, publish, run_cancelled]
     if: always()
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     permissions:
-      id-token: write # Actions OIDC token for POST /runs/{id}/report
+      id-token: write # Actions OIDC token for POST /runs/{id}/packages and /report
     steps:
+      - name: Download the packages change
+        if: needs.packages.result == 'success'
+        continue-on-error: true # the next step then says it is missing
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages-${{ inputs.run_id }}
+          path: ${{ runner.temp }}/packages
+
+      # AI-1435: before the report, so the control plane knows about the pull request when it reads
+      # that the build stopped. Never fails the job: without it the ticket asks Andy instead. The
+      # file is sent as data and never run or printed.
+      - name: Send the packages change to the control plane
+        if: needs.packages.result != 'skipped' && needs.run_cancelled.result != 'success'
+        continue-on-error: true
+        env:
+          RUN_ID: ${{ inputs.run_id }}
+          PACKAGES_ERROR: ${{ needs.packages.outputs.error }}
+        run: |
+          if ! [[ "$RUN_ID" =~ ^[A-Za-z0-9-]{1,64}$ ]]; then exit 0; fi
+          body="$RUNNER_TEMP/packages/packages.json"
+          if [ ! -s "$body" ]; then
+            body="$RUNNER_TEMP/packages-error.json"
+            jq -cn '{error: (env.PACKAGES_ERROR | if . == "" then "the job that adds them failed" else .[:1000] end)}' > "$body"
+          fi
+          response="$RUNNER_TEMP/packages-response.txt"
+          for attempt in 1 2; do
+            code=000
+            if oidc=$(curl -sS --fail-with-body --max-time 20 -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+              "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$CONTROL_PLANE_URL" | jq -r .value) && [ -n "$oidc" ] && [ "$oidc" != null ]; then
+              echo "::add-mask::$oidc"
+              code=$(curl -sS --max-time 60 -o "$response" -w '%{http_code}' -X POST \
+                -H "Authorization: Bearer $oidc" -H "Content-Type: application/json" \
+                --data-binary "@$body" "$CONTROL_PLANE_URL/runs/$RUN_ID/packages") || code=000
+            fi
+            case "$code" in
+              2??)
+                echo "Sent the packages change (HTTP $code)."
+                exit 0
+                ;;
+              000 | 5??)
+                echo "::warning title=claude-executor::Packages attempt $attempt failed (HTTP $code)."
+                sleep 5
+                ;;
+              *)
+                echo "::warning title=claude-executor::Control plane refused the packages change: HTTP $code: $(head -c 300 "$response" | tr -d '\r\n')"
+                exit 0
+                ;;
+            esac
+          done
+
       - name: Report to the control plane
         env:
           RUN_ID: ${{ inputs.run_id }}

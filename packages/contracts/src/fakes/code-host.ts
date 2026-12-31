@@ -11,6 +11,7 @@ import {
   RELEASE_TAG_PATTERN,
   FileProposal,
   BaselineProposal,
+  PackagesProposal,
   type AppAccess,
   assertSettingSubpath,
   assertSettingWrite,
@@ -71,6 +72,12 @@ export class InMemoryCodeHost implements CodeHost {
   readonly baselineProposals: {
     fullName: string;
     proposal: BaselineProposal;
+    opened: ProposedPullRequest;
+  }[] = [];
+  /** Packages PRs proposed with `proposePackages`, in order (AI-1435). */
+  readonly packagesProposals: {
+    fullName: string;
+    proposal: PackagesProposal;
     opened: ProposedPullRequest;
   }[] = [];
   /** Test seam: answers to `readRepoSetting` by `<repo, lower-cased>#<subpath>`; others are 404. */
@@ -488,6 +495,24 @@ export class InMemoryCodeHost implements CodeHost {
     const number = 3000 + this.baselineProposals.length;
     const opened = { number, url: `${repo.url}/pull/${number}`, branch: parsed.branch };
     this.baselineProposals.push({ fullName: repo.fullName, proposal: parsed, opened });
+    return structuredClone(opened);
+  }
+
+  async proposePackages(
+    fullName: string,
+    proposal: PackagesProposal,
+  ): Promise<ProposedPullRequest | null> {
+    const repo = await this.getRepo(fullName);
+    if (!repo) return null;
+    if (this.failPropose) throw this.failPropose;
+    const parsed = PackagesProposal.parse(proposal);
+    const taken = this.packagesProposals.some(
+      (p) => p.fullName === repo.fullName && p.proposal.branch === parsed.branch,
+    );
+    if (taken) throw new Error(`branch ${parsed.branch} already exists`);
+    const number = 4000 + this.packagesProposals.length;
+    const opened = { number, url: `${repo.url}/pull/${number}`, branch: parsed.branch };
+    this.packagesProposals.push({ fullName: repo.fullName, proposal: parsed, opened });
     return structuredClone(opened);
   }
 

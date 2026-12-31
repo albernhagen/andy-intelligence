@@ -172,7 +172,7 @@ describe("comparison runs (AI-1193)", () => {
     putCase(buildCase("a-build"));
     const run = await evals.start(ANDY, { cases: [], configurations: [OPUS, SONNET] });
 
-    await report(await task(run.cases[0]!.runId!), 2);
+    await report(await task(run.cases[0]!.runId!), 2, { model: "claude-opus-9-1" });
     await report(await task(run.cases[1]!.runId!), 1, {
       evalGrade: { ...GOOD_GRADE, checks: { passed: false, failedCheck: "test", problem: null } },
     });
@@ -181,6 +181,8 @@ describe("comparison runs (AI-1193)", () => {
     expect(done.status).toBe("finished");
     expect(done.verdict).toBeNull();
     expect(done.routeKey).toBeNull();
+    // AI-1422: the version the executor reported, beside the family name.
+    expect(done.cases[0]).toMatchObject({ model: "opus", modelVersion: "claude-opus-9-1" });
     expect(done.cases[0]!.costUsd).toBeGreaterThan(0);
     expect(done.comparison).toEqual([
       {

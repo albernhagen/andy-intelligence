@@ -74,6 +74,15 @@ export function stateOf(found: readonly HeadCheck[], review: boolean): EvidenceS
 }
 
 /**
+ * AI-1436: a review check's runs that the card reads: skipped ones are left out beside one that
+ * ran, the rule the gate applies (`withoutSkipped` in `gate.ts`).
+ */
+function reviewRuns(found: HeadCheck[]): HeadCheck[] {
+  const ran = found.filter((c) => c.conclusion !== "skipped");
+  return ran.length > 0 ? ran : found;
+}
+
+/**
  * Required checks (reviews left out) and the two reviews, each with its state and link. A check
  * from another reporter than the branch rules name doesn't count, as in the gate (`gate.ts`).
  */
@@ -84,13 +93,14 @@ export function checkEvidence(
 ): { checks: EvidenceCheck[]; reviews: Omit<EvidenceReview, "openFindings">[] } {
   const reporter = required.find((r) => r.sourceId !== null)?.sourceId ?? null;
   const pick = (name: string, sourceId: string | null, review: boolean) => {
-    const found = head.items.filter(
+    const reported = head.items.filter(
       (c) =>
         c.name === name &&
         (review
           ? c.sourceId !== null && c.sourceId === sourceId
           : sourceId === null || c.sourceId === sourceId),
     );
+    const found = review ? reviewRuns(reported) : reported;
     return {
       name,
       state: stateOf(found, review),

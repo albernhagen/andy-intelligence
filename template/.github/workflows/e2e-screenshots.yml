@@ -1,0 +1,39 @@
+name: E2E screenshots
+run-name: "E2E screenshots for ${{ github.event.workflow_run.head_branch }}"
+
+# From the andy-intelligence project baseline (AI-1421). Managed: the baseline rewrites this file,
+# so change it there. When a PR's E2E run ends, links the screenshots it uploaded in one comment on
+# the PR. Screenshots inform; this is not a required check.
+#
+# This workflow holds a write token, so it runs none of the PR's code: `workflow_run` runs the
+# default branch's copy of this file, the job checks out nothing, and the pinned platform action
+# reads only the names in the artifact the PR's own run uploaded. A fork's run gets no job.
+on:
+  workflow_run:
+    workflows: ["E2E"]
+    types: [completed]
+    # A push to main has no PR to comment on. Matches the finished run's head branch.
+    branches-ignore: [main]
+
+permissions: {}
+
+# One comment per PR branch at a time; a newer run edits what the older one wrote.
+concurrency:
+  group: e2e-screenshots-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: false
+
+jobs:
+  comment:
+    if: >-
+      github.event.workflow_run.event == 'pull_request'
+      && github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5 # cap (ADR-0028)
+    permissions:
+      pull-requests: write # the comment
+      actions: read # the E2E run's artifact
+    steps:
+      - uses: ./platform/actions/e2e-screenshots-comment
+        with:
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}

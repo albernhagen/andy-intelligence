@@ -18,6 +18,7 @@ export const taskEvalRun = (over: Partial<TaskEvalRun> = {}): TaskEvalRun => ({
       runId: null,
       projectId: null,
       model: null,
+      modelVersion: null,
       effort: null,
       costUsd: null,
       turns: null,

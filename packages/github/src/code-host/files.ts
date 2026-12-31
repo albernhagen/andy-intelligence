@@ -6,6 +6,7 @@ import {
   CHANGED_PATCH_MAX,
   DocsCommit,
   FileProposal,
+  PackagesProposal,
   PullRequestCommit,
   RANGE_COMMITS_MAX,
   RangeCommit,
@@ -432,6 +433,31 @@ export class FilesHost extends PullsHost {
         throw new Error(`${fullName} is empty: no ${base} yet`, { cause: err });
       throw err;
     }
+    return this.commitAndOpen(client, base, baseSha, p);
+  }
+
+  async proposePackages(
+    fullName: string,
+    proposal: PackagesProposal,
+  ): Promise<ProposedPullRequest | null> {
+    const client = await this.repoClient(fullName);
+    if (!client) return null;
+    const p = PackagesProposal.parse(proposal);
+    const { data: repo } = await client.octokit.request("GET /repos/{owner}/{repo}", client.repo);
+    const base = repo.default_branch;
+    if (!(await this.headContains(fullName, base, p.baseSha))) {
+      throw new Error(`the commit the packages were resolved on isn't on ${base}`);
+    }
+    return this.commitAndOpen(client, base, p.baseSha, p);
+  }
+
+  /** One commit with the files on `baseSha`, a new branch at it, and its PR into `base`. */
+  private async commitAndOpen(
+    client: RepoClient,
+    base: string,
+    baseSha: string,
+    p: Pick<BaselineProposal, "branch" | "files" | "message" | "title" | "body">,
+  ): Promise<ProposedPullRequest> {
     const { data: baseCommit } = await client.octokit.request(
       "GET /repos/{owner}/{repo}/git/commits/{commit_sha}",
       { ...client.repo, commit_sha: baseSha },

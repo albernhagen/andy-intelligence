@@ -2,6 +2,8 @@ import { createRoute, z, type OpenAPIHono } from "@hono/zod-openapi";
 import {
   Run,
   RunUsage,
+  RunPackagesRequest,
+  type RunPackagesResponse,
   RunReportRequest,
   type QuotaDelta,
   type QuotaReading,
@@ -183,6 +185,9 @@ export function registerRunRoutes(app: OpenAPIHono<AuthEnv>, runs: RunService): 
 
 export const RUN_CONTEXT_PATH = "/runs/:runId/context";
 export const RUN_REPORT_PATH = "/runs/:runId/report";
+export const RUN_PACKAGES_PATH = "/runs/:runId/packages";
+/** A packages request holds the repo's whole lockfile (AI-1435); JSON escapes add a little. */
+export const RUN_PACKAGES_MAX_BYTES = 6 * 1024 * 1024;
 /** Verified callbacks per instance per minute (max 2 instances; ADR-0028). */
 export const RUN_CALLBACK_RATE_LIMIT = 60;
 /** Report body cap: a 20,000-character summary plus the step's capped structured output. */
@@ -294,6 +299,29 @@ export function registerRunCallbacks(app: OpenAPIHono<AuthEnv>, deps: RunCallbac
     log("INFO", "run context served", { runId: runId.data, caller: callerLabel(caller) });
     return c.json(context, 200);
   });
+
+  // AI-1435 (ADR-0706): sent before the build's report, so the report finds the PR on the run.
+  app.post(
+    RUN_PACKAGES_PATH,
+    bodyLimit({
+      maxSize: RUN_PACKAGES_MAX_BYTES,
+      onError: (c) => c.json({ error: "request body too large" }, 413),
+    }),
+    async (c) => {
+      const runId = RunId.safeParse(c.req.param("runId"));
+      if (!runId.success) return c.json({ error: "not found" }, 404);
+      const caller = await authenticate(c.req.header("authorization"));
+      if (!caller) return c.json({ error: "unauthenticated" }, 401);
+      if (!limiter.tryTake()) return c.json({ error: "rate limited" }, 429);
+      const body = RunPackagesRequest.safeParse(await c.req.json().catch(() => null));
+      if (!body.success) {
+        const details = body.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`);
+        return c.json({ error: "invalid request", details: details.slice(0, 10) }, 400);
+      }
+      const opened = await deps.runs.requestPackages(runId.data, caller, body.data);
+      return c.json({ opened } satisfies RunPackagesResponse, 200);
+    },
+  );
 
   app.post(
     RUN_REPORT_PATH,

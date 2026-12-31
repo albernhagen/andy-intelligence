@@ -1,0 +1,28 @@
+name: Baseline — e2e screenshots comment
+description: >-
+  Links an e2e run's screenshots from its PR (AI-1421, ADR-0699; project baseline
+  ADR-0031/ADR-0038). For a finished E2E run (`run-id`) that uploaded `e2e-screenshots`
+  (platform/actions/e2e), posts one PR comment, or edits the one it posted before, with the
+  artifact's link and the image names (scripts/e2e-screenshots-comment.mjs). A run with no
+  screenshots, a fork's run, or a PR that is closed or moved on gets nothing. The job holds a write
+  token and runs none of the PR's code: call it from `workflow_run`, check out nothing, and give
+  the job `pull-requests: write` and `actions: read`.
+
+inputs:
+  run-id:
+    description: The finished E2E run (a `workflow_run` event's run).
+    required: true
+  github-token:
+    description: The job's own token.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Comment on the PR
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        GH_REPO: ${{ github.repository }}
+        RUN_ID: ${{ inputs.run-id }}
+      run: node "$GITHUB_ACTION_PATH/../../../scripts/e2e-screenshots-comment.mjs"
