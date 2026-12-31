@@ -1,4 +1,4 @@
-import { InMemoryReviewFindingSource } from "@andy/contracts";
+import { InMemoryReviewFindingSource, ScanAlertsError } from "@andy/contracts";
 import { CLAUDE_EXECUTOR_REF } from "@andy/github";
 import { sign } from "@octokit/webhooks-methods";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -598,6 +598,31 @@ describe("build run flow", () => {
       f.t.host.failMerge = null;
       await f.checkHook();
       expect(f.t.host.merges).toEqual([]);
+    });
+
+    it("GivenAMergeRefusedOverCodeScanningAlerts_WhenChecksPass_ThenAFixTaskGetsItAndDismissingThemMerges", async () => {
+      // AI-1484: through the webhook's own wiring of the gate to the fix tasks.
+      const f = await builtPr("manual");
+      await f.t.call(f.ticketPath.split("/tickets")[0]!, {
+        method: "PATCH",
+        body: JSON.stringify({ mergeMode: "all-clean" }),
+      });
+      const pr = f.t.host.pullRequests.get(50)!;
+      pr.pullRequest.headSha = "a".repeat(40);
+      f.t.host.failMerge = new ScanAlertsError("CodeQL", "CodeQL has detected 2 alerts blocking");
+      await f.checkHook();
+      expect((await f.readTicket()).needsAttention).toBe(false);
+      const events = await f.json<{ body: string | null }[]>(f.t.call(`${f.ticketPath}/events`));
+      expect(events.map((e) => e.body ?? "").join("\n")).toContain(
+        "Started a fix task: CodeQL failed on PR #50",
+      );
+      f.t.host.failMerge = null;
+      await f.checkHook();
+      expect(f.t.host.merges).toEqual([]);
+      const codeql = { name: "CodeQL", status: "completed", conclusion: "success" } as const;
+      pr.checks.items.push({ ...codeql, sourceId: "57789", id: 9 });
+      await f.checkHook();
+      expect(f.t.host.merges).toHaveLength(1);
     });
 
     it("GivenAMergeRefusedForAMovedHead_WhenANewHeadPasses_ThenItMergesOnce", async () => {
