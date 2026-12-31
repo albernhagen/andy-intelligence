@@ -340,12 +340,10 @@ describe("the live database guard", () => {
 });
 
 describe("the runbook's real restore", () => {
+  const runbook = readFileSync(new URL("../docs/runbooks/ticket-core.md", import.meta.url), "utf8");
+  const steps = runbook.split("### What a real restore adds")[1].split("\n## ")[0];
+
   it("GivenTheSteps_WhenRead_ThenEachHasItsCommandAndTheBackupIsChosenBeforeTheDelete", () => {
-    const runbook = readFileSync(
-      new URL("../docs/runbooks/ticket-core.md", import.meta.url),
-      "utf8",
-    );
-    const steps = runbook.split("### What a real restore adds")[1].split("\n## ")[0];
     expect(steps).toContain(`GCP_PROJECT_ID=${PROJECT}`);
     const commands = steps.split("\n").map((l) => l.trim());
     const order = [
@@ -356,6 +354,21 @@ describe("the runbook's real restore", () => {
       `gcloud firestore databases delete --database="${LIVE}"`,
       `gcloud firestore databases restore --source-backup="$BACKUP" --destination-database="${LIVE}"`,
     ].map((start) => commands.findIndex((c) => c.startsWith(start)));
+    expect(order).not.toContain(-1);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+  });
+
+  it("GivenARestoreUndoesThePauseAndRevocations_WhenRead_ThenBothAreHandledInOrder", () => {
+    expect(steps).toContain("The restore undoes this pause");
+    const order = [
+      "gh workflow disable agent-run.yml",
+      "gcloud firestore databases restore",
+      // `--collection-ids` is what keeps this from deleting every collection.
+      'gcloud firestore bulk-delete --collection-ids=oauthGrants --database="(default)"',
+      "billing.md#re-enable",
+      "**Paused** before anything else",
+      "gh workflow enable agent-run.yml",
+    ].map((text) => steps.indexOf(text));
     expect(order).not.toContain(-1);
     expect(order).toEqual([...order].sort((a, b) => a - b));
   });

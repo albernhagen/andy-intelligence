@@ -72,16 +72,20 @@ node scripts/restore-rehearsal.mjs
 
 ### What a real restore adds
 
-The rehearsal only proves that the backup is readable. A real restore is not automated. Run its commands on your Mac, signed in as for the rehearsal, with `GCP_PROJECT_ID=andy-intelligence-512400` set in that terminal. It also needs:
+The rehearsal only proves that the backup is readable. A real restore is not automated. Run its commands on your Mac, signed in as for the rehearsal and to `gh`, with `GCP_PROJECT_ID=andy-intelligence-512400` set in that terminal. It also needs:
 
 1. **A decision about lost work.** Everything written since the backup is gone, up to a day of tickets, settings and spend records. If only a few documents are damaged, keep the rehearsal database and copy those back in the Firestore console instead.
-2. **No writes while it runs.** Set every project to **Paused**, wait for running agent tasks to end, merge nothing, and scale the `control-plane` Cloud Run service to 0:
+2. **No writes while it runs.** Set every project to **Paused**. The restore undoes this pause, because it lives in the database that step 4 replaces. So also block agent tasks outside the database: disable the workflow that starts them, in every project's repo (this one included):
+
+   ```sh
+   gh workflow disable agent-run.yml --repo <owner>/<repo>   # once per project repo
+   ```
+
+   Leave it disabled until step 8. Then wait for running agent tasks to end, merge nothing, and scale the `control-plane` Cloud Run service to 0:
 
    ```sh
    gcloud run services update control-plane --region us-central1 --scaling 0 --project="$GCP_PROJECT_ID"
    ```
-
-   After step 5, resume from [`billing.md`, "Re-enable"](billing.md#re-enable).
 
 3. **A copy of the damaged data.** Take the [manual export](#before-a-risky-deploy-manual-export) first, because step 4 is permanent.
 4. **Replacing `(default)`.** The app only reads `(default)`, and Firestore won't restore into a database that exists. So you delete it, then restore into the same name.
@@ -107,8 +111,28 @@ The rehearsal only proves that the backup is readable. A real restore is not aut
    gcloud firestore operations list --database="(default)" --project="$GCP_PROJECT_ID"   # repeat until the restore shows done: true
    ```
 
-5. **Settings a backup doesn't hold.** Document expiry (TTL) on `oauthGrants`, `codeHostEvents` and `codeHostCallDays`, the daily backup schedule and delete protection. Run Terraform apply for `infra/control-plane` ([`terraform-apply.md`](terraform-apply.md)), then check that all three are back.
-6. **Catching up.** Check that sign-in works and ticket counts look right, then compare open PRs with their tickets: GitHub kept moving after the backup.
+5. **Removing restored MCP access.** The restore brings back `oauthGrants` records deleted since the backup, so revoked MCP access works again. While the service is still at 0, delete every document in that collection:
+
+   ```sh
+   gcloud firestore bulk-delete --collection-ids=oauthGrants --database="(default)" --project="$GCP_PROJECT_ID"
+   ```
+
+   Keep `--collection-ids`: without it, the command deletes every collection. Check in the Firestore console that `oauthGrants` is empty. Every MCP client then has to sign in again.
+
+6. **Settings a backup doesn't hold.** Document expiry (TTL) on `oauthGrants`, `codeHostEvents` and `codeHostCallDays`, the daily backup schedule and delete protection. Run Terraform apply for `infra/control-plane` ([`terraform-apply.md`](terraform-apply.md)), then check that all three are back.
+7. **Pausing again.** Resume from [`billing.md`, "Re-enable"](billing.md#re-enable), then set every project to **Paused** before anything else. While `agent-run.yml` is disabled, agent tasks can't start, so a ticket may show **Needs you** for a failed start. Don't retry it before step 8.
+8. **Catching up.** Check that sign-in works and ticket counts look right. Redo any other access you removed since the backup, such as a repo taken off a project. GitHub kept moving after the backup, so compare every project repo's open and merged PRs with their tickets. A PR opened since the backup isn't linked to its ticket any more, so that ticket can be built again. Move each merged PR's ticket to **Done**. Close each open PR you don't want to keep. For each other open PR that its ticket doesn't show, close and reopen it, which links it and moves its ticket to **In review**:
+
+   ```sh
+   gh pr close <number> --repo <owner>/<repo>
+   gh pr reopen <number> --repo <owner>/<repo>
+   ```
+
+   Don't only move the ticket by hand: that adds no link, so Autopilot later moves it to **Done** as a ticket with no PR. Then check that each open PR's ticket shows the PR and **In review**. If the PR is missing, close and reopen it again. If only the stage is wrong (a draft PR, for one), move the ticket by hand. Only then retry the failed starts of tickets with no open or merged PR, enable the workflow and unpause the projects:
+
+   ```sh
+   gh workflow enable agent-run.yml --repo <owner>/<repo>   # once per project repo
+   ```
 
 ## Before a risky deploy: manual export
 
