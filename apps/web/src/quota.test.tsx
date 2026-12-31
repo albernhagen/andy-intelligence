@@ -23,6 +23,8 @@ async function open(readings: QuotaReading[]) {
   const harness = renderApp("/all/inbox");
   await harness.quota.save(readings);
   await harness.tracker.createProject({ name: "AI", key: "AI" });
+  // AI-1497: quota blocks all work only where a project has builds on.
+  await harness.tracker.updateProject("ai", { buildEnabled: true });
   await harness.router.invalidate();
   return harness;
 }

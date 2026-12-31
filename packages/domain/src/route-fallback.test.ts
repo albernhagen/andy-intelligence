@@ -12,6 +12,7 @@ import {
   chooseRoute,
   dispatchQuotaLevel,
   lowestThresholds,
+  stopAllThresholds,
   quotaBrakeReached,
   routeAvailability,
   subscriptionLevel,
@@ -254,6 +255,49 @@ describe("lowestThresholds", () => {
 
   it("GivenNoProjects_WhenAsked_ThenTheDefaults", () => {
     expect(lowestThresholds("claude-sub", [], FALLBACK)).toEqual(FALLBACK);
+  });
+
+  it("GivenAProjectWithClaudeSubOff_WhenAsked_ThenItsLevelsAreLeftOut", () => {
+    const off = providers({});
+    off["claude-sub"] = { ...off["claude-sub"], enabled: false, warnPct: 50, pausePct: 60 };
+    const high = providers({});
+    high["claude-sub"] = { ...high["claude-sub"], warnPct: 90, pausePct: 95 };
+    const routings = [{ providers: off }, { providers: high }];
+    expect(lowestThresholds("claude-sub", routings, FALLBACK)).toEqual({
+      warnPct: 90,
+      pausePct: 95,
+    });
+  });
+});
+
+describe("stopAllThresholds (AI-1497)", () => {
+  const project = (pausePct: number, over: { paused?: boolean; buildEnabled?: boolean } = {}) => {
+    const p = providers({});
+    p["claude-sub"] = { ...p["claude-sub"], warnPct: pausePct - 10, pausePct };
+    return { providers: p, paused: false, buildEnabled: true, ...over };
+  };
+
+  it("GivenTwoActiveProjects_WhenAsked_ThenTheHighestLevels", () => {
+    expect(stopAllThresholds("claude-sub", [project(60), project(95)])).toEqual({
+      warnPct: 85,
+      pausePct: 95,
+    });
+  });
+
+  it("GivenPausedBuildsOffAndClaudeSubOffProjects_WhenAsked_ThenOnlyTheActiveOneCounts", () => {
+    const off = project(99);
+    off.providers["claude-sub"] = { ...off.providers["claude-sub"], enabled: false };
+    const projects = [
+      project(99, { paused: true }),
+      project(99, { buildEnabled: false }),
+      off,
+      project(60),
+    ];
+    expect(stopAllThresholds("claude-sub", projects)).toEqual({ warnPct: 50, pausePct: 60 });
+  });
+
+  it("GivenNoProjectThatCanStartWork_WhenAsked_ThenNone", () => {
+    expect(stopAllThresholds("claude-sub", [project(60, { paused: true })])).toBeNull();
   });
 });
 

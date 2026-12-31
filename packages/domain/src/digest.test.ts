@@ -440,7 +440,8 @@ describe("buildDigest", () => {
     expect(d.exceptions).toEqual([
       expect.objectContaining({
         kind: "quota_reserve",
-        reason: "Weekly quota 85% used: at the reserve (auto-build stops at 80%)",
+        reason:
+          "Weekly quota 85% used: at the reserve (new builds stop at 80%, update and fix tasks at 80%)",
       }),
     ]);
   });
@@ -734,9 +735,9 @@ describe("DigestReader: the project's quota levels (AI-1497)", () => {
     expect(await reserveLines(85)).toEqual([]);
   });
 
-  it("GivenAPauseLevelOf95_WhenTheWeekIsAt96_ThenTheStopIsNamedAt95", async () => {
+  it("GivenAPauseLevelOf95_WhenTheWeekIsAt96_ThenBuildsStopAt90AndFixesAt95", async () => {
     expect(await reserveLines(96)).toEqual([
-      "Weekly quota 96% used: at the reserve (auto-build stops at 95%)",
+      "Weekly quota 96% used: at the reserve (new builds stop at 90%, update and fix tasks at 95%)",
     ]);
   });
 });

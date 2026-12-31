@@ -24,6 +24,7 @@ import { isInFlight } from "./dispatch-caps";
 import { idleText, nextUp, type DispatchFacts, type DispatchProject } from "./next-up";
 import { openPrs } from "./open-prs";
 import { quotaStatus, type QuotaThresholds } from "./quota";
+import { QUOTA_BRAKE_PCT } from "./route-fallback";
 import { openBlockerKeys, runLabel, syncWaiting, ticketStatusLine } from "./status-line";
 import { resolveWorker } from "./worker";
 import { epicOf, withEpicOverrides } from "./overrides";
@@ -391,7 +392,7 @@ function quotaAtReserve(data: DigestData): DigestException[] {
       ticketKey: null,
       title: null,
       prNumber: null,
-      reason: `${WINDOW_NAMES[w.window] ?? w.window} quota ${w.usedPct}% used: at the reserve (auto-build stops at ${status.pausePct}%)`,
+      reason: `${WINDOW_NAMES[w.window] ?? w.window} quota ${w.usedPct}% used: at the reserve (new builds stop at ${Math.min(status.pausePct, QUOTA_BRAKE_PCT)}%, update and fix tasks at ${status.pausePct}%)`,
       at: w.takenAt,
     }));
 }

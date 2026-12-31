@@ -7,6 +7,7 @@ import {
   QuotaClearer,
   RoutingSettings,
   lowestThresholds,
+  stopAllThresholds,
   projectMoved,
   subscriptionQuotaLevels,
 } from "@andy/domain";
@@ -47,6 +48,14 @@ export function projectServices(c: VerifyContext) {
   );
   // AI-1088: the baseline PRs run on the queue, so a create answers once the project is saved.
   projects.setFollowUpQueue(c.queue);
+  const projectRoutings = async () =>
+    Promise.all(
+      (await deps.tracker.listProjects()).map(async ({ id, paused, buildEnabled }) => ({
+        paused,
+        buildEnabled,
+        providers: (await runs.routingOf(id)).providers,
+      })),
+    );
   // AI-74: a clear wakes every project, as a settings change wakes one. AI-261: it clears at
   // the lowest claude-sub pause level any project's routing dispatches under. AI-1083: each
   // project's tick is queued, so the clear answers without waiting on every project's dispatch.
@@ -56,18 +65,20 @@ export function projectServices(c: VerifyContext) {
     async () => {
       for (const p of await deps.tracker.listProjects()) await wakeSoon(p.id);
     },
-    async () => {
-      const projects = await deps.tracker.listProjects();
-      const routings = await Promise.all(projects.map((p) => runs.routingOf(p.id)));
-      return lowestThresholds("claude-sub", routings, CLAUDE_SUB_THRESHOLDS);
-    },
+    async () => lowestThresholds("claude-sub", await projectRoutings(), CLAUDE_SUB_THRESHOLDS),
   );
   // AI-901: blockers that stop all work, for the inbox, MCP, the digest and the at-once email.
   const stalls = deps.stalls ?? null;
   const criticalBlockers = new CriticalBlockersReader(
     deps.tracker,
     c.mergeHolds,
-    quota,
+    // AI-1497: blocking all work only once every project that can start work is at its own level.
+    {
+      status: async () => {
+        const at = stopAllThresholds("claude-sub", await projectRoutings());
+        return at ? quota.status(at) : null;
+      },
+    },
     () => gitHubLimit.limitedUntil(),
     stalls && {
       listOpen: (projectId) => stalls.listOpen(projectId),

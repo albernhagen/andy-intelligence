@@ -273,11 +273,12 @@ export class QuotaClearer {
   /**
    * The Claude subscription quota now (AI-286): the latest reading per window, its freshness and
    * level at `thresholds`. One read of the store's latest readings (one per window) and of each
-   * project's routing. No store: unknown.
+   * project's routing. No store: unknown. `at`: judge the levels at these instead (AI-1497: the
+   * "Blocking all work" row's, `stopAllThresholds`).
    */
-  async status(): Promise<ReturnType<typeof quotaStatus>> {
+  async status(at?: QuotaThresholds): Promise<ReturnType<typeof quotaStatus>> {
     const readings = this.store ? await this.store.latest("claude-sub") : [];
-    return quotaStatus("claude-sub", readings, this.now(), await this.thresholds());
+    return quotaStatus("claude-sub", readings, this.now(), at ?? (await this.thresholds()));
   }
 
   /** Owner-only (`clear_quota_idle`, AI-19); `by.email` is recorded on the discarded readings. */

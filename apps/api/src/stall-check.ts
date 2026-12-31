@@ -1,4 +1,4 @@
-import { StallCheck, StallRepair, nextQuotaReset } from "@andy/domain";
+import { StallCheck, StallRepair, quotaHeldUntil } from "@andy/domain";
 import { ConnectedCodeHost } from "./github/connection";
 import { gitHubLimit } from "./github/call-meter";
 import type { Services } from "./services";
@@ -6,8 +6,8 @@ import { PLATFORM_PROJECT_ID } from "./services/types";
 
 /**
  * The hourly stall check (AI-987), built from the shared services. A dated wait is GitHub's API
- * limit for the App or the quota at its pause level: both resume agent work on their own when they
- * reset, so nothing stalls before then. Null without the stall store or the watchdog queue that
+ * limit for the App or the quota at the project's own pause level (AI-1497): both resume agent work
+ * on their own when they reset, so nothing stalls before then. Null without the stall store or the watchdog queue that
  * delivers the check. AI-988: each project's check is followed by the stall repair, which starts
  * the matching step or files a platform fix, through the existing start paths.
  */
@@ -38,10 +38,12 @@ export function stallCheck(s: Services): StallCheck | null {
     stalls,
     queue,
     now: s.now,
-    resumesAt: async () => {
-      const resets = [gitHubLimit.limitedUntil()];
-      const quota = await s.quota.status();
-      if (quota.level === "pause") resets.push(nextQuotaReset(quota, s.now()));
+    resumesAt: async (projectId) => {
+      const routing = await s.runs.routingOf(projectId);
+      const resets = [
+        gitHubLimit.limitedUntil(),
+        await quotaHeldUntil(s.deps.quota ?? null, routing, s.now()),
+      ];
       const latest = resets.filter((d): d is Date => d !== null).sort((a, b) => +b - +a)[0];
       return latest?.toISOString() ?? null;
     },

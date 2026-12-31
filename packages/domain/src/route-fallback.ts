@@ -7,7 +7,14 @@ import {
   type QuotaWindow,
   type Route,
 } from "@andy/contracts";
-import { dispatchLevel, quotaFreshness, readingsForDispatch, type QuotaThresholds } from "./quota";
+import {
+  dispatchLevel,
+  nextQuotaReset,
+  quotaFreshness,
+  quotaStatus,
+  readingsForDispatch,
+  type QuotaThresholds,
+} from "./quota";
 import type { EffectiveRouting, RouteCandidate, SkippedRoute } from "./route-resolver";
 import { PROVIDER_BILLING } from "./provider-billing";
 
@@ -241,19 +248,53 @@ export async function syncFixQuotaLevel(
 }
 
 /**
- * The lowest warn and pause levels `provider` has in any of `routings` (each project's effective
- * routing): the readings at that pause level hold at least one project at its reserve, so
- * clearing a quota idle (AI-74) discards them all, and the quota status names that level
- * (AI-1497). With none, the §5 defaults.
+ * The lowest warn and pause levels `provider` has in the `routings` (each project's effective
+ * routing) that have it on: the readings at that pause level hold at least one project at its
+ * reserve, so clearing a quota idle (AI-74) discards them all, and the quota status names that
+ * level (AI-1497). With none, the §5 defaults.
  */
 export function lowestThresholds(
   provider: ProviderKey,
   routings: Pick<EffectiveRouting, "providers">[],
   fallback: QuotaThresholds,
 ): QuotaThresholds {
-  if (routings.length === 0) return fallback;
+  const on = routings.map((r) => r.providers[provider]).filter((p) => p.enabled);
+  if (on.length === 0) return fallback;
   return {
-    warnPct: Math.min(...routings.map((r) => r.providers[provider].warnPct)),
-    pausePct: Math.min(...routings.map((r) => r.providers[provider].pausePct)),
+    warnPct: Math.min(...on.map((p) => p.warnPct)),
+    pausePct: Math.min(...on.map((p) => p.pausePct)),
   };
+}
+
+/**
+ * The levels at which `provider` stops work everywhere (AI-1497), for the "Blocking all work"
+ * row: the highest in any project that can start work (not paused, builds on, the provider on in
+ * its routing), so usage at or past the pause level means each of them is at its own. Null: no
+ * project can start work on it, so its quota blocks nothing.
+ */
+export function stopAllThresholds(
+  provider: ProviderKey,
+  projects: (Pick<EffectiveRouting, "providers"> & { paused: boolean; buildEnabled: boolean })[],
+): QuotaThresholds | null {
+  const active = projects
+    .filter((p) => !p.paused && p.buildEnabled && p.providers[provider].enabled)
+    .map((p) => p.providers[provider]);
+  if (active.length === 0) return null;
+  return {
+    warnPct: Math.max(...active.map((p) => p.warnPct)),
+    pausePct: Math.max(...active.map((p) => p.pausePct)),
+  };
+}
+
+/**
+ * When a project's quota wait ends (AI-1497): the soonest window reset ahead while the project's
+ * own routing holds its update and fix tasks (`syncFixQuotaLevel` is `pause`); null otherwise.
+ */
+export async function quotaHeldUntil(
+  store: Pick<QuotaStore, "latest"> | null,
+  routing: EffectiveRouting,
+  now: Date,
+): Promise<Date | null> {
+  if (!store || (await syncFixQuotaLevel(store, routing, now)) !== "pause") return null;
+  return nextQuotaReset(quotaStatus("claude-sub", await store.latest("claude-sub"), now), now);
 }

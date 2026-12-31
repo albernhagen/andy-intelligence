@@ -149,10 +149,10 @@ What it does (ADR-0083): when `main` moves, every open agent PR whose head lacks
 
 ## 11. Dispatch says `quota_reserve` and you don't believe it (AI-74)
 
-A project's builds, updates from main and fix tasks stop while a fresh quota reading is at its routing's pause level or more (80% by default, ADR-0079). A plausible but false high holds it for up to 6 hours, and neither **Paused** nor the dial clears it.
+A project's builds, updates from main and fix tasks stop while a fresh quota reading is at its routing's pause level or more (80% by default, ADR-0079); new builds also stop at 90% whatever that level is (AI-849). A plausible but false high holds it for up to 6 hours, and neither **Paused** nor the dial clears it.
 
 1. Check the real usage on Claude's own usage page. If it really is at the reserve, wait: the reserve protects your own Claude use.
-2. If it isn't: click **Clear quota idle** in the quota banner or beside "Nothing new starts: subscription quota is at its reserve." in Project settings, or call MCP `clear_quota_idle` (`POST /api/quota/clear`).
+2. If it isn't: click **Clear quota idle** on the inbox's quota blocker (shown once every project that can start work is stopped) or beside "Nothing new starts: subscription quota is at its reserve." in Project settings, or call MCP `clear_quota_idle` (`POST /api/quota/clear`).
 3. Expect: the readings at the reserve are kept but marked discarded with your email and the time; the gauge shows **unknown**; dispatch wakes every project and starts under its other caps; the digest lists a `quota_cleared` exception. The next run's reading is believed even if far lower.
 4. "Nothing to clear" (409, or an MCP tool error): no fresh reading is at the reserve now, or this one was already cleared (once per reading). A new high reading after a clear is a new reading: clear it again only if you still don't believe it, and check the executor's rate-limit report if it repeats (`docs/runbooks/quota.md`).
 

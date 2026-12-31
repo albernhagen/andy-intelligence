@@ -23,7 +23,8 @@ export class CriticalBlockersReader {
   constructor(
     private readonly tracker: Pick<WorkTracker, "listProjects">,
     private readonly holds: Pick<MergeHoldReader, "forRepos"> | null,
-    private readonly quota: { status(): Promise<QuotaStatus> } | null,
+    /** Judged where work stops everywhere (AI-1497); resolves null when quota blocks nothing. */
+    private readonly quota: { status(): Promise<QuotaStatus | null> } | null,
     /** AI-917: when GitHub's API limit for the App lets calls resume; null while not limited. */
     private readonly gitHubLimitedUntil: () => Date | null = () => null,
     /**
