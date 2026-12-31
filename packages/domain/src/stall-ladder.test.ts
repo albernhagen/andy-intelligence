@@ -12,8 +12,11 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { scanReading } from "./code-scanning";
 import {
+  LADDER_HOLD_MS,
+  LADDER_MAX_STALLS,
   LADDER_STARTS_HOURLY_CAP,
   StallLadder,
+  ladderHolds,
   ladderOrder,
   mainFixed,
   type StallLadderDeps,
@@ -232,9 +235,55 @@ describe("stall ladder", () => {
     await run([[t.key, 7]]);
     expect(fresh).not.toHaveBeenCalled();
     expect((await steps(t)).map((r) => r.step)).toEqual(["update_from_main", "fix"]);
+    // The stop lasts longer than the ladder's hold: the stall repair still stays off it.
+    for (let held = 0; held <= LADDER_HOLD_MS; held += HOUR) {
+      clock += HOUR;
+      await run([[t.key, 7]]);
+      expect(ladderHolds((await stalls.listOpen("medi"))[0]!, new Date(clock))).toBe(true);
+    }
+    expect(fresh).not.toHaveBeenCalled();
     buildsHeld = false;
+    clock += HOUR;
+    expect(ladderHolds((await stalls.listOpen("medi"))[0]!, new Date(clock))).toBe(true);
     await run([[t.key, 7]]);
     expect(fresh).toHaveBeenCalledTimes(1);
+    expect((await stalls.listOpen("medi"))[0]!.ladder?.heldAt).toBeUndefined();
+    // The hold itself still ends when no pass records it.
+    expect(ladderHolds((await stalls.listOpen("medi"))[0]!, new Date(clock + LADDER_HOLD_MS))).toBe(
+      false,
+    );
+  });
+
+  it("GivenQuotaHoldsNewBuilds_WhenAGreenPrStalls_ThenItStillReleasesItsLease", async () => {
+    const t = await ticket();
+    await record([found(t, 7)]);
+    headChecks.head = [check("ci", "success")];
+    fixStalled.mockResolvedValue(null);
+    buildsHeld = true;
+    const done = await run([[t.key, 7]]);
+    expect(done.map((r) => [r.step, r.outcome])).toEqual([
+      ["update_from_main", "skipped"],
+      ["fix", "skipped"],
+      ["fresh_build", "skipped"],
+      ["release_lease", "started"],
+    ]);
+  });
+
+  it("GivenThreeStallsHeldByQuota_WhenAFourthStalls_ThenTheNextPassWorksTheFourth", async () => {
+    const held = [await ticket(), await ticket(), await ticket()];
+    const list = held.map((t, i) => found(t, i + 1, ["MEDI-9"]));
+    const prs = held.map((t, i): [string, number] => [t.key, i + 1]);
+    await record(list);
+    updateBranch.mockResolvedValue("conflict");
+    fixStalled.mockResolvedValue(null);
+    buildsHeld = true;
+    expect(LADDER_MAX_STALLS).toBe(3);
+    await run(prs);
+    const fourth = await ticket();
+    clock += HOUR;
+    await record([...list, found(fourth, 4)]);
+    const next = await run([...prs, [fourth.key, 4]]);
+    expect(next.map((r) => r.ticket)).toEqual([fourth.key, fourth.key]);
   });
 
   it("GivenAMergeRefusedOverScanAlerts_WhenTheLadderRuns_ThenThePrIsRebuiltAsForAFailedCheck", async () => {

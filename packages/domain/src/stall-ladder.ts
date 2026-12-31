@@ -45,6 +45,8 @@ import { AUTOPILOT_ACTOR } from "./permissions";
  * check closes the stall; if it stalls again, its ladder starts empty. Until every step has run,
  * the stall repair (AI-988) raises nothing for it; then it flags or files as before. The hold is
  * bounded: a stall with no step recorded for `LADDER_HOLD_MS` goes to the stall repair anyway.
+ * While the 90% quota stop holds a red PR's `fresh_build`, each pass records the hold instead
+ * (`heldAt`), so the stall repair stays off it until the rebuild can run (AI-1502).
  *
  * Caps (ADR-0191): at most `LADDER_STARTS_HOURLY_CAP` steps that start something (steps 1 to 3)
  * per project per hour, counted from the open and recently closed stall records; at the cap nothing more starts,
@@ -64,11 +66,13 @@ export const LADDER_HOLD_MS = 6 * 3_600_000;
 
 /**
  * Whether the ladder still holds this stall back from the stall repair (AI-988): not every step
- * has run, and a step was recorded (or the stall was first seen) within `LADDER_HOLD_MS`.
+ * has run, and a step or a quota hold was recorded (or the stall was first seen) within
+ * `LADDER_HOLD_MS`.
  */
 export function ladderHolds(stall: Pick<Stall, "ladder" | "firstSeenAt">, now: Date): boolean {
   if (ladderDone(stall)) return false;
-  const last = ladderOf(stall)?.rungs.at(-1)?.at ?? stall.firstSeenAt;
+  const ladder = ladderOf(stall);
+  const last = ladder?.heldAt ?? ladder?.rungs.at(-1)?.at ?? stall.firstSeenAt;
   return now.getTime() - Date.parse(last) < LADDER_HOLD_MS;
 }
 
@@ -114,11 +118,16 @@ function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: ob
 const errorText = (err: unknown) =>
   (err instanceof Error ? err.message : String(err)).slice(0, 200);
 
-/** The order stalls are tried in: a ticket blocking others in review first (AI-1065). */
+/**
+ * The order stalls are tried in: a ticket blocking others in review first (AI-1065). Stalls that
+ * quota held go last, so they don't take the pass's places from ones that can move (AI-1502).
+ */
 export function ladderOrder(stalls: readonly Stall[]): Stall[] {
   const blocksInReview = (s: Stall) => s.stage === "ready_for_review" && s.blocked.length > 0;
+  const held = (s: Stall) => ladderOf(s)?.heldAt !== undefined;
   return [...stalls].sort(
     (a, b) =>
+      Number(held(a)) - Number(held(b)) ||
       Number(blocksInReview(b)) - Number(blocksInReview(a)) ||
       b.blocked.length - a.blocked.length ||
       a.firstSeenAt.localeCompare(b.firstSeenAt),
@@ -267,7 +276,11 @@ export class StallLadder {
       const step = LADDER_STEPS[current?.rungs.length ?? 0];
       if (!step || (spends(step) && room() <= 0)) return out;
       // Left unclaimed, so a later pass runs it once builds start again.
-      if (step === "fresh_build" && (await this.rebuildHeld(t))) return out;
+      if (step === "fresh_build" && current && (await this.rebuildHeld(t))) {
+        const held = { ...current, heldAt: this.deps.now().toISOString() };
+        await this.deps.stalls.writeLadder(t.project.id, t.ticket.id, current, held);
+        return out;
+      }
       const { result, next } = await this.once(t, current, step);
       if (result) out.push({ ticket: t.stall.ticketKey, step, ...result });
       // Taken elsewhere, the stall closed, or something started: this stall's turn ends.
