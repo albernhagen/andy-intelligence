@@ -7,7 +7,8 @@ import { REVIEW_CHECKS } from "./gate";
  * The `fix_cap` note when a PR's fix tasks run out (AI-996): the failing checks, what each fix
  * task tried (its summary, oldest first) and one proposed course, chosen by a fixed rule from the
  * fix tasks' outcomes, reasons and reported blockers. The note fits `NEEDS_YOU_NOTE_MAX`: the fix
- * task summaries are cut first, then the open findings; the check names and the course stay whole.
+ * task summaries are cut first, then the open findings; the check names, the tickets waiting on the
+ * PR's files (AI-1391) and the course stay whole.
  */
 
 /** The proposed course on a fix-cap flag. */
@@ -32,6 +33,8 @@ export interface FixCapNoteInput {
   cap: number;
   /** Failing check names, CI first, then failed reviews with findings. */
   names: readonly string[];
+  /** AI-1391: " 3 tickets wait on its files: …." or empty; never cut. */
+  behind: string;
   /** " Open findings: …." or empty. */
   findings: string;
   /**
@@ -85,7 +88,7 @@ export function fixCapNote(input: FixCapNoteInput): string {
   const { number, cap, names, fixes: all, reviewOnly, spent } = input;
   const counted = all.filter((f) => isReviewFix(f) === reviewOnly);
   const course = courseWords(fixCapCourse(counted, all, reviewOnly), all, spent);
-  const head = `checks still fail on PR #${number} after ${cap} fix tasks (${names.join(", ")}).`;
+  const head = `checks still fail on PR #${number} after ${cap} fix tasks (${names.join(", ")}).${input.behind}`;
   const tail = ` No more fix tasks start for this PR. Proposed course: ${course}`;
   // flagFixCap puts the spent words and a space in front; systemReasonOf cuts past the max.
   const max = NEEDS_YOU_NOTE_MAX - (spent ? FRESH_BUILD_SPENT.length + 1 : 0);

@@ -1,5 +1,5 @@
 import type { Ticket, WorkTracker } from "@andy/contracts";
-import { leasedPaths, type FileLeases } from "./file-leases";
+import { behindLeaseWords, leasedPaths, type FileLeases } from "./file-leases";
 import { FRESH_BUILD_SPENT, freshBuildUsed } from "./fresh-build-marks";
 import { flagForAndy } from "./needs-you-reason";
 
@@ -15,20 +15,21 @@ export interface CapListeners {
   /** Autopilot, told of a first flag; null: nobody listens. */
   onCapFlagged: ((projectId: string, ticketId: string) => Promise<unknown>) | null;
   /** The file leases a spent flag releases; null: leases are left to expire. */
-  leases: Pick<FileLeases, "drop"> | null;
+  leases: Pick<FileLeases, "drop" | "held"> | null;
 }
 
 /**
- * Flags a ticket `fix_cap` (AI-866) with the note `words` gives, lower case first. `words` gets whether the ticket already had its one fresh
- * build: a second time the note starts with `FRESH_BUILD_SPENT`, so the item stays with Andy and
+ * Flags a ticket `fix_cap` (AI-866) with the note `words` gives, lower case first. `words` gets the
+ * sentence naming the Ready tickets its file lease holds back (AI-1391; "" when none) and whether
+ * the ticket already had its one fresh build: a second time the note starts with `FRESH_BUILD_SPENT`, so the item stays with Andy and
  * says why. A first time tells `onCapFlagged` (Autopilot), which never makes it throw. A second
  * time releases the ticket's file lease (AI-1063): nothing more is tried on the PR, so it shouldn't
  * hold other Ready tickets back. A failed release is logged; the lease then expires on its own.
  */
 export async function flagFixCap(
-  tracker: Pick<WorkTracker, "listEvents" | "addComment" | "updateTicket">,
+  tracker: Pick<WorkTracker, "listEvents" | "listTickets" | "addComment" | "updateTicket">,
   ticket: Ticket,
-  words: (spent: boolean) => string,
+  words: (spent: boolean, behind: string) => string,
   { onCapFlagged, leases }: CapListeners,
 ): Promise<void> {
   const spent = await tracker
@@ -37,7 +38,8 @@ export async function flagFixCap(
       log("WARNING", "fresh build history unread", { ticket: ticket.key, error: String(err) });
       return false;
     });
-  const text = words(spent);
+  const behind = leases ? await behindLeaseWords(tracker, leases, ticket, spent) : "";
+  const text = words(spent, behind);
   const note = spent ? `${FRESH_BUILD_SPENT} ${text[0]?.toUpperCase()}${text.slice(1)}` : text;
   await flagForAndy(tracker, ticket, "fix_cap", `Needs you: ${note}`);
   if (spent) {

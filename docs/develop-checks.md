@@ -28,10 +28,10 @@ The steps behind these checks live in composite actions in `platform/actions/`; 
 Every repo Andy manages gets the same checks, files and GitHub settings (ARCHITECTURE §8.1). Run anywhere with your `gh` login (no checkout, AI-409); never in CI. Steps: [`docs/runbooks/onboard-a-repo.md`](runbooks/onboard-a-repo.md).
 
 ```sh
-npx -y github:albernhagen/andy-intelligence#v1.11.1 onboard <owner/repo>   # CLI's tag; files + settings, or PR then steps
-npx -y github:albernhagen/andy-intelligence#v1.11.1 apply <owner/repo> --dry-run        # show settings drift
-npx -y github:albernhagen/andy-intelligence#v1.11.1 check <owner/repo>                  # drift report; exit 1 on drift
-npx -y github:albernhagen/andy-intelligence#v1.11.1 deploy                             # inside the managed repo: guided first deploy; run again to resume
+npx -y github:albernhagen/andy-intelligence#v1.12.1 onboard <owner/repo>   # CLI's tag; files + settings, or PR then steps
+npx -y github:albernhagen/andy-intelligence#v1.12.1 apply <owner/repo> --dry-run        # show settings drift
+npx -y github:albernhagen/andy-intelligence#v1.12.1 check <owner/repo>                  # drift report; exit 1 on drift
+npx -y github:albernhagen/andy-intelligence#v1.12.1 deploy                             # inside the managed repo: guided first deploy; run again to resume
 ```
 
 Run locally (needs a Firebase project for sign-in):
