@@ -1,0 +1,97 @@
+import { z } from "zod";
+import { RepoName } from "./code-host";
+import { Timestamp } from "./common";
+import { ReviewerRole } from "./config-proposals";
+
+/**
+ * PR reviews started from the default branch's own workflow (AI-1433, ADR-0715). The control
+ * plane keeps one record per start and is the only source of the commit under review, the verdict
+ * and the earlier review: nothing is read back from a PR comment, which a PR's own run can edit.
+ */
+
+/** Records one project keeps; the oldest drop first. */
+export const REVIEW_DISPATCHES_MAX = 200;
+/** Largest review text kept per reviewer: it is also a check's summary. */
+export const REVIEW_BODY_MAX = 60_000;
+
+const CommitSha = z.string().regex(/^[0-9a-f]{40}$/);
+const PullNumber = z.number().int().positive().max(999_999_999);
+
+/**
+ * What one reviewer said of the commit. `skipped`: not run by design (docs only). `not_reviewed`:
+ * it should have run and gave no usable answer.
+ */
+export const ReviewDispatchVerdict = z.enum(["passed", "failed", "skipped", "not_reviewed"]);
+export type ReviewDispatchVerdict = z.infer<typeof ReviewDispatchVerdict>;
+
+/**
+ * `open`: started, no result yet. `done`: a result came. `superseded`: the PR got a newer commit.
+ * `lost`: no result in time. `not_started`: the code host refused the start.
+ */
+export const ReviewDispatchStatus = z.enum(["open", "done", "superseded", "lost", "not_started"]);
+export type ReviewDispatchStatus = z.infer<typeof ReviewDispatchStatus>;
+
+/** One start of both reviews on one commit of a PR. */
+export const ReviewDispatch = z.object({
+  id: z.uuid(),
+  repo: RepoName,
+  pullNumber: PullNumber,
+  /** The commit under review, as the code host named it when the review started. */
+  headSha: CommitSha,
+  baseRef: z.string().min(1).max(255),
+  /** 1 for the first start on this commit; a lost one is started again with the next number. */
+  attempt: z.number().int().positive(),
+  /** The workflow run started for it; null until the code host answered the start. */
+  runId: z.string().min(1).max(20).nullable(),
+  status: ReviewDispatchStatus,
+  results: z.array(z.object({ role: ReviewerRole, verdict: ReviewDispatchVerdict })).max(2),
+  createdAt: Timestamp,
+  endedAt: Timestamp.nullable(),
+});
+export type ReviewDispatch = z.infer<typeof ReviewDispatch>;
+
+export const ReviewDispatchState = z.object({
+  /** Oldest first. */
+  dispatches: z.array(ReviewDispatch).max(REVIEW_DISPATCHES_MAX),
+});
+export type ReviewDispatchState = z.infer<typeof ReviewDispatchState>;
+
+/** A reviewer's newest completed review of a PR: what the next review continues from. */
+export const PullReview = z.object({
+  role: ReviewerRole,
+  headSha: CommitSha,
+  body: z.string().max(REVIEW_BODY_MAX),
+});
+export type PullReview = z.infer<typeof PullReview>;
+
+/** At most one review per reviewer. */
+export const PullReviews = z.array(PullReview).max(2);
+export type PullReviews = z.infer<typeof PullReviews>;
+
+/** `GET /review/dispatch/<id>`: what the started run may know about its own record. */
+export const ReviewDispatchView = z.object({
+  repo: RepoName,
+  pullNumber: PullNumber,
+  headSha: CommitSha,
+  baseRef: z.string(),
+  previous: PullReviews,
+});
+export type ReviewDispatchView = z.infer<typeof ReviewDispatchView>;
+
+/** `POST /review/dispatch/<id>`: both reviewers' results, in one post. */
+export const ReviewDispatchReport = z.strictObject({
+  headSha: CommitSha,
+  results: z
+    .array(
+      z.strictObject({
+        role: ReviewerRole,
+        verdict: ReviewDispatchVerdict,
+        body: z.string().min(1).max(REVIEW_BODY_MAX),
+      }),
+    )
+    .length(2)
+    .refine((r) => new Set(r.map((x) => x.role)).size === r.length, {
+      message: "one result per reviewer",
+    }),
+});
+export type ReviewDispatchReport = z.infer<typeof ReviewDispatchReport>;

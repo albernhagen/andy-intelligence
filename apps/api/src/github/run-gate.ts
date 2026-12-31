@@ -1,5 +1,10 @@
 import type { CodeHost, Project } from "@andy/contracts";
-import { judgeRunGate, type RunGateDecision, type RunGateRequest } from "@andy/domain";
+import {
+  judgeRunGate,
+  type OpenReviewRun,
+  type RunGateDecision,
+  type RunGateRequest,
+} from "@andy/domain";
 import { toRunGateDelivery, WebhookPayloadError } from "@andy/github";
 
 export { RUN_GATE_EVENT } from "@andy/github";
@@ -38,8 +43,9 @@ export async function answerRunGate(
   host: CodeHost,
   request: RunGateRequest,
   fields: Record<string, unknown>,
+  openReviewRun?: OpenReviewRun,
 ): Promise<{ decision: RunGateDecision; answered: boolean }> {
-  const decision = await judgeRunGate(host, request);
+  const decision = await judgeRunGate(host, request, openReviewRun);
   Object.assign(fields, {
     runId: request.runId,
     environment: request.environment,
@@ -61,6 +67,7 @@ export async function answerRunGateDelivery(
   repos: { projectFor(repo: string): Promise<Project | null> },
   raw: string,
   deliveryId: string,
+  openReviewRun?: OpenReviewRun,
 ): Promise<RunGateResult> {
   let delivery;
   try {
@@ -83,7 +90,7 @@ export async function answerRunGateDelivery(
   let answered: boolean;
   let decision: RunGateDecision;
   try {
-    ({ decision, answered } = await answerRunGate(host, delivery, fields));
+    ({ decision, answered } = await answerRunGate(host, delivery, fields, openReviewRun));
   } catch (err) {
     // GitHub redelivers on a 5xx answer, so a failed post is retried.
     log("WARNING", "secrets check answer failed", { ...fields, error: String(err) });

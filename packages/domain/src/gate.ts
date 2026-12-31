@@ -188,6 +188,7 @@ export const PROTECTED_UNLESS_AUTOPILOT_GLOBS = [
   "apps/api/src/notify.ts",
   "apps/api/src/preview-reports.ts",
   "apps/api/src/repeated-problems.ts",
+  "apps/api/src/review-dispatch.ts",
   "apps/api/src/review-findings.ts",
   "apps/api/src/runs.ts",
   ...TOOLING_GLOBS,

@@ -396,12 +396,18 @@ describe("POST /jobs/agent-token-sync", () => {
   function app(
     run = vi.fn(async () => ({ token: "stored" as const, version: "1", results: [] })),
     sweep?: AgentTokenSyncRouteDeps["sweep"],
+    reviews?: AgentTokenSyncRouteDeps["reviews"],
   ) {
     const hono = new Hono<AuthEnv>();
     const verify = vi.fn(async (t: string) => {
       if (t !== "good") throw new Error("bad");
     });
-    registerAgentTokenSync(hono, { job: { run }, verify, ...(sweep ? { sweep } : {}) });
+    registerAgentTokenSync(hono, {
+      job: { run },
+      verify,
+      ...(sweep ? { sweep } : {}),
+      ...(reviews ? { reviews } : {}),
+    });
     const call = (token?: string) =>
       hono.request(AGENT_TOKEN_SYNC_PATH, {
         method: "POST",
@@ -458,6 +464,13 @@ describe("POST /jobs/agent-token-sync", () => {
     const res = await call("good");
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ written: 0, runGates: counts });
+  });
+
+  it("GivenTheLostReviewSweep_WhenCalled_ThenItRunsOnTheSameCallAndNeverFailsIt", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const reviews = vi.fn(() => Promise.reject(new Error("store down")));
+    expect((await app(undefined, undefined, reviews).call("good")).status).toBe(200);
+    expect(reviews).toHaveBeenCalledTimes(1);
   });
 
   it("GivenTheSweepThrows_WhenCalled_ThenTheSyncStillAnswers200", async () => {

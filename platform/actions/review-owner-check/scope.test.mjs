@@ -11,6 +11,7 @@ const read = (path) => readFileSync(join(root, path), "utf8");
 const REVIEW_WORKFLOWS = [
   ".github/workflows/security-review.yml",
   ".github/workflows/adversarial-review.yml",
+  ".github/workflows/review-dispatch.yml", // AI-1433: runs scripts straight from the workflow
 ];
 
 /** Local files a review workflow runs: its local actions and the scripts they start, imports followed. */
@@ -18,6 +19,7 @@ function executedFiles() {
   const files = new Set(REVIEW_WORKFLOWS);
   const scripts = [];
   for (const wf of REVIEW_WORKFLOWS) {
+    for (const [, path] of read(wf).matchAll(/node (scripts\/[\w.-]+\.mjs)/g)) scripts.push(path);
     for (const [, dir] of read(wf).matchAll(/uses:\s*\.\/(\S+)/g)) {
       const action = `${dir}/action.yml`;
       files.add(action);
@@ -91,6 +93,7 @@ describe("review owner check scope", () => {
   it("GivenTheReviewWorkflows_WhenTheirFilesAreFollowed_ThenTheListGuardsEachOne", () => {
     const files = executedFiles();
     expect(files).toContain("scripts/git-env.mjs");
+    expect(files).toContain("scripts/review-dispatch.mjs");
     expect(files).toContain("platform/actions/review-owner-check/scope.mjs");
     expect(files.filter((f) => guarded([f]).length === 0)).toEqual([]);
   });

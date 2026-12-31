@@ -184,6 +184,8 @@ export class InMemoryCodeHost implements CodeHost {
         headBranch: repo.defaultBranch,
         headSha: "0000000",
         url,
+        path: `.github/workflows/${workflow}`,
+        startedByControlPlane: true,
       },
     });
     return { id, url };
