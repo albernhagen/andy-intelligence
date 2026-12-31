@@ -587,6 +587,89 @@ describe("decideGate", () => {
     });
   });
 
+  // AI-1436: a label the review's job ignores still starts its workflow, which records a skipped run.
+  describe("a skipped run of a review check", () => {
+    const skipped = (name: string, over: Partial<HeadCheck> = {}): HeadCheck => ({
+      ...check(name),
+      conclusion: "skipped",
+      ...over,
+    });
+    const judge = (items: HeadCheck[], over: Partial<GateFacts> = {}) =>
+      decideGate(facts({ checks: { items, complete: true }, ...over }));
+    const others = (name: string) => [
+      check("check"),
+      ...["adversarial-review", "security-review"].filter((n) => n !== name).map((n) => check(n)),
+    ];
+
+    it.each(["adversarial-review", "security-review"])(
+      "GivenAPassedAndASkippedRun_%s_WhenDecided_ThenTheReviewPasses",
+      (name) => {
+        const decision = judge([...others(name), check(name), skipped(name)]);
+        expect(decision.reasons).toEqual([]);
+        expect(decision.failedReviews).toEqual([]);
+      },
+    );
+
+    it.each(["adversarial-review", "security-review"])(
+      "GivenOnlySkippedRuns_%s_WhenDecided_ThenTheReviewHasNotPassed",
+      (name) => {
+        const decision = judge([...others(name), skipped(name), skipped(name)]);
+        expect(decision.reasons).toEqual(["checks_failed"]);
+        expect(decision.failedReviews).toEqual([]);
+      },
+    );
+
+    it.each(["failure", "neutral", "cancelled"] as const)(
+      "GivenARunThatEnded_%s_AndALaterSkippedRun_WhenDecided_ThenTheReviewStillFails",
+      (conclusion) => {
+        const name = "security-review";
+        const ran = { ...check(name), conclusion };
+        const decision = judge([...others(name), ran, skipped(name)]);
+        expect(decision.reasons).toEqual(["checks_failed"]);
+        expect(decision.failedReviews).toEqual(conclusion === "failure" ? [name] : []);
+      },
+    );
+
+    it("GivenAnUnfinishedRunAndASkippedRun_WhenDecided_ThenTheReviewIsPending", () => {
+      const name = "security-review";
+      const running: HeadCheck = { ...check(name), status: "in_progress", conclusion: null };
+      expect(judge([...others(name), running, skipped(name)]).reasons).toEqual(["checks_pending"]);
+    });
+
+    it("GivenAPassFromAnotherReporterAndATrustedSkippedRun_WhenDecided_ThenNotPassed", () => {
+      const name = "security-review";
+      const other = { ...check(name), sourceId: "999" };
+      expect(judge([...others(name), other, skipped(name)]).reasons).toEqual(["checks_failed"]);
+    });
+
+    it("GivenTheRunsOfMediPr628_WhenItsFindingsMovedToTickets_ThenNoChecksFailed", () => {
+      // The security review's times are the PR's; the ticket gives none for the adversarial review.
+      const at = "2026-12-30T18:25:25Z";
+      const items = [
+        check("check"),
+        { ...check("adversarial-review", "failure"), completedAt: "2026-12-30T18:20:00Z" },
+        { ...check("adversarial-review"), completedAt: "2026-12-30T18:28:00Z" },
+        { ...check("security-review"), completedAt: "2026-12-30T18:23:57Z" },
+        skipped("security-review", { completedAt: "2026-12-30T18:25:32Z" }),
+      ];
+      const deferral = { headSha: "0e24aca2e109", at, tickets: ["MEDI-356"] };
+      const decision = judge(items, { deferral, headSha: deferral.headSha });
+      expect(decision.reasons).toEqual([]);
+      expect(decision.failedReviews).toEqual([]);
+    });
+
+    it("GivenOnlyASkippedRunSinceTheMove_WhenDecided_ThenTheReviewIsPending", () => {
+      const at = "2026-12-30T18:25:25Z";
+      const items = [
+        ...others("adversarial-review"),
+        { ...check("adversarial-review", "failure"), completedAt: "2026-12-30T18:20:00Z" },
+        skipped("adversarial-review", { completedAt: "2026-12-30T18:25:32Z" }),
+      ];
+      const deferral = { headSha: "head1", at, tickets: ["AI-1234"] };
+      expect(judge(items, { deferral, headSha: "head1" }).reasons).toEqual(["checks_pending"]);
+    });
+  });
+
   it("GivenAFailingRequiredCheck_WhenDecided_ThenFailedAndCiFailedSet", () => {
     const checks = {
       items: [check("check", "failure"), check("adversarial-review"), check("security-review")],

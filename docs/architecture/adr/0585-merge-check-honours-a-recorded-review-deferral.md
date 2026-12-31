@@ -1,6 +1,6 @@
 ---
 title: The merge check skips review runs that finished before a recorded deferral
-status: proposed (accepted when Andy merges AI-1235's PR)
+status: proposed (accepted when Andy merges AI-1235's PR), amended by 0705 (skipped review runs)
 date: 2026-12-25
 amends: 0481 (MCP merge_pr and the web Merge button now honour the deferral too)
 ---
