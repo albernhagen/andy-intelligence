@@ -37,7 +37,8 @@ import { isNewer, manifestBumps, versionNumbers } from "./unowned-prs-supersede"
  * A packages PR (`packages/` branch, AI-1435, ADR-0706) merges on its own only as the App opened
  * it: one commit, on package.json files and the lockfile alone, with dependency review and the
  * security review both finished and green rather than skipped or missing, and that review's
- * comment naming every added package as looked up (`packagesMergeMiss`).
+ * comment naming every added package as looked up (`packagesMergeMiss`). One that adds Go modules
+ * (AI-1474, ADR-0737) is always Andy's merge: nothing looks those modules up yet.
  *
  * An Improve PR (`improve/` branch, ADR-0535) never merges on its own, nor does a docs PR Autopilot
  * sent (AI-1415, ADR-0709).
@@ -57,6 +58,8 @@ const NPM_FILES = new Set([
   "npm-shrinkwrap.json",
   "yarn.lock",
 ]);
+/** AI-1474: the files a PR that adds Go modules changes. */
+const GO_FILES = new Set(["go.mod", "go.sum"]);
 const PASSED = new Set(["success", "neutral", "skipped"]);
 
 const basename = (path: string) => path.slice(path.lastIndexOf("/") + 1);
@@ -134,6 +137,9 @@ const PACKAGES_CHECKS = [
 function packagesMergeMiss({ commits, files, checks, review }: UnownedFacts): string | null {
   if (commits.items.length !== 1) return "a packages PR has more than its one commit";
   if (!files?.complete || files.items.length === 0) return "its changed files couldn't all be read";
+  if (files.items.some((f) => GO_FILES.has(basename(f.path)))) {
+    return "a PR that adds Go modules is always Andy's merge";
+  }
   const allowed = (f: ChangedPatch) =>
     !f.previousPath && (f.path === PACKAGES_LOCKFILE || basename(f.path) === "package.json");
   if (!files.items.every(allowed))

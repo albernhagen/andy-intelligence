@@ -1,6 +1,6 @@
 ---
 title: The platform adds the packages a build needs in its own PR, which merges by itself when clean
-status: proposed (AI-1435; accepted when its PR merges)
+status: proposed (AI-1435; accepted when its PR merges), amended by 0737 (Go modules too, always Andy's merge)
 date: 2026-12-30
 amends: 0285 (a build that needs a package no longer waits for Andy's PR), 0485 (what the App's PRs need to merge on their own)
 ---

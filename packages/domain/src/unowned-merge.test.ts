@@ -1,6 +1,7 @@
 import {
   InMemoryCodeHost,
   InMemoryWorkTracker,
+  MergeModeChoice,
   fakeOpenPrs,
   type ChangedPatch,
   type HeadCheck,
@@ -10,6 +11,7 @@ import {
   type PullRequestCommit,
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { mergeVerdict } from "./merge-verdict";
 import { TicketService } from "./tickets";
 import {
   DEPENDABOT_LOGIN,
@@ -233,6 +235,31 @@ describe("unownedMergeMiss", () => {
         "x/pnpm-lock.yaml",
       ]) {
         expect(judge({ files: files("package.json", path) })).toMatch(/files other than/);
+      }
+    });
+
+    it("GivenAPrThatAddsGoModules_WhenEverythingPassed_ThenItIsStillAndysMergeInEveryMode", () => {
+      // AI-1474 (ADR-0737).
+      const miss = judge({ files: files("svc/go.mod", "svc/go.sum") });
+      expect(miss).toMatch(/adds Go modules is always Andy's merge/);
+      for (const mode of MergeModeChoice.options) {
+        const verdict = mergeVerdict(
+          {
+            gateClean: true,
+            files: { items: [{ path: "svc/go.mod", previousPath: null }], complete: true },
+            labels: [],
+            upToDate: true,
+            conflicts: false,
+            openFindings: 0,
+            readyForReview: true,
+            mainChecks: { state: "passed", failing: [] },
+            headPassesMainRed: false,
+            outsideBotClass: miss !== null,
+          },
+          mode,
+        );
+        expect(verdict.verdict, mode).toBe("wait");
+        expect(verdict.reasons, mode).toContain("bot_merge_class");
       }
     });
   });

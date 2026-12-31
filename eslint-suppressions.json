@@ -796,7 +796,7 @@
   },
   "apps/web/src/pages/RunPage.tsx": {
     "@typescript-eslint/no-unnecessary-condition": {
-      "count": 2
+      "count": 1
     },
     "@typescript-eslint/no-unsafe-argument": {
       "count": 2

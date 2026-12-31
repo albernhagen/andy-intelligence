@@ -146,7 +146,7 @@ describe("a build that stopped for packages (AI-1435)", () => {
       "build",
       previousAttempt(failed({ step: "build", error })),
     );
-    expect(intro).toContain("They may be in package.json now");
+    expect(intro).toContain("They may be in package.json now, or in go.mod for Go modules");
   });
 });
 

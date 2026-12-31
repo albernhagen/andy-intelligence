@@ -236,7 +236,7 @@ describe("the executor workflow's packages job", () => {
     );
   });
 
-  it("GivenAReport_WhenItsPackagesAreRead_ThenTheOutputIsOneLineOfJson", () => {
+  it("GivenAReport_WhenItsPackagesAreRead_ThenEachOutputIsOneLineOfJson", () => {
     const dir = mkdtempSync(join(tmpdir(), "names-"));
     mkdirSync(join(dir, "platform"));
     symlinkSync(join(ROOT, "scripts"), join(dir, "platform/scripts"));
@@ -257,8 +257,8 @@ describe("the executor workflow's packages job", () => {
       read(json({ status: "succeeded", output }))
         .trim()
         .split("\n"),
-    ).toHaveLength(1);
-    expect(read("not json")).toBe("packages=[]\n");
+    ).toEqual([expect.stringMatching(/^packages=\[\{/), "go_modules=[]"]);
+    expect(read("not json")).toBe("packages=[]\ngo_modules=[]\n");
   });
 
   /** Runs the send step with a fake curl that records the body and answers `codes` in turn. */

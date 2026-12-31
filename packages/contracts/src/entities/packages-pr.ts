@@ -1,10 +1,12 @@
 import { z } from "zod";
 import { ProposedPullRequest } from "./code-host";
 import { PACKAGE_LIMITS, PackageName, PackageWorkspace } from "./packages";
+import { AddedGoModule, GO_MODULE_LIMITS, GoModuleFiles, GoModuleNeeds } from "./packages-go";
 
 /**
  * The packages PR (AI-1435, ADR-0706): when a build stops for npm packages its repo lacks, a
- * trusted job resolves them and the control plane opens one pull request that adds them.
+ * trusted job resolves them and the control plane opens one pull request that adds them. The same
+ * for the Go modules a build needs (AI-1474, `packages-go.ts`).
  */
 export const PACKAGES_PR_LIMITS = {
   /** Each named workspace's package.json, and the lockfile. */
@@ -68,9 +70,15 @@ const CommitSha = z.string().regex(/^[0-9a-f]{40}$/);
 /**
  * `POST /runs/{id}/packages`, from the executor before a stopped build's report: the files the
  * trusted job changed on default branch commit `baseSha`, or why it couldn't add the packages.
+ * AI-1474: `goFiles` add the Go modules in `goModules`; npm files and Go files never go together.
  */
 export const RunPackagesRequest = z.union([
   z.strictObject({ baseSha: CommitSha, files: PackagesFiles }),
+  z.strictObject({
+    baseSha: CommitSha,
+    goModules: GoModuleNeeds.min(1),
+    goFiles: GoModuleFiles,
+  }),
   z.strictObject({ error: z.string().trim().min(1).max(1000) }),
 ]);
 export type RunPackagesRequest = z.infer<typeof RunPackagesRequest>;
@@ -83,7 +91,8 @@ export type RunPackagesResponse = z.infer<typeof RunPackagesResponse>;
 export const PackagesProposal = z.strictObject({
   branch: z.string().regex(PACKAGES_BRANCH),
   baseSha: CommitSha,
-  files: PackagesFiles,
+  /** npm files, or (AI-1474) go.mod and go.sum files; never both. */
+  files: z.union([PackagesFiles, GoModuleFiles]),
   message: z.string().min(1).max(200),
   title: z.string().min(1).max(200),
   body: z.string().max(60_000),
@@ -107,6 +116,8 @@ export const PackagesRequest = z.object({
       /** The ticket that owns the PR (`App PR: ...`); the stopped ticket waits on it. */
       ticket: z.string().max(40),
       packages: z.array(AddedPackage).max(PACKAGE_LIMITS.maxPackages),
+      /** AI-1474: the Go modules the build named; the PR itself lists what they pull in. */
+      goModules: z.array(AddedGoModule).max(GO_MODULE_LIMITS.maxModules).default([]),
     })
     .nullable()
     .default(null),
@@ -117,4 +128,6 @@ export type PackagesRequest = z.infer<typeof PackagesRequest>;
 /** AI-1435: a build run's packages PR; null when it asked for none. */
 export const runPackagesFields = {
   packagesRequest: PackagesRequest.nullable().default(null),
+  /** AI-1474: the Go modules a build stopped for, as `neededPackages` holds the npm ones. */
+  neededGoModules: GoModuleNeeds.default([]),
 };
