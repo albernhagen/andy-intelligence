@@ -40,18 +40,18 @@ The setup path puts the brief and plan steps between 7a and 8: the brief is a PR
 ```sh
 # 1. Create the repo (a new one only), then onboard it: covers steps 4 to 7
 gh repo create <owner>/<name> --public
-npx -y github:albernhagen/andy-intelligence#v1.11.0 onboard <owner>/<name>
+npx -y github:albernhagen/andy-intelligence#v1.12.0 onboard <owner>/<name>
 
 # 4. Without onboard: merge the App's baseline PR, then the repo settings (your gh login; no checkout)
-npx -y github:albernhagen/andy-intelligence#v1.11.0 apply <owner>/<name> --dry-run
-npx -y github:albernhagen/andy-intelligence#v1.11.0 apply <owner>/<name>
-npx -y github:albernhagen/andy-intelligence#v1.11.0 check <owner>/<name>
+npx -y github:albernhagen/andy-intelligence#v1.12.0 apply <owner>/<name> --dry-run
+npx -y github:albernhagen/andy-intelligence#v1.12.0 apply <owner>/<name>
+npx -y github:albernhagen/andy-intelligence#v1.12.0 check <owner>/<name>
 
 # 4a. cloud-run only, in a clone of the repo: the guided deploy (project-env.md)
-npx -y github:albernhagen/andy-intelligence#v1.11.0 deploy
+npx -y github:albernhagen/andy-intelligence#v1.12.0 deploy
 
 # 6 and 7. Without onboard: the repo secret and the agent environment (asks for the token hidden)
-npx -y github:albernhagen/andy-intelligence#v1.11.0 token <owner>/<name>
+npx -y github:albernhagen/andy-intelligence#v1.12.0 token <owner>/<name>
 ```
 
 ## If it fails

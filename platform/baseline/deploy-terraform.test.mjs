@@ -291,6 +291,7 @@ describe("the Terraform steps", () => {
       "projects",
       "terraform-apply",
       "repo-variables",
+      "github-apply",
     ]);
   });
 
