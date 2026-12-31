@@ -425,8 +425,8 @@ export type TaskEvalConfiguration = z.infer<typeof TaskEvalConfiguration>;
 
 /**
  * AI-1193: one configuration's figures in a comparison, set when it ends. `passRate` is over the
- * cases that ran (not skipped); `costPerPassedUsd` is all its cases' cost over those passed (null
- * when none passed); `seconds` adds up its tasks' wall times.
+ * cases that ran; `skipped` counts those that never did (AI-1450); `costPerPassedUsd` is all its
+ * cases' cost over those passed (null when none passed); `seconds` adds up its tasks' wall times.
  */
 export const TaskEvalConfigurationScore = z.object({
   name: z.string().max(TASK_EVAL_LIMITS.configurationName),

@@ -114,6 +114,10 @@ export function endedCheck(run: TaskEvalRun, link: string | null, agent: boolean
   };
 }
 
+/** AI-1450: the cases that ran; one that never got an agent task counts in no pass rate. */
+export const casesThatRan = (cases: readonly TaskEvalRun["cases"][number][]) =>
+  cases.filter((c) => c.state === "passed" || (c.state === "failed" && c.runId !== null));
+
 /** AI-1142: the floor a run with no main run to compare with must clear: one case passed. */
 export const anyCasePassed = (run: Pick<TaskEvalRun, "cases">) =>
   run.cases.some((c) => c.state === "passed");
@@ -168,10 +172,12 @@ function scoreLines(run: TaskEvalRun): string[] {
   const v = run.verdict;
   if (!v) return [];
   const passed = run.cases.filter((c) => c.state === "passed").length;
+  const ran = casesThatRan(run.cases).length;
+  const unstarted = run.cases.length - ran;
   const cost =
     v.costPerCompletedUsd === null ? "none passed" : `${usd(v.costPerCompletedUsd)} at API prices`;
   const lines = [
-    `Pass rate: ${v.passRate}% (${passed} of ${run.cases.length} cases).`,
+    `Pass rate: ${v.passRate}% (${passed} of ${ran} cases).${unstarted > 0 ? ` ${unstarted} never started.` : ""}`,
     `Cost per passed case: ${cost}.`,
   ];
   if (v.baselineRunId !== null) {

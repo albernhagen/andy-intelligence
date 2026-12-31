@@ -166,9 +166,15 @@ export class TaskEvalService {
     }
   }
 
-  /** AI-1163: the weekly run on main (`startWeeklyRun`). */
+  /**
+   * AI-1163: the weekly run on main (`startWeeklyRun`). The hourly stall check asks, so it first
+   * settles ended cases and tries waiting ones again.
+   */
   async startWeekly(): Promise<WeeklyEvalOutcome> {
-    if (this.codeHost) await this.settleEndedCases();
+    if (this.codeHost) {
+      await this.settleEndedCases();
+      await this.startWaitingCases();
+    }
     return startWeeklyRun({
       store: this.store,
       codeHost: this.codeHost,
@@ -290,6 +296,15 @@ export class TaskEvalService {
     }
   }
 
+  /** AI-1450: tries again the runs with cases waiting and none running: no case end will. */
+  private async startWaitingCases(): Promise<void> {
+    for (const run of await this.store.listRecent(TASK_EVAL_LIMITS.listed)) {
+      const states = run.cases.map((c) => c.state);
+      if (run.status !== "running" || states.includes("running")) continue;
+      if (states.includes("waiting")) await this.advanceLatest(run.id);
+    }
+  }
+
   /** An eval task ended (reported, or ended by the watchdog): records it, then the next case. */
   async ended(task: Run): Promise<void> {
     const ref = task.evalCase;
@@ -354,20 +369,22 @@ export class TaskEvalService {
 
   /**
    * AI-1154 (ADR-0482): starts every waiting case at once, or ends the run when none is waiting
-   * or running. A case that can't start fails with the reason, except at an agent-task cap while
-   * another case runs: it stays waiting and starts when a case ends. At the quota reserve the rest
-   * are skipped. A case is claimed (running, no task yet) in the run record before its task
-   * starts, so two case ends racing can't start one waiting case twice: the losing write conflicts
-   * and its caller reads the run again.
+   * or running. A case that can't start fails with the reason, except at an agent-task cap
+   * (AI-1450): it stays waiting, the cases after it are still tried, and it is tried again when a
+   * case ends, or hourly when none runs. At the quota reserve the rest are skipped. A case is
+   * claimed (running, no task yet) in the run record before its task starts, so two case ends
+   * racing can't start one waiting case twice: the losing write conflicts and its caller reads
+   * the run again.
    */
   private async advance(run: TaskEvalRun): Promise<TaskEvalRun> {
     let current = run;
+    const held = new Set<number>(); // AI-1450: waiting cases a full cap refused in this pass
     for (;;) {
       if (current.status !== "running") return current;
-      const i = current.cases.findIndex((c) => c.state === "waiting");
+      const i = current.cases.findIndex((c, j) => c.state === "waiting" && !held.has(j));
       const next = current.cases[i];
-      const running = current.cases.some((c) => c.state === "running");
-      if (!next && running) return current;
+      const open = current.cases.some((c) => c.state === "running" || c.state === "waiting");
+      if (!next && open) return current;
       if (!next) return this.endRun(current);
       if (await this.atQuotaReserve()) {
         // AI-1154: the cases not started are skipped; the run ends once the running ones end.
@@ -422,12 +439,12 @@ export class TaskEvalService {
           }).catch(() => undefined);
           throw err;
         }
-        // A full cap while a started case runs (a claim holds no slot): wait for a case to end.
-        if (
-          err.code === "run_limit" &&
-          current.cases.some((c, j) => j !== i && c.state === "running" && c.runId)
-        ) {
-          return writeCase(this.store, (r) => this.stamp(r), current.id, i, { state: "waiting" });
+        if (err.code === "run_limit") {
+          held.add(i);
+          current = await writeCase(this.store, (r) => this.stamp(r), current.id, i, {
+            state: "waiting",
+          });
+          continue;
         }
         patch = {
           state: "failed",
