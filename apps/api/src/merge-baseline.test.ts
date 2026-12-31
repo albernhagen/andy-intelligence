@@ -4,10 +4,12 @@ import {
   BaselineConfig,
   InMemoryBaselineConfigStore,
   InMemoryCodeHost,
+  InMemoryMergeQueueStore,
   InMemoryWorkTracker,
   fakeOpenPrs,
   fakeRefFiles,
 } from "@andy/contracts";
+import { MergeQueue } from "@andy/domain";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BaselineDriftService } from "./github/baseline-drift";
 import { BASELINE_SOURCE } from "./github/registration";
@@ -361,8 +363,9 @@ describe("ReleaseMatcher (AI-1432)", () => {
         expect(await judging).not.toBeNull();
         expect(body()).not.toContain("the release.**");
         finish();
-        await vi.advanceTimersByTimeAsync(0);
-        expect(body()).toContain(MATCHES);
+        // The fake host hashes files off the main thread, which no fake timer waits for.
+        vi.useRealTimers();
+        await vi.waitFor(() => expect(body()).toContain(MATCHES));
       } finally {
         vi.useRealTimers();
       }
@@ -452,14 +455,124 @@ describe("ReleaseMatcher (AI-1432)", () => {
         listed: fakeOpenPrs(host).get(TARGET)!.items[0]!,
         commits: pr.commits,
       };
-      matcher.start(at);
-      const waiting = matcher.say(TARGET, pr.pullRequest, false);
+      const clean = { state: "merge", by: null, mode: "all-clean", owned: false } as const;
+      matcher.saw(at);
+      const waiting = matcher.say(TARGET, pr.pullRequest, { ...clean, state: "failed" });
       // Judged again before the first check finished: the queue may merge it now.
-      matcher.start(at);
-      await matcher.say(TARGET, pr.pullRequest, true);
+      matcher.saw(at);
+      await matcher.say(TARGET, pr.pullRequest, clean);
       await waiting;
       expect(body()).not.toContain("the release.**");
-      await matcher.say(TARGET, pr.pullRequest, false);
+      await matcher.say(TARGET, pr.pullRequest, null);
+      expect(body()).toContain(MATCHES);
+    });
+
+    /** The files' read hangs, as when Cloud Run stops the CPU, for the first `times` checks. */
+    function stall(times: number) {
+      const { listTree } = host;
+      return vi.spyOn(host, "listTree").mockImplementation((...args) => {
+        if (times-- > 0) return new Promise(() => undefined);
+        return listTree.apply(host, args);
+      });
+    }
+    /** Long enough for a check that isn't stalled, on a busy machine too. */
+    const DEADLINE_MS = 300;
+    const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+    it("GivenTheDeadlinePassesBetweenTwoJudgements_WhenThePrMerges_ThenItMatches", async () => {
+      const pr = await openOwnMergePr();
+      const m = merger();
+      m.releases = new ReleaseMatcher(host, configs, () => now, DEADLINE_MS);
+      const tree = stall(1);
+      pr.checks.items = [...reviews, { ...ci!, status: "in_progress", conclusion: null }];
+      await m.judge(projectId, TARGET, 7);
+      expect(tree).not.toHaveBeenCalled(); // Nothing is left running after the judgement.
+      await pause(DEADLINE_MS + 50);
+      pr.checks.items = [ci!, ...reviews];
+      expect(await m.autoOffer(await project(), TARGET, 7)).toBe("merged");
+      expect(body()).toContain(MATCHES);
+      expect(body()).not.toContain(NO_MATCH);
+    });
+
+    it("GivenACheckThatStalledWhileItsPrWasRed_WhenThePrMerges_ThenItIsCheckedAgain", async () => {
+      const pr = await openOwnMergePr();
+      const m = merger();
+      m.releases = new ReleaseMatcher(host, configs, () => now, DEADLINE_MS);
+      stall(2);
+      pr.checks.items = [...reviews, { ...ci!, conclusion: "failure" }];
+      await m.judge(projectId, TARGET, 7);
+      expect(body()).toContain(NO_MATCH);
+      pr.checks.items = [ci!, ...reviews];
+      expect(await m.autoOffer(await project(), TARGET, 7)).toBe("merged");
+      expect(body()).toContain(MATCHES);
+    });
+
+    it("GivenAMergeGitHubRefuses_WhenOffered_ThenTheResultIsWrittenAfterTheRefusal", async () => {
+      await openOwnMergePr();
+      const merge = vi.spyOn(host, "mergePullRequest").mockRejectedValue(new Error("HTTP 405"));
+      const edit = vi.spyOn(host, "editPullRequestBody");
+      const m = merger();
+      expect(await m.autoOffer(await project(), TARGET, 7)).toBe("dropped");
+      expect(edit).toHaveBeenCalledTimes(1);
+      expect(merge.mock.invocationCallOrder[0]).toBeLessThan(edit.mock.invocationCallOrder[0]!);
+      expect(body()).toContain(MATCHES);
+      // Offered and refused again: nothing new to say, so no check is re-run.
+      expect(await m.autoOffer(await project(), TARGET, 7)).toBe("dropped");
+      expect(edit).toHaveBeenCalledTimes(1);
+    });
+
+    it("GivenAMergeRefusedForAConflict_WhenTheQueueSyncsIt_ThenNothingIsWritten", async () => {
+      await openOwnMergePr();
+      vi.spyOn(host, "mergePullRequest").mockImplementation(async () => {
+        host.conflictsWithDefault.add(HEAD);
+        throw new Error("HTTP 405");
+      });
+      expect(await merger().autoOffer(await project(), TARGET, 7)).toBe("queued");
+      expect(host.branchUpdates).toHaveLength(1);
+      expect(body()).not.toContain("the release.**");
+    });
+
+    it("GivenAPrPendingAnHourAfterItOpened_WhenJudged_ThenItIsWritten", async () => {
+      const pr = await openOwnMergePr();
+      const m = merger();
+      pr.checks.items = [...reviews, { ...ci!, status: "in_progress", conclusion: null }];
+      now = new Date("2026-12-20T11:00:00.000Z");
+      await m.judge(projectId, TARGET, 7);
+      expect(body()).not.toContain("the release.**");
+      now = new Date("2026-12-20T11:01:00.000Z");
+      await m.judge(projectId, TARGET, 7);
+      expect(body()).toContain(MATCHES);
+    });
+
+    it("GivenAPrOpenForHours_WhenItIsClean_ThenItIsStillWrittenOnlyAfterTheMerge", async () => {
+      await openOwnMergePr();
+      now = new Date("2026-12-20T15:00:00.000Z");
+      const merge = vi.spyOn(host, "mergePullRequest");
+      const edit = vi.spyOn(host, "editPullRequestBody");
+      expect(await merger().autoOffer(await project(), TARGET, 7)).toBe("merged");
+      expect(edit).toHaveBeenCalledTimes(1);
+      expect(merge.mock.invocationCallOrder[0]).toBeLessThan(edit.mock.invocationCallOrder[0]!);
+    });
+
+    it("GivenAQueuedPrThatStaysPending_WhenAnotherInstanceDropsIt_ThenItIsWritten", async () => {
+      const pr = await openOwnMergePr();
+      const store = new InMemoryMergeQueueStore();
+      const instance = () => {
+        const queue = new MergeQueue(store, host, () => now);
+        const m = new PullRequestMerger(tracker, host, null, () => now, queue);
+        m.releases = new ReleaseMatcher(host, configs, () => now);
+        return { m, queue };
+      };
+      // It conflicts, so the queue asks for an update from main that never comes.
+      host.conflictsWithDefault.add(HEAD);
+      vi.spyOn(host, "updateBranch").mockResolvedValue("updated");
+      expect(await instance().m.autoOffer(await project(), TARGET, 7)).toBe("queued");
+      expect(body()).not.toContain("the release.**");
+      host.conflictsWithDefault.delete(HEAD);
+      pr.checks.items = [...reviews, { ...ci!, status: "in_progress", conclusion: null }];
+      now = new Date("2026-12-20T11:30:00.000Z");
+      const dropped = await instance().queue.advance(TARGET);
+      expect(dropped).toMatchObject([{ number: 7, outcome: "dropped" }]);
       expect(body()).toContain(MATCHES);
     });
   });

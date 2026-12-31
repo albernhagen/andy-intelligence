@@ -33,7 +33,7 @@ import {
   queueTicketFacts,
 } from "@andy/domain";
 import { FixedWindowLimiter } from "./mcp/rate-limit";
-import { baselineHold, mayMergeNext, type Asker, type ReleaseMatcher } from "./merge-baseline";
+import { baselineHold, withReleaseCheck, type Asker, type ReleaseMatcher } from "./merge-baseline";
 import { deferralOf } from "./merge-deferral";
 import type { MergePrResult } from "./merge-result";
 import { judgedTicketOf, mergeRecord, modeOf, recordedTicketOf } from "./merge-record";
@@ -160,13 +160,13 @@ export class PullRequestMerger {
     queue: MergeQueue | null = null,
   ) {
     this.queue = queue ?? (host ? new MergeQueue(new InMemoryMergeQueueStore(), host, now) : null);
-    this.queue?.register("merge_pr", {
+    const judge = withReleaseCheck(() => this.releases, {
       judge: (repo, entry) => this.judgeQueued(repo, entry),
       merge: (repo, entry, headSha) => this.mergeQueued(repo, entry, headSha),
       requestSync: (repo, entry, headSha) => this.syncQueued(repo, entry, headSha),
-      needsYou: (repo, entry, reason, flag, note) =>
-        this.queueNeedsYou(repo, entry, reason, flag, note),
+      needsYou: (...drop) => this.queueNeedsYou(...drop),
     });
+    this.queue?.register("merge_pr", judge);
   }
 
   /** AI-1235: wires the build runs in, once at startup; returns this merger. */
@@ -506,7 +506,7 @@ export class PullRequestMerger {
     const allGateReasons = [...gateReasons, ...fork];
     const state = queueStateOf(verdict, allGateReasons);
     // AI-1432: an edited description re-runs a required check, so not while the queue may merge it.
-    await this.releases?.say(repo, pr, mayMergeNext({ state, by, mode, owned: owner !== null }));
+    await this.releases?.say(repo, pr, { state, by, mode, owned: owner !== null });
     const result: MergePrResult = {
       repo,
       number: pr.number,
@@ -634,7 +634,6 @@ export class PullRequestMerger {
       const mergeSha = await this.host!.mergePullRequest(repo, pr.number, headSha);
       log("INFO", "merge_pr merged", { ...base, mode, mergeSha });
       await this.record(ticket, actor, mergeRecord(pr, mode, actor, entry.approval === "owner"));
-      await this.releases?.say(repo, pr, false); // AI-1432: merged, so a re-run check holds nothing.
       return { merged: true, sha: mergeSha };
     } catch (err) {
       // `record` never throws, so only a refused merge lands here: it spends no daily-cap slot.
