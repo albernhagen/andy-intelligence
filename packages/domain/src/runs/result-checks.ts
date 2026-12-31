@@ -12,7 +12,8 @@ import {
 } from "@andy/contracts";
 import type { RunResult } from "./shared";
 import { mergedPrSentence } from "../conflict-source";
-import { NOT_PUSHED, TEXT_ONLY_PREFIX } from "../fix-no-push";
+import { CHECKS_FAILED, NOT_PUSHED, TEXT_ONLY_PREFIX } from "../fix-no-push";
+import { testFilesIn } from "../main-fixed-checks";
 
 /** Up to five schema issues, one line. */
 export function issuesOf(error: {
@@ -22,6 +23,13 @@ export function issuesOf(error: {
     .slice(0, 5)
     .map((i) => `${i.path.join(".") || "result"}: ${i.message}`)
     .join("; ");
+}
+
+/** AI-1529: the test files the task's failed checks named, from its reason and their output. */
+function failedFilesOf(out: { reason: string; verification: Run["verification"] }) {
+  const outputs = out.verification.filter((c) => !c.passed).map((c) => c.output);
+  const failedFiles = testFilesIn([out.reason, ...outputs]);
+  return failedFiles.length > 0 ? { failedFiles } : {};
 }
 
 /**
@@ -57,6 +65,7 @@ export function checkSync(
     outcome: out.outcome,
     conflictFiles: out.conflictFiles,
     reason: out.reason.trim() || null,
+    ...(out.outcome === "checks_failed" ? failedFilesOf(out) : {}),
   };
   if (out.outcome !== "synced") return { record, summary: out.summary, error: null };
   const pushed =
@@ -115,7 +124,12 @@ export function checkFix(
     }
     return { record, summary: out.summary, error: null };
   }
-  if (out.outcome !== "fixed") return { record, summary: out.summary, error: null };
+  if (out.outcome !== "fixed") {
+    // AI-1529: stopped by failing checks, the executor's or its own; not by its own decision.
+    const failing = CHECKS_FAILED.test(out.reason) || out.verification.some((c) => !c.passed);
+    const stopped = failing ? { ...record, ...failedFilesOf(out) } : record;
+    return { record: stopped, summary: out.summary, error: null };
+  }
   const pushed =
     result.branch === base.branch && /^[0-9a-f]{40}$/.test(result.headSha ?? "")
       ? result.headSha!
@@ -148,9 +162,15 @@ export function fixComment(
     return `Answered the review findings on ${pr} in a comment; nothing was pushed. The failed reviews run again on this head to read the answers.${detail}`;
   }
   if (status === "succeeded" && fixed.outcome === "not_fixed") {
-    return `Needs you: the fix task couldn't fix ${checks} on ${pr}.${fixed.reason ? ` ${fixed.reason}` : ""} Nothing was pushed; no fix task runs on this head again.${detail}`;
+    return `Needs you: the fix task couldn't fix ${checks} on ${pr}.${fixed.reason ? ` ${fixed.reason}` : ""} Nothing was pushed; no fix task runs on this head again${fixMayFollowMain(fixed)}.${detail}`;
   }
   return `Needs you: the fix task for ${checks} on ${pr} failed.${error ? ` ${error}` : ""} Nothing was pushed (${run.id}).${detail}`;
+}
+
+/** AI-1529: when one more fix task may still come, for a comment that says none will. */
+function fixMayFollowMain(fixed: FixRunRecord): string {
+  if (!fixed.failedFiles) return "";
+  return ", unless it is the first one there and a later merge to main changes a test file the checks failed in that this PR doesn't change: main is then merged in and one more may run";
 }
 
 /** The tooling files a run reported, capped and cleaned (the publish job's list). */
@@ -183,7 +203,7 @@ export function syncComment(
       return `${pr} already contained main; the update-from-main task did nothing.`;
     case "conflict_unresolved":
     case "checks_failed":
-      return `Needs you: the update-from-main task couldn't bring ${pr} up to date with main (${synced.outcome === "conflict_unresolved" ? "a conflict it couldn't resolve" : "the project's checks failed after the merge"})${files ? `. Files: ${files}${more}` : ""}.${mergedPrSentence(synced.mergedPr)}${synced.reason ? ` ${synced.reason}` : ""} Nothing was pushed. A stopped head gets one more update from main after 24 hours if it still conflicts, and never more. Merge main into the branch by hand (runbook agent-runs.md).${detail}`;
+      return `Needs you: the update-from-main task couldn't bring ${pr} up to date with main (${synced.outcome === "conflict_unresolved" ? "a conflict it couldn't resolve" : "the project's checks failed after the merge"})${files ? `. Files: ${files}${more}` : ""}.${mergedPrSentence(synced.mergedPr)}${synced.reason ? ` ${synced.reason}` : ""} Nothing was pushed. A stopped head gets one more update from main after 24 hours if it still conflicts${synced.failedFiles ? ", or as soon as a later merge to main changes a test file the checks failed in" : ""}, and never more. Merge main into the branch by hand (runbook agent-runs.md).${detail}`;
     default:
       return `The update-from-main task of ${pr} failed.${error ? ` ${error}` : ""} Nothing was pushed (${run.id}).${detail}`;
   }

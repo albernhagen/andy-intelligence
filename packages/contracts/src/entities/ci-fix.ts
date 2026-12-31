@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ResultBlockers } from "./blockers";
 import { Timestamp } from "./common";
+import { stoppedChecksFields } from "./sync";
 
 /**
  * Fix runs (AI-443, ADR-0178): when a required CI check fails on an open agent PR, one short run
@@ -161,6 +162,12 @@ export const FixRunRecord = z.object({
   noPush: FixNoPush.nullable().optional(),
   /** AI-1391: the fix run on this head that pushed nothing, when this run is its one retry. */
   afterNoPush: z.string().min(1).max(64).nullable().optional(),
+  ...stoppedChecksFields,
+  /**
+   * AI-1529 (ADR-0765): when its PR got main merged in after main changed the tests that stopped
+   * this run. The run then uses none of the PR's fix runs, and the next fix run is its one retry.
+   */
+  mainRetryAt: Timestamp.nullable().optional(),
 });
 export type FixRunRecord = z.infer<typeof FixRunRecord>;
 

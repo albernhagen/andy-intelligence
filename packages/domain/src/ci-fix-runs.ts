@@ -5,14 +5,12 @@ import {
   type CodeHost,
   type FixWaitReason,
   type HeadCheck,
-  type Listing,
   type NewTicket,
   type PrFixState,
   type Project,
   type PullRequest,
   type QuotaLevel,
   type QuotaStore,
-  type RequiredCheck,
   type Run,
   type RunStore,
   type Stage,
@@ -25,23 +23,17 @@ import { isInFlight } from "./dispatch-caps";
 import { mayFix } from "./fix-may-start";
 import { fixRetryWanted, platformHealedFor } from "./platform-stops";
 import { noPushHeldUntil, noPushRetryWanted } from "./fix-no-push";
-import { REVIEW_CHECKS } from "./gate";
 import { syncFixQuotaLevel } from "./route-fallback";
 import type { RunService } from "./runs";
 import { DomainError } from "./tickets";
 import { isSessionPr, linkedSessionPrs } from "./sync-runs";
 import { flagFixCap, type CapListeners } from "./fix-cap-flag";
-import {
-  fixCapNote,
-  fixCapUse,
-  fixRunsOf,
-  isReviewFix,
-  type FixCapNoteInput,
-} from "./fix-cap-note";
+import { fixCapNote, fixCapUse, fixRunsOf, type FixCapNoteInput } from "./fix-cap-note";
 import { urgentFirst } from "./urgent";
 import { previewFailureLine, previewFailureOn } from "./preview-gate";
-import { failedCheckOf, judgedScans, type HeadRefusal } from "./code-scanning";
-import { missingRequiredChecks } from "./missing-checks";
+import { failedCheckOf } from "./code-scanning";
+import { failedRequiredChecks } from "./failed-required-checks";
+import { mainRetryDue, mainRetryOf, mergeFixedMain } from "./main-fixed-checks";
 import { settleMissing } from "./missing-check-flag";
 import { deferLeftovers, type DeferralLook as Look } from "./review-deferral-filer";
 import { REVIEW_MARKERS, findingsLine, reviewHasFindings } from "./review-comments";
@@ -80,6 +72,10 @@ import type { FailedCheck, ReviewFindings } from "./review-comments";
  * After GitHub's API limit it waits an hour; on a PR that moved on, the new head's checks decide.
  * AI-1449 (ADR-0725): a fix the platform failed gets the same one retry once its platform fix closed.
  *
+ * AI-1529 (ADR-0765): a fix its failing tests stopped gets main merged into its PR once a later
+ * merge to main changes such a test file (`main-fixed-checks.ts`); if the new head's checks still
+ * fail, one more fix starts there. The stopped fix then isn't counted in the cap.
+ *
  * AI-1226 (ADR-0560): the sweep also looks at a ticket's linked session PR (`linkedSessionPrs`)
  * and starts a fix there once its checks have stayed red on one head for `SESSION_FIX_AFTER_MS`.
  */
@@ -102,53 +98,6 @@ export const SESSION_FIX_AFTER_MS = 2 * 60 * 60_000;
 
 /** Stages with an open agent PR: in review, or back in progress for rework. */
 const PR_STAGES = new Set<Stage>(["ready_for_review", "in_progress"]);
-/** Conclusions a fix can do something about; a cancelled or stale check is rerun, not fixed. */
-const FAILED = new Set(["failure", "timed_out"]);
-
-/**
- * The required CI checks that failed on a head, once all of them have finished, and the review
- * checks that failed (AI-831). `settled` is false while a required CI check is missing or still
- * running, or a review check is still running: more results are coming, and one run should see
- * every failure. A review check that isn't on the head at all is left out, so a repo without
- * review workflows still gets CI fixes. A check of the right name from a reporter the branch
- * rules don't trust is ignored, as the gate does. AI-994: given `now`, an unsettled head also names
- * the required CI checks that never reported while the rest finished (`missing`). AI-1484: a code
- * scanning tool whose alerts block the merge failed, though its run passed (`judgedScans`).
- */
-export function failedRequiredChecks(
-  required: readonly RequiredCheck[],
-  checks: Listing<HeadCheck>,
-  now?: Date,
-  refusal?: HeadRefusal,
-): { settled: boolean; failed: HeadCheck[]; reviewFailed: HeadCheck[]; missing: string[] } {
-  const judged = judgedScans(required, checks.items, refusal);
-  const wanted = judged.required.filter((r) => !REVIEW_CHECKS.includes(r.name));
-  const missing = missingRequiredChecks(wanted, checks, now);
-  const none = { settled: false, failed: [], reviewFailed: [], missing };
-  if (!checks.complete || wanted.length === 0) return none;
-  const reporter = required.find((r) => r.sourceId !== null)?.sourceId ?? null;
-  const from = (want: RequiredCheck) =>
-    judged.checks.filter(
-      (c) => c.name === want.name && (want.sourceId === null || c.sourceId === want.sourceId),
-    );
-  const failed: HeadCheck[] = [];
-  for (const want of wanted) {
-    const found = from(want);
-    if (found.length === 0 || found.some((c) => c.status !== "completed")) return none;
-    const bad = found.find((c) => FAILED.has(c.conclusion ?? ""));
-    if (bad) failed.push(bad);
-  }
-  const reviewFailed: HeadCheck[] = [];
-  for (const name of REVIEW_CHECKS) {
-    const sourceId = required.find((r) => r.name === name)?.sourceId ?? reporter;
-    const found = from({ name, sourceId });
-    if (found.some((c) => c.status !== "completed")) return none;
-    const bad = found.find((c) => FAILED.has(c.conclusion ?? ""));
-    if (bad) reviewFailed.push(bad);
-  }
-  return { settled: true, failed, reviewFailed, missing: [] };
-}
-
 /**
  * AI-1226: whether every failed check finished at least `SESSION_FIX_AFTER_MS` before `now`.
  * False when none did or a finish time is unknown: a preview failure alone has none.
@@ -177,6 +126,9 @@ type Host = Pick<
   | "reviewComment"
   | "rerunCheck"
   | "markReviewDeferred"
+  | "listCommitsBetween"
+  | "listChangedFiles"
+  | "updateBranch"
 >;
 
 export class CiFixRuns {
@@ -280,6 +232,31 @@ export class CiFixRuns {
     } catch (err) {
       log("ERROR", "fix dispatch failed", { projectId, error: String(err) });
       return null;
+    }
+  }
+
+  /**
+   * AI-1529: main moved. Looks at the agent PRs whose last fix task failing tests stopped, at most
+   * `MAX_FIX_PRS_PER_TICK`; the hourly sweep looks at the rest and at session PRs. Never throws.
+   */
+  async mainMoved(projectId: string): Promise<void> {
+    try {
+      const project = await this.tracker.getProject(projectId);
+      const repo = project?.repos[0];
+      if (!this.host || !project || !repo) return;
+      const agent = await agentPrRuns(this.tracker, this.runStore, project, PR_STAGES);
+      const stopped = agent.filter(({ run, runs }) => {
+        const fixes = fixRunsOf(runs, run.id);
+        return mainRetryOf(fixes, fixes[0]?.fixRun?.headSha ?? "") !== null;
+      });
+      const first = urgentFirst(stopped, (s) => s.ticket).slice(0, MAX_FIX_PRS_PER_TICK);
+      for (const { run, ticket } of first) {
+        const number = prNumberOf(run);
+        const pr = number ? await this.host.getPullRequest(repo, number) : null;
+        if (pr) await this.consider(project, repo, pr, run, ticket);
+      }
+    } catch (err) {
+      log("ERROR", "stopped fixes not looked at", { projectId, error: String(err) });
     }
   }
 
@@ -462,6 +439,19 @@ export class CiFixRuns {
     const retry =
       noPush !== null ||
       (platformStop !== null && (await platformHealedFor(this.runStore, platformStop, now)));
+    // AI-1529: main fixed the tests that stopped it: its one retry runs with main merged in.
+    const due = await mainRetryDue(host, repo, pr, fixes);
+    if (due) {
+      const verdict = await this.mayStart(project, ticketRuns);
+      if (verdict !== "start") {
+        await this.wait(run, ticket, state, pr.headSha, verdict);
+        return null;
+      }
+      const { tracker, runStore } = this;
+      const deps = { host, tracker, runStore, now: this.now };
+      await mergeFixedMain(deps, { repo, pr, ticket, ...due });
+      return clear();
+    }
     if (onHead && !retry) {
       if (!run) return null;
       if (onHead.fixRun?.outcome === "answered" && reviewFailed.length > 0) {
@@ -516,13 +506,7 @@ export class CiFixRuns {
       await this.wait(run, ticket, state, pr.headSha, "github_limit");
       return null;
     }
-    // The caller's project may be a cached copy: pause and Builds are read fresh before a start.
-    const fresh = (await this.tracker.getProject(project.id)) ?? project;
-    const verdict = mayFix(fresh, {
-      globalActive: (await this.runs.activeCounts(project.id)).global,
-      quotaLevel: await this.quotaLevel(project.id),
-      ticketBusy: ticketRuns.some((r) => isInFlight(r, now)),
-    });
+    const verdict = await this.mayStart(project, ticketRuns);
     if (verdict !== "start") {
       await this.wait(run, ticket, state, pr.headSha, verdict);
       return null;
@@ -570,6 +554,18 @@ export class CiFixRuns {
       await this.wait(run, ticket, state, pr.headSha, reason);
       return null;
     }
+  }
+
+  /** Whether the caps let a fix start now (`mayFix`), or why it waits. */
+  private async mayStart(project: Project, ticketRuns: readonly Run[]) {
+    // The caller's project may be a cached copy: pause and Builds are read fresh before a start.
+    const fresh = (await this.tracker.getProject(project.id)) ?? project;
+    const now = this.now();
+    return mayFix(fresh, {
+      globalActive: (await this.runs.activeCounts(project.id)).global,
+      quotaLevel: await this.quotaLevel(project.id),
+      ticketBusy: ticketRuns.some((r) => isInFlight(r, now)),
+    });
   }
 
   /** Records why the PR's fix waits (once per change). */
@@ -677,7 +673,7 @@ export class CiFixRuns {
         await this.runStore.listForTicket(ticket.projectId, ticket.id),
         run.id,
       );
-      if (fixes.filter(isReviewFix).length < MAX_REVIEW_FIX_RUNS_PER_PR) return "";
+      if (fixCapUse(fixes, true).used < MAX_REVIEW_FIX_RUNS_PER_PR) return "";
     }
     return deferLeftovers({
       ...this.deferrals,

@@ -33,7 +33,7 @@ const TEXT_ONLY = new RegExp(
   `^(The agent reported the checks fixed but changed no file|${TEXT_ONLY_PREFIX})`,
 );
 /** There was a change, and the executor didn't push it: the project's checks failed on it. */
-const CHECKS_FAILED = /^The executor ran the project's checks after the agent/;
+export const CHECKS_FAILED = /^The executor ran the project's checks after the agent/;
 /** There was a change, but the agent said it only answered. */
 const ANSWERED_WITH_CHANGE =
   /^The agent said it only answered the review findings but changed files/;

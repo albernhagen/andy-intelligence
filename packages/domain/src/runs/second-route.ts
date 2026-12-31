@@ -89,7 +89,9 @@ function fixSpent(fixes: readonly Run[], headSha: string): string | null {
   if (fixes.some((f) => f.fixRun?.headSha === headSha)) {
     return " A fix task already ran on this head.";
   }
-  if (fixes.filter((f) => !isReviewFix(f)).length >= MAX_FIX_RUNS_PER_PR) {
+  if (
+    fixes.filter((f) => !isReviewFix(f) && !f.fixRun?.mainRetryAt).length >= MAX_FIX_RUNS_PER_PR
+  ) {
     return ` No fix task started: the PR's ${MAX_FIX_RUNS_PER_PR} fix tasks are used up.`;
   }
   return null;

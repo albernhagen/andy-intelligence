@@ -64,14 +64,16 @@ export function isReviewFix(run: Run): boolean {
 /**
  * How many of the PR's fix tasks (`fixes`, newest first) count against its cap, and the cap: CI
  * fixes and review-only fixes have their own. A head's first platform stop did no work on the PR,
- * so it uses none (AI-1394).
+ * so it uses none (AI-1394); nor does one retried after main fixed its tests (AI-1529).
  */
 export function fixCapUse(
   fixes: readonly Run[],
   reviewOnly: boolean,
 ): { used: number; cap: number } {
   return {
-    used: fixes.filter((f) => !freePlatformStop(f, fixes) && isReviewFix(f) === reviewOnly).length,
+    used: fixes.filter(
+      (f) => !freePlatformStop(f, fixes) && !f.fixRun?.mainRetryAt && isReviewFix(f) === reviewOnly,
+    ).length,
     cap: reviewOnly ? MAX_REVIEW_FIX_RUNS_PER_PR : MAX_FIX_RUNS_PER_PR,
   };
 }

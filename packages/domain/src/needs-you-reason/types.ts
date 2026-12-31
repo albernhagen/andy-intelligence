@@ -80,8 +80,8 @@ export interface NeedsYouLink {
  * question's recommendation, when held questions are all a not_ready ticket misses (AI-1000, MCP
  * `accept_assumption`). `fresh_build`: close a `fix_cap` ticket's PR and start one fresh build from
  * main with the failed checks' log ends (AI-866, MCP `build` with `fresh`). `update_start`: start one
- * more update-from-main task on a `sync_cap` ticket's PR, past the daily cap (AI-658, MCP `build`
- * with `updateFromMain`). `restore_tolerance`: set back a `tolerance_lowered` row's Tolerance and
+ * more update-from-main task on the PR of a `sync_cap` ticket, past the daily cap (AI-658), or of a
+ * `sync_stopped` one, within it (AI-1529; MCP `build` with `updateFromMain`). `restore_tolerance`: set back a `tolerance_lowered` row's Tolerance and
  * move its ticket to Done (AI-1069; MCP: `set_setting` the Tolerance, then `move_ticket`).
  */
 export type NeedsYouAction =
