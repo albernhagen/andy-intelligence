@@ -114,6 +114,8 @@ describe.skipIf(!hasGo)("adding them with Go", () => {
   const proxy = mkdtempSync(join(tmpdir(), "go-proxy-"));
   /** The job's own settings, with a local proxy and no checksum database for made-up modules. */
   const env = {
+    // Go builds in TMPDIR; without it, in /tmp, which the build sandbox write-denies (AI-1490).
+    TMPDIR: tmpdir(),
     ...downloadEnv({ ...process.env, HOME: proxy, GOMODCACHE: join(proxy, "cache") }),
     GOPROXY: `file://${proxy}`,
     GOSUMDB: "off",
