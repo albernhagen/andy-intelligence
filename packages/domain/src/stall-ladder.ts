@@ -94,6 +94,8 @@ export interface StallLadderDeps {
   fixer: Pick<CiFixRuns, "fixStalled">;
   freshBuilds: Pick<FreshBuilds, "request">;
   leases: Pick<FileLeases, "release">;
+  /** AI-1502: whether quota holds new builds; a red PR then stays open until one can start. */
+  buildsHeld?: (projectId: string) => Promise<boolean>;
   now: () => Date;
 }
 
@@ -264,12 +266,21 @@ export class StallLadder {
     for (;;) {
       const step = LADDER_STEPS[current?.rungs.length ?? 0];
       if (!step || (spends(step) && room() <= 0)) return out;
+      // Left unclaimed, so a later pass runs it once builds start again.
+      if (step === "fresh_build" && (await this.rebuildHeld(t))) return out;
       const { result, next } = await this.once(t, current, step);
       if (result) out.push({ ticket: t.stall.ticketKey, step, ...result });
       // Taken elsewhere, the stall closed, or something started: this stall's turn ends.
       if (!result || !next || result.outcome === "started") return out;
       current = next;
     }
+  }
+
+  /** Whether the PR would be closed for a fresh build that the 90% quota stop holds (AI-1502). */
+  private async rebuildHeld({ project, stall, failed }: Target): Promise<boolean> {
+    if (failed.length === 0 || !(await this.deps.buildsHeld?.(project.id))) return false;
+    log("INFO", "stall ladder waits for quota", { projectId: project.id, ticket: stall.ticketKey });
+    return true;
   }
 
   /**

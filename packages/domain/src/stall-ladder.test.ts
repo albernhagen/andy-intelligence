@@ -45,6 +45,7 @@ describe("stall ladder", () => {
   let fresh: ReturnType<typeof vi.fn<(...args: unknown[]) => Promise<unknown>>>;
   let release: ReturnType<typeof vi.fn<() => Promise<boolean>>>;
   let ladder: StallLadder;
+  let buildsHeld: boolean;
 
   beforeEach(async () => {
     clock = Date.parse("2026-12-22T08:00:00.000Z");
@@ -55,6 +56,7 @@ describe("stall ladder", () => {
     stalls = new InMemoryStallStore();
     headChecks = { head: [check("ci", "failure")], tip: [check("ci", "success")] };
     contains = false;
+    buildsHeld = false;
     updateBranch = vi.fn(async () => "updated");
     fixStalled = vi.fn(async () => ({ id: "fix-1" }));
     fresh = vi.fn(async () => ({ run: { id: "build-2" }, queued: null }));
@@ -76,6 +78,7 @@ describe("stall ladder", () => {
       fixer: { fixStalled: fixStalled as never },
       freshBuilds: { request: fresh as never },
       leases: { release },
+      buildsHeld: async () => buildsHeld,
       now,
     };
     ladder = new StallLadder(deps);
@@ -218,6 +221,20 @@ describe("stall ladder", () => {
     ]);
     expect(done[2]!.note).toBe("No required check fails on it: the PR stays.");
     expect(fresh).not.toHaveBeenCalled();
+  });
+
+  it("GivenQuotaHoldsNewBuilds_WhenTheRebuildStepIsDue_ThenThePrStaysOpenAndTheStepRunsLater", async () => {
+    const t = await ticket();
+    await record([found(t, 7)]);
+    updateBranch.mockResolvedValue("conflict");
+    fixStalled.mockResolvedValue(null);
+    buildsHeld = true;
+    await run([[t.key, 7]]);
+    expect(fresh).not.toHaveBeenCalled();
+    expect((await steps(t)).map((r) => r.step)).toEqual(["update_from_main", "fix"]);
+    buildsHeld = false;
+    await run([[t.key, 7]]);
+    expect(fresh).toHaveBeenCalledTimes(1);
   });
 
   it("GivenAMergeRefusedOverScanAlerts_WhenTheLadderRuns_ThenThePrIsRebuiltAsForAFailedCheck", async () => {
