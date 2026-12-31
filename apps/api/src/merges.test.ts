@@ -7,6 +7,7 @@ import {
   InMemoryRunStore,
   InMemoryWorkTracker,
   PR_FIX_EMPTY,
+  ScanAlertsError,
   type HeadCheck,
   type MergeMode,
   type PullRequest,
@@ -409,6 +410,21 @@ describe("POST /api/projects/{projectId}/merges (AI-388)", () => {
       t.host.listHeadChecks = async () => ({ items: headChecks, complete: true });
       expect((await body(await t.click())).gateReasons).toEqual(["checks_failed"]);
       expect(t.host.merges).toEqual([]);
+    });
+  });
+
+  it("GivenABuildAgentsPr_WhenAndysMergeIsRefusedOverCodeScanningAlerts_ThenAFixTaskHasItAndMergeWaits", async () => {
+    const t = await setup();
+    await t.buildRun(null);
+    t.host.failMerge = new ScanAlertsError("CodeQL", "CodeQL has detected 2 alerts blocking");
+    expect(await body(await t.click())).toMatchObject({ merged: false });
+    expect((await t.comments()).join("\n")).toContain("The alerts go to a fix task");
+    expect((await t.tracker.getTicket("ai", t.ticket.id))?.needsAttention).toBe(false);
+    // Judged as the gate judges it: the alerts still stand, so nothing is tried.
+    t.host.failMerge = null;
+    expect(await body(await t.click())).toMatchObject({
+      merged: false,
+      gateReasons: ["checks_failed"],
     });
   });
 

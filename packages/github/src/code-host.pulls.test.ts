@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { CHANGED_PATCH_MAX } from "@andy/contracts";
+import { CHANGED_PATCH_MAX, ScanAlertsError } from "@andy/contracts";
 import { MAX_MERGEABLE_READS, conflictsOf } from "./code-host";
 import { fakeGitHub, host, installed, json } from "./code-host.fixtures";
 
@@ -373,6 +373,25 @@ describe("GitHubCodeHost", () => {
       await expect(
         host(fetch).mergePullRequest("albernhagen/andy-intelligence", 5, "abc"),
       ).rejects.toThrow(/not mergeable/);
+    });
+
+    it("GivenARefusalOverCodeScanningAlerts_WhenMerging_ThenItThrowsAScanAlertsErrorNamingTheTool", async () => {
+      const refuse = (message: string) =>
+        host(
+          fakeGitHub({
+            ...installed,
+            [`PUT ${R}/pulls/5/merge`]: () => json(405, { message }),
+          }),
+        ).mergePullRequest("albernhagen/andy-intelligence", 5, "abc");
+      const alerts = "CodeQL has detected 2 alerts blocking this code from being merged";
+      for (const message of [alerts, `Repository rule violations found\n\n${alerts}\n\n`]) {
+        const err: unknown = await refuse(message).catch((e: unknown) => e);
+        expect(err).toBeInstanceOf(ScanAlertsError);
+        expect(err).toMatchObject({ tool: "CodeQL" });
+      }
+      // Results still to come are no alerts: refused as before.
+      const waiting = "Code scanning is waiting for results from CodeQL for the commit abc";
+      expect(await refuse(waiting).catch((e: unknown) => e)).not.toBeInstanceOf(ScanAlertsError);
     });
 
     it.each([

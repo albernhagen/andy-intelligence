@@ -14,7 +14,7 @@ import type {
   ReviewerRole,
   Ticket,
 } from "@andy/contracts";
-import { judgedRequired } from "./missing-checks";
+import { judgedScans } from "./code-scanning";
 import { afterDeferral, REVIEW_CHECKS, type HeadDeferral } from "./gate";
 import { openFindingsOn } from "./merge-verdict";
 
@@ -104,8 +104,10 @@ export function checkEvidence(
   move?: { deferral: HeadDeferral | null; headSha: string },
 ): { checks: EvidenceCheck[]; reviews: Omit<EvidenceReview, "openFindings">[] } {
   const reporter = required.find((r) => r.sourceId !== null)?.sourceId ?? null;
+  // AI-1124: a code scanning tool is listed once its check run is on the head, as the gate does.
+  const judged = judgedScans(required, head.items);
   const pick = (name: string, sourceId: string | null, review: boolean) => {
-    const reported = head.items.filter(
+    const reported = judged.checks.filter(
       (c) =>
         c.name === name &&
         (review
@@ -123,8 +125,7 @@ export function checkEvidence(
     };
   };
   return {
-    // AI-1124: a code scanning tool is listed once its check run is on the head, as the gate does.
-    checks: judgedRequired(required, head.items)
+    checks: judged.required
       .filter((r) => !REVIEW_CHECKS.includes(r.name))
       .slice(0, 100)
       .map((r) => pick(r.name, r.sourceId, false)),

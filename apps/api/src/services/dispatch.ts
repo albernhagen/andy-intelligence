@@ -17,6 +17,7 @@ import {
 import { InMemoryMergeQueueStore } from "@andy/contracts";
 import { PullRequestMerger } from "../merge";
 import { ReleaseMatcher } from "../merge-baseline";
+import { refusedOverAlerts } from "../merge-deferral";
 import { measureReads } from "../read-meter";
 import { PLATFORM_PROJECT_ID } from "./types";
 import type { WeeklyContext, runServices } from "./runs";
@@ -77,6 +78,12 @@ export function mergeServices(c: RunsContext) {
   )
     .resolveConflictsWith(syncer) // AI-853: a queued conflict goes to one agent task before Andy.
     .readDeferralsFrom(deps.runs); // AI-1235: a build PR's review deferral counts as in the gate.
+  // AI-1484: a merge refused over code scanning alerts goes to a fix task, as the gate's does.
+  if (host) {
+    merges.refused = refusedOverAlerts(deps.runs, deps.tracker, host, (project, check) =>
+      fixer.checkCompleted(project, check),
+    );
+  }
   // AI-1432: the merge check says on a platform files update PR whether it matches the release.
   if (host) merges.releases = new ReleaseMatcher(host, deps.baselineConfigs ?? null, now);
   // AI-992 (ADR-0485): the unowned PR sweep offers clean unowned PRs to the merge queue.

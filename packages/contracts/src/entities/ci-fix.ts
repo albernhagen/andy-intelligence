@@ -184,6 +184,18 @@ export const ReviewDeferral = z.object({
 });
 export type ReviewDeferral = z.infer<typeof ReviewDeferral>;
 
+/**
+ * AI-1484 (ADR-0730): the code host refused to merge this head because of `tool`'s code scanning
+ * alerts. `reading` is what the tool's check said then: while it still says the same, the head
+ * counts as a failed check; once it changes (alerts dismissed, a new scan), it is judged afresh.
+ */
+export const ScanRefusal = z.object({
+  headSha: Sha,
+  tool: CheckName,
+  reading: z.string().max(1000),
+});
+export type ScanRefusal = z.infer<typeof ScanRefusal>;
+
 /** On a PR's build run: why a wanted fix waits, and the head the cap last flagged. */
 export const PrFixState = z.object({
   /** The head whose failed checks want a fix that has not started; null when none is wanted. */
@@ -197,6 +209,8 @@ export const PrFixState = z.object({
   missingFlaggedHeadSha: Sha.nullable().default(null),
   /** AI-982: the head whose leftover review findings became follow-up tickets. */
   deferral: ReviewDeferral.nullable().default(null),
+  /** AI-1484: the last merge the code host refused over code scanning alerts. */
+  scanRefusal: ScanRefusal.nullable().default(null),
 });
 export type PrFixState = z.infer<typeof PrFixState>;
 
@@ -208,6 +222,7 @@ export const PR_FIX_EMPTY: PrFixState = {
   reviewRerunHeadSha: null,
   missingFlaggedHeadSha: null,
   deferral: null,
+  scanRefusal: null,
 };
 
 /** Spread into `Run`. Defaults keep older documents readable (no schema version bump). */
