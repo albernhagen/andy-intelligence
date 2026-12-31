@@ -35,7 +35,7 @@ import type { SyncRuns } from "./sync-runs";
 import type { TicketService } from "./tickets";
 import { closedKeysFor, followsNote, unownedKind, type UnownedKind } from "./unowned-kind";
 import { offerClean, type OfferUnowned } from "./unowned-offer";
-import { isWaitedOn, waitingNote } from "./unowned-waiting-note";
+import { isScriptMerge, isWaitedOn, waitingNote } from "./unowned-waiting-note";
 import { getsFix, openedBy, rulesCloseComment, safeBranch } from "./unowned-text";
 import { closeSuperseded, patchReads, supersessionOrNull } from "./unowned-prs-supersede";
 
@@ -548,8 +548,11 @@ export class UnownedPullRequests {
 
         // Needs-you only for what the platform can't settle: a fix still due or an update from
         // main (whose stop or cap flags the owner itself) needs nothing from Andy yet.
-        // AI-1435: a red packages PR can't fix itself, so its build doesn't wait out the day.
-        const stuck = isWaitedOn({ pr, kind }) && fixRed && redLongEnough;
+        // AI-1435: a red packages PR can't fix itself, and one with a script is Andy's to merge
+        // (AI-1455), so the build waiting on it doesn't wait out the day.
+        const stuck =
+          (isWaitedOn({ pr, kind }) && fixRed && redLongEnough) ||
+          isScriptMerge({ pr, kind }, checks);
         if ((waited < WAITING_MS && !stuck) || fixDue || updates) continue;
         const note = waitingNote(repo, pr, kind, {
           conflicts,

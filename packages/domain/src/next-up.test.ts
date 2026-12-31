@@ -235,6 +235,25 @@ describe("nextUp", () => {
     expect(r.items[0]!.reason).toMatch(/^Build ran \d+ times without a merged change/);
   });
 
+  it("GivenBuildsStoppedForPackages_WhenDryRun_ThenTheyDoNotCount", () => {
+    const pullRequest = {
+      number: 1,
+      url: "https://github.com/o/r/pull/1",
+      ticket: "AI-9",
+      packages: [],
+    };
+    const builds = Array.from({ length: MAX_BUILD_RUNS_PER_TICKET }, (_, i) =>
+      run("t1", {
+        id: `b${i}`,
+        status: "failed",
+        executor: { repo: "o/r", ref: "main", externalId: `x${i}` },
+        packagesRequest: { at: "2026-12-30T12:00:00.000Z", pullRequest, note: null },
+      }),
+    );
+    const r = nextUp(input({ tickets: [ticket(1)], ticketRuns: new Map([["t1", builds]]) }));
+    expect(r.items[0]!.reason).toBeNull();
+  });
+
   it.each([
     [
       { autoBuild: false },

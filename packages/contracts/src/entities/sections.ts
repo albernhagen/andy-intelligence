@@ -114,12 +114,14 @@ export const SectionProposalRow = z.object({
   /**
    * AI-1415: what Autopilot's rule reads besides the sections: whether an unsent change from Andy,
    * a chat or the first fill also waits, whether the docs PR is open, until when the docs PR cap
-   * held Autopilot's send (null: it didn't), and when a send of its that didn't finish began.
+   * held Autopilot's send (null: it didn't), when a send of its that didn't finish began, and
+   * the save time of the newest fix it held as maybe private (AI-1463).
    */
   otherChanges: z.boolean(),
   docsPrOpen: z.boolean(),
   heldUntil: Timestamp.nullable(),
   sendFailedAt: Timestamp.nullable(),
+  privateTextAt: Timestamp.nullable(),
 });
 export type SectionProposalRow = z.infer<typeof SectionProposalRow>;
 
@@ -240,6 +242,11 @@ export const projectSectionFields = {
   /** AI-1415: until when the docs PR cap held Autopilot's last try to send review fixes. */
   docFixesHeldUntil: Timestamp.nullable().default(null),
   docFixSend: DocFixSend.nullable().default(null),
+  /**
+   * AI-1463: fixes saved up to this time may hold something private, so Autopilot doesn't send
+   * them; null when it never held any.
+   */
+  docFixesPrivateAt: Timestamp.nullable().default(null),
   /** The first fill (AI-741); null until its automatic check or a start. */
   firstFill: FirstFillRecord.nullable().default(null),
 };
@@ -250,6 +257,7 @@ export const projectSectionPatch = {
   docsPullRequest: DocsPullRequest.nullable().optional(),
   docFixesHeldUntil: Timestamp.nullable().optional(),
   docFixSend: DocFixSend.nullable().optional(),
+  docFixesPrivateAt: Timestamp.nullable().optional(),
   firstFill: FirstFillRecord.nullable().optional(),
 };
 

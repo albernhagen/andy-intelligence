@@ -14,7 +14,12 @@ import {
 } from "@andy/contracts";
 import { MilestoneHolds, milestoneOrderOf, type MilestoneReader } from "./milestone-holds";
 import { MAX_BUILD_RUNS_PER_TICKET, unfinishedBlockers } from "./builds";
-import { mayDispatch, waitsForSlot, waitsOnAndyForCap, wasDispatched } from "./dispatch-caps";
+import {
+  countsTowardBuildLimit,
+  mayDispatch,
+  waitsForSlot,
+  waitsOnAndyForCap,
+} from "./dispatch-caps";
 import { blockingRun, editingRuns } from "./dispatch-conflicts";
 import { slotOrder } from "./dispatch-order";
 import { checkDorToBuild } from "./dor";
@@ -457,7 +462,7 @@ export class BuildDispatcher {
       return "blocker";
     }
     const builds = (await this.runStore.listForTicket(ticket.projectId, ticket.id)).filter(
-      (r) => r.step === "build" && wasDispatched(r),
+      (r) => r.step === "build" && countsTowardBuildLimit(r),
     );
     if (builds.length >= MAX_BUILD_RUNS_PER_TICKET) {
       await this.flag(

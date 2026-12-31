@@ -7,7 +7,7 @@ import {
   type Stage,
   type Ticket,
 } from "@andy/contracts";
-import { wasDispatched } from "../dispatch-caps";
+import { countsTowardBuildLimit, wasDispatched } from "../dispatch-caps";
 import { isDispatchable, resolveWorker } from "../worker";
 import {
   BUILDABLE_STAGES,
@@ -20,7 +20,7 @@ import { checkDorToBuild } from "../dor";
 import { BRIEF_PATH } from "../brief-render";
 import { settledFromQuestions } from "../settled-answers";
 import { briefContext } from "../brief-context";
-import { DomainError } from "../errors";
+import { BuildLimit, DomainError } from "../errors";
 import { ticketByRef } from "../ticket-reads";
 import { verifyFindings } from "../verify-history";
 import {
@@ -229,10 +229,10 @@ export abstract class RunTicketChecks extends RunDispatch {
     }
     if (!capped) return;
     const builds = (await this.runs.listForTicket(ticket.projectId, ticket.id)).filter(
-      (r) => r.step === "build" && wasDispatched(r),
+      (r) => r.step === "build" && countsTowardBuildLimit(r),
     );
     if (builds.length >= MAX_BUILD_RUNS_PER_TICKET) {
-      throw new DomainError("run_limit", `${ticket.key} has had ${builds.length} build tasks`, [
+      throw new BuildLimit(`${ticket.key} has had ${builds.length} build tasks`, [
         `limit: ${MAX_BUILD_RUNS_PER_TICKET} per ticket; finish it by hand`,
       ]);
     }

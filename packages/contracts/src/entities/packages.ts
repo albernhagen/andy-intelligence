@@ -11,6 +11,8 @@ export const PACKAGE_LIMITS = {
   name: 214,
   workspace: 300,
   why: 500,
+  scriptName: 60,
+  scriptCommand: 300,
 } as const;
 
 /**
@@ -36,6 +38,42 @@ export const PackageWorkspace = z
   )
   .refine((w) => !w.split("/").includes(".."), "no .. segments");
 
+/** A `package.json` script's name (AI-1455, ADR-0732), e.g. `e2e` or `test:browser`. */
+export const PackageScriptName = z
+  .string()
+  .max(PACKAGE_LIMITS.scriptName)
+  .regex(/^[A-Za-z][A-Za-z0-9:._-]*$/, "a package.json script name");
+
+/**
+ * A script's command: one line of printable ASCII, so what Andy reads on the PR is what runs. No
+ * backtick, which would end the code span the PR shows it in.
+ */
+export const PackageScriptCommand = z
+  .string()
+  .max(PACKAGE_LIMITS.scriptCommand)
+  .regex(/^[!-_a-~]([ -_a-~]*[!-_a-~])?$/, "one line of plain text without backticks");
+
+/** Scripts npm and pnpm run by themselves on install, pack or publish: never added for a build. */
+export const INSTALL_HOOKS: readonly string[] = [
+  "pnpm:devPreinstall",
+  "preinstall",
+  "install",
+  "postinstall",
+  "preprepare",
+  "prepare",
+  "postprepare",
+  "prepublish",
+  "prepublishOnly",
+  "prepack",
+  "postpack",
+  "publish",
+  "postpublish",
+  "preuninstall",
+  "uninstall",
+  "postuninstall",
+  "dependencies",
+];
+
 /**
  * A package the plan needs installed before the build (AI-386, ADR-0156). Andy sees it when he
  * approves the plan; a trusted step outside the sandbox installs it with install scripts off.
@@ -45,6 +83,14 @@ export const PlanPackage = z.strictObject({
   kind: z.enum(["runtime", "dev"]),
   workspace: PackageWorkspace,
   why: z.string().trim().min(1).max(PACKAGE_LIMITS.why),
+  /**
+   * AI-1455: the `package.json` script that runs the package, when the workspace has none. A name
+   * the platform refuses (taken, an install hook) still parses, so the ticket can say why.
+   */
+  script: z
+    .strictObject({ name: PackageScriptName, command: PackageScriptCommand })
+    .nullable()
+    .optional(),
 });
 export type PlanPackage = z.infer<typeof PlanPackage>;
 

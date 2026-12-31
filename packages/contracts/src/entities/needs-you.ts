@@ -166,7 +166,7 @@ export type NeedsYouCause = z.infer<typeof NeedsYouCause>;
  * settings is usable; `model_pin`: the ticket's model pin is one of the unusable routes; `cap`: a
  * cap on agent tasks or spend (a full slot, the spend cap, the quota reserve, the API limit);
  * `builds_off`: the project's builds are turned off; `dispatch`: the executor refused the agent
- * task.
+ * task, or starting it failed with an error none of the others covers.
  */
 export const StartRefusal = z.enum(["routing", "model_pin", "cap", "builds_off", "dispatch"]);
 export type StartRefusal = z.infer<typeof StartRefusal>;

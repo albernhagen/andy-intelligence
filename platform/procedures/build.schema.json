@@ -91,6 +91,26 @@
                 "minLength": 1,
                 "maxLength": 500,
                 "description": "Why the ticket needs it and why no installed package will do."
+              },
+              "script": {
+                "type": ["object", "null"],
+                "additionalProperties": false,
+                "description": "Only when the work needs a new package.json script to run this package: the platform adds it to the same workspace, and Andy merges that pull request. Name each script on one package only. Refused, with the package: a name the workspace already has, an install hook (postinstall, prepare), or pre or post before a script name the workspace has. null or left out otherwise.",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 60,
+                    "pattern": "^[A-Za-z][A-Za-z0-9:._-]*$",
+                    "description": "The script name, e.g. e2e."
+                  },
+                  "command": {
+                    "type": "string",
+                    "maxLength": 300,
+                    "pattern": "^[!-_a-~]([ -_a-~]*[!-_a-~])?$",
+                    "description": "Its command, e.g. playwright test. One line of ASCII text, no backticks."
+                  }
+                },
+                "required": ["name", "command"]
               }
             },
             "required": ["name", "kind", "workspace", "why"]

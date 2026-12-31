@@ -13,7 +13,7 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
       "Open the PR from the note, then start the fix build here, or close the PR if the change isn't wanted.",
   },
   build_cap: {
-    headline: "Building gave up on this ticket",
+    headline: "The ticket reached its build limit",
     nextStep:
       "Read the last task's reason, then start it again (your own start isn't capped), or move the ticket back to Backlog to refine it.",
   },

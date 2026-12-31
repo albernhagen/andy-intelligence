@@ -16,6 +16,7 @@ import { spawnSync } from "node:child_process";
 import {
   appendFileSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
   rmSync,
@@ -27,14 +28,28 @@ import {
   CLOUD_RUN_CHOICES,
   CLOUD_RUN_FINISH_STEPS,
   CLOUD_RUN_SETUP_STEPS,
+  LIFECYCLE_FILE,
   listProjects,
 } from "./deploy-cloud-run.mjs";
-import { loadDeclaredSteps } from "./deploy-declared.mjs";
+import { DONE_FILE, loadDeclaredSteps } from "./deploy-declared.mjs";
 import { GITHUB_APPLY_STEP } from "./deploy-github-apply.mjs";
-import { TERRAFORM_STEPS } from "./deploy-terraform.mjs";
+import { INFRA, PLAN_FILE, TERRAFORM_STEPS, TFVARS } from "./deploy-terraform.mjs";
 
 /** The choices file, from the repo root: gitignored, never committed. */
 export const CHOICES_FILE = ".andy/deploy-choices.json";
+
+/**
+ * The files the deploy writes in the managed repo. Each must be a plain file git doesn't track,
+ * in plain folders, or whoever merges to that repo picks where it writes or what it reads
+ * (R-AI-1339).
+ */
+const LOCAL_FILES = [
+  CHOICES_FILE,
+  DONE_FILE,
+  `${INFRA}/${TFVARS}`,
+  LIFECYCLE_FILE,
+  `${INFRA}/${PLAN_FILE}`,
+];
 
 /**
  * The choices `deploy` asks for once and saves. Each has a strict pattern, so nothing shaped like
@@ -156,6 +171,51 @@ export function preflight(io, tools = TOOLS) {
       problems.push(`${t.name}: signed out (run \`${t.login}\`)`);
   }
   return problems;
+}
+
+/** Why the deploy won't touch its local file `file` (from the repo root), or null. */
+function localFileProblem(io, root, file) {
+  // Every folder on the way too. With no symlink among them, the path can't leave the repo.
+  const parts = file.split("/");
+  for (let i = 1; i <= parts.length; i++) {
+    const at = parts.slice(0, i).join("/");
+    if (io.isSymlink(path.join(root, at)))
+      return `${at} is a symlink; replace it with a real file or folder`;
+  }
+  // icase: a Mac's disk reads a committed `Infra/Terraform.tfvars` as this file. Submodules too.
+  const r = io.exec("git", ["ls-files", "--recurse-submodules", "--", `:(icase)${file}`], {
+    cwd: root,
+  });
+  if (r.status !== 0) return `couldn't check whether git tracks ${file}`;
+  const tracked = r.stdout.trim();
+  return tracked
+    ? `git tracks ${tracked}, but the deploy keeps that file local: remove it from the repo, and check any values in your copy are yours`
+    : null;
+}
+
+/**
+ * `io` that checks a local file again at each use: a pull mid-run could have replaced it.
+ * `checkLocal` is that check alone, for a file a tool reads or writes itself (the saved plan).
+ */
+function guardedIo(io, root) {
+  const local = new Map(LOCAL_FILES.map((file) => [path.join(root, file), file]));
+  const checkLocal = (target) => {
+    const problem = local.has(target) && localFileProblem(io, root, local.get(target));
+    if (problem) throw new Error(problem);
+  };
+  const guard =
+    (use) =>
+    (target, ...args) => {
+      checkLocal(target);
+      return use(target, ...args);
+    };
+  return {
+    ...io,
+    checkLocal,
+    readFile: guard(io.readFile),
+    writeFile: guard(io.writeFile),
+    modifiedAt: guard(io.modifiedAt),
+  };
 }
 
 /** The saved choices, or {} when there is no file yet. Throws on a file it won't trust. */
@@ -322,8 +382,9 @@ export async function runSteps(steps, { root, choices }, io) {
 }
 
 /**
- * `deploy`, end to end: repo root, the repo's declared steps (a bad step file stops it here, before
- * any step), tools and sign-ins, choices, then the steps.
+ * `deploy`, end to end: repo root, its local files (a symlinked or tracked one stops it here), the
+ * repo's declared steps (a bad step file stops it here, before any step), tools and sign-ins,
+ * choices, then the steps.
  */
 export async function deployCommand(io, { cwd = process.cwd(), steps } = {}) {
   const root = repoRoot(io, cwd);
@@ -331,6 +392,14 @@ export async function deployCommand(io, { cwd = process.cwd(), steps } = {}) {
     io.error("deploy must run inside the managed repo: no git repository here.");
     return 1;
   }
+  // A Set: a symlinked folder is the same problem for each file in it.
+  const unsafe = new Set(LOCAL_FILES.map((file) => localFileProblem(io, root, file)));
+  unsafe.delete(null);
+  if (unsafe.size) {
+    io.error(`Not deploying; fix these, then run deploy again:\n  ${[...unsafe].join("\n  ")}`);
+    return 1;
+  }
+  io = guardedIo(io, root);
   if (!steps) {
     try {
       steps = deploySteps(
@@ -401,6 +470,7 @@ export function deployIo({ ask, askHidden, api, env = process.env }) {
     log: (s) => console.log(s),
     error: (s) => console.error(s),
     readFile: (file) => (existsSync(file) ? readFileSync(file, "utf8") : null),
+    isSymlink: (file) => Boolean(lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink()),
     modifiedAt: (file) => statSync(file).mtimeMs,
     writeFile: (file, text) => {
       mkdirSync(path.dirname(file), { recursive: true });
