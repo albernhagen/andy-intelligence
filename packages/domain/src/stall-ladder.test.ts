@@ -12,8 +12,10 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { scanReading } from "./code-scanning";
 import {
+  LADDER_HOLD_MS,
   LADDER_STARTS_HOURLY_CAP,
   StallLadder,
+  ladderHolds,
   ladderOrder,
   mainFixed,
   type StallLadderDeps,
@@ -45,6 +47,7 @@ describe("stall ladder", () => {
   let fresh: ReturnType<typeof vi.fn<(...args: unknown[]) => Promise<unknown>>>;
   let release: ReturnType<typeof vi.fn<() => Promise<boolean>>>;
   let ladder: StallLadder;
+  let buildsHeld: boolean;
 
   beforeEach(async () => {
     clock = Date.parse("2026-12-22T08:00:00.000Z");
@@ -55,6 +58,7 @@ describe("stall ladder", () => {
     stalls = new InMemoryStallStore();
     headChecks = { head: [check("ci", "failure")], tip: [check("ci", "success")] };
     contains = false;
+    buildsHeld = false;
     updateBranch = vi.fn(async () => "updated");
     fixStalled = vi.fn(async () => ({ id: "fix-1" }));
     fresh = vi.fn(async () => ({ run: { id: "build-2" }, queued: null }));
@@ -76,6 +80,7 @@ describe("stall ladder", () => {
       fixer: { fixStalled: fixStalled as never },
       freshBuilds: { request: fresh as never },
       leases: { release },
+      buildsHeld: async () => buildsHeld,
       now,
     };
     ladder = new StallLadder(deps);
@@ -218,6 +223,156 @@ describe("stall ladder", () => {
     ]);
     expect(done[2]!.note).toBe("No required check fails on it: the PR stays.");
     expect(fresh).not.toHaveBeenCalled();
+  });
+
+  it("GivenQuotaHoldsNewBuilds_WhenTheRebuildStepIsDue_ThenThePrStaysOpenAndTheStepRunsLater", async () => {
+    const t = await ticket();
+    await record([found(t, 7)]);
+    updateBranch.mockResolvedValue("conflict");
+    fixStalled.mockResolvedValue(null);
+    buildsHeld = true;
+    await run([[t.key, 7]]);
+    expect(fresh).not.toHaveBeenCalled();
+    expect((await steps(t)).map((r) => r.step)).toEqual(["update_from_main", "fix"]);
+    // The stop lasts longer than the ladder's hold: the stall repair still stays off it.
+    for (let held = 0; held <= LADDER_HOLD_MS; held += HOUR) {
+      clock += HOUR;
+      await run([[t.key, 7]]);
+      expect(ladderHolds((await stalls.listOpen("medi"))[0]!, new Date(clock))).toBe(true);
+    }
+    expect(fresh).not.toHaveBeenCalled();
+    buildsHeld = false;
+    clock += HOUR;
+    expect(ladderHolds((await stalls.listOpen("medi"))[0]!, new Date(clock))).toBe(true);
+    await run([[t.key, 7]]);
+    expect(fresh).toHaveBeenCalledTimes(1);
+    expect((await stalls.listOpen("medi"))[0]!.ladder?.heldAt).toBeUndefined();
+    // The hold itself still ends when no pass records it.
+    expect(ladderHolds((await stalls.listOpen("medi"))[0]!, new Date(clock + LADDER_HOLD_MS))).toBe(
+      false,
+    );
+  });
+
+  it("GivenQuotaHoldsNewBuilds_WhenAGreenPrStalls_ThenItStillReleasesItsLease", async () => {
+    const t = await ticket();
+    await record([found(t, 7)]);
+    headChecks.head = [check("ci", "success")];
+    fixStalled.mockResolvedValue(null);
+    buildsHeld = true;
+    const done = await run([[t.key, 7]]);
+    expect(done.map((r) => [r.step, r.outcome])).toEqual([
+      ["update_from_main", "skipped"],
+      ["fix", "skipped"],
+      ["fresh_build", "skipped"],
+      ["release_lease", "started"],
+    ]);
+  });
+
+  it("GivenManyStallsHeldByQuota_WhenAnotherStallsAndTheStopLasts_ThenItIsWorkedAndAllHoldsLast", async () => {
+    const held = await Promise.all(Array.from({ length: 5 }, () => ticket()));
+    const list = held.map((t, i) => found(t, i + 1, ["MEDI-9"]));
+    const prs = held.map((t, i): [string, number] => [t.key, i + 1]);
+    await record(list);
+    updateBranch.mockResolvedValue("conflict");
+    fixStalled.mockResolvedValue(null);
+    buildsHeld = true;
+    await run(prs);
+    clock += HOUR;
+    await run(prs);
+    const late = await ticket();
+    await record([...list, found(late, 6)]);
+    const next = await run([...prs, [late.key, 6]]);
+    expect(next.map((r) => r.ticket)).toEqual([late.key, late.key]);
+    for (let on = 0; on <= LADDER_HOLD_MS; on += HOUR) {
+      clock += HOUR;
+      await run([...prs, [late.key, 6]]);
+    }
+    const open = await stalls.listOpen("medi");
+    expect(open.filter((s) => ladderHolds(s, new Date(clock)))).toHaveLength(6);
+    expect(fresh).not.toHaveBeenCalled();
+    // The stop lifts: every one is rebuilt, at most two an hour (lease releases take places too).
+    buildsHeld = false;
+    for (let i = 0; i < 6; i++) {
+      clock += HOUR + 1;
+      await run([...prs, [late.key, 6]]);
+    }
+    expect(new Set(fresh.mock.calls.map((c) => c[1])).size).toBe(6);
+  });
+
+  it("GivenHeldPrs_WhenOneTurnsGreenOrLeavesThePass_ThenItIsNoLongerHeld", async () => {
+    const all = await Promise.all(Array.from({ length: 5 }, () => ticket()));
+    const prs = all.map((t, i): [string, number] => [t.key, i + 1]);
+    await record(all.map((t, i) => found(t, i + 1)));
+    updateBranch.mockResolvedValue("conflict");
+    fixStalled.mockResolvedValue(null);
+    buildsHeld = true;
+    await run(prs);
+    clock += HOUR;
+    await run(prs);
+    // The last one's PR leaves the pass; the others' checks pass on a re-run.
+    headChecks.head = [check("ci", "success")];
+    for (let on = 0; on <= LADDER_HOLD_MS; on += HOUR) {
+      clock += HOUR;
+      await run(prs.slice(0, 4));
+    }
+    expect(release).toHaveBeenCalledTimes(4);
+    expect(fresh).not.toHaveBeenCalled();
+    const gone = (await stalls.listOpen("medi")).find((s) => s.ticketId === all[4]!.id)!;
+    expect(ladderHolds(gone, new Date(clock))).toBe(false);
+  });
+
+  it("GivenHeldPrsThatStayRed_WhenOnlyALaterOneTurnsGreen_ThenItsTurnComesAndItReleasesItsLease", async () => {
+    const all = await Promise.all(Array.from({ length: 6 }, () => ticket()));
+    const prs = all.map((t, i): [string, number] => [t.key, i + 1]);
+    // Fewer tickets wait behind each next one, so the order without turns is 1 to 6.
+    await record(
+      all.map((t, i) =>
+        found(
+          t,
+          i + 1,
+          Array.from({ length: 6 - i }, () => "MEDI-9"),
+        ),
+      ),
+    );
+    updateBranch.mockResolvedValue("conflict");
+    fixStalled.mockResolvedValue(null);
+    buildsHeld = true;
+    await run(prs);
+    clock += HOUR;
+    await run(prs);
+    headChecks.green = [check("ci", "success")];
+    const open = new Map(
+      prs.map(([k, n]) => [k, n === 4 ? { ...pr(n), headSha: "green" } : pr(n)]),
+    );
+    for (let i = 0; i < 2; i++) {
+      clock += HOUR;
+      await ladder.project(await project(), REPO, open, () => true);
+    }
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(release).toHaveBeenCalledWith("medi", all[3]!.id);
+  });
+
+  it("GivenStallsTheLadderCannotWorkAhead_WhenTheQuotaStopLifts_ThenTheHeldRebuildStillRuns", async () => {
+    const stuck = await Promise.all(Array.from({ length: 3 }, () => ticket()));
+    const t = await ticket();
+    const list = [...stuck.map((s, i) => found(s, i + 1, ["MEDI-9"])), found(t, 7)];
+    const prs: [string, number][] = [
+      ...stuck.map((s, i): [string, number] => [s.key, i + 1]),
+      [t.key, 7],
+    ];
+    for (const s of stuck) {
+      await tracker.updateTicket("medi", s.id, { fields: { needsAttention: true } }, "andy");
+    }
+    await record(list);
+    updateBranch.mockResolvedValue("conflict");
+    fixStalled.mockResolvedValue(null);
+    buildsHeld = true;
+    await run(prs);
+    buildsHeld = false;
+    clock += HOUR;
+    await run(prs);
+    expect(fresh).toHaveBeenCalledTimes(1);
+    expect(fresh).toHaveBeenCalledWith("medi", t.id, "autopilot", true);
   });
 
   it("GivenAMergeRefusedOverScanAlerts_WhenTheLadderRuns_ThenThePrIsRebuiltAsForAFailedCheck", async () => {

@@ -1,4 +1,4 @@
-import { OpenPrPass, PullRequestGate, StallLadder } from "@andy/domain";
+import { OpenPrPass, PullRequestGate, StallLadder, quotaBrakeReached } from "@andy/domain";
 import { workflowChecks } from "./workflow-checks";
 import { gitHubCallBudget, gitHubQuotaLow } from "./github/call-meter";
 import { ConnectedCodeHost } from "./github/connection";
@@ -47,6 +47,9 @@ export function openPrPass(s: Services): OpenPrPass | null {
           fixer: s.fixer,
           freshBuilds: s.freshBuilds,
           leases: s.fileLeases,
+          // AI-1502: no PR is closed for a rebuild the 90% stop on new builds would hold.
+          buildsHeld: async (id) =>
+            quotaBrakeReached(s.deps.quota ?? null, await s.runs.routingOf(id), s.now()),
           now: s.now,
         })
       : null,
