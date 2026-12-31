@@ -114,7 +114,7 @@ const RULES: readonly {
   // needed package, a result's issues) that any rule below could match ("permission denied").
   {
     cause: "setup_failed",
-    pattern: /it needs packages its plan didn't name/i,
+    pattern: /it needs packages (its plan didn't name|the repo doesn't have)/i,
     trusted: true,
   },
   // AI-965: only "no PR" can be a refused edit's doing; a rejected result, a missing plan, an

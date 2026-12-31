@@ -9,3 +9,5 @@ runs:
     - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
       with:
         fail-on-severity: high
+        # The default is runtime only, but dev packages are the ones CI runs (ADR-0710).
+        fail-on-scopes: runtime, development, unknown

@@ -20,6 +20,7 @@ import { stopCancelledBuild } from "./hand-cancel";
 import { needsYouReasonOf } from "../needs-you-reason";
 import { classifyFailure } from "../failure-cause";
 import { fixingSyncComment } from "./second-route";
+import { packagesWaitComment } from "../packages-prs";
 import { isPlatformStop, platformStopComment, retriesOnItsOwn } from "../platform-stops";
 import { mergedPrSentence } from "../conflict-source";
 import { costRatesOf, runCost } from "../cost";
@@ -319,6 +320,9 @@ export abstract class RunReports extends RunWatchdog {
       synced?.outcome === "checks_failed" && !onItsOwn
         ? await this.fixAfterSync(done, synced, result.output)
         : "";
+    // AI-1435: a build stopped for packages waits on the PR that adds them, unflagged.
+    const packagesPr = status === "failed" ? (done.packagesRequest?.pullRequest ?? null) : null;
+    const waits = packagesPr && (await this.packagesPrs?.hold(done)) ? packagesPr : null;
     if (done.ticketId && !shown) {
       const asks = asked > 0 ? `\n\nAsked ${asked} question(s): answer them in Needs you.` : "";
       const pr = built?.pullRequest ? `\n\nPull request: ${built.pullRequest}` : "";
@@ -328,8 +332,8 @@ export abstract class RunReports extends RunWatchdog {
           : "";
       const kept = status === "failed" && built?.branch ? `\n\nBranch kept: ${built.branch}` : "";
       const needs =
-        built && built.neededPackages.length > 0
-          ? `\n\nNeeds you: the build needs packages the repo doesn't have: ${built.neededPackages.join(", ")}. Add them to the repo in a pull request of your own, then start the build again.`
+        !waits && built && built.neededPackages.length > 0
+          ? `\n\nNeeds you: the build needs packages the repo doesn't have: ${built.neededPackages.join(", ")}. ${packagesPr ? `PR #${packagesPr.number} was opened to add them, but this ticket couldn't wait on it: merge it if it is still open` : "Add them to the repo in a pull request of your own"}, then start the build again.`
           : "";
       const syncTooling =
         synced && done.toolingFiles.length > 0
@@ -339,20 +343,24 @@ export abstract class RunReports extends RunWatchdog {
         fixed && done.toolingFiles.length > 0
           ? `\n\nThe fix changes tooling or dependency files (the merge check won't merge it on its own): ${done.toolingFiles.join(", ")}`
           : "";
-      const body = onItsOwn
-        ? `${platformStopComment(done, summary)}${synced ? syncTooling : fixTooling}`
-        : synced
-          ? `${second === null ? fixingSyncComment(synced, summary) : syncComment(done, synced, status, error, summary)}${syncTooling}`
-          : fixed
-            ? `${fixComment(done, fixed, status, error, summary)}${fixTooling}`
-            : status === "succeeded"
-              ? `${summary ?? "The agent task finished without a summary."}${asks}${lateRefine}${pr}${tooling}${handOffs}`
-              : `The ${done.step} task failed.${error ? ` ${error}` : ""}${summary ? `\n\n${summary}` : ""}${kept}${needs}`;
+      const body = waits
+        ? packagesWaitComment(waits, summary)
+        : onItsOwn
+          ? `${platformStopComment(done, summary)}${synced ? syncTooling : fixTooling}`
+          : synced
+            ? `${second === null ? fixingSyncComment(synced, summary) : syncComment(done, synced, status, error, summary)}${syncTooling}`
+            : fixed
+              ? `${fixComment(done, fixed, status, error, summary)}${fixTooling}`
+              : status === "succeeded"
+                ? `${summary ?? "The agent task finished without a summary."}${asks}${lateRefine}${pr}${tooling}${handOffs}`
+                : `The ${done.step} task failed.${error ? ` ${error}` : ""}${summary ? `\n\n${summary}` : ""}${kept}${needs}`;
       await this.tracker.addComment(done.projectId, done.ticketId, body, `agent:${run.id}`);
     }
     // A reported failure gets the watchdog policy (one retry, then Needs-you); a refine result
     // the control plane rejected is flagged at once: retrying the same agent rarely fixes it.
-    if (synced && SYNC_STOP_OUTCOMES.includes(synced.outcome!)) {
+    if (waits) {
+      // Nothing to retry or flag: the ticket is in Ready behind the PR's ticket.
+    } else if (synced && SYNC_STOP_OUTCOMES.includes(synced.outcome!)) {
       await this.stopSyncs(done, synced, onItsOwn ? null : second);
     } else if (result.status === "failed") {
       await this.retryOrFlag(done, "reported a failure", result.platformFailure === true);
@@ -569,9 +577,11 @@ export abstract class RunReports extends RunWatchdog {
     }
     const neededPackages = parsed.success ? parsed.data.neededPackages : [];
     // AI-386: the build stopped for packages the repo lacks; that, not a missing PR, is why.
-    // AI-769: no plan step installs them any more, so Andy adds them (the flag says which).
+    // AI-1435: the packages PR adds them; when none opened, the reason goes with it to Andy.
     if (neededPackages.length > 0) {
-      error = `It stopped: it needs packages the repo doesn't have (${neededPackages.join(", ")}).`;
+      const { pullRequest: packagesPr, note } = run.packagesRequest ?? {};
+      const why = !packagesPr && note ? ` The platform couldn't add them: ${note}.` : "";
+      error = `It stopped: it needs packages the repo doesn't have (${neededPackages.join(", ")}).${why}`;
     }
     const toolingFiles = toolingOf(result);
     const verification = parsed.success ? parsed.data.verification : [];

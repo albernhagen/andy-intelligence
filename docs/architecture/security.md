@@ -25,7 +25,7 @@ Applies to this repo now (M1.10: Security review automation) and to every manage
 
 | Layer | When | What | Output | Blocks |
 |---|---|---|---|---|
-| Deterministic scans | Every PR | TruffleHog, CodeQL (TS + Actions), dependency review, Terraform misconfig scan, workflow linter | Check results | High/critical |
+| Deterministic scans | Every PR | TruffleHog, CodeQL (TS + Actions), dependency review (runtime and dev packages), Terraform misconfig scan, workflow linter | Check results | High/critical |
 | Security-review agent | Every PR push | Read-only agent reviews the diff against the threat model and ADRs: authn/authz, IAM, secrets, injection incl. prompt injection, workflow permissions, public-repo exposure, cost abuse, each package the PR adds | One PR comment, findings by severity | High/critical, unless Andy labels `security-accepted` with a reason |
 | System security review agent | End of each milestone; weekly if anything merged; on demand | Reads repo, threat model, ADRs, Terraform IAM, `terraform plan` drift; looks for risks no single PR shows | PR updating `docs/security/threat-model.md` and risk files | Milestone can't close with open high/critical risks unless Andy accepts them |
 

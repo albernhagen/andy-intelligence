@@ -7,6 +7,7 @@ import type {
   Run,
   TicketType,
 } from "@andy/contracts";
+import type { ManifestVerdict } from "./gate-manifest";
 import { KEPT_UNLESS_AUTOPILOT_PATHS } from "./merge-paths";
 import { judgedRequired, missingReason, missingRequiredChecks } from "./missing-checks";
 
@@ -80,6 +81,7 @@ export const PROTECTED_GLOBS = [
   "**/.pnpmfile.cjs",
   // Files that define what the required checks and installs run: every package's scripts and
   // pnpm settings, the workspace's install rules, every test config (the root one holds the coverage floors).
+  // A package.json whose dependency lists alone change is cleared on Autopilot (gate-manifest.ts).
   "**/package.json",
   "**/pnpm-workspace.yaml",
   "**/vitest.config.*",
@@ -149,6 +151,9 @@ export const AUTOPILOT_EXEMPT_GLOBS = [
  * so do the tests of the scripts that judge a PR (any `*review*` name, at any depth).
  */
 const EXEMPTABLE_CORE_GLOBS = ["scripts/**", "platform/baseline/*.mjs"];
+
+/** The core glob a cleared package.json skips (AI-1372, ADR-0710). */
+const MANIFEST_GLOB = "**/package.json";
 
 /**
  * Paths that go to Andy only when the project's Autopilot is off (ADR-0296, ADR-0329): the rest of
@@ -265,23 +270,27 @@ export function codeownersGlobs(text: string): string[] {
  * Changed paths that are protected. A rename counts under both its names, so moving a file out
  * of a protected directory, or into one, can't hide it. Off Autopilot, or unknown, the longer list
  * applies (ADR-0296). CODEOWNERS globs (`extraGlobs`) apply at every level; the test-file exemption
- * (ADR-0329) only lifts core matches, never a CODEOWNERS one.
+ * (ADR-0329) only lifts core matches, never a CODEOWNERS one. `cleared`: package.json files whose
+ * change needs no hold (AI-1372); on Autopilot they skip the package.json glob, and only it.
  */
 export function protectedFiles(
   files: ChangedFile[],
   extraGlobs: string[],
   autopilot = false,
+  cleared: readonly string[] = [],
 ): string[] {
   const compile = (globs: string[]) => globs.flatMap(expandBraces).map(globToRegExp);
   const exemptable = compile(EXEMPTABLE_CORE_GLOBS);
+  const manifest = compile([MANIFEST_GLOB]);
   const held = compile([
-    ...PROTECTED_GLOBS.filter((g) => !EXEMPTABLE_CORE_GLOBS.includes(g)),
+    ...PROTECTED_GLOBS.filter((g) => !EXEMPTABLE_CORE_GLOBS.includes(g) && g !== MANIFEST_GLOB),
     ...(autopilot ? [] : PROTECTED_UNLESS_AUTOPILOT_GLOBS),
     ...extraGlobs,
   ]);
   const exempt = autopilot ? compile(AUTOPILOT_EXEMPT_GLOBS) : [];
   const hit = (p: string) =>
     held.some((re) => re.test(p)) ||
+    (manifest.some((re) => re.test(p)) && !(autopilot && cleared.includes(p))) ||
     (exemptable.some((re) => re.test(p)) && !exempt.some((re) => re.test(p)));
   const paths = files.flatMap((f) => (f.previousPath ? [f.path, f.previousPath] : [f.path]));
   return [...new Set(paths.filter(hit))];
@@ -312,6 +321,8 @@ export interface GateFacts {
   ticketType?: TicketType | null;
   /** The project's Autopilot is on: the shorter protected list applies (ADR-0296). */
   autopilot?: boolean;
+  /** What `judgeManifests` said of the changed package.json files (AI-1372); absent: all hold. */
+  manifests?: ManifestVerdict | undefined;
   /** When the facts were read: a required check silent long enough is missing (AI-994). */
   now?: Date | undefined;
   /** The build run's review deferral (AI-982, ADR-0481), if any: see `afterDeferral`. */
@@ -325,6 +336,8 @@ export interface GateDecision {
   /** Empty exactly when `wouldAutoMerge`. */
   reasons: GateReason[];
   protectedFiles: string[];
+  /** Why each package.json among `protectedFiles` holds the PR (AI-1372); on Autopilot only. */
+  manifestNotes: string[];
   /** A spike's changed paths outside `docs/` (AI-99); empty for other types. */
   outsideDocs: string[];
   /** Whether Andy should be told now. */
@@ -496,7 +509,7 @@ export function decideGate(facts: GateFacts): GateDecision {
   }
   const autopilot = facts.autopilot === true;
   const owners = autopilot ? withoutAutopilotKept(facts.codeowners) : facts.codeowners;
-  const hits = protectedFiles(facts.files.items, owners, autopilot);
+  const hits = protectedFiles(facts.files.items, owners, autopilot, facts.manifests?.cleared);
   if (hits.length > 0) reasons.push("protected_path");
   if (!facts.files.complete) reasons.push("files_incomplete");
   if (facts.draft) reasons.push("draft");
@@ -513,6 +526,7 @@ export function decideGate(facts: GateFacts): GateDecision {
     wouldAutoMerge: reasons.length === 0,
     reasons,
     protectedFiles: hits.slice(0, 50).map((p) => p.slice(0, 300)),
+    manifestNotes: facts.manifests?.notes ?? [],
     outsideDocs: stray.slice(0, 50).map((p) => p.slice(0, 300)),
     flag: reasons.some((r) => FLAGGED_REASONS.includes(r)),
     ciFailed: checks.ciFailed,
