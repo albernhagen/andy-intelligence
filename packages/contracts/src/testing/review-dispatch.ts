@@ -41,6 +41,25 @@ export function reviewDispatchLedgerContract(
       expect(await ledger.get("q")).toBeNull();
     });
 
+    it("GivenOverrides_WhenRead_ThenTheyAreKeptAsWritten", async () => {
+      const ledger = await make();
+      const at = "2026-12-31T10:00:00.000Z";
+      const state = {
+        dispatches: [{ ...dispatch(1), reviewers: ["adversarial" as const] }],
+        overrides: [
+          {
+            repo: "andy/repo",
+            pullNumber: 1,
+            headSha: "a".repeat(40),
+            labels: [{ role: "security" as const, accepted: true, at }],
+            moved: { tickets: ["AI-1"], at },
+          },
+        ],
+      };
+      await ledger.update("p", () => ({ state, result: null }));
+      expect(await ledger.get("p")).toEqual(state);
+    });
+
     it(
       "GivenConcurrentUpdates_WhenAllFinish_ThenNoneIsLost",
       async () => {

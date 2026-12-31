@@ -3,7 +3,12 @@ import { DocsCommit } from "../entities/sections";
 import { editFakeBody, listFakeOpenPrs, retitleFakePr, type BodyEditor } from "./pr-body";
 import * as prClose from "./pr-close";
 import { postFakeCheck, withPostedChecks, type PostedCheck } from "./posted-checks";
-import { fakeMarkDeferred, fakeReviewComment, type FakeComment } from "./pr-comments";
+import {
+  fakeMarkDeferred,
+  fakeRemoveLabels,
+  fakeReviewComment,
+  type FakeComment,
+} from "./pr-comments";
 import {
   AgentTokenTarget,
   type AgentTokenDelete,
@@ -313,6 +318,10 @@ export class InMemoryCodeHost implements CodeHost {
   async markReviewDeferred(fullName: string, number: number, comment: string): Promise<boolean> {
     return fakeMarkDeferred(this, await this.getRepo(fullName), number, comment);
   }
+
+  /** AI-1519: takes the labels off the stored pull request. */
+  removeReviewLabels: CodeHost["removeReviewLabels"] = async (fullName, number, labels) =>
+    fakeRemoveLabels(this.pullRequests, await this.getRepo(fullName), number, labels);
 
   readonly runLogs = new FakeWorkflowRunLogs(); // Test seam (AI-647): run logs and reads.
   workflowRunLog = (_repo: string, runId: string, max: number, job?: string) =>

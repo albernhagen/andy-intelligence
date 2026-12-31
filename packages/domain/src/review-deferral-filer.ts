@@ -16,6 +16,7 @@ import {
   type DeferralTicket,
   type ReviewRow,
 } from "./review-deferrals";
+import type { ReviewOverrides } from "./review-overrides";
 
 /** A random claim id; `crypto` is global in Node and browsers (the web app bundles this package). */
 const randomUUID = () => globalThis.crypto.randomUUID();
@@ -58,7 +59,12 @@ export interface DeferralInput {
   /** The build run's PR fix state as stored now (the claim's read-back). */
   stored: () => Promise<PrFixState | null>;
   setState: (patch: Partial<PrFixState>) => Promise<void>;
+  /** AI-1519: records the move for a review from the default branch, once every ticket is filed. */
+  moved?: (tickets: string[]) => Promise<unknown>;
 }
+
+/** AI-1519: a commit's reviews from the default branch, and the record of a move. */
+export type StoredReviews = Pick<ReviewOverrides, "leftoversOn" | "findingsMoved">;
 
 function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: object = {}) {
   console.log(JSON.stringify({ severity, message, component: "review-deferrals", ...fields }));
@@ -91,6 +97,33 @@ export async function deferLeftovers(input: DeferralInput): Promise<true | strin
   } catch (err) {
     log("ERROR", "review deferral failed", { ticket: ticket.key, error: String(err) });
     return not("the platform hit an error");
+  }
+}
+
+/**
+ * AI-1519 (ADR-0759): the same move for a PR reviewed from the default branch, whose own review
+ * checks pass without an agent. The findings come from the control plane's stored verdicts, never
+ * from a comment. What can't move waits for Andy, as such a PR does anyway, so nothing is flagged.
+ * Never throws.
+ */
+export async function deferFromMain(
+  stored: StoredReviews,
+  input: Omit<DeferralInput, "readReview" | "moved">,
+): Promise<void> {
+  const { repo, pr, ticket } = input;
+  if (input.state.deferral) return; // once per PR (ADR-0481)
+  try {
+    const texts = await stored.leftoversOn(ticket.projectId, repo, pr);
+    if (!texts) return;
+    const outcome = await deferLeftovers({
+      ...input,
+      readReview: (check) =>
+        Promise.resolve(check === "adversarial-review" ? texts.adversarial : texts.security),
+      moved: (tickets) => stored.findingsMoved(ticket.projectId, repo, pr, tickets),
+    });
+    if (outcome !== true) log("INFO", "findings stay on the PR", { pr: pr.number, why: outcome });
+  } catch (err) {
+    log("WARNING", "stored reviews not read", { pr: pr.number, error: String(err) });
   }
 }
 
@@ -165,6 +198,9 @@ async function file(input: DeferralInput, rows: readonly ReviewRow[]): Promise<t
     const some = keys.length > 0 ? `filed ${keys.join(", ")} but ` : "";
     return not(`${some}couldn't file a ticket for every finding`);
   }
+  await input.moved?.(keys).catch((err: unknown) => {
+    log("ERROR", "moved findings not recorded", { pr: pr.number, error: String(err) });
+  });
   const comment = deferralComment(pr.headSha, ticket.projectId, named, input.origin);
   const labelled = await input.host.markReviewDeferred(repo, pr.number, comment).catch((err) => {
     log("ERROR", "review-deferred label not added", { pr: pr.number, error: String(err) });

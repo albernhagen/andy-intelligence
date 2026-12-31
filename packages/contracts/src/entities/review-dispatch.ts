@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MAX_DEFERRED_FINDINGS } from "./ci-fix";
 import { RepoName } from "./code-host";
 import { Timestamp } from "./common";
 import { ReviewerRole } from "./config-proposals";
@@ -32,7 +33,7 @@ export type ReviewDispatchVerdict = z.infer<typeof ReviewDispatchVerdict>;
 export const ReviewDispatchStatus = z.enum(["open", "done", "superseded", "lost", "not_started"]);
 export type ReviewDispatchStatus = z.infer<typeof ReviewDispatchStatus>;
 
-/** One start of both reviews on one commit of a PR. */
+/** One start of the reviews on one commit of a PR. */
 export const ReviewDispatch = z.object({
   id: z.uuid(),
   repo: RepoName,
@@ -46,14 +47,46 @@ export const ReviewDispatch = z.object({
   runId: z.string().min(1).max(20).nullable(),
   status: ReviewDispatchStatus,
   results: z.array(z.object({ role: ReviewerRole, verdict: ReviewDispatchVerdict })).max(2),
+  /**
+   * AI-1519: the reviewers a second review of the same commit runs, after a description edit.
+   * Absent: both, a commit's first review. `results` keeps the first review's verdict for the rest.
+   */
+  reviewers: z.array(ReviewerRole).min(1).max(2).optional(),
   createdAt: Timestamp,
   endedAt: Timestamp.nullable(),
 });
 export type ReviewDispatch = z.infer<typeof ReviewDispatch>;
 
+/**
+ * AI-1519: what lets one commit of a PR pass a review's check without that verdict. Kept apart
+ * from the verdicts, which it never changes, and never read back from a label or a comment.
+ */
+export const ReviewOverride = z.object({
+  repo: RepoName,
+  pullNumber: PullNumber,
+  headSha: CommitSha,
+  /**
+   * The newest change of each reviewer's accepted label on this commit. A removal is kept too, so
+   * an older delivery that arrives later can't accept again.
+   */
+  labels: z
+    .array(z.object({ role: ReviewerRole, accepted: z.boolean(), at: Timestamp }))
+    .max(ReviewerRole.options.length),
+  /** The tickets the adversarial review's leftover findings moved to; null when none moved. */
+  moved: z
+    .object({
+      tickets: z.array(z.string().min(1).max(32)).min(1).max(MAX_DEFERRED_FINDINGS),
+      at: Timestamp,
+    })
+    .nullable(),
+});
+export type ReviewOverride = z.infer<typeof ReviewOverride>;
+
 export const ReviewDispatchState = z.object({
   /** Oldest first. */
   dispatches: z.array(ReviewDispatch).max(REVIEW_DISPATCHES_MAX),
+  /** Oldest first; absent before the first one. */
+  overrides: z.array(ReviewOverride).max(REVIEW_DISPATCHES_MAX).optional(),
 });
 export type ReviewDispatchState = z.infer<typeof ReviewDispatchState>;
 
@@ -76,6 +109,8 @@ export const ReviewDispatchView = z.object({
   headSha: CommitSha,
   baseRef: z.string(),
   previous: PullReviews,
+  /** AI-1519: the only reviewers to run; absent: both. */
+  reviewers: z.array(ReviewerRole).min(1).max(2).optional(),
 });
 export type ReviewDispatchView = z.infer<typeof ReviewDispatchView>;
 

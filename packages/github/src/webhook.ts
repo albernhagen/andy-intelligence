@@ -2,6 +2,7 @@ import {
   CheckConclusion,
   CodeHostEvent,
   type CheckStatus,
+  type PullRequestChange,
   type CodeHostEvent as CodeHostEventType,
   descriptionFirstLine,
 } from "@andy/contracts";
@@ -65,6 +66,11 @@ const conclusion = (c: string | null | undefined) =>
 const PullRequestPayload = z.object({
   action: z.string(),
   repository: z.object({ default_branch: z.string().nullish() }).nullish(),
+  sender: z.object({ login: z.string(), type: z.string().nullish() }).nullish(),
+  /** The label a `labeled` or `unlabeled` event is about. */
+  label: z.object({ name: z.string() }).nullish(),
+  /** What an `edited` event changed: a key per changed field. */
+  changes: z.object({ body: z.unknown().optional() }).nullish(),
   pull_request: z.object({
     number: z.number(),
     state: z.string(),
@@ -81,8 +87,11 @@ const PullRequestPayload = z.object({
     }),
     base: z.object({ ref: z.string(), sha: z.string().nullish() }),
     html_url: z.string(),
+    updated_at: z.string().nullish(),
+    labels: z.array(z.object({ name: z.string() })).nullish(),
   }),
 });
+type PullRequestPayload = z.infer<typeof PullRequestPayload>;
 
 const CheckRunPayload = z.object({
   action: z.string(),
@@ -143,6 +152,38 @@ export interface DeliveryMeta {
   receivedAt: string;
 }
 
+/** The pull request actions whose sender and time are kept (AI-1519). */
+const CHANGE_ACTIONS = new Set(["labeled", "unlabeled", "edited", "synchronize"]);
+
+/**
+ * Who sent the event. GitHub fills `sender` itself: a workflow's own token is always
+ * `github-actions[bot]`, whoever started the workflow. Anything unclear is a bot, which may do
+ * the least.
+ */
+function changeBy(sender: PullRequestPayload["sender"], repo: string): PullRequestChange["by"] {
+  if (sender?.type !== "User" || sender.login.endsWith("[bot]")) return "bot";
+  const owner = repo.split("/")[0] ?? "";
+  return sender.login.toLowerCase() === owner.toLowerCase() ? "owner" : "person";
+}
+
+/** AI-1519: the `change` of a label, edit or push event; empty for every other action. */
+function changeOf(
+  payload: PullRequestPayload,
+  base: { repo: string; receivedAt: string },
+): { change?: PullRequestChange } {
+  if (!CHANGE_ACTIONS.has(payload.action)) return {};
+  const at = Date.parse(payload.pull_request.updated_at ?? "");
+  return {
+    change: {
+      by: changeBy(payload.sender, base.repo),
+      at: Number.isNaN(at) ? base.receivedAt : new Date(at).toISOString(),
+      label: payload.label ? cap(payload.label.name, 100) : null,
+      description: payload.action === "edited" && payload.changes?.body != null,
+      labels: (payload.pull_request.labels ?? []).slice(0, 100).map((l) => cap(l.name, 100)),
+    },
+  };
+}
+
 /** Maps a verified payload of a recorded event type onto the domain record. */
 export function toCodeHostEvent(meta: DeliveryMeta, payload: unknown): CodeHostEventType {
   const repo = webhookRepo(payload);
@@ -158,10 +199,15 @@ export function toCodeHostEvent(meta: DeliveryMeta, payload: unknown): CodeHostE
   return result.data;
 }
 
-function build(event: RecordedEvent, base: { repo: string }, payload: unknown): unknown {
+function build(
+  event: RecordedEvent,
+  base: { repo: string; receivedAt: string },
+  payload: unknown,
+): unknown {
   switch (event) {
     case "pull_request": {
-      const { action, pull_request: pr, repository } = parse(PullRequestPayload, payload, event);
+      const parsed = parse(PullRequestPayload, payload, event);
+      const { action, pull_request: pr, repository } = parsed;
       const { repo } = base;
       const defaultBranch = repository?.default_branch;
       return {
@@ -188,6 +234,7 @@ function build(event: RecordedEvent, base: { repo: string }, payload: unknown): 
             ? { mergeSha: pr.merge_commit_sha }
             : {}),
         },
+        ...changeOf(parsed, base),
       };
     }
     case "check_run": {

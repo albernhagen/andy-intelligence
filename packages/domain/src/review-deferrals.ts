@@ -82,6 +82,23 @@ export function deferrableFindings(
   if (ticket.body.startsWith(DEFERRED_FINDING_PREFIX)) {
     return { reason: "this ticket is itself a deferred review finding" };
   }
+  const leftovers = movableFindings(adversarial, headSha);
+  if ("reason" in leftovers) return leftovers;
+  if (security === null) return { reason: "the security review's verdict couldn't be read" };
+  if (reviewRows(security).some((r) => SECURITY_HOLDS.has(r.severity))) {
+    return { reason: "the security review has a finding above low" };
+  }
+  return leftovers;
+}
+
+/**
+ * The adversarial review's findings on this head when all of them may move to tickets: a failed
+ * verdict with no blocker, at least one should-fix and at most `MAX_DEFERRED_FINDINGS` in all.
+ */
+export function movableFindings(
+  adversarial: string | null,
+  headSha: string,
+): { rows: ReviewRow[] } | { reason: string } {
   const reviewed = /<!-- reviewed-sha: ([0-9a-f]{40}) -->/.exec(adversarial ?? "")?.[1];
   if (!adversarial || reviewed !== headSha || !/^### ❌ /m.test(adversarial)) {
     return { reason: "the adversarial review's verdict on this head couldn't be read" };
@@ -93,10 +110,6 @@ export function deferrableFindings(
   }
   if (rows.length > MAX_DEFERRED_FINDINGS) {
     return { reason: `more than ${MAX_DEFERRED_FINDINGS} findings are open` };
-  }
-  if (security === null) return { reason: "the security review's verdict couldn't be read" };
-  if (reviewRows(security).some((r) => SECURITY_HOLDS.has(r.severity))) {
-    return { reason: "the security review has a finding above low" };
   }
   return { rows };
 }

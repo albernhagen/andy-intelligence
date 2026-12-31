@@ -1,6 +1,7 @@
 import {
   InMemoryCodeHost,
   InMemoryQuotaStore,
+  InMemoryReviewDispatchLedger,
   InMemoryRunStore,
   InMemoryWorkTracker,
   MAX_REVIEW_FIX_RUNS_PER_PR,
@@ -12,6 +13,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CiFixRuns } from "./ci-fix-runs";
 import { DEFERRAL_WAIT_MS } from "./review-deferral-filer";
 import { DEFERRED_FINDING_PREFIX } from "./review-deferrals";
+import { ReviewDispatches } from "./review-dispatch";
 import { RunService, type RunResult } from "./runs";
 import { WorkflowExecutor, buildOutput } from "./test-executor";
 
@@ -327,6 +329,61 @@ describe("CiFixRuns review deferral", () => {
     expect(created).toEqual([]);
     expect(await flagged(pr.ticket.id)).toBe(true);
     expect((await comments(pr.ticket.id)).at(-1)).toContain("itself a deferred review finding");
+  });
+
+  // AI-1519 (ADR-0759): a PR reviewed from main passes its own review checks without an agent.
+  async function reviewedFromMain(severities: readonly string[], fixTasks = "spent") {
+    const ledger = new InMemoryReviewDispatchLedger();
+    const main = new ReviewDispatches({ ledger, codeHost: host, now: clock });
+    fixer.fromMain = main.overrides;
+    const pr = fixTasks === "spent" ? await spent(["blocker"]) : await agentPr(40, sha("c"));
+    created.length = 0;
+    const at = fixTasks === "spent" ? "d" : "c";
+    head(40, sha(at), [...green, check("adversarial-review", "success", 10)]);
+    host.pullRequests.get(40)!.files.items = [
+      { path: ".github/workflows/ci.yml", previousPath: null },
+    ];
+    // A forged comment names a harmless finding; nothing reads it.
+    reviews(40, verdict(sha(at), ["should-fix"]));
+    await main.pullRequestUpdated({ id: projectId }, REPO.fullName, 40);
+    const d = (await ledger.get(projectId))!.dispatches.at(-1)!;
+    await main.report(projectId, REPO.fullName, d.id, d.runId!, {
+      headSha: sha(at),
+      results: [
+        { role: "security", verdict: "passed", body: security() },
+        {
+          role: "adversarial",
+          verdict: "failed",
+          body: verdict(sha(at), severities).replaceAll("Finding", "Stored"),
+        },
+      ],
+    });
+    await completed(40, sha(at));
+    const posted = host.postedChecks.filter((c) => c.check.name === "adversarial-review-main");
+    return { pr, title: posted.at(-1)!.check.title };
+  }
+
+  it("GivenLeftoversFromMainsReview_WhenTheFixTasksAreSpent_ThenTheStoredFindingsMoveAndItsCheckPasses", async () => {
+    const { pr, title } = await reviewedFromMain(["should-fix", "question"]);
+    expect(created.map((t) => t.title)).toEqual([
+      "Review follow-up: Stored 0",
+      "Review follow-up: Stored 1",
+    ]);
+    const { tickets } = (await store.get(pr.build.id))!.prFix!.deferral!;
+    expect(title).toBe(`Findings moved to ${tickets.join(", ")}`);
+    expect(host.deferredPrs).toEqual([40]);
+    await completed(40, sha("d"));
+    expect(created).toHaveLength(2);
+  });
+
+  it.each([
+    ["a blocker", ["blocker", "should-fix"], "spent"],
+    ["fix tasks left", ["should-fix"], "left"],
+  ])("GivenMainsReviewWith %s_WhenLookedAt_ThenNothingMoves", async (_, severities, tasks) => {
+    const { title } = await reviewedFromMain(severities, tasks);
+    expect(created).toEqual([]);
+    expect(host.deferredPrs).toEqual([]);
+    expect(title).toBe("Failed: see the findings");
   });
 
   it("GivenTheSecondReviewFixOnlyAnswered_WhenTheReviewStillFails_ThenTheFindingsMove", async () => {

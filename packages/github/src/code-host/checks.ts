@@ -11,6 +11,8 @@ import {
   REVIEW_BOT_LOGIN,
   REVIEW_DEFERRED_LABEL,
   REVIEW_COMMENT_PAGES,
+  REVIEW_OVERRIDE_LABELS,
+  type ReviewOverrideLabel,
 } from "@andy/contracts";
 import { toConclusion, PER_PAGE, FULL_SHA, TtlCache, type RepoClient } from "./base";
 import { ReposHost } from "./repos";
@@ -375,6 +377,26 @@ export class ChecksHost extends ReposHost {
       }),
     );
     return labelled !== null;
+  }
+
+  async removeReviewLabels(
+    fullName: string,
+    number: number,
+    labels: readonly ReviewOverrideLabel[],
+  ): Promise<boolean> {
+    const client = await this.repoClient(fullName);
+    if (!client) return false;
+    for (const name of REVIEW_OVERRIDE_LABELS.filter((l) => labels.includes(l))) {
+      // 404: the label isn't on the pull request, which is what was asked for.
+      await this.notFoundAsNull(() =>
+        client.octokit.request("DELETE /repos/{owner}/{repo}/issues/{issue_number}/labels/{name}", {
+          ...client.repo,
+          issue_number: number,
+          name,
+        }),
+      );
+    }
+    return true;
   }
 
   async listRequiredChecks(fullName: string, branch: string): Promise<RequiredCheck[]> {

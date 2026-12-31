@@ -183,5 +183,7 @@ export function evalsAndVerification(c: TicketContext) {
       : null;
   // AI-1434 (ADR-0745): a workflow edit merges without Andy only once both of these passed.
   c.merges.workflowChecks = workflowChecks(reviewDispatches);
+  // AI-1519 (ADR-0759): leftover findings of those reviews move to tickets from the stored verdict.
+  c.fixer.fromMain = reviewDispatches?.overrides ?? null;
   return { taskEvals, verification, reviewDispatches };
 }
