@@ -426,6 +426,23 @@ describe("decideGate", () => {
     });
   });
 
+  it("GivenAManagedRepoWithNoInfraLineInCodeowners_WhenACleanInfraPrIsDecided_ThenItIsHeldForAndy", () => {
+    // AI-1452: the gate's own list holds infra/, on Autopilot too.
+    const decision = decideGate(
+      facts({
+        files: { items: [file("infra/main.tf")], complete: true },
+        codeowners: codeownersGlobs("/billing/ @owner\n"),
+        autopilot: true,
+      }),
+    );
+    expect(decision).toMatchObject({
+      wouldAutoMerge: false,
+      reasons: ["protected_path"],
+      protectedFiles: ["infra/main.tf"],
+      flag: true,
+    });
+  });
+
   it("GivenAnIncompleteFileList_WhenDecided_ThenVetoedNotAssumedClean", () => {
     expect(decideGate(facts({ files: { items: [], complete: false } }))).toMatchObject({
       wouldAutoMerge: false,
