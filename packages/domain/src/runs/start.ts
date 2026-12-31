@@ -11,7 +11,6 @@ import {
   type Ticket,
 } from "@andy/contracts";
 import { asFixTicket } from "../builds";
-import { fixRunsOf } from "../fix-cap-note";
 import { modelIdFor } from "../model-catalog";
 import { PROVIDER_BILLING } from "../provider-billing";
 import { evalTicket } from "../task-eval-runs";
@@ -322,23 +321,6 @@ export abstract class RunStarts extends RunTicketChecks {
       throw new DomainError("run_limit", `${ticketKey} can't start: ${outcome.reason}`);
     }
     return { taken: false, renewed: false, refused: outcome.reason };
-  }
-
-  /**
-   * AI-1507: a fix task's route (`asFixTicket`): the fast tier for the PR's first, then the tier
-   * its build ran on. Every earlier fix task that reached the executor counts.
-   */
-  private async fixRoute(ticket: Ticket, target: FixTarget) {
-    const { buildRunId, pullRequest } = target;
-    const fixes = fixRunsOf(
-      await this.runs.listForTicket(ticket.projectId, ticket.id, "fix"),
-      buildRunId,
-      buildRunId ? null : pullRequest,
-    );
-    const triedBefore = fixes.length > 0;
-    const built = triedBefore && buildRunId ? await this.runs.get(buildRunId) : null;
-    const routed = asFixTicket(await this.withEpic(ticket), triedBefore, built?.tier);
-    return this.routeFor(routed, "fix");
   }
 
   /**

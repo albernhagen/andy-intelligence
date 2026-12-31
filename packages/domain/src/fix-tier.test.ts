@@ -146,6 +146,17 @@ describe("fix task tier (AI-1507)", () => {
     expect(second).toMatchObject(opus);
   });
 
+  it("GivenATierPinSetAfterTheBuild_WhenTheSecondFixStarts_ThenItStillRunsOnTheBuildsTier", async () => {
+    const { ticket, target } = await built();
+    const overrides: TicketOverrides = { tier: "frontier" };
+    await tracker.updateTicket(projectId, ticket.id, { fields: { overrides } }, "andy");
+
+    const [first, second] = await twoFixes(ticket.id, target);
+
+    expect(first).toMatchObject(sonnet);
+    expect(second).toMatchObject(opus);
+  });
+
   it("GivenAModelPinOnTheTicket_WhenTheFirstFixStarts_ThenThePinnedModelRuns", async () => {
     const { ticket, target } = await built("S");
     const overrides: TicketOverrides = { modelPin: DEFAULT_ROUTING.tiers.strong[0]! };
