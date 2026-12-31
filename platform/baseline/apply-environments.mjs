@@ -57,16 +57,17 @@ export function environmentIsRight(api, repo, env, reviewerId) {
   const got = api("GET", envPath(repo, env));
   if (got.status === 404) return false;
   const data = must(got, `read environment ${env}`);
+  // Without custom branch rules there is no list to read, and any branch may deploy.
+  if (data.deployment_branch_policy?.custom_branch_policies !== true) return false;
   const branches = (
     must(api("GET", `${envPath(repo, env)}/deployment-branch-policies`), `read ${env} branches`)
       .branch_policies ?? []
   ).map((p) => p.name);
-  const custom = data.deployment_branch_policy?.custom_branch_policies === true;
   const ids = (data.protection_rules ?? [])
     .filter((r) => r.type === "required_reviewers")
     .flatMap((r) => (r.reviewers ?? []).map((x) => x.reviewer?.id));
   const wantIds = env === APPROVAL_ENV ? [reviewerId] : [];
-  return custom && branches.join(",") === "main" && ids.join(",") === wantIds.join(",");
+  return branches.join(",") === "main" && ids.join(",") === wantIds.join(",");
 }
 
 /** Throws unless `environmentIsRight`. */

@@ -43,12 +43,13 @@ function world({
     if (!e) return missing;
     const reviewers = e.reviewers.map((id) => ({ reviewer: { id } }));
     return ok({
-      deployment_branch_policy: { custom_branch_policies: e.custom },
+      deployment_branch_policy: e.custom ? { custom_branch_policies: true } : null,
       protection_rules: reviewers.length ? [{ type: "required_reviewers", reviewers }] : [],
     });
   };
   const branches = (method, name, id, body) => {
     const e = w.envs[name];
+    if (!e.custom) return missing;
     if (method === "POST") e.branches.push({ id: e.branches.length + 10, name: body.name });
     if (method === "DELETE") e.branches = e.branches.filter((b) => b.id !== Number(id));
     return ok({ branch_policies: e.branches });
@@ -64,6 +65,7 @@ function world({
   };
   const api = (method, path, body) => {
     if (method !== "GET") w.writes.push(`${method} ${path}`);
+    if (w.down && path.includes(w.down)) return { status: 503, data: null };
     if (path === "user") return ok(ME);
     const env = /^repos\/o\/app\/environments\/([\w-]+)(?:\/([\w-]+)(?:\/(\w+))?)?$/.exec(path);
     if (env?.[2] === "deployment-branch-policies") return branches(method, env[1], env[3], body);
@@ -222,6 +224,28 @@ describe("the github-apply step", () => {
     expect(await w.go()).toBe(1);
     expect(w.vars).not.toHaveProperty("GCP_TF_APPLY_SA");
   });
+
+  it("GivenGitHubRecreatedTheEnvironmentWithNoRules_WhenAndySaysNo_ThenAppliesAreTurnedOff", async () => {
+    const w = world({ answers: ["y", "n"] });
+    await w.go();
+    w.envs["apply-approval"] = { branches: [], reviewers: [], custom: false };
+    expect(await w.go()).toBe(1);
+    expect(w.vars).not.toHaveProperty("GCP_TF_APPLY_SA");
+    expect(w.text()).toContain("Turned applies off");
+  });
+
+  it.each(["environments/apply-approval", "user", "variables/GCP_TF_APPLY_SA"])(
+    "GivenAppliesAreOnAndGitHubCantRead_%s_WhenRun_ThenSaysTheyMayStillBeOn",
+    async (path) => {
+      const w = world();
+      await w.go();
+      w.down = path;
+      expect(await w.go()).toBe(1);
+      expect(w.text()).toContain("HTTP 503");
+      expect(w.text()).toContain("they are still on, perhaps without your approval");
+      expect(w.text()).toContain("gh variable delete GCP_TF_APPLY_SA --repo o/app");
+    },
+  );
 
   it("GivenOnlyTheSecretIsOld_WhenAndySaysNo_ThenAppliesStayOn", async () => {
     const w = world({ answers: ["y", "n"] });

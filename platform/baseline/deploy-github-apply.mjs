@@ -234,6 +234,8 @@ function setUp(ctx, vars, { repo, billing }, me) {
   for (const name of VARIABLES) setVariable(io.api, repo, name, vars[name], io);
 }
 
+const turnOff = (repo) => `To turn them off: gh variable delete ${SWITCH} --repo ${repo}`;
+
 /** Asks, then sets everything up. Why it stopped, or undefined. */
 async function askAndSetUp(ctx, to, me) {
   const { io } = ctx;
@@ -276,8 +278,9 @@ export const GITHUB_APPLY_STEP = {
   },
   async action(ctx) {
     const { io } = ctx;
+    let to;
     try {
-      const to = targets(ctx);
+      to = targets(ctx);
       const me = must(io.api("GET", "user"), "read your GitHub user");
       appliesAreOn(ctx, to.repo, me);
       const stopped = await askAndSetUp(ctx, to, me);
@@ -286,10 +289,13 @@ export const GITHUB_APPLY_STEP = {
         return;
       }
       return appliesAreOn(ctx, to.repo, me)
-        ? `${stopped}\n  GitHub applies are still on for ${to.repo}, with the setup from an earlier run: the next merge that changes ${INFRA}/ applies with it. To turn them off: gh variable delete ${SWITCH} --repo ${to.repo}`
+        ? `${stopped}\n  GitHub applies are still on for ${to.repo}, with the setup from an earlier run: the next merge that changes ${INFRA}/ applies with it. ${turnOff(to.repo)}`
         : stopped;
     } catch (e) {
-      return e.message;
+      // GitHub couldn't be read or changed, so whether applies are on, and still wait for Andy, is unknown.
+      return to
+        ? `${e.message}\n  If an earlier run turned on GitHub applies for ${to.repo}, they are still on, perhaps without your approval. ${turnOff(to.repo)}`
+        : e.message;
     }
   },
 };
