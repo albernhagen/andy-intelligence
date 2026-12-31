@@ -14,7 +14,7 @@ function fakeChromium({ shotBytes = 5000, refuse = false } = {}) {
       if (refuse) throw new Error("net::ERR_PROXY_CONNECTION_FAILED");
       if (url.startsWith("http://127.0.0.1:")) html = await (await fetch(url)).text();
     },
-    locator: () => ({ innerText: async () => html.replace(/<[^>]+>/g, "") }),
+    locator: () => ({ innerText: async () => /<h1>(.*)<\/h1>/.exec(html)[1] }),
     screenshot: async () => Buffer.alloc(shotBytes),
   };
   const browser = { newPage: async () => page, close: async () => (seen.closed += 1) };
