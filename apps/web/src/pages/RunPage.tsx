@@ -1,7 +1,7 @@
 import { Children, isValidElement, useEffect, useState, type ReactNode } from "react";
 import { ChatAboutThis } from "@/components/chat-opener";
 import { AddEvalCase, offersEvalCase } from "@/components/evals/AddEvalCase";
-import { Blockers, NeededPackages, Section } from "@/components/RunSections";
+import { Blockers, NeededPackages, Section, WebSearches } from "@/components/RunSections";
 import { TicketKey } from "@/components/TicketKey";
 import { Link, useParams } from "@tanstack/react-router";
 import { ChevronRight, ExternalLink } from "lucide-react";
@@ -202,6 +202,7 @@ function RunDetail({
           {run.blockers.length > 0 && <Blockers blockers={run.blockers} />}
           {run.plan && <Plan plan={run.plan} />}
           <NeededPackages run={run} />
+          <WebSearches run={run} />
           {run.verification.length > 0 && <Verification checks={run.verification} />}
 
           <Facts title="Details">

@@ -3,6 +3,7 @@ import { TicketKey } from "@/components/TicketKey";
 import { TicketWorkflow } from "@/components/TicketWorkflow";
 import { LiveCheckReads } from "@/components/tickets/LiveCheckReads";
 import { PostDeployCriteria } from "@/components/tickets/PostDeployCriteria";
+import { WebFindings } from "@/components/tickets/WebFindings";
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useNavigate, useParams, useRouter, type AnyRouter } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
@@ -310,6 +311,7 @@ function Story({ ticket: t }: { ticket: Ticket }) {
             error={body.error}
           />
           <LiveCheckReads ticket={t} />
+          <WebFindings ticket={t} />
           <ListFields
             ticket={t}
             afterCriteria={

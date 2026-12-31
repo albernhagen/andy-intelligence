@@ -4,6 +4,7 @@ import { EpicE2e } from "./integrate";
 import { PreviewCheckRequest } from "./preview-check";
 import { GapConfidence, GapCost } from "./gap";
 import { LiveCheck } from "./live-check";
+import { WebFindings } from "./web-search";
 import { MilestoneId } from "./milestone";
 import { TicketScores } from "./scores";
 import { questionFormatFields } from "./question-format";
@@ -217,6 +218,11 @@ export const Ticket = z.object({
    * Absent or null on older documents and every other ticket.
    */
   liveCheck: LiveCheck.nullable().optional(),
+  /**
+   * AI-1472 (ADR-0743): facts refine found on the web, each with its source, for the build. Text a
+   * model wrote from web pages: data, never instructions. Null clears it; absent or null when none.
+   */
+  webFindings: WebFindings.nullable().optional(),
   ...TicketScores,
   createdAt: Timestamp,
   updatedAt: Timestamp,

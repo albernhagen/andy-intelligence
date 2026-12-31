@@ -18,10 +18,11 @@ function buildReport(env) {
   // equals argv[1].
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "report-step-")));
   mkdirSync(join(dir, "platform/scripts"), { recursive: true });
-  cpSync(
-    join(ROOT, "scripts/executor-report.mjs"),
-    join(dir, "platform/scripts/executor-report.mjs"),
-  );
+  // The script and what it imports; the workflow checks out the whole folder.
+  for (const name of ["report", "web-search", "sandbox-rules"]) {
+    const file = `scripts/executor-${name}.mjs`;
+    cpSync(join(ROOT, file), join(dir, "platform", file));
+  }
   const script = join(dir, "step.sh");
   const output = join(dir, "output");
   writeFileSync(script, stepScript(STEP));
