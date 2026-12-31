@@ -37,8 +37,8 @@ export function mergeChoiceRisk(mode) {
   const [status, risk, mitigation] = m.waits
     ? [
         "accepted",
-        `PRs reach the default branch without Andy reading them. The project's merge mode is ${m.name}: the platform merges a PR once every required check passes, so a harmful change that gets past the checks and both reviews lands unread. Docs-only PRs and small npm updates skip the reviews. A Claude session that holds Andy's GitHub sign-in could also merge a PR directly, without the platform.`,
-        `Accepted by Andy's choice of merge mode (${SETTING}). These still wait for him: ${m.waits}. To read every PR first, pick Manual there.`,
+        `PRs reach the default branch without Andy reading them. The project's merge mode is ${m.name}: the platform merges a PR once every required check passes, so a harmful change that gets past the checks and both reviews lands unread. Docs-only PRs and small npm updates skip the reviews. A Claude session that holds Andy's GitHub sign-in could also merge a PR directly, without the platform, even one that changes an owner-merge file.`,
+        `Accepted by Andy's choice of merge mode (${SETTING}). On the platform's own merge routes these still wait for him: ${m.waits}. To read every PR first, pick Manual there.`,
       ]
     : [
         "open",
@@ -68,7 +68,7 @@ export function mergeChoiceText(mode) {
   }
   const file = `CI writes ${MERGE_CHOICE_FILE} from the setting after you finish: don't edit it or raise the same risk again, and close a risk that says only this, naming it. Do raise a way to merge that ignores the merge mode.`;
   return m.waits
-    ? `Merge mode: ${m.name}. Andy accepts that PRs merge without him reading them, by the platform or by a session holding his GitHub sign-in. These must still wait for him: ${m.waits}. ${file}\n`
+    ? `Merge mode: ${m.name}. Andy accepts that PRs merge without him reading them, by the platform or by a session holding his GitHub sign-in. On the platform's routes these must still wait for him: ${m.waits}. ${file}\n`
     : `Merge mode: ${m.name}. Andy reads every PR before it merges, so the platform must merge none on its own. That file raises only that a session holding his GitHub sign-in could merge directly; count it in open_high_or_critical. ${file}\n`;
 }
 
