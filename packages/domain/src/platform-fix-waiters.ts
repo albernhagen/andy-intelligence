@@ -116,9 +116,11 @@ export async function restartedOnCancel(
  * fix closed (`RunService.fixAfterPlatformFix`). `queued`: one more on the same commit at the next
  * dispatch; `next_sweep`: the same for a session's PR, at the hourly sweep; `capped`: the PR's fix
  * tasks are used up, so the `fix_cap` rules follow; `spent`: the platform failed the extra one
- * too; `nothing`: the PR moved on or closed, or another rule or an earlier look has it.
+ * too; `closed`: the PR was closed without merging, so no rule looks at it again; `nothing`: the PR
+ * moved on or merged, or another rule or an earlier look has it.
  */
-export type FixAfterPlatformFix = "queued" | "next_sweep" | "capped" | "spent" | "nothing";
+export type FixAfterPlatformFix =
+  "queued" | "next_sweep" | "capped" | "spent" | "closed" | "nothing";
 
 /** The publish step's policy refusals: a GitHub rule, or a permission the App doesn't have. */
 const POLICY_REFUSAL =
@@ -152,7 +154,8 @@ interface FixTaskDeps {
  * on it: a stopped fix task runs once more on the same commit, or Andy is asked when that one
  * failed too or it couldn't be queued. A ticket another open platform fix holds waits for that
  * one. False: not a fix task that starts again here (an update from main, or the fix after one),
- * or the fix was cancelled and the refusal would repeat.
+ * its PR was closed without merging, or the fix was cancelled and the refusal would repeat; after a
+ * cancelled fix the ticket is then handed back.
  */
 export async function restartFixTask(
   deps: FixTaskDeps,
@@ -176,6 +179,7 @@ export async function restartFixTask(
     return true;
   }
   log("INFO", "fix task looked at after platform fix", { fix: fix.key, ticket: t.key, next });
+  if (next === "closed") return false;
   if (next === "spent" && !toldStalled(t)) {
     const note = `the platform stopped the extra fix task on ${pr} too (${stop.id}), so no third one starts on this commit. Open ${pr} and finish the fix there; a new commit gets its own checks.`;
     await askOnPr(deps, t, fix, note);

@@ -658,7 +658,8 @@ describe("a fix task that pushed nothing", () => {
 
     it.each([
       ["has a new commit", { headSha: sha("b") }],
-      ["is closed or merged", { state: "closed" as const }],
+      ["is closed", { state: "closed" as const }],
+      ["is merged", { state: "merged" as const }],
     ])("GivenAPrThat%s_WhenDone_ThenNoFixStartsForTheOldCommit", async (_, moved) => {
       await firstFix(STOPPED);
       Object.assign(host.pullRequests.get(PR)!.pullRequest, moved);
@@ -792,6 +793,29 @@ describe("a fix task that pushed nothing", () => {
       expect(await fixes()).toHaveLength(2);
       expect((await ticket()).needsYouReason).toMatchObject({ cause: "platform_restart" });
     });
+
+    it.each([
+      ["was closed without merging", { state: "closed" as const }, true],
+      // The new commit's own checks, and the merge's own move, take the ticket on.
+      ["has a new commit", { headSha: sha("b") }, false],
+      ["merged", { state: "merged" as const }, false],
+    ])(
+      "GivenAPrThat%s_WhenThePlatformFixIsCancelled_ThenItIsHandedBackOnlyIfNothingElseActs",
+      async (_, moved, handedBack) => {
+        await tracker.updateProject(projectId, { autoBuild: true });
+        await firstFix(STOPPED);
+        Object.assign(host.pullRequests.get(PR)!.pullRequest, moved);
+        const { key } = await close("cancelled");
+        await tick();
+
+        expect(await fixes()).toHaveLength(1);
+        const row = await ticket();
+        expect(row).toMatchObject({ blockedBy: [], needsAttention: handedBack });
+        const told = await comments(`platform fix ${key} was cancelled`);
+        expect(told).toHaveLength(handedBack ? 1 : 0);
+        if (handedBack) expect(row.needsYouReason).toMatchObject({ cause: "platform_restart" });
+      },
+    );
 
     it("GivenAutoBuildOff_WhenThePlatformFixIsCancelled_ThenTheTicketIsHandedBack", async () => {
       await firstFix(STOPPED);

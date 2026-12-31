@@ -19,7 +19,7 @@ ADR-0323 files a platform fix when the platform fails a fix task, and says the f
 - **The PR moved on:** a new commit is left to its own checks; a closed or merged PR gets nothing.
 - **No third:** when the platform fails the retry too, the ticket goes to Needs you once that platform fix is Done, with the PR as its action. The same when the retry can't be recorded or queued.
 - **A session's PR** stores nothing, so the hourly sweep starts the retry.
-- **Cancelled platform fix:** the same one try a build or refine gets (once in 24 hours, only while the project builds automatically, never when the refusal would repeat).
+- **Cancelled platform fix:** the same one try a build or refine gets (once in 24 hours, only while the project builds automatically, never when the refusal would repeat). If the PR was closed without merging, nothing else would act on the ticket, so it goes to Needs you.
 - **Held in Ready:** a ticket the platform fix moved from In progress to Ready goes back to In progress while its PR is open, since fix tasks only look at PRs of tickets in progress or in review.
 - **Unchanged:** updates from main, fix tasks after a stopped update from main, and ADR-0674's retry after the executor's own check run broke.
 

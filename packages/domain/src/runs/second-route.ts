@@ -338,7 +338,9 @@ export abstract class RunSecondRoutes extends RunCallbacks {
    */
   async fixAfterPlatformFix(stop: Run, ticket: Ticket): Promise<FixAfterPlatformFix> {
     const record = stop.fixRun;
-    if (!record || !(await this.stillOnHead(stop, record, ticket))) return "nothing";
+    if (!record) return "nothing";
+    const pr = await this.prAfterPlatformFix(stop, record, ticket);
+    if (pr !== "on_head") return pr;
     const { buildRunId, headSha, pullRequest } = record;
     const ticketRuns = await this.runs.listForTicket(ticket.projectId, ticket.id);
     const fixes = fixRunsOf(ticketRuns, buildRunId, buildRunId ? null : pullRequest);
@@ -358,22 +360,28 @@ export abstract class RunSecondRoutes extends RunCallbacks {
   }
 
   /**
-   * Whether the PR of the stopped fix is open on the commit it ran on. The platform fix held an In
+   * Whether the PR of the stopped fix is open on the commit it ran on (`on_head`), was closed
+   * without merging (`closed`), or is left to its new commit's checks or its merge (`nothing`). The platform fix held an In
    * progress ticket in Ready, where fix tasks don't look and a new build would start: while its PR
    * is open it goes back to In progress, also when a new commit is left to its own checks.
    */
-  private async stillOnHead(stop: Run, record: FixRunRecord, ticket: Ticket): Promise<boolean> {
+  private async prAfterPlatformFix(
+    stop: Run,
+    record: FixRunRecord,
+    ticket: Ticket,
+  ): Promise<"on_head" | "closed" | "nothing"> {
     const found = await this.readPr(stop, record.number);
     if (!found) throw new Error("the PR couldn't be read: GitHub isn't connected");
     const { pr } = found;
-    if (pr?.state !== "open" || pr.headRef !== record.branch) return false;
+    if (pr?.state === "merged") return "nothing";
+    if (pr?.state !== "open" || pr.headRef !== record.branch) return "closed";
     if (ticket.stage === "ready") {
       const reason = `Its platform fix closed and PR #${record.number} is still open`;
       const stage = { to: "in_progress" as const, forced: false, reason };
       const { projectId, id } = ticket;
       await this.tracker.updateTicket(projectId, id, { fields: {}, stage }, "system");
     }
-    return pr.headSha === record.headSha;
+    return pr.headSha === record.headSha ? "on_head" : "nothing";
   }
 
   /** Queues the project's dispatch; with no queue (local dev) it runs now. Throws when it can't. */
