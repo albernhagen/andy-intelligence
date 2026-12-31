@@ -178,6 +178,32 @@ beforeEach(async () => {
   }
 });
 
+describe("endedCheck (AI-1450)", () => {
+  it("GivenACaseThatNeverStarted_WhenTheRunEnds_ThenTheScoreLineLeavesItOutAndSaysSo", () => {
+    const [waiting] = taskEvalRun().cases;
+    const run = taskEvalRun({
+      status: "finished",
+      cases: [
+        { ...waiting!, state: "passed", runId: "r1" },
+        { ...waiting!, caseId: "other", state: "failed" },
+      ],
+      verdict: {
+        state: "no_baseline",
+        passRate: 100,
+        costPerCompletedUsd: 1,
+        baselineRunId: null,
+        baselinePassRate: null,
+        baselineCostPerCompletedUsd: null,
+        reasons: [],
+      },
+    });
+
+    expect(endedCheck(run, null, false).summary).toContain(
+      "Pass rate: 100% (1 of 1 cases). 1 never started.",
+    );
+  });
+});
+
 describe("the task-evals check on a platform PR (AI-885)", () => {
   it("GivenAHarnessPr_WhenItsRunStarts_ThenTheCheckOnItsHeadIsInProgressWithALink", async () => {
     const p = pr(7, sha("b"));
