@@ -42,11 +42,12 @@ export const dispatchCheckUrl = (publicUrl: string, projectId: string) =>
 /** Every project's dispatch just after GitHub's API limit resets (apps/api `GITHUB_LIMIT_PATH`, AI-917). */
 export const gitHubLimitUrl = (publicUrl: string) => `${publicUrl}/github/limit-reset`;
 
-/** The hourly pass over open PRs (apps/api `OPEN_PR_PASS_PATH`, AI-981). */
-export const openPrPassUrl = (publicUrl: string) => `${publicUrl}/merge-queue/open-pr-pass`;
+/** The hourly repair pass, which queues each project's repair (apps/api `REPAIR_PASS_PATH`, AI-1512). */
+export const repairPassUrl = (publicUrl: string) => `${publicUrl}/repairs/hourly-pass`;
 
-/** The hourly stall check (apps/api `STALL_CHECK_PATH`, AI-987). */
-export const stallCheckUrl = (publicUrl: string) => `${publicUrl}/stalls/check`;
+/** One project's hourly repair (apps/api `REPAIR_PROJECT_PATH`, AI-1512). */
+export const repairProjectUrl = (publicUrl: string, projectId: string) =>
+  `${publicUrl}/projects/${encodeURIComponent(projectId)}/repair`;
 
 /** One project's open PR pass after a settings apply (apps/api `OPEN_PR_PROJECT_PATH`, AI-995). */
 export const openPrProjectUrl = (publicUrl: string, projectId: string) =>
@@ -143,9 +144,9 @@ const CHECK_URLS: {
   held_accept: (base, c) => heldAcceptUrl(base, c.projectId, c.ticketId),
   ticket_closed: (base, c) => ticketClosedUrl(base, c.projectId, c.ticketId, c.wakeOwn),
   github_limit: (base) => gitHubLimitUrl(base),
-  open_pr_pass: (base) => openPrPassUrl(base),
+  repair_pass: (base) => repairPassUrl(base),
+  repair_project: (base, c) => repairProjectUrl(base, c.projectId),
   open_pr_project: (base, c) => openPrProjectUrl(base, c.projectId),
-  stall_check: (base) => stallCheckUrl(base),
   breakdown_approve: (base, c) => breakdownApproveUrl(base, c.projectId, c.epicId),
   plan_approve: (base, c) => planApproveUrl(base, c.projectId),
   config_accept: (base, c) => configAcceptUrl(base, c.projectId, c.changeId),

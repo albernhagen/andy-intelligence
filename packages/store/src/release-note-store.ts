@@ -25,19 +25,6 @@ export class FirestoreReleaseNoteStore implements ReleaseNoteStore {
     return parsed;
   }
 
-  /** `create` refuses an existing id, so the backfill never overwrites a stored note. */
-  async create(note: ReleaseNote): Promise<"created" | "exists"> {
-    const parsed = ReleaseNote.parse(note);
-    try {
-      await this.notes(parsed.projectId).doc(parsed.id).create(parsed);
-      return "created";
-    } catch (err) {
-      // gRPC ALREADY_EXISTS (6).
-      if ((err as { code?: number }).code === 6) return "exists";
-      throw err;
-    }
-  }
-
   async get(projectId: string, id: string): Promise<ReleaseNote | null> {
     const snap = await this.notes(projectId).doc(id).get();
     return snap.exists ? (snap.data() ?? null) : null;

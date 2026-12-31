@@ -1,57 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Field } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
-import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
-/** AI-368: Field wires label, help, error and saved cue to its control; Tabs move by arrow keys. */
-
-describe("Field", () => {
-  it("GivenHelp_WhenRendered_ThenTheLabelNamesTheControlAndTheHelpDescribesIt", () => {
-    render(
-      <Field label="Name" help="Shown on the board.">
-        <Input />
-      </Field>,
-    );
-
-    const input = screen.getByRole("textbox", { name: "Name" });
-    const help = screen.getByText("Shown on the board.");
-    expect(input.getAttribute("aria-describedby")).toBe(help.id);
-    expect(input.hasAttribute("aria-invalid")).toBe(false);
-  });
-
-  it("GivenAnError_WhenRendered_ThenTheControlIsInvalidAndTheMessageIsAnnounced", () => {
-    render(
-      <Field label="Name" help="Shown on the board." error="Name is taken." saved>
-        <Input />
-      </Field>,
-    );
-
-    const input = screen.getByRole("textbox", { name: "Name" });
-    const alert = screen.getByRole("alert");
-    expect(alert.textContent).toBe("Name is taken.");
-    expect(input.getAttribute("aria-invalid")).toBe("true");
-    expect(input.getAttribute("aria-describedby")).toContain(alert.id);
-    // A failed write never also reads as saved.
-    expect(screen.queryByText("Saved")).toBeNull();
-  });
-
-  it("GivenASavedWrite_WhenRendered_ThenTheSavedCueShowsInALiveRegion", () => {
-    render(
-      <Field label="Auto-refine" saved="Saved · 2:50 PM">
-        <Switch />
-      </Field>,
-    );
-
-    const cue = screen.getByText("Saved · 2:50 PM");
-    const live = cue.closest("[aria-live=polite]");
-    expect(live).not.toBeNull();
-    expect(live?.className).toContain("text-success");
-    expect(screen.getByRole("switch", { name: "Auto-refine" })).toBeTruthy();
-  });
-});
+/** AI-368: Tabs move by arrow keys. */
 
 describe("Tabs", () => {
   function Example() {
