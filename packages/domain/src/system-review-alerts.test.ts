@@ -159,6 +159,23 @@ describe("review alerts in Needs-you (AI-591)", () => {
     expect(rows[0]!.since).toBe(daysAgo(9));
   });
 
+  it("GivenAWeekSkippedAfterAnOldReview_WhenRead_ThenNoStaleRowAndItsOldFindingStillShows", () => {
+    const skipped = systemReviewRun({
+      ...weekly("2026-12-07", daysAgo(1)),
+      verdict: "skipped",
+      summary: "No changes this week.",
+      source: { kind: "weekly_review", week: "2026-12-07", runId: null },
+    });
+    const old = weekly("2026-11-16", daysAgo(22), [finding()]);
+
+    const rows = alertsOf(project(), [old, skipped]);
+    expect(rows.map((r) => r.kind)).toEqual(["findings"]);
+    expect(rows[0]!.since).toBe(daysAgo(22));
+    // A failed Run now names the last review that ran, not the skipped week.
+    const [failed] = alertsOf(project(), [old, skipped], [task({ endedAt: daysAgo(0) })]);
+    expect(failed!.reason).toContain(day(daysAgo(22)));
+  });
+
   it("GivenThisWeeksWeeklyRunLanded_WhenRead_ThenItsCardOffersNoRunNow", () => {
     const page = projectSystemReviews(project(), [weekly("2026-12-07", daysAgo(1))], NOW.getTime());
     const byType = Object.fromEntries(page.types.map((t) => [t.type, t.runNow]));

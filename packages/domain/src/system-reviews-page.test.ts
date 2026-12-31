@@ -108,6 +108,39 @@ describe("projectSystemReviews", () => {
     expect(design).toMatchObject({ latest: null, ageDays: null, stale: true });
   });
 
+  it("GivenTheNewestWeekSkipped_WhenRead_ThenTheLastReviewStaysWithTheSkipBesideItAndNotStale", () => {
+    const skip = (days: number, week: string) =>
+      weeklyArch({
+        id: `weekly-architecture-${week}`,
+        ranAt: daysAgo(days),
+        verdict: "skipped",
+        summary: "No changes this week: main is where it was.",
+        source: { kind: "weekly_review", week, runId: null },
+        findings: [],
+        severityCounts: { critical: 0, high: 0, medium: 0, low: 0 },
+        findingsTotal: 0,
+      });
+    const live = project({
+      enabled: true,
+      systemReviews: { architecture: true, design: true, product: true, audit: true },
+    });
+    const read = (runs: SystemReviewRun[]) =>
+      projectSystemReviews(live, runs, NOW.getTime()).types[0];
+
+    expect(read([weeklyArch(), skip(5, "2026-11-30")])).toMatchObject({
+      latest: { id: "weekly-2026-11-16-architecture" },
+      openCounts: { medium: 1 },
+      ageDays: 20,
+      stale: false,
+      skipped: { week: "2026-11-30", reason: "No changes this week: main is where it was." },
+      runNow: true,
+      runCount: 1,
+    });
+    // Two weeks with nothing recorded, not even a skip: the pass itself stopped.
+    expect(read([weeklyArch(), skip(15, "2026-11-16")])).toMatchObject({ stale: true });
+    expect(read([weeklyArch()])).toMatchObject({ skipped: null });
+  });
+
   it("GivenDecidedFindings_WhenCounted_ThenOnlyOpenOnesCount", () => {
     const run = security();
     run.findings[0]!.status = "dismissed";

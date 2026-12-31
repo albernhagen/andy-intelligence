@@ -129,6 +129,8 @@ export function weeklyTasks({ deps, late, now, host, queue, milestones, appUrl }
         // AI-770: milestones that finished since the type's previous run are named in its prompt.
         milestones,
         queue,
+        // AI-1508: the default branch's head, to skip a type's week when nothing merged.
+        host,
         now,
         // AI-778: findings that name a drifted section propose its fix as a pending change.
         sections: {

@@ -445,6 +445,26 @@ async function seedSystemReviews() {
   });
   await store.put(m2Review("architecture"));
   await store.put(m2Review("product"));
+  // AI-1508: the merged PR audit last read OPS 20 days ago; nothing merged since, so this week was
+  // skipped and the type isn't stale.
+  await store.put({
+    ...architecture,
+    id: `weekly-audit-${weekOf(minutesAgo(60 * 24 * 20))}`,
+    type: "audit",
+    summary: "Three merged PRs did what their tickets asked.",
+    reviewedCommit: "c".repeat(40),
+  });
+  await store.put({
+    ...architecture,
+    id: `weekly-audit-${weekOf(minutesAgo(60))}`,
+    type: "audit",
+    ranAt: minutesAgo(60),
+    verdict: "skipped",
+    summary: "No changes this week: the default branch is still at commit ccccccc.",
+    source: { kind: "weekly_review", week: weekOf(minutesAgo(60)), runId: null },
+    sourceVersion: minutesAgo(60),
+    recordedAt: minutesAgo(60),
+  });
   return store;
 }
 

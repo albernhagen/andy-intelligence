@@ -13,6 +13,7 @@ import {
   verdictFor,
   weeklyReviewTypeOf,
   worstFirst,
+  type CodeHost,
   type Milestone,
   type MilestoneStore,
   type Project,
@@ -33,6 +34,7 @@ import { requireCan } from "./permissions";
 import type { SectionEditService } from "./section-edits";
 import { findingEvidence, proposeSectionFixes, sectionClaims } from "./review-section-fixes";
 import { scopeAuditRun } from "./merged-pr-audit";
+import { headReader, startedFromCommit, unchangedReason } from "./weekly-review-skip";
 
 /**
  * Weekly system reviews (AI-588, ADR-0221): every enabled project gets one read-only review agent
@@ -51,6 +53,9 @@ import { scopeAuditRun } from "./merged-pr-audit";
  * - **Not applicable:** a type's `prepare` can say so before any task starts (e.g. no web UI for
  *   design); the week then stores a `not_applicable` run with what would make it apply, and
  *   spends nothing.
+ * - **Nothing merged (AI-1508, ADR-0754):** the default branch's head is still the commit the
+ *   type's last review started from: the week stores a `skipped` run and starts no task, at most
+ *   `WEEKLY_REVIEW_SKIPS_MAX` weeks between two reviews. A head that can't be read skips nothing.
  * - **Finished milestones (AI-770, ADR-0271):** a milestone whose last epic reached Done since the
  *   type's previous run (or in the last 7 days) is named in the prompt's `finishedMilestones`,
  *   with its outcome and epics, so the week's review covers what it shipped. This replaced the
@@ -157,7 +162,10 @@ export interface WeeklyReviewPrepareInput {
   repo: string;
   /** When the last weekly run of this type ran, or null. */
   lastRanAt: string | null;
-  /** This type's stored weekly runs, newest first (at most the store's last 100 of any type). */
+  /**
+   * This type's stored weekly runs, newest first (at most the store's last 100 of any type);
+   * skipped weeks (AI-1508) left out, since they looked at nothing.
+   */
   history: readonly SystemReviewRun[];
   /** Now, for rules that look at the age of a run in `history`. */
   now: Date;
@@ -242,6 +250,7 @@ export type StartWeeklyReview = (
 export type PassOutcome =
   | "started"
   | "not_applicable"
+  | "skipped"
   | "recorded"
   | "in_flight"
   | "cap_reached"
@@ -274,6 +283,8 @@ export function weeklyReviewRun(input: {
   runId: string | null;
   output: WeeklyReviewOutput;
   at: string;
+  /** The default branch's head when the task started (AI-1508); left out when no task did. */
+  reviewedCommit?: string | null;
 }): SystemReviewRun {
   const source: SystemReviewSource = {
     kind: "weekly_review",
@@ -308,6 +319,7 @@ export function weeklyReviewRun(input: {
       ...(f.auditedTicket ? { auditedTicket: f.auditedTicket } : {}),
     })),
     findingsTotal: findings.length,
+    ...(input.reviewedCommit === undefined ? {} : { reviewedCommit: input.reviewedCommit }),
     sourceVersion: input.at,
     recordedAt: input.at,
   };
@@ -322,6 +334,8 @@ export class WeeklyReviewService {
       start: StartWeeklyReview;
       /** Milestones (AI-770): finished ones are named in the prompt; absent: none named. */
       milestones?: Pick<MilestoneStore, "list"> | null;
+      /** AI-1508: reads the default branch's head; null or absent: no week is skipped. */
+      host?: Pick<CodeHost, "getRepo" | "branchSha"> | null;
       /** Queues the next pass; null (local dev): passes run only when called. */
       queue: Pick<WatchdogQueue, "scheduleCheck"> | null;
       now: () => Date;
@@ -378,8 +392,8 @@ export class WeeklyReviewService {
 
   /**
    * One pass over every project and live type: starts each due review (at most
-   * WEEKLY_REVIEW_STARTS_PER_PASS), records not-applicable weeks, and says what it did per
-   * project and type. Never throws; a project that fails is logged and tried on the next pass.
+   * WEEKLY_REVIEW_STARTS_PER_PASS), records not-applicable and skipped weeks, and says what it did
+   * per project and type. Never throws; a project that fails is logged and tried on the next pass.
    */
   async pass(): Promise<PassResult[]> {
     const out: PassResult[] = [];
@@ -396,13 +410,12 @@ export class WeeklyReviewService {
       const live = this.deps.live ?? LIVE_WEEKLY_REVIEW_TYPES;
       const types = WEEKLY_REVIEW_TYPES.filter((t) => live.includes(t) && project.systemReviews[t]);
       if (types.length === 0) continue;
+      const headOf = headReader(this.deps.host, project.id);
       try {
         for (const type of types) {
-          const result = await this.passOne(
-            project,
-            type,
-            started >= WEEKLY_REVIEW_STARTS_PER_PASS,
-          );
+          const result = await this.passOne(project, type, headOf, {
+            passFull: started >= WEEKLY_REVIEW_STARTS_PER_PASS,
+          });
           if (result.outcome === "started") started += 1;
           out.push(result);
         }
@@ -423,8 +436,9 @@ export class WeeklyReviewService {
   /**
    * Run now (AI-591): Andy starts this week's review of `type` on `project` himself, from its
    * Needs-you row or Reviews page card. The same checks as a pass (switch, project state, in
-   * flight, this week already recorded, applicability) except the weekly start cap: a press is
-   * Andy's own spend (ADR-0191 caps only automatic starts). The dial and spend caps still apply.
+   * flight, this week already recorded, applicability) except the weekly start cap and the skip of
+   * an unchanged project (AI-1508: a skipped week can still be run): a press is Andy's own spend
+   * (ADR-0191 caps only automatic starts). The dial and spend caps still apply.
    */
   async runNow(
     project: Project,
@@ -443,7 +457,8 @@ export class WeeklyReviewService {
         `the weekly ${type} review is off for this project: turn it on in Settings → Automation`,
       );
     }
-    const result = await this.passOne(project, type, false, true);
+    const headOf = headReader(this.deps.host, project.id);
+    const result = await this.passOne(project, type, headOf, { manual: true });
     switch (result.outcome) {
       case "started":
         return {
@@ -469,49 +484,92 @@ export class WeeklyReviewService {
     }
   }
 
-  private async passOne(
-    project: Project,
+  /**
+   * Why a type can't start now: the week is recorded (Andy's own press may still run a skipped
+   * one), one is in flight, or the week's starts are used up (a press passes that cap) or can't be
+   * counted. Null when it can.
+   */
+  private async blocked(
+    projectId: string,
     type: WeeklyReviewType,
-    passFull: boolean,
-    manual = false,
-  ): Promise<PassResult> {
-    const now = this.deps.now();
+    now: Date,
+    manual: boolean,
+  ): Promise<Pick<PassResult, "outcome" | "reason"> | null> {
     const week = weekOf(now);
-    const base = { projectId: project.id, type };
     const id = systemReviewRunId({ kind: "weekly_review", week, runId: null }, type);
-    if (await this.deps.store.get(project.id, id)) return { ...base, outcome: "recorded" };
+    const recorded = await this.deps.store.get(projectId, id);
+    if (recorded && !(manual && recorded.verdict === "skipped")) return { outcome: "recorded" };
     const step = WEEKLY_REVIEW_STEPS[type];
-    const active = await this.deps.runs.listActive(project.id);
+    const active = await this.deps.runs.listActive(projectId);
     if (active.some((r) => r.step === step && ACTIVE_RUN_STATUSES.includes(r.status))) {
-      return { ...base, outcome: "in_flight" };
+      return { outcome: "in_flight" };
     }
     const monday = `${week}T00:00:00.000Z`;
     const ended = await this.deps.runs.listEndedBetween(
-      project.id,
+      projectId,
       monday,
       now.toISOString(),
       ENDED_RUNS_READ_MAX,
     );
     if (!ended.complete) {
       // Can't count the week's starts, so start none (fail closed).
-      return { ...base, outcome: "unreadable", reason: "too many runs this week to count" };
+      return { outcome: "unreadable", reason: "too many runs this week to count" };
     }
     const starts = ended.runs.filter(
       (r) => r.step === step && (r.createdAt ?? monday) >= monday,
     ).length;
     if (!manual && starts >= WEEKLY_REVIEW_STARTS_PER_WEEK) {
       return {
-        ...base,
         outcome: "cap_reached",
         reason: `${starts} start(s) this week, the cap is ${WEEKLY_REVIEW_STARTS_PER_WEEK}`,
       };
     }
-    const history = (await this.deps.store.list(project.id, 100)).filter(
+    return null;
+  }
+
+  /**
+   * Records a week that starts no task, with why: not applicable, or skipped (AI-1508: nothing
+   * merged). Never over a review that landed since the week was read.
+   */
+  private async recordNoTask(
+    base: { projectId: string; type: WeeklyReviewType },
+    verdict: "not_applicable" | "skipped",
+    reason: string,
+    now: Date,
+  ): Promise<PassResult> {
+    const notApplicable = verdict === "skipped" ? null : reason;
+    const output = { summary: reason, notApplicable, findings: [] };
+    const week = { week: weekOf(now), at: now.toISOString(), runId: null };
+    const run = { ...weeklyReviewRun({ ...base, ...week, output }), verdict };
+    const stored = await this.deps.store.update(base.projectId, run.id, (r) =>
+      r && r.verdict !== "skipped" ? null : run,
+    );
+    if (stored?.verdict !== verdict) return { ...base, outcome: "recorded" };
+    log("INFO", "weekly review recorded with no task", { ...base, verdict, reason });
+    return { ...base, outcome: verdict, reason };
+  }
+
+  private async passOne(
+    project: Project,
+    type: WeeklyReviewType,
+    headOf: ReturnType<typeof headReader>,
+    { passFull = false, manual = false }: { passFull?: boolean; manual?: boolean },
+  ): Promise<PassResult> {
+    const now = this.deps.now();
+    const week = weekOf(now);
+    const base = { projectId: project.id, type };
+    const blocked = await this.blocked(project.id, type, now, manual);
+    if (blocked) return { ...base, ...blocked };
+    const weeks = (await this.deps.store.list(project.id, 100)).filter(
       (r) => r.type === type && r.source.kind === "weekly_review",
     );
+    const history = weeks.filter((r) => r.verdict !== "skipped");
     const previous = history[0];
     const repo = project.repos[0];
     if (!repo) return { ...base, outcome: "refused", reason: "the project has no repo" };
+    const commit = await headOf(repo);
+    const unchanged = manual ? null : unchangedReason(weeks, commit);
+    if (unchanged) return this.recordNoTask(base, "skipped", unchanged, now);
     const prep = await this.kinds[type].prepare({
       project,
       repo,
@@ -520,21 +578,7 @@ export class WeeklyReviewService {
       now,
       tracker: this.deps.tracker,
     });
-    if (!prep.applicable) {
-      const at = now.toISOString();
-      await this.deps.store.put(
-        weeklyReviewRun({
-          projectId: project.id,
-          type,
-          week,
-          runId: null,
-          output: { summary: prep.reason, notApplicable: prep.reason, findings: [] },
-          at,
-        }),
-      );
-      log("INFO", "weekly review not applicable", { ...base, reason: prep.reason });
-      return { ...base, outcome: "not_applicable", reason: prep.reason };
-    }
+    if (!prep.applicable) return this.recordNoTask(base, "not_applicable", prep.reason, now);
     if (passFull) return { ...base, outcome: "pass_cap" };
     const since = finishedCutoff(previous?.ranAt ?? null, now);
     const prompt = weeklyReviewPrompt({
@@ -542,6 +586,7 @@ export class WeeklyReviewService {
       repo,
       type,
       week,
+      commit,
       previous,
       context: prep.context,
       finishedMilestones: await this.finishedSince(project, since),
@@ -660,6 +705,7 @@ export class WeeklyReviewService {
       runId: run.id,
       output: checked.data,
       at,
+      reviewedCommit: startedFromCommit(run.prompt),
     });
     const stored = await this.deps.store.put(
       type === "audit"
@@ -697,6 +743,8 @@ export function weeklyReviewPrompt(input: {
   repo: string;
   type: WeeklyReviewType;
   week: string;
+  /** The default branch's head now (AI-1508), read back when the result lands; null: unknown. */
+  commit?: string | null;
   previous: SystemReviewRun | undefined;
   context: Record<string, unknown>;
   /** Milestones finished since the previous run (AI-770); the procedure reviews what they shipped. */
@@ -708,6 +756,7 @@ export function weeklyReviewPrompt(input: {
       project: { key: input.project.key, name: input.project.name },
       repo: input.repo,
       week: input.week,
+      commit: input.commit ?? null,
       previous: input.previous
         ? {
             ranAt: input.previous.ranAt,

@@ -37,6 +37,24 @@ const weekly = (id: string, ranAt: string, findings: SystemReviewFinding[]): Sys
   });
 
 describe("reviewTrend", () => {
+  it("GivenASkippedWeek_WhenTrended_ThenItsVerdictShowsAndOpenFindingsCarryOver", () => {
+    const older = weekly("w1", daysAgo(15), [finding({})]);
+    const newer = weekly("w2", daysAgo(8), [finding({})]);
+    const skip: SystemReviewRun = { ...weekly("w3", daysAgo(1), []), verdict: "skipped" };
+
+    expect(reviewTrend([newer], NOW, [skip])).toBeNull();
+    const trend = reviewTrend([newer, older], NOW, [skip])!;
+    expect(trend.weeks.at(-1)).toMatchObject({
+      open: { critical: 0, high: 1, medium: 0, low: 0 },
+      opened: 0,
+      closed: 0,
+      runs: 0,
+      verdict: "skipped",
+    });
+    expect(trend.weeks.at(-2)?.verdict).toBe("concerns");
+    expect(trend.meanOpenAgeDays).toBe(15);
+  });
+
   it("GivenOneRun_WhenTrended_ThenNullBecauseTrendsStartAfterTheSecond", () => {
     expect(reviewTrend([weekly("a", daysAgo(1), [])], NOW)).toBeNull();
   });

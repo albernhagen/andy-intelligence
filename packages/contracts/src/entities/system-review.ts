@@ -39,8 +39,17 @@ export type SystemReviewType = z.infer<typeof SystemReviewType>;
  * `fail`: an open critical finding (or the review itself failed); `concerns`: high or medium.
  * `not_applicable` (AI-588): the review doesn't apply to the project yet (e.g. no web UI for a
  * design review); its summary says what would make it apply. Never counted as a pass.
+ * `skipped` (AI-1508, ADR-0754): the week started no task because the default branch had not moved
+ * since the type's last review; its summary says so. It reviewed nothing, so the last review's
+ * findings still stand.
  */
-export const SystemReviewVerdict = z.enum(["pass", "concerns", "fail", "not_applicable"]);
+export const SystemReviewVerdict = z.enum([
+  "pass",
+  "concerns",
+  "fail",
+  "not_applicable",
+  "skipped",
+]);
 export type SystemReviewVerdict = z.infer<typeof SystemReviewVerdict>;
 
 /** `open` until Andy decides: turned into a ticket, or dismissed with a reason. */
@@ -95,7 +104,7 @@ export const SystemReviewSource = z.discriminatedUnion("kind", [
     kind: z.literal("weekly_review"),
     /** The week's Monday (UTC), `YYYY-MM-DD`: one run per type per week. */
     week: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-    /** The agent task whose result this is; null when it didn't apply and no task started. */
+    /** The agent task whose result this is; null when it didn't apply or was skipped: no task. */
     runId: Id.nullable(),
   }),
 ]);
@@ -120,6 +129,9 @@ export const SeverityCounts = z.strictObject({
 });
 export type SeverityCounts = z.infer<typeof SeverityCounts>;
 
+/** A full commit id. */
+export const ReviewedCommit = z.string().regex(/^[0-9a-f]{40}$/);
+
 export const SystemReviewRun = z.object({
   /** Also its document id: from its source (`systemReviewRunId`), so a replay rewrites it. */
   id: z.string().regex(/^[A-Za-z0-9._-]{1,200}$/),
@@ -137,6 +149,12 @@ export const SystemReviewRun = z.object({
   /** The findings, worst first, at most SYSTEM_REVIEW_LIMITS.findings. */
   findings: z.array(SystemReviewFinding).max(L.findings),
   findingsTotal: z.number().int().min(0),
+  /**
+   * A weekly review's default branch head when its task started (AI-1508): the next week is skipped
+   * while the branch is still there. Null when it couldn't be read; absent on runs with no task,
+   * from other sources, or recorded before AI-1508.
+   */
+  reviewedCommit: ReviewedCommit.nullable().optional(),
   /**
    * The source's own version (a milestone review's `updatedAt`, a merge's time): the store never
    * replaces a run with one from an older version, so racing re-records can't undo a decision.
@@ -570,9 +588,9 @@ export const SystemReviewTrendWeek = z.object({
   open: SeverityCounts.nullable(),
   opened: z.number().int().min(0),
   closed: z.number().int().min(0),
-  /** Runs that landed this week. */
+  /** Runs that landed this week, a skipped week not counted. */
   runs: z.number().int().min(0),
-  /** The verdict of the week's newest run; null: none ran. */
+  /** The verdict of the week's newest run; `skipped` when the week was skipped; null: none ran. */
   verdict: SystemReviewVerdict.nullable(),
 });
 export type SystemReviewTrendWeek = z.infer<typeof SystemReviewTrendWeek>;
@@ -588,24 +606,34 @@ export const SystemReviewTrend = z.object({
 });
 export type SystemReviewTrend = z.infer<typeof SystemReviewTrend>;
 
+/** A type's newest week when it was skipped (AI-1508): no task started, and why. */
+export const SystemReviewSkip = z.object({
+  /** The skipped week's Monday (UTC), `YYYY-MM-DD`. */
+  week: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  reason: SystemReviewRun.shape.summary,
+});
+export type SystemReviewSkip = z.infer<typeof SystemReviewSkip>;
+
 /** One review type of one project, as the Reviews page row and the MCP read show it. */
 export const SystemReviewTypeState = z.object({
   type: SystemReviewType,
-  /** The newest run of this type; null: never run. */
+  /** The newest run of this type that wasn't skipped; null: never run. */
   latest: SystemReviewRun.nullable(),
   /** Open (undecided) findings of the latest run by severity, unlisted ones included. */
   openCounts: SeverityCounts,
   /** Whole days since the latest run; null: never run. */
   ageDays: z.number().int().min(0).nullable(),
-  /** Never run, or the latest run is older than 14 days (the reviews recur weekly). */
+  /** Never run, or nothing recorded for 14 days, a skipped week included (they recur weekly). */
   stale: z.boolean(),
+  /** Set while the type's newest week was skipped (AI-1508); null otherwise. */
+  skipped: SystemReviewSkip.nullable().default(null),
   /** How a review of this type starts; null when nothing can start one yet (`note` says why). */
   start: SystemReviewStart.nullable(),
   /** A weekly type with its switch on: Run now starts one (AI-591). */
   runNow: z.boolean().default(false),
   /** How this type recurs today, in one line. */
   note: z.string().max(300),
-  /** Runs of this type stored (the newest SYSTEM_REVIEW_LIST_MAX of the project's at most). */
+  /** Runs of this type stored, skipped weeks left out (the newest SYSTEM_REVIEW_LIST_MAX of the project's at most). */
   runCount: z.number().int().min(0),
   /** The last 12 weeks (AI-592); null until the type has two runs: trends start after the second. */
   trend: SystemReviewTrend.nullable(),

@@ -2,6 +2,7 @@ import {
   InMemoryMilestoneStore,
   InMemoryOAuthGrantStore,
   InMemorySystemReviewStore,
+  type SystemReviewRun,
 } from "@andy/contracts";
 import { systemReviewRun } from "@andy/contracts/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -94,6 +95,37 @@ describe("Reviews page over MCP and REST (AI-584)", () => {
     );
     expect(again.status).toBe(409);
     expect(again.json.error).toContain("already dismissed");
+  });
+
+  it("GivenASkippedWeek_WhenReadOverMcp_ThenItShowsWithItsReasonAndIsNotStale", async () => {
+    const { mcp, project, systemReviews } = await setup();
+    const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
+    const week = (id: string, days: number, over: Partial<SystemReviewRun>) =>
+      systemReviews.put(
+        systemReviewRun({
+          id,
+          projectId: project.id,
+          type: "architecture",
+          ranAt: daysAgo(days),
+          source: { kind: "weekly_review", week: "2026-11-30", runId: "r1" },
+          ...over,
+        }),
+      );
+    await week("weekly-architecture-1", 20, {});
+    await week("weekly-architecture-2", 1, {
+      verdict: "skipped",
+      summary: "No changes this week.",
+      source: { kind: "weekly_review", week: "2026-12-07", runId: null },
+      findings: [],
+    });
+
+    const { data } = await mcp("system_reviews", { project: "TRL" });
+
+    expect(data.types.find((t: { type: string }) => t.type === "architecture")).toMatchObject({
+      latest: { id: "weekly-architecture-1" },
+      stale: false,
+      skipped: { week: "2026-12-07", reason: "No changes this week." },
+    });
   });
 
   it("GivenAStoredMilestoneReview_WhenReadAndTicketedOverRestAndMcp_ThenBothSeeTheDecision", async () => {

@@ -94,11 +94,12 @@ const sum = (a: SeverityCounts, b: SeverityCounts): SeverityCounts => ({
  * from the same repo's previous run, as the page shows them): null with fewer than two runs, since
  * a trend starts after the second. Open findings add up each chain's newest run (one per security
  * repo); new findings and ages compare a run only with the run before it in its own chain.
+ * `skipped` weeks (AI-1508) reviewed nothing, so they only give their own week its verdict.
  */
 export function reviewTrend(
   newestFirst: readonly SystemReviewRun[],
   nowMs: number,
-  weeks = SYSTEM_REVIEW_TREND_WEEKS,
+  skipped: readonly SystemReviewRun[] = [],
 ): SystemReviewTrend | null {
   if (newestFirst.length < 2) return null;
   const grouped = chains(newestFirst);
@@ -121,8 +122,11 @@ export function reviewTrend(
     return out;
   };
 
+  const wasSkipped = (start: number, end: number) =>
+    skipped.some((r) => Date.parse(r.ranAt) >= start && Date.parse(r.ranAt) < end);
+
   const out: SystemReviewTrendWeek[] = [];
-  for (let k = weeks - 1; k >= 0; k--) {
+  for (let k = SYSTEM_REVIEW_TREND_WEEKS - 1; k >= 0; k--) {
     const start = thisWeek - k * WEEK_MS;
     const end = start + WEEK_MS;
     const inWeek = all.filter((t) => t.ms >= start && t.ms < end);
@@ -136,7 +140,7 @@ export function reviewTrend(
       opened,
       closed,
       runs: inWeek.length,
-      verdict: inWeek[0]?.r.verdict ?? null,
+      verdict: inWeek[0]?.r.verdict ?? (wasSkipped(start, end) ? "skipped" : null),
     });
   }
   const ages = grouped.flatMap((chain) => openAges(chain, nowMs));

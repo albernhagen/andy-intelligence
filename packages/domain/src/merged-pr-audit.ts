@@ -109,26 +109,35 @@ export function auditedPr(
 }
 
 /**
- * The ticket keys an audit task was given: `context.prs[].ticketKey` in its prompt's
- * `<review-data>` block (the prompt escapes `<` in the block, so ticket text can't close it). A
- * finding may name only one of these. Empty when the prompt is missing, unreadable or was
- * trimmed without its context. Pure.
+ * The data a weekly review task was given: its prompt's `<review-data>` block (the prompt escapes
+ * `<` in the block, so review or ticket text can't close it). Null when the prompt is missing or
+ * unreadable. Pure.
  */
-export function sampledTicketKeys(prompt: string | null): Set<string> {
+export function reviewDataOf(prompt: string | null): Record<string, unknown> | null {
   const block = prompt?.split("<review-data>\n")[1]?.split("\n</review-data>")[0];
-  if (!block) return new Set();
+  if (!block) return null;
   try {
     const data: unknown = JSON.parse(block);
-    const prs = (data as { context?: { prs?: unknown } } | null)?.context?.prs;
-    if (!Array.isArray(prs)) return new Set();
-    return new Set(
-      prs
-        .map((p) => (p as { ticketKey?: unknown } | null)?.ticketKey)
-        .filter((k): k is string => typeof k === "string"),
-    );
+    return data && typeof data === "object" ? (data as Record<string, unknown>) : null;
   } catch {
-    return new Set();
+    return null;
   }
+}
+
+/**
+ * The ticket keys an audit task was given: `context.prs[].ticketKey` in its prompt's
+ * `<review-data>` block. A finding may name only one of these. Empty when the prompt is missing,
+ * unreadable or was trimmed without its context. Pure.
+ */
+export function sampledTicketKeys(prompt: string | null): Set<string> {
+  const context = reviewDataOf(prompt)?.context as { prs?: unknown } | null | undefined;
+  const prs = context?.prs;
+  if (!Array.isArray(prs)) return new Set();
+  return new Set(
+    prs
+      .map((p) => (p as { ticketKey?: unknown } | null)?.ticketKey)
+      .filter((k): k is string => typeof k === "string"),
+  );
 }
 
 /**
