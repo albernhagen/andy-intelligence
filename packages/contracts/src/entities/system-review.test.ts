@@ -26,6 +26,12 @@ describe("SystemReviewRun", () => {
     expect(SystemReviewRun.parse(systemReviewRun())).toEqual(systemReviewRun());
   });
 
+  it("GivenASkippedWeekOrAReviewedCommit_WhenParsed_ThenAcceptedAndAPartialCommitRejected", () => {
+    const run = systemReviewRun({ verdict: "skipped", reviewedCommit: "a".repeat(40) });
+    expect(SystemReviewRun.parse(run)).toEqual(run);
+    expect(SystemReviewRun.safeParse({ ...run, reviewedCommit: "abc1234" }).success).toBe(false);
+  });
+
   it("GivenTooManyFindingsOrABadId_WhenParsed_ThenRejected", () => {
     const f = systemReviewRun().findings[0]!;
     const many = Array.from({ length: SYSTEM_REVIEW_LIMITS.findings + 1 }, () => f);

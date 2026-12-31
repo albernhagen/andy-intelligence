@@ -60,6 +60,20 @@ describe("ProjectService", () => {
     expect((await tracker.getProject("ai"))?.setupMarks).toEqual({});
   });
 
+  it("GivenTheDeployStepMarked_WhenTheDeployKindChanges_ThenOnlyThatMarkIsCleared", async () => {
+    await tracker.createProject({ name: "AI", key: "AI" });
+    const by = { actor: "user:andy", email: "andy@example.com" };
+    await service.markSetupStep("ai", "deploy_env", true, by);
+    await service.markSetupStep("ai", "reviewer_token", true, by);
+    const marks = async () => Object.keys((await tracker.getProject("ai"))!.setupMarks).sort();
+
+    await service.update("ai", { deployKind: "none", paused: true }, by);
+    expect(await marks()).toEqual(["deploy_env", "reviewer_token"]);
+
+    await service.update("ai", { deployKind: "cloud-run" }, by);
+    expect(await marks()).toEqual(["reviewer_token"]);
+  });
+
   it.each(["agent:r1", "system"])(
     "GivenTheActor%s_WhenMarkingASetupStep_ThenForbidden",
     async (actor) => {

@@ -36,7 +36,7 @@ import { projectSkipReason } from "./weekly-reviews";
  * Off types (the project's weekly switch) and disabled, paused or repo-less projects get none; a
  * type with a task in flight gets no stale or failed row. A not-applicable run counts as a good
  * run for staleness (its week was looked at; it says what would make it apply) but never as the
- * run whose findings show.
+ * run whose findings show; so does a skipped week (AI-1508: nothing merged since the last review).
  */
 
 const DAY_MS = 86_400_000;
@@ -61,6 +61,9 @@ const LABEL: Record<SystemReviewType, string> = {
 
 const WEEKLY = new Set<string>(LIVE_WEEKLY_REVIEW_TYPES);
 const isWeekly = (t: SystemReviewType): t is WeeklyReviewType => WEEKLY.has(t);
+
+/** Whether a run read the project: not a not-applicable or skipped week. */
+const reviewed = (r: SystemReviewRun) => r.verdict !== "not_applicable" && r.verdict !== "skipped";
 
 /** Whether `type` recurs on `project` today: a live weekly type with its switch on, or security. */
 export function reviewTypeRecurs(project: Project, type: SystemReviewType): boolean {
@@ -99,7 +102,7 @@ function firstSeen(
   const chain = newestFirst.filter(
     (r) =>
       r.source.kind === latest.source.kind &&
-      r.verdict !== "not_applicable" &&
+      reviewed(r) &&
       r.ranAt <= latest.ranAt &&
       r.id !== latest.id,
   );
@@ -165,8 +168,9 @@ function healthAlert(
   const id = (kind: string) => `review:${projectId}:${type}:${kind}`;
   const latest = ofType[0] ?? null;
   const lastGood = ofType.find((r) => !belowFloor(r)) ?? null;
-  const goodLine = lastGood
-    ? `The last good ${type} review ran on ${day(lastGood.ranAt)}.`
+  const lastRan = ofType.find((r) => r.verdict !== "skipped" && !belowFloor(r)) ?? null;
+  const goodLine = lastRan
+    ? `The last good ${type} review ran on ${day(lastRan.ranAt)}.`
     : `No ${type} review has passed yet.`;
 
   if (isWeekly(type)) {
@@ -224,12 +228,10 @@ function findingsAlert(
   ofType: SystemReviewRun[],
   nowMs: number,
 ): AlertBody | null {
-  // A not-applicable week reviews nothing, so it neither shows nor settles findings: the last run
-  // that did review carries them (the Reviews page card shows the newest run either way).
+  // A not-applicable or skipped week reviews nothing, so it neither shows nor settles findings: the
+  // last run that did review carries them.
   const latest =
-    state.latest && state.latest.verdict !== "not_applicable"
-      ? state.latest
-      : (ofType.find((r) => r.verdict !== "not_applicable") ?? null);
+    state.latest && reviewed(state.latest) ? state.latest : (ofType.find(reviewed) ?? null);
   if (!latest) return null;
   const cutoff = nowMs - REVIEW_FINDING_ALERT_DAYS * DAY_MS;
   const old = latest.findings

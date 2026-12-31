@@ -8,6 +8,8 @@ import type {
   ScanRefusal,
   TicketType,
 } from "@andy/contracts";
+import { accessHold, isAccessPath, type AccessVerdict } from "./gate-access";
+import { globToRegExp } from "./gate-glob";
 import type { GoModVerdict } from "./gate-go-mod";
 import type { ManifestVerdict } from "./gate-manifest";
 import type { WorkflowVerdict } from "./gate-workflow";
@@ -230,30 +232,6 @@ export function expandBraces(glob: string): string[] {
     .map((alt) => `${before}${alt}${after}`);
 }
 
-/** `*` within a segment, `**` across them, `**\/` for any leading directories. Case-insensitive. */
-export function globToRegExp(glob: string): RegExp {
-  let out = "";
-  for (let i = 0; i < glob.length; i++) {
-    const c = glob[i]!;
-    if (c === "*" && glob[i + 1] === "*") {
-      i++;
-      if (glob[i + 1] === "/") {
-        i++;
-        out += "(?:.*/)?";
-      } else {
-        out += ".*";
-      }
-    } else if (c === "*") {
-      out += "[^/]*";
-    } else if (c === "?") {
-      out += "[^/]";
-    } else {
-      out += c.replace(/[.+^${}()|[\]\\]/g, "\\$&");
-    }
-  }
-  return new RegExp(`^${out}$`, "i");
-}
-
 /**
  * Globs for every pattern a CODEOWNERS file lists (the kept paths, ADR-0124), except a catch-all `*`,
  * which a repo seeded before AI-217 may still have and which would protect every file
@@ -278,12 +256,16 @@ export function codeownersGlobs(text: string): string[] {
  * applies (ADR-0296). CODEOWNERS globs (`extraGlobs`) apply at every level; the test-file exemption
  * (ADR-0329) only lifts core matches, never a CODEOWNERS one. `cleared`: package.json files whose
  * change needs no hold (AI-1372); on Autopilot they skip the package.json glob, and only it.
+ * `accessCleared` (AI-1506, ADR-0748): the security review says nobody gets more access, so on
+ * Autopilot a file that grants access skips the core list; package.json, tests' rules and CODEOWNERS
+ * still apply to it.
  */
 export function protectedFiles(
   files: ChangedFile[],
   extraGlobs: string[],
   autopilot = false,
   cleared: readonly string[] = [],
+  accessCleared = false,
 ): string[] {
   const compile = (globs: string[]) => globs.flatMap(expandBraces).map(globToRegExp);
   const exemptable = compile(EXEMPTABLE_CORE_GLOBS);
@@ -291,13 +273,15 @@ export function protectedFiles(
   const held = compile([
     ...PROTECTED_GLOBS.filter((g) => !EXEMPTABLE_CORE_GLOBS.includes(g) && g !== MANIFEST_GLOB),
     ...(autopilot ? [] : PROTECTED_UNLESS_AUTOPILOT_GLOBS),
-    ...extraGlobs,
   ]);
+  const extra = compile(extraGlobs);
   const exempt = autopilot ? compile(AUTOPILOT_EXEMPT_GLOBS) : [];
+  const free = (p: string) => autopilot && accessCleared && isAccessPath(p);
   const hit = (p: string) =>
-    held.some((re) => re.test(p)) ||
+    extra.some((re) => re.test(p)) ||
+    (!free(p) && held.some((re) => re.test(p))) ||
     (manifest.some((re) => re.test(p)) && !(autopilot && cleared.includes(p))) ||
-    (exemptable.some((re) => re.test(p)) && !exempt.some((re) => re.test(p)));
+    (!free(p) && exemptable.some((re) => re.test(p)) && !exempt.some((re) => re.test(p)));
   const paths = files.flatMap((f) => (f.previousPath ? [f.path, f.previousPath] : [f.path]));
   return [...new Set(paths.filter(hit))];
 }
@@ -337,6 +321,11 @@ export interface GateFacts {
   goMods?: GoModVerdict | undefined;
   /** What `judgeWorkflows` said of the changed workflows (AI-1434), on Autopilot; absent: all hold. */
   workflows?: WorkflowVerdict | undefined;
+  /**
+   * What `judgeAccess` said of the changed files that grant access (AI-1506), in every mode;
+   * absent: they hold.
+   */
+  access?: AccessVerdict | undefined;
   /** When the facts were read: a required check silent long enough is missing (AI-994). */
   now?: Date | undefined;
   /** The build run's review deferral (AI-982, ADR-0481), if any: see `afterDeferral`. */
@@ -540,8 +529,15 @@ export function decideGate(facts: GateFacts): GateDecision {
   const judged = autopilot
     ? facts.files.items.filter((f) => !workflows.cleared.includes(f.path))
     : facts.files.items;
-  const listed = protectedFiles(judged, owners, autopilot, manifests.cleared);
-  const hits = [...new Set([...listed, ...goMods.held])];
+  const access = accessHold(facts.files.items, facts.access);
+  const listed = protectedFiles(
+    judged,
+    owners,
+    autopilot,
+    manifests.cleared,
+    access.held.length === 0,
+  );
+  const hits = [...new Set([...access.held, ...listed, ...goMods.held])];
   if (hits.length > 0) reasons.push("protected_path");
   if (!facts.files.complete) reasons.push("files_incomplete");
   if (facts.draft) reasons.push("draft");
@@ -559,7 +555,13 @@ export function decideGate(facts: GateFacts): GateDecision {
     wouldAutoMerge: reasons.length === 0,
     reasons,
     protectedFiles: hits.slice(0, 50).map((p) => p.slice(0, 300)),
-    manifestNotes: [...manifests.notes, ...goMods.notes, ...workflows.notes],
+    manifestNotes: [
+      // First: what Andy is asked to judge. The others say which file holds the PR.
+      ...access.why.map((why) => `Why you: ${why}`),
+      ...manifests.notes,
+      ...goMods.notes,
+      ...workflows.notes,
+    ],
     outsideDocs: stray.slice(0, 50).map((p) => p.slice(0, 300)),
     flag: reasons.some((r) => FLAGGED_REASONS.includes(r)),
     ciFailed: checks.ciFailed,

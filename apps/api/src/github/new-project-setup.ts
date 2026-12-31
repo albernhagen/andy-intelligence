@@ -15,6 +15,7 @@ import {
   createTerraformEnvironments,
   Refused,
   settingFailure,
+  readWorkflows,
   terraformUses,
 } from "./terraform-environments";
 
@@ -260,7 +261,7 @@ export class NewProjectSetup {
     try {
       const needed =
         project.deployKind !== "none" ||
-        (await terraformUses(this.codeHost, repo, "main")).length > 0;
+        terraformUses(await readWorkflows(this.codeHost, repo, "main")).length > 0;
       if (!needed) return { problems: [], refused: false };
       const appId = Number(await this.appId());
       const out = await createTerraformEnvironments({

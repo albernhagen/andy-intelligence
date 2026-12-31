@@ -98,6 +98,13 @@ export function systemReviewStoreContract(
       expect((await store.get("p1", "security-o-r-7"))?.verdict).toBe("pass");
     });
 
+    it("GivenNothingStored_WhenAnUpdateReturnsARun_ThenItIsStored", async () => {
+      const store = await make();
+      const run = systemReviewRun({ verdict: "skipped", reviewedCommit: "a".repeat(40) });
+      expect(await store.update("p1", run.id, (r) => r ?? run)).toEqual(run);
+      expect(await store.get("p1", run.id)).toEqual(run);
+    });
+
     it("GivenAnUpdateReturningNull_WhenApplied_ThenNothingWritten", async () => {
       const store = await make();
       expect(await store.update("p1", "none", () => null)).toBeNull();

@@ -27,6 +27,10 @@
 // direct dependencies that were; a carried verdict keeps both. Go modules (AI-1475) get their own
 // line and marker, after the npm ones.
 //
+// Wider access (AI-1506, ADR-0748): a security review says whether the PR gives anyone more access.
+// The comment says it in a line and in a hidden marker after the ones above; the merge check reads
+// the marker and leaves a PR that widens access to Andy, with the reviewer's sentence saying why.
+//
 // Full report (AI-972, ADR-0593): a completed review also returns `report`, the whole report that
 // scripts/review-report.mjs publishes as a pull request artifact; main() writes it to REPORT_FILE.
 // The comment keeps the verdict, the findings that fail the check, a link line (REPORT_LINK until
@@ -116,6 +120,26 @@ export function sanitize(value) {
   return text.length > MAX_FIELD ? `${text.slice(0, MAX_FIELD)}…` : text;
 }
 
+/** The security review's answer on access, or null when it gave none: the merge check then waits. */
+function parseAccess(access) {
+  if (typeof access?.wider !== "boolean") return null;
+  return { wider: access.wider, why: typeof access.why === "string" ? access.why : "" };
+}
+
+/** At most this much of the sentence: a board card shows it. */
+const MAX_WHY = 200;
+const accessWhy = ({ why }) =>
+  sanitize(why).slice(0, MAX_WHY).trim() || "the review didn't say how";
+
+/** Hidden marker the merge check reads (`reviewedAccess` in packages/domain), or "". */
+export const accessMarker = (access) => {
+  if (!access) return "";
+  return access.wider ? `<!-- access-wider: ${accessWhy(access)} -->` : "<!-- access: same -->";
+};
+
+const accessLine = (access) =>
+  access?.wider ? `**Gives more access than before:** ${accessWhy(access)}` : "";
+
 /** Parses the agent's JSON; returns null when it is missing or not the expected shape. */
 export function parseFindings(raw, role = ROLES.security) {
   let data;
@@ -132,7 +156,8 @@ export function parseFindings(raw, role = ROLES.security) {
   const resolved = Array.isArray(data.resolved)
     ? data.resolved.filter((r) => typeof r === "string")
     : [];
-  return { summary: typeof data.summary === "string" ? data.summary : "", findings, resolved };
+  const summary = typeof data.summary === "string" ? data.summary : "";
+  return { summary, findings, resolved, access: parseAccess(data.access) };
 }
 
 /** One line of run usage from the action's execution file messages, or "" when absent. */
@@ -377,12 +402,18 @@ function reviewedVerdict({
       : "";
   // Usage and the summary live in the full report; the footer keeps the commit and the override.
   const shortFooter = `\n\n<sub>Commit ${safeSha}. Rules: \`${role.procedure}\`. Override: Andy adds the \`${role.label}\` label and writes why in the PR; it is removed on the next push.</sub>`;
+  const access = role === ROLES.security ? parsed.access : null;
   const markers = [
     reviewedShaMarker(safeSha),
     packagesMarker(packages),
     goModulesMarker(packages?.go),
+    accessMarker(access),
   ].filter(Boolean);
-  const added = [packagesLine(packages), packagesLine(packages?.go, "Go modules")].filter(Boolean);
+  const added = [
+    accessLine(access),
+    packagesLine(packages),
+    packagesLine(packages?.go, "Go modules"),
+  ].filter(Boolean);
   return {
     pass: blocking.length === 0 || accepted,
     body: `${head}${markers.join("\n")}\n### ${verdict}\n\n${counts}\n\n${added.map((line) => `${line}\n\n`).join("")}${REPORT_LINK}${table}${otherTable}${platformTable}${resolved}${shortFooter}`,

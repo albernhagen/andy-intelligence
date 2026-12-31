@@ -96,6 +96,57 @@ describe("evaluate", () => {
     expect(body.indexOf("critical issue")).toBeLessThan(body.indexOf("low issue"));
   });
 
+  describe("access (AI-1506)", () => {
+    const answered = (access, over = {}) =>
+      evaluate({
+        ...base,
+        findings: JSON.stringify({ summary: "ok", findings: [], access }),
+        ...over,
+      }).body;
+    const top = (body) => body.split("\n### ")[0].split("\n");
+
+    it("GivenNobodyGetsMore_WhenEvaluated_ThenOnlyTheHiddenMarkerSaysSo", () => {
+      const body = answered({ wider: false, why: "ignored" });
+      expect(top(body)).toEqual([MARKER, "<!-- reviewed-sha: abc123 -->", "<!-- access: same -->"]);
+      expect(body).not.toContain("more access");
+    });
+
+    it("GivenWiderAccess_WhenEvaluated_ThenTheMarkerAndALineSayWhyInOneSafeLine", () => {
+      const why = "Preview jobs get --> a write\ntoken <!-- access: same -->";
+      const body = answered({ wider: true, why });
+      const safe = "Preview jobs get --&gt; a write token &lt;!-- access: same --&gt;";
+      expect(top(body).at(-1)).toBe(`<!-- access-wider: ${safe} -->`);
+      expect(body).toContain(`**Gives more access than before:** ${safe}`);
+    });
+
+    it("GivenWiderAccessWithNoSentence_WhenEvaluated_ThenItSaysSo", () => {
+      expect(answered({ wider: true })).toContain("<!-- access-wider: the review didn't say how");
+    });
+
+    it.each([undefined, null, "same", { wider: "false" }])(
+      "GivenNoUsableAnswer_%j_WhenEvaluated_ThenThereIsNoMarker",
+      (access) => {
+        expect(answered(access)).not.toContain("<!-- access");
+      },
+    );
+
+    it("GivenTheAdversarialReview_WhenItAnswersToo_ThenItIsIgnored", () => {
+      expect(answered({ wider: false }, { role: "adversarial" })).not.toContain("<!-- access");
+    });
+
+    it("GivenACarriedVerdict_WhenEvaluated_ThenTheAnswerMovesToTheNewCommit", () => {
+      const sha = "a".repeat(40);
+      const next = "b".repeat(40);
+      const previous = answered({ wider: false }, { sha });
+      const { body } = evaluate({ mode: "carried", sha: next, previous, carriedFrom: sha });
+      expect(top(body)).toEqual([
+        MARKER,
+        `<!-- reviewed-sha: ${next} -->`,
+        "<!-- access: same -->",
+      ]);
+    });
+  });
+
   it("GivenAgentOutputMissing_WhenReviewMode_ThenFails", () => {
     const result = evaluate({ ...base, findings: "" });
     expect(result.pass).toBe(false);

@@ -143,7 +143,7 @@
       ]
     },
     "build": {
-      "$comment": "ADR-0063, ADR-0071: Bash runs only inside the sandbox (no unsandboxed retry), with the model and GitHub credentials unset, writes limited to the checkout (its .git too: git needs the index and lock files; the sandbox itself keeps .git/config, .git/hooks and its other protected paths read-only) and /tmp/agent, and network to the package registry only. No denyWrite on .git itself: it made every Bash call fail (AI-42). denyWrite holds the paths that steer git (switch its config, refs or object store); the workflow creates each before the agent so the sandbox binds a real file or directory, never an empty placeholder (git dies on an empty commondir). The index, lock files, loose objects and logs stay writable. Read denies also become sandbox denyReads, so allowRead re-opens the CA certificates, OpenSSL's config (not /etc/ssl/private) and /etc/alternatives (symlinks such as /usr/bin/awk resolve through it; AI-58) under the Read(//etc/**) deny for sandboxed commands only (the narrower path wins; AI-51). The workflow also sets CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1 (credential scrub + PID namespace) and checks this sandbox with one Bash call before the agent. AI-655 (ADR-0235): the runner's file-command variables (GITHUB_STEP_SUMMARY, GITHUB_OUTPUT, ...) are denied too: their files are under runner temp, which the sandbox hides, so a test reporter that writes the step summary failed; unset, it skips the summary. Go modules are downloaded before the agent into a cache the sandbox only reads (GOPROXY=off inside), so no Go host joins allowedDomains.",
+      "$comment": "ADR-0063, ADR-0071: Bash runs only inside the sandbox (no unsandboxed retry), with the model and GitHub credentials unset, writes limited to the checkout (its .git too: git needs the index and lock files; the sandbox itself keeps .git/config, .git/hooks and its other protected paths read-only) and /agent, and network to the package registry only. No denyWrite on .git itself: it made every Bash call fail (AI-42). denyWrite holds the paths that steer git (switch its config, refs or object store); the workflow creates each before the agent so the sandbox binds a real file or directory, never an empty placeholder (git dies on an empty commondir). The index, lock files, loose objects and logs stay writable. Read denies also become sandbox denyReads, so allowRead re-opens the CA certificates, OpenSSL's config (not /etc/ssl/private) and /etc/alternatives (symlinks such as /usr/bin/awk resolve through it; AI-58) under the Read(//etc/**) deny for sandboxed commands only (the narrower path wins; AI-51). The workflow also sets CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1 (credential scrub + PID namespace) and checks this sandbox with one Bash call before the agent. AI-655 (ADR-0235): the runner's file-command variables (GITHUB_STEP_SUMMARY, GITHUB_OUTPUT, ...) are denied too: their files are under runner temp, which the sandbox hides, so a test reporter that writes the step summary failed; unset, it skips the summary. Go modules are downloaded before the agent into a cache the sandbox only reads (GOPROXY=off inside), so no Go host joins allowedDomains. AI-1490: denyWrite also names the top-level folders Claude Code would otherwise leave writable while the credential scrub is on (executor-profile.mjs adds every folder in /home but the user's own, which Claude Code hides); a denyWrite beats an allowWrite inside it, so the agent's own folder is /agent, not one under /tmp. `sandbox-self-test` checks both from outside the sandbox.",
       "allow": ["Read", "Glob", "Grep", "Edit", "Write", "MultiEdit", "Bash"],
       "deny": ["NotebookEdit", "WebFetch", "WebSearch"],
       "sandbox": {
@@ -158,7 +158,7 @@
           "allowManagedDomainsOnly": true
         },
         "filesystem": {
-          "allowWrite": ["/tmp/agent"],
+          "allowWrite": ["/agent"],
           "allowRead": [
             "/etc/ssl/certs",
             "/etc/ssl/openssl.cnf",
@@ -174,7 +174,12 @@
             "${ROOT}/.git/info",
             "${ROOT}/.git/objects/info",
             "${ROOT}/.git/modules",
-            "${ROOT}/.git/worktrees"
+            "${ROOT}/.git/worktrees",
+            "/tmp",
+            "/var",
+            "/opt",
+            "/run",
+            "/mnt"
           ],
           "denyRead": [
             "~/.claude",
@@ -247,7 +252,7 @@
       }
     },
     "integrate": {
-      "$comment": "AI-1307 (R-AI-857): the integrator runs the project's e2e command once an epic's tickets have merged. Bash only inside build's own sandbox (`sandboxFrom`: offline but the package registries, credentials scrubbed, writes to the checkout and /tmp/agent, never unsandboxed); no edit, web or subagent tool, and the checkout is never collected or pushed. The workflow's context job checks `e2eCommand` again before the task runs. executor-profile.mjs refuses this entry if it is loosened (integrateProblems).",
+      "$comment": "AI-1307 (R-AI-857): the integrator runs the project's e2e command once an epic's tickets have merged. Bash only inside build's own sandbox (`sandboxFrom`: offline but the package registries, credentials scrubbed, writes to the checkout and /agent, never unsandboxed); no edit, web or subagent tool, and the checkout is never collected or pushed. The workflow's context job checks `e2eCommand` again before the task runs. executor-profile.mjs refuses this entry if it is loosened (integrateProblems).",
       "allow": ["Read", "Glob", "Grep", "Bash"],
       "deny": ["Edit", "Write", "MultiEdit", "NotebookEdit", "WebFetch", "WebSearch", "Task"],
       "sandboxFrom": "build"
@@ -278,6 +283,7 @@
         },
         "filesystem": {
           "allowWrite": ["/tmp/preview-check/shots", "/tmp/preview-check/tmp"],
+          "denyWrite": ["/var", "/opt", "/run", "/mnt"],
           "allowRead": [
             "/etc/ssl/certs",
             "/etc/ssl/openssl.cnf",
