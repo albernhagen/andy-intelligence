@@ -16,6 +16,7 @@ import {
   nextOpenPrPassAt,
   openPrKind,
   queueOpenPrProjectPass,
+  hourlyWindow,
   rotated,
   triggeredOpenPrPassAt,
   type OpenPrPassDeps,
@@ -60,6 +61,22 @@ describe("openPrKind", () => {
     expect(openPrKind(pr(1, "claude/x", { fromFork: true }))).toBeNull();
     expect(openPrKind(pr(1, "claude/x", { intoDefaultBranch: false }))).toBeNull();
     expect(openPrKind(pr(1, "claude/x", { state: "merged" }))).toBeNull();
+  });
+});
+
+describe("hourlyWindow (AI-1491)", () => {
+  it("GivenAListWithinTheSize_WhenAsked_ThenItsOrderStays", () => {
+    expect(hourlyWindow([1, 2, 3], 7, 3)).toEqual([1, 2, 3]);
+  });
+
+  it("GivenALongerList_WhenHoursPass_ThenEachStartsTheNextWindowAndEveryItemComesFirstInTime", () => {
+    const items = Array.from({ length: 40 }, (_, i) => i);
+    expect(hourlyWindow(items, 0, 20)[0]).toBe(0);
+    expect(hourlyWindow(items, 1, 20)[0]).toBe(20);
+    // One lap later it starts one earlier, so a pass cut short doesn't repeat the same items.
+    expect(hourlyWindow(items, 2, 20)[0]).toBe(39);
+    const first = new Set(Array.from({ length: 80 }, (_, h) => hourlyWindow(items, h, 20)[0]));
+    expect(first.size).toBe(40);
   });
 });
 
@@ -340,10 +357,19 @@ describe("OpenPrPass", () => {
     const [result] = await pass.pass();
     expect(deps.host.getPullRequest).toHaveBeenCalledTimes(OPEN_PR_PASS_MAX_PRS);
     expect(result!.prs).toHaveLength(OPEN_PR_PASS_MAX_PRS);
-    // Least recently updated first: the oldest tickets' PRs are the ones read.
-    expect(result!.prs.map((r) => r.pr).sort()).toEqual(
-      Array.from({ length: OPEN_PR_PASS_MAX_PRS }, (_, i) => 1000 + i),
-    );
+  });
+
+  it("GivenFiftyUntouchedPrs_WhenPassedHourly_ThenEachIsReadWithinThreeHours", async () => {
+    // AI-1491: 50 PRs may wait for Andy; the read cap must not pick the same 20 every hour.
+    for (let i = 0; i < 50; i++) await linked(1000 + i, (k) => `agent/${k}/abc`);
+    const read = new Set<number>();
+    for (let hour = 0; hour < 3; hour++) {
+      const [result] = await pass.pass();
+      expect(result!.prs).toHaveLength(OPEN_PR_PASS_MAX_PRS);
+      for (const p of result!.prs) read.add(p.pr);
+      clock += 60 * 60_000;
+    }
+    expect(read.size).toBe(50);
   });
 
   it("GivenOnePrFails_WhenPassed_ThenItIsRecordedAndTheRestGoOn", async () => {

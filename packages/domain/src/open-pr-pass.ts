@@ -212,6 +212,17 @@ export function rotated<T>(items: readonly T[], offset: number): T[] {
   return [...items.slice(start), ...items.slice(0, start)];
 }
 
+/**
+ * `items` starting where this hour's window of `size` begins (AI-1491): each hour takes the next
+ * `size`, so a list longer than the read cap is covered in turn. Each full lap starts one earlier, so no item is skipped and
+ * a pass that is always cut short doesn't stop at the same items every lap.
+ */
+export function hourlyWindow<T>(items: readonly T[], hour: number, size: number): T[] {
+  if (items.length <= size) return [...items];
+  const passed = hour * size;
+  return rotated(items, passed - Math.floor(passed / items.length));
+}
+
 export class OpenPrPass {
   /** When the running pass started (epoch ms); none outside a pass. */
   private startedAt: number | null = null;
@@ -474,7 +485,9 @@ export class OpenPrPass {
 
   /**
    * Open PRs, at most `OPEN_PR_PASS_MAX_PRS` GitHub reads: per ticket in a PR stage, its latest
-   * linked PR when that link is open and in the project's repo. Least recently updated first.
+   * linked PR when that link is open and in the project's repo. Least recently updated first;
+   * with more tickets than the cap, by ticket key from this hour's window (AI-1491), so a long
+   * list of PRs waiting for Andy never hides the rest.
    */
   private async openPrs(
     project: Project,
@@ -490,10 +503,12 @@ export class OpenPrPass {
       // PR, so it doesn't spend this pass's PR reads.
       .filter((t) => !t.archived && t.type !== "epic" && !isOwnerTicket(t))
       .sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
+    if (tickets.length > OPEN_PR_PASS_MAX_PRS) tickets.sort((a, b) => a.key.localeCompare(b.key));
+    const window = hourlyWindow(tickets, this.offset(), OPEN_PR_PASS_MAX_PRS);
     const out: { ticket: string; pr: PullRequest; kind: "agent" | "session" }[] = [];
     const seen = new Set<number>();
     let reads = 0;
-    for (const ticket of tickets.slice(0, OPEN_PR_PASS_MAX_LINKS)) {
+    for (const ticket of window.slice(0, OPEN_PR_PASS_MAX_LINKS)) {
       if (reads >= OPEN_PR_PASS_MAX_PRS) {
         log("INFO", "open PR pass capped", { projectId: project.id, cap: OPEN_PR_PASS_MAX_PRS });
         break;
