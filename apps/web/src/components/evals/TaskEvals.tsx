@@ -65,7 +65,9 @@ const button =
 /** One case's numbers in one line: model, turns, cost at API prices, and what stopped it. */
 export function caseFacts(c: TaskEvalCaseResult): string {
   const parts: string[] = [];
-  if (c.model) parts.push(c.effort ? `${c.model}, ${c.effort} effort` : c.model);
+  // AI-1422: the exact version once the case ended; the family name until then, and on old runs.
+  const model = c.modelVersion ?? c.model;
+  if (model) parts.push(c.effort ? `${model}, ${c.effort} effort` : model);
   if (c.turns !== null) parts.push(`${c.turns} turns`);
   if (c.costUsd !== null) parts.push(`~$${c.costUsd.toFixed(2)} at API prices`);
   if (c.capped) parts.push("hit its turn or time limit");
