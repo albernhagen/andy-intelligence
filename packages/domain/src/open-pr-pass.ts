@@ -42,8 +42,8 @@ import { isOwnerTicket } from "./pr-owner-tickets";
  * `open pr pass` line per PR) and returned. Never throws: one project or PR failing is logged
  * and the next pass tries again.
  *
- * Automatic everywhere: the control plane queues the next pass on its watchdog queue at boot and
- * after every pass, so managed projects get it with no file of their own.
+ * AI-1512: it runs per project, first in that project's hourly repair task (`repair-pass.ts`), so
+ * no project shares its time limit with another.
  *
  * AI-995: a settings apply can change a repo's required checks without any PR event (PR 123's
  * checks had settled before the ruleset changed, so no fix was ever considered). After an apply
@@ -55,13 +55,11 @@ import { isOwnerTicket } from "./pr-owner-tickets";
 export const OPEN_PR_PASS_MAX_PRS = 20;
 /** Linked-PR reads (one store query each) per project per pass. */
 export const OPEN_PR_PASS_MAX_LINKS = 40;
-/** Minutes between passes. */
-export const OPEN_PR_PASS_MINUTES = 60;
 /**
- * Wall-clock time one pass may spend, well under the 60 s request (and queue dispatch) limit:
- * no step starts past it, so a slow GitHub doesn't make the queue retry a whole pass. Judging PRs
- * stops earlier (`OPEN_PR_PASS_JUDGE_MS`), so a project cut short still gets its fix sweep and
- * update-from-main tick. Projects and PRs start at an offset that moves each hour (stateless, so
+ * Wall-clock time one project's pass may spend, well under the 60 s request (and queue dispatch)
+ * limit: no step starts past it, so a slow GitHub doesn't make the queue retry a whole pass.
+ * Judging PRs stops earlier (`OPEN_PR_PASS_JUDGE_MS`), so a project cut short still gets its fix
+ * sweep and update-from-main tick. Its PRs start at an offset that moves each hour (stateless, so
  * it survives restarts and instances), so a pass that is always cut short still reaches each one.
  */
 export const OPEN_PR_PASS_BUDGET_MS = 40_000;
@@ -155,10 +153,7 @@ export interface OpenPrProjectResult {
 }
 
 export interface OpenPrPassDeps {
-  tracker: Pick<
-    WorkTracker,
-    "listProjects" | "getProject" | "listTickets" | "getLatestPullRequest"
-  >;
+  tracker: Pick<WorkTracker, "getProject" | "listTickets" | "getLatestPullRequest">;
   host: Pick<CodeHost, "getPullRequest" | "branchSha" | "listRequiredChecks" | "listHeadChecks">;
   /** The gate's judgement of an agent PR, offering it to the merge queue when clean. */
   gate: {
@@ -180,7 +175,6 @@ export interface OpenPrPassDeps {
   callBudget?: () => CallBudgetReading;
   /** AI-1065: the repair ladder on stalled PRs; null or absent: off. */
   ladder?: Pick<StallLadder, "project"> | null;
-  queue: Pick<WatchdogQueue, "scheduleCheck"> | null;
   now: () => Date;
 }
 
@@ -190,12 +184,6 @@ function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: ob
 
 const errorText = (err: unknown) =>
   (err instanceof Error ? err.message : String(err)).slice(0, 300);
-
-/** The next pass time: the next whole interval after `now`. */
-export function nextOpenPrPassAt(now: Date): string {
-  const step = OPEN_PR_PASS_MINUTES * 60_000;
-  return new Date((Math.floor(now.getTime() / step) + 1) * step).toISOString();
-}
 
 /** Whether the pass looks at this PR, and as which kind. */
 export function openPrKind(pr: PullRequest): "agent" | "session" | null {
@@ -224,100 +212,53 @@ export function hourlyWindow<T>(items: readonly T[], hour: number, size: number)
 }
 
 export class OpenPrPass {
-  /** When the running pass started (epoch ms); none outside a pass. */
-  private startedAt: number | null = null;
+  /** When this instance's pass started (epoch ms). */
+  private startedAt = 0;
 
   constructor(private readonly deps: OpenPrPassDeps) {}
 
-  /** True once the pass has spent `budget` ms; never outside a pass. */
+  /** True once the pass has spent `budget` ms. */
   private spent(budget: number): boolean {
-    return this.startedAt !== null && this.deps.now().getTime() - this.startedAt >= budget;
+    return this.deps.now().getTime() - this.startedAt >= budget;
   }
 
   /** The hour's rotation offset: moves by one each hourly pass. */
   private offset(): number {
-    return Math.floor(this.deps.now().getTime() / (OPEN_PR_PASS_MINUTES * 60_000));
+    return Math.floor(this.deps.now().getTime() / 3_600_000);
   }
 
   /**
-   * Queues the next pass (idempotent per pass time): at boot and before every pass, so the chain
-   * restarts with the next deploy if a delivery is ever lost. Never throws.
+   * One project's hourly pass: it waits for the next hour while the GitHub call budget is low for
+   * the project's priority (AI-1062). Null when the project is gone. Never throws.
    */
-  async scheduleNext(): Promise<string | null> {
-    if (!this.deps.queue) return null;
-    // A minute ahead, so a delivery a moment early never re-queues its own (still reserved) slot.
-    const at = nextOpenPrPassAt(new Date(this.deps.now().getTime() + 60_000));
-    try {
-      await this.deps.queue.scheduleCheck({ kind: "open_pr_pass", at });
-      return at;
-    } catch (err) {
-      log("ERROR", "next open PR pass not queued", { at, error: errorText(err) });
-      return null;
-    }
-  }
-
-  /** One pass over every project. Never throws. */
-  async pass(): Promise<OpenPrProjectResult[]> {
-    let projects: Project[];
-    try {
-      projects = await this.deps.tracker.listProjects();
-    } catch (err) {
-      log("ERROR", "open PR pass couldn't list projects", { error: errorText(err) });
-      return [];
-    }
-    const out: OpenPrProjectResult[] = [];
-    this.startedAt = this.deps.now().getTime();
-    try {
-      for (const project of rotated(projects, this.offset())) {
-        if (this.spent(OPEN_PR_PASS_JUDGE_MS)) {
-          log("WARNING", "open PR pass out of time", {
-            reached: out.length,
-            projects: projects.length,
-          });
-          break;
-        }
-        try {
-          const result = this.delayed(project) ?? (await this.project(project));
-          out.push(result);
-          if (result.cutShort) break;
-        } catch (err) {
-          log("ERROR", "open PR pass failed for a project", {
-            projectId: project.id,
-            error: errorText(err),
-          });
-        }
-      }
-    } finally {
-      this.startedAt = null;
-    }
-    return out;
+  hourlyPass(projectId: string): Promise<OpenPrProjectResult | null> {
+    return new OpenPrPass(this.deps).timed(projectId, true);
   }
 
   /**
-   * AI-995: one project's pass, queued after its settings were applied: the same steps, skips and
-   * caps as the hourly pass, inside the same time budget. It runs on its own instance, so its
-   * clock never resets an hourly pass running beside it. Null when the project is gone. Never
-   * throws.
+   * AI-995: one project's pass, queued after its settings were applied: the same steps, skips,
+   * caps and time budget as the hourly pass, never delayed by the call budget. Each pass runs on
+   * its own instance, so its clock never resets one running beside it. Null when the project is
+   * gone. Never throws.
    */
   projectPass(projectId: string): Promise<OpenPrProjectResult | null> {
-    return new OpenPrPass(this.deps).onlyProject(projectId);
+    return new OpenPrPass(this.deps).timed(projectId, false);
   }
 
-  private async onlyProject(projectId: string): Promise<OpenPrProjectResult | null> {
+  private async timed(projectId: string, hourly: boolean): Promise<OpenPrProjectResult | null> {
     this.startedAt = this.deps.now().getTime();
     try {
       const project = await this.deps.tracker.getProject(projectId);
-      return project ? await this.project(project) : null;
+      if (!project) return null;
+      return (hourly ? this.delayed(project) : null) ?? (await this.project(project));
     } catch (err) {
       log("ERROR", "open PR pass failed for a project", { projectId, error: errorText(err) });
       return null;
-    } finally {
-      this.startedAt = null;
     }
   }
 
-  /** One project's pass. */
-  async project(project: Project): Promise<OpenPrProjectResult> {
+  /** The pass's steps for one project. */
+  private async project(project: Project): Promise<OpenPrProjectResult> {
     const result: OpenPrProjectResult = {
       projectId: project.id,
       skipped: null,

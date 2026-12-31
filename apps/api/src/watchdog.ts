@@ -12,7 +12,7 @@ import type {
   ImproveService,
   SystemReviewSummaryService,
   OpenPrPass,
-  StallCheck,
+  RepairPass,
   ToleranceGuard,
 } from "@andy/domain";
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
@@ -24,7 +24,7 @@ import type { BaselineSettingsService } from "./github/baseline-settings";
 import { FixedWindowLimiter } from "./mcp/rate-limit";
 import type { RouteModule } from "./services";
 import { openPrPass } from "./open-pr-pass";
-import { stallCheck } from "./stall-check";
+import { repairPass } from "./repair-pass";
 import { toleranceGuard } from "./tolerance-guard";
 import { weeklyEvalOf } from "./weekly-eval";
 import { registerFollowUps, type FollowUpDeps } from "./watchdog-follow-ups";
@@ -53,8 +53,10 @@ export const AUTOPILOT_RETRY_CHECK_PATH = "/projects/:projectId/autopilot-retry"
 export const DISPATCH_CHECK_PATH = "/projects/:projectId/dispatch";
 /** Every project dispatched again just after GitHub's API limit resets (AI-917). */
 export const GITHUB_LIMIT_PATH = "/github/limit-reset";
-/** The hourly pass over open agent and session PRs, which queues the next one (AI-981). */
-export const OPEN_PR_PASS_PATH = "/merge-queue/open-pr-pass";
+/** The hourly repair pass, which queues the next one and one repair per project (AI-1512). */
+export const REPAIR_PASS_PATH = "/repairs/hourly-pass";
+/** One project's hourly repair: its open PR pass, then its stall check (AI-1512). */
+export const REPAIR_PROJECT_PATH = "/projects/:projectId/repair";
 /** One project's open PR pass, queued after its repo's settings were applied (AI-995). */
 export const OPEN_PR_PROJECT_PATH = "/projects/:projectId/open-pr-pass";
 /** An approved epic breakdown's tickets, created after Andy's approval returned (AI-894, ADR-0300). */
@@ -63,8 +65,6 @@ export const BREAKDOWN_APPROVE_PATH = "/projects/:projectId/epics/:epicId/approv
 export const PLAN_APPROVE_PATH = "/projects/:projectId/plan-change/approve-finish";
 /** An accepted config change's PR, opened after Andy's accept returned (AI-897, ADR-0300). */
 export const CONFIG_ACCEPT_PATH = "/projects/:projectId/config-changes/:changeId/accept-finish";
-/** The hourly stall check, which queues the next one (AI-987). */
-export const STALL_CHECK_PATH = "/stalls/check";
 /** A project's platform settings applied again after GitHub's API limit resets (AI-966). */
 export const SETTINGS_RETRY_PATH = "/projects/:projectId/settings-retry/:attempt";
 /** A project's automatic platform files update tried once more after a passing cause (AI-1059). */
@@ -129,19 +129,16 @@ export interface RunWatchdogDeps extends FollowUpDeps {
   planChanges?: Pick<PlanChangeService, "finishQueued">;
   /** A queued config change accept's PR (AI-897); its route is absent when unset. */
   configProposals?: Pick<ConfigProposals, "finishAccept">;
+  /** One project's open PR pass after a settings apply (AI-995); its route is absent when unset. */
+  openPrs?: Pick<OpenPrPass, "projectPass">;
+  /** AI-1512: the hourly repair pass and each project's repair; their routes are absent when unset. */
+  repairs?: Pick<RepairPass, "scheduleNext" | "pass" | "project"> | null;
   /**
-   * The hourly open PR pass (AI-981) and one project's pass after a settings apply (AI-995);
-   * their routes are absent when unset.
-   */
-  openPrs?: Pick<OpenPrPass, "pass" | "scheduleNext" | "projectPass">;
-  /** AI-987: the hourly stall check; its route is absent when unset. */
-  stalls?: Pick<StallCheck, "pass" | "scheduleNext"> | null;
-  /**
-   * AI-1163: asks for the weekly eval run after each stall check, so a run held by the quota
+   * AI-1163: asks for the weekly eval run after each hourly repair pass, so a run held by the quota
    * reserve or another run starts within the hour once it may. Never throws.
    */
   weeklyEval?: (() => Promise<unknown>) | null;
-  /** AI-1292: queues Autopilot's due ideas reviews, asked by the hourly stall check. */
+  /** AI-1292: queues Autopilot's due ideas reviews, asked by the hourly repair pass. */
   ideaReviews?: (() => Promise<unknown>) | null;
   /** AI-966: a project's settings apply after GitHub's limit resets; its route is absent when unset. */
   settingsRetry?: Pick<BaselineSettingsService, "retry">;
@@ -218,6 +215,55 @@ function registerSourceRuleset(
       return c.json({ error: "failed" }, 503);
     }
     return c.json({ done: true }, 200);
+  });
+}
+
+/**
+ * AI-1512: the hourly repair pass, which only queues, and each project's repair task, which runs
+ * within its own request. Absent when unset.
+ */
+function registerRepairs(
+  app: Hono<AuthEnv>,
+  deps: Pick<RunWatchdogDeps, "repairs" | "weeklyEval" | "ideaReviews">,
+  verified: (authorization: string | undefined, subject: string) => Promise<boolean>,
+  limiter: FixedWindowLimiter,
+): void {
+  const repairs = deps.repairs;
+  if (!repairs) return;
+  app.post(REPAIR_PASS_PATH, async (c) => {
+    if (!(await verified(c.req.header("authorization"), "repair-pass"))) {
+      return c.json({ error: "unauthenticated" }, 401);
+    }
+    if (!limiter.tryTake()) return c.json({ error: "rate limited" }, 429);
+    // Queued first, so a pass that dies midway still has a next one.
+    const next = await repairs.scheduleNext();
+    const projects = await repairs.pass();
+    // The pass answers even if the weekly ask fails; the next pass asks again.
+    await deps.weeklyEval?.().catch(() => undefined);
+    // AI-1292: and queues the due ideas reviews (quick: each runs as its own queued check).
+    await deps.ideaReviews?.().catch(() => undefined);
+    log("INFO", "repair pass delivered", { next, projects });
+    return c.json({ next, projects }, 200);
+  });
+
+  app.post(REPAIR_PROJECT_PATH, async (c) => {
+    const projectId = RunId.safeParse(c.req.param("projectId"));
+    if (!projectId.success) return c.json({ error: "not found" }, 404);
+    if (!(await verified(c.req.header("authorization"), projectId.data))) {
+      return c.json({ error: "unauthenticated" }, 401);
+    }
+    if (!limiter.tryTake()) return c.json({ error: "rate limited" }, 429);
+    // Never throws, so the queue doesn't repeat it: a failed repair waits for the next hour.
+    const result = await repairs.project(projectId.data);
+    const prs = result?.openPrs?.prs ?? [];
+    log("INFO", "project repair delivered", {
+      projectId: projectId.data,
+      skipped: result?.openPrs?.skipped ?? null,
+      prs: prs.length,
+      offered: prs.filter((r) => r.actions.includes("offered")).length,
+      stalls: result?.stalls?.stalls ?? null,
+    });
+    return c.json({ result }, 200);
   });
 }
 
@@ -341,25 +387,6 @@ export function registerRunWatchdog(app: Hono<AuthEnv>, deps: RunWatchdogDeps): 
 
   const openPrs = deps.openPrs;
   if (openPrs) {
-    app.post(OPEN_PR_PASS_PATH, async (c) => {
-      if (!(await verified(c.req.header("authorization"), "open-pr-pass"))) {
-        return c.json({ error: "unauthenticated" }, 401);
-      }
-      if (!limiter.tryTake()) return c.json({ error: "rate limited" }, 429);
-      // Queued first, so a pass that dies midway still has a next one.
-      const next = await openPrs.scheduleNext();
-      const projects = await openPrs.pass();
-      log("INFO", "open PR pass delivered", {
-        next,
-        prs: projects.reduce((n, p) => n + p.prs.length, 0),
-        offered: projects.reduce(
-          (n, p) => n + p.prs.filter((r) => r.actions.includes("offered")).length,
-          0,
-        ),
-      });
-      return c.json({ next, projects }, 200);
-    });
-
     app.post(OPEN_PR_PROJECT_PATH, async (c) => {
       const projectId = RunId.safeParse(c.req.param("projectId"));
       if (!projectId.success) return c.json({ error: "not found" }, 404);
@@ -376,28 +403,6 @@ export function registerRunWatchdog(app: Hono<AuthEnv>, deps: RunWatchdogDeps): 
         fixStarted: result?.fixStarted ?? null,
       });
       return c.json({ result }, 200);
-    });
-  }
-
-  const stalls = deps.stalls;
-  if (stalls) {
-    app.post(STALL_CHECK_PATH, async (c) => {
-      if (!(await verified(c.req.header("authorization"), "stall-check"))) {
-        return c.json({ error: "unauthenticated" }, 401);
-      }
-      if (!limiter.tryTake()) return c.json({ error: "rate limited" }, 429);
-      // Queued first, so a check that dies midway still has a next one.
-      const next = await stalls.scheduleNext();
-      const projects = await stalls.pass();
-      // The stall check answers even if the weekly ask fails; the next check asks again.
-      await deps.weeklyEval?.().catch(() => undefined);
-      // AI-1292: and queues the due ideas reviews (quick: each runs as its own queued check).
-      await deps.ideaReviews?.().catch(() => undefined);
-      log("INFO", "stall check delivered", {
-        next,
-        stalls: projects.reduce((n, p) => n + (p.stalls ?? 0), 0),
-      });
-      return c.json({ next, projects }, 200);
     });
   }
 
@@ -457,6 +462,7 @@ export function registerRunWatchdog(app: Hono<AuthEnv>, deps: RunWatchdogDeps): 
     });
   }
 
+  registerRepairs(app, deps, verified, limiter);
   registerUpdateRetry(app, deps.updateRetry, verified, limiter);
   registerSourceRuleset(app, deps.sourceRuleset, verified, limiter);
 
@@ -567,10 +573,10 @@ export const publicRoutes: RouteModule = (app, s) => {
   const watchdog = s.deps.watchdog;
   if (!watchdog) return;
   const openPrs = openPrPass(s);
-  const stalls = stallCheck(s);
+  const repairs = repairPass(s, openPrs);
   registerRunWatchdog(app, {
     ...(openPrs ? { openPrs } : {}),
-    stalls,
+    repairs,
     weeklyEval: weeklyEvalOf(s.taskEvals),
     ideaReviews: () => s.ideaReviews.autoPass(),
     ideaReview: (projectId) => s.ideaReviews.autoReview(projectId),
@@ -612,8 +618,6 @@ export const publicRoutes: RouteModule = (app, s) => {
   });
   // AI-588: each boot makes sure the next weekly review pass is queued (idempotent per pass time).
   void s.weeklyReviews?.scheduleNext();
-  // AI-981: and the next hourly open PR pass (idempotent per pass time).
-  void openPrs?.scheduleNext();
-  // AI-987: and the next hourly stall check (idempotent per check time).
-  void stalls?.scheduleNext();
+  // AI-1512: and the next hourly repair pass (idempotent per hour).
+  void repairs?.scheduleNext();
 };

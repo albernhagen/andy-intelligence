@@ -7,14 +7,13 @@ import { PLATFORM_PROJECT_ID } from "./services/types";
 /**
  * The hourly stall check (AI-987), built from the shared services. A dated wait is GitHub's API
  * limit for the App or the quota at the project's own pause level (AI-1497): both resume agent work
- * on their own when they reset, so nothing stalls before then. Null without the stall store or the watchdog queue that
- * delivers the check. AI-988: each project's check is followed by the stall repair, which starts
- * the matching step or files a platform fix, through the existing start paths.
+ * on their own when they reset, so nothing stalls before then. Null without the stall
+ * store. AI-988: each project's check is followed by the stall repair, which starts the matching
+ * step or files a platform fix, through the existing start paths.
  */
 export function stallCheck(s: Services): StallCheck | null {
-  const queue = s.deps.watchdog?.queue ?? null;
   const stalls = s.deps.stalls;
-  if (!queue || !stalls) return null;
+  if (!stalls) return null;
   const repair = new StallRepair({
     tracker: s.tracker,
     stalls,
@@ -39,7 +38,6 @@ export function stallCheck(s: Services): StallCheck | null {
     tracker: s.tracker,
     runs: s.deps.runs,
     stalls,
-    queue,
     now: s.now,
     resumesAt: async (projectId) => {
       const routing = await s.runs.routingOf(projectId);

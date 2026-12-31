@@ -13,7 +13,6 @@ import {
   OPEN_PR_PASS_BUDGET_MS,
   OPEN_PR_PASS_MAX_PRS,
   OpenPrPass,
-  nextOpenPrPassAt,
   openPrKind,
   queueOpenPrProjectPass,
   hourlyWindow,
@@ -88,13 +87,6 @@ describe("rotated", () => {
   });
 });
 
-describe("nextOpenPrPassAt", () => {
-  it("GivenATime_WhenNextPassAsked_ThenTheNextWholeHour", () => {
-    expect(nextOpenPrPassAt(new Date("2026-12-20T01:59:00Z"))).toBe("2026-12-20T02:00:00.000Z");
-    expect(nextOpenPrPassAt(new Date("2026-12-20T02:00:00Z"))).toBe("2026-12-20T03:00:00.000Z");
-  });
-});
-
 describe("triggeredOpenPrPassAt (AI-995)", () => {
   it("GivenATime_WhenATriggeredPassIsTimed_ThenTheWholeMinuteAtLeastAMinuteOut", () => {
     expect(triggeredOpenPrPassAt(new Date("2026-12-22T10:00:00Z"))).toBe(
@@ -146,7 +138,6 @@ describe("OpenPrPass", () => {
   let offerResult: string;
   let deps: OpenPrPassDeps;
   let pass: OpenPrPass;
-  let scheduled: QueuedCheck[];
 
   const required: RequiredCheck[] = [{ name: "ci" } as RequiredCheck];
 
@@ -161,7 +152,6 @@ describe("OpenPrPass", () => {
     limited = false;
     gateResult = "queued";
     offerResult = "queued";
-    scheduled = [];
     deps = {
       tracker,
       host: {
@@ -175,12 +165,6 @@ describe("OpenPrPass", () => {
       fixer: { sweep: vi.fn(async () => null) },
       syncer: { next: vi.fn(async () => null) },
       gitHubLimited: () => limited,
-      queue: {
-        scheduleCheck: vi.fn(async (c: QueuedCheck) => {
-          scheduled.push(c);
-          return "scheduled" as const;
-        }),
-      },
       now: () => new Date(clock),
     };
     pass = new OpenPrPass(deps);
@@ -201,7 +185,7 @@ describe("OpenPrPass", () => {
 
   it("GivenAGreenAgentPrNoEventWoke_WhenPassed_ThenTheGateOffersItToTheQueue", async () => {
     const t = await linked(836, (k) => `agent/${k}/abc`);
-    const [result] = await pass.pass();
+    const result = await pass.hourlyPass(project.id);
     expect(deps.gate.recheck).toHaveBeenCalledWith(
       REPO,
       836,
@@ -215,31 +199,31 @@ describe("OpenPrPass", () => {
   });
 
   it("GivenTheLadder_WhenPassed_ThenItGetsTheOpenPrsByTicketAfterTheRepairs", async () => {
-    const project = vi.fn(
+    const climb = vi.fn(
       async (_p: Project, _repo: string, _prs: ReadonlyMap<string, PullRequest>) =>
         [{ ticket: "x" }] as never,
     );
-    pass = new OpenPrPass({ ...deps, ladder: { project } });
+    pass = new OpenPrPass({ ...deps, ladder: { project: climb } });
     const t = await linked(836, (k) => `agent/${k}/abc`);
-    const [result] = await pass.pass();
-    expect(project).toHaveBeenCalledOnce();
-    const prs = project.mock.calls[0]![2];
+    const result = await pass.hourlyPass(project.id);
+    expect(climb).toHaveBeenCalledOnce();
+    const prs = climb.mock.calls[0]![2];
     expect(prs.get(t.key)?.number).toBe(836);
     expect(result!.ladderSteps).toBe(1);
   });
 
   it("GivenARedMain_WhenPassed_ThenTheLadderRunsNoStep", async () => {
-    const project = vi.fn(async () => []);
-    pass = new OpenPrPass({ ...deps, ladder: { project } });
+    const climb = vi.fn(async () => []);
+    pass = new OpenPrPass({ ...deps, ladder: { project: climb } });
     mainChecks = [{ name: "ci", status: "completed", conclusion: "failure" } as HeadCheck];
     await linked(836, (k) => `agent/${k}/abc`);
-    await pass.pass();
-    expect(project).not.toHaveBeenCalled();
+    await pass.hourlyPass(project.id);
+    expect(climb).not.toHaveBeenCalled();
   });
 
   it("GivenACleanSessionPr_WhenPassed_ThenTheAutoOfferTakesIt", async () => {
     await linked(828, () => "claude/project-thread-abc");
-    const [result] = await pass.pass();
+    const result = await pass.hourlyPass(project.id);
     expect(deps.offerSessionPr).toHaveBeenCalledWith(expect.anything(), REPO, 828);
     expect(deps.gate.recheck).not.toHaveBeenCalled();
     expect(result!.prs[0]).toMatchObject({ kind: "session", actions: ["offered"] });
@@ -251,7 +235,7 @@ describe("OpenPrPass", () => {
     gateResult = "assessed";
     deps.fixer.sweep = vi.fn(async () => run("fix-1"));
     await linked(900, (k) => `agent/${k}/abc`);
-    const [result] = await pass.pass();
+    const result = await pass.hourlyPass(project.id);
     expect(result).toMatchObject({ fixStarted: "fix-1", prs: [{ actions: ["judged"] }] });
   });
 
@@ -260,7 +244,7 @@ describe("OpenPrPass", () => {
     gateResult = "assessed";
     await linked(901, (k) => `agent/${k}/abc`, { conflicts: true });
     await linked(902, () => "claude/thread-y", { conflicts: true });
-    const [result] = await pass.pass();
+    const result = await pass.hourlyPass(project.id);
     expect(deps.syncer.next).toHaveBeenCalledOnce();
     expect(result!.syncStarted).toBe("sync-1");
     expect(result!.prs.every((r) => r.actions.includes("conflict"))).toBe(true);
@@ -268,14 +252,14 @@ describe("OpenPrPass", () => {
 
   it("GivenNoConflict_WhenPassed_ThenNoSyncTick", async () => {
     await linked(903, (k) => `agent/${k}/abc`, { conflicts: false });
-    await pass.pass();
+    await pass.hourlyPass(project.id);
     expect(deps.syncer.next).not.toHaveBeenCalled();
   });
 
   it("GivenARedDefaultBranch_WhenPassed_ThenNothingStarts", async () => {
     mainChecks = [{ name: "ci", status: "completed", conclusion: "failure" } as HeadCheck];
     await linked(904, (k) => `agent/${k}/abc`, { conflicts: true });
-    const [result] = await pass.pass();
+    const result = await pass.hourlyPass(project.id);
     expect(result!.skipped).toBe("main_red");
     expect(deps.gate.recheck).not.toHaveBeenCalled();
     expect(deps.fixer.sweep).not.toHaveBeenCalled();
@@ -285,17 +269,17 @@ describe("OpenPrPass", () => {
   it("GivenTheGitHubLimitGuard_WhenPassed_ThenNothingIsReadOrStarted", async () => {
     limited = true;
     await linked(905, (k) => `agent/${k}/abc`);
-    const [result] = await pass.pass();
+    const result = await pass.hourlyPass(project.id);
     expect(result!.skipped).toBe("github_limit");
     expect(deps.host.getPullRequest).not.toHaveBeenCalled();
   });
 
-  it("GivenALowCallBudget_WhenTheHourlyPassReachesALowPriorityProject_ThenItWaits", async () => {
+  it("GivenALowCallBudget_WhenALowPriorityProjectsHourlyPassRuns_ThenItWaits", async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
     await linked(910, (k) => `agent/${k}/abc`);
     await tracker.updateProject(project.id, { dispatchPriority: "low" });
     deps.callBudget = () => ({ remaining: 1500, limit: 5000 });
-    expect((await pass.pass())[0]).toMatchObject({ skipped: "call_budget", prs: [] });
+    expect(await pass.hourlyPass(project.id)).toMatchObject({ skipped: "call_budget", prs: [] });
     expect(deps.host.getPullRequest).not.toHaveBeenCalled();
     expect(deps.fixer.sweep).not.toHaveBeenCalled();
 
@@ -304,10 +288,10 @@ describe("OpenPrPass", () => {
 
     // A normal-priority project runs at the same reading; no reading runs every project.
     await tracker.updateProject(project.id, { dispatchPriority: "normal" });
-    expect((await pass.pass())[0]!.skipped).toBeNull();
+    expect((await pass.hourlyPass(project.id))!.skipped).toBeNull();
     await tracker.updateProject(project.id, { dispatchPriority: "low" });
     deps.callBudget = () => null;
-    expect((await pass.pass())[0]!.skipped).toBeNull();
+    expect((await pass.hourlyPass(project.id))!.skipped).toBeNull();
     vi.restoreAllMocks();
   });
 
@@ -315,23 +299,23 @@ describe("OpenPrPass", () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
     await linked(911, (k) => `agent/${k}/abc`);
     deps.callBudget = () => ({ remaining: 1000, limit: 5000 });
-    expect((await pass.pass())[0]!.skipped).toBe("call_budget");
+    expect((await pass.hourlyPass(project.id))!.skipped).toBe("call_budget");
     await tracker.updateProject(project.id, { dispatchPriority: "high" });
-    expect((await pass.pass())[0]!.skipped).toBeNull();
+    expect((await pass.hourlyPass(project.id))!.skipped).toBeNull();
     vi.restoreAllMocks();
   });
 
   it("GivenPausedOrBuildsOff_WhenPassed_ThenSkipped", async () => {
     await linked(906, (k) => `agent/${k}/abc`);
     await tracker.updateProject(project.id, { buildEnabled: false });
-    expect((await pass.pass())[0]!.skipped).toBe("builds_off");
+    expect((await pass.hourlyPass(project.id))!.skipped).toBe("builds_off");
     expect(deps.host.getPullRequest).not.toHaveBeenCalled();
   });
 
   it("GivenDraftsAndOtherBranches_WhenPassed_ThenSkippedWithNoAction", async () => {
     await linked(907, () => "claude/draft", { draft: true });
     await linked(908, () => "dependabot/npm/x");
-    const [result] = await pass.pass();
+    const result = await pass.hourlyPass(project.id);
     expect(result!.prs).toEqual([]);
     // No open PR to act on: main's checks aren't read either.
     expect(deps.host.branchSha).not.toHaveBeenCalled();
@@ -345,7 +329,7 @@ describe("OpenPrPass", () => {
       { fields: { title: "Unowned PR #909: opened by a Claude session" } },
       "system",
     );
-    const [result] = await pass.pass();
+    const result = await pass.hourlyPass(project.id);
     expect(result!.prs).toEqual([]);
     expect(deps.host.getPullRequest).not.toHaveBeenCalled();
   });
@@ -354,7 +338,7 @@ describe("OpenPrPass", () => {
     for (let i = 0; i < OPEN_PR_PASS_MAX_PRS + 3; i++) {
       await linked(1000 + i, (k) => `agent/${k}/abc`);
     }
-    const [result] = await pass.pass();
+    const result = await pass.hourlyPass(project.id);
     expect(deps.host.getPullRequest).toHaveBeenCalledTimes(OPEN_PR_PASS_MAX_PRS);
     expect(result!.prs).toHaveLength(OPEN_PR_PASS_MAX_PRS);
   });
@@ -364,7 +348,7 @@ describe("OpenPrPass", () => {
     for (let i = 0; i < 50; i++) await linked(1000 + i, (k) => `agent/${k}/abc`);
     const read = new Set<number>();
     for (let hour = 0; hour < 3; hour++) {
-      const [result] = await pass.pass();
+      const result = await pass.hourlyPass(project.id);
       expect(result!.prs).toHaveLength(OPEN_PR_PASS_MAX_PRS);
       for (const p of result!.prs) read.add(p.pr);
       clock += 60 * 60_000;
@@ -379,7 +363,7 @@ describe("OpenPrPass", () => {
       .mockResolvedValue({ result: "queued" });
     await linked(910, (k) => `agent/${k}/abc`);
     await linked(911, (k) => `agent/${k}/abc`);
-    const [result] = await pass.pass();
+    const result = await pass.hourlyPass(project.id);
     expect(result!.prs.map((r) => r.actions).sort()).toEqual([["failed"], ["offered"]]);
   });
 
@@ -390,7 +374,7 @@ describe("OpenPrPass", () => {
       return { result: "judged" };
     });
     for (let i = 0; i < 5; i++) await linked(1100 + i, (k) => `agent/${k}/abc`);
-    const [result] = await pass.pass();
+    const result = await pass.hourlyPass(project.id);
     expect(result).toMatchObject({ cutShort: true });
     expect(result!.prs).toHaveLength(3);
     expect(deps.fixer.sweep).toHaveBeenCalledOnce();
@@ -407,7 +391,7 @@ describe("OpenPrPass", () => {
     });
     for (let i = 0; i < 3; i++)
       await linked(1110 + i, (k) => `agent/${k}/abc`, { conflicts: true });
-    const [result] = await pass.pass();
+    const result = await pass.hourlyPass(project.id);
     expect(OPEN_PR_PASS_BUDGET_MS).toBeLessThan(60_000);
     expect(deps.fixer.sweep).toHaveBeenCalledOnce();
     // 45 s spent after the fix sweep: past the 40 s budget, so no update-from-main tick.
@@ -421,17 +405,12 @@ describe("OpenPrPass", () => {
       return { result: "judged" };
     });
     for (let i = 0; i < 3; i++) await linked(1120 + i, (k) => `agent/${k}/abc`);
-    const [first] = await pass.pass();
+    const first = await pass.hourlyPass(project.id);
     clock += 60 * 60_000;
-    const [second] = await pass.pass();
+    const second = await pass.hourlyPass(project.id);
     const order = [1120, 1121, 1122];
     const at = order.indexOf(first!.prs[0]!.pr);
     expect(second!.prs[0]!.pr).toBe(order[(at + 1) % 3]);
-  });
-
-  it("GivenTheQueue_WhenScheduled_ThenTheNextHourIsQueuedOnce", async () => {
-    expect(await pass.scheduleNext()).toBe("2026-12-20T02:00:00.000Z");
-    expect(scheduled).toEqual([{ kind: "open_pr_pass", at: "2026-12-20T02:00:00.000Z" }]);
   });
 
   it("GivenAProjectPass_WhenDelivered_ThenOnlyThatProjectIsJudgedAndSwept", async () => {
@@ -449,7 +428,6 @@ describe("OpenPrPass", () => {
     });
     expect(deps.fixer.sweep).toHaveBeenCalledWith(expect.objectContaining({ id: project.id }));
     expect(deps.fixer.sweep).not.toHaveBeenCalledWith(expect.objectContaining({ id: other.id }));
-    expect(scheduled).toEqual([]);
   });
 
   it("GivenAProjectPassUnderTheLimitGuardOrPaused_WhenDelivered_ThenItIsSkipped", async () => {
@@ -462,16 +440,12 @@ describe("OpenPrPass", () => {
     expect(deps.gate.recheck).not.toHaveBeenCalled();
   });
 
-  it("GivenAProjectPassForAGoneProjectOrAFailingRead_WhenDelivered_ThenNullNotThrown", async () => {
+  it("GivenAPassForAGoneProjectOrAFailingRead_WhenDelivered_ThenNullNotThrown", async () => {
     expect(await pass.projectPass("gone")).toBeNull();
+    expect(await pass.hourlyPass("gone")).toBeNull();
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     vi.spyOn(tracker, "getProject").mockRejectedValueOnce(new Error("store down"));
     expect(await pass.projectPass(project.id)).toBeNull();
     log.mockRestore();
-  });
-
-  it("GivenNoQueue_WhenScheduled_ThenNothing", async () => {
-    pass = new OpenPrPass({ ...deps, queue: null });
-    expect(await pass.scheduleNext()).toBeNull();
   });
 });
