@@ -77,6 +77,7 @@ describe("waitsForSyncCap", () => {
       build(waiting),
     ];
     expect(waitsForSyncCap(runs(today), NOW)).toBe(true);
+    expect(waitsForSyncCap(runs(today, "global_cap"), NOW)).toBe(true);
     expect(waitsForSyncCap(runs(today, null), NOW)).toBe(false);
     expect(waitsForSyncCap(runs(today.slice(1)), NOW)).toBe(false);
     expect(waitsForSyncCap(runs(both), NOW)).toBe(false);

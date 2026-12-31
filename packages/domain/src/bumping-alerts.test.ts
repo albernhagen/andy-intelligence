@@ -61,7 +61,18 @@ describe("BumpingAlerts", () => {
       autoBuild: true,
       defaultWorker: "agent",
     });
-    ticket = await tracker.createTicket("ai", { title: "Bump js-yaml" }, "system");
+    ticket = await tracker.createTicket(
+      "ai",
+      {
+        title: "Bump js-yaml",
+        type: "chore",
+        size: "S",
+        sizeReason: "One package.",
+        body: "Bump js-yaml to 4.1.1, which fixes every alert on it.",
+        acceptanceCriteria: ["js-yaml is at 4.1.1 or later"],
+      },
+      "system",
+    );
     await tracker.updateTicket("ai", ticket.id, { fields: { upNextRank: "m" } }, "system");
     ledger = new InMemoryDependencyBumpLedger();
     listed = [alert("js-yaml"), alert("undici", { number: 18 })];
@@ -127,6 +138,21 @@ describe("BumpingAlerts", () => {
     const stage = { to: "in_progress" as const, forced: true, reason: null };
     await tracker.updateTicket("ai", ticket.id, { stage }, "system");
     expect(await read()).not.toContain("js-yaml");
+  });
+
+  it("GivenAReadyBumpTheDispatcherSkips_WhenRead_ThenTheAlertShows", async () => {
+    const set = (fields: object) => tracker.updateTicket("ai", ticket.id, { fields }, "system");
+    const stage = { to: "ready" as const, forced: true, reason: null };
+    await tracker.updateTicket("ai", ticket.id, { stage }, "system");
+    expect(await read()).not.toContain("js-yaml");
+    await set({ touches: ["infra/package.json"] });
+    expect(await read()).toContain("js-yaml");
+    await set({ touches: [], blockedBy: ["AI-999"] });
+    expect(await read()).toContain("js-yaml");
+    await set({ blockedBy: [], size: null });
+    expect(await read()).toContain("js-yaml");
+    await set({ size: "S", acceptanceCriteria: [] });
+    expect(await read()).toContain("js-yaml");
   });
 
   it("GivenTheBumpTakesTooLong_WhenRead_ThenTheAlertShows", async () => {

@@ -56,7 +56,7 @@ An epic never runs; split it:
 
 Each guess: its question (format below), your default as `assumption`, two ratings:
 
-- `cost` of a wrong guess: `reversible` (cheap to change), `direction`, `scope`, `trust` (access, credentials, security, private data, steering text; not wording or made-up samples) or `spend`; `facts` when only Andy has the answer (production data, what he saw); recommend an estimate, never a task ("Paste the numbers").
+- `cost` of a wrong guess: `reversible` (cheap to change), `direction`, `scope`, `trust` (access, credentials, security, private data, publishing, steering text; not wording or made-up samples) or `spend`; `facts` when only Andy has the answer (production data, what he saw); recommend an estimate, never a task ("Paste the numbers").
 - `confidence` in your default: `sure` or `unsure`.
 
 Sure and `reversible` becomes an assumption; anything else is asked. **The control plane applies this and the caps: rate honestly.**

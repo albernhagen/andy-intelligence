@@ -8,13 +8,16 @@ import type {
   Ticket,
   WorkTracker,
 } from "@andy/contracts";
+import { checkDorToBuild } from "./dor";
+import { readySkip } from "./next-up";
 import { isDispatchable } from "./worker";
 
 /**
  * Security alerts whose own bump is moving (AI-1460, Andy's pick Dec 31): the platform is fixing
  * them, so Needs-you, its counts and the digest leave them out. Everything else stays: a group
  * shows again when its bump ticket is flagged, closes with the alerts still open, takes over
- * `BUMP_MOVES_MS`, won't be built on its own (`isMoving`), or no longer fixes every alert in the group. GitHub always lists them all.
+ * `BUMP_MOVES_MS`, won't be built on its own (`isMoving`), or no longer fixes every alert in the
+ * group. GitHub always lists them all.
  */
 
 /** How long an open bump may take before its alerts show again. */
@@ -33,15 +36,17 @@ const WORKED: ReadonlySet<Stage> = new Set(["in_progress", "ready_for_review", "
 /**
  * Whether the platform itself works the ticket: an agent's, not flagged, and already past Ready,
  * queued, or in a lane the project takes work from on its own (Ready with auto-build on, Up next
- * with auto-refine too). Ideas, or a ticket Andy or a session builds, waits for a person.
+ * with auto-refine too) and nothing holds it there: the dispatcher's own filter passes, and no
+ * blocker, epic or milestone could make it wait. Ideas, or a ticket Andy or a session builds,
+ * waits for a person.
  */
 function isMoving(t: Ticket, project: Project): boolean {
   if (t.archived || t.needsAttention || !isDispatchable(t, project)) return false;
   if (WORKED.has(t.stage) || t.queuedStep !== null) return true;
-  if (!project.autoBuild) return false;
-  return (
-    t.stage === "ready" || (t.stage === "backlog" && t.upNextRank !== null && project.autoRefine)
-  );
+  if (!project.autoBuild || readySkip(t, [], project) !== null) return false;
+  if (t.blockedBy.length > 0 || t.parentId || t.milestoneId) return false;
+  if (t.stage === "ready") return checkDorToBuild(t, 0).met;
+  return t.stage === "backlog" && t.upNextRank !== null && project.autoRefine;
 }
 
 export class BumpingAlerts {
