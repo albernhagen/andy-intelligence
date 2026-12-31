@@ -55,6 +55,7 @@ export const BASELINE_FILES = [
   ".github/workflows/repeated-problems.yml",
   ".github/workflows/check-time.yml",
   ".github/workflows/e2e.yml",
+  ".github/workflows/e2e-screenshots.yml",
   ".github/workflows/e2e-stress.yml",
   ".github/workflows/agent-run.yml",
   ".github/workflows/system-security-review.yml",
@@ -96,6 +97,7 @@ export const BASELINE_SOURCE_REPO = "albernhagen/andy-intelligence";
  */
 export const BASELINE_SOURCE_PATHS: Readonly<Record<string, string>> = {
   ".github/workflows/e2e.yml": "template/.github/workflows/e2e.yml",
+  ".github/workflows/e2e-screenshots.yml": "template/.github/workflows/e2e-screenshots.yml",
   ".github/workflows/agent-run.yml": "template/.github/workflows/agent-run.yml",
   ".github/workflows/system-security-review.yml":
     "template/.github/workflows/system-security-review.yml",

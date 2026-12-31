@@ -5,6 +5,7 @@ import type {
   CodeHostConnectionStore,
   CommitCheck,
   BaselineProposal,
+  PackagesProposal,
   DocsCommit,
   FileProposal,
   ProposedPullRequest,
@@ -322,6 +323,13 @@ export class ConnectedCodeHost implements CodeHost {
     return this.connection.openAppPr(fullName, prepareBaselineProposal(proposal), (q) =>
       host.proposeFiles(fullName, q),
     );
+  }
+
+  /** AI-1435: opened with its own ticket's key first in the title, like every PR of the App's. */
+  async proposePackages(fullName: string, proposal: PackagesProposal) {
+    const host = await this.connection.codeHost();
+    if (!host) return null;
+    return this.connection.openAppPr(fullName, proposal, (q) => host.proposePackages(fullName, q));
   }
 
   async listDependencyAlerts(fullName: string) {

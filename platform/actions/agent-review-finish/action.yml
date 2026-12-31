@@ -116,9 +116,12 @@ runs:
             && mv "$CHANGED_FILES.tmp" "$CHANGED_FILES" || rm -f "$CHANGED_FILES.tmp"
         fi
         PLATFORM_MANIFEST="$BASELINE/platform/baseline/manifest.json"
+        # AI-1440: which packages the PR adds were looked up (agent-review-prepare; security only).
+        PACKAGES_FILE=""
+        if [ "$ROLE" = security ]; then PACKAGES_FILE="$RUNNER_TEMP/new-packages.json"; fi
         REPORT_FILE="$RUNNER_TEMP/$ROLE-report.md"
         rm -f "$REPORT_FILE"
-        export MODE REASON PREVIOUS_FILE DEFERRAL_FILE CHANGED_FILES PLATFORM_MANIFEST REPORT_FILE
+        export MODE REASON PREVIOUS_FILE DEFERRAL_FILE CHANGED_FILES PLATFORM_MANIFEST PACKAGES_FILE REPORT_FILE
         body="$RUNNER_TEMP/$ROLE-review.md"
         status=0
         node "$BASELINE/scripts/review-gate.mjs" "$body" || status=$?

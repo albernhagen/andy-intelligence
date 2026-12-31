@@ -2,6 +2,7 @@ import { PLATFORM_REPO } from "@andy/github";
 import {
   FileLeases,
   FreshBuilds,
+  PackagesPrs,
   PlatformFixes,
   TaskEvalService,
   TicketService,
@@ -71,6 +72,11 @@ export function ticketServices(c: DispatchContext) {
     now,
   );
   runs.setPlatformFixer(platformFixes);
+  // AI-1435 (ADR-0706): a build that needs packages its repo lacks gets a PR that adds them, and
+  // starts again when it merges.
+  const packagesPrs = new PackagesPrs(c.host, deps.tracker, deps.runs, runs, now);
+  runs.setPackagesPrs(packagesPrs);
+  c.unownedPrs?.releasePackagesWith(packagesPrs);
   // AI-866: a `fix_cap` flag's button closes the PR and builds fresh from main, once per ticket.
   const freshBuilds = new FreshBuilds(deps.tracker, runs, c.host);
   runs.setFreshBuilder(freshBuilds);
