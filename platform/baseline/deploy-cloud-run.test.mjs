@@ -373,6 +373,9 @@ describe("the pure parts", () => {
 describe("the APIs a new project's first apply uses (AI-1482)", () => {
   const read = (file) => readFileSync(new globalThis.URL(`../../${file}`, import.meta.url), "utf8");
   const ENV = "infra/modules/project-env";
+  /** The quoted API names in a piece of Terraform. */
+  const apisIn = (text) =>
+    [...text.matchAll(/"([^"]*)"/g)].map((m) => m[1]).filter((v) => v.endsWith(".googleapis.com"));
 
   it("GivenTheTerraformModules_WhenCompared_ThenTheDeployTurnsOnEveryApiTheyEnable", () => {
     const sources = [
@@ -384,7 +387,7 @@ describe("the APIs a new project's first apply uses (AI-1482)", () => {
     // Only the enabling blocks: other text names APIs too (metric types, sign-in endpoints).
     const enabled = sources.flatMap((file) =>
       [...read(file).matchAll(/^resource "google_project_service"[\s\S]*?^}/gm)].flatMap(
-        ([block]) => block.match(/\w+\.googleapis\.com/g),
+        ([block]) => apisIn(block),
       ),
     );
     expect([...new Set(enabled)].sort()).toEqual(
@@ -396,7 +399,7 @@ describe("the APIs a new project's first apply uses (AI-1482)", () => {
     const list = /kill_switch_api\s*=\s*\[(.*?)\]/s.exec(
       read("infra/modules/project-budget/kill-switch.tf"),
     )[1];
-    const apis = list.match(/\w+\.googleapis\.com/g);
+    const apis = apisIn(list);
     expect(apis.filter((api) => !BOOTSTRAP_APIS.includes(api))).toEqual(KILL_SWITCH_APIS);
   });
 
