@@ -171,6 +171,7 @@ export const FIELD_WORDS: Record<string, string> = {
   e2e: "end-to-end check",
   previewCheck: "preview check",
   liveCheck: "live check",
+  webFindings: "facts found on the web",
   milestoneId: "milestone",
 };
 

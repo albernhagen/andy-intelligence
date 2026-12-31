@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import type {
   LiveCheck,
+  WebFinding,
   Size,
   Stage,
   Ticket,
@@ -142,6 +143,7 @@ export type TicketPatch = Partial<
     sourceTicketId: string | null;
     postDeployCriteria: string[];
     liveCheck: LiveCheck | null;
+    webFindings: WebFinding[] | null;
   }
 > & {
   ifUpdatedAt: string;

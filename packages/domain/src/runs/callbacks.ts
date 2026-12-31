@@ -14,6 +14,7 @@ import {
 import { modelIdFor } from "../model-catalog";
 import { PROVIDER_BILLING } from "../provider-billing";
 import { branchFor } from "../builds";
+import { webSearchCapFor, withWebSearch } from "../web-search";
 import { withTaskLimits } from "../task-limits";
 import { DomainError } from "../errors";
 import { helperAllowance, type RunContext, EDITING_STEPS, type RunCaller, log } from "./shared";
@@ -45,12 +46,15 @@ export abstract class RunCallbacks extends RunPreviewChecks {
     if (run.status === "queued") {
       // AI-1256 (ADR-0606): the task starts now, so its sampling decision is made now, once.
       const scorerSampling = run.evalCase ? null : await this.scorerSamplingFor(run);
+      // AI-1472: also decided once, so a type changed later never turns the web on.
+      const webSearchCap = await this.webSearchCapOf(run);
       run = await this.runs.update(
         run.id,
         {
           status: "running",
           startedAt: this.now().toISOString(),
           scorerSampling,
+          webSearchCap,
           modelVersion: model,
         },
         ["queued"],
@@ -77,8 +81,12 @@ export abstract class RunCallbacks extends RunPreviewChecks {
       step: run.step,
       model,
       maxTurns: run.maxTurns,
-      // AI-674: the task sees its real turn cap and time limit.
-      prompt: withTaskLimits(run.prompt, run.maxTurns, run.step),
+      // AI-674: the task sees its real turn cap and time limit; AI-1472: and its web search cap.
+      prompt: withTaskLimits(
+        withWebSearch(run.prompt, run.webSearchCap, run.step),
+        run.maxTurns,
+        run.step,
+      ),
       ticket: ticket ? { projectId: ticket.projectId, key: ticket.key, title: ticket.title } : null,
       branch:
         ticket && run.step === "build"
@@ -104,6 +112,8 @@ export abstract class RunCallbacks extends RunPreviewChecks {
       ...(EDITING_STEPS.has(run.step) ? { checks: await this.checksFor(run.projectId) } : {}),
       // AI-1307: the command the integrator runs, which the executor checks again (R-AI-857).
       ...(run.step === "integrate" ? { e2eCommand: await this.e2eCommandFor(run) } : {}),
+      // AI-1472 (ADR-0743): only a task with a cap gets a searching profile.
+      ...(run.webSearchCap ? { webSearchCap: run.webSearchCap } : {}),
       // AI-675: the route's effort level, as Claude Code's --effort.
       effort: run.route.effort ?? null,
       // AI-729: the procedure and schema this control plane checks results against.
@@ -113,6 +123,13 @@ export abstract class RunCallbacks extends RunPreviewChecks {
       // AI-1257: the cheap-tier model the executor's scorers run on; read only when there are any.
       scorerModel: hadScorers(run) ? await this.judgeModelFor(run.projectId) : null,
     };
+  }
+
+  /** AI-1472: an eval task never searches: its verdict must not depend on today's web. */
+  private async webSearchCapOf(run: Run): Promise<number | null> {
+    if (run.evalCase || !run.ticketId) return null;
+    const ticket = await this.tracker.getTicket(run.projectId, run.ticketId);
+    return ticket ? webSearchCapFor(run.step, ticket.type) : null;
   }
 
   /**

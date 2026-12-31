@@ -15,6 +15,7 @@ import {
   type TicketFields,
   type WorkTracker,
 } from "@andy/contracts";
+import { passFindings, webFindingFills } from "./web-search";
 import { capWords, checkDor, countOf, heldGaps, isEars } from "./dor";
 import { scoreFills } from "./scores";
 import { deniedPathsNote, deniedTouches } from "./protected-route";
@@ -319,7 +320,8 @@ export class RefineGate {
    * are matched by title. Nothing is written for a malformed result, or for a ticket that left
    * Up next while the run was going (ADR-0073).
    */
-  async apply(run: Run, raw: unknown): Promise<RefineApplied> {
+  /** `searched`: the task's log shows a web search; findings without one name no real source. */
+  async apply(run: Run, raw: unknown, { searched = false } = {}): Promise<RefineApplied> {
     const parsed = RefineOutput.safeParse(raw);
     if (!parsed.success) {
       const issues = parsed.error.issues
@@ -328,7 +330,7 @@ export class RefineGate {
       log("WARNING", "refine result rejected", { runId: run.id, issues });
       return { error: `Its result was rejected (${issues.join("; ")}); nothing was written.` };
     }
-    const output = parsed.data;
+    const output = { ...parsed.data, webFindings: searched ? parsed.data.webFindings : undefined };
     const ticket = run.ticketId ? await this.tracker.getTicket(run.projectId, run.ticketId) : null;
     if (!ticket) return { error: "The ticket is gone; nothing was written." };
 
@@ -388,7 +390,7 @@ export class RefineGate {
 
   /** Too vague: back to Ideas with the reason, and nothing else changes. */
   private async sendBack(ticket: Ticket, output: RefineOutput): Promise<RefineApplied> {
-    await this.toIdeas(ticket, output.reason);
+    await this.toIdeas(ticket, output.reason, webFindingFills(ticket, output));
     return { summary: output.summary, asked: 0, notice: `Back to Ideas: ${output.reason}` };
   }
 
@@ -445,10 +447,11 @@ export class RefineGate {
       );
     }
     const keys = made.map((t) => t.key);
+    const fresh = made.filter((t) => !kept.has(t.id));
+    await passFindings(this.tracker, ticket, output, fresh);
     if (epic) await linkSiblingBlockers(this.tracker, output.children, made, kept, actor);
     const upNext = await splitToUpNext(this.tracker, ticket);
     if (upNext) {
-      const fresh = made.filter((t) => !kept.has(t.id));
       await takeParentsPlace(this.tracker, ticket, all, fresh, this.now());
     }
     if (epic) await this.toIdeas(ticket, null);
@@ -490,8 +493,13 @@ export class RefineGate {
     };
   }
 
-  private async toIdeas(ticket: Ticket, sentBackReason: string | null): Promise<void> {
+  private async toIdeas(
+    ticket: Ticket,
+    sentBackReason: string | null,
+    fills: TicketFields = {},
+  ): Promise<void> {
     await this.write(ticket, {
+      ...fills,
       upNextRank: null,
       upNextAt: null,
       needsAttention: false,
@@ -572,6 +580,7 @@ export class RefineGate {
       {
         fields: {
           ...fills,
+          ...webFindingFills(ticket, output),
           refineAssumptions,
           ...flag,
           dorStatus: dor.met ? "met" : "not_met",

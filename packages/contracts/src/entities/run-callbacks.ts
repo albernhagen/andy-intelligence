@@ -7,6 +7,7 @@ import { VerifyTarget } from "./verify";
 import { PreviewCheckTarget } from "./preview-check";
 import { deniedEditsOf } from "./blockers";
 import { ScorerSampling } from "./scorers";
+import { WEB_SEARCH_LIMITS, webSearchesOf } from "./web-search";
 
 /**
  * The run callbacks an agent task's executor makes (ADR-0063): it fetches its instructions,
@@ -55,6 +56,11 @@ export const RunContextResponse = z.object({
    * absent for every other step.
    */
   e2eCommand: CheckCommand.optional(),
+  /**
+   * AI-1472 (ADR-0743): a refine or spike task's web search cap. The executor then runs it under
+   * the profile's searching entry for that step; absent for every other task, which stays offline.
+   */
+  webSearchCap: z.number().int().min(1).max(WEB_SEARCH_LIMITS.perTask).optional(),
   /** AI-675: the route's effort level, passed to Claude Code as `--effort`; null or absent: none. */
   effort: Effort.nullable().optional(),
   /**
@@ -167,6 +173,11 @@ export const RunReportRequest = z.object({
    * never a rejected report.
    */
   deniedEdits: z.unknown().transform(deniedEditsOf).optional(),
+  /**
+   * AI-1472: the web searches the task made, read from its log (not the agent's words). Read
+   * leniently; absent or null: the task has no web search, or no log came back.
+   */
+  webSearches: z.unknown().transform(webSearchesOf).optional(),
   /** Sync: the merge commit the publish step pushed. */
   headSha: z
     .string()

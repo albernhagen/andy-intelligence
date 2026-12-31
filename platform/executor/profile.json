@@ -60,6 +60,43 @@
       "allow": ["Read", "Glob", "Grep"],
       "deny": ["Bash", "Edit", "Write", "MultiEdit", "NotebookEdit", "WebFetch", "WebSearch"]
     },
+    "refine-search": {
+      "$comment": "AI-1472, ADR-0743: refine with web search, used when the run context has a webSearchCap (an eval's refine has none and keeps `refine`). Search only: no WebFetch, whose address the agent would choose. No subagents, so the task's log holds every query, and no tool that starts a later turn, where Claude Code's cap would refill. executor-profile.mjs sets the cap, and refuses this entry if it is loosened (executor-web-search.mjs).",
+      "allow": ["Read", "Glob", "Grep", "WebSearch"],
+      "deny": [
+        "Bash",
+        "Edit",
+        "Write",
+        "MultiEdit",
+        "NotebookEdit",
+        "WebFetch",
+        "Task",
+        "Agent",
+        "Workflow",
+        "Skill",
+        "ScheduleWakeup",
+        "CronCreate",
+        "Monitor",
+        "SendMessage"
+      ]
+    },
+    "spike": {
+      "$comment": "AI-1472, ADR-0743: the build step of a spike ticket (findings doc only), with web search: build's tools in build's own sandbox (`sandboxFrom`), plus WebSearch. The same tools are denied as for refine-search. Unlike build it may not edit owner-merge paths. build, sync, fix and improve never use this entry.",
+      "allow": ["Read", "Glob", "Grep", "Edit", "Write", "MultiEdit", "Bash", "WebSearch"],
+      "deny": [
+        "NotebookEdit",
+        "WebFetch",
+        "Task",
+        "Agent",
+        "Workflow",
+        "Skill",
+        "ScheduleWakeup",
+        "CronCreate",
+        "Monitor",
+        "SendMessage"
+      ],
+      "sandboxFrom": "build"
+    },
     "review": {
       "allow": ["Read", "Glob", "Grep"],
       "deny": ["Bash", "Edit", "Write", "MultiEdit", "NotebookEdit", "WebFetch", "WebSearch"]

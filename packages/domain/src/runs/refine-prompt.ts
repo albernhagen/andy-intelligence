@@ -32,6 +32,8 @@ export function refinePrompt(
     touches: ticket.touches,
     refineAssumptions: ticket.refineAssumptions.map((a) => a.text),
     liveCheck: ticket.liveCheck ?? null,
+    // AI-1472: what an earlier refine found on the web, so it isn't looked up again.
+    webFindings: ticket.webFindings ?? [],
     answeredQuestions: answered.map((q) => ({ question: q.text, answer: q.answer })),
     epicAnsweredQuestions: epicAnswers,
     // AI-654: why it came back, e.g. its build failed its checks twice.
