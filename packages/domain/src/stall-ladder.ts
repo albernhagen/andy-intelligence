@@ -191,7 +191,7 @@ export class StallLadder {
     let open: Stall[];
     let closed: Stall[];
     let busy: Set<string>;
-    let waiting: Set<string>;
+    let held: Stall[];
     try {
       const hourAgo = new Date(this.deps.now().getTime() - HOUR_MS).toISOString();
       const [stalls, recent, active] = await Promise.all([
@@ -202,24 +202,21 @@ export class StallLadder {
       open = stalls;
       closed = recent;
       busy = new Set(active.flatMap((r) => (r.ticketId ? [r.ticketId] : [])));
-      waiting = await this.renewHolds(project, open);
+      held = await this.renewHolds(project, open, prs);
     } catch (err) {
       log("ERROR", "stall ladder read failed", { projectId: project.id, error: errorText(err) });
       return done;
     }
     let starts = startsInHour([...closed, ...open], this.deps.now());
-    const due = ladderOrder(
-      open.filter(
-        (s) =>
-          s.prNumber !== null &&
-          !ladderDone(s) &&
-          !busy.has(s.ticketId) &&
-          !waiting.has(s.ticketId),
-      ),
-    ).flatMap((stall) => {
-      const pr = prs.get(stall.ticketKey);
-      return pr && pr.number === stall.prNumber ? [{ stall, pr }] : [];
-    });
+    // Held stalls take only the places left over, for a fresh look at their checks.
+    const waits = new Set(held.map((s) => s.ticketId));
+    const free = ladderOrder(open.filter((s) => !waits.has(s.ticketId)));
+    const due = [...free, ...held]
+      .filter((s) => s.prNumber !== null && !ladderDone(s) && !busy.has(s.ticketId))
+      .flatMap((stall) => {
+        const pr = prs.get(stall.ticketKey);
+        return pr && pr.number === stall.prNumber ? [{ stall, pr }] : [];
+      });
     let worked = 0;
     for (const { stall, pr } of due.slice(0, LADDER_MAX_READS)) {
       if (worked >= LADDER_MAX_STALLS) break;
@@ -302,20 +299,30 @@ export class StallLadder {
 
   /**
    * Renews the hold of every stall whose rebuild an earlier pass found held, while quota still
-   * holds new builds, and returns their tickets: they take none of this pass's places. Empty once
-   * builds may start, so the pass works them in their usual order.
+   * holds new builds and its PR is still in the pass, and returns them renewed. They start at
+   * another one each hour, so every held PR's checks are read again in turn: one that went green
+   * moves on. Empty once builds may start, so the pass works them in their usual order.
    */
-  private async renewHolds(project: Project, open: readonly Stall[]): Promise<Set<string>> {
-    const held = open.flatMap((s) => {
-      const ladder = ladderOf(s);
-      return ladder?.heldAt ? [{ ticketId: s.ticketId, ladder }] : [];
+  private async renewHolds(
+    project: Project,
+    open: readonly Stall[],
+    prs: ReadonlyMap<string, PullRequest>,
+  ): Promise<Stall[]> {
+    const held = ladderOrder(open).flatMap((stall) => {
+      const ladder = ladderOf(stall);
+      const current = prs.get(stall.ticketKey)?.number === stall.prNumber;
+      return ladder?.heldAt && current ? [{ stall, ladder }] : [];
     });
-    if (held.length === 0 || !(await this.deps.buildsHeld?.(project.id))) return new Set();
-    const heldAt = this.deps.now().toISOString();
-    for (const { ticketId, ladder } of held) {
-      await this.deps.stalls.writeLadder(project.id, ticketId, ladder, { ...ladder, heldAt });
+    if (held.length === 0 || !(await this.deps.buildsHeld?.(project.id))) return [];
+    const now = this.deps.now();
+    const renewed: Stall[] = [];
+    for (const { stall, ladder } of held) {
+      const next = { ...ladder, heldAt: now.toISOString() };
+      await this.deps.stalls.writeLadder(project.id, stall.ticketId, ladder, next);
+      renewed.push({ ...stall, ladder: next });
     }
-    return new Set(held.map((h) => h.ticketId));
+    const first = (Math.floor(now.getTime() / HOUR_MS) * LADDER_MAX_STALLS) % renewed.length;
+    return [...renewed.slice(first), ...renewed.slice(0, first)];
   }
 
   /** Whether the PR would be closed for a fresh build that the 90% quota stop holds (AI-1502). */

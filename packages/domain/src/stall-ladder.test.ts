@@ -299,6 +299,28 @@ describe("stall ladder", () => {
     expect(new Set(fresh.mock.calls.map((c) => c[1])).size).toBe(6);
   });
 
+  it("GivenHeldPrs_WhenOneTurnsGreenOrLeavesThePass_ThenItIsNoLongerHeld", async () => {
+    const all = await Promise.all(Array.from({ length: 5 }, () => ticket()));
+    const prs = all.map((t, i): [string, number] => [t.key, i + 1]);
+    await record(all.map((t, i) => found(t, i + 1)));
+    updateBranch.mockResolvedValue("conflict");
+    fixStalled.mockResolvedValue(null);
+    buildsHeld = true;
+    await run(prs);
+    clock += HOUR;
+    await run(prs);
+    // The last one's PR leaves the pass; the others' checks pass on a re-run.
+    headChecks.head = [check("ci", "success")];
+    for (let on = 0; on <= LADDER_HOLD_MS; on += HOUR) {
+      clock += HOUR;
+      await run(prs.slice(0, 4));
+    }
+    expect(release).toHaveBeenCalledTimes(4);
+    expect(fresh).not.toHaveBeenCalled();
+    const gone = (await stalls.listOpen("medi")).find((s) => s.ticketId === all[4]!.id)!;
+    expect(ladderHolds(gone, new Date(clock))).toBe(false);
+  });
+
   it("GivenStallsTheLadderCannotWorkAhead_WhenTheQuotaStopLifts_ThenTheHeldRebuildStillRuns", async () => {
     const stuck = await Promise.all(Array.from({ length: 3 }, () => ticket()));
     const t = await ticket();
