@@ -3,7 +3,7 @@
 // never in CI except `check --only labels,ruleset` in the system security review.
 // Runbook: docs/runbooks/onboard-a-repo.md. Needs no andy-intelligence checkout (AI-409):
 //
-//   npx -y github:albernhagen/andy-intelligence#v1.10.1 <command> ...
+//   npx -y github:albernhagen/andy-intelligence#v1.11.1 <command> ...
 //
 // It reads the baseline files at the ref through the GitHub API. <owner/repo> defaults to the
 // current folder's `origin`; --ref defaults to the CLI's pinned tag (`BASELINE_CLI`).
@@ -718,7 +718,7 @@ async function onboardCommand(o, repo, ref) {
 
 async function main(argv) {
   const o = parseArgs(argv);
-  if (o.command === "deploy") return deployCommand(deployIo(realIo().ask));
+  if (o.command === "deploy") return deployCommand(deployIo(realIo()));
   const repo = o.repo ?? defaultRepo();
   const ref = () => o.ref ?? defaultRef();
   if (o.command === "files") {

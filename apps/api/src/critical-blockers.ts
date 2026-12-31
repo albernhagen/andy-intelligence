@@ -6,17 +6,18 @@ import type {
   WaitingMerge,
   WorkTracker,
 } from "@andy/contracts";
-import { criticalBlockers, type MergeHoldReader } from "@andy/domain";
+import { criticalBlockers, isStuckPrStall, type MergeHoldReader } from "@andy/domain";
 import { checksUrlOf } from "./next-actions";
 
 /**
  * Halting blockers with no row of their own (AI-901, ADR-0299): repos held for a red default
- * branch past the cap, quota at the pause level, GitHub's limit, and (AI-1066) projects whose
- * stalled PRs the repair ladder couldn't move. Read for the inbox (`GET /api/needs-you`),
+ * branch past the cap, quota at the pause level, GitHub's limit, and (AI-1066) stopped projects
+ * whose stalled PRs the repair ladder couldn't move. Read for the inbox (`GET /api/needs-you`),
  * MCP `list_needs_me` and `status`, the daily digest and the at-once email, from one rule
  * (`criticalBlockers`). Reads: the project list, one merge queue record per repo (≤20 a project,
  * `MAX_HOLD_REPOS`), each project's open stall records (one read, at most `STALL_OPEN_READ_MAX`)
- * and the quota's latest readings. A failed read leaves only its part out.
+ * and the quota's latest readings; only a project with such a stall adds the reads that say whether
+ * it still moves (`moved`, AI-1460). A failed read leaves only its part out.
  */
 export class CriticalBlockersReader {
   constructor(
@@ -25,8 +26,13 @@ export class CriticalBlockersReader {
     private readonly quota: { status(): Promise<QuotaStatus> } | null,
     /** AI-917: when GitHub's API limit for the App lets calls resume; null while not limited. */
     private readonly gitHubLimitedUntil: () => Date | null = () => null,
-    /** AI-1066: open stall records, for the project stalled row; null: none read. */
-    private readonly stalls: Pick<StallStore, "listOpen"> | null = null,
+    /**
+     * AI-1066: open stall records, for the project stalled row; null: none read. AI-1460: `moved`,
+     * whether the project started or merged anything in 24 hours (one that did hasn't stalled).
+     */
+    private readonly stalls:
+      | (Pick<StallStore, "listOpen"> & { moved?: (projectId: string) => Promise<boolean> })
+      | null = null,
   ) {}
 
   /**
@@ -82,11 +88,14 @@ export class CriticalBlockersReader {
       Promise.all(
         projects.map(async (p): Promise<Stall[]> => {
           if (!this.stalls) return [];
-          return this.stalls.listOpen(p.id).catch((err: unknown) => {
+          try {
+            const open = await this.stalls.listOpen(p.id);
+            return open.some(isStuckPrStall) && !(await this.stalls.moved?.(p.id)) ? open : [];
+          } catch (err) {
             failed("stalls", err, p.id);
             partial = true;
             return [];
-          });
+          }
         }),
       ),
     ]);

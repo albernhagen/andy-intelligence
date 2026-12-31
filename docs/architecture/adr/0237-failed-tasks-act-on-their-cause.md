@@ -1,6 +1,6 @@
 ---
 title: A failed build acts on its cause - platform faults file a platform fix, failed checks retry with context then go back to refine
-status: proposed; amended by 0326 (quota and timeout failures retry later)
+status: proposed; amended by 0326 (quota and timeout failures retry later) and 0716 (a cancelled fix starts its tickets again once)
 date: 2026-12-08
 amends: 0236 (the retry policy it left unchanged)
 ---

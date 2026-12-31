@@ -80,6 +80,40 @@ describe("critical blockers reader", () => {
     expect(rows.map((r) => r.id)).toEqual(["main_red:acme/ai"]);
   });
 
+  // AI-1460: one stuck PR in a project that keeps working isn't the project stopping.
+  it("GivenAStuckPr_WhenRead_ThenOnlyAStoppedProjectShowsStalled", async () => {
+    const at = "2026-12-30T10:00:00.000Z";
+    const stall = (projectId: string) => ({
+      projectId,
+      ticketId: "t1",
+      ticketKey: `${projectId.toUpperCase()}-1`,
+      prNumber: 7,
+      open: true,
+      firstSeenAt: at,
+      ladder: {
+        stallSince: at,
+        rungs: LADDER_STEPS.map((step) => ({ step, outcome: "failed", note: "No.", at })),
+      },
+    });
+    const reads: string[] = [];
+    const read = (moved: (id: string) => Promise<boolean>) =>
+      new CriticalBlockersReader(tracker, null, null, undefined, {
+        listOpen: async (id) => (id === "ai" ? [stall(id)] : []) as never,
+        moved,
+      }).readWithStatus(async () => true, []);
+    const still = await read(async (id) => {
+      reads.push(id);
+      return true;
+    });
+    expect(still).toEqual({ rows: [], partial: false });
+    // Only the project with a stuck PR pays for the extra reads.
+    expect(reads).toEqual(["ai"]);
+    const stopped = await read(async () => false);
+    expect(stopped.rows.map((r) => r.id)).toEqual(["project_stalled:ai"]);
+    const failed = await read(async () => Promise.reject(new Error("store down")));
+    expect(failed).toEqual({ rows: [], partial: true });
+  });
+
   it("GivenNoReadableProject_WhenRead_ThenNothingIsReadAtAll", async () => {
     let asked = false;
     const reader = new CriticalBlockersReader(

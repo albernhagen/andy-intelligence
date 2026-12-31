@@ -87,10 +87,10 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
     // AI-669: also a fix grouped from reported blockers, which waits for Andy on purpose.
     headline: "A platform fix waits for you to start its build",
     nextStep:
-      "Read the note, then start the fix build here, or cancel the fix to hand its tickets back; the tickets waiting on it restart on their own when it is Done.",
+      "Read the note, then start the fix build here, or cancel the fix. Either way the tickets waiting on it start again on their own; one that can't comes back to you.",
   },
   platform_restart: {
-    headline: "Its platform fix is Done; the build didn't restart",
+    headline: "Its platform fix closed; the build didn't restart",
     nextStep: "Start the build here once the note's reason is settled.",
   },
   pr_closed: {

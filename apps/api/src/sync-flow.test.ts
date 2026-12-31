@@ -309,7 +309,7 @@ describe("sync run flow", () => {
     expect((await pr.build()).gateReasons).not.toContain("sync_pending");
   });
 
-  it("GivenThreeSyncsInADay_WhenMainMovesAgain_ThenNoFourthStartsAndAndyIsFlagged", async () => {
+  it("GivenThreeSyncsInADay_WhenMainMovesAgain_ThenNoFourthStartsAndItWaitsUnflagged", async () => {
     const w = await world();
     const pr = await w.agentPr(40, sha("a"));
     for (const head of ["a", "b", "c"]) {
@@ -324,7 +324,8 @@ describe("sync run flow", () => {
     await w.pushMain(sha("4"));
     expect(await pr.syncs()).toHaveLength(3);
     expect((await pr.build()).prSync).toMatchObject({ waiting: "daily_cap" });
-    expect((await pr.read()).needsAttention).toBe(true);
+    // AI-1460: the first day at the cap starts again on its own, so Andy isn't asked.
+    expect((await pr.read()).needsAttention).toBe(false);
   });
 
   it("GivenTheHostFailsWhileQueueing_WhenMainMoves_ThenTheWebhookFailsAndARedeliveryQueuesTheSync", async () => {

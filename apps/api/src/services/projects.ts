@@ -7,6 +7,7 @@ import {
   QuotaClearer,
   RoutingSettings,
   lowestThresholds,
+  projectMoved,
   subscriptionQuotaLevels,
 } from "@andy/domain";
 import { InMemoryAutopilotLog } from "@andy/contracts";
@@ -62,12 +63,17 @@ export function projectServices(c: VerifyContext) {
     },
   );
   // AI-901: blockers that stop all work, for the inbox, MCP, the digest and the at-once email.
+  const stalls = deps.stalls ?? null;
   const criticalBlockers = new CriticalBlockersReader(
     deps.tracker,
     c.mergeHolds,
     quota,
     () => gitHubLimit.limitedUntil(),
-    deps.stalls ?? null,
+    stalls && {
+      listOpen: (projectId) => stalls.listOpen(projectId),
+      moved: (projectId) =>
+        projectMoved({ runs: deps.runs, prs: deps.prOutcomes ?? null }, projectId, now()),
+    },
   );
   return { routing, projects, quota, criticalBlockers, ...digestServices(c) };
 }

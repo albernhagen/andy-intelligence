@@ -199,7 +199,7 @@ export function boardReads(c: MergeReadContext) {
         service: c.service,
         breakdowns: c.breakdowns,
         planChanges: c.planChanges,
-        alertCounts: c.alertsReader,
+        alertCounts: c.inboxAlerts.readOnly,
         waitingMerges: c.waitingMerges,
         configProposals: c.configProposals,
         systemReviewAlerts: c.systemReviewAlerts,
