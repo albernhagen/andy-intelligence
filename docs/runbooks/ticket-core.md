@@ -121,7 +121,14 @@ The rehearsal only proves that the backup is readable. A real restore is not aut
 
 6. **Settings a backup doesn't hold.** Document expiry (TTL) on `oauthGrants`, `codeHostEvents` and `codeHostCallDays`, the daily backup schedule and delete protection. Run Terraform apply for `infra/control-plane` ([`terraform-apply.md`](terraform-apply.md)), then check that all three are back.
 7. **Pausing again.** Resume from [`billing.md`, "Re-enable"](billing.md#re-enable), then set every project to **Paused** before anything else. While `agent-run.yml` is disabled, agent tasks can't start, so a ticket may show **Needs you** for a failed start. Don't retry it before step 8.
-8. **Catching up.** Check that sign-in works and ticket counts look right. Redo any other access you removed since the backup, such as a repo taken off a project. GitHub kept moving after the backup, so compare every project repo's open and merged PRs with their tickets. A PR opened since the backup isn't linked to its ticket any more, so that ticket can be built again. Move each merged PR's ticket to **Done**. Move each open PR's ticket to **Ready for review**, or close a PR you don't want to keep. Only then retry the failed starts of tickets with no open or merged PR, enable the workflow and unpause the projects:
+8. **Catching up.** Check that sign-in works and ticket counts look right. Redo any other access you removed since the backup, such as a repo taken off a project. GitHub kept moving after the backup, so compare every project repo's open and merged PRs with their tickets. A PR opened since the backup isn't linked to its ticket any more, so that ticket can be built again. Move each merged PR's ticket to **Done**. Close each open PR you don't want to keep. For each other open PR that its ticket doesn't show, close and reopen it, which links it and moves its ticket to **In review**:
+
+   ```sh
+   gh pr close <number> --repo <owner>/<repo>
+   gh pr reopen <number> --repo <owner>/<repo>
+   ```
+
+   Don't only move the ticket by hand: that adds no link, so Autopilot later moves it to **Done** as a ticket with no PR. Then check that each open PR's ticket shows the PR and **In review**. If the PR is missing, close and reopen it again. If only the stage is wrong (a draft PR, for one), move the ticket by hand. Only then retry the failed starts of tickets with no open or merged PR, enable the workflow and unpause the projects:
 
    ```sh
    gh workflow enable agent-run.yml --repo <owner>/<repo>   # once per project repo
