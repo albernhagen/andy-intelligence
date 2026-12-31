@@ -11,7 +11,7 @@ const LOCAL_ACTION = /^(\s*(?:-\s+)?uses:\s+)\.\/platform\/actions\/([\w-]+(?:\/
  * `BASELINE_CLI` in packages/domain/src/onboarding.ts) in a PR and merge: the control plane App
  * creates the tag at the merge commit (AI-416, ADR-0168).
  */
-export const BASELINE_CLI = "npx -y github:albernhagen/andy-intelligence#v1.13.0";
+export const BASELINE_CLI = "npx -y github:albernhagen/andy-intelligence#v1.14.0";
 
 export function pinActions(text, { source, sha, ref }) {
   return text.replace(
