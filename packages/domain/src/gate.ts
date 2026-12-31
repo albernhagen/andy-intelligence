@@ -404,16 +404,27 @@ export function afterDeferral(
   });
 }
 
-/** The runs of one wanted check that count: CI's newest (AI-1090), reviews all of them. */
+/**
+ * AI-1436: a review check's runs without the skipped ones, which never looked at the code (a
+ * label the job ignores still starts the workflow). When every run is skipped they all stay, and
+ * none passes a review.
+ */
+function withoutSkipped(found: HeadCheck[]): HeadCheck[] {
+  const ran = found.filter((c) => c.conclusion !== "skipped");
+  return ran.length > 0 ? ran : found;
+}
+
+/** The runs of one wanted check that count: CI's newest (AI-1090), every review run that ran. */
 function judgedRuns(
   name: string,
   runs: HeadCheck[],
   deferral?: { deferral: HeadDeferral | null | undefined; headSha: string | undefined },
 ): HeadCheck[] {
   if (!REVIEW_CHECKS.includes(name)) return newestRuns(runs);
+  const ran = withoutSkipped(runs);
   // AI-1235: only the adversarial review's findings move to follow-up tickets (ADR-0481).
-  if (name !== "adversarial-review" || !deferral) return runs;
-  return afterDeferral(runs, deferral.deferral, deferral.headSha);
+  if (name !== "adversarial-review" || !deferral) return ran;
+  return afterDeferral(ran, deferral.deferral, deferral.headSha);
 }
 
 /**

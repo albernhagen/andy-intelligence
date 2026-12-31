@@ -55,4 +55,14 @@ describe("review-dispatch.yml", () => {
     expect(code.match(/secrets\.\w+/g)).toEqual(["secrets.CLAUDE_CODE_OAUTH_TOKEN"]);
     expect(code).toContain('--allowedTools "Read,Glob,Grep"');
   });
+
+  it("GivenTheRequiredReviews_WhenCompared_ThenTheTurnLimitIsTheSame", () => {
+    // Otherwise the trial would compare the limits, not the reviews (AI-1446).
+    const limit = (t) => /--max-turns (\d+)/.exec(t)?.[1];
+    for (const role of ["security", "adversarial"]) {
+      const required = readFileSync(join(root, `.github/workflows/${role}-review.yml`), "utf8");
+      expect(limit(required)).toBeDefined();
+      expect(limit(code)).toBe(limit(required));
+    }
+  });
 });

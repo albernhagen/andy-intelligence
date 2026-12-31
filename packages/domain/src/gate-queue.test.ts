@@ -389,4 +389,21 @@ describe("PullRequestGate with the merge queue (AI-110)", () => {
       { fullName: REPO.fullName, number: a.pr.number, sha: a.pr.headSha },
     ]);
   });
+
+  it("GivenAPrHeldByASkippedReviewRun_WhenTheHourlyPassRechecksIt_ThenItMergesWithNoNewPush", async () => {
+    // AI-1436: the hold is recorded on the run; the next pass reads the same head's checks again.
+    const a = await agentPr(await readyTicket("A"));
+    await runs.update(a.run.id, { wouldAutoMerge: false, gateReasons: ["checks_failed"] }, [
+      "succeeded",
+    ]);
+    host.pullRequests.get(a.pr.number)!.checks.items.push({
+      ...check("security-review"),
+      conclusion: "skipped",
+    });
+
+    expect(await gate().recheck(REPO.fullName, a.pr.number, await project())).toMatchObject({
+      result: "merged",
+    });
+    expect((await runs.get(a.run.id))?.gateReasons).toEqual([]);
+  });
 });

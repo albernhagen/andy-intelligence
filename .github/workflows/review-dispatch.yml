@@ -131,7 +131,7 @@ jobs:
             --allowedTools "Read,Glob,Grep"
             --disallowedTools "Bash,Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch"
             --model ${{ steps.model.outputs.model }}
-            --max-turns ${{ matrix.role == 'security' && 25 || 40 }}
+            --max-turns 100
             --json-schema '${{ steps.prep.outputs.schema }}'
 
       - name: Collect the answer
