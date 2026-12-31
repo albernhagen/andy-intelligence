@@ -131,8 +131,9 @@ describe("answerHold: live MEDI wordings (AI-1410)", () => {
     ]) {
       // AI-1431: a named PR must be read as open or merged; unread, it waits.
       const read = new Map([[545, "open" as const]]);
-      expect(answerHold("direction", text, "", read)).toBeNull();
-      expect(answerHold("scope", text, "", read)).toBeNull();
+      const answer = text.split("\n").at(-1) ?? "";
+      expect(answerHold("direction", text, answer, read), answer).toBeNull();
+      expect(answerHold("scope", text, answer, read), answer).toBeNull();
       if (text.includes("PR #")) expect(answerHold("direction", text)).toBe("facts_needed");
     }
   });
@@ -414,6 +415,68 @@ describe("answerHold: live MEDI wordings (AI-1410)", () => {
     ]) {
       expect(answerHold("facts", q(asked, answer), answer, open), answer).toBe("facts_needed");
       expect(answerHold("direction", q(asked, answer), answer, open), answer).not.toBeNull();
+    }
+  });
+
+  const COSTS = ["facts", "direction", "scope", "reversible"] as const;
+
+  it("GivenOrderByWordingAlone_WhenTheAnswerAddsToTheWait_ThenItWaits (AI-1456)", () => {
+    const asked = "Should MEDI-5 wait for MEDI-4 to merge?";
+    for (const answer of [
+      "Wait for MEDI-4 to merge, then delete the old collection",
+      "Wait for MEDI-4 to merge and delete the old collection",
+      "Wait for MEDI-4 to merge. Delete the old collection.",
+      "Wait for MEDI-4. Delete the old collection.",
+      "Wait for MEDI-4 and delete the old collection",
+      "Wait for MEDI-4 (then delete the old collection)",
+      "Wait for MEDI-4 (the old one; delete it) to merge",
+      "Wait for MEDI-4 (the old one and delete it) to merge",
+      "Wait for MEDI-4 (the old collection is deleted too)",
+      "Block on MEDI-4 until merged, then delete the old collection",
+      "Wait till MEDI-4 merges, then delete the old collection",
+      "Wait for the ticket that builds it then delete the old collection",
+      "Wait for the score-store ticket and drop the old tickets",
+      "Wait for MEDI-4 to merge before deleting the old collection",
+      // A merge-policy word in the added action doesn't turn the rule off.
+      "Wait for MEDI-4 to merge, then run the tests",
+    ]) {
+      for (const cost of COSTS) {
+        expect(answerHold(cost, q(asked, answer), answer), `${cost}: ${answer}`).not.toBeNull();
+      }
+    }
+    const added = "Wait for MEDI-4 to merge, then delete the old collection";
+    for (const cost of COSTS) {
+      expect(answerHold(cost, q(asked, added), added)).toBe("answer_needed");
+    }
+    // Spend, trust, merge rules and unread PRs keep their reason.
+    expect(answerHold("spend", q(asked, added), added)).toBe("costly_answer");
+    expect(answerHold("trust", q(asked, added), added)).toBe("costly_answer");
+    const rotate = "Wait for MEDI-4, then rotate the token";
+    expect(answerHold("direction", q(asked, rotate), rotate)).toBe("sensitive_answer");
+    const pr = "Wait for PR #5 to merge, then delete the old collection";
+    expect(answerHold("direction", q("Should this wait for PR #5?", pr), pr)).toBe("facts_needed");
+  });
+
+  it("GivenOrderByWordingAlone_WhenTheWholeAnswerWaits_ThenItIsTaken (AI-1456)", () => {
+    const asked = "Should MEDI-5 wait for MEDI-4 to merge?";
+    for (const answer of [
+      "Wait for MEDI-4",
+      "Wait for MEDI-4.",
+      "Wait for MEDI-4 to merge first",
+      "Wait for MEDI-355 (MEDI-4) to merge",
+      "Wait for MEDI-4's PR to merge",
+      "Hold off until MEDI-4 is done",
+      "Wait for MEDI-4 to merge before building this ticket",
+      "Wait for MEDI-495 and for MEDI-4 to merge",
+      "Wait for the BC adapter from MEDI-354",
+      "Wait for MEDI-495 and the season endpoint ticket",
+      "Wait for a separate API ticket",
+      "Block on the score-store and factor-fit tickets",
+      "Wait for the ticket that builds cmd/benchmark",
+    ]) {
+      for (const cost of COSTS) {
+        expect(answerHold(cost, q(asked, answer), answer), `${cost}: ${answer}`).toBeNull();
+      }
     }
   });
 

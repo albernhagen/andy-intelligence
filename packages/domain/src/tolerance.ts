@@ -167,7 +167,7 @@ export function smallSpend(text: string, answer: string): boolean {
 
 export type AnswerHold = Extract<
   AutopilotAskReason,
-  "costly_answer" | "no_cost_rating" | "sensitive_answer" | "facts_needed"
+  "costly_answer" | "no_cost_rating" | "sensitive_answer" | "facts_needed" | "answer_needed"
 >;
 
 /**
@@ -206,18 +206,19 @@ const OTHER_ASK = /\b(?:which|what|where|who|how\s+(?:many|much))\b(?!\s+(?:\w+\
  */
 const WAITS = /^\W*(?:wait|block|hold(?:\s+off)?|pause)\w*\s+(?:for|on|until)\b/i;
 
+/** `text` is the question, which may span lines, then the answer on its last line. */
+const questionOf = (text: string, answer: string): string =>
+  text.endsWith(answer) ? text.slice(0, text.length - answer.length) : text;
+
 /**
- * The answer only waits, and the question asks nothing else (AI-1419). `text` is the question,
- * which may span lines, then the answer on its last line; every question line is read.
+ * The answer only waits, and the question asks nothing else (AI-1419); every question line is read.
  */
-const onlyWaits = (text: string, answer: string): boolean => {
-  const question = text.endsWith(answer) ? text.slice(0, text.length - answer.length) : text;
-  return WAITS.test(answer) && !OTHER_ASK.test(question);
-};
+const onlyWaits = (text: string, answer: string): boolean =>
+  WAITS.test(answer) && !OTHER_ASK.test(questionOf(text, answer));
 
 /** The answer builds after the named PR, and the question asks nothing else (AI-1431). */
 const buildsAfter = (text: string, answer: string): boolean => {
-  const question = text.endsWith(answer) ? text.slice(0, text.length - answer.length) : text;
+  const question = questionOf(text, answer);
   return BUILDS_AFTER.test(answer) && !OTHER_ASK.test(question) && !secondAsk(question);
 };
 
@@ -274,10 +275,19 @@ const BUILDS_AFTER = new RegExp(
 );
 /** A PR, ticket or pronoun a wait names: "PR #628", "#629", "MEDI-4", "it". */
 const WAITED_ON = String.raw`(?:(?:PRs?|pull\s+requests?)\s*#?\d+|#\d+|${KEY}|it|them|(?:that|the)\s+PR)`;
-/** A whole answer that only waits, anchored at both ends (AI-1454). */
-const WHOLE_WAIT = new RegExp(
-  String.raw`^\W*(?:wait|block|hold(?:\s+off)?|pause)\w*\s+(?:for|on|until|till)\s+${WAITED_ON}(?:\s*(?:,|and|&)\s*${WAITED_ON})*(?:\s+(?:until\s+(?:(?:it|they)\s+)?)?(?:to\s+be\s+merged|${MERGES}))?(?:\s+first)?(?:\s+before\s+(?:building|starting)(?:\s+(?:this|it))?)?\W*$`,
-  "i",
+/** How a wait answer opens: "Wait for", "Block on", "Hold off until". */
+const WAIT_OPENS = String.raw`^\W*(?:wait|block|hold(?:\s+off)?|pause)\w*\s+(?:for|on|until|till)\b`;
+/** A whole answer that only waits, anchored at both ends: what it waits on, then how it ends. */
+const wholeWait = (item: string, between: string, ends: string): RegExp =>
+  new RegExp(
+    String.raw`${WAIT_OPENS}\s+${item}(?:${between}${item})*${ends}(?:\s+first)?(?:\s+before\s+(?:building|starting)(?:\s+(?:this(?:\s+ticket)?|it))?)?\W*$`,
+    "i",
+  );
+/** The PR-state path's wait names each thing by number or pronoun (AI-1454). */
+const WHOLE_WAIT = wholeWait(
+  WAITED_ON,
+  String.raw`\s*(?:,|and|&)\s*`,
+  String.raw`(?:\s+(?:until\s+(?:(?:it|they)\s+)?)?(?:to\s+be\s+merged|${MERGES}))?`,
 );
 /** A bracket that only names a ticket or PR, "(MEDI-4)", "(PR #5)": any other is more than the wait. */
 const REF_ASIDE = new RegExp(
@@ -289,6 +299,33 @@ const isWholeWait = (answer: string): boolean => {
   const plain = answer.replace(REF_ASIDE, "");
   return !plain.includes("(") && (WHOLE_WAIT.test(plain) || BUILDS_AFTER.test(plain));
 };
+/** A word of a description; not one that would start a second clause or action. */
+const WORD = String.raw`(?!(?:then|and|or|but|so|also|plus|to|before|after|while|until|once|when|instead)\b)[\w/'’-]+`;
+const DET = String.raw`(?:the|a|an|that|those|these|its|their|both)`;
+const HYPHENATED = String.raw`\w+(?:-\w+)+`;
+/**
+ * Tickets named by a description (AI-1456): "a separate API ticket", "the score-store and
+ * factor-fit tickets", "the ticket that builds cmd/benchmark", "the BC adapter from MEDI-354".
+ */
+const DESCRIBED = String.raw`(?:${KEY}['’]s\s+(?:PR|pull\s+request|ticket|merge)\b|${DET}\s+(?:${HYPHENATED}\s+and\s+${HYPHENATED}\s+)?(?:${WORD}\s+){0,5}?(?:tickets?|PRs?|pull\s+requests?|blockers?|merge)\b(?:\s+from\s+${KEY}|\s+that\s+(?:builds?|adds?|creates?|ships?|writes?|makes?)(?:\s+${WORD}){1,5}?)?|${DET}\s+(?:${WORD}\s+){1,5}?from\s+${KEY})`;
+/** A whole answer that only waits, on tickets or PRs named by number, pronoun or description. */
+const NAMED_WAIT = wholeWait(
+  String.raw`(?:${WAITED_ON}|${DESCRIBED})`,
+  String.raw`(?:\s*,\s*(?:and\s+)?|\s+and\s+|\s*&\s*)(?:(?:for|on)\s+)?`,
+  String.raw`(?:\s+(?:until\s+(?:(?:it|they)\s+)?)?(?:to\s+(?:be\s+)?(?:merged?|land|ship|finish)|${MERGES}|lands|(?:is|are|has|have)\s+(?:been\s+)?(?:done|landed|shipped|finished)))?`,
+);
+const OPENS_WITH_WAIT = new RegExp(WAIT_OPENS, "i");
+/**
+ * Where the question's wording alone makes it ticket order, a wait answer that adds anything
+ * ("…, then delete the old collection") is Andy's (AI-1456). The question is also read without
+ * the answer, so an added action with a merge-policy word ("then run the tests") can't turn the
+ * rule off. An unrecognised wording only leaves the question with Andy.
+ */
+const addsToWait = (text: string, answer: string): boolean =>
+  OPENS_WITH_WAIT.test(answer) &&
+  (ordersWork(text) || ordersWork(questionOf(text, answer))) &&
+  !NAMED_WAIT.test(answer.replace(REF_ASIDE, ""));
+
 /**
  * A clause about whether the work waits for the merge ("Should this wait until PR #628 merges"),
  * not one that only times something else by it ("backfilled after it merged"; PR 1308 review).
@@ -374,10 +411,13 @@ function ticketOrder(
   const after = known && /merg/i.test(text) && buildsAfter(text, answer);
   const onlyOrders = onlyWaits(text, answer) || after;
   // The PR-state path counts only when the whole answer waits or builds after (AI-1454).
-  const question = text.endsWith(answer) ? text.slice(0, text.length - answer.length) : text;
   // The PR-state lift asks nothing else, whichever answer path (PR 1308 security review).
   const byState =
-    known && onlyOrders && isWholeWait(answer) && !secondAsk(question) && ordersByPrState(text);
+    known &&
+    onlyOrders &&
+    isWholeWait(answer) &&
+    !secondAsk(questionOf(text, answer)) &&
+    ordersByPrState(text);
   const ordering = ordersWork(text) || byState;
   const waits = ordering && !ANDYS_COSTS.has(cost) && onlyOrders;
   return { ordering, waits, unsure };
@@ -402,7 +442,8 @@ export function answerHold(
   if (ANDYS_COSTS.has(cost) && !small) return "costly_answer";
   if (sensitive(small ? text.replace(SPEND_WORDS, " ") : text, ordering)) return "sensitive_answer";
   // A named PR not read as open or merged: it may be closed, so waiting may never end (AI-1431).
-  return unsure ? "facts_needed" : null;
+  if (unsure) return "facts_needed";
+  return addsToWait(text, answer) ? "answer_needed" : null;
 }
 
 /** The keyword guard; merge words are skipped where the question only orders work. */
