@@ -1,6 +1,8 @@
 import {
   InMemoryOAuthGrantStore,
+  DEFAULT_ROUTING,
   InMemoryQuotaStore,
+  InMemoryRoutingConfigStore,
   InMemoryRunStore,
   InMemoryStallStore,
   InMemoryWorkTracker,
@@ -135,6 +137,7 @@ describe("critical blockers over the API and MCP", () => {
   async function setUp() {
     const tracker = new InMemoryWorkTracker();
     const quota = new InMemoryQuotaStore();
+    const routing = new InMemoryRoutingConfigStore();
     const grants = new InMemoryOAuthGrantStore();
     const app = createApp({
       verifier,
@@ -144,10 +147,12 @@ describe("critical blockers over the API and MCP", () => {
       tracker,
       runs: new InMemoryRunStore(),
       quota,
+      routing,
       projectAccess: ownerOnlyAccess(),
       mcp: { publicUrl: PUBLIC_URL, grants, clients: new ClientMetadataResolver() },
     });
     await tracker.createProject({ name: "AI", key: "AI" });
+    await tracker.updateProject("ai", { buildEnabled: true });
     await quota.save([paused()]);
     const token = newToken();
     await grants.put(hashToken(token), {
@@ -169,8 +174,32 @@ describe("critical blockers over the API and MCP", () => {
           app.fetch(input instanceof Request ? input : new Request(input, init)),
       }),
     );
-    return { app, client };
+    return { app, client, tracker, quota, routing };
   }
+
+  const inboxBlockers = async (app: Awaited<ReturnType<typeof setUp>>["app"]) => {
+    const res = await app.request("/api/needs-you", { headers: { authorization: "Bearer andy" } });
+    const web = (await res.json()) as { criticalBlockers: { id: string }[] };
+    return web.criticalBlockers.map((b) => b.id);
+  };
+
+  // AI-1497: "Blocking all work" only once every project that can start work is at its own level.
+  it("GivenOneProjectUnderItsOwnPauseLevel_WhenTheInboxIsRead_ThenNoQuotaBlockerUntilItStops", async () => {
+    const { app, tracker, quota, routing } = await setUp();
+    await tracker.createProject({ name: "Low", key: "LOW" });
+    await tracker.updateProject("low", { buildEnabled: true });
+    const { providers, tiers, groups, sizeTiers } = structuredClone(DEFAULT_ROUTING);
+    providers["claude-sub"] = { ...providers["claude-sub"], warnPct: 50, pausePct: 60 };
+    await routing.put(
+      { scope: "project", projectId: "low", providers, tiers, groups, sizeTiers },
+      null,
+    );
+    // 65% holds LOW only (60%); AI keeps the default 80%. 85% holds both.
+    await quota.save([{ ...paused(), usedPct: 65 }]);
+    expect(await inboxBlockers(app)).toEqual([]);
+    await quota.save([{ ...paused(), usedPct: 85 }]);
+    expect(await inboxBlockers(app)).toEqual(["quota_paused"]);
+  });
 
   it("GivenQuotaAtPause_WhenTheInboxAndListNeedsMeAreRead_ThenBothPinTheSameBlocker", async () => {
     const { app, client } = await setUp();

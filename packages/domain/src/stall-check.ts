@@ -57,10 +57,11 @@ export interface StallCheckDeps {
   runs: Pick<RunStore, "listActive" | "listForTicket">;
   stalls: Pick<StallStore, "record">;
   /**
-   * When a dated wait lets agent work resume on its own (GitHub's API limit or the quota
-   * resetting), or null when there is none.
+   * When a dated wait lets the project's agent work resume on its own (GitHub's API limit, or
+   * the quota resetting while the project is at its own pause level, AI-1497), or null when there
+   * is none.
    */
-  resumesAt(): Promise<string | null>;
+  resumesAt(projectId: string): Promise<string | null>;
   queue: Pick<WatchdogQueue, "scheduleCheck"> | null;
   /** AI-988: acts on each project's open stalls after they are recorded; absent: report only. */
   repair?: Pick<StallRepair, "project"> | null;
@@ -115,13 +116,6 @@ export class StallCheck {
       log("ERROR", "stall check couldn't list projects", { error: errorText(err) });
       return [];
     }
-    let resumesAt: string | null = null;
-    try {
-      resumesAt = await this.deps.resumesAt();
-    } catch (err) {
-      // Unknown is no wait: a stall found during one is closed by the next check after it.
-      log("WARNING", "stall check couldn't read dated waits", { error: errorText(err) });
-    }
     const out: StallCheckResult[] = [];
     const startedAt = this.deps.now().getTime();
     for (const project of rotated(projects, this.hour())) {
@@ -132,7 +126,7 @@ export class StallCheck {
         });
         break;
       }
-      out.push(await this.project(project, resumesAt));
+      out.push(await this.project(project));
     }
     return out;
   }
@@ -143,12 +137,13 @@ export class StallCheck {
   }
 
   /** One project's check. Never throws. */
-  async project(project: Project, resumesAt: string | null): Promise<StallCheckResult> {
+  async project(project: Project): Promise<StallCheckResult> {
     const now = this.deps.now();
     const result: StallCheckResult = { projectId: project.id, stalls: null, capped: false };
     let found: FoundStall[] = [];
     let unjudged: string[] = [];
     if (!project.paused && project.buildEnabled) {
+      const resumesAt = await this.datedWait(project.id);
       try {
         ({ found, unjudged } = await this.find(project, resumesAt, now));
       } catch (err) {
@@ -179,6 +174,20 @@ export class StallCheck {
       capped: result.capped,
     });
     return result;
+  }
+
+  /** The project's dated wait. Never throws. */
+  private async datedWait(projectId: string): Promise<string | null> {
+    try {
+      return await this.deps.resumesAt(projectId);
+    } catch (err) {
+      // Unknown is no wait: a stall found during one is closed by the next check after it.
+      log("WARNING", "stall check couldn't read dated waits", {
+        projectId,
+        error: errorText(err),
+      });
+      return null;
+    }
   }
 
   /** The project's stalls, and the ids of idle tickets the read cap left unjudged. */

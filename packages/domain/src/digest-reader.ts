@@ -25,6 +25,7 @@ import {
 import { MilestoneHolds, milestoneOrderOf, type MilestoneReader } from "./milestone-holds";
 import type { DispatchFacts, DispatchFactsReader } from "./next-up";
 import type { MergeHoldReader } from "./merge-holds";
+import type { EffectiveRouting } from "./route-resolver";
 import { ProjectTickets } from "./ticket-snapshots";
 
 /** The digest's stall fields from the open stalls read; null: not read. */
@@ -57,6 +58,10 @@ export class DigestReader {
     private readonly autopilot: Pick<AutopilotLog, "get"> | null = null,
     /** AI-987: the stall check's records, for the open stall count; null: not shown. */
     private readonly stalls: Pick<StallStore, "listOpen"> | null = null,
+    /** AI-1497: the project's quota levels; null: the §5 defaults. */
+    private readonly routing: {
+      routingOf(projectId: string): Promise<EffectiveRouting>;
+    } | null = null,
   ) {}
 
   async digest(projectId: string, window: DigestWindow): Promise<Digest> {
@@ -70,19 +75,29 @@ export class DigestReader {
     if (!project) throw notFound("project", projectId);
     const from = window.from.toISOString();
     const to = window.to.toISOString();
-    const [tickets, questions, activeRuns, ended, quota, quotaClears, mergeHolds, autopilot] =
-      await Promise.all([
-        this.tickets.list(projectId),
-        this.tracker.listQuestions({ projectId, status: "open" }),
-        this.runs.listActive(projectId),
-        this.runs.listEndedBetween(projectId, from, to, MAX_DIGEST_RUNS),
-        this.quota ? this.quota.latest("claude-sub") : Promise.resolve([]),
-        this.quota
-          ? this.quota.clearsSince("claude-sub", from, MAX_DIGEST_QUOTA_CLEARS)
-          : Promise.resolve([]),
-        this.holds ? this.holds.forRepos(project.repos) : Promise.resolve([]),
-        this.autopilotActions(projectId),
-      ]);
+    const [
+      tickets,
+      questions,
+      activeRuns,
+      ended,
+      quota,
+      quotaClears,
+      mergeHolds,
+      autopilot,
+      levels,
+    ] = await Promise.all([
+      this.tickets.list(projectId),
+      this.tracker.listQuestions({ projectId, status: "open" }),
+      this.runs.listActive(projectId),
+      this.runs.listEndedBetween(projectId, from, to, MAX_DIGEST_RUNS),
+      this.quota ? this.quota.latest("claude-sub") : Promise.resolve([]),
+      this.quota
+        ? this.quota.clearsSince("claude-sub", from, MAX_DIGEST_QUOTA_CLEARS)
+        : Promise.resolve([]),
+      this.holds ? this.holds.forRepos(project.repos) : Promise.resolve([]),
+      this.autopilotActions(projectId),
+      this.quotaLevels(projectId),
+    ]);
     const live = window.to.getTime() >= now.getTime() - LIVE_SLACK_MS;
     const open = live ? await this.openStalls(projectId) : null;
 
@@ -127,6 +142,7 @@ export class DigestReader {
       ticketRuns: new Map(histories.map((h) => [h.id, h.runs])),
       ticketEvents: new Map(histories.map((h) => [h.id, h.events])),
       quota,
+      ...levels,
       quotaClears,
       mergeHolds,
       autopilot,
@@ -135,6 +151,13 @@ export class DigestReader {
       truncated: toRead.length > read.length || !ended.complete,
       now,
     });
+  }
+
+  /** The digest's quota levels, from the project's routing (AI-1497). */
+  private async quotaLevels(projectId: string): Promise<Pick<DigestData, "quotaThresholds">> {
+    if (!this.routing) return {};
+    const { providers } = await this.routing.routingOf(projectId);
+    return { quotaThresholds: providers["claude-sub"] };
   }
 
   /** The project's Autopilot log (one read); an unreadable log leaves the section out. */

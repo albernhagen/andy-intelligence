@@ -203,6 +203,8 @@ describe("notify flow (AI-77)", () => {
   it("GivenQuotaAtPause_WhenTheQueueCalls_ThenOneBlockerEmailOnceAndTheNextSweepQueued", async () => {
     const quota = new InMemoryQuotaStore();
     const t = await setup(server, new InMemoryNotifyLedger(), quota);
+    // AI-1497: quota blocks all work only where a project has builds on.
+    await t.call(t.base, { method: "PATCH", body: JSON.stringify({ buildEnabled: true }) });
     await quota.save([
       {
         provider: "claude-sub",
@@ -451,6 +453,8 @@ describe("daily digest (AI-558)", () => {
       },
     ]);
     const ticket = await t.flagged("Board", "Which board?");
+    // AI-1497: quota blocks all work only where a project has builds on.
+    await t.call(t.base, { method: "PATCH", body: JSON.stringify({ buildEnabled: true }) });
     expect(await t.json(t.post("/api/notify/email/digest/send"))).toMatchObject({ sent: true });
     const text = String(digests(server)[0]!.body.text);
     const decide = text.slice(text.indexOf("Decide first"));

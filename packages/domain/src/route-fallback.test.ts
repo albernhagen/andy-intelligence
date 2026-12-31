@@ -1,4 +1,5 @@
 import {
+  InMemoryQuotaStore,
   DEFAULT_ROUTING,
   type ProviderKey,
   type ProviderRouting,
@@ -11,9 +12,11 @@ import {
   chooseRoute,
   dispatchQuotaLevel,
   lowestThresholds,
+  stopAllThresholds,
   quotaBrakeReached,
   routeAvailability,
   subscriptionLevel,
+  syncFixQuotaLevel,
   type RouteAvailability,
 } from "./route-fallback";
 import type { EffectiveRouting, RouteCandidate } from "./route-resolver";
@@ -239,11 +242,16 @@ describe("subscriptionLevel", () => {
 
 describe("lowestThresholds", () => {
   const FALLBACK = { warnPct: 70, pausePct: 80 };
+  const active = (p: ReturnType<typeof providers>) => ({
+    providers: p,
+    paused: false,
+    buildEnabled: true,
+  });
 
   it("GivenOneProjectNarrowingClaudeSub_WhenAsked_ThenItsLowerLevels", () => {
     const narrowed = providers({});
     narrowed["claude-sub"] = { ...narrowed["claude-sub"], warnPct: 50, pausePct: 60 };
-    const routings = [{ providers: providers({}) }, { providers: narrowed }];
+    const routings = [active(providers({})), active(narrowed)];
     expect(lowestThresholds("claude-sub", routings, FALLBACK)).toEqual({
       warnPct: 50,
       pausePct: 60,
@@ -252,6 +260,85 @@ describe("lowestThresholds", () => {
 
   it("GivenNoProjects_WhenAsked_ThenTheDefaults", () => {
     expect(lowestThresholds("claude-sub", [], FALLBACK)).toEqual(FALLBACK);
+  });
+
+  it("GivenAProjectWithClaudeSubOff_WhenAsked_ThenItsLevelsAreLeftOut", () => {
+    const off = providers({});
+    off["claude-sub"] = { ...off["claude-sub"], enabled: false, warnPct: 50, pausePct: 60 };
+    const high = providers({});
+    high["claude-sub"] = { ...high["claude-sub"], warnPct: 90, pausePct: 95 };
+    const routings = [active(off), active(high)];
+    expect(lowestThresholds("claude-sub", routings, FALLBACK)).toEqual({
+      warnPct: 90,
+      pausePct: 95,
+    });
+  });
+
+  it("GivenALowerPausedProject_WhenAsked_ThenOnlyTheActiveOnesCountUnlessNoneIs", () => {
+    const low = providers({});
+    low["claude-sub"] = { ...low["claude-sub"], warnPct: 50, pausePct: 60 };
+    const paused = { ...active(low), paused: true };
+    const buildsOff = { ...active(low), buildEnabled: false };
+    expect(
+      lowestThresholds("claude-sub", [paused, buildsOff, active(providers({}))], FALLBACK),
+    ).toEqual(FALLBACK);
+    expect(lowestThresholds("claude-sub", [paused], FALLBACK)).toEqual({
+      warnPct: 50,
+      pausePct: 60,
+    });
+  });
+});
+
+describe("stopAllThresholds (AI-1497)", () => {
+  const project = (pausePct: number, over: { paused?: boolean; buildEnabled?: boolean } = {}) => {
+    const p = providers({});
+    p["claude-sub"] = { ...p["claude-sub"], warnPct: pausePct - 10, pausePct };
+    return { providers: p, paused: false, buildEnabled: true, ...over };
+  };
+
+  it("GivenTwoActiveProjects_WhenAsked_ThenTheHighestLevels", () => {
+    expect(stopAllThresholds("claude-sub", [project(60), project(95)])).toEqual({
+      warnPct: 85,
+      pausePct: 95,
+    });
+  });
+
+  it("GivenPausedBuildsOffAndClaudeSubOffProjects_WhenAsked_ThenOnlyTheActiveOneCounts", () => {
+    const off = project(99);
+    off.providers["claude-sub"] = { ...off.providers["claude-sub"], enabled: false };
+    const projects = [
+      project(99, { paused: true }),
+      project(99, { buildEnabled: false }),
+      off,
+      project(60),
+    ];
+    expect(stopAllThresholds("claude-sub", projects)).toEqual({ warnPct: 50, pausePct: 60 });
+  });
+
+  it("GivenNoProjectThatCanStartWork_WhenAsked_ThenNone", () => {
+    expect(stopAllThresholds("claude-sub", [project(60, { paused: true })])).toBeNull();
+  });
+});
+
+describe("syncFixQuotaLevel (AI-1497)", () => {
+  it("GivenClaudeApiOnToo_WhenClaudeSubIsAtItsPauseLevel_ThenPause", async () => {
+    // Sync and fix starts take the first route with no quota fallback, so they must wait.
+    const on = providers({});
+    on["claude-api"] = { ...on["claude-api"], enabled: true };
+    const store = new InMemoryQuotaStore();
+    await store.save([
+      {
+        provider: "claude-sub",
+        window: "weekly",
+        usedPct: 80,
+        resetsAt: new Date(NOW.getTime() + 3_600_000).toISOString(),
+        source: "test",
+        takenAt: NOW.toISOString(),
+        confidence: "high",
+      },
+    ]);
+    const routing = { providers: on } as EffectiveRouting;
+    expect(await syncFixQuotaLevel(store, routing, NOW)).toBe("pause");
   });
 });
 

@@ -1,4 +1,5 @@
 import {
+  InMemoryQuotaStore,
   InMemoryRunStore,
   InMemoryStallStore,
   InMemoryWorkTracker,
@@ -7,6 +8,7 @@ import {
   type Stage,
   type Ticket,
 } from "@andy/contracts";
+import { DEFAULT_ROUTING } from "@andy/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   STALL_CHECK_BUDGET_MS,
@@ -14,6 +16,8 @@ import {
   StallCheck,
   nextStallCheckAt,
 } from "./stall-check";
+import { quotaHeldUntil } from "./route-fallback";
+import { effectiveRouting } from "./route-resolver";
 
 /** AI-987: the hourly stall check records open work nothing moves. */
 
@@ -123,6 +127,73 @@ describe("stall check", () => {
     resumesAt = new Date(clock + HOUR).toISOString();
     await check.pass();
     expect(await open()).toEqual([]);
+  });
+
+  // AI-1497: one project's low pause level must not read as a quota wait for every project.
+  it("GivenTwoProjectsAtDifferentPauseLevels_WhenChecked_ThenOnlyTheHeldOneWaits", async () => {
+    await tracker.createProject({ name: "Low", key: "LOW", repos: [] });
+    await tracker.updateProject("low", { buildEnabled: true });
+    await ticket("in_progress");
+    const low = await tracker.createTicket("low", { title: "Work", type: "chore" }, "andy");
+    await tracker.updateTicket(
+      "low",
+      low.id,
+      { stage: { to: "in_progress", forced: true, reason: null } },
+      "andy",
+    );
+    clock += 3 * HOUR;
+    const quota = new InMemoryQuotaStore();
+    await quota.save([
+      {
+        provider: "claude-sub",
+        window: "weekly",
+        usedPct: 65,
+        resetsAt: new Date(clock + HOUR).toISOString(),
+        source: "test",
+        takenAt: new Date(clock).toISOString(),
+        confidence: "high",
+      },
+    ]);
+    const perProject = new StallCheck({
+      tracker,
+      runs,
+      stalls,
+      resumesAt: async (projectId) => {
+        const routing = effectiveRouting(DEFAULT_ROUTING, null, projectId);
+        const claude = routing.providers["claude-sub"];
+        const pausePct = projectId === "low" ? 60 : 95;
+        routing.providers = {
+          ...routing.providers,
+          "claude-sub": { ...claude, warnPct: pausePct - 10, pausePct },
+        };
+        const until = await quotaHeldUntil(quota, routing, new Date(clock));
+        return until?.toISOString() ?? null;
+      },
+      queue: null,
+      now: () => new Date(clock),
+    });
+
+    await perProject.pass();
+
+    expect(await open()).toEqual(["MEDI-1"]);
+    expect(await stalls.listOpen("low")).toEqual([]);
+  });
+
+  it("GivenAFailedDatedWaitRead_WhenChecked_ThenStallsAreStillRecorded", async () => {
+    const t = await ticket("in_progress");
+    clock += 3 * HOUR;
+    const failing = new StallCheck({
+      tracker,
+      runs,
+      stalls,
+      resumesAt: async () => {
+        throw new Error("quota down");
+      },
+      queue: null,
+      now: () => new Date(clock),
+    });
+    await failing.pass();
+    expect(await open()).toEqual([t.key]);
   });
 
   it("GivenAPrWaitingOnlyForAndysMerge_WhenChecked_ThenNoStall", async () => {
