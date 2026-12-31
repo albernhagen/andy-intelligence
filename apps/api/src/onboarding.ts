@@ -31,14 +31,16 @@ import {
   PROTECT_MAIN_RULESET,
   onboarding,
   type OnboardingRepoFacts,
+  deployWorkflows,
   type ProjectService,
   type RoutingSettings,
   type SettingFact,
-  type TerraformEnvironmentFact,
+  type WorkflowFile,
 } from "@andy/domain";
+import { parse } from "yaml";
 import { signedIn, type AuthEnv } from "./auth";
 import { BASELINE_SOURCE } from "./github/registration";
-import { readTerraformFacts } from "./github/terraform-environments";
+import { readTerraformFacts, readWorkflows } from "./github/terraform-environments";
 import type { RouteModule } from "./services";
 
 /**
@@ -48,8 +50,9 @@ import type { RouteModule } from "./services";
  * per project, plus the project's refine tasks. At most 101 code-host calls (ADR-0028, tested):
  * 16 for the repo; 10 only while a platform file is missing (7 for the platform files PR, 3 for
  * the source repo's folders); up to 60 for the project's own workflow files, read for every project
- * to see whether one names a Terraform environment (AI-1483); and 15 only with Terraform, for the
- * owner, the secret names and the four environments. So at most 86 without Terraform.
+ * to see whether one names a Terraform environment (AI-1483) or deploys (AI-1505); and 15 only
+ * with Terraform, for the owner, the secret names and the four environments. So at most 86 without
+ * Terraform.
  * The platform files' source repo lists up to three more folders while a file is missing (AI-747).
  * Read-only toward the code host: no step is run, no secret or token is read. Actions settings
  * read only once the App has Administration, and the reviewer token is proven by a finished
@@ -232,14 +235,31 @@ async function readAppAccess(
   }
 }
 
-/** The project's Terraform environments (AI-1483), or why they couldn't be read. */
-async function terraformFacts(
-  ...args: Parameters<typeof readTerraformFacts>
-): Promise<SettingFact<TerraformEnvironmentFact[]>> {
+/**
+ * What the repo's own workflow files say, each read once: the project's Terraform environments
+ * (AI-1483), and which files deploy on push to the default branch (AI-1505), or why they couldn't
+ * be read.
+ */
+async function workflowFacts(
+  host: CodeHost,
+  repo: { name: string; defaultBranch: string; workflows: string[] | null },
+  { deployKind, appId }: { deployKind: DeployKind; appId: number | null },
+): Promise<Pick<Extract<OnboardingRepoFacts, { kind: "read" }>, "terraform" | "deployWorkflows">> {
+  const { name, defaultBranch } = repo;
+  let workflows: WorkflowFile[];
   try {
-    return { kind: "read", value: await readTerraformFacts(...args) };
+    workflows = await readWorkflows(host, name, defaultBranch, repo.workflows);
   } catch (err) {
-    return { kind: "unknown", error: errorText(err) };
+    const unknown = { kind: "unknown" as const, error: errorText(err) };
+    return { terraform: unknown, deployWorkflows: unknown };
+  }
+  const readYaml = (text: string): unknown => parse(text, { logLevel: "error" });
+  const deploys = deployWorkflows(readYaml, workflows, defaultBranch);
+  try {
+    const terraform = await readTerraformFacts(host, { name, workflows }, deployKind, appId);
+    return { terraform: { kind: "read", value: terraform }, deployWorkflows: deploys };
+  } catch (err) {
+    return { terraform: { kind: "unknown", error: errorText(err) }, deployWorkflows: deploys };
   }
 }
 
@@ -264,7 +284,7 @@ export async function readOnboardingRepo(
       defaultBranch: found.defaultBranch,
       workflows: listings[ONBOARDING_DIRS.indexOf(".github/workflows")] ?? null,
     };
-    const [ruleset, actionsAllowed, actionsReadOnly, reviewed, environment, secrets, environments] =
+    const [ruleset, actionsAllowed, actionsReadOnly, reviewed, environment, secrets, workflows] =
       await Promise.all([
         setting(host, name, "rulesets", rulesetActive),
         // AI-446: the hand steps the App can now read (three more reads, cached with the rest).
@@ -290,7 +310,7 @@ export async function readOnboardingRepo(
         })),
         // AI-565: the agent token's two secrets, by name (up to two reads).
         secretFacts(host, name),
-        terraformFacts(host, at, terraform.deployKind, terraform.appId),
+        workflowFacts(host, at, terraform),
       ]);
     // Main only: custom branch rules that are exactly `main`. One more read, only when needed.
     let env2: SettingFact<{ exists: boolean; mainOnly: boolean }> =
@@ -351,7 +371,7 @@ export async function readOnboardingRepo(
               },
       reviewed,
       secrets,
-      terraform: environments,
+      ...workflows,
       baselinePr,
       appAccess,
     };

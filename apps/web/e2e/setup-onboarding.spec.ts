@@ -1,6 +1,7 @@
 import { type Page } from "@playwright/test";
 import { test } from "./test";
 import { expect } from "./screen-expect";
+import { deployEnvStep } from "@andy/domain";
 import { onboardingFixture } from "../src/lib/onboarding-fixture";
 import { expectShellLoaded } from "./shell";
 import { expectPageFits, expectTouchTargets } from "./phone";
@@ -79,6 +80,43 @@ test("setup: unreadable live step and failing limits", async ({ page }) => {
   await expect(page.getByTestId("step-actions")).toBeInViewport({ ratio: 1 });
   await expect(page).toShowScreen("setup-unknown-step.png");
 });
+
+/** AI-1505: the deploy kind is none, but a workflow deploys on push: Andy sets it or marks it. */
+function deploysAnyway() {
+  const onboarding = onboardingFixture({ deploy_env: "not_yet" });
+  const notice = deployEnvStep({
+    deployKind: "none",
+    deployed: false,
+    workflows: { kind: "read", value: ["deploy-prod.yml"] },
+    why: null,
+    branch: "main",
+    marked: false,
+    github: (label, path) => ({ label, url: `https://github.com/albernhagen/widgets${path}` }),
+    command: "",
+  });
+  return {
+    ...onboarding,
+    steps: onboarding.steps.map((s) =>
+      s.key === "deploy_env" ? { ...s, ...notice, owner: "andy" as const } : s,
+    ),
+  };
+}
+
+for (const [size, width, height] of [
+  ["desktop", 1280, 800],
+  ["phone", 390, 844],
+] as const) {
+  test(`setup: a workflow deploys with deploy kind none, ${size}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await openStep(page, deploysAnyway(), "Deploy environments");
+    const card = page.locator('section[aria-labelledby="step-deploy_env-title"]');
+    await expect(card.getByText(/set the deploy kind to cloud-run/)).toBeVisible();
+    await expect(card.getByRole("link", { name: /Open the workflow/ })).toBeVisible();
+    await expect(card.getByRole("button", { name: /^Mark done/ })).toBeInViewport();
+    await expectPageFits(page);
+    await expect(page).toShowScreen(`${size}-setup-deploy-notice.png`, { fullPage: true });
+  });
+}
 
 /** AI-439: Model routing is current: its save hasn't happened yet (AI-541 normally saves it). */
 const AT_MODEL_ROUTING = onboardingFixture(
