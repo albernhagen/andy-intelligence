@@ -233,17 +233,35 @@ function checkWorkspaceDir(root, rel) {
 const readManifest = (root, workspace) =>
   JSON.parse(readFileSync(join(root, manifestOf(workspace)), "utf8"));
 
-/** The packages their workspace doesn't list yet; throws when there are none left to add. */
+/**
+ * The packages their workspace doesn't list yet; throws when there are none left to add, or when a
+ * listed one's script is missing.
+ */
 export function missingPackages(root, packages) {
   const missing = packages.filter((p) => {
     const manifest = readManifest(root, p.workspace);
     return !DEPENDENCY_LISTS.some((list) => Object.hasOwn(manifest[list] ?? {}, p.name));
   });
+  checkListedPackages(root, packages, missing);
   if (missing.length === 0) {
     const names = packages.map((p) => p.name).join(", ");
     throw new Error(`the default branch already has ${names}; start the build again`);
   }
   return missing;
+}
+
+/**
+ * Throws when a package the repo already lists comes with a script it lacks. The platform adds a
+ * script only with a new package, and a restarted build would ask for the same one again.
+ */
+function checkListedPackages(root, named, missing) {
+  for (const p of named) {
+    if (!p.script || missing.includes(p)) continue;
+    if (Object.hasOwn(readManifest(root, p.workspace).scripts ?? {}, p.script.name)) continue;
+    throw new Error(
+      `the default branch already has ${p.name} but no script "${p.script.name}", and the platform adds a script only with a new package: add the script to ${manifestOf(p.workspace)} by hand, then start the build again`,
+    );
+  }
 }
 
 /**
@@ -386,7 +404,6 @@ export function add({ packagesJson, workspace, run = runPnpm, pnpmVersion }) {
     throw new Error(`the repo has no ${LOCKFILE}: only pnpm projects get packages added`);
   }
   for (const dir of new Set(named.map((p) => p.workspace))) checkWorkspaceDir(workspace, dir);
-  // A package the default branch already lists drops out, and its script with it.
   const packages = missingPackages(workspace, named);
   checkNewScripts(workspace, packages);
   // No credential exists in this job; the env is still kept to what pnpm needs.

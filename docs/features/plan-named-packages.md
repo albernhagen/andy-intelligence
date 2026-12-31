@@ -16,7 +16,7 @@ A build can't install npm packages the repo doesn't have. When it needs one, the
 
 **Where to see it:** the build's agent task page ("Packages the repo doesn't have") links the PR with each version, or says why there is none. MCP `get_run` has the same in `packagesRequest`.
 
-**Refused scripts:** a name the workspace already has, an install hook such as `postinstall` or `prepare`, or `pre` or `post` in front of a script the workspace has. Nothing is added then. A script goes only with a package the repo lacks; if the package is already there, its script is left out.
+**Refused scripts:** a name the workspace already has, an install hook such as `postinstall` or `prepare`, or `pre` or `post` in front of a script the workspace has. Nothing is added then. A script goes only with a package the repo lacks: if the package is already there without the script, the request is refused and the ticket says to add the script by hand.
 
 **Limits:** 5 packages per build, one script with each, 3 packages PRs per ticket (so at most 3 builds that don't count toward the 4), and the 10 automatic merges a project gets each day. pnpm 10.19 or later.
 

@@ -15,7 +15,7 @@ A script is a command that CI, later builds and people run. The build writes it 
 
 - **A build may name one script with each package it needs:** a name and a one-line command, in its plan's `packages`. It goes into the same workspace's `package.json`, in the same PR.
 - **Only Andy merges a packages PR that adds a script**, in every merge mode. Its branch is `packages/scripts/<run>`. The control plane picks that name from the files it checked, and the merge check reads it, as it does for Improve PRs (ADR-0535). When the required checks pass, the PR's ticket goes to Needs-you at the next sweep instead of after a day, because a build waits on it.
-- **Refused, with the reason on the ticket:** a name the workspace already has, an install hook (`postinstall`, `prepare` and the others npm or pnpm run by themselves), and `pre` or `post` in front of a script the workspace has, since that also runs by itself. No PR opens then, not even for the package.
+- **Refused, with the reason on the ticket:** a name the workspace already has, an install hook (`postinstall`, `prepare` and the others npm or pnpm run by themselves), and `pre` or `post` in front of a script the workspace has, since that also runs by itself; and a script for a package the repo already lists, which someone adds by hand. No PR opens then, not even for the package.
 - **The job that adds the script never runs it.** It writes the text into the file after its last pnpm command. The control plane checks the file again with the same rules.
 - **The command is one line of printable ASCII without backticks,** at most 300 characters, so what Andy reads on the PR is what runs.
 

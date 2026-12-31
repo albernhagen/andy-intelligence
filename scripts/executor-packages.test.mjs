@@ -269,10 +269,21 @@ describe("a script named with a package (AI-1455)", () => {
     expect(JSON.parse(result.files[0].content).scripts).toEqual({ e2e: "zod test" });
   });
 
-  it("GivenAPackageTheRepoHas_WhenAnotherIsAdded_ThenItsScriptIsLeftOut", () => {
-    const has = { name: "c", kind: "runtime", workspace: ".", script: e2e };
-    const result = run(repo().dir, [has, web]);
+  const listed = { name: "c", kind: "runtime", workspace: ".", script: e2e };
+
+  it("GivenAPackageAndScriptTheRepoHas_WhenAnotherIsAdded_ThenOnlyTheOtherIs", () => {
+    const root = json({ dependencies: { c: "1.0.0" }, scripts: { e2e: "c test" } });
+    const result = run(repo({ "package.json": root }).dir, [listed, web]);
     expect(result.files.map((f) => f.path)).toEqual(["apps/web/package.json", "pnpm-lock.yaml"]);
+  });
+
+  it.each([
+    ["alone", [listed]],
+    ["with a new package", [listed, web]],
+  ])("GivenAPackageTheRepoHasWithoutItsScript %s_WhenAdded_ThenItIsRefused", (_what, named) => {
+    expect(() => run(repo().dir, named)).toThrow(
+      /already has c but no script "e2e", .* add the script to package\.json by hand/,
+    );
   });
 
   it.each([
