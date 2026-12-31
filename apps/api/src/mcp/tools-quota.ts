@@ -18,7 +18,7 @@ export function registerQuotaTools(
     "get_quota",
     {
       description:
-        "Reads the Claude subscription quota, as the Quota panel shows it: the latest reading per window (5-hour and weekly) with its used share, reset time, freshness and level (ok, warn, pause or unknown), and the warn and pause thresholds. Read-only. Unknown when no agent task has reported a reading yet.",
+        "Reads the Claude subscription quota, as the Quota panel shows it: the latest reading per window (5-hour and weekly) with its used share, reset time, freshness and level (ok, warn, pause or unknown), and the warn and pause thresholds (the lowest any project's routing uses; each project stops at its own). Read-only. Unknown when no agent task has reported a reading yet.",
       inputSchema: {},
       annotations: { readOnlyHint: true, openWorldHint: false },
     },

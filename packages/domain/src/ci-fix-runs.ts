@@ -26,7 +26,7 @@ import { mayFix } from "./fix-may-start";
 import { fixRetryWanted, platformHealedFor } from "./platform-stops";
 import { noPushHeldUntil, noPushRetryWanted } from "./fix-no-push";
 import { REVIEW_CHECKS } from "./gate";
-import { dispatchLevel } from "./quota";
+import { syncFixQuotaLevel } from "./route-fallback";
 import type { RunService } from "./runs";
 import { DomainError } from "./tickets";
 import { isSessionPr, linkedSessionPrs } from "./sync-runs";
@@ -205,7 +205,7 @@ export class CiFixRuns {
   constructor(
     private readonly tracker: WorkTracker,
     private readonly runStore: RunStore,
-    private readonly runs: Pick<RunService, "startFix" | "activeCounts">,
+    private readonly runs: Pick<RunService, "startFix" | "activeCounts" | "routingOf">,
     /** Null when GitHub isn't connected: nothing is fixed. */
     private readonly host: Host | null,
     private readonly now: () => Date = () => new Date(),
@@ -520,7 +520,7 @@ export class CiFixRuns {
     const fresh = (await this.tracker.getProject(project.id)) ?? project;
     const verdict = mayFix(fresh, {
       globalActive: (await this.runs.activeCounts(project.id)).global,
-      quotaLevel: await this.quotaLevel(),
+      quotaLevel: await this.quotaLevel(project.id),
       ticketBusy: ticketRuns.some((r) => isInFlight(r, now)),
     });
     if (verdict !== "start") {
@@ -767,10 +767,7 @@ export class CiFixRuns {
     ]);
   }
 
-  private async quotaLevel(): Promise<QuotaLevel> {
-    if (!this.quota) return "unknown";
-    const now = this.now();
-    // AI-1123: the same rule as build dispatch, so a never-read window doesn't hold these at 4.
-    return dispatchLevel("claude-sub", await this.quota.latest("claude-sub"), now);
+  private async quotaLevel(projectId: string): Promise<QuotaLevel> {
+    return syncFixQuotaLevel(this.quota, await this.runs.routingOf(projectId), this.now());
   }
 }

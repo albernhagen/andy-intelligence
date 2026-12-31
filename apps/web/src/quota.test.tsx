@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import type { QuotaReading } from "@andy/contracts";
+import { DEFAULT_ROUTING, type QuotaReading } from "@andy/contracts";
 import { renderApp } from "@/test/harness";
 import { emulateWidth } from "@/test/phone";
 
@@ -23,6 +23,8 @@ async function open(readings: QuotaReading[]) {
   const harness = renderApp("/all/inbox");
   await harness.quota.save(readings);
   await harness.tracker.createProject({ name: "AI", key: "AI" });
+  // AI-1497: quota blocks all work only where a project has builds on.
+  await harness.tracker.updateProject("ai", { buildEnabled: true });
   await harness.router.invalidate();
   return harness;
 }
@@ -59,6 +61,34 @@ describe("quota gauge and banner", () => {
     expect(link.getAttribute("href")).toContain("item=quota_paused");
     const row = await screen.findByRole("region", { name: "Blocking all work" });
     expect(within(row).getByText("Agent work paused for quota")).toBeTruthy();
+  });
+
+  // AI-1497: each project has its own levels; the shared status reads at the lowest one.
+  it("GivenOnlyOneProjectAtItsPauseLevel_WhenTheShellOpens_ThenTheBannerSaysSomeAreHeldWithTheClear", async () => {
+    const harness = renderApp("/all/inbox");
+    await harness.quota.save([reading("5h", 10), reading("weekly", 85)]);
+    for (const key of ["AI", "HIGH"]) {
+      await harness.tracker.createProject({ name: key, key });
+      await harness.tracker.updateProject(key.toLowerCase(), { buildEnabled: true });
+    }
+    const { providers, tiers, groups, sizeTiers } = structuredClone(DEFAULT_ROUTING);
+    providers["claude-sub"] = { ...providers["claude-sub"], warnPct: 90, pausePct: 95 };
+    await harness.routing.put(
+      { scope: "project", projectId: "high", providers, tiers, groups, sizeTiers },
+      null,
+    );
+    await harness.router.invalidate();
+    const banner = await screen.findByRole("alert");
+    expect(banner.textContent).toMatch(
+      /Some projects are held by their Claude quota level \(lowest 80%\): Weekly 85%/,
+    );
+    expect(banner.textContent).not.toMatch(/blocking all work/);
+    fireEvent.click(within(banner).getByRole("button", { name: "Clear quota idle" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    const [cleared] = (await harness.quota.latest("claude-sub")).filter(
+      (r) => r.window === "weekly",
+    );
+    expect(cleared?.discarded?.by).toBe("andy@example.com");
   });
 
   // AI-74: the clear shows only while a reading holds auto-build at the reserve.

@@ -33,6 +33,7 @@ describe("stall repair", () => {
   let updatePr: ReturnType<typeof vi.fn<(...args: unknown[]) => Promise<unknown>>>;
   let getPr: ReturnType<typeof vi.fn<(repo: string, n: number) => Promise<unknown>>>;
   let repair: StallRepair;
+  let buildsHeld: boolean;
 
   beforeEach(async () => {
     clock = Date.parse("2026-12-22T08:00:00.000Z");
@@ -59,8 +60,10 @@ describe("stall repair", () => {
       host: { getPullRequest: getPr as never },
       syncs: { updateOwnedPr: updatePr } as never,
       fixer: { stalled: fileFix },
+      buildsHeld: async () => buildsHeld,
       now,
     });
+    buildsHeld = false;
     await tracker.createProject({ name: "Medi", key: "MEDI", repos: ["albernhagen/medi"] });
     await tracker.updateProject("medi", { buildEnabled: true });
     vi.spyOn(console, "log").mockImplementation(() => {});
@@ -445,6 +448,19 @@ describe("stall repair", () => {
     await stalled([found(last)]);
     await repair.project(await project());
     expect(start).toHaveBeenCalledTimes(STALL_STARTS_DAILY_CAP + 1);
+  });
+
+  it("GivenTheQuotaStopsNewBuilds_WhenABuildStalls_ThenItWaitsAndStartsOnceTheQuotaResets", async () => {
+    const t = await ticket("in_progress");
+    await stalled([found(t)]);
+    buildsHeld = true;
+    await repair.project(await project());
+    expect(start).not.toHaveBeenCalled();
+    expect(fileFix).not.toHaveBeenCalled();
+    expect(await actionOf(t)).toBeNull();
+    buildsHeld = false;
+    await repair.project(await project());
+    expect(start).toHaveBeenCalledTimes(1);
   });
 
   it("GivenStartsEarlierToday_WhenANewStallWaits_ThenTheCapCountsThem", async () => {
