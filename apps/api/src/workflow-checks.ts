@@ -1,4 +1,9 @@
-import type { ParseYaml, ReviewDispatches, WorkflowChecks } from "@andy/domain";
+import {
+  securityFromMain,
+  type ParseYaml,
+  type ReviewDispatches,
+  type WorkflowChecks,
+} from "@andy/domain";
 import { parseDocument } from "yaml";
 
 /** Strict YAML for the workflow rule (AI-1434): throws rather than guess what GitHub would read. */
@@ -10,10 +15,10 @@ export const parseWorkflowYaml: ParseYaml = (text) => {
 
 /** What both merge checks read of the reviews started from main; null when no review can start. */
 export const workflowChecks = (
-  reviews: Pick<ReviewDispatches, "passedOn" | "reviewOn"> | null,
+  reviews: Pick<ReviewDispatches, "passedOn" | "reviewedFromMain" | "reviewsOn"> | null,
 ): WorkflowChecks | null =>
   reviews && {
     parseYaml: parseWorkflowYaml,
     reviewed: (...head) => reviews.passedOn(...head),
-    securityReview: (...head) => reviews.reviewOn(...head, "security"),
+    securityReview: (head) => securityFromMain(reviews, head),
   };

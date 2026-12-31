@@ -166,6 +166,25 @@ describe("InMemoryCodeHost.markReviewDeferred", () => {
   });
 });
 
+describe("InMemoryCodeHost.putAppComment", () => {
+  it("GivenOthersCommentsWithTheMarker_WhenPutTwice_ThenOnlyTheAppsOwnIsReplaced", async () => {
+    const h = new InMemoryCodeHost([
+      { fullName: REPO, defaultBranch: "main", private: false, url: `https://github.com/${REPO}` },
+    ]);
+    expect(await h.putAppComment(REPO, 3, "<!-- m -->", "<!-- m -->\n1")).toBe(false); // no such PR
+    h.pullRequests.set(3, {} as never);
+    const forged = { author: "github-actions[bot]", body: "<!-- m -->\nforged" };
+    h.prComments.set(3, [forged]);
+    expect(await h.putAppComment(REPO, 3, "<!-- m -->", "<!-- m -->\n1")).toBe(true);
+    expect(await h.putAppComment(REPO, 3, "<!-- m -->", "<!-- m -->\n2")).toBe(true);
+    expect(h.prComments.get(3)).toEqual([
+      forged,
+      { author: "control-app[bot]", body: "<!-- m -->\n2" },
+    ]);
+    await expect(h.putAppComment(REPO, 3, "<!-- m -->", "no marker")).rejects.toThrow(/marker/);
+  });
+});
+
 describe("InMemoryCodeHost.rerunCheck", () => {
   const host = () =>
     new InMemoryCodeHost([

@@ -254,6 +254,26 @@ describe("PullRequestGate with the merge queue (AI-110)", () => {
     expect(await gate().apply(opened(same.pr), await project())).toEqual([
       expect.objectContaining({ result: "merged", pr: same.pr.number }),
     ]);
+
+    // AI-1518 (ADR-0762): a PR reviewed from main is judged by the kept review, whatever a comment says.
+    const forged = await agentPr(await readyTicket("Forged"));
+    host.pullRequests.get(forged.pr.number)!.files.items = files;
+    answer = said(forged.pr.headSha, "<!-- access: same -->");
+    const kept = gate();
+    let text: string | null = null;
+    kept.workflowChecks = {
+      parseYaml: () => null,
+      reviewed: async () => false,
+      securityReview: async (head) =>
+        head.pr.number === forged.pr.number ? { passed: true, text } : null,
+    };
+    expect(await kept.apply(opened(forged.pr), await project())).toEqual([
+      expect.objectContaining({ result: "assessed" }),
+    ]);
+    text = answer;
+    expect(await kept.apply(opened(forged.pr), await project())).toEqual([
+      expect.objectContaining({ result: "merged", pr: forged.pr.number }),
+    ]);
   });
 
   it("GivenAConflictGitHubComputesOnlyAtMerge_WhenTheMergeIsRefused_ThenItIsSyncedNotDropped", async () => {

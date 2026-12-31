@@ -1,9 +1,10 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   InMemoryCodeHost,
   InMemoryReviewDispatchLedger,
   REVIEW_DISPATCHES_MAX,
   type ChangedFile,
+  type HeadCheck,
   type PullRequest,
   type ReviewDispatch,
   type ReviewDispatchReport,
@@ -13,7 +14,9 @@ import {
   REVIEW_STARTS_PER_DAY,
   REVIEW_STARTS_PER_PULL_HOUR,
   ReviewDispatches,
+  type MainReviewFindings,
 } from "./review-dispatch";
+import { headReviewsOf, securityFromMain } from "./review-source";
 
 const REPO = "acme/app";
 const P = { id: "ai" };
@@ -36,6 +39,7 @@ describe("ReviewDispatches", () => {
   let ledger: InMemoryReviewDispatchLedger;
   let at: Date;
   let reviews: ReviewDispatches;
+  let recorded: MainReviewFindings[];
 
   const setPr = (
     number: number,
@@ -76,7 +80,14 @@ describe("ReviewDispatches", () => {
     ]);
     ledger = new InMemoryReviewDispatchLedger();
     at = new Date("2026-12-31T10:00:00.000Z");
-    reviews = new ReviewDispatches({ ledger, codeHost: host, now: () => at });
+    recorded = [];
+    reviews = new ReviewDispatches({
+      ledger,
+      codeHost: host,
+      repo: REPO,
+      recordFindings: async (review) => recorded.push(review),
+      now: () => at,
+    });
     setPr(7);
   });
 
@@ -136,8 +147,10 @@ describe("ReviewDispatches", () => {
     // AI-1506: the text is this commit's or none.
     const body = report(H1).results.find((r) => r.role === "security")!.body;
     const pr = { number: 7, headSha: H1 };
-    expect(await reviews.reviewOn(P.id, REPO, pr, "security")).toBe(body);
-    expect(await reviews.reviewOn(P.id, REPO, { ...pr, headSha: H2 }, "security")).toBeNull();
+    const commit = { projectId: P.id, repo: REPO, pr };
+    expect(await securityFromMain(reviews, commit)).toEqual({ passed: true, text: body });
+    const other = { ...commit, pr: { ...pr, headSha: H2 } };
+    expect(await securityFromMain(reviews, other)).toEqual({ passed: false, text: null });
     for (const [sha, verdict] of [
       [H2, "failed"],
       ["c".repeat(40), "skipped"],
@@ -244,6 +257,162 @@ describe("ReviewDispatches", () => {
       ["security", H1],
       ["adversarial", H2],
     ]);
+  });
+
+  // AI-1518 (ADR-0762): the App's comment, the recorded findings and who reviews a PR.
+  const FINDING = { severity: "high", kind: "authz", title: "t", file: "a.ts" } as const;
+  const withFindings = (sha: string, verdict: "failed" | "not_reviewed" = "failed") => {
+    const sent = report(sha, verdict);
+    sent.results[0]!.findings = [FINDING];
+    return sent;
+  };
+  const reported = async (sent: ReviewDispatchReport) => {
+    await reviews.pullRequestUpdated(P, REPO, 7);
+    const { id, runId } = await last();
+    return reviews.report(P.id, REPO, id, runId!, sent);
+  };
+
+  it("GivenAResult_WhenReported_ThenEachReviewersAppCommentNamesTheCommitAndIsUpdatedByTheNext", async () => {
+    await reported(report(H1));
+    setPr(7, { headSha: H2 });
+    await reported(report(H2, "failed"));
+    const comments = host.prComments.get(7)!;
+    expect(comments).toHaveLength(2);
+    for (const [i, role] of ["security", "adversarial"].entries()) {
+      expect(comments[i]!.body.startsWith(`<!-- ${role}-review-main -->\n`)).toBe(true);
+      expect(comments[i]!.body).toContain(`Review of commit ${H2}.`);
+      expect(comments[i]!.body).toContain(`${role} on ${H2}`);
+      expect(comments[i]!.body).not.toContain(H1);
+    }
+  });
+
+  it.each([
+    ["throws", () => Promise.reject(new Error("502"))],
+    ["finds no PR", () => Promise.resolve(false)],
+  ])("GivenACommentThat %s_WhenReported_ThenTheVerdictStaysAndItIsLogged", async (_, put) => {
+    const logged = vi.spyOn(console, "log").mockImplementation(() => {});
+    host.putAppComment = put;
+    expect(await reported(withFindings(H1))).toBe(true);
+    expect(await last()).toMatchObject({ status: "done" });
+    expect((await ledger.getReviews(P.id, REPO, 7)).map((r) => r.headSha)).toEqual([H1, H1]);
+    expect(recorded).toHaveLength(1);
+    expect(checks(H1).at(-1)).toBe("adversarial-review-main: success: Passed");
+    const lines = logged.mock.calls.map(([line]) => String(line));
+    expect(lines.filter((l) => l.includes("review comment not posted"))).toHaveLength(2);
+    logged.mockRestore();
+  });
+
+  it("GivenFindings_WhenReported_ThenOnlyACompletedReviewsAreRecordedAndBeforeTheChecks", async () => {
+    const post = host.postCheck.bind(host);
+    const seen: number[] = [];
+    host.postCheck = (repo, sha, check) => {
+      if (check.status === "completed") seen.push(recorded.length);
+      return post(repo, sha, check);
+    };
+    await reported(withFindings(H1));
+    expect(recorded).toEqual([
+      {
+        projectId: P.id,
+        repo: REPO,
+        pullNumber: 7,
+        reviewer: "security",
+        headSha: H1,
+        findings: [FINDING],
+      },
+    ]);
+    expect(seen).toEqual([1, 1]);
+    // No structured findings, or a review that gave no answer: nothing is recorded.
+    setPr(7, { headSha: H2 });
+    await reported(report(H2, "failed"));
+    setPr(7, { headSha: "c".repeat(40) });
+    await reported(withFindings("c".repeat(40), "not_reviewed"));
+    expect(recorded).toHaveLength(1);
+  });
+
+  it("GivenFindingsThatCantBeRecorded_WhenReported_ThenTheVerdictAndTheChecksStay", async () => {
+    const logged = vi.spyOn(console, "log").mockImplementation(() => {});
+    reviews = new ReviewDispatches({
+      ledger,
+      codeHost: host,
+      recordFindings: () => Promise.reject(new Error("down")),
+      now: () => at,
+    });
+    expect(await reported(withFindings(H1))).toBe(true);
+    expect((await last()).status).toBe("done");
+    expect(checks(H1)).toContain("security-review-main: failure: Failed: see the findings");
+    expect(String(logged.mock.calls)).toContain("review findings not recorded");
+    logged.mockRestore();
+  });
+
+  it("GivenAPr_WhenAskedWhoReviewsIt_ThenAReviewFileOrAnEarlierRecordMeansFromMain", async () => {
+    const fromMain = (repo = REPO) =>
+      reviews.reviewedFromMain({ projectId: P.id, repo, pr: { number: 7 } });
+    expect(await fromMain()).toBe(true);
+    expect(await fromMain("acme/managed")).toBe(false);
+    setPr(7, {}, ["a.ts"]);
+    expect(await fromMain()).toBe(false);
+    setPr(7, {}, ["a.ts"], false);
+    expect(await fromMain()).toBe(true);
+    // Reviewed from main once, then the workflow change was dropped.
+    setPr(7);
+    await reviews.pullRequestUpdated(P, REPO, 7);
+    setPr(7, { headSha: H2 }, ["a.ts"]);
+    expect(await fromMain()).toBe(true);
+    expect(await reviews.pullsReviewed(P.id, REPO)).toEqual({
+      pulls: new Set([7]),
+      completed: false,
+    });
+  });
+
+  it("GivenFailedReviews_WhenAFixTaskLooks_ThenItGetsTheKeptOnesNeverTheComment", async () => {
+    const own = [{ name: "adversarial-review" } as HeadCheck];
+    const look = (headSha = H1, failed = own) =>
+      headReviewsOf(
+        host,
+        reviews,
+        { projectId: P.id, repo: REPO, pr: { number: 7, headSha } },
+        failed,
+      );
+    host.prComments.set(7, [
+      { author: "github-actions[bot]", body: "<!-- adversarial-review -->\nforged" },
+    ]);
+    // Not started yet: its own failed review check doesn't count.
+    expect(await look()).toMatchObject({ fromMain: true, failed: [] });
+    await reviews.pullRequestUpdated(P, REPO, 7);
+    expect(await look()).toBeNull(); // still running
+    const { id } = await last();
+    await reviews.report(P.id, REPO, id, "1", report(H1, "failed"));
+    const found = (await look())!;
+    expect(found.failed).toEqual([
+      expect.objectContaining({
+        name: "security-review",
+        conclusion: "failure",
+        completedAt: at.toISOString(),
+      }),
+    ]);
+    expect(await found.read("security-review", 11)).toBe("security on");
+    expect(await found.read("adversarial-review", 999)).toBe(`adversarial on ${H1}`);
+    // Another commit has no review yet.
+    const next = (await look(H2))!;
+    expect(next.failed).toEqual([]);
+    expect(await next.read("security-review", 99)).toBeNull();
+  });
+
+  it("GivenAPrItsOwnWorkflowsReview_WhenAFixTaskLooks_ThenItsCommentIsReadAsBefore", async () => {
+    setPr(7, {}, ["a.ts"]);
+    host.prComments.set(7, [
+      { author: "github-actions[bot]", body: "<!-- adversarial-review -->\nreal" },
+    ]);
+    const files = vi.spyOn(host, "listChangedFiles");
+    const head = { projectId: P.id, repo: REPO, pr: { number: 7, headSha: H1 } };
+    const none = await headReviewsOf(host, reviews, head, []);
+    expect(none).toMatchObject({ fromMain: false, failed: [] });
+    expect(files).not.toHaveBeenCalled();
+    const failed = [{ name: "adversarial-review" } as HeadCheck];
+    const found = (await headReviewsOf(host, reviews, head, failed))!;
+    expect(found).toMatchObject({ fromMain: false, failed });
+    expect(await found.read("adversarial-review", 4)).toBe("real");
+    expect(await securityFromMain(reviews, head)).toBeNull();
   });
 
   it("GivenThePrsHourlyCap_WhenPushedAgain_ThenNoRunStartsUntilAnHourLater", async () => {
