@@ -4,15 +4,19 @@
 // every name here.
 import { lstatSync, readFileSync, realpathSync, unlinkSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { globToRegExp } from "./executor-globs.mjs";
 import { BUILD_ONLY_GLOBS, codeownersPatterns } from "./executor-profile.mjs";
+
+export { globToRegExp };
 
 /** Caps on one build run's change (ADR-0028). */
 export const MAX_CHANGED_FILES = 200;
 
 /**
- * What a sync, a fix and an agent delete may not change (repo-relative globs): what an Improve run
- * may not (`improveGlobs`), and every pattern CODEOWNERS lists (the kept paths, ADR-0124); a
- * catch-all `*` line, if a repo still has one, is skipped, since it would protect every file.
+ * What a sync and an agent delete may not change (repo-relative globs), nor a fix in a file its PR
+ * doesn't change (`fixRefusals`): what an Improve run may not (`improveGlobs`), and every pattern
+ * CODEOWNERS lists (the kept paths, ADR-0124); a catch-all `*` line, if a repo still has one, is
+ * skipped, since it would protect every file.
  */
 export function protectedGlobs(profile, codeowners) {
   return [...new Set([...improveGlobs(profile), ...keptGlobs(codeowners)])];
@@ -20,7 +24,7 @@ export function protectedGlobs(profile, codeowners) {
 
 /**
  * What an Improve run may not change: the profile's denies, and what only a build may change
- * (BUILD_ONLY_GLOBS: workflows and `infra/`), whatever the repo's CODEOWNERS says.
+ * (BUILD_ONLY_GLOBS: `.github/`, `platform/actions/` and `infra/`), whatever the repo's CODEOWNERS says.
  */
 export function improveGlobs(profile) {
   return [...new Set([...deniedGlobs(profile), ...BUILD_ONLY_GLOBS])];
@@ -69,24 +73,6 @@ export function workflowChanges(entries) {
   return entries.map((e) => e.path).filter((p) => p.startsWith(".github/workflows/"));
 }
 
-/** A gitignore-style glob as a regex over repo-relative paths: double-star slash = any dirs, `*` within one. */
-export function globToRegExp(glob) {
-  let re = "";
-  for (let i = 0; i < glob.length; i++) {
-    const c = glob[i];
-    if (glob.startsWith("**/", i)) {
-      re += "(?:.*/)?";
-      i += 2;
-    } else if (glob.startsWith("**", i)) {
-      re += ".*";
-      i += 1;
-    } else if (c === "*") re += "[^/]*";
-    else if (c === "?") re += "[^/]";
-    else re += c.replace(/[.+^${}()|[\]\\]/g, "\\$&");
-  }
-  return new RegExp(`^${re}$`);
-}
-
 /** Entries of `git diff --raw -z --no-renames`: { srcMode, dstMode, status, path }. */
 export function parseRaw(text) {
   const parts = text.split("\0").filter((p) => p !== "");
@@ -115,6 +101,30 @@ export function checkChange(entries, globs) {
     if (hit) {
       reasons.push(
         `${e.path}: protected (${hit[0]}); an agent build can't change it, so the ticket must leave it out or Andy makes that change by hand`,
+      );
+    }
+  }
+  return reasons;
+}
+
+/**
+ * Reasons a fix's change can't be pushed (AI-1471, ADR-0731). The profile's own denies hold for
+ * every file. A file only a build may change, or that CODEOWNERS lists, is refused unless the PR
+ * already changes that same file (`prFiles`, a Set of paths), so a fix never adds an owner-merge
+ * file to a PR.
+ */
+export function fixRefusals({ entries, profile, codeowners, prFiles }) {
+  const denied = deniedGlobs(profile);
+  const ownerOnly = protectedGlobs(profile, codeowners)
+    .filter((g) => !denied.includes(g))
+    .map((g) => [g, globToRegExp(g)]);
+  const reasons = checkChange(entries, denied);
+  for (const { path } of entries) {
+    if (prFiles.has(path)) continue;
+    const hit = ownerOnly.find(([, re]) => re.test(path));
+    if (hit) {
+      reasons.push(
+        `${path}: protected (${hit[0]}); a fix task can change it only when the PR already does`,
       );
     }
   }

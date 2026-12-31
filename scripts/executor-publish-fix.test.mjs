@@ -44,8 +44,8 @@ const write = (root, path, text) => {
   writeFileSync(join(root, path), text);
 };
 
-/** A repo checked out at a PR head with one failing file. */
-function repo() {
+/** A repo checked out at a PR head with one failing file; `prFiles` are the PR's other changes. */
+function repo(prFiles = {}) {
   const root = mkdtempSync(join(tmpdir(), "fix-publish-"));
   sh(root, "init", "-q", "-b", "main");
   write(root, "a.ts", "export const a = 1;\n");
@@ -53,8 +53,11 @@ function repo() {
   sh(root, "commit", "-q", "-m", "base");
   sh(root, "checkout", "-q", "-b", "pr");
   write(root, "a.ts", "export const a: string = 1;\n");
-  sh(root, "commit", "-q", "-am", "pr");
+  for (const [path, text] of Object.entries(prFiles)) write(root, path, text);
+  sh(root, "add", "-A");
+  sh(root, "commit", "-q", "-m", "pr");
   const head = sh(root, "rev-parse", "HEAD");
+  sh(root, "update-ref", "refs/remotes/origin/main", "main");
   sh(root, "checkout", "-q", head);
   return { root, head };
 }
@@ -91,13 +94,15 @@ function harness(root, env) {
       body: init.body,
       pushesBefore: pushes.length,
     });
-    if (u.includes("/github/token")) return reply({ token: "ghs_secret" });
+    if (u.includes("/github/token")) return reply({ token: "ghs_secret", ...grant });
     if (u.includes("/pulls?")) return reply(prs);
     if (u.includes("/comments")) return reply({ id: 1 });
     return reply({ value: "o" });
   };
   let prs = [{ number: 12, head: { sha: env.HEAD_SHA } }];
   const setPrs = (value) => (prs = value);
+  let grant = {};
+  const setGrant = (value) => (grant = value);
   const outputs = {};
   const run = () =>
     publishFix({
@@ -107,6 +112,7 @@ function harness(root, env) {
         RUN_ID: "fix1",
         BRANCH: "agent/AI-3/build1",
         REPO: "albernhagen/andy-intelligence",
+        DEFAULT_BRANCH: "main",
         CONTROL_PLANE_URL: "https://ai.andybernhagen.com",
         ACTIONS_ID_TOKEN_REQUEST_URL: "https://actions.example/token?x=1",
         ACTIONS_ID_TOKEN_REQUEST_TOKEN: "req",
@@ -118,7 +124,7 @@ function harness(root, env) {
       emit: () => {},
       output: (k, v) => (outputs[k] = v),
     });
-  return { pushes, outputs, run, requests, setPrs };
+  return { pushes, outputs, run, requests, setPrs, setGrant };
 }
 
 const REPLIES = [
@@ -177,6 +183,84 @@ describe("fix publish", () => {
     const h = harness(root, { PATCH: patch, HEAD_SHA: head, PROFILE: OPEN_INFRA_PROFILE });
     await expect(h.run()).rejects.toThrow(/infra\/main\.tf: protected/);
     expect(h.pushes).toEqual([]);
+  });
+
+  describe("owner-merge files the PR already changes (AI-1471, ADR-0731)", () => {
+    const codeowners = () => {
+      const file = join(mkdtempSync(join(tmpdir(), "fix-owners-")), "CODEOWNERS");
+      writeFileSync(file, "/AGENTS.md @andy\n**/.github/** @andy\n/platform/actions/** @andy\n");
+      return file;
+    };
+    const publishChange = (prFiles, files, env = {}) => {
+      const { root, head } = repo(prFiles);
+      const patch = change(root, files);
+      return harness(root, { PATCH: patch, HEAD_SHA: head, CODEOWNERS: codeowners(), ...env });
+    };
+
+    it.each(["platform/actions/e2e/action.yml", ".github/dependabot.yml", "AGENTS.md"])(
+      "GivenThePrChanges %s_WhenAFixEditsIt_ThenItIsPushed",
+      async (path) => {
+        const h = publishChange({ [path]: "broken\n" }, { [path]: "fixed\n" });
+        await h.run();
+        expect(h.pushes).toHaveLength(1);
+      },
+    );
+
+    it.each(["platform/actions/other/action.yml", ".github/trivyignore.yaml", "AGENTS.md"])(
+      "GivenThePrLeavesOut %s_WhenAFixEditsIt_ThenTheWholeFixIsRefused",
+      async (path) => {
+        const own = "platform/actions/e2e/action.yml";
+        const h = publishChange({ [own]: "broken\n" }, { [own]: "fixed\n", [path]: "x\n" });
+        await expect(h.run()).rejects.toThrow(`${path}: protected (`);
+        expect(h.pushes).toEqual([]);
+        expect(h.requests).toEqual([]);
+      },
+    );
+
+    it.each([".github/CODEOWNERS", "platform/executor/profile.json", ".claude/settings.json"])(
+      "GivenThePrChanges %s_WhenAFixEditsIt_ThenTheProfileStillRefusesIt",
+      async (path) => {
+        const h = publishChange({ [path]: "a\n" }, { [path]: "b\n" });
+        await expect(h.run()).rejects.toThrow(`${path}: protected (`);
+        expect(h.pushes).toEqual([]);
+      },
+    );
+
+    it("GivenMainChangedAFileSinceThePrLeftIt_WhenAFixEditsThatFile_ThenItIsRefused", async () => {
+      const { root, head } = repo();
+      sh(root, "checkout", "-q", "main");
+      write(root, "AGENTS.md", "new on main\n");
+      sh(root, "add", "-A");
+      sh(root, "commit", "-q", "-m", "main moved");
+      sh(root, "update-ref", "refs/remotes/origin/main", "main");
+      sh(root, "checkout", "-q", head);
+      const patch = change(root, { "AGENTS.md": "x\n" });
+      const h = harness(root, { PATCH: patch, HEAD_SHA: head, CODEOWNERS: codeowners() });
+      await expect(h.run()).rejects.toThrow(/AGENTS\.md: protected/);
+    });
+
+    it("GivenTheDefaultBranchIsMissing_WhenAFixEditsAnOwnerMergeFile_ThenItIsRefused", async () => {
+      const files = [{ "AGENTS.md": "a\n" }, { "AGENTS.md": "b\n" }];
+      const h = publishChange(...files, { DEFAULT_BRANCH: "gone" });
+      await expect(h.run()).rejects.toThrow(/AGENTS\.md: protected/);
+    });
+
+    it("GivenAWorkflowThePrChanges_WhenAFixEditsIt_ThenItIsPushedOnlyWithWorkflowsWrite", async () => {
+      const path = ".github/workflows/ci.yml";
+      const files = [{ [path]: "on: pus\n" }, { [path]: "on: push\n" }];
+      const accepted = publishChange(...files);
+      accepted.setGrant({ workflows: true });
+      await accepted.run();
+      expect(accepted.pushes).toHaveLength(1);
+      const asked = accepted.requests.find((r) => r.url.includes("/github/token"));
+      expect(JSON.parse(asked.body)).toEqual({ runId: "fix1", workflows: true });
+
+      const acceptUrl = "https://github.com/settings/installations/1";
+      const missing = publishChange(...files);
+      missing.setGrant({ workflows: false, acceptUrl });
+      await expect(missing.run()).rejects.toThrow(acceptUrl);
+      expect(missing.pushes).toEqual([]);
+    });
   });
 
   it("GivenAFixThatTouchesADependencyFile_WhenPublished_ThenItIsPushedAndFlagged", async () => {

@@ -1,6 +1,6 @@
 ---
 title: Build agents may edit workflows
-status: proposed (AI-1281; accepted when Andy merges its PR)
+status: proposed (AI-1281; accepted when Andy merges its PR); amended by 0731 (the rest of `.github/`; a fix may repair a workflow its PR changes)
 date: 2026-12-29
 amends: 0063 (the profile no longer denies `.github/workflows/`), 0413, 0612
 ---

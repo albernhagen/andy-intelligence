@@ -7,7 +7,10 @@
 // installs the result as /etc/claude-code/managed-settings.json.
 //
 // Usage: executor-profile.mjs --step <step> --out <file> [--codeowners <file>] [--root <dir>]
-//        [--profile <profile.json>] [--verify-host <host>]
+//        [--profile <profile.json>] [--verify-host <host>] [--pr-files <file>]
+// --pr-files (the fix step, AI-1471): the files its PR changes, NUL-separated. An owner-merge rule
+// that matches one of them is left out, so the agent can repair that file; publish then refuses
+// every other file under the rule (fixRefusals).
 // --verify-host fills `${VERIFY_HOST}` in a step's rules (the verify step, AI-188); a step that
 // names it is refused without a valid host. --preview-host fills `${PREVIEW_HOST}` the same way for
 // the preview-check step (AI-878), which is also refused without its own profile entry or with one
@@ -50,6 +53,7 @@ import { spawnSync } from "node:child_process";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { matchesPrFile, readPaths } from "./executor-globs.mjs";
 
 export const DEFAULT_PROFILE = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -119,17 +123,19 @@ export const STEP_ALIASES = { sync: "build", fix: "build", improve: "build" };
 /**
  * Steps whose agent may edit kept paths (CODEOWNERS, ADR-0124) that the profile itself doesn't
  * deny (AI-873, ADR-0413): a build publishes them on a PR only Andy merges; so does an Improve
- * run, each fix on its own PR (AI-1189, ADR-0535). Every other step, sync and fix included, keeps
- * an Edit deny per CODEOWNERS pattern, as their publish refuses them.
+ * run, each fix on its own PR (AI-1189, ADR-0535). Every other step keeps an Edit deny per
+ * CODEOWNERS pattern, as its publish refuses them; a fix only per pattern that matches no file its
+ * PR changes (AI-1471, ADR-0731).
  */
 export const KEPT_PATH_STEPS = new Set(["build", "improve"]);
 
 /**
- * Workflows (AI-1281) and infrastructure (AI-1452): only a build may change them, on a PR only
- * Andy merges. Every other write step gets an Edit deny on each, and its publish refuses them,
- * whatever the profile or the repo's CODEOWNERS says.
+ * GitHub's files (workflows: AI-1281, the rest: AI-1471), the shared actions (AI-1471) and
+ * infrastructure (AI-1452): only a build may change them, on a PR only Andy merges. Every other
+ * write step gets an Edit deny on each, and its publish refuses them, whatever the profile or the
+ * repo's CODEOWNERS says. A fix may repair one its PR already changes (ADR-0731).
  */
-export const BUILD_ONLY_GLOBS = ["**/.github/workflows/**", "**/infra/**"];
+export const BUILD_ONLY_GLOBS = ["**/.github/**", "**/platform/actions/**", "**/infra/**"];
 
 /**
  * A lowercase DNS host name: labels of letters, digits and inner hyphens, at least one dot, and a
@@ -533,10 +539,15 @@ function stepRulesFor(profile, step, { verifyHost, previewHost }) {
   return withPreviewHost(withVerifyHost(found, verifyHost), previewHost);
 }
 
-/** Every step that edits, but build, gets an Edit deny per BUILD_ONLY_GLOBS entry (ADR-0643). */
-function withBuildOnlyDenies(settings, step) {
+/**
+ * Every step that edits, but build, gets an Edit deny per BUILD_ONLY_GLOBS entry (ADR-0643), but
+ * those `liftable` says match a file a fix's PR changes.
+ */
+function withBuildOnlyDenies(settings, step, liftable) {
   if (!WRITE_STEPS.has(step) || step === "build") return settings;
-  const denies = BUILD_ONLY_GLOBS.map((glob) => `Edit(//${glob})`);
+  const denies = BUILD_ONLY_GLOBS.map((glob) => `//${glob}`)
+    .filter((path) => !liftable([path]))
+    .map((path) => `Edit(${path})`);
   settings.permissions.deny = [...(settings.permissions.deny ?? []), ...denies];
   return settings;
 }
@@ -548,11 +559,16 @@ export function buildProfile({
   root,
   verifyHost = "",
   previewHost = "",
+  prFiles = [],
   scan = () => ({ entries: [], tracked: new Set() }),
 }) {
   const preview = step === PREVIEW_CHECK_STEP;
   const stepRules = stepRulesFor(profile, step, { verifyHost, previewHost });
-  const settings = withBuildOnlyDenies(JSON.parse(JSON.stringify(profile.settings)), step);
+  // AI-1471: only a fix, and only for the files its own PR changes.
+  const liftable = (paths) =>
+    step === "fix" && matchesPrFile(paths, root ?? process.cwd(), prFiles);
+  const base = JSON.parse(JSON.stringify(profile.settings));
+  const settings = withBuildOnlyDenies(base, step, liftable);
   const anchored = [];
   if (stepRules.sandbox) {
     settings.sandbox = withRoot(stepRules.sandbox, root ?? process.cwd());
@@ -565,7 +581,9 @@ export function buildProfile({
   }
   const ownedPaths = codeownersPatterns(KEPT_PATH_STEPS.has(step) ? "" : codeowners)
     .filter((p) => !CATCH_ALL.has(p))
-    .flatMap((p) => toRulePaths(p, root));
+    .map((p) => toRulePaths(p, root))
+    .filter((paths) => !liftable(paths))
+    .flat();
   const permissions = settings.permissions;
   permissions.allow = [...new Set([...(permissions.allow ?? []), ...stepRules.allow])];
   permissions.deny = [
@@ -831,6 +849,7 @@ function main() {
       profile: { type: "string" },
       "verify-host": { type: "string" },
       "preview-host": { type: "string" },
+      "pr-files": { type: "string" },
     },
   });
   if (values["make-dirs"]) return makeDirsMain(values);
@@ -847,6 +866,7 @@ function main() {
     root: values.root ?? process.cwd(),
     verifyHost: values["verify-host"] ?? "",
     previewHost: values["preview-host"] ?? "",
+    prFiles: readPaths(values["pr-files"]),
     scan: () => scanCheckout(values.root ?? process.cwd()),
   });
   writeFileSync(values.out, `${JSON.stringify(settings, null, 2)}\n`);

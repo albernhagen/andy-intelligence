@@ -104,8 +104,7 @@ describe("executor publish", () => {
   it("GivenTheProfileAndCodeowners_WhenGlobsAreBuilt_ThenTrustAnchorsAndOwnedPathsButNotTheCatchAll", () => {
     expect(globs).toEqual(
       expect.arrayContaining([
-        "**/.github/*.*",
-        "**/.github/actions/**",
+        "**/.github/**",
         "**/platform/actions/**",
         "**/infra/**",
         "**/.terraform-version",
@@ -134,15 +133,32 @@ describe("executor publish", () => {
 
   it("GivenAGithubSettingsEditMadeThroughBash_WhenChecked_ThenItIsRefused", () => {
     expect(checkChange([entry(".github/dependabot.yml")], globs)).toEqual([
-      ".github/dependabot.yml: protected (**/.github/*.*); an agent build can't change it, so the ticket must leave it out or Andy makes that change by hand",
+      ".github/dependabot.yml: protected (**/.github/**); an agent build can't change it, so the ticket must leave it out or Andy makes that change by hand",
     ]);
   });
 
-  it("GivenAWorkflowEdit_WhenABuildOrASyncChecksIt_ThenOnlyTheSyncRefusesIt", () => {
-    // AI-1281: the build checks only the profile's denies; sync and fix add the kept paths.
-    const workflow = [entry(".github/workflows/ci.yml")];
-    expect(checkChange(workflow, deniedGlobs(profile))).toEqual([]);
-    expect(checkChange(workflow, protectedGlobs(profile, "**/.github/** @andy\n"))).toHaveLength(1);
+  it.each([
+    ".github/workflows/ci.yml",
+    ".github/dependabot.yml",
+    "template/.github/pull_request_template.md",
+    ".github/actions/setup/action.yml",
+    "platform/actions/e2e/action.yml",
+  ])("GivenAChangeTo %s_WhenABuildOrASyncChecksIt_ThenOnlyTheSyncRefusesIt", (path) => {
+    // AI-1281, AI-1471: the build checks only the profile's denies; a sync adds the build-only
+    // globs, with or without a CODEOWNERS line.
+    expect(checkChange([entry(path)], deniedGlobs(profile))).toEqual([]);
+    expect(checkChange([entry(path)], protectedGlobs(profile, ""))).toHaveLength(1);
+  });
+
+  it.each([
+    "CODEOWNERS",
+    ".github/CODEOWNERS",
+    "platform/executor/profile.json",
+    ".mcp.json",
+    ".claude/settings.json",
+    ".terraform-version",
+  ])("GivenAChangeTo %s_WhenABuildChecksIt_ThenItIsStillRefused", (path) => {
+    expect(checkChange([entry(path)], deniedGlobs(profile))).toHaveLength(1);
   });
 
   it("GivenCodeThatPrJobsRunWithCredentials_WhenChecked_ThenItIsRefused", () => {
@@ -647,7 +663,7 @@ describe("executor publish job", () => {
     });
 
     it("GivenAKeptPathTheProfileDenies_WhenPublished_ThenItIsStillRefusedBeforeAnyTokenOrPush", async () => {
-      for (const path of [".github/dependabot.yml", "infra/main.tf", "CODEOWNERS"]) {
+      for (const path of ["platform/executor/profile.json", "infra/main.tf", "CODEOWNERS"]) {
         const h = harness([path, "AGENTS.md"]);
         await expect(h.run({ ...baseEnv, CODEOWNERS: ownersFile() })).rejects.toBeInstanceOf(
           PublishRefused,
@@ -665,6 +681,19 @@ describe("executor publish job", () => {
       const { body } = JSON.parse(h.requests.at(-1).init.body);
       expect(body).toContain("Only Andy merges this PR");
       expect(body).toContain("> - `infra/main.tf`");
+    });
+
+    it("GivenSharedActionAndGithubFiles_WhenABuildPublishesThem_ThenThePrIsListedForAndy", async () => {
+      // AI-1471 (ADR-0731)
+      const paths = ["platform/actions/e2e/action.yml", ".github/dependabot.yml"];
+      const h = harness([...paths, "src/a.ts"]);
+      const owners = join(mkdtempSync(join(tmpdir(), "owners-")), "CODEOWNERS");
+      writeFileSync(owners, "**/.github/** @andy\n/platform/actions/** @andy\n");
+      await h.run({ ...baseEnv, CODEOWNERS: owners });
+      expect(pushed(h.calls)).toBeDefined();
+      const { body } = JSON.parse(h.requests.at(-1).init.body);
+      expect(body).toContain("Only Andy merges this PR");
+      for (const path of paths) expect(body).toContain(`> - \`${path}\``);
     });
 
     it("GivenNoKeptPath_WhenPublished_ThenThePrHasNoKeptNotice", async () => {
@@ -701,7 +730,7 @@ describe("executor publish job", () => {
       "AGENTS.md",
       "src/payments.ts",
     ]);
-    expect(deniedGlobs(profile)).toContain("**/.github/actions/**");
+    expect(deniedGlobs(profile)).toContain("**/platform/executor/**");
     expect(deniedGlobs(profile)).not.toContain("**/.github/**");
     expect(deniedGlobs(profile)).not.toContain("AGENTS.md");
   });

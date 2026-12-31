@@ -14,9 +14,10 @@ import {
   applyChange,
   json,
   pushRef,
+  repoGrant,
   repoToken,
 } from "./executor-publish-git.mjs";
-import { checkChange, parseRaw, protectedGlobs, toolingFiles } from "./executor-publish-paths.mjs";
+import { fixRefusals, parseRaw, toolingFiles, workflowChanges } from "./executor-publish-paths.mjs";
 
 /** AI-831 (ADR-0293): caps on a fix run's replies to review findings (`FIX_LIMITS`). */
 export const REPLY_LIMITS = { replies: 10, finding: 300, evidence: 1500 };
@@ -121,9 +122,40 @@ async function postAnswers({ env, fetchImpl, token, headSha, body }) {
 }
 
 /**
+ * The files the PR changes (AI-1471): its head against the commit it left the default branch at,
+ * read here from git, never from the agent's job. None when git can't tell, so nothing is lifted.
+ */
+function prFilesOf({ env, git }) {
+  try {
+    const tip = `refs/remotes/origin/${env.DEFAULT_BRANCH}`;
+    const base = git(["merge-base", tip, env.HEAD_SHA]).trim();
+    const names = git(["diff", "--name-only", "-z", "--no-renames", base, env.HEAD_SHA]);
+    return new Set(names.split("\0").filter((f) => f !== ""));
+  } catch {
+    return new Set();
+  }
+}
+
+/**
+ * The fix's push token. A changed workflow file (one its PR already changes) needs workflows
+ * write (ADR-0643); without it GitHub refuses the push, so the fix stops with the page to accept it.
+ */
+async function fixToken({ env, fetchImpl, emit, entries }) {
+  const workflows = workflowChanges(entries).length > 0;
+  const grant = await repoGrant({ env, fetchImpl, emit, workflows });
+  if (workflows && !grant.workflows) {
+    throw new PublishRefused([
+      `the fix changes a workflow file, and the GitHub App hasn't accepted workflows write on this repo: accept it on ${grant.acceptUrl ?? "the App's installation page"}, then run the fix again`,
+    ]);
+  }
+  return grant.token;
+}
+
+/**
  * A fix run's publish (AI-443, ADR-0178). On a build's branch or, since AI-1143 (ADR-0560), a
- * session's PR branch. In the project checkout at the PR head the agent started from, it checks the agent's patch with the same path checks as a build (in a scratch
- * index first; an empty change is refused), applies it, commits it on top of that head and pushes
+ * session's PR branch. In the project checkout at the PR head the agent started from, it checks the agent's patch (`fixRefusals`:
+ * an owner-merge file only when the PR already changes it; in a scratch index first; an empty
+ * change is refused), applies it, commits it on top of that head and pushes
  * it as a fast forward of the PR branch. Never rebases or forces; runs none of the change.
  */
 export async function publishFix({ env, git, fetch: fetchImpl = globalThis.fetch, emit, output }) {
@@ -170,7 +202,8 @@ export async function publishFix({ env, git, fetch: fetchImpl = globalThis.fetch
   } catch {
     owners = "";
   }
-  const refused = checkChange(entries, protectedGlobs(profile, owners));
+  const prFiles = prFilesOf({ env, git });
+  const refused = fixRefusals({ entries, profile, codeowners: owners, prFiles });
   if (refused.length > 0) throw new PublishRefused(refused);
   // Allowed but flagged, as for a build (ADR-0063): the run records them and the gate vetoes them.
   const tooling = toolingFiles(entries);
@@ -191,7 +224,7 @@ export async function publishFix({ env, git, fetch: fetchImpl = globalThis.fetch
     "-m",
     `Agent-Run: ${env.RUN_ID}`,
   ]).trim();
-  const token = await repoToken({ env, fetchImpl, emit });
+  const token = await fixToken({ env, fetchImpl, emit, entries });
   if (replies.length > 0) {
     const body = answersComment({ replies, runId: env.RUN_ID, commit });
     await postAnswers({ env, fetchImpl, token, headSha: env.HEAD_SHA, body });
