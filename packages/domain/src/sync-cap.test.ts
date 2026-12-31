@@ -1,6 +1,7 @@
-import type { Run } from "@andy/contracts";
+import type { Run, Ticket } from "@andy/contracts";
 import { describe, expect, it } from "vitest";
-import { capNeedsAndy, syncsOfPrInLastDay } from "./sync-cap";
+import { stallOf } from "./stalls";
+import { capNeedsAndy, syncsOfPrInLastDay, waitsForSyncCap } from "./sync-cap";
 
 const NOW = new Date("2026-12-31T12:00:00.000Z");
 const sync = (hoursAgo: number, status: Run["status"] = "succeeded") =>
@@ -49,5 +50,57 @@ describe("syncsOfPrInLastDay", () => {
       run({ syncRun: { pullRequest: "u2" } }),
     ];
     expect(syncsOfPrInLastDay(runs, "u1", at(0))).toBe(1);
+  });
+});
+
+// AI-1460: the wait ends on its own, so the stall repair must not flag it or file a fix.
+describe("waitsForSyncCap", () => {
+  const own = (r: Run, buildRunId: string | null) =>
+    ({ ...r, links: {}, syncRun: { pullRequest: "u", buildRunId } }) as unknown as Run;
+  const build = (waiting: string | null) =>
+    ({
+      id: "b1",
+      step: "build",
+      status: "succeeded",
+      links: { pullRequest: "https://github.com/a/b/pull/7" },
+      prSync: { waiting },
+      createdAt: new Date(NOW.getTime() - 30 * 3_600_000).toISOString(),
+      startedAt: null,
+      endedAt: null,
+    }) as unknown as Run;
+  const today = [3, 4, 5].map((h) => sync(h));
+  const both = [...today, ...[25, 26, 27].map((h) => sync(h))];
+
+  it("GivenAnAgentPr_WhenAtTheCap_ThenItWaitsTheFirstDayOnly", () => {
+    const runs = (list: Run[], waiting: string | null = "daily_cap") => [
+      ...list.map((r) => own(r, "b1")),
+      build(waiting),
+    ];
+    expect(waitsForSyncCap(runs(today), NOW)).toBe(true);
+    expect(waitsForSyncCap(runs(today, null), NOW)).toBe(false);
+    expect(waitsForSyncCap(runs(today.slice(1)), NOW)).toBe(false);
+    expect(waitsForSyncCap(runs(both), NOW)).toBe(false);
+  });
+
+  it("GivenASessionPr_WhenAtTheCap_ThenItWaitsTheFirstDayOnly", () => {
+    const runs = (list: Run[]) => list.map((r) => own(r, null));
+    expect(waitsForSyncCap(runs(today), NOW)).toBe(true);
+    expect(waitsForSyncCap(runs(both), NOW)).toBe(false);
+    expect(waitsForSyncCap([], NOW)).toBe(false);
+  });
+
+  it("GivenAPrAtTheCap_WhenTheStallCheckJudgesIt_ThenItIsNoStallUntilTheSecondDay", () => {
+    const ticket = {
+      id: "t1",
+      key: "AI-1",
+      stage: "ready_for_review",
+      updatedAt: "2026-12-30T00:00:00.000Z",
+    } as Ticket;
+    const runs = (list: Run[]) => [
+      ...list.map((r) => ({ ...own(r, "b1"), startedAt: null, endedAt: null })),
+      build("daily_cap"),
+    ];
+    expect(stallOf(ticket, runs(today), NOW)).toBeNull();
+    expect(stallOf(ticket, runs(both), NOW)).toMatchObject({ ticketKey: "AI-1" });
   });
 });

@@ -56,8 +56,13 @@ describe("BumpingAlerts", () => {
     clock = Date.parse("2026-12-31T10:00:00.000Z");
     tracker = new InMemoryWorkTracker(() => new Date(clock));
     await tracker.createProject({ name: "AI", key: "AI", repos: ["acme/app"] });
-    await tracker.updateProject("ai", { buildEnabled: true });
+    await tracker.updateProject("ai", {
+      buildEnabled: true,
+      autoBuild: true,
+      defaultWorker: "agent",
+    });
     ticket = await tracker.createTicket("ai", { title: "Bump js-yaml" }, "system");
+    await tracker.updateTicket("ai", ticket.id, { fields: { upNextRank: "m" } }, "system");
     ledger = new InMemoryDependencyBumpLedger();
     listed = [alert("js-yaml"), alert("undici", { number: 18 })];
     const groupId = groupDependencyAlerts(listed)[0]!.id;
@@ -104,6 +109,24 @@ describe("BumpingAlerts", () => {
     expect(await read()).toContain("js-yaml");
     await tracker.updateProject("ai", { paused: false, buildEnabled: false });
     expect(await read()).toContain("js-yaml");
+  });
+
+  it("GivenNothingBuildsTheBumpOnItsOwn_WhenRead_ThenTheAlertShows", async () => {
+    const set = (fields: object) => tracker.updateTicket("ai", ticket.id, { fields }, "system");
+    await set({ upNextRank: null });
+    expect(await read()).toContain("js-yaml");
+    await set({ upNextRank: "m", overrides: { assignee: "session" } });
+    expect(await read()).toContain("js-yaml");
+    await set({ overrides: {} });
+    expect(await read()).not.toContain("js-yaml");
+    await tracker.updateProject("ai", { autoRefine: false });
+    expect(await read()).toContain("js-yaml");
+    await tracker.updateProject("ai", { autoRefine: true, autoBuild: false });
+    expect(await read()).toContain("js-yaml");
+    // Already being built, it moves whatever the project starts on its own.
+    const stage = { to: "in_progress" as const, forced: true, reason: null };
+    await tracker.updateTicket("ai", ticket.id, { stage }, "system");
+    expect(await read()).not.toContain("js-yaml");
   });
 
   it("GivenTheBumpTakesTooLong_WhenRead_ThenTheAlertShows", async () => {

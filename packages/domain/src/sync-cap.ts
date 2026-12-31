@@ -56,3 +56,26 @@ export function capNeedsAndy(
   });
   return dayBefore.length >= MAX_SYNC_RUNS_PER_PR_PER_DAY;
 }
+
+/**
+ * AI-1460: whether an update from main of the ticket's newest PR waits for the daily cap to reset
+ * and nobody is asked yet: a dated wait that ends on its own, so the stall check leaves it alone.
+ * An agent's PR says so on its build run (`prSync`); a session's PR has no such record, so its
+ * runs are counted.
+ */
+export function waitsForSyncCap(runs: readonly Run[], now: Date): boolean {
+  const build = runs.find((r) => r.step === "build" && !!r.links.pullRequest);
+  if (build) {
+    return (
+      build.prSync?.waiting === "daily_cap" &&
+      syncsInLastDay(runs, build.id, now) >= MAX_SYNC_RUNS_PER_PR_PER_DAY &&
+      !capNeedsAndy(runs, (s) => s.buildRunId === build.id, now)
+    );
+  }
+  const pr = runs.find((r) => r.step === "sync" && r.syncRun)?.syncRun?.pullRequest;
+  return (
+    !!pr &&
+    syncsOfPrInLastDay(runs, pr, now) >= MAX_SYNC_RUNS_PER_PR_PER_DAY &&
+    !capNeedsAndy(runs, (s) => s.pullRequest === pr, now)
+  );
+}

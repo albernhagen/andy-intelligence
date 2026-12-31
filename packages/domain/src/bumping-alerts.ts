@@ -3,15 +3,18 @@ import type {
   DependencyAlerts,
   DependencyBump,
   DependencyBumpLedger,
+  Project,
+  Stage,
   Ticket,
   WorkTracker,
 } from "@andy/contracts";
+import { isDispatchable } from "./worker";
 
 /**
  * Security alerts whose own bump is moving (AI-1460, Andy's pick Dec 31): the platform is fixing
  * them, so Needs-you, its counts and the digest leave them out. Everything else stays: a group
  * shows again when its bump ticket is flagged, closes with the alerts still open, takes over
- * `BUMP_MOVES_MS`, can't start (the project is paused or its builds are off), or no longer fixes every alert in the group. GitHub always lists them all.
+ * `BUMP_MOVES_MS`, won't be built on its own (`isMoving`), or no longer fixes every alert in the group. GitHub always lists them all.
  */
 
 /** How long an open bump may take before its alerts show again. */
@@ -25,9 +28,21 @@ type Reader = { read(projectId?: string): Promise<DependencyAlerts> };
 const fixesNow = (b: DependencyBump, g: DependencyAlertGroup, at: number) =>
   g.fixesAll && b.fixVersion === g.fixVersion && at - Date.parse(b.at) < BUMP_MOVES_MS;
 
-/** Open, and nothing on it waits for Andy. */
-const isMoving = (t: Ticket | null) =>
-  !!t && !t.archived && !t.needsAttention && t.stage !== "done" && t.stage !== "cancelled";
+const WORKED: ReadonlySet<Stage> = new Set(["in_progress", "ready_for_review", "verifying"]);
+
+/**
+ * Whether the platform itself works the ticket: an agent's, not flagged, and already past Ready,
+ * queued, or in a lane the project takes work from on its own (Ready with auto-build on, Up next
+ * with auto-refine too). Ideas, or a ticket Andy or a session builds, waits for a person.
+ */
+function isMoving(t: Ticket, project: Project): boolean {
+  if (t.archived || t.needsAttention || !isDispatchable(t, project)) return false;
+  if (WORKED.has(t.stage) || t.queuedStep !== null) return true;
+  if (!project.autoBuild) return false;
+  return (
+    t.stage === "ready" || (t.stage === "backlog" && t.upNextRank !== null && project.autoRefine)
+  );
+}
 
 export class BumpingAlerts {
   private readonly cache = new Map<string, { at: number; key: string; ids: Set<string> }>();
@@ -87,12 +102,13 @@ export class BumpingAlerts {
     try {
       // Paused or with builds off, no bump moves.
       const project = await this.tracker.getProject(projectId);
-      if (!project?.buildEnabled || project.paused) return new Set();
+      if (!project?.buildEnabled || project.paused) return ids;
       const state = await this.ledger.get(projectId);
       for (const g of groups) {
         const bump = state?.bumps.findLast((b) => b.groupId === g.id);
         if (!bump?.ticketId || !fixesNow(bump, g, at)) continue;
-        if (isMoving(await this.tracker.getTicket(projectId, bump.ticketId))) ids.add(g.id);
+        const ticket = await this.tracker.getTicket(projectId, bump.ticketId);
+        if (ticket && isMoving(ticket, project)) ids.add(g.id);
       }
     } catch (err) {
       console.log(

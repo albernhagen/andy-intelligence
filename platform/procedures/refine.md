@@ -56,7 +56,7 @@ An epic never runs; split it:
 
 Each guess: its question (format below), your default as `assumption`, two ratings:
 
-- `cost` of a wrong guess: `reversible` (cheap to change), `direction`, `scope`, `trust` (access, credentials, security, steering text; not wording or sample data) or `spend`; `facts` when only Andy has the answer (production data, what he saw); recommend an estimate, never a task ("Paste the numbers").
+- `cost` of a wrong guess: `reversible` (cheap to change), `direction`, `scope`, `trust` (access, credentials, security, private data, steering text; not wording or made-up samples) or `spend`; `facts` when only Andy has the answer (production data, what he saw); recommend an estimate, never a task ("Paste the numbers").
 - `confidence` in your default: `sure` or `unsure`.
 
 Sure and `reversible` becomes an assumption; anything else is asked. **The control plane applies this and the caps: rate honestly.**
@@ -68,9 +68,9 @@ Sure and `reversible` becomes an assumption; anything else is asked. **The contr
 Each gap must stand alone:
 
 - `question`: one plain sentence ending in `?`. Every ID with its title; no jargon.
-- `context`: two to four sentences: what it changes, today's behaviour, why now.
+- `context`: 2-4 sentences: what it changes, today's behaviour, why now.
 - `options` (2-5; empty for an open question): each `{label, consequence}`, what it does or costs.
-- `recommendation`: your pick (an option's exact label, if any) and why, in one line.
+- `recommendation`: your pick (an option's exact label, if any) and why, one line.
 
 No `?`, no context, or an option without a consequence fails it.
 

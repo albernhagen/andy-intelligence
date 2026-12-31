@@ -74,7 +74,11 @@ async function setup() {
   });
   await tracker.createProject({ name: "Andy Intelligence", key: "AI", repos: [AI] });
   await tracker.createProject({ name: "Medi", key: "MEDI", repos: [MEDI] });
-  await tracker.updateProject("medi", { buildEnabled: true });
+  await tracker.updateProject("medi", {
+    buildEnabled: true,
+    autoBuild: true,
+    defaultWorker: "agent",
+  });
   host.dependencyAlerts.set(MEDI.toLowerCase(), {
     status: "ok",
     complete: true,

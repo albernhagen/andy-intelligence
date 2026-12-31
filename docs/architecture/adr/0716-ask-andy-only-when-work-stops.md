@@ -16,8 +16,8 @@ Andy (Dec 31): "make sure notifications really need me for all managed projects 
 1. A platform fix blocks all work (ADR-0299) only while three or more open tickets of one project wait on it. With fewer, its ticket is an ordinary row that Autopilot's usual rules and caps apply to. Autopilot never starts one flagged `platform_fix`.
 2. A project is stalled only when nothing started or merged in it for 24 hours.
 3. A cancelled platform fix (ADR-0237) starts its waiting tickets again once in 24 hours when the project auto-builds; otherwise they go back to Andy.
-4. A security alert (ADR-0201) leaves Needs-you while its own bump ticket is moving, for at most 48 hours. It shows whenever that isn't certain.
-5. Refine's cost `trust` (ADR-0663) means access, credentials, security or steering text. Product wording and sample data are not `trust`, so Autopilot may answer them.
+4. A security alert (ADR-0201) leaves Needs-you while its own bump ticket is moving, for at most 48 hours. Moving means the platform builds the ticket on its own; the alert shows whenever that isn't certain.
+5. Refine's cost `trust` (ADR-0663) means access, credentials, security, private data or steering text. Product wording and made-up sample data are not `trust`, so Autopilot may answer them.
 
 ## Consequences
 
