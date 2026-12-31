@@ -12,6 +12,7 @@ const VARS = {
   GCP_TF_APPLY_SA: APPLY,
   GCP_TF_STATE_BUCKET: "app-prod-tfstate",
 };
+const CHOICES = { projectId: "app-prod" };
 const EMAIL = "alerts@app.test";
 const EDITED = Date.parse("2026-12-30T10:00:00Z");
 const ME = { id: 7, login: "andy" };
@@ -19,6 +20,7 @@ const ME = { id: 7, login: "andy" };
 function world({
   answers = ["y"],
   output = VARS,
+  outputError = 'Error: Output "terraform_apply_variables" not found',
   storeReviewer = true,
   git = {},
   interactive = true,
@@ -34,7 +36,7 @@ function world({
     if (method === "PUT") {
       const e = (w.envs[name] ??= { branches: [{ id: 1, name: "release" }] });
       e.custom = body.deployment_branch_policy.custom_branch_policies;
-      e.reviewers = storeReviewer ? body.reviewers.map((r) => r.id) : [];
+      e.reviewers = storeReviewer && !w.dropReviewer ? body.reviewers.map((r) => r.id) : [];
       return ok();
     }
     const e = w.envs[name];
@@ -53,6 +55,10 @@ function world({
   };
   const variable = (method, name, body) => {
     if (method === "GET") return name in w.vars ? ok({ value: w.vars[name] }) : missing;
+    if (method === "DELETE") {
+      delete w.vars[name];
+      return { status: 204, data: null };
+    }
     w.vars[body.name] = body.value;
     return { status: 201, data: null };
   };
@@ -72,7 +78,7 @@ function world({
   };
   const run = (line, opts) => {
     if (line.startsWith("terraform -chdir=infra output"))
-      return output ? { stdout: JSON.stringify(output) } : { status: 1, stderr: "not found" };
+      return output ? { stdout: JSON.stringify(output) } : { status: 1, stderr: outputError };
     if (line.startsWith("gcloud billing accounts get-iam-policy"))
       return { stdout: JSON.stringify({ bindings: w.bindings }) };
     if (line.startsWith("gcloud billing accounts add-iam-policy-binding")) {
@@ -115,7 +121,7 @@ function world({
     modifiedAt: () => w.edited,
   };
   w.text = () => w.out.join("\n");
-  w.go = () => runSteps([GITHUB_APPLY_STEP], { root: ROOT, choices: {} }, w.io);
+  w.go = () => runSteps([GITHUB_APPLY_STEP], { root: ROOT, choices: CHOICES }, w.io);
   return w;
 }
 
@@ -167,10 +173,13 @@ describe("the github-apply step", () => {
     const w = world({ answers: ["y", "y"] });
     await w.go();
     w.edited = Date.parse("2026-12-30T10:59:59.900Z");
-    expect(await GITHUB_APPLY_STEP.check({ root: ROOT, io: w.io, run: w.io.exec })).toBe(true);
+    expect(
+      await GITHUB_APPLY_STEP.check({ root: ROOT, choices: CHOICES, io: w.io, run: w.io.exec }),
+    ).toBe(true);
     w.edited = Date.parse("2026-12-30T12:00:00Z");
     const check = await GITHUB_APPLY_STEP.check({
       root: ROOT,
+      choices: CHOICES,
       io: w.io,
       run: (cmd, args) => w.io.exec(cmd, args),
     });
@@ -182,18 +191,84 @@ describe("the github-apply step", () => {
     expect(w.sent).toContain("prod_budget_usd = 50");
   });
 
-  it("GivenTheReviewerWasRemoved_WhenChecked_ThenNotDone", async () => {
-    const w = world({ answers: ["y", "n"] });
+  it.each([
+    ["Andy says no", { answers: ["y", "n"] }, () => {}],
+    ["a later check stops it", { answers: ["y"] }, (w) => (w.io.env.TF_VAR_x = "1")],
+    ["GitHub drops the rule again", { answers: ["y", "y"] }, (w) => (w.dropReviewer = true)],
+  ])("GivenTheReviewerWasRemoved_When%s_ThenAppliesAreTurnedOff", async (_, opts, change) => {
+    const w = world(opts);
     await w.go();
     w.envs["apply-approval"].reviewers = [];
+    change(w);
     expect(await w.go()).toBe(1);
+    expect(w.vars).not.toHaveProperty("GCP_TF_APPLY_SA");
+    expect(w.text()).toContain("Turned applies off");
+  });
+
+  it("GivenTheReviewerWasRemoved_WhenAndySaysYes_ThenTheRuleAndTheSwitchComeBack", async () => {
+    const w = world({ answers: ["y", "y"] });
+    await w.go();
+    w.envs["apply-approval"].reviewers = [];
+    expect(await w.go()).toBe(0);
+    expect(w.envs["apply-approval"].reviewers).toEqual([ME.id]);
+    expect(w.vars).toEqual(VARS);
+  });
+
+  it("GivenGitHubLosesTheRuleWhileSettingUp_WhenItFails_ThenAppliesAreTurnedOff", async () => {
+    const w = world({ answers: ["y", "y"] });
+    await w.go();
+    w.secrets.apply = "2026-12-30T09:00:00Z";
+    w.dropReviewer = true;
+    expect(await w.go()).toBe(1);
+    expect(w.vars).not.toHaveProperty("GCP_TF_APPLY_SA");
+  });
+
+  it("GivenOnlyTheSecretIsOld_WhenAndySaysNo_ThenAppliesStayOn", async () => {
+    const w = world({ answers: ["y", "n"] });
+    await w.go();
+    w.secrets.apply = "2026-12-30T09:00:00Z";
+    expect(await w.go()).toBe(1);
+    expect(w.vars).toEqual(VARS);
+    expect(w.text()).toContain("GitHub applies are still on for o/app");
+    expect(w.text()).toContain("gh variable delete GCP_TF_APPLY_SA --repo o/app");
   });
 
   it.each([
-    ["no", { answers: ["n"] }, "nothing was changed"],
-    ["Enter", { answers: [""] }, "nothing was changed"],
+    ["AStrayInput", (w) => (w.io.env.TF_VAR_x = "1")],
+    ["NoTerminal", (w) => (w.io.interactive = false)],
+  ])("GivenAppliesAreOn_When%sStopsTheStep_ThenItSaysTheyAreStillOn", async (_, change) => {
+    const w = world();
+    await w.go();
+    w.secrets.apply = "2026-12-30T09:00:00Z";
+    change(w);
+    expect(await w.go()).toBe(1);
+    expect(w.text()).toContain("GitHub applies are still on for o/app");
+  });
+
+  it.each([
+    ["AnotherProjectsAccount", { GCP_TF_APPLY_SA: "app-tf-apply@evil.iam.gserviceaccount.com" }],
+    ["AnotherServicesAccount", { GCP_TF_APPLY_SA: APPLY.replace("app-", "other-") }],
+    ["AnAccountOfAnotherKind", { GCP_TF_CHECK_SA: "owner@app-prod.iam.gserviceaccount.com" }],
+    ["ControlCharacters", { GCP_TF_APPLY_SA: `x\u001b[8m${APPLY}` }],
+    ["AnotherBucket", { GCP_TF_STATE_BUCKET: "evil-tfstate" }],
+  ])("GivenTheOutputNames%s_WhenRun_ThenStopsAndGrantsNothing", async (_, change) => {
+    const w = world({ output: { ...VARS, ...change } });
+    expect(await w.go()).toBe(1);
+    expect(w.text()).toContain("doesn't name app-prod's own");
+    expect(w.text()).not.toContain("\u001b");
+    expect(w.writes).toEqual([]);
+  });
+
+  it.each([
+    ["no", { answers: ["n"] }, "nothing was set up"],
+    ["Enter", { answers: [""] }, "nothing was set up"],
     ["no terminal", { interactive: false }, "needs a terminal"],
     ["a root without the output", { output: null }, "Add terraform_apply to the prod module"],
+    [
+      "Terraform's state unreadable",
+      { output: null, outputError: "Error: storage: 403 for app-prod-tfstate" },
+      "403 for app-prod-tfstate",
+    ],
     [
       "a root whose identities are null",
       { output: { ...VARS, GCP_TF_APPLY_SA: null } },
@@ -237,6 +312,7 @@ describe("the github-apply step", () => {
     const w = world(opts);
     expect(await w.go()).toBe(1);
     expect(w.text()).toContain(reason);
+    expect(w.text()).not.toContain("still on");
     expect(w.writes).toEqual([]);
   });
 

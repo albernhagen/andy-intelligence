@@ -52,9 +52,11 @@ export function ensureEnvironments(api, repo, reviewerId, io) {
   }
 }
 
-/** Throws unless the environment is main-only and, for approval, has the one reviewer. */
-export function verifyEnvironment(api, repo, env, reviewerId) {
-  const data = must(api("GET", envPath(repo, env)), `read environment ${env}`);
+/** Whether the environment is main-only and, for approval, has the one reviewer. Throws when unreadable. */
+export function environmentIsRight(api, repo, env, reviewerId) {
+  const got = api("GET", envPath(repo, env));
+  if (got.status === 404) return false;
+  const data = must(got, `read environment ${env}`);
   const branches = (
     must(api("GET", `${envPath(repo, env)}/deployment-branch-policies`), `read ${env} branches`)
       .branch_policies ?? []
@@ -64,9 +66,14 @@ export function verifyEnvironment(api, repo, env, reviewerId) {
     .filter((r) => r.type === "required_reviewers")
     .flatMap((r) => (r.reviewers ?? []).map((x) => x.reviewer?.id));
   const wantIds = env === APPROVAL_ENV ? [reviewerId] : [];
-  if (!custom || branches.join(",") !== "main" || ids.join(",") !== wantIds.join(","))
+  return custom && branches.join(",") === "main" && ids.join(",") === wantIds.join(",");
+}
+
+/** Throws unless `environmentIsRight`. */
+export function verifyEnvironment(api, repo, env, reviewerId) {
+  if (!environmentIsRight(api, repo, env, reviewerId))
     throw new Error(
-      `GitHub didn't store environment ${env} as main only${wantIds.length ? " with your approval" : ""}. Nothing was applied.`,
+      `GitHub didn't store environment ${env} as main only${env === APPROVAL_ENV ? " with your approval" : ""}. Nothing was applied.`,
     );
 }
 

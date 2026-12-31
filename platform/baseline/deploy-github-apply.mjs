@@ -10,12 +10,13 @@ import {
   AUTO_ENV,
   BILLING_GRANTS,
   ensureEnvironments,
+  environmentIsRight,
   must,
   setVariable,
   verifyEnvironment,
 } from "./apply-environments.mjs";
 import { isCloudRun } from "./deploy-cloud-run.mjs";
-import { INFRA, TFVARS, tfvarsValues } from "./deploy-terraform.mjs";
+import { INFRA, stateBucket, TFVARS, tfvarsValues } from "./deploy-terraform.mjs";
 
 /** The secret terraform-apply.yml reads infra/'s terraform.tfvars from. */
 export const TFVARS_SECRET = "TFVARS_INFRA";
@@ -24,15 +25,17 @@ const LOCK = `${INFRA}/.terraform.lock.hcl`;
 const RUNBOOK =
   "https://github.com/albernhagen/andy-intelligence/blob/main/docs/runbooks/project-env.md";
 /** The switch: the workflow does nothing until the last of these is set. */
-const VARIABLES = ["GCP_TF_CHECK_SA", "GCP_TF_STATE_BUCKET", "GCP_TF_APPLY_SA"];
+const SWITCH = "GCP_TF_APPLY_SA";
+const VARIABLES = ["GCP_TF_CHECK_SA", "GCP_TF_STATE_BUCKET", SWITCH];
 const ENVIRONMENTS = [AUTO_ENV, APPROVAL_ENV];
+const NO_IDENTITIES = `this project's Terraform doesn't make the identities GitHub applies with. Add terraform_apply to the prod module and the terraform_apply_variables output, as in "Applies from GitHub" (${RUNBOOK}), apply, then run deploy again.`;
 
 const tail = (r) => (r.stderr || r.stdout).trim().split("\n").slice(-5).join("\n  ");
 /** Terraform loads these by itself, but GitHub only gets terraform.tfvars. */
 const AUTO_TFVARS = [`:(glob)${INFRA}/*.auto.tfvars`, `:(glob)${INFRA}/*.auto.tfvars.json`];
 const tfvarsFile = (ctx) => path.join(ctx.root, INFRA, TFVARS);
 
-/** The workflow's variables from the root's output; null when the root doesn't make them. */
+/** The workflow's variables from the root's output, or why there are none to use. */
 function applyVariables(ctx) {
   const r = ctx.run("terraform", [
     `-chdir=${INFRA}`,
@@ -40,13 +43,44 @@ function applyVariables(ctx) {
     "-json",
     "terraform_apply_variables",
   ]);
-  if (r.status !== 0) return null;
+  if (r.status !== 0)
+    return {
+      problem: /Output "[^"]*" not found/.test(r.stderr)
+        ? NO_IDENTITIES
+        : `couldn't read Terraform's outputs:\n  ${tail(r)}`,
+    };
+  let vars;
   try {
-    const out = JSON.parse(r.stdout);
-    return VARIABLES.every((n) => typeof out?.[n] === "string" && out[n]) ? out : null;
+    vars = JSON.parse(r.stdout);
   } catch {
-    return null;
+    return { problem: "couldn't read Terraform's outputs: terraform printed something else." };
   }
+  if (!VARIABLES.every((n) => typeof vars?.[n] === "string" && vars[n]))
+    return { problem: NO_IDENTITIES };
+  const problem = identityProblem(ctx, vars);
+  return problem ? { problem } : { vars };
+}
+
+/**
+ * Why those variables can't be used, or null. The output comes from the managed repo, and its
+ * identities get roles on the whole billing account, so each must be this project's own.
+ */
+function identityProblem({ choices }, vars) {
+  const project = choices.projectId;
+  const service = (name, kind) => {
+    const end = `-tf-${kind}@${project}.iam.gserviceaccount.com`;
+    const id = vars[name].endsWith(end) ? vars[name].slice(0, -end.length) : "";
+    return /^[a-z][a-z0-9-]*$/.test(id) ? id : null;
+  };
+  const checks = service("GCP_TF_CHECK_SA", "check");
+  const own =
+    project &&
+    checks &&
+    checks === service(SWITCH, "apply") &&
+    vars.GCP_TF_STATE_BUCKET === stateBucket(project);
+  return own
+    ? null
+    : `Terraform's terraform_apply_variables output doesn't name ${project}'s own <service>-tf-check and <service>-tf-apply accounts and state bucket, so no access was given. Check ${INFRA}/outputs.tf, then run deploy again.`;
 }
 
 /** The repo and billing account terraform.tfvars names: the ones Terraform just used. */
@@ -102,13 +136,10 @@ function remaining(ctx, vars) {
       problems.push(`environment ${env} is missing`);
       continue;
     }
-    try {
-      verifyEnvironment(ctx.io.api, repo, env, me.id);
-    } catch {
+    if (!environmentIsRight(ctx.io.api, repo, env, me.id))
       problems.push(
         `environment ${env} isn't main only${env === APPROVAL_ENV ? " with your approval" : ""}`,
       );
-    }
     const secret = secretProblem(ctx, repo, env);
     if (secret) problems.push(secret);
   }
@@ -151,6 +182,25 @@ function mainProblem(ctx) {
   return null;
 }
 
+/**
+ * Whether GitHub applies are on. Turns them off first when an environment lost its rules: plans
+ * that should wait for Andy would apply by themselves. Called before anything that can stop the
+ * step, and after a failure.
+ */
+function appliesAreOn(ctx, repo, me) {
+  const { api, log } = ctx.io;
+  const path = `repos/${repo}/actions/variables/${SWITCH}`;
+  const on = api("GET", path);
+  if (on.status === 404) return false;
+  must(on, `read variable ${SWITCH}`);
+  if (ENVIRONMENTS.every((env) => environmentIsRight(api, repo, env, me.id))) return true;
+  must(api("DELETE", path), `delete ${SWITCH}, so GitHub can still apply without your approval`);
+  log(
+    `${repo}: an apply environment lost its rules, so GitHub could apply without your approval. Turned applies off (deleted ${SWITCH}) until this step sets them up again.`,
+  );
+  return false;
+}
+
 /** Sets everything up, the switch last. Throws at the first thing that fails. */
 function setUp(ctx, vars, { repo, billing }, me) {
   const { io } = ctx;
@@ -184,7 +234,30 @@ function setUp(ctx, vars, { repo, billing }, me) {
   for (const name of VARIABLES) setVariable(io.api, repo, name, vars[name], io);
 }
 
-const NO_IDENTITIES = `this project's Terraform doesn't make the identities GitHub applies with. Add terraform_apply to the prod module and the terraform_apply_variables output, as in "Applies from GitHub" (${RUNBOOK}), apply, then run deploy again.`;
+/** Asks, then sets everything up. Why it stopped, or undefined. */
+async function askAndSetUp(ctx, to, me) {
+  const { io } = ctx;
+  const { vars, problem } = applyVariables(ctx);
+  const notReady = problem ?? strayInputs(ctx) ?? mainProblem(ctx);
+  if (notReady) return notReady;
+  if (!io.interactive) return "needs a terminal to ask you first; run deploy in one.";
+  io.log(
+    [
+      `\nThis lets GitHub apply ${INFRA}/ for ${to.repo} after each merge to main. It sets:`,
+      `- environments ${AUTO_ENV} (main only) and ${APPROVAL_ENV} (main only, waits for ${me.login})`,
+      `- secret ${TFVARS_SECRET} in both, from your ${INFRA}/${TFVARS} (never shown)`,
+      ...grants(vars).map((g) => `- ${g.role} on the billing account for ${g.member}`),
+      `- variables ${VARIABLES.join(", ")}, last: they turn it on`,
+    ].join("\n"),
+  );
+  if (!/^y(es)?$/i.test((await io.ask("Go ahead? [y/N] ")).trim()))
+    return "you said no, so nothing was set up. Every other step is done; run deploy again to set it up.";
+  try {
+    setUp(ctx, vars, to, me);
+  } catch (e) {
+    return e.message;
+  }
+}
 
 /** Turns on Terraform applies from GitHub for a cloud-run project, after asking. */
 export const GITHUB_APPLY_STEP = {
@@ -192,8 +265,8 @@ export const GITHUB_APPLY_STEP = {
   title: "Apply later Terraform changes from GitHub",
   check(ctx) {
     if (!isCloudRun(ctx.io, ctx.root)) return true;
-    const vars = applyVariables(ctx);
-    if (!vars) return NO_IDENTITIES;
+    const { vars, problem } = applyVariables(ctx);
+    if (problem) return problem;
     try {
       const problems = remaining(ctx, vars);
       return problems.length === 0 || problems.join("; ");
@@ -203,27 +276,18 @@ export const GITHUB_APPLY_STEP = {
   },
   async action(ctx) {
     const { io } = ctx;
-    const vars = applyVariables(ctx);
-    if (!vars) return NO_IDENTITIES;
-    const notReady = strayInputs(ctx) ?? mainProblem(ctx);
-    if (notReady) return notReady;
-    if (!io.interactive) return "needs a terminal to ask you first; run deploy in one.";
     try {
       const to = targets(ctx);
       const me = must(io.api("GET", "user"), "read your GitHub user");
-      io.log(
-        [
-          `\nThis lets GitHub apply ${INFRA}/ for ${to.repo} after each merge to main. It sets:`,
-          `- environments ${AUTO_ENV} (main only) and ${APPROVAL_ENV} (main only, waits for ${me.login})`,
-          `- secret ${TFVARS_SECRET} in both, from your ${INFRA}/${TFVARS} (never shown)`,
-          ...grants(vars).map((g) => `- ${g.role} on the billing account for ${g.member}`),
-          `- variables ${VARIABLES.join(", ")}, last: they turn it on`,
-        ].join("\n"),
-      );
-      if (!/^y(es)?$/i.test((await io.ask("Go ahead? [y/N] ")).trim()))
-        return "nothing was changed. Every other step is done; run deploy again when you want GitHub to apply later changes.";
-      setUp(ctx, vars, to, me);
-      io.log(`Runs show at https://github.com/${to.repo}/actions/workflows/terraform-apply.yml`);
+      appliesAreOn(ctx, to.repo, me);
+      const stopped = await askAndSetUp(ctx, to, me);
+      if (!stopped) {
+        io.log(`Runs show at https://github.com/${to.repo}/actions/workflows/terraform-apply.yml`);
+        return;
+      }
+      return appliesAreOn(ctx, to.repo, me)
+        ? `${stopped}\n  GitHub applies are still on for ${to.repo}, with the setup from an earlier run: the next merge that changes ${INFRA}/ applies with it. To turn them off: gh variable delete ${SWITCH} --repo ${to.repo}`
+        : stopped;
     } catch (e) {
       return e.message;
     }
