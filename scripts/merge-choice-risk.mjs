@@ -72,8 +72,8 @@ export function mergeChoiceText(mode) {
     : `Merge mode: ${m.name}. Andy reads every PR before it merges, so the platform must merge none on its own. That file raises only that a session holding his GitHub sign-in could merge directly; count it in open_high_or_critical. ${file}\n`;
 }
 
-function main([command, repo]) {
-  const mode = process.env.MERGE_MODE;
+/** Runs one command; returns the exit code. */
+export function main([command, repo], mode) {
   if (command === "explain") {
     process.stdout.write(mergeChoiceText(mode));
     return 0;
@@ -94,4 +94,6 @@ function main([command, repo]) {
   return 2;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) process.exit(main(process.argv.slice(2)));
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  process.exit(main(process.argv.slice(2), process.env.MERGE_MODE));
+}

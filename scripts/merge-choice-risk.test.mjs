@@ -3,10 +3,11 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   MERGE_CHOICE_FILE,
   MERGE_CHOICE_RISK,
+  main,
   mergeChoiceRisk,
   mergeChoiceText,
 } from "./merge-choice-risk.mjs";
@@ -50,8 +51,32 @@ describe("mergeChoiceRisk (AI-1466)", () => {
     }
     expect(mergeChoiceText("manual")).toContain("must merge none on its own");
   });
+});
+
+describe("the merge-choice-risk command (AI-1466)", () => {
+  afterEach(() => vi.restoreAllMocks());
+  const quiet = (stream) => vi.spyOn(stream, "write").mockReturnValue(true);
+
+  it("GivenExplain_WhenRun_ThenPrintsTheAgentsText", () => {
+    const out = quiet(process.stdout);
+    expect(main(["explain"], "manual")).toBe(0);
+    expect(out).toHaveBeenCalledWith(mergeChoiceText("manual"));
+  });
+
+  it("GivenARepo_WhenWritten_ThenOnlyAKnownModeChangesTheFile", () => {
+    quiet(process.stdout);
+    const repo = mkdtempSync(join(tmpdir(), "merge-choice-"));
+    const read = () => readFileSync(join(repo, MERGE_CHOICE_FILE), "utf8");
+    expect(main(["write", repo], "all-clean")).toBe(0);
+    expect(read()).toBe(mergeChoiceRisk("all-clean"));
+    expect(main(["write", repo], "")).toBe(0);
+    expect(read()).toBe(mergeChoiceRisk("all-clean"));
+  });
 
   it("GivenABadCommand_WhenRun_ThenUsageAndExitTwo", () => {
+    const err = quiet(process.stderr);
+    expect(main(["write"], "manual")).toBe(2);
+    expect(err).toHaveBeenCalledWith(expect.stringContaining("usage:"));
     expect(spawnSync("node", [SCRIPT, "write"]).status).toBe(2);
   });
 });
