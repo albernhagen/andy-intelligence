@@ -314,9 +314,13 @@ const applyStep = {
   },
   async action(ctx) {
     const { io } = ctx;
+    // Terraform opens the plan itself, so io's checks don't see it: check before it is written
+    // and again before it is applied, as a pull while Andy reads the plan can replace it.
+    const checkPlan = () => io.checkLocal(path.join(ctx.cwd, PLAN_FILE));
     try {
       const failed = init(ctx);
       if (failed) return failed;
+      checkPlan();
       const plan = ctx.run("terraform", ["plan", "-input=false", "-no-color", `-out=${PLAN_FILE}`]);
       if (plan.status !== 0) return `terraform plan failed:\n  ${terraformErrors(plan)}`;
       const shown = ctx.run("terraform", ["show", "-json", PLAN_FILE]);
@@ -341,6 +345,7 @@ const applyStep = {
       if (!io.interactive) return "no terminal to approve the plan; run deploy in a terminal.";
       const answer = await io.ask("Apply this plan? Type yes to apply: ");
       if (answer.trim() !== "yes") return "plan not approved; nothing was applied.";
+      checkPlan();
       // Live: a first apply takes minutes, and a silent terminal invites a Ctrl-C mid-apply.
       const applied = ctx.run("terraform", ["apply", "-input=false", "-no-color", PLAN_FILE], {
         live: true,

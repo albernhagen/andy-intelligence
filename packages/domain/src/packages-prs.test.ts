@@ -8,6 +8,11 @@ import {
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AppPrTickets } from "./app-pr-tickets";
+import { BuildDispatcher } from "./build-dispatch";
+import { routineChoice, routineContext } from "./autopilot-routine";
+import { DomainError } from "./errors";
+import { adviceLine, needsYouAction, needsYouAdvice } from "./needs-you-reason";
+import { MAX_BUILD_RUNS_PER_TICKET } from "./builds";
 import { PackagesPrs } from "./packages-prs";
 import { RunService } from "./runs";
 import { WorkflowExecutor, buildOutput } from "./test-executor";
@@ -47,13 +52,15 @@ describe("a build that needs packages (AI-1435)", () => {
   let service: RunService;
   let packages: PackagesPrs;
   let projectId: string;
+  let clock: Date;
 
   beforeEach(async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
     tracker = new InMemoryWorkTracker(() => NOW);
     host = new InMemoryCodeHost([REPO]);
     host.files.set("package.json", manifest({}));
-    runs = new InMemoryRunStore(() => NOW);
+    clock = NOW;
+    runs = new InMemoryRunStore(() => clock);
     service = new RunService(tracker, runs, new WorkflowExecutor(host), () => NOW);
     projectId = (await tracker.createProject({ name: "AI", key: "AI", repos: [REPO.fullName] })).id;
     await tracker.updateProject(projectId, { buildEnabled: true });
@@ -109,6 +116,33 @@ describe("a build that needs packages (AI-1435)", () => {
     });
   const now = async (t: Ticket) => (await tracker.getTicket(projectId, t.id))!;
   const builds = (t: Ticket) => runs.listForTicket(projectId, t.id, "build");
+  /** `n` build tasks of the ticket that ended an hour ago, with or without a packages PR. */
+  const earlier = async (run: Run, n: number, packagesPr: boolean) => {
+    clock = new Date(NOW.getTime() - 3_600_000);
+    for (let i = 0; i < n; i++) {
+      const old = await runs.create({
+        projectId,
+        ticketId: run.ticketId,
+        step: "build",
+        route: run.route,
+        tier: run.tier,
+        deadline: null,
+      });
+      const pullRequest = { number: 90 + i, url: REPO.url, ticket: "AI-9", packages: [] };
+      await runs.update(
+        old.id,
+        {
+          status: "failed",
+          executor: run.executor,
+          ...(packagesPr
+            ? { packagesRequest: { at: clock.toISOString(), pullRequest, note: null } }
+            : {}),
+        },
+        ["queued"],
+      );
+    }
+    clock = NOW;
+  };
   const waiting = async () => {
     const { ticket, run } = await started();
     expect(await service.requestPackages(run.id, run.executor!, request)).toBe(true);
@@ -162,6 +196,41 @@ describe("a build that needs packages (AI-1435)", () => {
     expect(await now(ticket)).toMatchObject({ stage: "in_progress", needsAttention: false });
   });
 
+  it("GivenEarlierBuildsStoppedForPackages_WhenThePrMerges_ThenTheBuildStillStartsAgain", async () => {
+    const { ticket, run, owner, pr } = await waiting();
+    await earlier(run, 2, true);
+    await earlier(run, 1, false);
+    await packages.settled(await end(owner, "done"), pr.number, "merged");
+    expect(await builds(ticket)).toHaveLength(5);
+    expect(await now(ticket)).toMatchObject({ stage: "in_progress", needsAttention: false });
+  });
+
+  it("GivenAutoBuild_WhenTheDispatcherSeesTheMergeFirst_ThenPackageStopsDoNotCount", async () => {
+    await tracker.updateProject(projectId, { autoBuild: true });
+    const { ticket, run, owner } = await waiting();
+    await earlier(run, MAX_BUILD_RUNS_PER_TICKET - 1, false);
+    await end(owner, "done");
+    await new BuildDispatcher(tracker, runs, service, () => NOW).next(projectId);
+    expect(await builds(ticket)).toHaveLength(MAX_BUILD_RUNS_PER_TICKET + 1);
+    expect(await now(ticket)).toMatchObject({ stage: "in_progress", needsAttention: false });
+  });
+
+  it("GivenTheBuildLimitReached_WhenThePrMerges_ThenTheRowNamesTheLimit", async () => {
+    const { ticket, run, owner, pr } = await waiting();
+    await earlier(run, MAX_BUILD_RUNS_PER_TICKET, false);
+    await packages.settled(await end(owner, "done"), pr.number, "merged");
+    expect(await builds(ticket)).toHaveLength(MAX_BUILD_RUNS_PER_TICKET + 1);
+    const flagged = await now(ticket);
+    expect(flagged).toMatchObject({
+      needsAttention: true,
+      needsYouReason: { cause: "build_cap" },
+    });
+    const advice = needsYouAdvice(flagged)!;
+    expect(adviceLine(advice)).toBe("The ticket reached its build limit");
+    expect(`${advice.reason} ${advice.nextStep}`).not.toContain("GitHub refused");
+    expect(advice.reason).toContain(`${MAX_BUILD_RUNS_PER_TICKET} per ticket`);
+  });
+
   it("GivenThePrMergedBeforeTheReport_WhenTheBuildReports_ThenItStartsAgain", async () => {
     const { ticket, run } = await started();
     await service.requestPackages(run.id, run.executor!, request);
@@ -198,7 +267,26 @@ describe("a build that needs packages (AI-1435)", () => {
     await packages.settled(await end(owner, "done"), pr.number, "merged");
     expect(await now(ticket)).toMatchObject({
       needsAttention: true,
-      needsYouReason: { cause: "start_failed" },
+      needsYouReason: { cause: "start_failed", start: { refusedBy: "builds_off" } },
+    });
+  });
+
+  it.each([
+    ["AStoreError", new Error("14 UNAVAILABLE")],
+    ["AnErrorCodeWithNoRule", new DomainError("run_finished", "the task already ended")],
+  ])("GivenTheRestartHits%s_WhenThePrMerges_ThenItCanBeStartedAgain", async (_, err) => {
+    const { ticket, owner, pr } = await waiting();
+    vi.spyOn(service, "resumeBuild").mockRejectedValue(err);
+    await packages.settled(await end(owner, "done"), pr.number, "merged");
+    const flagged = await now(ticket);
+    const advice = needsYouAdvice(flagged)!;
+    expect(needsYouAction(advice, null)).toMatchObject({ kind: "start", step: "build" });
+    expect(advice.reason).toContain(err.message);
+    const inTwoHours = new Date(NOW.getTime() + 2 * 3_600_000);
+    expect(routineChoice(flagged, routineContext(null, inTwoHours))).toMatchObject({
+      act: true,
+      kind: "retry_start",
+      step: "build",
     });
   });
 

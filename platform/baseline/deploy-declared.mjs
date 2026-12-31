@@ -318,8 +318,10 @@ function cloudflareZoneStep(s) {
 
 /** The hand steps Andy has said are done, from the gitignored done file. */
 function doneSteps(io, root) {
+  // Read outside the try: a file the deploy won't touch (deploy.mjs) must stop it, not read as empty.
+  const text = io.readFile(path.join(root, DONE_FILE)) ?? "[]";
   try {
-    const list = JSON.parse(io.readFile(path.join(root, DONE_FILE)) ?? "[]");
+    const list = JSON.parse(text);
     return Array.isArray(list) ? list.filter((id) => typeof id === "string") : [];
   } catch {
     return [];
