@@ -41,6 +41,10 @@ const pr = (number: number, title: string): FakePullRequest => ({
   commits: { items: [{ sha: SHA, author: "agent" }], complete: true },
 });
 
+const httpError = (status: number, headers: Record<string, string> = {}) =>
+  Object.assign(new Error(`HTTP ${status}`), { status, response: { headers } });
+const LIMIT_HEADERS = { "x-ratelimit-remaining": "0", "x-ratelimit-reset": "4102444800" };
+
 describe("liveCheckReader", () => {
   let tracker: InMemoryWorkTracker;
   let runs: InMemoryRunStore;
@@ -94,6 +98,7 @@ describe("liveCheckReader", () => {
     await tracker.linkPullRequest(ai.id, source.id, link, "system");
     await tracker.addComment(ai.id, source.id, "The fix task pushed", "system");
     await tracker.addComment(ai.id, source.id, "a person's private words", "user:abc");
+    await tracker.addComment(ai.id, source.id, "I pushed fffffff", "agent:gone");
     for (let i = 0; i < 5; i += 1) await task(ai.id, source.id);
 
     const { items, gaps } = await read(ai, "", [{ kind: "ticket", project: "AI", id: source.key }]);
@@ -103,7 +108,11 @@ describe("liveCheckReader", () => {
       `Ticket ${source.key}`,
       "AI PR #7",
       ...Array(3).fill("AI agent task"),
+      `Ticket ${source.key}: what agents said`,
     ]);
+    // What an agent said is only in the item marked as a claim.
+    expect(items.filter((i) => i.text.includes("fffffff")).map((i) => i.claim)).toEqual([true]);
+    expect(JSON.parse(items[0]!.text).cut).toEqual(["agent tasks"]);
     const all = JSON.stringify(items);
     expect(all).toContain("The fix task pushed");
     expect(all).toContain(SHA);
@@ -139,7 +148,7 @@ describe("liveCheckReader", () => {
 
   it("GivenARepoWhoseVisibilityIsUnknown_WhenRead_ThenItCountsAsPrivate", async () => {
     vi.spyOn(host, "getRepo").mockImplementation(async (name) => {
-      if (name === "acme/medi") throw new Error("503");
+      if (name === "acme/medi") throw httpError(403);
       return repo(name, false);
     });
     expect((await read(ai, "Look at MEDI-1", [pullRequest("MEDI")])).items).toEqual([]);
@@ -170,9 +179,129 @@ describe("liveCheckReader", () => {
     expect(gaps[0]!.text).toContain("not found");
   });
 
+  it("GivenLongCommentsAndMoves_WhenRead_ThenTheNewestStayAndTheCutIsSaidFirst", async () => {
+    const source = await tracker.createTicket(ai.id, { title: "The fix" }, "andy");
+    for (let i = 0; i < 10; i += 1) {
+      const text = i === 9 ? "the push was refused" : `${i} ${'"'.repeat(2_000)}`;
+      await tracker.addComment(ai.id, source.id, text, "system");
+    }
+    const { items } = await read(ai, "", [{ kind: "ticket", project: "AI", id: source.key }]);
+    const { text } = items[0]!;
+    expect(text.length).toBeLessThanOrEqual(LIVE_CHECK_LIMITS.itemChars);
+    const about = JSON.parse(text);
+    expect(Object.keys(about)[0]).toBe("cut");
+    expect(about.cut).toEqual(["comments"]);
+    expect(about.comments.at(-1).text).toBe("the push was refused");
+    expect(about.comments[0].text).toContain("(cut)");
+  });
+
+  it("GivenManyCommitsAndChecks_WhenRead_ThenTheNewestCommitAndTheFailedCheckStay", async () => {
+    const big = pr(7, "Fix it");
+    const sha = (i: number) => i.toString(16).padStart(40, "0");
+    big.commits = {
+      items: Array.from({ length: 60 }, (_, i) => ({ sha: sha(i), author: "a".repeat(80) })),
+      complete: true,
+    };
+    big.checks = {
+      items: Array.from({ length: 60 }, (_, i) => ({
+        name: `${i} ${"n".repeat(80)}`,
+        status: "completed" as const,
+        conclusion: i === 0 ? ("failure" as const) : ("success" as const),
+        sourceId: null,
+      })),
+      complete: true,
+    };
+    host.pullRequests.set(7, big);
+    const { items } = await read(ai, "", [pullRequest("AI")]);
+    expect(items[0]!.text.length).toBeLessThanOrEqual(LIVE_CHECK_LIMITS.itemChars);
+    const about = JSON.parse(items[0]!.text);
+    expect(about.cut).toEqual(["commits", "checks"]);
+    expect(about.commits.at(-1).sha).toBe(sha(59));
+    expect(about.checks.at(-1)).toMatchObject({ conclusion: "failure" });
+  });
+
+  describe("an agent task's log", () => {
+    const executor = (externalId: string) => ({
+      kind: "github-actions" as const,
+      repo: "acme/app",
+      externalId,
+      ref: "main",
+    });
+    const ended = async (ticketId: string, id: string, status: "succeeded" | "failed") => {
+      const run = await task(ai.id, ticketId);
+      await runs.update(run.id, { executor: executor(id), status, summary: `Pushed by ${id}` }, [
+        "queued",
+      ]);
+      return run;
+    };
+
+    it("GivenATicketRead_WhenItsTaskSucceeded_ThenItsAgentJobsLogComesAndItsSummaryIsAClaim", async () => {
+      const source = await tracker.createTicket(ai.id, { title: "The fix" }, "andy");
+      const run = await ended(source.id, "55", "succeeded");
+      host.runLogs.logs.set("55", "the report job");
+      host.runLogs.logs.set("55/agent", "remote: push refused");
+      const { items } = await read(ai, "", [{ kind: "ticket", project: "AI", id: source.key }]);
+      const name = `AI agent task ${run.id}`;
+      expect(items.map((i) => i.source)).toEqual([
+        `Ticket ${source.key}`,
+        name,
+        `${name}: end of its \`agent\` job's log`,
+        `${name}: what its agent said`,
+      ]);
+      expect(items[2]!.text).toBe("remote: push refused");
+      expect(items[1]!.text).not.toContain("Pushed by 55");
+      expect(items[3]).toMatchObject({ claim: true });
+    });
+
+    it("GivenAFailedTask_WhenRead_ThenTheFailedJobsLogComesToo", async () => {
+      const source = await tracker.createTicket(ai.id, { title: "The fix" }, "andy");
+      const run = await ended(source.id, "56", "failed");
+      host.runLogs.logs.set("56", "publish: refused");
+      host.runLogs.logs.set("56/agent", "all fine");
+      const { items } = await read(ai, "", [{ kind: "agent_task", project: "AI", id: run.id }]);
+      expect(items.slice(1, 3).map((i) => i.text)).toEqual(["all fine", "publish: refused"]);
+    });
+
+    it("GivenMoreLogsThanThePromptHolds_WhenRead_ThenTheRestAreNamedAndNotFetched", async () => {
+      const reads: LiveCheckRead[] = [];
+      for (let t = 0; t < 3; t += 1) {
+        const source = await tracker.createTicket(ai.id, { title: "The fix" }, "andy");
+        for (let i = 0; i < 3; i += 1) await ended(source.id, `${t}${i}`, "succeeded");
+        reads.push({ kind: "ticket", project: "AI", id: source.key });
+      }
+      const { gaps } = await read(ai, "", reads);
+      expect(host.runLogs.reads).toHaveLength(7);
+      expect(gaps.filter((g) => g.text.includes("its log wasn't read"))).toHaveLength(2);
+    });
+  });
+
+  it.each([
+    ["an outage", httpError(503)],
+    ["its limit", httpError(403, LIMIT_HEADERS)],
+  ])("GivenGitHubFailsFor %s_WhenRead_ThenItThrowsAndNamesNoGap", async (_, err) => {
+    const source = await tracker.createTicket(ai.id, { title: "The fix" }, "andy");
+    const link = { number: 7, url: "https://github.com/acme/app/pull/7", state: "open" as const };
+    await tracker.linkPullRequest(ai.id, source.id, link, "system");
+    const failing = vi.spyOn(host, "getPullRequest").mockRejectedValue(err);
+    await expect(read(ai, "", [pullRequest("AI")])).rejects.toBe(err);
+    const viaTicket: LiveCheckRead = { kind: "ticket", project: "AI", id: source.key };
+    await expect(read(ai, "", [viaTicket])).rejects.toBe(err);
+    failing.mockRestore();
+    vi.spyOn(host, "getRepo").mockRejectedValue(err);
+    await expect(read(ai, "", [pullRequest("AI")])).rejects.toBe(err);
+  });
+
+  it("GivenItsOwnReposVisibilityIsUnknown_WhenRead_ThenTheGapDoesNotSendTheCheckToItsOwnProject", async () => {
+    vi.spyOn(host, "getRepo").mockResolvedValue(null);
+    const { items, gaps } = await read(ai, "", [pullRequest("AI")]);
+    expect(items).toEqual([]);
+    expect(gaps[0]!.text).toContain("doesn't say whether acme/app is public");
+    expect(gaps[0]!.text).not.toContain("file the check");
+  });
+
   it("GivenOneReadFails_WhenRead_ThenTheRestStillComeAndTheGapSaysSo", async () => {
     const source = await tracker.createTicket(ai.id, { title: "The fix" }, "andy");
-    vi.spyOn(host, "getPullRequest").mockRejectedValue(new Error("503"));
+    vi.spyOn(host, "getPullRequest").mockRejectedValue(httpError(403));
     const { items, gaps } = await read(ai, "", [
       pullRequest("AI"),
       { kind: "ticket", project: "AI", id: source.key },

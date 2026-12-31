@@ -244,7 +244,7 @@ export abstract class RunWatchdog extends RunSecondRoutes {
             run.ticketId,
             step,
             "system",
-            limitQueuedText(step, err.until),
+            limitQueuedText(step, err),
           );
           log("INFO", "automatic retry waits for GitHub's limit", { runId: run.id });
           return "waiting";

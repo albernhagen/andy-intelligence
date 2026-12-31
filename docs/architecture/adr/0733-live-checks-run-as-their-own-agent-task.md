@@ -18,9 +18,11 @@ Some tickets ask for no change: did a fix task's commit reach the PR, what did a
 - **The control plane reads, the agent judges.** The evidence goes into the prompt as untrusted data, at most 30 items and 60,000 characters. The agent gets Read, Glob and Grep, and no credential, network or new permission.
 - **Which projects.** Only the ticket's own, or one its text names, that its owner can read. Refine's list alone is agent text and opens nothing.
 - **Private data.** GitHub Actions prints a step's inputs, so the prompt is in the workflow log. When the task's repo isn't known to be private, evidence from a repo not known to be public is left out before it is read.
-- **The control plane checks the verdict.** Each `proved` or `wrong` must quote a line that is in the evidence it cites; else the criterion is unsettled.
-- **What each result does.** All proved: Done. Any wrong: one bug ticket that blocks this one, so the check runs again after the fix. Otherwise: Ideas, with what is missing. No new Needs-you reason.
-- **Caps.** 30 turns, 45 minutes, 3 tasks per ticket, and the usual dial, quota and spend rules.
+- **The control plane checks the verdict.** Each `proved` or `wrong` must quote a line that is in the evidence it cites; else the criterion is unsettled. What an agent said of its own work (comments, summary, own checks) is marked as a claim and settles nothing.
+- **What each result does.** All proved: Done. Any wrong: one bug ticket that blocks this one, so the check runs again after the fix. Wrong again once that bug is closed: Up next, for refine to list newer evidence, never a second bug. Otherwise: Ideas, with what is missing. No new Needs-you reason.
+- **Failed reads.** GitHub's limit or an outage makes the start wait; only a read that was answered counts as missing evidence.
+- **Unmarking.** Refine's explicit null, the ticket page or MCP removes the mark.
+- **Caps.** 7 logs read, 30 turns, 45 minutes, 3 tasks per ticket, and the usual dial, quota and spend rules.
 
 ## Rejected
 

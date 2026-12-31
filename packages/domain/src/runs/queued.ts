@@ -1,6 +1,6 @@
 // Andy's starts that wait for a free agent task slot (AI-899, ADR-0298).
 import type { EventActor, Run, StartFailure, Ticket } from "@andy/contracts";
-import { DomainError, GitHubLimited, SlotFull } from "../errors";
+import { DomainError, GitHubLimited, GitHubUnanswered, SlotFull } from "../errors";
 import { LiveCheckUnanswered } from "../live-check";
 import { requireCan } from "../permissions";
 import { flagStartFailed } from "../needs-you-reason";
@@ -19,9 +19,12 @@ import { urgentFirst } from "../urgent";
 /** How long after GitHub's limit resets the queued starts are tried again (clock skew). */
 export const LIMIT_RETRY_DELAY_MS = 30_000;
 
-/** The queued line for a start that waits for GitHub's API limit (AI-917). */
-export function limitQueuedText(step: StartableStep, until: Date): string {
-  return `Queued: GitHub's API limit is used up, so the ${step} task starts after it resets at ${until.toISOString().slice(11, 16)} UTC`;
+/** The queued line for a start that waits for GitHub: its API limit (AI-917), or an answer. */
+export function limitQueuedText(step: StartableStep, err: GitHubLimited): string {
+  const at = `${err.until.toISOString().slice(11, 16)} UTC`;
+  return err instanceof GitHubUnanswered
+    ? `Queued: GitHub didn't answer, so the task is tried again after ${at}`
+    : `Queued: GitHub's API limit is used up, so the ${step} task starts after it resets at ${at}`;
 }
 
 /** What refused a queued start (AI-868); undefined when it is none of the five. */
@@ -85,7 +88,7 @@ export abstract class RunQueuedStarts extends RunLiveChecks {
           ticketId,
           step as StartableStep,
           actor,
-          limitQueuedText(step as StartableStep, err.until),
+          limitQueuedText(step as StartableStep, err),
         );
         return { run: null, queued };
       }
@@ -193,10 +196,16 @@ export abstract class RunQueuedStarts extends RunLiveChecks {
     return { step, at, message };
   }
 
-  /** Whether a refused queued start is settled already, so it isn't a failure to flag. */
-  private async leftQueue(err: unknown, ticket: Ticket): Promise<boolean> {
+  /** Whether a refused queued start needs nothing more here: no flag, and the next one is tried. */
+  private async isSettled(err: unknown, ticket: Ticket): Promise<boolean> {
     // AI-1468: the ticket already says what is missing, and left the queue.
     if (err instanceof LiveCheckUnanswered) return true;
+    // Only this live check's evidence couldn't be read: it stays queued, the others may start.
+    if (err instanceof GitHubUnanswered) {
+      await this.retryAfterLimit(err.until);
+      return true;
+    }
+    if (err instanceof GitHubLimited) return false;
     // A concurrent dispatch started it meanwhile: its run is the queued start.
     const active = await this.runs.listActive(ticket.projectId);
     if (!active.some((r) => r.ticketId === ticket.id)) return false;
@@ -239,13 +248,13 @@ export abstract class RunQueuedStarts extends RunLiveChecks {
             capped = true;
             break;
           }
+          if (await this.isSettled(err, ticket)) continue;
           // AI-917: every start fails until GitHub's limit resets; they stay queued for then.
           if (err instanceof GitHubLimited) {
             await this.retryAfterLimit(err.until);
             capped = true;
             break;
           }
-          if (await this.leftQueue(err, ticket)) continue;
           const message = err instanceof Error ? err.message : String(err);
           log("WARNING", "queued start refused", { ticket: ticket.key, step, error: message });
           await this.clearQueued(ticket);

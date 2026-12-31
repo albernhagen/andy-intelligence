@@ -36,6 +36,7 @@ import type { EffectiveRouting } from "./route-resolver";
 import type { RouteFallback, RunService } from "./runs";
 import { readySkip } from "./next-up";
 import { deniedTouches } from "./protected-route";
+import { GitHubUnanswered } from "./errors";
 import { DomainError } from "./tickets";
 import { flagForAndy, flagStartFailed } from "./needs-you-reason";
 import { firstDispatchFailure } from "./start-refusal";
@@ -293,6 +294,12 @@ export class BuildDispatcher {
         if (!(err instanceof DomainError)) throw err;
         if (err instanceof LiveCheckUnanswered) {
           log("INFO", "live check has nothing to read", { ticket: ticket.key });
+          continue;
+        }
+        // It stays Ready and is tried again; the tickets after it don't wait for its evidence.
+        if (err instanceof GitHubUnanswered) {
+          log("WARNING", "live check waits for GitHub", { ticket: ticket.key });
+          await this.runs.retryAfterLimit(err.until);
           continue;
         }
         // run_limit: another start won the race. not_buildable: the ticket changed meanwhile.

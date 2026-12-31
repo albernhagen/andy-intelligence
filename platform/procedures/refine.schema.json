@@ -123,13 +123,13 @@
     "liveCheck": {
       "type": ["object", "null"],
       "additionalProperties": false,
-      "description": "Only when the ticket asks what really happened (did a commit reach the PR, what did a log say, was a check right) and changes no file: what the platform should read to answer it (procedure refine.md, Live checks). null for every other ticket.",
+      "description": "Only when the ticket asks what really happened (did a commit reach the PR, what did a log say, was a check right) and changes no file: what the platform should read to answer it (procedure refine.md, Live checks). null for every other ticket; null also unmarks one marked before.",
       "properties": {
         "reads": {
           "type": "array",
           "minItems": 1,
           "maxItems": 10,
-          "description": "What to read, most telling first. Only from this project or one the ticket text names. A ticket brings its latest PR, its last 3 agent tasks and the comments of the platform with it.",
+          "description": "What to read, most telling first. Only from this project or one the ticket text names. A ticket brings its latest PR, its last 3 agent tasks with the end of their logs, and the comments of the platform with it.",
           "items": {
             "type": "object",
             "additionalProperties": false,

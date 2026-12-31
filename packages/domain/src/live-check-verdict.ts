@@ -7,8 +7,11 @@ import {
   type Stage,
   type Ticket,
   type WorkTracker,
+  compareRanks,
 } from "@andy/contracts";
 import { judgeLiveCheck, sameCriteria, type JudgedCriterion } from "./live-check";
+import { flagForAndy } from "./needs-you-reason";
+import { rankBetween } from "./ranks";
 import { runHref, ticketHref } from "./workflow";
 
 /** Moves a ticket through the ticket service, so what waits on it wakes. */
@@ -24,7 +27,7 @@ export interface LiveCheckTickets {
 
 type VerdictTracker = Pick<
   WorkTracker,
-  "getTicket" | "listTickets" | "createTicket" | "updateTicket"
+  "getProject" | "getTicket" | "listTickets" | "createTicket" | "updateTicket" | "addComment"
 >;
 
 /** Every live check bug ticket's title starts with it. */
@@ -67,14 +70,50 @@ export function liveCheckBug(
   };
 }
 
-/** The bug this ticket's live check already filed and nobody started; one is enough. */
-async function filedBug(tracker: VerdictTracker, ticket: Ticket): Promise<Ticket | null> {
-  const backlog = await tracker.listTickets(ticket.projectId, { stage: "backlog" });
-  return (
-    backlog.find(
-      (t) => t.sourceTicketId === ticket.id && t.title.startsWith(LIVE_CHECK_BUG_PREFIX),
-    ) ?? null
+/** The bugs this ticket's live checks filed, in any stage, oldest first. */
+async function filedBugs(tracker: VerdictTracker, ticket: Ticket): Promise<Ticket[]> {
+  return (await tracker.listTickets(ticket.projectId))
+    .filter((t) => t.sourceTicketId === ticket.id && t.title.startsWith(LIVE_CHECK_BUG_PREFIX))
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+}
+
+const isClosed = (t: Ticket) => t.stage === "done" || t.stage === "cancelled" || t.archived;
+
+/**
+ * Wrong again though the bug it filed is closed: what it reads may be from before the fix (a PR
+ * that merged without the commit stays that way), and another bug would repeat the first. Refine
+ * looks for newer evidence instead; `MAX_LIVE_CHECK_RUNS_PER_TICKET` ends the round. With
+ * auto-refine off nothing would pick it up, so Andy is asked.
+ */
+async function sendToRefine(
+  tracker: VerdictTracker,
+  ticket: Ticket,
+  bug: Ticket,
+  now: Date,
+): Promise<void> {
+  const why = `Live check, wrong again though ${bug.key} is closed: read what happened after that fix, not the same evidence`;
+  const ranks = (await tracker.listTickets(ticket.projectId, { upNext: true }))
+    .flatMap((t) => t.upNextRank ?? [])
+    .sort(compareRanks);
+  await tracker.updateTicket(
+    ticket.projectId,
+    ticket.id,
+    {
+      fields: {
+        upNextRank: rankBetween(ranks.at(-1) ?? null, null),
+        upNextAt: now.toISOString(),
+        queuedStep: null,
+        queuedAt: null,
+        sentBackReason: why,
+      },
+      stage: { to: "backlog", forced: false, reason: "The live check needs newer evidence" },
+    },
+    "system",
   );
+  const project = await tracker.getProject(ticket.projectId);
+  if (project?.autoRefine && !project.paused) return;
+  const note = `Needs you: ${why}. Auto-refine is off in this project, so refine it with Claude here.`;
+  await flagForAndy(tracker, ticket, "not_ready", note, now);
 }
 
 /**
@@ -108,17 +147,51 @@ export async function sendBackUnanswered(
   );
 }
 
+/** A wrong result: the ticket waits for its one bug, or goes to refine once that is closed. */
+async function applyWrong(
+  tracker: VerdictTracker,
+  ticket: Ticket,
+  runId: string,
+  wrong: readonly JudgedCriterion[],
+  now: Date,
+): Promise<string> {
+  const filed = await filedBugs(tracker, ticket);
+  const closed = filed.at(-1);
+  const open = filed.find((t) => !isClosed(t));
+  const linkTo = (t: Ticket) => `[${t.key}](${ticketHref(t.projectId, t.key)})`;
+  if (closed && !open) {
+    await sendToRefine(tracker, ticket, closed, now);
+    return `Live check: wrong again, though ${linkTo(closed)} is closed. No second bug was filed: the ticket is in Up next, for refine to list newer evidence.`;
+  }
+  const bug =
+    open ??
+    (await tracker.createTicket(ticket.projectId, liveCheckBug(ticket, runId, wrong), "system"));
+  const stage = { to: "ready" as const, forced: false, reason: `Live check: see ${bug.key}` };
+  await tracker.updateTicket(
+    ticket.projectId,
+    ticket.id,
+    {
+      fields: { blockedBy: [...new Set([...ticket.blockedBy, bug.key])] },
+      ...(ticket.stage === "in_progress" ? { stage } : {}),
+    },
+    "system",
+  );
+  return `Live check: wrong. Filed ${linkTo(bug)}; this ticket waits for it, then runs again.`;
+}
+
 /**
  * Applies a live check's result (AI-1468). Wrong: one bug ticket, which blocks this one, so the
- * check runs again after the fix. Every criterion proved: Done. Anything else: back to Ideas with
- * what is missing. The summary is the ticket's comment and stays on the ticket. Safe to replay: a
- * ticket that already moved on is left alone, and a bug already filed is reused.
+ * check runs again after the fix; wrong again after that: refine, never a second bug. Every
+ * criterion proved: Done. Anything else: back to Ideas with what is missing. The summary is the
+ * ticket's comment and stays on the ticket. Safe to replay: a ticket that already moved on is left
+ * alone, and a bug already filed is reused.
  */
 export async function applyLiveCheck(
   tracker: VerdictTracker,
   tickets: LiveCheckTickets,
   run: Pick<Run, "id" | "projectId" | "ticketId" | "prompt">,
   output: unknown,
+  now: Date,
 ): Promise<{ summary: string } | { error: string }> {
   const judged = judgeLiveCheck(run.prompt, output);
   if ("error" in judged) return judged;
@@ -136,24 +209,7 @@ export async function applyLiveCheck(
   }
   const wrong = criteria.filter((c) => c.result === "wrong");
   if (wrong.length > 0) {
-    const bug =
-      (await filedBug(tracker, ticket)) ??
-      (await tracker.createTicket(ticket.projectId, liveCheckBug(ticket, run.id, wrong), "system"));
-    await tracker.updateTicket(
-      ticket.projectId,
-      ticket.id,
-      {
-        fields: { blockedBy: [...new Set([...ticket.blockedBy, bug.key])] },
-        ...(ticket.stage === "in_progress"
-          ? {
-              stage: { to: "ready" as const, forced: false, reason: `Live check: see ${bug.key}` },
-            }
-          : {}),
-      },
-      "system",
-    );
-    const link = `[${bug.key}](${ticketHref(bug.projectId, bug.key)})`;
-    const lead = `Live check: wrong. Filed ${link}; this ticket waits for it, then runs again.`;
+    const lead = await applyWrong(tracker, ticket, run.id, wrong, now);
     return { summary: report(lead, summary, criteria) };
   }
   const unclear = criteria.filter((c) => c.result === "unclear");

@@ -220,6 +220,26 @@ describe("GitHubCodeHost", () => {
       expect(await h.workflowRunLog("albernhagen/andy-intelligence", "not-a-run", 100)).toBeNull();
     });
 
+    // AI-1468: a job of the called executor workflow is listed under the calling job's name.
+    it("GivenAJobsName_WhenItsRunsLogIsRead_ThenThatJobsLogReturnsAndNoOther", async () => {
+      const jobs = [
+        { id: 3, name: "run / agent", conclusion: "success" },
+        { id: 4, name: "run / report", conclusion: "failure" },
+      ];
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/actions/runs/57/jobs`]: () => json(200, { total_count: 2, jobs }),
+        [`GET ${R}/actions/jobs/3/logs`]: () =>
+          new Response(null, { status: 302, headers: { location: "https://logs.example/b3" } }),
+        "GET /b3": () => new Response("the agent's log"),
+      });
+      const h = host(fetch);
+      const read = (job: string) =>
+        h.workflowRunLog("albernhagen/andy-intelligence", "57", 100, job);
+      expect(await read("agent")).toBe("the agent's log");
+      expect(await read("gent")).toBeNull();
+    });
+
     it("GivenACheckWithoutAJobLog_WhenItsLogIsRead_ThenItsSummaryReturnsOrNull", async () => {
       const fetch = fakeGitHub({
         ...installed,

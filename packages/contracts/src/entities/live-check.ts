@@ -50,6 +50,8 @@ export const LiveCheckItem = z.object({
   /** Its page: a code host URL, or a path of this app. */
   link: z.string().max(500).nullable(),
   text: z.string().max(L.itemChars),
+  /** What an agent said of its own work: it never settles a criterion. */
+  claim: z.literal(true).optional(),
 });
 export type LiveCheckItem = z.infer<typeof LiveCheckItem>;
 

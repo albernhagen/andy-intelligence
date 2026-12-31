@@ -185,9 +185,15 @@ export class ChecksHost extends ReposHost {
 
   /**
    * AI-647: one page of the run's latest jobs, then the first failed job's log (else the last
-   * job's): two calls and the log file. Never throws: a failed read answers null.
+   * job's; with `name`, that job's only): two calls and the log file. Never throws: a failed read
+   * answers null.
    */
-  async workflowRunLog(fullName: string, runId: string, maxChars: number): Promise<string | null> {
+  async workflowRunLog(
+    fullName: string,
+    runId: string,
+    maxChars: number,
+    name?: string,
+  ): Promise<string | null> {
     if (!/^[0-9]{1,20}$/.test(runId)) return null;
     const client = await this.repoClient(fullName);
     if (!client) return null;
@@ -197,7 +203,11 @@ export class ChecksHost extends ReposHost {
         { ...client.repo, run_id: Number(runId), filter: "latest", per_page: PER_PAGE },
       );
       const jobs = res.data.jobs;
-      const job = jobs.find((j) => j.conclusion === "failure") ?? jobs.at(-1);
+      // A job of a called workflow is listed as "<calling job> / <job>".
+      const job =
+        name === undefined
+          ? (jobs.find((j) => j.conclusion === "failure") ?? jobs.at(-1))
+          : jobs.find((j) => j.name === name || j.name.endsWith(` / ${name}`));
       return job ? await this.jobLog(client, Number(job.id), maxChars) : null;
     } catch {
       return null;

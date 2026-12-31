@@ -1,6 +1,7 @@
 import {
   InMemoryCodeHost,
   InMemoryRunStore,
+  InMemoryWatchdogQueue,
   InMemoryWorkTracker,
   type NewTicket,
   type Run,
@@ -8,6 +9,7 @@ import {
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BuildDispatcher } from "./build-dispatch";
+import { GitHubLimited, GitHubUnanswered } from "./errors";
 import {
   LiveCheckUnanswered,
   MAX_LIVE_CHECK_RUNS_PER_TICKET,
@@ -46,6 +48,8 @@ describe("live check tasks", () => {
   let service: TicketService;
   let projectId: string;
   let evidence: LiveCheckFound;
+  let unreadable: Error | null;
+  let queue: InMemoryWatchdogQueue;
   let ms: number;
   const now = () => new Date((ms += 1000));
 
@@ -55,12 +59,18 @@ describe("live check tasks", () => {
     tracker = new InMemoryWorkTracker(now);
     store = new InMemoryRunStore(now);
     host = new InMemoryCodeHost([REPO]);
-    runs = new RunService(tracker, store, new WorkflowExecutor(host), now, null, async (p) => {
+    queue = new InMemoryWatchdogQueue();
+    unreadable = null;
+    runs = new RunService(tracker, store, new WorkflowExecutor(host), now, queue, async (p) => {
       await dispatcher.next(p);
     });
     service = new TicketService(tracker, runs, (p) => dispatcher.next(p), now);
     evidence = { items: [{ source: "AI PR #7", link: PR_URL, text: LINE }], gaps: [] };
-    runs.setLiveChecks({ reader: { read: async () => evidence }, tickets: service });
+    const read = async () => {
+      if (unreadable) throw unreadable;
+      return evidence;
+    };
+    runs.setLiveChecks({ reader: { read }, tickets: service });
     dispatcher = new BuildDispatcher(tracker, store, runs, now);
     projectId = (await tracker.createProject({ name: "AI", key: "AI", repos: [REPO.fullName] })).id;
     await tracker.updateProject(projectId, {
@@ -184,11 +194,108 @@ describe("live check tasks", () => {
         missing: null,
       })),
     };
-    await applyLiveCheck(tracker, service, run, output);
-    await applyLiveCheck(tracker, service, run, output);
+    await applyLiveCheck(tracker, service, run, output, now());
+    await applyLiveCheck(tracker, service, run, output, now());
     const bugs = (await tracker.listTickets(projectId)).filter((t) => t.type === "bug");
     expect(bugs).toHaveLength(1);
     expect((await get(ticket.id)).blockedBy).toEqual([bugs[0]!.key]);
+  });
+
+  describe("GivenTheBugItFiledIsClosed", () => {
+    const wrongTwice = async (closedAs: "done" | "cancelled") => {
+      const ticket = await liveTicket();
+      await report((await dispatcher.next(projectId))!, ["wrong", "wrong"]);
+      const [bug] = (await tracker.listTickets(projectId)).filter((t) => t.type === "bug");
+      await tracker.updateTicket(
+        projectId,
+        bug!.id,
+        { stage: { to: closedAs, forced: true, reason: null } },
+        "andy",
+      );
+      const again = (await dispatcher.next(projectId))!;
+      expect(again).toMatchObject({ step: "live-check", ticketId: ticket.id });
+      await report(again, ["wrong", "wrong"]);
+      const bugs = (await tracker.listTickets(projectId)).filter((t) => t.type === "bug");
+      return { after: await get(ticket.id), bugs, said: (await comments(ticket.id)).join("\n") };
+    };
+
+    it.each(["done", "cancelled"] as const)(
+      "WhenItIsWrongAgainAfterTheBugWas %s_ThenNoSecondBugIsFiledAndRefineLooksForNewerEvidence",
+      async (closedAs) => {
+        await tracker.updateProject(projectId, { autoRefine: true });
+        const { after, bugs, said } = await wrongTwice(closedAs);
+        expect(bugs).toHaveLength(1);
+        expect(after).toMatchObject({ stage: "backlog", needsAttention: false });
+        expect(after.upNextRank).not.toBeNull();
+        expect(after.sentBackReason).toContain(bugs[0]!.key);
+        expect(said).toContain("wrong again");
+      },
+    );
+
+    it("WhenAutoRefineIsOff_ThenAndyIsAsked", async () => {
+      await tracker.updateProject(projectId, { autoRefine: false });
+      const { after, bugs } = await wrongTwice("done");
+      expect(bugs).toHaveLength(1);
+      expect(after).toMatchObject({ needsAttention: true, needsYouReason: { cause: "not_ready" } });
+    });
+  });
+
+  describe("GivenGitHubCannotAnswerForNow", () => {
+    const UNTIL = new Date("2026-12-31T09:00:00Z");
+    const waits = async (ticket: Ticket) => {
+      expect(await store.listForTicket(projectId, ticket.id)).toEqual([]);
+      expect(await get(ticket.id)).toMatchObject({ stage: "ready", needsAttention: false });
+      expect([...queue.queued.values()]).toContainEqual(
+        expect.objectContaining({ kind: "github_limit" }),
+      );
+    };
+
+    it("WhenDispatched_ThenTheTicketStaysReadyAndTheNextOneStarts", async () => {
+      const ticket = await liveTicket();
+      unreadable = new GitHubUnanswered(UNTIL);
+      const build = await tracker.createTicket(projectId, { ...input, title: "Build" }, "andy");
+      await tracker.updateTicket(
+        projectId,
+        build.id,
+        { stage: { to: "ready", forced: true, reason: null } },
+        "andy",
+      );
+      expect(await dispatcher.next(projectId)).toMatchObject({ step: "build", ticketId: build.id });
+      await waits(ticket);
+    });
+
+    it.each([
+      ["an outage", Object.assign(new Error("HTTP 503"), { status: 503 }), "GitHub didn't answer"],
+      ["its limit", new GitHubLimited(UNTIL), "GitHub's API limit is used up"],
+    ])("WhenAndyStartsItDuring %s_ThenItQueuesAndRunsOnceGitHubAnswers", async (_, err, words) => {
+      const ticket = await liveTicket();
+      unreadable = err;
+      const { queued } = await runs.requestOrQueue(projectId, ticket.id, "build", "andy");
+      expect(queued?.message).toContain(words);
+      await waits(ticket);
+      expect(await runs.startQueued(projectId)).toBeNull();
+      expect((await get(ticket.id)).queuedStep).toBe("build");
+      unreadable = null;
+      expect(await runs.startQueued(projectId)).toMatchObject({ step: "live-check" });
+    });
+
+    it("WhenAFailedTaskIsRetried_ThenTheRetryWaitsAndNothingIsFlagged", async () => {
+      const ticket = await liveTicket();
+      const run = (await dispatcher.next(projectId))!;
+      unreadable = new GitHubUnanswered(UNTIL);
+      await report(run, [], { status: "failed", summary: "ran out of turns", output: undefined });
+      expect(await get(ticket.id)).toMatchObject({ queuedStep: "build", needsAttention: false });
+    });
+
+    it("WhenTheLimitRunsOutUnderTheReads_ThenTheStartWaitsInsteadOfJudgingWithoutThem", async () => {
+      const ticket = await liveTicket();
+      let reads = 0;
+      runs.setGitHubLimit(() => (reads > 0 ? UNTIL : null));
+      const reader = { read: async () => ((reads += 1), { items: [], gaps: [] }) };
+      runs.setLiveChecks({ reader, tickets: service });
+      await expect(runs.start(projectId, ticket.id, "build")).rejects.toBeInstanceOf(GitHubLimited);
+      expect((await get(ticket.id)).stage).toBe("ready");
+    });
   });
 
   it("GivenACriterionTheEvidenceDoesNotSettle_WhenReported_ThenItSaysWhatIsMissing", async () => {

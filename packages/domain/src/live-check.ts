@@ -10,7 +10,7 @@ import {
   type Project,
   type Ticket,
 } from "@andy/contracts";
-import { DomainError } from "./errors";
+import { DomainError, GitHubLimited, GitHubUnanswered, gitHubLimitedUntil } from "./errors";
 import { PLAIN_WRITING_RULE } from "./plain-writing";
 
 /** Turns and deadline (ADR-0028): context 5 + agent 25 + report 5 minutes, plus queueing. */
@@ -30,6 +30,23 @@ export class LiveCheckUnanswered extends DomainError {
   constructor(ticketKey: string, missing: string) {
     super("not_buildable", `${ticketKey} can't be checked yet and is back in Ideas: ${missing}`);
   }
+}
+
+/** How long a start waits when GitHub fails for the moment. */
+const GITHUB_RETRY_MS = 5 * 60_000;
+
+/**
+ * The wait `err` asks for when GitHub can't answer for now: its limit is used up, or it failed (a
+ * 5xx, a timeout; a lost connection is a 500 in its client). Null for an answer, such as a 403:
+ * waiting doesn't change that one.
+ */
+export function gitHubWait(err: unknown, now: Date): GitHubLimited | null {
+  if (err instanceof GitHubLimited) return err;
+  const limited = gitHubLimitedUntil(err, now);
+  if (limited) return new GitHubLimited(limited);
+  const status = (err as { status?: unknown } | null)?.status;
+  const passing = typeof status === "number" && (status >= 500 || status === 408 || status === 429);
+  return passing ? new GitHubUnanswered(new Date(now.getTime() + GITHUB_RETRY_MS)) : null;
 }
 
 /** A read that brought nothing. */
@@ -56,7 +73,10 @@ export interface LiveCheckEvidence {
 
 /** Reads a live check's evidence with the access the control plane already has. */
 export interface LiveCheckReader {
-  /** `runRepo`: where the task runs, whose workflow log shows the evidence. */
+  /**
+   * `runRepo`: where the task runs, whose workflow log shows the evidence. Throws
+   * GitHub's error when it can't answer for now (`gitHubWait`): that is no gap.
+   */
   read(ticket: Ticket, project: Project, runRepo: string): Promise<LiveCheckFound>;
 }
 
@@ -212,13 +232,17 @@ function judgeCriterion(
   if (!item || quote.length < QUOTE_MIN || !flat(item.text).includes(quote)) {
     return unclear(`the task called it ${result} without a line from the evidence to show it`);
   }
+  if (item.claim) {
+    return unclear(`only an agent's own words say it is ${result}; a record that shows it`);
+  }
   return { text, result, quote, item, missing: null };
 }
 
 /**
  * Checks a task's result against what it was given: every criterion judged once, and each
  * `proved` or `wrong` quoting a line that really is in the evidence it cites. A verdict without
- * one counts as `unclear`, so the agent's word alone never passes a ticket.
+ * one, or with one from an agent's own words (`claim`), counts as `unclear`, so no agent's word
+ * alone passes a ticket.
  */
 export function judgeLiveCheck(
   prompt: string | null,

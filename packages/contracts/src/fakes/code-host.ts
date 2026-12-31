@@ -307,7 +307,8 @@ export class InMemoryCodeHost implements CodeHost {
   }
 
   readonly runLogs = new FakeWorkflowRunLogs(); // Test seam (AI-647): run logs and reads.
-  workflowRunLog = (_repo: string, runId: string, max: number) => this.runLogs.read(runId, max);
+  workflowRunLog = (_repo: string, runId: string, max: number, job?: string) =>
+    this.runLogs.read(runId, max, job);
   /** Test seam: check logs by check id. */
   readonly checkLogs = new Map<number, string>();
 

@@ -8,6 +8,7 @@ import {
   MAX_LIVE_CHECK_RUNS_PER_TICKET,
   capEvidence,
   criteriaProblem,
+  gitHubWait,
   isLiveCheck,
   liveCheckPrompt,
   type LiveCheckReader,
@@ -41,7 +42,7 @@ export abstract class RunLiveChecks extends RunStarts {
    * in the prompt. The build's rules for who and when apply (worker, stage, Ready checklist,
    * blockers), then the dial, caps, quota and spend; builds may be off, as for refine. With
    * nothing to read there is no task: the ticket goes to Ideas saying what is missing
-   * (`LiveCheckUnanswered`).
+   * (`LiveCheckUnanswered`). While GitHub can't answer, the start waits (`GitHubLimited`).
    */
   private async startLiveCheck(
     project: Project,
@@ -110,7 +111,12 @@ export abstract class RunLiveChecks extends RunStarts {
   ): Promise<string> {
     let missing = criteriaProblem(ticket);
     if (!missing) {
-      const evidence = capEvidence(await reader.read(ticket, project, repo));
+      const found = await reader.read(ticket, project, repo).catch((err: unknown) => {
+        throw gitHubWait(err, this.now()) ?? err;
+      });
+      const evidence = capEvidence(found);
+      // A log read answers nothing when the limit runs out under it: wait, don't judge without it.
+      this.checkGitHubLimit();
       if (evidence.items.length > 0) return liveCheckPrompt(ticket, repo, evidence);
       missing = evidence.gaps.map((g) => g.text).join("; ") || "nothing it lists could be read";
     }
@@ -173,7 +179,13 @@ export abstract class RunLiveChecks extends RunStarts {
     };
     if (!this.liveChecks) return failed("live checks aren't wired on this instance");
     try {
-      const applied = await applyLiveCheck(this.tracker, this.liveChecks.tickets, run, output);
+      const applied = await applyLiveCheck(
+        this.tracker,
+        this.liveChecks.tickets,
+        run,
+        output,
+        this.now(),
+      );
       return "error" in applied ? failed(applied.error) : { summary: applied.summary, error: null };
     } catch (err) {
       return failed(`couldn't record the live check on the ticket: ${String(err).slice(0, 300)}`);

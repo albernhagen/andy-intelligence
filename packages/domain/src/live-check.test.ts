@@ -21,6 +21,12 @@ const found = {
   items: [
     { source: "AI PR #7", link: "https://github.com/a/b/pull/7", text: '"sha": "abc1234"\n  "x"' },
     { source: "Ticket AI-4", link: "/p/ai/t/AI-4", text: '"stage": "done"' },
+    {
+      source: "AI agent task r1: what its agent said",
+      link: null,
+      text: '"summary": "Pushed abc1234 to the PR"',
+      claim: true as const,
+    },
   ],
   gaps: [{ text: "MEDI PR #1: private", promptText: "One read was left out" }],
 };
@@ -40,7 +46,7 @@ describe("liveCheckPrompt", () => {
   it("GivenATicketThatClosesTheBlock_WhenRead_ThenTheDataStillReadsBackWhole", () => {
     expect(prompt.match(/<\/live-check-data>/g)).toHaveLength(1);
     expect(liveCheckData(prompt)?.criteria.map((c) => c.text)).toEqual(ticket.acceptanceCriteria);
-    expect(liveCheckData(prompt)?.evidence.map((e) => e.id)).toEqual(["E1", "E2"]);
+    expect(liveCheckData(prompt)?.evidence.map((e) => e.id)).toEqual(["E1", "E2", "E3"]);
   });
 
   it("GivenAGapAboutAPrivateRepo_WhenPrompted_ThenThePromptDoesNotNameIt", () => {
@@ -101,6 +107,16 @@ describe("judgeLiveCheck", () => {
       "proved",
     ]);
   });
+
+  it.each(["proved", "wrong"])(
+    "GivenAnAgentsOwnWordsQuotedAs'%s'_WhenJudged_ThenTheyDoNotSettleIt",
+    (result) => {
+      const said = verdict(1, { result, source: "E3", quote: "Pushed abc1234 to the PR" });
+      const out = judge([said, verdict(2)]);
+      expect(results(out)).toEqual(["unclear", "proved"]);
+      expect(JSON.stringify(out)).toContain("only an agent's own words");
+    },
+  );
 
   it("GivenACriterionMissedOrJudgedTwice_WhenJudged_ThenTheResultIsRejected", () => {
     expect(results(judge([verdict(1)]))).toMatch(/criterion 2 exactly once/);

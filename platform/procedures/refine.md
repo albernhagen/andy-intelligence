@@ -45,7 +45,7 @@ Each gets a one-line reason.
 
 ## Live checks
 
-A ticket that only asks what really happened (did a commit reach the PR, what did a log say): `liveCheck.reads` lists what answers it, in this project or one the ticket names; no build runs. Prefer `ticket` reads: they bring its tasks. Changes a file or needs an action: `null`.
+A ticket that only asks what happened (did a commit reach the PR, what did a log say): `liveCheck.reads` lists what answers it, in this project or one the ticket names. Prefer `ticket` reads: they bring its tasks' logs. Needs a change or action: `null`, which unmarks it.
 
 ## Splitting an epic
 
