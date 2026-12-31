@@ -7,9 +7,10 @@ import {
   type Run,
 } from "@andy/contracts";
 import { describe, expect, it, vi } from "vitest";
+import { DOCS_PR_MAX_CHARS } from "./docs-file-render";
 import { DomainError } from "./errors";
 import { FirstFillService } from "./first-fill";
-import { DOCS_PR_MAX_CHARS, SectionEditService } from "./section-edits";
+import { SectionEditService } from "./section-edits";
 import { SECTION_MAP_PATH, SectionService, type FirstFillSection } from "./sections";
 import { TIER_ROUTES } from "./tiers";
 

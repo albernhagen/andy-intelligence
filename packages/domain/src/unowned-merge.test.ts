@@ -219,6 +219,16 @@ describe("unownedMergeMiss", () => {
     expect(miss(improve, signed, null)).toMatch(/Improve PR is always Andy's merge/);
   });
 
+  it("GivenADocsPrAutopilotSent_WhenJudged_ThenAndyMergesIt_AndOneHeSentFollowsTheMode", () => {
+    const app = "andy-intelligence[bot]";
+    const signed = commits({ sha: sha(5), author: app, verified: true });
+    const docs = (headRef: string) => open(8, { author: app, authorKind: "app", headRef });
+    expect(miss(docs("docs/ai-autopilot-20261230120000-abc123"), signed, null)).toMatch(
+      /docs PR Autopilot sent is always Andy's merge/,
+    );
+    expect(miss(docs("docs/ai-20261230120000-abc123"), signed, null)).toBeNull();
+  });
+
   it("GivenASessionPrWithAnotherAuthorsOrUnsignedCommit_WhenJudged_ThenTheCommitRuleDoesNotApply", () => {
     // ADR-0485: like a ticket's session PR (ADR-0223), its update-from-main commits (ADR-0246)
     // aren't the author's own; the gate's checks and both reviews judge its code instead.

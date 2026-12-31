@@ -9,6 +9,7 @@ import {
   type SectionId,
   type SectionView,
 } from "@andy/contracts";
+import { isAutopilotDocsBranch } from "@andy/domain";
 import { AskForChanges } from "@/components/AskForChanges";
 import { MarkdownTextarea } from "@/components/MarkdownTextarea";
 import { Markdown, safeUrl } from "@/components/Markdown";
@@ -237,7 +238,7 @@ function FirstFillBar({
 
 /**
  * The page's pending changes (AI-740): how many, and Send while no docs PR is open; else the open
- * PR's link and who merges it (Andy, when it changes a kept path).
+ * PR's link and who merges it (Andy, when it changes a kept path or Autopilot sent it, AI-1415).
  */
 function ChangesBar({
   projectId,
@@ -277,7 +278,9 @@ function ChangesBar({
           .{" "}
           {pullRequest.keptFiles.length > 0
             ? DOC_COPY.keptMerge(pullRequest.keptFiles)
-            : DOC_COPY.modeMerge}
+            : isAutopilotDocsBranch(pullRequest.branch)
+              ? DOC_COPY.autopilotMerge
+              : DOC_COPY.modeMerge}
         </p>
       ) : (
         <div className="flex flex-wrap items-center gap-2">

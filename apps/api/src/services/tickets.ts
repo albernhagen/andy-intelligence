@@ -4,6 +4,7 @@ import {
   FreshBuilds,
   PackagesPrs,
   PlatformFixes,
+  ReviewDispatches,
   TaskEvalService,
   TicketService,
   VerificationService,
@@ -173,5 +174,11 @@ export function evalsAndVerification(c: TicketContext) {
         })
       : null;
   late.verification = verification;
-  return { taskEvals, verification };
+  // AI-1433 (ADR-0715): both PR reviews from the default branch's workflow; the ledger keeps the
+  // commit and the verdict.
+  const reviewDispatches =
+    host && deps.reviewDispatches
+      ? new ReviewDispatches({ ledger: deps.reviewDispatches, codeHost: host, now })
+      : null;
+  return { taskEvals, verification, reviewDispatches };
 }

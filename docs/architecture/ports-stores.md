@@ -5,6 +5,7 @@ Moved unchanged from [domain-and-ports.md](domain-and-ports.md) §6 (main went o
 | Port | Domain concepts | v1.x adapters | Later |
 |---|---|---|---|
 | `OAuthGrantStore` | OAuthGrant (code, access token, refresh token; keyed by token hash) | **Firestore** (ADR-0039) | Local store (ADR-0032) |
+| `ReviewDispatchLedger` | ReviewDispatch, PullReview (ADR-0715) | **Firestore** | — |
 | `ConfigChangeStore`, `ReviewFindingLog`, `ReleaseNoteStore` | ConfigChange, ReviewVerdict (ADR-0097), ReleaseNote | **Firestore** | — |
 | `ChangeRecordStore` | ChangeRecord (AI-941, ADR-0507): one per merged improvement, create once, list due (≤ 5 a pass) and per source project (≤ 20) | **Firestore** (`projects/{id}/changeRecords`, server-only) | — |
 | `ImproveRunStore` | ImproveRun (AI-1117, ADR-0513, ADR-0520): one per project per week; create once (the week's start), get, put | **Firestore** (`projects/{id}/improveRuns/{week}`, server-only) | — |
