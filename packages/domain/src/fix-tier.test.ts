@@ -157,6 +157,12 @@ describe("fix task tier (AI-1507)", () => {
     expect(second).toMatchObject(opus);
   });
 
+  it("GivenAnUpdateFromMainWhoseChecksFailed_WhenItsFixStartsFirst_ThenItRunsOnTheBuildsTier", async () => {
+    const { ticket, target } = await built();
+
+    expect(await fix(ticket.id, { ...target, afterSync: "sync-1" })).toMatchObject(opus);
+  });
+
   it("GivenAModelPinOnTheTicket_WhenTheFirstFixStarts_ThenThePinnedModelRuns", async () => {
     const { ticket, target } = await built("S");
     const overrides: TicketOverrides = { modelPin: DEFAULT_ROUTING.tiers.strong[0]! };

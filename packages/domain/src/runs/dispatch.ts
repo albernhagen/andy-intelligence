@@ -7,6 +7,7 @@ import {
   type RoutedStep,
   type StartFailure,
   type Ticket,
+  type TierKey,
 } from "@andy/contracts";
 import { flagStartFailed } from "../needs-you-reason";
 import { highestAdrOnDefaultBranch } from "../adr-numbers";
@@ -31,6 +32,8 @@ import {
   type RouteFallback,
 } from "./shared";
 import { RunServiceBase } from "./base";
+
+const STRONGER_THAN_FAST: ReadonlySet<TierKey> = new Set(["frontier", "strong"]);
 
 /**
  * Choosing a run's route, and handing it to the cloud executor.
@@ -95,11 +98,12 @@ export abstract class RunDispatch extends RunServiceBase {
 
   /**
    * AI-1507: a fix task's route (`asFixTicket`): the fast tier for the PR's first, then the tier
-   * its build ran on. Every earlier fix task that reached the executor counts.
+   * its build ran on. Every earlier fix task that reached the executor counts, and so does the
+   * update from main whose failed checks this one fixes: it is that update's last try (ADR-0664).
    */
   protected async fixRoute(
     ticket: Ticket,
-    target: Pick<FixTarget, "buildRunId" | "pullRequest">,
+    target: Pick<FixTarget, "buildRunId" | "pullRequest" | "afterSync">,
     opts: { quiet?: boolean } = {},
   ) {
     const { buildRunId, pullRequest } = target;
@@ -108,22 +112,22 @@ export abstract class RunDispatch extends RunServiceBase {
       buildRunId,
       buildRunId ? null : pullRequest,
     );
-    const triedBefore = fixes.length > 0;
+    const triedBefore = fixes.length > 0 || Boolean(target.afterSync);
     const built = triedBefore && buildRunId ? await this.runs.get(buildRunId) : null;
     const routed = asFixTicket(await this.withEpic(ticket), triedBefore, built?.tier);
     return this.routeFor(routed, "fix", opts);
   }
 
   /**
-   * AI-1507: whether the PR's next fix task runs on another model than `run`, a fix task on the
-   * fast tier that just ended. False when that can't be worked out: Andy is asked instead.
+   * AI-1507: whether the PR's next fix task runs on a stronger tier and another model than `run`,
+   * a fix task on the fast tier that just ended. False when that can't be worked out: Andy is asked instead.
    */
   private async nextFixStepsUp(run: Run): Promise<boolean> {
     if (run.tier !== "fast" || !run.fixRun || !run.ticketId) return false;
     try {
       const ticket = await this.requireTicket(run.projectId, run.ticketId);
       const next = await this.fixRoute(ticket, run.fixRun, { quiet: true });
-      return next.tier !== "fast" && next.route.model !== run.route.model;
+      return STRONGER_THAN_FAST.has(next.tier) && next.route.model !== run.route.model;
     } catch (err) {
       log("WARNING", "next fix route unknown", { runId: run.id, error: String(err) });
       return false;

@@ -8,6 +8,7 @@ import {
   NEEDS_YOU_REASON_MAX,
   type HeadCheck,
   type Run,
+  type TicketOverrides,
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AUTOPILOT_ASK_TEXT } from "./autopilot";
@@ -204,9 +205,10 @@ describe("a fix task that pushed nothing", () => {
   });
 
   /** A built ticket of `size` whose PR is open: a small one builds on the fast tier. */
-  async function openPr(size: "S" | "M") {
+  async function openPr(size: "S" | "M", overrides: TicketOverrides = {}) {
     const built = await readyTicket("Red PR", ["apps/web/board.ts"], size);
     ticketId = built.id;
+    await tracker.updateTicket(projectId, ticketId, { fields: { overrides } }, "andy");
     const run = await runs.start(projectId, ticketId, "build");
     buildId = run.id;
     branch = `agent/${built.key}/${run.id}`;
@@ -289,6 +291,16 @@ describe("a fix task that pushed nothing", () => {
       expect(await fixes()).toHaveLength(1);
       expect((await ticket()).needsAttention).toBe(true);
     });
+  });
+
+  it("GivenABuildOnTheCheapTier_WhenTheFastFixGivesUp_ThenNoWeakerModelTriesAgain", async () => {
+    await openPr("M", { tier: "cheap" });
+
+    const first = await firstFix({ output: output("not_fixed", "I could not find the cause.") });
+
+    expect(first.tier).toBe("fast");
+    expect(await fixes()).toHaveLength(1);
+    expect((await ticket()).needsAttention).toBe(true);
   });
 
   it("GivenASmallTicketsFix_WhenItGivesUp_ThenTheSameModelIsNotTriedAgain", async () => {
