@@ -199,6 +199,14 @@ describe("quotaResetSince and nextQuotaReset (AI-869)", () => {
     expect(quotaResetSince(s, failedAt, now)).toBe(false);
   });
 
+  it("GivenAStatusAtHigherProjectLevels_WhenCheckedAt85AfterAFailure_ThenStillNotReset", () => {
+    const s = quotaStatus("claude-sub", [reading({ usedPct: 85 })], now, {
+      warnPct: 90,
+      pausePct: 95,
+    });
+    expect(quotaResetSince(s, failedAt, now)).toBe(false);
+  });
+
   it("GivenALowWeeklyReadingWhileThe5hWindowIsNearTheLimit_WhenChecked_ThenNotReset", () => {
     const s = status(reading({ usedPct: 79 }), reading({ window: "weekly", usedPct: 5 }));
     expect(quotaResetSince(s, failedAt, now)).toBe(false);
@@ -316,6 +324,15 @@ describe("clear quota idle (AI-74)", () => {
     ]);
     expect(wake).toHaveBeenCalledOnce();
     expect(quotaStatus("claude-sub", await store.latest("claude-sub"), now).level).toBe("unknown");
+  });
+
+  it("GivenProjectsPausingAt95_WhenTheStatusIsReadAt85_ThenItNamesThatLevel", async () => {
+    // AI-1497: the panel, banner and `get_quota` show the projects' levels, not 70 and 80.
+    const store = new InMemoryQuotaStore();
+    await store.save([reading({ usedPct: 85 }), reading({ window: "weekly", usedPct: 20 })]);
+    const levels = async () => ({ warnPct: 90, pausePct: 95 });
+    const status = await new QuotaClearer(store, () => now, undefined, levels).status();
+    expect(status).toMatchObject({ warnPct: 90, pausePct: 95, level: "ok" });
   });
 
   it("GivenAnAgent_WhenClearingAQuotaIdle_ThenForbiddenAndNothingIsDiscarded", async () => {

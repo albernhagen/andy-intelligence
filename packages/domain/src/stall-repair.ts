@@ -100,6 +100,11 @@ export interface StallRepairDeps {
    * owner ticket blocked by an open one of those bugs waits on it. Absent: no ticket waits.
    */
   platformProjectId?: string;
+  /**
+   * AI-1497: whether the 90% stop on new builds (AI-849) holds the project, read before a build
+   * starts: the stall check waits only from the project's own pause level, which can be higher.
+   */
+  buildsHeld?: (projectId: string) => Promise<boolean>;
   now: () => Date;
 }
 
@@ -244,14 +249,7 @@ export class StallRepair {
       // Andy gets the flag at once, with the move out of the stage as its action.
       why = "no automatic step fits a ticket in this stage with no PR";
       return this.flag(ticket, stall, step, why, action);
-    } else if (blocked === "cap") {
-      // The daily start cap clears on its own as starts age out of the 24 hours: no platform fix
-      // can change that, so nothing is recorded and the next check tries again (AI-1333).
-      log("WARNING", "stall start waits: daily cap reached", {
-        projectId: project.id,
-        ticket: stall.ticketKey,
-        cap: STALL_STARTS_DAILY_CAP,
-      });
+    } else if (await this.waitsForReset(project, stall, step, blocked)) {
       return null;
     } else if (blocked === "cut") {
       // The acted-stalls read was cut, so the day's starts can't be counted and may never clear:
@@ -267,6 +265,31 @@ export class StallRepair {
       if (refused.never) return this.flag(ticket, stall, step, why, action);
     }
     return this.fileOrFlag(ticket, stall, step, why, action);
+  }
+
+  /**
+   * Whether the start waits for something that clears on its own: the daily start cap as starts
+   * age out of the 24 hours (AI-1333), or the 90% stop on new builds when the quota window resets
+   * (AI-1497). No platform fix can change either, so nothing is recorded and the next check tries
+   * again.
+   */
+  private async waitsForReset(
+    project: Project,
+    stall: Stall,
+    step: StallStep,
+    blocked: "cap" | "cut" | null,
+  ): Promise<boolean> {
+    const fields = { projectId: project.id, ticket: stall.ticketKey };
+    if (blocked === "cap") {
+      log("WARNING", "stall start waits: daily cap reached", {
+        ...fields,
+        cap: STALL_STARTS_DAILY_CAP,
+      });
+      return true;
+    }
+    if (step !== "build" || !(await this.deps.buildsHeld?.(project.id))) return false;
+    log("INFO", "stall start waits: quota stops new builds", fields);
+    return true;
   }
 
   /** AI-1323: the key of an open platform update bug the owner ticket is blocked by, else null. */

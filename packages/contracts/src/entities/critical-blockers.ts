@@ -9,7 +9,7 @@ import { z } from "zod";
 export const CriticalBlockerCause = z.enum([
   /** A repo's default branch is red past the hold cap: every merge into it is held. */
   "main_red",
-  /** Subscription quota at the pause level: auto-build starts no agent task anywhere. */
+  /** Subscription quota at the pause level of every project that can start work (AI-1497). */
   "quota_paused",
   /**
    * AI-917: GitHub's API limit for the App is used up: no GitHub call (starts, merges, PR reads)
