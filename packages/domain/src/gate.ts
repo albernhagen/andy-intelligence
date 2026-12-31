@@ -500,12 +500,14 @@ export function withoutAutopilotKept(codeowners: readonly string[]): string[] {
 
 /**
  * What the gate says about a PR's current head. `verification` is the agent's own report, so it
- * is an advisory signal (a report with no output is a veto); CI and the reviews are the proof.
- * Missing information never counts as a pass.
+ * is an advisory signal (no checks, no output from any of them, or a silent failed check is a
+ * veto); CI and the reviews are the proof. Missing information never counts as a pass.
  */
 export function decideGate(facts: GateFacts): GateDecision {
   const reasons: GateReason[] = [];
-  if (facts.verification.length === 0 || facts.verification.some((c) => !c.output.trim())) {
+  // AI-1479: a passing `go vet` or `gofmt -l` prints nothing. `every` also covers no checks.
+  const silent = (c: GateFacts["verification"][number]) => !c.output.trim();
+  if (facts.verification.every(silent) || facts.verification.some((c) => !c.passed && silent(c))) {
     reasons.push("no_verification_output");
   }
   const autopilot = facts.autopilot === true;

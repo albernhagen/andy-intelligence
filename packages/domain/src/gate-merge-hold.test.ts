@@ -321,6 +321,35 @@ describe("PullRequestGate merge_hold flag (AI-891)", () => {
 
     expect((await ticketNow(ticket)).needsYouReason).toMatchObject({ cause: "fix_cap" });
   });
+  // AI-1479: the sweep judges a PR held under the old rule again, with no push.
+  it("GivenAPrHeldForASilentPassingCheck_WhenRechecked_ThenItMergesAndLeavesNeedsYou", async () => {
+    const { ticket, runId } = await heldPr(green());
+    host.pullRequests.get(744)!.files.items = [{ path: "docs/notes.md", previousPath: null }];
+    await runs.update(
+      runId,
+      {
+        verification: [
+          { command: "go vet ./...", passed: true, output: "" },
+          { command: "go test ./...", passed: true, output: "ok" },
+        ],
+        gateReasons: ["no_verification_output"],
+        gateFlaggedAt: now().toISOString(),
+      },
+      ["succeeded"],
+    );
+    await tickets.flag(projectId, ticket.id, "system", {
+      cause: "merge_hold",
+      note: "PR #744 is green and only you merge it (no_verification_output).",
+    });
+
+    await gate().recheck(REPO.fullName, 744, await project());
+
+    expect(host.merges).toHaveLength(1);
+    expect((await ticketNow(ticket)).needsAttention).toBe(false);
+    const bodies = (await tracker.listEvents(projectId, ticket.id)).map((e) => e.body);
+    expect(bodies).toContain("PR #744 left Needs-you: the merge check no longer vetoes it.");
+  });
+
   describe("file lease (AI-1182)", () => {
     const leased = async (ticket: Ticket) => {
       const leases = new FileLeases(new InMemoryFileLeaseStore(), now);
