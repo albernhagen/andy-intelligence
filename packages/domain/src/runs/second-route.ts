@@ -12,7 +12,7 @@ import {
 import { isBranchMovedPush } from "../failure-cause";
 import { behindLeaseWords } from "../file-leases";
 import { fixRunsOf, isReviewFix } from "../fix-cap-note";
-import { noPushHeldUntil, noPushRetryWanted, noPushWords } from "../fix-no-push";
+import { noPushHeldUntil, noPushRetryWanted, noPushWords, otherHeadWaits } from "../fix-no-push";
 import { queuedSoon } from "../dispatch-soon";
 import { mayFix } from "../fix-may-start";
 import { systemReasonOf } from "../needs-you-reason";
@@ -282,6 +282,8 @@ export abstract class RunSecondRoutes extends RunCallbacks {
       if (!buildRunId) return true;
       const build = await this.runs.get(buildRunId);
       if (build?.step !== "build" || build.projectId !== run.projectId) return false;
+      // A newer head whose checks failed while this fix ran already waits: it keeps its fix.
+      if (otherHeadWaits(build, headSha)) return true;
       const prFix = { ...PR_FIX_EMPTY, ...build.prFix, wantedHeadSha: headSha, waiting: null };
       await this.runs.update(build.id, { prFix }, ["succeeded"]);
       const held = noPushHeldUntil(run);

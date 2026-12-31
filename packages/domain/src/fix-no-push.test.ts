@@ -319,6 +319,31 @@ describe("a fix task that pushed nothing", () => {
     },
   );
 
+  it.each([
+    ["the PR moved on", publishFailed("the PR was pushed to while the fix ran")],
+    ["GitHub's limit refused the push", GITHUB_LIMIT],
+  ])(
+    "GivenANewerHeadWhoseChecksFailedWhileTheFixRan_When%s_ThenTheNewerHeadGetsItsFixAtOnce",
+    async (_, executorError) => {
+      reviewFailed(sha("a"));
+      await completed();
+      const [run] = await fixes();
+      reviewFailed(sha("b"));
+      await completed();
+      expect((await store.get(buildId))!.prFix).toMatchObject({
+        wantedHeadSha: sha("b"),
+        waiting: "ticket_busy",
+      });
+
+      await report(run!, { status: "failed", output: output("fixed"), executorError });
+
+      const all = await fixes();
+      expect(all).toHaveLength(2);
+      expect(all[1]!.fixRun).toMatchObject({ headSha: sha("b"), afterNoPush: null });
+      expect((await ticket()).needsAttention).toBe(false);
+    },
+  );
+
   it.each(["API rate limit exceeded for installation ID 1", "You hit a secondary rate limit"])(
     "GivenAPushGitHubsLimitRefused_When%s_ThenTheRetryWaitsForTheReset",
     async (why) => {

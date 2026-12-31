@@ -94,6 +94,12 @@ export function noPushRetryWanted(fixes: readonly Run[], headSha: string): Run |
   return counted.length === 1 && only?.fixRun?.noPush?.retry ? only : null;
 }
 
+/** Whether the build's PR already has a fix waiting on another head than `headSha`. */
+export function otherHeadWaits(build: Run, headSha: string): boolean {
+  const wanted = build.prFix?.wantedHeadSha ?? null;
+  return wanted !== null && wanted !== headSha;
+}
+
 /** Until when the retry of a push that GitHub's API limit refused waits; null: no wait. */
 export function noPushHeldUntil(fix: Run): Date | null {
   const noPush = fix.fixRun?.noPush;
