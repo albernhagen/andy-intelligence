@@ -57,7 +57,7 @@ export const PROTECTED_GLOBS = [
   "infra/**",
   ".terraform-version",
   "platform/executor/**",
-  "platform/actions/**",
+  "**/platform/actions/**",
   "platform/baseline/github/**",
   "platform/baseline/*.mjs",
   "platform/baseline/manifest.json",

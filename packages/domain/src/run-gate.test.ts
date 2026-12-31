@@ -433,6 +433,7 @@ describe("runGateProtected", () => {
     ".github/dependabot.yml",
     "template/.github/pull_request_template.md",
     "platform/actions/e2e/action.yml",
+    "tools/platform/actions/x/action.yml",
   ])("GivenAPrThatChanges %s_WhenItsRunAsksForSecrets_ThenEveryEnvironmentIsRefused", (path) => {
     // AI-1471 (ADR-0731): builds may edit these, at any depth.
     for (const environment of ["agent", "review", "preview-check", "plan", "preview"]) {

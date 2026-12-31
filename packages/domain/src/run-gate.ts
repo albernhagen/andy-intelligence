@@ -37,7 +37,7 @@ export const SECRETS_CHECK_PATHS = [
   "**/CODEOWNERS",
   ".claude/settings*.json",
   ".mcp.json",
-  "platform/actions/**",
+  "**/platform/actions/**",
   "scripts/review-*",
   "scripts/git-env.mjs",
 ];

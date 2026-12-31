@@ -21,7 +21,7 @@
 /.mcp.json @albernhagen
 /scripts/git-env.mjs @albernhagen
 **/CODEOWNERS @albernhagen
-/platform/actions/** @albernhagen
+**/platform/actions/** @albernhagen
 /platform/baseline/github/** @albernhagen
 /platform/baseline/baseline.mjs @albernhagen
 /platform/baseline/files.mjs @albernhagen

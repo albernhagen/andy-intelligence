@@ -26,7 +26,7 @@ export const KEPT_PATHS: readonly string[] = [
   ".mcp.json",
   "scripts/git-env.mjs",
   "**/CODEOWNERS",
-  "platform/actions/**",
+  "**/platform/actions/**",
   "scripts/review-*",
   "platform/baseline/github/**",
   "platform/procedures/adversarial-review*",
@@ -68,7 +68,7 @@ export const HIGH_RISK_PATHS: readonly string[] = [
   "**/.github/**",
   "infra/**",
   ".terraform-version",
-  "platform/actions/**",
+  "**/platform/actions/**",
   "platform/baseline/**",
   "**/Dockerfile",
   // Access: sign-in, the allow-list, permissions, IAM, credentials, outside entry points.

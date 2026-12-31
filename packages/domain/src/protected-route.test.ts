@@ -47,6 +47,7 @@ describe("deniedTouches (AI-1253)", () => {
       ".github/actions/setup/action.yml",
       "template/.github/pull_request_template.md",
       "platform/actions/e2e/action.yml",
+      "tools/platform/actions/x/action.yml",
     ];
     expect(deniedTouches(paths)).toEqual([]);
     const kept = KEPT_PATHS.map(globToRegExp);

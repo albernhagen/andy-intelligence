@@ -5,7 +5,7 @@
     "**/CODEOWNERS",
     ".claude/settings*.json",
     ".mcp.json",
-    "platform/actions/**",
+    "**/platform/actions/**",
     "scripts/review-*",
     "scripts/git-env.mjs"
   ]
