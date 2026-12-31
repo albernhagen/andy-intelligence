@@ -380,7 +380,10 @@ export async function listNeedsMe(deps: ToolDeps) {
     // AI-901: halting blockers with no row of their own, pinned first ("Blocking all work").
     criticalBlockers: waiting.criticalBlockers,
     // AI-778: one row per project with weekly-review section proposals (`list_section_changes`).
-    sectionProposals: waiting.sectionProposals,
+    sectionProposals: waiting.sectionProposals.map((r) => ({
+      ...r,
+      ...why(r.projectId, { type: "doc_fixes", row: r }),
+    })),
     // AI-218: the same list as the inbox's "Waiting for your merge".
     waitingMerges: {
       ...waiting.waitingMerges,

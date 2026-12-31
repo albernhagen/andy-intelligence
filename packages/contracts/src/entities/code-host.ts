@@ -185,26 +185,43 @@ export const HeadCheck = z.object({
 });
 export type HeadCheck = z.infer<typeof HeadCheck>;
 
-/** The one check name the control plane posts (AI-885). */
+/** The task evals' check name (AI-885). */
 export const TASK_EVALS_CHECK = "task-evals";
 
 /**
- * A check the control plane posts on a commit (AI-885: the `task-evals` check). In progress with
+ * AI-1433: the checks of the PR reviews started from the default branch, one per reviewer. Not
+ * required, and never the names of the required review checks.
+ */
+export const REVIEW_MAIN_CHECKS = {
+  security: "security-review-main",
+  adversarial: "adversarial-review-main",
+} as const;
+
+/** Every check name the control plane may post. */
+const POSTED_CHECKS = [
+  TASK_EVALS_CHECK,
+  REVIEW_MAIN_CHECKS.security,
+  REVIEW_MAIN_CHECKS.adversarial,
+] as const;
+
+/**
+ * A check the control plane posts on a commit (`POSTED_CHECKS`). In progress with
  * no conclusion, or completed with `success` or `failure`. Each post adds a new run of that name;
  * the code host shows the newest.
  */
 export const CommitCheck = z
   .object({
     /**
-     * Only `task-evals`: the App may write checks on every installed repo, so a check under
-     * another name (a required CI check's, say) could pass a merge gate it doesn't own.
+     * Only the control plane's own names: the App may write checks on every installed repo, so a
+     * check under another name (a required CI check's, say) could pass a merge gate it doesn't own.
      */
-    name: z.literal(TASK_EVALS_CHECK),
+    name: z.enum(POSTED_CHECKS),
     status: z.enum(["in_progress", "completed"]),
     /** AI-945: `neutral` for a run skipped on a person's PR: it passes a required check. */
     conclusion: z.enum(["success", "neutral", "failure"]).nullable(),
     title: z.string().min(1).max(200),
-    summary: z.string().max(4000),
+    /** The code host takes 65,535 characters. */
+    summary: z.string().max(60_000),
     /** The control plane's page for it; https only. */
     detailsUrl: z.url().startsWith("https://").nullable(),
   })
@@ -320,6 +337,11 @@ export const WorkflowRun = z.object({
    * secrets check compares it with a closed PR's `closedAt`.
    */
   createdAt: Timestamp.nullable().optional(),
+  /**
+   * AI-1433: this control plane's own App started this attempt of the run (a re-run by anyone else
+   * doesn't count); absent when not known.
+   */
+  startedByControlPlane: z.boolean().optional(),
 });
 export type WorkflowRun = z.infer<typeof WorkflowRun>;
 

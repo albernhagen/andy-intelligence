@@ -21,6 +21,7 @@ import {
   syncOnMove,
   updateBaselines,
 } from "./webhook-push";
+import { reviewOnPrUpdate } from "./webhook-reviews";
 import { evalRunOnPrUpdate } from "./webhook-task-evals";
 
 // Split from webhooks.ts (AI-1399): the steps a recorded delivery runs, in order. Each event
@@ -74,6 +75,7 @@ export function deliveryHandler(deps: WebhookDeps, now: () => Date): DeliveryHan
     await prs.recordNote(record, project);
     await checkPushed(deps, record, project);
     await evalRunOnPrUpdate(deps.onPullRequestForEvals, record, project.id, step);
+    await reviewOnPrUpdate(deps.onPullRequestForReviews, record, project, step);
     return queueAdvanced;
   }
 

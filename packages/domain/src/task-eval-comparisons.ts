@@ -8,6 +8,7 @@ import {
   TaskEvalStep,
 } from "@andy/contracts";
 import { PROVIDER_BILLING } from "./provider-billing";
+import { casesThatRan } from "./task-eval-checks";
 
 /**
  * AI-1193: comparison runs. A comparison is one task eval run whose chosen cases each run once
@@ -92,14 +93,14 @@ const round = (n: number, places: number) => Math.round(n * 10 ** places) / 10 *
 export function comparisonScores(run: TaskEvalRun): TaskEvalConfigurationScore[] {
   return run.configurations.map((k) => {
     const cases = run.cases.filter((c) => c.configuration === k.name);
-    const ran = cases.filter((c) => c.state === "passed" || c.state === "failed");
+    const ran = casesThatRan(cases);
     const passed = ran.filter((c) => c.state === "passed").length;
     const cost = cases.reduce((sum, c) => sum + (c.costUsd ?? 0), 0);
     return {
       name: k.name,
       cases: cases.length,
       passed,
-      skipped: cases.filter((c) => c.state === "skipped").length,
+      skipped: cases.length - ran.length,
       passRate: ran.length > 0 ? round((passed / ran.length) * 100, 1) : null,
       costPerPassedUsd: passed > 0 ? round(cost / passed, 4) : null,
       seconds: round(

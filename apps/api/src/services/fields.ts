@@ -116,5 +116,6 @@ function planAndReviewFields(c: MergeReadContext) {
     systemReviewAlerts: c.systemReviewAlerts,
     systemReviewSummaries: c.systemReviewSummaries,
     taskEvals: c.taskEvals,
+    reviewDispatches: c.reviewDispatches,
   };
 }

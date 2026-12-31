@@ -12,6 +12,7 @@ import { e2eCloseRefusal } from "./integrate";
 import { DomainError } from "./errors";
 import { CAUSE_RULES, systemReasonOf } from "./needs-you-reason";
 import { can, requireCan } from "./permissions";
+import { isPlatformFix } from "./platform-fixes";
 import { isDispatchable, isSessionHeld } from "./worker";
 import { dispatchCheckAt, queuedSoon } from "./dispatch-soon";
 import {
@@ -295,6 +296,9 @@ export class TicketMoves extends TicketServiceBase {
       },
       actor,
     );
+    // AI-1464: a cancelled platform fix settles its waiting tickets before anything below can
+    // dispatch: the dispatcher reads a cancelled blocker as finished and would start them.
+    if (isPlatformFix(updated)) await this.closedHook(updated);
     await this.withdrawOpenQuestions(ticketId, actor);
     await this.reportCancelledRuns(projectId, ticketId, cancelled, "with the ticket");
     await this.afterClosed(updated, true);

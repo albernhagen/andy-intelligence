@@ -10,7 +10,7 @@ import {
 import { taskEvalRun } from "@andy/contracts/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { RunService } from "./runs";
-import { endedCheck, evalRunsLink } from "./task-eval-checks";
+import { NO_SLOT_STOP, endedCheck, evalRunsLink } from "./task-eval-checks";
 import { TASK_EVAL_CASES_DIR } from "./task-eval-case-files";
 import { reportOnly, reportingOnly } from "./task-eval-report-only";
 import { forPr } from "./task-eval-prs";
@@ -176,6 +176,50 @@ beforeEach(async () => {
   for (const id of ["a-build", "b-build"]) {
     host.files.set(`${TASK_EVAL_CASES_DIR}/${id}.json`, JSON.stringify(buildCase(id)));
   }
+});
+
+describe("endedCheck (AI-1450)", () => {
+  it("GivenACaseThatNeverStarted_WhenTheRunEnds_ThenTheScoreLineLeavesItOutAndSaysSo", () => {
+    const [waiting] = taskEvalRun().cases;
+    const run = taskEvalRun({
+      status: "finished",
+      cases: [
+        { ...waiting!, state: "passed", runId: "r1" },
+        { ...waiting!, caseId: "other", state: "failed" },
+      ],
+      verdict: {
+        state: "no_baseline",
+        passRate: 100,
+        costPerCompletedUsd: 1,
+        baselineRunId: null,
+        baselinePassRate: null,
+        baselineCostPerCompletedUsd: null,
+        reasons: [],
+      },
+    });
+
+    expect(endedCheck(run, null, false).summary).toContain(
+      "Pass rate: 100% (1 of 1 cases). 1 never started.",
+    );
+  });
+
+  it("GivenARunThatFoundNoFreeSlot_WhenItEnds_ThenTheCheckSaysSoAndNotTheQuotaReserve", () => {
+    const [waiting] = taskEvalRun().cases;
+    const run = taskEvalRun({
+      status: "stopped",
+      stopReason: NO_SLOT_STOP,
+      cases: [{ ...waiting!, state: "skipped", reason: NO_SLOT_STOP }],
+    });
+
+    const check = endedCheck(run, null, true);
+
+    expect(check).toMatchObject({
+      title: "Cases skipped: no free agent task slot",
+      conclusion: "failure",
+    });
+    expect(check.summary).toContain(NO_SLOT_STOP);
+    expect(check.summary).not.toContain("quota");
+  });
 });
 
 describe("the task-evals check on a platform PR (AI-885)", () => {

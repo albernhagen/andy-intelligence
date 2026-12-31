@@ -158,11 +158,81 @@ describe("decideRunGate", () => {
     const d = decideRunGate(
       facts({
         prs: [],
-        run: run({ trigger: "workflow_dispatch", headBranch: "main" }),
+        run: run({
+          trigger: "workflow_dispatch",
+          headBranch: "main",
+          path: ".github/workflows/system-security-review.yml",
+        }),
         range: { status: "identical", commits: { items: [], complete: true } },
       }),
     );
     expect(d.approved).toBe(true);
+  });
+
+  describe("a review run started from the default branch (AI-1433)", () => {
+    const onMain = (over: Partial<WorkflowRun> = {}, rest: Partial<RunGateFacts> = {}) =>
+      facts({
+        prs: [],
+        run: run({
+          trigger: "workflow_dispatch",
+          headBranch: "main",
+          path: ".github/workflows/review-dispatch.yml",
+          startedByControlPlane: true,
+          ...over,
+        }),
+        range: { status: "identical", commits: { items: [], complete: true } },
+        openReview: true,
+        ...rest,
+      });
+
+    it("GivenTheControlPlanesRunOfAnOpenReview_WhenDecided_ThenApproved", () => {
+      expect(decideRunGate(onMain()).approved).toBe(true);
+    });
+
+    it("GivenAnotherStarter_WhenDecided_ThenRefused", () => {
+      for (const startedByControlPlane of [false, undefined]) {
+        const d = decideRunGate(onMain({ startedByControlPlane }));
+        expect(d).toEqual({
+          approved: false,
+          reason: "The control plane didn't start this review run.",
+        });
+      }
+    });
+
+    it("GivenNoOpenReview_WhenDecided_ThenRefused", () => {
+      const d = decideRunGate(onMain({}, { openReview: false }));
+      expect(d).toEqual({ approved: false, reason: "The review run matches no open review." });
+    });
+
+    it("GivenAnUnknownWorkflow_WhenDecided_ThenRefusedInReviewOnly", () => {
+      expect(decideRunGate(onMain({ path: undefined })).approved).toBe(false);
+      const agent = onMain({ path: undefined }, { environment: "agent" });
+      expect(decideRunGate(agent).approved).toBe(true);
+    });
+
+    it("GivenTheWorkflowOnAnotherBranch_WhenDecided_ThenRefused", () => {
+      expect(decideRunGate(onMain({ headBranch: "claude/x" })).approved).toBe(false);
+    });
+
+    it("GivenTheHost_WhenJudged_ThenOnlyTheRecordsAnswerOpensIt", async () => {
+      const host = new InMemoryCodeHost([
+        { fullName: REPO, defaultBranch: "main", private: false, url: "https://x.test" },
+      ]);
+      const { id } = (await host.dispatchWorkflow(REPO, "review-dispatch.yml", {}))!;
+      host.workflowRuns.get(id)!.run.headRepo = REPO;
+      host.listCommitsBetween = async () => ({
+        status: "identical",
+        commits: { items: [], complete: true },
+      });
+      const request = { repo: REPO, runId: id, environment: "review", prNumbers: [] };
+      expect((await judgeRunGate(host, request, async (_r, run) => run === id)).approved).toBe(
+        true,
+      );
+      expect((await judgeRunGate(host, request, async () => false)).approved).toBe(false);
+      expect((await judgeRunGate(host, request)).approved).toBe(false);
+      const unreadable = () => Promise.reject(new Error("store down"));
+      expect((await judgeRunGate(host, request, unreadable)).approved).toBe(false);
+    });
   });
 
   it("GivenADefaultBranchRunOffItsCommits_WhenDecided_ThenRefused", () => {
