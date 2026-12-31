@@ -113,12 +113,13 @@ export const SectionProposalRow = z.object({
   ),
   /**
    * AI-1415: what Autopilot's rule reads besides the sections: whether an unsent change from Andy,
-   * a chat or the first fill also waits, whether the docs PR is open, and until when the docs PR
-   * cap held Autopilot's send (null: it didn't).
+   * a chat or the first fill also waits, whether the docs PR is open, until when the docs PR cap
+   * held Autopilot's send (null: it didn't), and when a send of its that didn't finish began.
    */
   otherChanges: z.boolean(),
   docsPrOpen: z.boolean(),
   heldUntil: Timestamp.nullable(),
+  sendFailedAt: Timestamp.nullable(),
 });
 export type SectionProposalRow = z.infer<typeof SectionProposalRow>;
 
@@ -132,6 +133,14 @@ export const DocsPullRequest = z.object({
   openedAt: Timestamp,
 });
 export type DocsPullRequest = z.infer<typeof DocsPullRequest>;
+
+/**
+ * AI-1415: Autopilot's send of review fixes, kept from just before its docs PR opens until every
+ * file is on it, then cleared. `sending`: in flight, or cut off with a partial PR left open;
+ * `failed`: it didn't finish and its PR is closed, so those fixes are Andy's.
+ */
+export const DocFixSend = z.object({ at: Timestamp, status: z.enum(["sending", "failed"]) });
+export type DocFixSend = z.infer<typeof DocFixSend>;
 
 /** Pending changes and the open docs PR, as `list_section_changes` and the pages show them. */
 export const SectionChanges = z.object({
@@ -230,6 +239,7 @@ export const projectSectionFields = {
   docsPullRequest: DocsPullRequest.nullable().default(null),
   /** AI-1415: until when the docs PR cap held Autopilot's last try to send review fixes. */
   docFixesHeldUntil: Timestamp.nullable().default(null),
+  docFixSend: DocFixSend.nullable().default(null),
   /** The first fill (AI-741); null until its automatic check or a start. */
   firstFill: FirstFillRecord.nullable().default(null),
 };
@@ -239,6 +249,7 @@ export const projectSectionPatch = {
   pendingSectionChanges: z.array(PendingSectionChange).max(SectionId.options.length).optional(),
   docsPullRequest: DocsPullRequest.nullable().optional(),
   docFixesHeldUntil: Timestamp.nullable().optional(),
+  docFixSend: DocFixSend.nullable().optional(),
   firstFill: FirstFillRecord.nullable().optional(),
 };
 

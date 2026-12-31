@@ -13,6 +13,7 @@ import { AutopilotDocFixes, docFixChoice } from "./autopilot-doc-fixes";
 import { whyContext, whyYouReason } from "./autopilot-why";
 import { DOCS_PRS_PER_HOUR } from "./docs-pr-cap";
 import { AUTOPILOT_ACTOR } from "./permissions";
+import { DOC_FIX_SEND_MS } from "./doc-fix-sends";
 import { SectionEditService } from "./section-edits";
 import { sectionProposalRow } from "./section-proposals";
 import { SectionService } from "./sections";
@@ -48,19 +49,26 @@ async function setup() {
   const log = new InMemoryAutopilotLog();
   const pages = new SectionService(tracker, host, clock, edits);
   const slice = new AutopilotDocFixes(tracker, log, edits, pages, clock);
-  const autopilot = new Autopilot(
-    tracker,
-    log,
-    { listPending: async () => [], decideMany: () => Promise.reject(new Error("unused")) },
-    {
-      get: async () => null,
-      reopen: () => Promise.reject(new Error("unused")),
-      listPending: async () => [],
-    },
-    host,
-    clock,
-  );
-  autopilot.onDocFixUndo((p, action, actor) => slice.putBack(p, action, actor));
+  /** An API instance's Undo: its own edit service, so its own locks, on the shared stores. */
+  const undoOn = (own: SectionEditService) => {
+    const autopilot = new Autopilot(
+      tracker,
+      log,
+      { listPending: async () => [], decideMany: () => Promise.reject(new Error("unused")) },
+      {
+        get: async () => null,
+        reopen: () => Promise.reject(new Error("unused")),
+        listPending: async () => [],
+      },
+      host,
+      clock,
+    );
+    const slice = new AutopilotDocFixes(tracker, log, own, pages, clock);
+    autopilot.onDocFixUndo((p, action, actor) => slice.putBack(p, action, actor));
+    return autopilot;
+  };
+  const autopilot = undoOn(edits);
+  const otherInstance = undoOn(new SectionEditService(tracker, host, clock));
   const project = async () => (await tracker.getProject(P))!;
   /** Puts the docs PR in the fake host's PR list with `state`. */
   const setPr = (number: number, state: PullRequestState, author = InMemoryCodeHost.APP_LOGIN) =>
@@ -90,6 +98,8 @@ async function setup() {
     log,
     slice,
     autopilot,
+    otherInstance,
+    pages,
     project,
     setPr,
     tick,
@@ -329,6 +339,156 @@ describe("AutopilotDocFixes (AI-1415)", () => {
     expect((await t.project()).docsPullRequest).toBeNull();
     expect((await t.project()).pendingSectionChanges).toHaveLength(2);
     expect((await t.log.get(P))?.actions).toEqual([]);
+    // Tried once: later passes open no PR, until the review proposes the fixes anew.
+    expect(await t.why()).toBe("doc_fixes_send_failed");
+    t.tick(HOUR);
+    expect(await t.slice.pass(P, 5)).toEqual([]);
+    expect(t.host.proposals).toHaveLength(1);
+    vi.mocked(t.host.commitDocs).mockRestore();
+    await t.review("architecture.components", "A newer fix.");
+    await t.review("architecture.data", "Newer data.");
+    expect(await t.slice.pass(P, 5)).toHaveLength(1);
+    expect((await t.project()).docFixSend).toBeNull();
+  });
+
+  it("GivenOpeningThePrKeepsFailing_WhenPassesRun_ThenItIsTriedOnce", async () => {
+    const t = await setup();
+    await t.review("architecture.components");
+    const propose = vi.spyOn(t.host, "proposeFile").mockRejectedValue(new Error("GitHub is down"));
+    expect(await t.slice.pass(P, 5)).toEqual([]);
+    expect(await t.slice.pass(P, 5)).toEqual([]);
+    expect(propose).toHaveBeenCalledTimes(1);
+    expect(await t.why()).toBe("doc_fixes_send_failed");
+  });
+
+  it("GivenTheSectionChangedOnMainWithinTheCachedPageRead_WhenAPassRuns_ThenTheStaleFixIsDroppedAndTheRestGoNext", async () => {
+    const t = await setup();
+    await t.review("architecture.components");
+    await t.review("architecture.data");
+    t.tick(10_000);
+    await t.pages.read(P, "architecture", ANDY);
+    t.host.files.set("docs/architecture/data.md", "Newer data.\n");
+    t.tick(30_000);
+    expect(await t.slice.pass(P, 5)).toEqual([]);
+    expect(t.host.proposals).toEqual([]);
+    const left = (await t.project()).pendingSectionChanges.map((c) => c.sectionId);
+    expect(left).toEqual(["architecture.components"]);
+    expect(await t.slice.pass(P, 5)).toHaveLength(1);
+    expect(t.host.proposals[0]?.proposal.path).toBe("docs/architecture/components.md");
+  });
+
+  /** A send whose second file and cleanup both fail, so its partial PR stays open. */
+  async function partialPr() {
+    const t = await setup();
+    await t.review("architecture.components", "New parts.");
+    await t.review("architecture.data", "New data.");
+    const down = new Error("GitHub is down");
+    const commit = vi.spyOn(t.host, "commitDocs").mockRejectedValue(down);
+    const list = vi.spyOn(t.host, "listOpenPullRequests");
+    list.mockResolvedValueOnce([]).mockRejectedValue(down);
+    expect(await t.slice.pass(P, 5)).toEqual([]);
+    commit.mockRestore();
+    list.mockRestore();
+    const { number } = t.host.proposals[0]!.opened;
+    expect((await t.project()).docsPullRequest?.number).toBe(number);
+    t.setPr(number, "open");
+    return { t, number };
+  }
+
+  it("GivenTheCleanupOfAPartialPrFailed_WhenALaterPassRuns_ThenItClosesThePrAndTheFixesAreAndys", async () => {
+    const { t, number } = await partialPr();
+    t.tick(DOC_FIX_SEND_MS);
+    expect(await t.slice.pass(P, 5)).toEqual([]);
+    expect(t.host.closedWithComment.map((c) => c.number)).toEqual([number]);
+    const project = await t.project();
+    expect(project.docsPullRequest).toBeNull();
+    expect(project.pendingSectionChanges).toHaveLength(2);
+    expect(await t.why()).toBe("doc_fixes_send_failed");
+    expect(t.host.proposals).toHaveLength(1);
+  });
+
+  it("GivenAPartialPrAndyMerged_WhenThePageIsRead_ThenTheUnwrittenFixStaysPendingAndUnconfirmed", async () => {
+    const { t, number } = await partialPr();
+    t.setPr(number, "merged");
+    t.host.files.set("docs/architecture/components.md", "New parts.\n");
+    t.tick(HOUR);
+    await t.pages.read(P, "architecture", ANDY);
+    const project = await t.project();
+    expect(project.docsPullRequest).toBeNull();
+    expect(project.pendingSectionChanges.map((c) => c.sectionId)).toEqual(["architecture.data"]);
+    expect(project.sectionConfirmations).toEqual({});
+    expect(await t.why()).toBe("doc_fixes_send_failed");
+  });
+
+  it("GivenAPartialPr_WhenAndySendsItHimself_ThenItIsCompletedAndNotTakenBack", async () => {
+    const { t, number } = await partialPr();
+    await t.edits.send(P, ANDY);
+    expect(t.host.docsCommits.at(-1)?.commit.files.map((f) => f.path)).toEqual([
+      "docs/architecture/components.md",
+      "docs/architecture/data.md",
+    ]);
+    t.tick(HOUR);
+    await t.edits.refresh(P);
+    expect(t.host.closedWithComment).toEqual([]);
+    expect((await t.project()).docsPullRequest?.number).toBe(number);
+  });
+
+  it("GivenThePrIsStillOpeningOnTheOtherInstance_WhenAndyPressesUndo_ThenItIsRefusedAndUndoWorksAfter", async () => {
+    const t = await setup();
+    await t.review("architecture.components");
+    const propose = t.host.proposeFile.bind(t.host);
+    vi.spyOn(t.host, "proposeFile").mockImplementation(async (name, proposal) => {
+      const [reserved] = (await t.log.get(P))!.actions;
+      await expect(t.otherInstance.undo(P, reserved!.id, ANDY)).rejects.toThrow(/still being/);
+      return propose(name, proposal);
+    });
+    const [action] = await t.slice.pass(P, 5);
+    expect(action).toMatchObject({ undoneAt: null, pullRequest: { number: 1000 } });
+    t.setPr(1000, "open");
+    await t.otherInstance.undo(P, action!.id, ANDY);
+    expect(t.host.closedWithComment.map((c) => c.number)).toEqual([1000]);
+  });
+
+  it("GivenTheActionIsMarkedUndoneWhileThePrOpens_WhenTheSendFinishes_ThenTheMarkStaysAndThePrCloses", async () => {
+    const t = await setup();
+    await t.review("architecture.components");
+    const propose = t.host.proposeFile.bind(t.host);
+    vi.spyOn(t.host, "proposeFile").mockImplementation(async (name, proposal) => {
+      const opened = await propose(name, proposal);
+      t.setPr(opened!.number, "open");
+      await t.log.update(P, (s) => ({
+        state: {
+          actions: s!.actions.map((a) => ({ ...a, undoneAt: T0.toISOString(), undoneBy: ANDY })),
+        },
+        result: null,
+      }));
+      return opened;
+    });
+    await t.slice.pass(P, 5);
+    expect(t.host.closedWithComment.map((c) => c.number)).toEqual([1000]);
+    expect((await t.project()).docsPullRequest).toBeNull();
+    expect((await t.log.get(P))?.actions).toMatchObject([
+      { undoneBy: ANDY, pullRequest: { number: 1000 } },
+    ]);
+    expect(await t.why()).toBe("undone");
+  });
+
+  it("GivenASendCutOffBeforeItsPrWasStored_WhenAndyPressesUndoLater_ThenTheLeftoverPrCloses", async () => {
+    const t = await setup();
+    await t.review("architecture.components");
+    const [action] = await t.slice.pass(P, 5);
+    // As a killed instance leaves it: the PR open on GitHub, known nowhere.
+    t.setPr(1000, "open");
+    await t.log.update(P, () => ({
+      state: { actions: [{ ...action!, pullRequest: null }] },
+      result: null,
+    }));
+    const docFixSend = { at: T0.toISOString(), status: "sending" as const };
+    await t.tracker.updateProject(P, { docsPullRequest: null, docFixSend });
+    t.tick(DOC_FIX_SEND_MS);
+    await t.autopilot.undo(P, action!.id, ANDY);
+    expect(t.host.closedWithComment.map((c) => c.number)).toEqual([1000]);
+    expect((await t.project()).docFixSend?.status).toBe("failed");
   });
 
   it("GivenAndySavesAnEditOnAnotherInstanceDuringTheSend_WhenItLands_ThenThePrGivesWayToHisEdit", async () => {
@@ -354,10 +514,11 @@ describe("AutopilotDocFixes (AI-1415)", () => {
     await t.review("architecture.components");
     const id = "architecture.components";
     const forbidden = { code: "forbidden" };
+    const sent = { number: 1, at: T0.toISOString() };
     await expect(t.edits.edit(P, id, "x", AUTOPILOT_ACTOR)).rejects.toMatchObject(forbidden);
     await expect(t.edits.discard(P, id, AUTOPILOT_ACTOR)).rejects.toMatchObject(forbidden);
     await expect(t.edits.send(P, AUTOPILOT_ACTOR)).rejects.toMatchObject(forbidden);
-    await expect(t.edits.undoSend(P, 1, AUTOPILOT_ACTOR)).rejects.toMatchObject(forbidden);
+    await expect(t.edits.undoSend(P, sent, AUTOPILOT_ACTOR)).rejects.toMatchObject(forbidden);
     await expect(t.edits.sendReviewFixes(P, [], "agent:run-1")).rejects.toMatchObject(forbidden);
     // Even asked to, the send refuses a change that isn't an Architecture review fix.
     await t.store("architecture.data", "owner");
@@ -369,7 +530,13 @@ describe("AutopilotDocFixes (AI-1415)", () => {
   });
 
   it("GivenAutopilotIsOff_WhenChosen_ThenOff_AndEveryReasonFitsTheWhyYouLine", () => {
-    const row = { sections: [], otherChanges: false, docsPrOpen: false, heldUntil: null };
+    const row = {
+      sections: [],
+      otherChanges: false,
+      docsPrOpen: false,
+      heldUntil: null,
+      sendFailedAt: null,
+    };
     const ctx = {
       enabled: false,
       undone: new Set<string>(),

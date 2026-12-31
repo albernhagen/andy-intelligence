@@ -17,7 +17,13 @@ export const isAutopilotDocFix = (c: Pick<PendingSectionChange, "sectionId" | "s
 export function sectionProposalRow(
   project: Pick<
     Project,
-    "id" | "key" | "name" | "pendingSectionChanges" | "docsPullRequest" | "docFixesHeldUntil"
+    | "id"
+    | "key"
+    | "name"
+    | "pendingSectionChanges"
+    | "docsPullRequest"
+    | "docFixesHeldUntil"
+    | "docFixSend"
   >,
 ): SectionProposalRow | null {
   const sections = project.pendingSectionChanges
@@ -32,6 +38,7 @@ export function sectionProposalRow(
     otherChanges: sections.length < project.pendingSectionChanges.length,
     docsPrOpen: project.docsPullRequest !== null,
     heldUntil: project.docFixesHeldUntil,
+    sendFailedAt: project.docFixSend?.at ?? null,
   };
 }
 

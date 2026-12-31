@@ -449,6 +449,7 @@ describe("InboxPage", () => {
       otherChanges: false,
       docsPrOpen: false,
       heldUntil: null,
+      sendFailedAt: null,
     });
     data.sectionProposals = [row("ai"), row("ops")];
     try {

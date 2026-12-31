@@ -19,14 +19,19 @@ export class DocsPrCap {
       : new Date(oldest + HOUR_MS);
   }
 
-  /** Takes a place, or refuses with the limit. */
-  take(now: Date): void {
+  /** Refuses with the limit when no place is free. */
+  check(now: Date): void {
     if (this.until(now)) {
       throw new DomainError(
         "rate_limited",
         `at most ${DOCS_PRS_PER_HOUR} docs PRs an hour; try again later`,
       );
     }
+  }
+
+  /** Takes a place, or refuses with the limit. */
+  take(now: Date): void {
+    this.check(now);
     this.opened.push(now.getTime());
   }
 

@@ -285,6 +285,8 @@ export const AutopilotAskReason = z.enum([
   "docs_pr_open",
   /** Autopilot sent these doc fixes once and their PR closed without merging (AI-1415). */
   "doc_fixes_sent_once",
+  /** Autopilot's docs PR for these fixes couldn't be finished, so it was not kept (AI-1415). */
+  "doc_fixes_send_failed",
   /** The hourly docs PR cap is used up (AI-1415). */
   "docs_pr_cap",
 ]);

@@ -25,6 +25,7 @@ const row = (sections: SectionProposalRow["sections"]): SectionProposalRow => ({
   otherChanges: false,
   docsPrOpen: false,
   heldUntil: null,
+  sendFailedAt: null,
 });
 
 describe("SectionProposalsWaiting (AI-778, AI-1289)", () => {
