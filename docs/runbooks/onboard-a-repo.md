@@ -137,7 +137,7 @@ It uses the CLI's own baseline tag, tells new from existing by itself, and needs
 3. **Existing repo: the PR.** Waits for its checks. Failing: prints which, and stops; fix them on the PR, then run `onboard` again (it finds the open PR and resumes there). Passing (and green for a minute with no new run): shows the head commit and its author, and asks `Merge <url> at that commit now (squash)? [y/N]`; no checks at all: not offered; `n`, or no terminal, waits for you to merge on GitHub (Ctrl-C stops; run again to resume).
 4. **`apply`** the GitHub settings (after the merge, since the ruleset's required checks must exist on `main`), then **`check`**. It prints `<repo> is onboarded` when check exits 0, else only what's left.
 
-**A repo that will be on Manual, while the pinned tag is v1.14.0:** add `--ref main` to `onboard`. That tag's `dependabot-auto-merge.yml` turns on GitHub's auto-merge for small npm updates whatever the merge mode; `main`'s only turns it off (ADR-0735).
+**A repo that will be on Manual, while the pinned tag is v1.14.0:** right after `onboard`, untick **Allow auto-merge** at `https://github.com/<owner>/<name>/settings`. That tag's `dependabot-auto-merge.yml` turns on GitHub's auto-merge for small npm updates whatever the merge mode. The repo's first platform update PR replaces it (ADR-0735).
 
 Then, for every repo:
 
