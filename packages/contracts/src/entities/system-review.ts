@@ -151,8 +151,8 @@ export const SystemReviewRun = z.object({
   findingsTotal: z.number().int().min(0),
   /**
    * A weekly review's default branch head when its task started (AI-1508): the next week is skipped
-   * while the branch is still there. Null when it couldn't be read; absent on runs with no task,
-   * from other sources, or recorded before AI-1508.
+   * while the branch is still there. Null when it couldn't be read or the project has several
+   * repos; absent on runs with no task, from other sources, or recorded before AI-1508.
    */
   reviewedCommit: ReviewedCommit.nullable().optional(),
   /**

@@ -1,4 +1,4 @@
-import { ReviewedCommit, type CodeHost, type SystemReviewRun } from "@andy/contracts";
+import { ReviewedCommit, type CodeHost, type Project, type SystemReviewRun } from "@andy/contracts";
 import { reviewDataOf } from "./merged-pr-audit";
 
 /**
@@ -36,15 +36,21 @@ export function startedFromCommit(prompt: string | null): string | null {
 }
 
 /**
- * Reads the head of a repo's default branch, once however many types ask: null when it can't be
- * read (logged). Never throws.
+ * Reads the head of a project's default branch, once however many types ask: null when it can't be
+ * read (logged), and for a project with several repos, where one repo's head can't say that nothing
+ * merged in the others. Never throws.
  */
 export function headReader(
   host: Pick<CodeHost, "getRepo" | "branchSha"> | null | undefined,
-  projectId: string,
-): (repo: string) => Promise<string | null> {
+  project: Pick<Project, "id" | "repos">,
+): () => Promise<string | null> {
+  const [repo, ...others] = project.repos;
   let head: Promise<string | null> | null = null;
-  return (repo) => (head ??= host ? readHead(host, projectId, repo) : Promise.resolve(null));
+  return () =>
+    (head ??=
+      host && repo && others.length === 0
+        ? readHead(host, project.id, repo)
+        : Promise.resolve(null));
 }
 
 async function readHead(

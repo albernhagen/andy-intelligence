@@ -410,7 +410,7 @@ export class WeeklyReviewService {
       const live = this.deps.live ?? LIVE_WEEKLY_REVIEW_TYPES;
       const types = WEEKLY_REVIEW_TYPES.filter((t) => live.includes(t) && project.systemReviews[t]);
       if (types.length === 0) continue;
-      const headOf = headReader(this.deps.host, project.id);
+      const headOf = headReader(this.deps.host, project);
       try {
         for (const type of types) {
           const result = await this.passOne(project, type, headOf, {
@@ -457,7 +457,7 @@ export class WeeklyReviewService {
         `the weekly ${type} review is off for this project: turn it on in Settings → Automation`,
       );
     }
-    const headOf = headReader(this.deps.host, project.id);
+    const headOf = headReader(this.deps.host, project);
     const result = await this.passOne(project, type, headOf, { manual: true });
     switch (result.outcome) {
       case "started":
@@ -567,7 +567,7 @@ export class WeeklyReviewService {
     const previous = history[0];
     const repo = project.repos[0];
     if (!repo) return { ...base, outcome: "refused", reason: "the project has no repo" };
-    const commit = await headOf(repo);
+    const commit = await headOf();
     const unchanged = manual ? null : unchangedReason(weeks, commit);
     if (unchanged) return this.recordNoTask(base, "skipped", unchanged, now);
     const prep = await this.kinds[type].prepare({
@@ -743,7 +743,7 @@ export function weeklyReviewPrompt(input: {
   repo: string;
   type: WeeklyReviewType;
   week: string;
-  /** The default branch's head now (AI-1508), read back when the result lands; null: unknown. */
+  /** `headReader`'s commit (AI-1508), read back when the result lands; null: unknown or several repos. */
   commit?: string | null;
   previous: SystemReviewRun | undefined;
   context: Record<string, unknown>;

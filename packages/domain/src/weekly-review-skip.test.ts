@@ -184,6 +184,19 @@ describe("a week with nothing merged (AI-1508)", () => {
     expect((await weekly.pass())[0]?.outcome).toBe("started");
   });
 
+  it("GivenAProjectWithTwoRepos_WhenOnlyTheSecondMoved_ThenTheReviewStarts", async () => {
+    const infra = "albernhagen/trail-infra";
+    host.branches.set(`${infra}#main`, COMMIT);
+    const twoRepos = { ...project, repos: [REPO.fullName, infra] };
+    vi.spyOn(tracker, "listProjects").mockResolvedValue([twoRepos]);
+    await reviewed();
+    expect((await store.list(project.id, 1))[0]).toMatchObject({ reviewedCommit: null });
+    nextWeek();
+    host.branches.set(`${infra}#main`, "b".repeat(40));
+
+    expect((await weekly.pass())[0]?.outcome).toBe("started");
+  });
+
   it("GivenSeveralTypes_WhenThePassRuns_ThenTheHeadIsReadOncePerProject", async () => {
     const read = vi.spyOn(host, "branchSha");
     weekly = make({ live: ["architecture", "design"] });
