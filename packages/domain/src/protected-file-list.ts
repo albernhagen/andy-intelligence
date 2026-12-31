@@ -11,6 +11,10 @@ export const PROTECTED_FILE_KINDS = [
   "merge_rules",
   "baseline",
   "review",
+  "sign_in",
+  "project_access",
+  "tokens",
+  "sandbox",
   "access",
   "agent_rules",
   "git_hooks",
@@ -54,10 +58,37 @@ export const PROTECTED_FILE_ASK: Record<ProtectedFileKind, ProtectedFileAsk> = {
       "How the review agents judge a PR: their prompts, scripts and actions. The agent reviews skip their own scripts and actions.",
     check: "No finding is dropped, downgraded or hidden, and nothing passes without being read.",
   },
+  sign_in: {
+    label: "Sign-in",
+    controls: "Who may sign in: the check on every request's sign-in token and the allow-list.",
+    check:
+      "Every request still needs a verified sign-in and an allowed account, and no new way skips either.",
+  },
+  project_access: {
+    label: "Project access",
+    controls:
+      "Which projects a caller may read or change, and the lists of routes and tools that name no project.",
+    check:
+      "Nothing newly listed as cross-project returns one project's data unchecked, and an unknown route is still refused.",
+  },
+  tokens: {
+    label: "Tokens and secrets",
+    controls:
+      "How the platform hands out GitHub tokens, copies the Claude token to each project's repo, and decides which CI jobs may read secrets.",
+    check:
+      "No new caller, wider permission or longer lifetime for a token, no check on the caller dropped, and no token or secret logged.",
+  },
+  sandbox: {
+    label: "Build sandbox",
+    controls:
+      "What an agent task may read, run and reach, and which of its file changes are published to a PR.",
+    check:
+      "No new network host, readable secret or writable folder, no tool newly allowed, and no refusal of a changed file removed.",
+  },
   access: {
     label: "Credentials and access",
     controls:
-      "Who may call the API, which projects a caller sees, how tokens are made and handed out, the data rules and the build sandbox's permissions.",
+      "Who may call the API's other entry points, how MCP sign-in works, how other tokens are read, and the data rules.",
     check:
       "No caller, project or task gets more access than before, and no token or secret is logged or passed on.",
   },
@@ -106,8 +137,13 @@ const MERGE_RULES =
   /(^|\/)CODEOWNERS$|^packages\/domain\/src\/(gate|merge-)[^/]*$|^platform\/baseline\/github\//i;
 const REVIEW =
   /^platform\/procedures\/(adversarial-review|security-review|threat-model)|^scripts\/(.*\/)?[^/]*review[^/]*$|^platform\/actions\//i;
+const SIGN_IN = /^apps\/api\/src\/auth\.ts$/i;
+const PROJECT_ACCESS = /^apps\/api\/src\/project-access[^/]*$/i;
+const TOKENS =
+  /^apps\/api\/src\/github\/(token|agent-token-sync|run-gate)[^/]*$|^packages\/domain\/src\/run-gate/i;
+const SANDBOX = /^scripts\/executor-[^/]*$|^platform\/executor\/profile\.json$/i;
 const ACCESS =
-  /(^|\/)(auth|authn[^/]*|authz[^/]*|oauth[^/]*)(\/|\.|$)|(^|\/)firestore\.rules$|^platform\/executor\/profile\.json$|^packages\/domain\/src\/run-gate|^scripts\/(claude-token|git-env|executor-sandbox)\.mjs$|^apps\/api\/src\/(project-access|public-routes|watchdog[^/]*)\.ts$|^apps\/api\/src\/github\/(token|agent-token-sync)\.ts$|^apps\/api\/src\/mcp\/(oauth|tokens|endpoint)\.ts$/i;
+  /(^|\/)(auth|authn[^/]*|authz[^/]*|oauth[^/]*)(\/|\.|$)|(^|\/)firestore\.rules$|^scripts\/(claude-token|git-env)\.mjs$|^apps\/api\/src\/(public-routes|watchdog[^/]*)\.ts$|^apps\/api\/src\/mcp\/(oauth|tokens|endpoint)\.ts$/i;
 const AGENT_RULES =
   /(^|\/)(AGENTS\.md|CLAUDE\.md)$|(^|\/)\.claude\/|^\.mcp\.json$|^docs\/BUILD-PROMPT\.md$|^platform\/procedures\//i;
 const GIT_HOOKS = /(^|\/)(\.?lefthook\.yml|\.gitattributes)$|(^|\/)(\.husky|\.githooks)\//i;
@@ -125,11 +161,16 @@ export function protectedFileKind(path: string): ProtectedFileKind {
   if (MERGE_RULES.test(path)) return "merge_rules";
   if (WORKFLOW.test(path)) return "workflow";
   if (BASELINE.test(path)) return "baseline";
+  // Before the review names, so `scripts/executor-preview-check.mjs` asks about the sandbox.
+  if (SANDBOX.test(path)) return "sandbox";
   if (REVIEW.test(path)) return "review";
   if (AGENT_RULES.test(path)) return "agent_rules";
   if (GIT_HOOKS.test(path)) return "git_hooks";
   if (INFRA_SCRIPT.test(path)) return "infra_script";
   if (INFRA.test(path)) return "infra";
+  if (SIGN_IN.test(path)) return "sign_in";
+  if (PROJECT_ACCESS.test(path)) return "project_access";
+  if (TOKENS.test(path)) return "tokens";
   if (ACCESS.test(path)) return "access";
   return "other";
 }

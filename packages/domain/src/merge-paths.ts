@@ -6,11 +6,12 @@
 
 /**
  * Kept kinds (ADR-0124, narrowed by ADR-0224, ADR-0296 and ADR-0659): Andy merges these in every
- * mode. ADR-0659 keeps only what decides what can merge, the review prompts, agent rules, infra,
+ * mode. ADR-0659 keeps what decides what can merge, the review prompts, agent rules, infra,
  * and the files a PR's agent reviews skip (the secrets check's `SECRETS_CHECK_PATHS`), so a green
  * PR on them was judged by nobody but Andy. `KEPT_UNLESS_AUTOPILOT_PATHS` holds the rest only when
  * Autopilot is off. CODEOWNERS lists both lists: sync agents may edit neither, and fix agents only
  * a file the PR already changes (ADR-0731).
+ * AI-1506 (ADR-0748) adds the files that grant access; both agent reviews read those too.
  * AI-1434 (ADR-0745): on Autopilot a `.github/workflows/` edit that adds no access leaves the list
  * once both reviews started from the default branch passed (`judgeWorkflows`).
  * PRs that need Andy's hands (Terraform apply, a secret, an external account) and doubt stay
@@ -37,6 +38,14 @@ export const KEPT_PATHS: readonly string[] = [
   // Needs Andy's hands. AI-1453: `infra/` in any folder, since a build may edit it there.
   "**/infra/**",
   ".terraform-version",
+  // AI-1506 (ADR-0748): who may sign in, which project a caller sees, how tokens and secrets are
+  // handed out, and what the build sandbox allows and publishes.
+  "scripts/executor-*",
+  "apps/api/src/auth.ts",
+  "apps/api/src/project-access*",
+  "apps/api/src/github/token*",
+  "apps/api/src/github/agent-token-sync*",
+  "apps/api/src/github/run-gate*",
 ];
 
 /**
