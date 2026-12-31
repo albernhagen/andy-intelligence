@@ -2,6 +2,7 @@ import {
   PACKAGES_BRANCH_PREFIX,
   PACKAGES_LOCKFILE,
   PACKAGES_PR_LIMITS,
+  PACKAGES_SCRIPT_BRANCH_PREFIX,
   type AddedPackage,
   type CodeHost,
   type PackagesProposal,
@@ -16,7 +17,7 @@ import { appPrBody } from "./app-pr-note";
 import { MAX_BUILD_RUNS_PER_TICKET } from "./builds";
 import { BuildLimit } from "./errors";
 import { flagForAndy, flagStartFailed } from "./needs-you-reason";
-import { checkPackagesFiles } from "./packages-check";
+import { checkPackagesFiles, type PackagesAdditions } from "./packages-check";
 import { isOpenOwnerFor } from "./pr-owner-tickets";
 import type { RunService } from "./runs";
 import { restartRefusal } from "./start-refusal";
@@ -28,7 +29,8 @@ import { restartRefusal } from "./start-refusal";
  * copies and opens one pull request, which gets the App's owner ticket like every PR of the App's
  * (ADR-0631). The stopped ticket goes back to Ready, blocked by that owner ticket (`hold`), and
  * its build starts again when the PR merges (`settled`). The PR merges on its own only under the
- * merge queue's rules (`packagesMergeMiss`).
+ * merge queue's rules (`packagesMergeMiss`), and never when it also adds a package.json script
+ * (AI-1455, ADR-0732): its branch then says so, and Andy merges it.
  *
  * Caps (ADR-0191): `PACKAGES_PR_LIMITS.perTicket` requests per ticket, five packages each. A
  * build whose PR opened doesn't count toward the ticket's build limit (AI-1465), which the
@@ -65,8 +67,13 @@ const plain = (text: string) =>
 /** Whether an App PR is a packages PR, by its branch. */
 export const isPackagesBranch = (headRef: string) => headRef.startsWith(PACKAGES_BRANCH_PREFIX);
 
+/** Whether a packages PR also adds a package.json script, which only Andy merges (AI-1455). */
+export const addsPackageScript = (headRef: string) =>
+  headRef.startsWith(PACKAGES_SCRIPT_BRANCH_PREFIX);
+
 const label = (p: AddedPackage) => `\`${p.name}\` ${p.version}`;
-const where = (p: AddedPackage) => (p.workspace === "." ? "the root" : `\`${p.workspace}\``);
+const where = (p: { workspace: string }) =>
+  p.workspace === "." ? "the root" : `\`${p.workspace}\``;
 
 /** "a, b and 2 more": the package names, short enough for a title. */
 function names(packages: readonly AddedPackage[]): string {
@@ -76,41 +83,42 @@ function names(packages: readonly AddedPackage[]): string {
 }
 
 /**
- * The PR. Package names passed `PackageName` and versions `ExactVersion`, so nothing here is free
- * text. The stopped ticket's key stays out of the branch and the first line, where it would make
- * this that ticket's PR (`ticketKeyFor`).
+ * The PR. Package names passed `PackageName`, versions `ExactVersion`, and a script's command
+ * `PackageScriptCommand`, which can't leave its code span. The stopped ticket's key stays out of
+ * the branch and the first line, where it would make this that ticket's PR (`ticketKeyFor`).
  */
 export function packagesProposal(
   run: Pick<Run, "id">,
   ticketKey: string,
-  packages: AddedPackage[],
+  { packages, scripts }: PackagesAdditions,
   request: Extract<RunPackagesRequest, { files: unknown }>,
 ): PackagesProposal {
   const title = `Add ${names(packages)}`;
   const count = packages.length === 1 ? "a package" : `${packages.length} packages`;
+  const scripted = scripts.length > 0;
   return {
-    branch: `${PACKAGES_BRANCH_PREFIX}${run.id.toLowerCase().replace(/[^a-z0-9]/g, "")}`.slice(
-      0,
-      60,
-    ),
+    branch:
+      `${scripted ? PACKAGES_SCRIPT_BRANCH_PREFIX : PACKAGES_BRANCH_PREFIX}${run.id.toLowerCase().replace(/[^a-z0-9]/g, "")}`.slice(
+        0,
+        60,
+      ),
     baseSha: request.baseSha,
     files: request.files,
     message: title,
     title,
     body: appPrBody(
       {
-        whatChanged: `This repo gets ${count} a build needs.`,
+        whatChanged: `This repo gets ${count} a build needs${scripted ? ", with a script in package.json" : ""}.`,
         howItWorks:
           "The build stopped for what it lacked. A job with no credentials picked the newest version at least 7 days old and ran no package code. The build starts again once this merges.",
-        risks:
-          "New code from npm that no person has read. It has to pass dependency review, the agent security review and every other check here before it merges. Closing this pull request hands the build back to you.",
-        howVerified:
-          "The platform checked that only these packages were added, each at one exact version, and that every package in the lockfile comes from the npm registry. This repo's own checks run on this pull request.",
+        risks: `New code from npm that no person has read. It has to pass dependency review, the agent security review and every other check here before it merges.${scripted ? " It also adds a command that CI and later builds may run, written by the build, so it never merges on its own: read the script below, then merge it." : ""} Closing this pull request hands the build back to you.`,
+        howVerified: `The platform checked that only these packages${scripted ? " and scripts" : ""} were added, each package at one exact version, and that every package in the lockfile comes from the npm registry.${scripted ? " It ran no script." : ""} This repo's own checks run on this pull request.`,
       },
       [
         `Needed by ${ticketKey}, whose build waits for this.`,
         "",
         ...packages.map((p) => `- ${label(p)}, a ${p.kind} package of ${where(p)}`),
+        ...scripts.map((s) => `- Script \`${s.name}\` of ${where(s)}: \`${s.command}\``),
       ].join("\n"),
     ),
   };
@@ -121,7 +129,7 @@ export const packagesWaitComment = (
   pr: NonNullable<PackagesRequest["pullRequest"]>,
   summary: string | null,
 ) =>
-  `The build stopped for packages the repo doesn't have: ${pr.packages.map((p) => `${p.name} ${p.version}`).join(", ")}. PR #${pr.number} adds them (${pr.ticket}). The build starts again on its own when it merges.${summary ? `\n\n${summary}` : ""}`;
+  `The build stopped for packages the repo doesn't have: ${pr.packages.map((p) => `${p.name} ${p.version}`).join(", ")}. PR #${pr.number} adds them (${pr.ticket}).${pr.scripts?.length ? ` It also adds the package.json script ${pr.scripts.map((s) => s.name).join(", ")}, so it waits for Andy to merge it.` : ""} The build starts again on its own when it merges.${summary ? `\n\n${summary}` : ""}`;
 
 export class PackagesPrs implements PackagesPrFlow {
   constructor(
@@ -191,9 +199,9 @@ export class PackagesPrs implements PackagesPrFlow {
       const content = await this.host.readFile(repo, path, request.baseSha);
       if (content !== null) before.set(path, content);
     }
-    const packages = checkPackagesFiles(request.files, before);
-    if (typeof packages === "string") return packages;
-    const proposal = packagesProposal(run, ticket.key, packages, request);
+    const added = checkPackagesFiles(request.files, before);
+    if (typeof added === "string") return added;
+    const proposal = packagesProposal(run, ticket.key, added, request);
     const pr = await this.host.proposePackages(repo, proposal);
     if (!pr) return "GitHub isn't connected for this repo";
     const owner = (
@@ -202,7 +210,7 @@ export class PackagesPrs implements PackagesPrFlow {
     if (!owner) {
       return `PR ${pr.number} adds them but has no ticket to wait on: merge it, then start the build again`;
     }
-    return { number: pr.number, url: pr.url, ticket: owner.key, packages };
+    return { number: pr.number, url: pr.url, ticket: owner.key, ...added };
   }
 
   async hold(run: Run): Promise<boolean> {
