@@ -175,11 +175,11 @@ Run once, at least a day after the counts deploy. It reads one busy day of logs 
 DAY=2027-01-05
 gcloud logging read "jsonPayload.component=\"github-calls\" AND jsonPayload.message=\"github calls\" AND timestamp>=\"${DAY}T00:00:00Z\" AND timestamp<=\"${DAY}T23:59:59Z\"" \
   --project andy-intelligence-512400 --limit 200000 --format json |
-  jq 'map(.jsonPayload) | {calls: (map(.calls) | add), coldReads: (map(.coldReads // 0) | add), oldTokenReads: (map(.oldTokenReads // 0) | add), oldTokenNotModified: (map(.oldTokenNotModified // 0) | add)}'
+  jq 'map(.jsonPayload) | {quotaCalls: (map(select(.caller | endswith("(app key)") | not) | .calls - .notModified - .refused) | add), coldReads: (map(.coldReads // 0) | add), oldTokenReads: (map(.oldTokenReads // 0) | add), oldTokenNotModified: (map(.oldTokenNotModified // 0) | add)}'
 ```
 
 - `oldTokenNotModified` is 0 and `oldTokenReads` is in the hundreds: GitHub doesn't honour an ETag got with another token. A restart always gets a new token, so a stored cache saves **0 calls**. Don't build it.
-- Otherwise the most it saves is `coldReads × oldTokenNotModified ÷ oldTokenReads` calls a day. It is an upper bound: `coldReads` includes reads no server ever made (a new PR, a new commit's checks). Under 10% of `calls`: don't build it.
+- Otherwise the most it saves is `coldReads × oldTokenNotModified ÷ oldTokenReads` calls a day. It is an upper bound: `coldReads` includes reads no server ever made (a new PR, a new commit's checks). Under 10% of `quotaCalls` (calls that used the hourly limit: no 304s, calls refused here or calls with the App's own key): don't build it.
 - `oldTokenReads` near 0: no server lived past one token (an hour), so that day says nothing. Try a busier one.
 
 ## Troubleshooting

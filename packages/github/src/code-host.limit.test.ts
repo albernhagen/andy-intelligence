@@ -249,6 +249,45 @@ describe("what a stored ETag cache would save (AI-1513)", () => {
     expect(t.calls[1]).toMatchObject({ status: 200, coldRead: false, oldToken: true });
   });
 
+  it.each([
+    ["too big", () => json(200, ["x".repeat(130_000)], { etag: '"v2"' })],
+    ["without an ETag", () => json(200, ["x"])],
+  ])(
+    "GivenAKeptAnswer_WhenTheNextOneIsNotKept_%s_ThenItsOldEtagIsNotAskedOrCountedAgain",
+    async (_, notKept) => {
+      const asked: (string | null)[] = [];
+      const t = tokens((init) => {
+        asked.push(new Headers(init?.headers).get("if-none-match"));
+        return asked.length === 1 ? json(200, [], { etag: '"v1"' }) : notKept();
+      });
+      await t.client("a").request(PULLS, owner);
+      const second = t.client("b");
+
+      await second.request(PULLS, owner);
+      await second.request(PULLS, owner);
+
+      expect(asked).toEqual([null, '"v1"', null]);
+      expect(t.calls.map((c) => [c.coldRead, c.oldToken])).toEqual([
+        [true, false],
+        [false, true],
+        [false, false],
+      ]);
+    },
+  );
+
+  it.each([404, 500])(
+    "GivenAnEtagFromAnEarlierToken_WhenTheReadFailsWith%i_ThenItIsNotCountedAsOldToken",
+    async (status) => {
+      let reads = 0;
+      const t = tokens(() => (reads++ ? json(status, {}) : json(200, [], { etag: '"v1"' })));
+      await t.client("a").request(PULLS, owner);
+
+      await expect(t.client("b").request(PULLS, owner)).rejects.toMatchObject({ status });
+
+      expect(t.calls.at(-1)).toMatchObject({ status, oldToken: false });
+    },
+  );
+
   it("GivenTheCodeHost_WhenAPrsFilesAreReadUnderANewToken_ThenTheFirstIsColdAndTheNextOldToken", async () => {
     let grants = 0;
     let tokenCount = 0;

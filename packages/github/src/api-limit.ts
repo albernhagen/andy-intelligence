@@ -191,8 +191,12 @@ export class EtagCache {
     return hit;
   }
 
-  /** False when the answer is too big (or can't be sized) and so isn't kept. */
+  /**
+   * False when the answer is too big (or can't be sized) and so isn't kept; the one it replaces
+   * is dropped too, so its out-of-date ETag isn't sent, or counted, again.
+   */
   set(key: string, answer: KeptAnswer): boolean {
+    this.entries.delete(key);
     let size: number;
     try {
       size = JSON.stringify(answer.data ?? null).length;
@@ -200,13 +204,16 @@ export class EtagCache {
       return false;
     }
     if (size > MAX_ETAG_BODY_CHARS) return false;
-    this.entries.delete(key);
     if (this.entries.size >= MAX_ETAG_ENTRIES) {
       const oldest = this.entries.keys().next();
       if (!oldest.done) this.entries.delete(oldest.value);
     }
     this.entries.set(key, answer);
     return true;
+  }
+
+  delete(key: string): void {
+    this.entries.delete(key);
   }
 
   get size(): number {
@@ -227,7 +234,7 @@ const statusOf = (err: unknown): number => {
 const headersOf = (err: unknown): Record<string, unknown> =>
   (err as { response?: { headers?: Record<string, unknown> } } | null)?.response?.headers ?? {};
 
-/** Keeps a 200 answer that has an ETag under `key`; true when it was kept. */
+/** Keeps a 200 answer that has an ETag under `key`; true when kept, else drops the old one. */
 function keep(
   etags: EtagCache,
   key: string | null,
@@ -236,7 +243,11 @@ function keep(
 ): boolean {
   const { status, url, headers } = res;
   const etag = headers.etag;
-  if (!key || typeof etag !== "string" || status !== 200) return false;
+  if (!key || status !== 200) return false;
+  if (typeof etag !== "string") {
+    etags.delete(key);
+    return false;
+  }
   const data = structuredClone(res.data);
   return etags.set(key, { etag, status, url, headers, data, tokenMark });
 }
