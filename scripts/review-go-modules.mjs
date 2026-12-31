@@ -9,7 +9,8 @@
 // Age: a version's date on the proxy is its commit's, which the author can set. The checksum
 // database is an append-only log that numbers its records in order, so a record numbered below one
 // the index saw at least 7 days ago is at least that old, whatever the author says. The lowest
-// number of several such records is used: one logged late would make a young module look old.
+// number of several such records is used: one logged late would make a young module look old. They
+// come from several hours and different owners, so no one author's versions can fill the sample.
 //
 // Everything here is untrusted, as in review-packages.mjs: a module path and version are checked
 // before they go into a URL, answers are printed as short code spans, and whatever couldn't be
@@ -30,9 +31,11 @@ const SUMS = "https://sum.golang.org/lookup/";
 const INDEX = "https://index.golang.org/index";
 /** The least age a version needs, then older marks that tell the reviewer more. */
 export const AGES = [7, 90, 365];
-/** Index entries asked for per age, and the fewest whose record number must be known. */
-const REFERENCES = 10;
-const MIN_REFERENCES = 5;
+/** For each age: hours before it to sample the index at, owners taken at each, fewest records. */
+const HOURS = [1, 2, 3, 4, 5];
+const OWNERS_PER_HOUR = 3;
+const MIN_REFERENCES = 8;
+const INDEX_LIMIT = 50;
 const HOUR_MS = 3_600_000;
 const MAX_REPORT = 100_000;
 
@@ -42,9 +45,13 @@ const GO_WORK = /(^|\/)go\.work$/;
 const MODULE = /^[a-z0-9][a-z0-9-]*(\.[a-z0-9-]+)+(\/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)*$/;
 const VERSION = /^v\d{1,9}\.\d{1,9}\.\d{1,9}(-[0-9A-Za-z.-]+)?(\+incompatible)?$/;
 const REQUIRE = /^([^\s"`()]+)\s+([^\s"`()/]+)(?:\s*\/\/\s*(.*))?$/;
-/** Lines that bring in no module, and a replacement by a folder of the repo. */
-const HARMLESS =
-  /^(\/\/|(module|go|toolchain|tool|godebug|retract|exclude|use|ignore)\s+[^\s(]|(tool|godebug|retract|exclude|use|ignore)\s*\($|\)$|(replace\s+)?\S+(\s+v\S+)?\s+=>\s+\.{1,2}\/\S*$)/;
+/** Opens a block; a line in it means the same as one with the word in front. */
+const BLOCK =
+  /^(require|replace|exclude|retract|tool|godebug|ignore|use|module|go|toolchain)\s*\($/;
+/** Lines that bring in no module, any replacement, and one by a folder of the repo. */
+const HARMLESS = /^(\/\/|(module|go|toolchain|tool|godebug|retract|exclude|use|ignore)\s+[^\s(])/;
+const REPLACE = /^replace\s.*=>/;
+const BY_FOLDER = /^replace\s+\S+(\s+v\S+)?\s+=>\s+\.{1,2}\/\S*$/;
 
 export const isModulePath = (path) =>
   typeof path === "string" && path.length <= 200 && MODULE.test(path);
@@ -63,23 +70,40 @@ function addRequirement(requires, text) {
 export function readGoMod(text) {
   const requires = new Map();
   const rest = [];
-  let inBlock = false;
-  for (const line of text.split("\n").map((l) => l.trim())) {
-    const single = /^require\s+(?!\()(.*)$/.exec(line)?.[1];
-    if (!line) continue;
-    if (inBlock && line === ")") inBlock = false;
-    else if (!inBlock && /^require\s*\($/.test(line)) inBlock = true;
-    else if (line.startsWith("//") || (!inBlock && single === undefined)) rest.push(line);
-    else if (!addRequirement(requires, inBlock ? line : single)) rest.push(line);
+  let block = null;
+  for (const raw of text.split("\n").map((l) => l.trim())) {
+    const opened = block === null ? BLOCK.exec(raw)?.[1] : undefined;
+    if (opened) block = opened;
+    else if (block !== null && raw === ")") block = null;
+    else if (raw) {
+      const line = block !== null && !raw.startsWith("//") ? `${block} ${raw}` : raw;
+      const required = /^require\s+(?!\()(.*)$/.exec(line)?.[1];
+      if (required === undefined || !addRequirement(requires, required)) rest.push(line);
+    }
   }
   return { requires, rest };
+}
+
+/**
+ * The lines whose change could bring a module in: a new replacement by anything but a folder, a
+ * replacement taken away (what it replaced is then fetched), or a line this can't read.
+ * `couldBringModuleIn` in packages/domain has the same rule for the gate.
+ */
+function oddLines(before, after) {
+  const same = (l) => l.replace(/\s+/g, " ");
+  const [was, now] = [new Set(before.map(same)), new Set(after.map(same))];
+  return [
+    ...after.filter((l) => !was.has(same(l)) && !HARMLESS.test(l) && !BY_FOLDER.test(l)),
+    ...before.filter((l) => REPLACE.test(l) && !now.has(same(l))),
+  ];
 }
 
 /** The hashes a go.sum pins for one module version, by key (`<module> <version>[/go.mod]`). */
 function hashesFor(goSum, module, version) {
   const found = new Map();
   for (const line of goSum.split(/\r?\n/)) {
-    const [name, v, hash] = line.split(" ");
+    // Any run of spaces separates the fields, as Go reads them.
+    const [name, v, hash] = line.trim().split(/\s+/);
     if (name === module && (v === version || v === `${version}/go.mod`)) {
       found.set(`${name} ${v}`, [...(found.get(`${name} ${v}`) ?? []), hash]);
     }
@@ -93,10 +117,9 @@ function addFile(found, path, { base, head }) {
     ? readGoMod(base.read(path))
     : { requires: new Map(), rest: [] };
   const after = readGoMod(head.read(path));
-  const had = new Set(before.rest);
-  const odd = after.rest.filter((l) => !had.has(l) && !HARMLESS.test(l));
+  const odd = oddLines(before.rest, after.rest);
   if (odd.length > 0) {
-    const why = `${odd.length} line(s) that replace a module or can't be read, first ${code(odd[0])}`;
+    const why = `${odd.length} line(s) that add or remove a replacement of a module, or can't be read, first ${code(odd[0])}`;
     found.notChecked.push({ name: path, why });
   }
   const sum = path.replace(/(mod|work)$/, (kind) => (kind === "mod" ? "sum" : "work.sum"));
@@ -140,21 +163,29 @@ async function sumRecord(module, version, fetcher) {
   return { number: Number(number), hashes };
 }
 
-/** The lowest record number among versions the index saw just before `days` ago; null: unknown. */
+/** Who publishes a module: its host and the next part, as in `github.com/owner`. */
+const ownerOf = (module) => module.split("/").slice(0, 2).join("/");
+
+/** Versions of different owners that the index saw first after `since`. */
+async function seenAt(since, fetcher) {
+  const from = new Date(since).toISOString();
+  const text = await getText(`${INDEX}?since=${from}&limit=${INDEX_LIMIT}`, fetcher);
+  const byOwner = new Map();
+  for (const line of (text ?? "").split("\n").filter(Boolean)) {
+    const { Path: module, Version: version, Timestamp: at } = JSON.parse(line);
+    const usable = isModulePath(module) && isGoVersion(version) && Date.parse(at) < since + HOUR_MS;
+    if (usable && !byOwner.has(ownerOf(module))) byOwner.set(ownerOf(module), { module, version });
+  }
+  return [...byOwner].slice(0, OWNERS_PER_HOUR);
+}
+
+/** The lowest record number among versions the index saw `days` ago or earlier; null: unknown. */
 async function recordAt(days, { fetcher, now }) {
   const until = now - days * DAY_MS;
-  // An hour is thousands of entries; the first few are all well before `until`.
-  const since = new Date(until - HOUR_MS).toISOString();
-  const text = await getText(`${INDEX}?since=${since}&limit=${REFERENCES}`, fetcher);
-  const seen = (text ?? "")
-    .split("\n")
-    .filter(Boolean)
-    .map((line) => JSON.parse(line))
-    .filter((e) => Date.parse(e.Timestamp) <= until && isModulePath(e.Path));
+  const seen = await Promise.all(HOURS.map((h) => seenAt(until - h * HOUR_MS, fetcher)));
+  const byOwner = new Map(seen.flat());
   const records = await Promise.all(
-    seen
-      .filter((e) => isGoVersion(e.Version))
-      .map((e) => sumRecord(e.Path, e.Version, fetcher).catch(() => null)),
+    [...byOwner.values()].map((e) => sumRecord(e.module, e.version, fetcher).catch(() => null)),
   );
   const numbers = records.filter(Boolean).map((r) => r.number);
   return numbers.length < MIN_REFERENCES ? null : Math.min(...numbers);

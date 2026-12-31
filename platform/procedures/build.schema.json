@@ -200,7 +200,7 @@
         },
         "required": ["module", "dir"]
       },
-      "description": "Go modules the code needs that its go.mod does not require. Name them here and stop, as for neededPackages: the platform adds them in its own pull request, which Andy merges, then starts the build again. Empty otherwise."
+      "description": "Go modules the code needs that its go.mod does not require. Name them here and stop, as for neededPackages: the platform adds them in its own pull request, then starts the build again. Empty otherwise."
     },
     "deletePaths": {
       "type": "array",

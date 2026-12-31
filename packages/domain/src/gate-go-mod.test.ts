@@ -22,12 +22,27 @@ const required: RequiredCheck[] = ["scans", "security-review"].map((name) => ({
 
 const judge = (
   text: string | null,
-  over: { comment?: string | null; checks?: HeadCheck[]; paths?: string[]; base?: string } = {},
+  over: {
+    comment?: string | null;
+    checks?: HeadCheck[];
+    paths?: string[];
+    base?: string;
+    mode?: string;
+  } = {},
 ) => {
   const host = {
     readFile: vi.fn(async (_repo: string, _path: string, ref: string) =>
       ref === HEAD ? text : (over.base ?? BASE),
     ),
+    listTree: vi.fn(async () => ({
+      paths: over.paths ?? ["go.mod"],
+      files: (over.paths ?? ["go.mod"]).map((path) => ({
+        path,
+        mode: over.mode ?? "100644",
+        sha: HEAD,
+      })),
+      truncated: false,
+    })),
     reviewComment: vi.fn(async () => over.comment ?? null),
   };
   const files = (over.paths ?? ["go.mod"]).map((path) => ({ path, previousPath: null }));
@@ -53,9 +68,16 @@ describe("goModChange (AI-1475)", () => {
   });
 
   it("GivenLinesThatBringNothingIn_WhenCompared_ThenNothingHolds", () => {
-    const head = `${BASE.replace("1.24", "1.25")}toolchain go1.25.1\nreplace a.com/a => ../a\nexclude a.com/a v0.9.0\n// note\n`;
+    const head = `${BASE.replace("1.24", "1.25")}toolchain go1.25.1\nreplace a.com/a => ../a\nexclude a.com/a v0.9.0\n// note\ntool (\n\ta.com/a/cmd\n)\n`;
     expect(goModChange(BASE, head)).toEqual({ held: [], added: [] });
   });
+});
+
+it("GivenAFolderReplacementTakenAway_WhenCompared_ThenItHoldsButMovingItIntoABlockDoesNot", () => {
+  // `a.com/a` came from ./a; without the line Go fetches it.
+  const replaced = `${BASE}replace a.com/a => ./a\n`;
+  expect(goModChange(replaced, BASE).held).toHaveLength(1);
+  expect(goModChange(replaced, `${BASE}replace (\n\ta.com/a => ./a\n)\n`).held).toEqual([]);
 });
 
 describe("judgeGoMods (AI-1475)", () => {
@@ -90,6 +112,18 @@ describe("judgeGoMods (AI-1475)", () => {
     const raised = judge(BASE.replace("v1.0.0", "v1.1.0"));
     expect((await raised.verdict).held).toEqual([]);
     expect(raised.host.reviewComment).not.toHaveBeenCalled();
+  });
+
+  it("GivenAGoModTurnedIntoALink_WhenJudged_ThenItHoldsThoughItsTextIsTheSame", async () => {
+    const { held, notes } = await judge(BASE, { mode: "120000" }).verdict;
+    expect(held).toEqual(["go.mod"]);
+    expect(notes[0]).toMatch(/may be a link/);
+    const unlisted = judge(BASE);
+    unlisted.host.listTree.mockRejectedValue(new Error("down"));
+    const pr = { number: 1, headSha: HEAD, baseRef: "main" };
+    const files = [{ path: "go.mod", previousPath: null }];
+    const again = judgeGoMods(unlisted.host, { repo: "a/b", pr, files, required, checks: [] });
+    expect((await again).held).toEqual(["go.mod"]);
   });
 
   it("GivenAFileThatCantBeReadOrIsPastTheCap_WhenJudged_ThenItHolds", async () => {

@@ -14,10 +14,10 @@ A build can't install npm packages or Go modules the repo doesn't have. When it 
 
 - The build names each in `neededGoModules`, with the folder of the `go.mod` that needs it.
 - The PR changes only `go.mod` and `go.sum`. The job takes the newest tagged version whose commit is at least 7 days old, and every module that pulls in must be tagged and that old too. The commit's date is its author's to set.
-- The PR merges on its own by the same rules as an npm one (AI-1475, ADR-0739), under the All clean and Low risk modes. The security review must have looked up every module it adds, and confirmed from Go's checksum database, whose order no author controls, that each version is at least 7 days old. A PR that raises the version of a module the repo already has waits for Andy.
+- The PR merges on its own by the same rules as an npm one (AI-1475, ADR-0739), under the All clean and Low risk modes. The security review must have looked up every module it adds, and confirmed from Go's checksum database, whose order the author doesn't set, that each version is at least 7 days old. A PR that raises the version of a module the repo already has waits for Andy.
 - A build that also names npm packages gets those first, then asks for the modules.
 
-**In an agent's ordinary PR**, a new Go module holds the PR for Andy unless dependency review passed and the security review looked it up on that commit; so does a new `replace` line. The Needs-you note says which module.
+**In an agent's ordinary PR**, a new Go module holds the PR for Andy unless dependency review passed and the security review looked it up on that commit; so does an added or removed `replace` line. The Needs-you note says which module.
 
 **How to use:** nothing to do for a PR that merges on its own. When a Go modules PR waits for you, read its list, then merge it. To stop a package, close its PR: the ticket comes back to Needs-you.
 

@@ -42,20 +42,45 @@ function addRequirement(requires: GoMod["requires"], text: string): boolean {
   return true;
 }
 
+/** Opens a block; a line in it means the same as one with the word in front. */
+const BLOCK =
+  /^(require|replace|exclude|retract|tool|godebug|ignore|use|module|go|toolchain)\s*\($/;
+
 /** A go.mod's requirements and its other lines; null when a requirement can't be read. */
 export function readGoMod(text: string): GoMod | null {
   const requires: GoMod["requires"] = new Map();
   const rest: string[] = [];
-  let inBlock = false;
-  for (const line of text.split("\n").map((l) => l.trim())) {
-    const single = /^require\s+(?!\()(.*)$/.exec(line)?.[1];
-    if (!line) continue;
-    if (inBlock && line === ")") inBlock = false;
-    else if (!inBlock && /^require\s*\($/.test(line)) inBlock = true;
-    else if (line.startsWith("//") || (!inBlock && single === undefined)) rest.push(line);
-    else if (!addRequirement(requires, inBlock ? line : (single ?? ""))) return null;
+  let block: string | null = null;
+  for (const raw of text.split("\n").map((l) => l.trim())) {
+    const opened: string | undefined = block === null ? BLOCK.exec(raw)?.[1] : undefined;
+    if (opened) block = opened;
+    else if (block !== null && raw === ")") block = null;
+    else if (raw) {
+      const line: string = block !== null && !raw.startsWith("//") ? `${block} ${raw}` : raw;
+      const required = /^require\s+(?!\()(.*)$/.exec(line)?.[1];
+      if (required === undefined) rest.push(line);
+      else if (!addRequirement(requires, required)) return null;
+    }
   }
-  return inBlock ? null : { requires, rest };
+  return block === null ? { requires, rest } : null;
+}
+
+const HARMLESS = /^(\/\/|(module|go|toolchain|tool|godebug|retract|exclude|use|ignore)\s+[^\s(])/;
+const REPLACE = /^replace\s.*=>/;
+const BY_FOLDER = /^replace\s+\S+(\s+v\S+)?\s+=>\s+\.{1,2}\/\S*$/;
+
+/**
+ * Whether a change of the lines that aren't requirements could bring a module in (AI-1475): a new
+ * replacement by anything but a folder, a replacement taken away (what it replaced is then
+ * fetched), or a line this can't read. `scripts/review-go-modules.mjs` has the same rule.
+ */
+export function couldBringModuleIn(before: readonly string[], after: readonly string[]): boolean {
+  const same = (l: string) => l.replace(/\s+/g, " ");
+  const [was, now] = [new Set(before.map(same)), new Set(after.map(same))];
+  return (
+    after.some((l) => !was.has(same(l)) && !HARMLESS.test(l) && !BY_FOLDER.test(l)) ||
+    before.some((l) => REPLACE.test(l) && !now.has(same(l)))
+  );
 }
 
 /**

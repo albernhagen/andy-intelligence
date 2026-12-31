@@ -64,7 +64,7 @@ const isWorkspace = (value: string) =>
 
 /** Text from the PR, shown only when it is plainly a field or package name. */
 export const shown = (name: string) =>
-  /^[\w@/.~-]{1,100}$/.test(name) ? `\`${name}\`` : "an odd name";
+  /^[\w@/.~+-]{1,300}$/.test(name) ? `\`${name}\`` : "an odd name";
 
 export const listed = (names: string[]) =>
   `${names.slice(0, MAX_WHY).map(shown).join(", ")}${names.length > MAX_WHY ? ` and ${names.length - MAX_WHY} more` : ""}`;
