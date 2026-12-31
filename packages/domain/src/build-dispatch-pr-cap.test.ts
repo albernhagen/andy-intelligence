@@ -117,9 +117,9 @@ describe("BuildDispatcher open-PR cap (AI-1130)", () => {
   it("GivenFortyNinePrsWaitingOnAndy_WhenNext_ThenABuildStartsFromBuildReadsOnly", async () => {
     // AI-1491: MEDI stopped at 10 waiting PRs; the 50th slot still starts a build.
     for (let i = 0; i < 49; i++) await inReview(`Mine ${i}`, "your_merge");
-    const inReviewIds = (await tracker.listTickets({ projectId, stage: "ready_for_review" })).map(
-      (t) => t.id,
-    );
+    const inReviewIds = (await tracker.listTickets(projectId))
+      .filter((t) => t.stage === "ready_for_review")
+      .map((t) => t.id);
     const waiting = await ticket("Waiting", "ready");
     const reads = vi.spyOn(runStore, "listForTicket");
     expect((await dispatcher.next(projectId))?.ticketId).toBe(waiting.id);
