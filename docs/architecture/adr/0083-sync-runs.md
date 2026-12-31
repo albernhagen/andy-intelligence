@@ -1,6 +1,6 @@
 ---
 title: "Sync runs: open agent PRs merge main"
-status: accepted, amended by 0100, 0111, 0178 (the report gets a sync run's branch); amended by 0222 (only a PR GitHub reports as conflicting); amended by 0280 (a stopped head gets one more sync after 24 hours); amended by 0664 (one retry when the branch moved, a fix task after failing checks)
+status: accepted, amended by 0100, 0111, 0178 (the report gets a sync run's branch); amended by 0222 (only a PR GitHub reports as conflicting); amended by 0280 (a stopped head gets one more sync after 24 hours); amended by 0664 (one retry when the branch moved, a fix task after failing checks); amended by 0747 (10 a day per PR; a commit's first platform failure isn't counted)
 date: 2026-11-10
 amends: 0047 (sync runs), 0079 (what counts against the dial), 0063 (a second step pushes)
 ---

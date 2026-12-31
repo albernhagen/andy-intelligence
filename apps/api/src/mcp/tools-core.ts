@@ -89,7 +89,7 @@ const BuildInput = {
     .boolean()
     .optional()
     .describe(
-      "AI-658: true on a ticket flagged `sync_cap` (3 update-from-main tasks in 24 hours): starts one more on its PR now, outside the daily cap. Refused while an agent task runs on the ticket. Don't combine with `fresh`.",
+      "AI-658: true on a ticket flagged `sync_cap` (10 update-from-main tasks in 24 hours): starts one more on its PR now, outside the daily cap. Refused while an agent task runs on the ticket. Don't combine with `fresh`.",
     ),
 };
 

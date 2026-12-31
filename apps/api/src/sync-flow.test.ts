@@ -1,3 +1,4 @@
+import { MAX_SYNC_RUNS_PER_PR_PER_DAY } from "@andy/domain";
 import { CLAUDE_EXECUTOR_REF } from "@andy/github";
 import { sign } from "@octokit/webhooks-methods";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -309,20 +310,21 @@ describe("sync run flow", () => {
     expect((await pr.build()).gateReasons).not.toContain("sync_pending");
   });
 
-  it("GivenThreeSyncsInADay_WhenMainMovesAgain_ThenNoFourthStartsAndItWaitsUnflagged", async () => {
+  it("GivenADaysUpdatesUsed_WhenMainMovesAgain_ThenNoMoreStartsAndItWaitsUnflagged", async () => {
     const w = await world();
     const pr = await w.agentPr(40, sha("a"));
-    for (const head of ["a", "b", "c"]) {
-      w.t.host.pullRequests.get(40)!.pullRequest.headSha = sha(head);
-      w.t.host.conflictsWithDefault.add(sha(head));
-      await w.pushMain(sha(head === "a" ? "1" : head === "b" ? "2" : "3"));
+    for (let i = 0; i < MAX_SYNC_RUNS_PER_PR_PER_DAY; i++) {
+      const head = i.toString(16).padStart(40, "0");
+      w.t.host.pullRequests.get(40)!.pullRequest.headSha = head;
+      w.t.host.conflictsWithDefault.add(head);
+      await w.pushMain(`f${head.slice(1)}`);
       const queued = (await pr.syncs()).find((r) => r.status === "queued")!;
       await w.reportSync(queued.id, { alreadyCurrent: true });
     }
     w.t.host.pullRequests.get(40)!.pullRequest.headSha = sha("e");
     w.t.host.conflictsWithDefault.add(sha("e"));
     await w.pushMain(sha("4"));
-    expect(await pr.syncs()).toHaveLength(3);
+    expect(await pr.syncs()).toHaveLength(MAX_SYNC_RUNS_PER_PR_PER_DAY);
     expect((await pr.build()).prSync).toMatchObject({ waiting: "daily_cap" });
     // AI-1460: the first day at the cap starts again on its own, so Andy isn't asked.
     expect((await pr.read()).needsAttention).toBe(false);

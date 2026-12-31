@@ -24,6 +24,7 @@ import { epicOf } from "./overrides";
 import { needsYouAdvice, adviceLine } from "./needs-you-reason";
 import { NOT_VERIFIED_WORDS } from "./verify-skip";
 import { QUEUED_TEXT } from "./runs/shared";
+import { MAX_SYNC_RUNS_PER_PR_PER_DAY } from "./sync-cap";
 
 /** The story panel's first line (ADR-0059): where the ticket is and what it waits for. */
 export type StatusTone = "default" | "attention" | "running" | "success" | "danger";
@@ -210,7 +211,7 @@ const waits = (why: string | null | undefined) => (why ? `update from main waits
 /** Plain words for why a wanted sync waits (status line, digest). */
 export const SYNC_WAIT_WORDS: Record<SyncWaitReason, string> = {
   builds_off: "builds are off, so no update-from-main tasks",
-  daily_cap: "3 updates from main in 24 hours",
+  daily_cap: `${MAX_SYNC_RUNS_PER_PR_PER_DAY} updates from main in 24 hours`,
   global_cap: "the global cap is reached",
   paused: "auto-build is paused",
   pr_cap: "not checked yet (more open PRs than one check covers); next in line",
