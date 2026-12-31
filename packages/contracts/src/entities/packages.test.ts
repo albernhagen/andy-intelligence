@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { PACKAGE_LIMITS, PackageName, PackageWorkspace, PlanPackages } from "./packages";
+import {
+  INSTALL_HOOKS,
+  PACKAGE_LIMITS,
+  PackageName,
+  PackageScriptCommand,
+  PackageScriptName,
+  PackageWorkspace,
+  PlanPackage,
+  PlanPackages,
+} from "./packages";
 import { BuildPlan } from "./index";
 
 const pkg = (name: string, workspace = ".") => ({
@@ -52,6 +61,35 @@ describe("PackageWorkspace (AI-386)", () => {
     for (const w of ["..", "../x", "apps/../..", "/etc", "./apps/web", "apps/web/", "", "-w"]) {
       expect(PackageWorkspace.safeParse(w).success, w).toBe(false);
     }
+  });
+});
+
+describe("a package's script (AI-1455)", () => {
+  it("GivenOrdinaryNamesAndCommands_WhenParsed_ThenTheyAreAccepted", () => {
+    for (const name of ["e2e", "test:browser", "lint-css", "a.b_c", ...INSTALL_HOOKS]) {
+      expect(PackageScriptName.safeParse(name).success, name).toBe(true);
+    }
+    for (const command of ["x", "playwright test", 'a --b="c d" && $E | f > g']) {
+      expect(PackageScriptCommand.safeParse(command).success, command).toBe(true);
+    }
+  });
+
+  it("GivenTextThatCouldHideOrBreakOut_WhenParsed_ThenItIsRejected", () => {
+    const { scriptName, scriptCommand } = PACKAGE_LIMITS;
+    for (const name of ["", " e2e", "a b", "__proto__", "1", "-x", "a".repeat(scriptName + 1)]) {
+      expect(PackageScriptName.safeParse(name).success, name).toBe(false);
+    }
+    for (const c of ["", " x", "x ", "a\nb", "a`b`", "a\u202eb", "x".repeat(scriptCommand + 1)]) {
+      expect(PackageScriptCommand.safeParse(c).success, c).toBe(false);
+    }
+  });
+
+  it("GivenAPackage_WhenParsed_ThenItsScriptIsOptional", () => {
+    expect(PlanPackage.parse(pkg("zod"))).toEqual(pkg("zod"));
+    expect(PlanPackage.safeParse({ ...pkg("zod"), script: null }).success).toBe(true);
+    const script = { name: "e2e", command: "playwright test" };
+    expect(PlanPackage.parse({ ...pkg("zod"), script }).script).toEqual(script);
+    expect(PlanPackage.safeParse({ ...pkg("zod"), script: { name: "e2e" } }).success).toBe(false);
   });
 });
 

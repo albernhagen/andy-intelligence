@@ -1,6 +1,6 @@
 import type { OpenPullRequest } from "@andy/contracts";
 import { safeChecks } from "./main-fixes";
-import { isPackagesBranch } from "./packages-prs";
+import { addsPackageScript, isPackagesBranch } from "./packages-prs";
 import type { UnownedKind } from "./unowned-kind";
 import type { ChecksState } from "./unowned-pr-checks";
 import { unownedNote, type UnownedRecommendation } from "./unowned-recommend";
@@ -11,6 +11,16 @@ import { openedBy } from "./unowned-text";
 /** A packages PR (AI-1435): the App's own, whose merge a stopped build waits on. */
 export const isWaitedOn = (u: { pr: OpenPullRequest; kind: UnownedKind }) =>
   u.kind === "app" && isPackagesBranch(u.pr.headRef);
+
+/**
+ * AI-1455: a packages PR only Andy merges, since it adds a script, whose required checks passed: a
+ * build waits on him, so he is asked at once.
+ */
+export const isScriptMerge = (u: { pr: OpenPullRequest; kind: UnownedKind }, checks: ChecksState) =>
+  isWaitedOn(u) &&
+  addsPackageScript(u.pr.headRef) &&
+  checks.failed.length === 0 &&
+  checks.waiting.length === 0;
 
 /**
  * The Needs-you note: what the PR waits on and the step that settles it. Plain text; names only
@@ -52,6 +62,11 @@ export function waitingNote(
       return [
         `Its required check(s) ${names(checks.waiting)} haven't passed (cancelled, never run, or still running).`,
         "rerun",
+      ];
+    if (isScriptMerge({ pr, kind }, checks))
+      return [
+        "Its required checks pass. It also adds a script to package.json, a command CI may run, so only you merge it.",
+        "review_merge",
       ];
     return ["Its required checks pass and it waits for a review or a merge.", "merge"];
   })();
