@@ -321,6 +321,37 @@ describe("stall ladder", () => {
     expect(ladderHolds(gone, new Date(clock))).toBe(false);
   });
 
+  it("GivenHeldPrsThatStayRed_WhenOnlyALaterOneTurnsGreen_ThenItsTurnComesAndItReleasesItsLease", async () => {
+    const all = await Promise.all(Array.from({ length: 6 }, () => ticket()));
+    const prs = all.map((t, i): [string, number] => [t.key, i + 1]);
+    // Fewer tickets wait behind each next one, so the order without turns is 1 to 6.
+    await record(
+      all.map((t, i) =>
+        found(
+          t,
+          i + 1,
+          Array.from({ length: 6 - i }, () => "MEDI-9"),
+        ),
+      ),
+    );
+    updateBranch.mockResolvedValue("conflict");
+    fixStalled.mockResolvedValue(null);
+    buildsHeld = true;
+    await run(prs);
+    clock += HOUR;
+    await run(prs);
+    headChecks.green = [check("ci", "success")];
+    const open = new Map(
+      prs.map(([k, n]) => [k, n === 4 ? { ...pr(n), headSha: "green" } : pr(n)]),
+    );
+    for (let i = 0; i < 2; i++) {
+      clock += HOUR;
+      await ladder.project(await project(), REPO, open, () => true);
+    }
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(release).toHaveBeenCalledWith("medi", all[3]!.id);
+  });
+
   it("GivenStallsTheLadderCannotWorkAhead_WhenTheQuotaStopLifts_ThenTheHeldRebuildStillRuns", async () => {
     const stuck = await Promise.all(Array.from({ length: 3 }, () => ticket()));
     const t = await ticket();
