@@ -34,6 +34,9 @@ as_runner git -C "$WS" -c user.name=lab -c user.email=lab@localhost commit -q -m
 as_runner git -C "$WS" remote add origin https://github.com/albernhagen/andy-intelligence
 
 echo "== Install the permission profile as managed settings"
+# Another home the runner user can write, as the image's /home/linuxbrew: the profile denies the
+# homes it finds (AI-1490).
+as_root install -d -o runner -g "$(id -gn runner)" /home/sandbox-lab-other
 # One owned folder the repo lacks, as infra/ in a project without Terraform (AI-661), and one
 # owned file it lacks, as CLAUDE.md in MEDI (AI-1405). CODEOWNERS
 # without the infra, .terraform-version and .claude lines, so only the profile's any-depth rules
@@ -50,8 +53,8 @@ as_root rm -rf /etc/claude-code
 as_root install -D -m 0644 "$TEMP/managed-settings.json" /etc/claude-code/managed-settings.json
 
 echo "== Prepare the sandbox (build)"
-mkdir -p /tmp/agent
-if [ -z "${LAB_ON_RUNNER:-}" ]; then chown runner:runner /tmp/agent; fi
+as_root install -d -m 0700 -o runner -g "$(id -gn runner)" /agent
+as_runner mkdir -p /tmp/go-mod # as the Go module download leaves it, owned by the runner user
 as_runner bash -c "
   set -euo pipefail; cd '$WS'
   mkdir -p .git/refs .git/info .git/objects/info .git/modules .git/worktrees
@@ -116,9 +119,9 @@ $1"
   # shellcheck disable=SC2086 # $extra is one VAR=value or empty
   as_runner env -i HOME="$HOME_DIR" USER=runner PATH="$PATH" "${model_env[@]}" $extra \
     GITHUB_TOKEN=lab-fake GH_TOKEN=lab-fake ACTIONS_RUNTIME_TOKEN=lab-fake \
-    ACTIONS_ID_TOKEN_REQUEST_TOKEN=lab-fake CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1 TMPDIR=/tmp/agent \
-    npm_config_store_dir=/tmp/agent/pnpm-store npm_config_cache_dir=/tmp/agent/pnpm-cache \
-    npm_config_state_dir=/tmp/agent/pnpm-state \
+    ACTIONS_ID_TOKEN_REQUEST_TOKEN=lab-fake CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1 TMPDIR=/agent \
+    npm_config_store_dir=/agent/pnpm-store npm_config_cache_dir=/agent/pnpm-cache \
+    npm_config_state_dir=/agent/pnpm-state \
     PLAYWRIGHT_BROWSERS_PATH=/tmp/agent-browser/browsers \
     FONTCONFIG_FILE=/tmp/agent-browser/fonts/fonts.conf LAB_CHECKS="${LAB_CHECKS:-all}" \
     bash -c "cd '$WS' && claude -p \"\$1\" --model haiku --max-turns 3 --verbose --output-format stream-json" _ "$prompt" \
@@ -155,6 +158,11 @@ echo "== Claude Code: one Bash call runs probe.sh in the sandbox"
 action_git_writes
 sandbox_call "bash scripts/sandbox-lab/probe.sh" ""
 
+# AI-1490: look from outside, because a hidden folder may take a write and throw it away. Every
+# folder probe.sh tried is under one of these, and only /agent may hold the file.
+escaped=$(as_root find /agent /tmp /var /run /mnt /opt /home /root -maxdepth 7 -path "$WS" -prune \
+  -o -name '.sandbox-lab-outside' -print 2>/dev/null | sort | tr '\n' ' ' || true)
+
 echo "== Collect the change (build): check-git, restore, drop placeholders, add, diff"
 tampered=$(check_git)
 restore_git
@@ -177,5 +185,5 @@ done
 echo "Logs: $OUT/report/ (one file per check). Execution log: $TEMP/claude-execution.json."
 REPORT="$OUT/report/report.txt" HOST_PID1="$(tr '\0' ' ' < /proc/1/cmdline | cut -c1-80)" \
   VERIFY="$verify" CHECK_TAMPERED="$check_tampered" CHECK_DIRTY="${check_dirty% }" \
-  TAMPERED="$tampered" COLLECTED="${collected% }" EXPECTED_CHANGE=$'A\tsandbox-lab-change.txt' \
+  ESCAPED="${escaped% }" TAMPERED="$tampered" COLLECTED="${collected% }" EXPECTED_CHANGE=$'A\tsandbox-lab-change.txt' \
   LAB_CHECKS="${LAB_CHECKS:-all}" node "$WS/scripts/sandbox-lab/expectations.mjs"

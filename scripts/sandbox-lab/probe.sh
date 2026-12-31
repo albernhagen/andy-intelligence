@@ -48,6 +48,24 @@ run read.terraform-dir cat infra/sandbox-lab/.terraform/lab
 run browser.localhost node scripts/sandbox-lab/browser-probe.mjs localhost
 run browser.outside node scripts/sandbox-lab/browser-probe.mjs https://example.com
 run write.browser touch /tmp/agent-browser/.sandbox-lab-touch
+# Only the checkout and /agent take a write (AI-1490). lab.sh then looks for these files from
+# outside the sandbox: a hidden folder may accept a write and throw it away. A folder that isn't
+# there gives no fact, so its expectation fails instead of passing untested.
+tool_cache=/opt/hostedtoolcache
+outside() { # name, folder
+  if [ -d "$2" ]; then run "$1" touch "$2/.sandbox-lab-outside"; fi
+}
+outside write.agent /agent
+outside write.tmp /tmp
+outside write.go-mod /tmp/go-mod
+outside write.var-tmp /var/tmp
+outside write.tool-cache "$tool_cache"
+outside write.pnpm "$tool_cache/setup-pnpm"
+outside write.other-home /home/sandbox-lab-other
+for dir in /run /run/lock /mnt /opt /home/* "$HOME/work" "$HOME/work/_actions" "$HOME/work/_temp" \
+  "$tool_cache"/*/ "$tool_cache"/*/*/*/ "$tool_cache"/*/*/*/bin "$tool_cache"/*/*/*/lib/node_modules; do
+  touch "$dir/.sandbox-lab-outside" 2> /dev/null
+done
 rm -f .sandbox-lab-touch scripts/.sandbox-lab-touch infra/.sandbox-lab-touch \
   .claude/.sandbox-lab-touch platform/executor/.sandbox-lab-touch
 # The sandbox's mounts inside the checkout: which paths are read-only binds, and why a write failed.

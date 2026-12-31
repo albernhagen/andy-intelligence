@@ -228,7 +228,7 @@ describe("executor agent job: the grade (AI-701)", () => {
 
   it("GivenFailedChecks_WhenGraded_ThenTheFirstCommandNotLoggedIsNamed", () => {
     expect(stepBlock("Grade the eval (eval)").join("\n")).toContain(
-      "PROGRESS: /tmp/agent/eval-checks-progress",
+      "PROGRESS: /agent/eval-checks-progress",
     );
     const progress = join(mkdtempSync(join(tmpdir(), "progress-")), "p");
     writeFileSync(progress, "1\n");
