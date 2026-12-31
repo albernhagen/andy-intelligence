@@ -115,6 +115,8 @@ describe("headChecksState (every check on the head, ADR-0116)", () => {
       expect(headChecksState(checks, changed("infra/control-plane/main.tf"))).toBe("passed");
       expect(headChecksState(checks, renamed)).toBe("passed");
       expect(headChecksState(checks, changed("a.ts"))).not.toBe("passed");
+      // AI-1485: a deeper infra/ folder may not be a kept path, so its plan still counts.
+      expect(headChecksState(checks, changed("apps/x/infra/main.tf"))).not.toBe("passed");
       const red = { ...checks, items: [...checks.items, check("failure", "ui-screenshots")] };
       expect(headChecksState(red, changed("infra/x.tf"))).toBe("failed");
     }

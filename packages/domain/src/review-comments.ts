@@ -53,6 +53,8 @@ export function reviewHasFindings(comment: string, headSha: string): boolean {
 export interface FailedCheck {
   name: string;
   log: string | null;
+  /** AI-1484: `log` is a code scanning tool's alerts, one `path:line: message` line each. */
+  alerts?: boolean;
 }
 
 /** One failed review check and its comment with the findings (AI-831). */

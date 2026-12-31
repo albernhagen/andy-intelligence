@@ -1,9 +1,12 @@
 import {
+  AlertSeverity,
+  AlertThresholds,
   CheckAnnotation,
   CommitCheck,
   HeadCheck,
   RequiredCheck,
   type Listing,
+  type NewAlerts,
   REVIEW_BOT_LOGIN,
   REVIEW_DEFERRED_LABEL,
   REVIEW_COMMENT_PAGES,
@@ -51,6 +54,19 @@ async function readTail(res: Response, maxChars: number): Promise<string> {
   return new TextDecoder().decode(tail);
 }
 
+/**
+ * AI-1484: the new alerts a code scanning check run's title names, e.g. "2 new alerts including 2
+ * medium severity security vulnerabilities". GitHub passes that run unless one is high, critical
+ * or an error, so its conclusion doesn't say whether the branch's rule blocks. Undefined: none.
+ */
+export function newAlertsIn(title: string | null | undefined): NewAlerts | undefined {
+  const total = /^([1-9]\d{0,5}) new alerts?\b/i.exec(title ?? "")?.[1];
+  if (!title || !total) return undefined;
+  const named = title.matchAll(/\b[1-9]\d{0,5} (critical|high|medium|low|error|warning|note)/gi);
+  const severities = new Set([...named].map((m) => AlertSeverity.parse(m[1]?.toLowerCase())));
+  return { total: Number(total), severities: [...severities] };
+}
+
 /** Check runs, their logs, posted checks, review comments and required checks. */
 export class ChecksHost extends ReposHost {
   private readonly requiredChecks = new TtlCache<RequiredCheck[]>(this.now);
@@ -94,6 +110,7 @@ export class ChecksHost extends ReposHost {
         },
       );
       for (const c of res.data.check_runs) {
+        const newAlerts = newAlertsIn((c as { output?: { title?: string | null } }).output?.title);
         byId.set(
           c.id,
           HeadCheck.parse({
@@ -104,6 +121,7 @@ export class ChecksHost extends ReposHost {
             id: c.id,
             url: c.html_url?.startsWith("https://") ? c.html_url : undefined,
             ...(c.completed_at ? { completedAt: new Date(c.completed_at).toISOString() } : {}),
+            ...(newAlerts ? { newAlerts } : {}),
           }),
         );
       }
@@ -132,6 +150,8 @@ export class ChecksHost extends ReposHost {
       CheckAnnotation.parse({
         title: (a.title ?? "").slice(0, 256),
         message: (a.message ?? "").slice(0, 1000),
+        ...(a.path ? { path: a.path.slice(0, 500) } : {}),
+        ...(a.start_line > 0 ? { line: a.start_line } : {}),
       }),
     );
   }
@@ -315,9 +335,19 @@ export class ChecksHost extends ReposHost {
       // AI-1124: a code_scanning rule blocks the merge on its tool's results, reported as a check
       // run named after the tool (e.g. `CodeQL`) by GitHub's own code scanning reporter.
       if (rule.type === "code_scanning") {
-        return (rule.parameters?.code_scanning_tools ?? []).map((t) =>
-          RequiredCheck.parse({ name: t.tool, sourceId: null, codeScanning: true }),
-        );
+        return (rule.parameters?.code_scanning_tools ?? []).map((t) => {
+          // AI-1484: a threshold GitHub adds later is left out, so it never breaks the read.
+          const blocksOn = AlertThresholds.safeParse({
+            security: t.security_alerts_threshold,
+            other: t.alerts_threshold,
+          }).data;
+          return RequiredCheck.parse({
+            name: t.tool,
+            sourceId: null,
+            codeScanning: true,
+            ...(blocksOn ? { blocksOn } : {}),
+          });
+        });
       }
       return [];
     });

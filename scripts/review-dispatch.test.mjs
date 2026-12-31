@@ -333,6 +333,30 @@ describe("the verdicts", () => {
     }
   });
 
+  it.each([
+    ["finished past its turn limit", "success", { summary: "ok", findings: [] }],
+    ["was cut off at its turn limit", "error_max_turns", null],
+  ])("GivenAReviewThat %s_WhenCollected_ThenItsAnswerCountsOnlyIfFinished", (_, subtype, kept) => {
+    const dir = mkdtempSync(join(tmpdir(), "collect-"));
+    const execution = join(dir, "execution.json");
+    const structured_output = { summary: "ok", findings: [] };
+    const message = { type: "result", subtype, is_error: false, num_turns: 101, structured_output };
+    writeFileSync(execution, JSON.stringify([message]));
+    execFileSync("node", [join(import.meta.dirname, "review-dispatch.mjs"), "collect"], {
+      env: {
+        PATH: process.env.PATH,
+        ROLE: "adversarial",
+        FINDINGS: "",
+        EXECUTION_FILE: execution,
+        OUTCOME: "failure",
+        MAX_TURNS: "100",
+        GITHUB_OUTPUT: join(dir, "output"),
+      },
+    });
+    const answer = kept ? JSON.stringify(kept) : "";
+    expect(readFileSync(join(dir, "output"), "utf8")).toContain(`findings-adversarial=${answer}\n`);
+  });
+
   it("GivenOneSettledAndOneReviewed_WhenPosted_ThenBothGoInOnePost", async () => {
     const settled = { role: "security", verdict: "skipped", body: "docs" };
     const list = results({

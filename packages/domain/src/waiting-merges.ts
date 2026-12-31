@@ -139,8 +139,8 @@ export class WaitingMergesReader {
       reasons: run.verdictReasons,
       note: await this.noteFor(url, ref),
       queue: await this.queuedAt(ref, queues),
-      // AI-1439: the move of review findings, from the run already loaded.
-      evidence: await this.evidenceFor(ticket, url, ref, run.prFix?.deferral ?? null),
+      // AI-1439, AI-1484: moved findings and a refused merge, from the run already loaded.
+      evidence: await this.evidenceFor(ticket, url, ref, run.prFix),
       protectedFiles: run.protectedFiles,
       protectedAsk: protectedFileList(run.protectedFiles),
     };
@@ -154,7 +154,7 @@ export class WaitingMergesReader {
     ticket: Ticket,
     url: string,
     ref: { repo: string; number: number },
-    deferral: Parameters<MergeEvidenceReader["read"]>[2],
+    prFix: Run["prFix"],
   ): Promise<MergeEvidence | null> {
     if (!this.evidenceReader) return null;
     const at = this.now().getTime();
@@ -162,7 +162,12 @@ export class WaitingMergesReader {
     const risk = ticket.risk ? { level: ticket.risk, reason: ticket.riskReason ?? null } : null;
     let cached = this.evidence.get(url);
     if (!cached || at - cached.at >= EVIDENCE_TTL_MS) {
-      const read = this.evidenceReader.read(ticket, { ...ref, url }, deferral);
+      const read = this.evidenceReader.read(
+        ticket,
+        { ...ref, url },
+        prFix?.deferral ?? null,
+        prFix?.scanRefusal ?? null,
+      );
       cached = { at, evidence: read };
       this.evidence.delete(url);
       this.evidence.set(url, cached);

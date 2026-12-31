@@ -5,7 +5,8 @@ description: >-
   unaccepted blocking findings. A completed review's full report is published as the PR's
   `<role>-review` pull request artifact tied to the reviewed commit (scripts/review-report.mjs,
   AI-972, ADR-0593) and the comment links it. A review that should have run and didn't fails the check
-  (ADR-0140); a skip by design (docs-only, draft, Dependabot) passes. In a managed repo, findings
+  (ADR-0140); a skip by design (docs-only, draft, Dependabot) passes. A review that finished past
+  its turn limit counts as a normal one (AI-1447, scripts/review-answer.mjs). In a managed repo, findings
   on platform-managed files the PR didn't change are listed apart and don't fail it (ADR-0562).
 
 inputs:
@@ -37,7 +38,9 @@ inputs:
     description: The agent's execution file (usage line).
     default: ""
   max-turns:
-    description: The agent step's --max-turns, so a run past it is named as the cause. Empty = not named.
+    description: >-
+      The agent step's --max-turns, so a finished answer past it still counts, and a dropped one is
+      named as the cause. Empty = neither.
     default: ""
   deferral-bot:
     description: >-
@@ -48,10 +51,16 @@ inputs:
     description: Token for the PR comment.
     required: true
 
+outputs:
+  recovered-findings:
+    description: The findings of a review that finished past its turn limit, else empty (AI-1447).
+    value: ${{ steps.gate.outputs.recovered-findings }}
+
 runs:
   using: composite
   steps:
     - name: Gate and comment
+      id: gate
       if: inputs.mode != 'skip'
       shell: bash
       env:
@@ -74,10 +83,21 @@ runs:
         BASELINE=$(cd "$GITHUB_ACTION_PATH/../../.." && pwd)
         MODE=$MODE_IN
         REASON=$REASON_IN
-        if [ "$MODE" = review ] && [ "$OUTCOME" != success ]; then
+        # AI-1447: the action drops an answer that finished past its turn limit; its execution file
+        # still holds it. Any other failed run, or an answer off the schema, stays "not reviewed".
+        recovered=""
+        if [ "$MODE" = review ] && [ "$OUTCOME" = failure ]; then
+          recovered=$(node "$BASELINE/scripts/review-answer.mjs") || recovered=""
+        fi
+        if [ -n "$recovered" ]; then
+          FINDINGS=$recovered
+          # One line of JSON, so it can't add an output of its own.
+          printf 'recovered-findings=%s\n' "$recovered" >> "$GITHUB_OUTPUT"
+          echo "::notice title=$ROLE-review::The review finished past its limit of $MAX_TURNS turns; its answer was kept."
+        elif [ "$MODE" = review ] && [ "$OUTCOME" != success ]; then
           MODE=unavailable
           REASON="the agent run failed (quota, outage or error); see the run log"
-          # AI-1446: the action drops a review that finished past its turn limit. Say that, not quota.
+          # AI-1446: say when the turn limit was the cause, not quota.
           turns=$(jq -r 'if type == "array" then . else [.] end | map(select(.type == "result")) | last | .num_turns // empty' \
             "$EXECUTION_FILE" 2>/dev/null) || turns=""
           if [[ "$turns" =~ ^[0-9]{1,4}$ && "$MAX_TURNS" =~ ^[0-9]{1,4}$ ]] && [ "$turns" -ge "$MAX_TURNS" ]; then

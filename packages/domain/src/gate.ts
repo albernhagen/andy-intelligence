@@ -5,11 +5,13 @@ import type {
   Listing,
   RequiredCheck,
   Run,
+  ScanRefusal,
   TicketType,
 } from "@andy/contracts";
 import type { ManifestVerdict } from "./gate-manifest";
 import { KEPT_UNLESS_AUTOPILOT_PATHS } from "./merge-paths";
-import { judgedRequired, missingReason, missingRequiredChecks } from "./missing-checks";
+import { judgedScans } from "./code-scanning";
+import { missingReason, missingRequiredChecks } from "./missing-checks";
 
 /**
  * The review gate's rules (workflow.md §4.5, ADR-0050): pure functions over facts the host reports.
@@ -328,7 +330,9 @@ export interface GateFacts {
   now?: Date | undefined;
   /** The build run's review deferral (AI-982, ADR-0481), if any: see `afterDeferral`. */
   deferral?: HeadDeferral | null | undefined;
-  /** The head the checks were read on; a deferral counts only for this head. */
+  /** AI-1484: the build run's last merge refused over code scanning alerts: see `judgedScans`. */
+  scanRefusal?: ScanRefusal | null | undefined;
+  /** The head the checks were read on; a deferral or refusal counts only for this head. */
   headSha?: string | undefined;
 }
 
@@ -414,17 +418,21 @@ function withoutSkipped(found: HeadCheck[]): HeadCheck[] {
   return ran.length > 0 ? ran : found;
 }
 
+/** What the build run records about a head that changes how its checks are read. */
+export interface HeadMarks {
+  headSha: string | undefined;
+  deferral?: HeadDeferral | null | undefined;
+  /** AI-1484: a merge refused over code scanning alerts. */
+  refusal?: ScanRefusal | null | undefined;
+}
+
 /** The runs of one wanted check that count: CI's newest (AI-1090), every review run that ran. */
-function judgedRuns(
-  name: string,
-  runs: HeadCheck[],
-  deferral?: { deferral: HeadDeferral | null | undefined; headSha: string | undefined },
-): HeadCheck[] {
+function judgedRuns(name: string, runs: HeadCheck[], marks?: HeadMarks): HeadCheck[] {
   if (!REVIEW_CHECKS.includes(name)) return newestRuns(runs);
   const ran = withoutSkipped(runs);
   // AI-1235: only the adversarial review's findings move to follow-up tickets (ADR-0481).
-  if (name !== "adversarial-review" || !deferral) return ran;
-  return afterDeferral(ran, deferral.deferral, deferral.headSha);
+  if (name !== "adversarial-review" || !marks) return ran;
+  return afterDeferral(ran, marks.deferral, marks.headSha);
 }
 
 /**
@@ -432,17 +440,17 @@ function judgedRuns(
  * from the trusted reporter. Exported for MCP `merge_pr` (AI-220), which judges session PRs.
  * Given `now`, a required CI check that never reported while the rest finished is
  * `required_check_missing` rather than pending (AI-994); it still blocks the merge. A code
- * scanning tool the rules name counts only once its run is on the head (AI-1124).
+ * scanning tool the rules name counts only once its run is on the head (AI-1124), and its passed
+ * run fails when its alerts block the merge (AI-1484).
  */
 export function assessChecks(
   listed: RequiredCheck[],
   checks: Listing<HeadCheck>,
   now?: Date,
-  deferral?: { deferral: HeadDeferral | null | undefined; headSha: string | undefined },
+  marks?: HeadMarks,
 ) {
   const reasons: GateReason[] = [];
-  // AI-1124: a code scanning tool counts once its check run is on the head.
-  const required = judgedRequired(listed, checks.items);
+  const { required, checks: items } = judgedScans(listed, checks.items, marks);
   if (!checks.complete) reasons.push("checks_incomplete");
   if (required.length === 0) reasons.push("no_required_checks");
   // A review check must come from the reporter the branch rules trust; none known means no pass.
@@ -465,14 +473,14 @@ export function assessChecks(
     const isReview = REVIEW_CHECKS.includes(want.name);
     const passes = isReview ? reviewPasses : hostPasses;
     // A check of the right name from another reporter doesn't count; it can't be trusted to run.
-    const runs = checks.items.filter(
+    const runs = items.filter(
       (c) =>
         c.name === want.name &&
         (isReview
           ? c.sourceId === want.sourceId && c.sourceId !== null
           : want.sourceId === null || c.sourceId === want.sourceId),
     );
-    const found = judgedRuns(want.name, runs, deferral);
+    const found = judgedRuns(want.name, runs, marks);
     if (found.length === 0 || found.some((c) => c.status !== "completed")) {
       pending = true;
       continue;
@@ -522,6 +530,7 @@ export function decideGate(facts: GateFacts): GateDecision {
   if (stray.length > 0) reasons.push("spike_outside_docs");
   const checks = assessChecks(facts.required, facts.checks, facts.now, {
     deferral: facts.deferral,
+    refusal: facts.scanRefusal,
     headSha: facts.headSha,
   });
   reasons.push(...checks.reasons);

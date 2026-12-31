@@ -10,7 +10,8 @@
 //            Env: DISPATCH_ID, PR_NUMBER, CONTROL_PLANE_URL and the Actions OIDC variables.
 //   prepare  writes one reviewer's inputs to .review/. Env: ROLE, PR_NUMBER, HEAD_SHA, BASE_REF,
 //            PREVIOUS (its last review, a JSON string), GH_TOKEN (read only).
-//   collect  passes the agent's answer on as this job's outputs. Env: ROLE, FINDINGS, EXECUTION_FILE.
+//   collect  passes the agent's answer on as this job's outputs, also one that finished past its
+//            turn limit (AI-1447). Env: ROLE, FINDINGS, EXECUTION_FILE, OUTCOME, MAX_TURNS.
 //   report   turns both answers into verdicts and posts them. Env: DISPATCH_ID, HEAD_SHA,
 //            CONTROL_PLANE_URL, the OIDC variables, and per reviewer SETTLED_*, FINDINGS_*,
 //            USAGE_*, PACKAGES_*.
@@ -26,6 +27,7 @@ import {
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as sleep } from "node:timers/promises";
+import { overLimitFindings } from "./review-answer.mjs";
 import { decide, gitRunner, reviewedSha } from "./review-carry.mjs";
 import { evaluate, parseFindings, ROLES, usageLine } from "./review-gate.mjs";
 import { readResult } from "./review-packages.mjs";
@@ -439,12 +441,18 @@ const STEPS = {
   async collect(env) {
     const role = env.ROLE;
     if (!REVIEWERS.includes(role)) throw new Error("unknown reviewer");
-    const answer = parsedOr(env.FINDINGS, null);
+    const messages = readResult(env.EXECUTION_FILE ?? "");
+    const recovered = overLimitFindings({
+      role,
+      outcome: env.OUTCOME,
+      messages,
+      maxTurns: Number.parseInt(env.MAX_TURNS ?? "", 10),
+    });
+    const answer = parsedOr(env.FINDINGS || recovered, null);
     const findings = answer ? JSON.stringify(answer) : "";
     const fits = Buffer.byteLength(findings) <= CAPS.findings;
     if (!fits) warn(`${role}: the answer is over ${CAPS.findings} bytes`);
     output(env, `findings-${role}`, fits ? findings : "");
-    const messages = readResult(env.EXECUTION_FILE ?? "");
     output(env, `usage-${role}`, usageLine(messages));
     const packages = role === "security" ? readResult(env.PACKAGES_FILE ?? "") : null;
     output(env, `packages-${role}`, packages ? JSON.stringify(packages) : "");

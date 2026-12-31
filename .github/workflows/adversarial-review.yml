@@ -76,8 +76,9 @@ jobs:
       contents: read
       pull-requests: write # sticky comment + removing the override label
     outputs:
-      # The verdict for adversarial-review-record; empty unless the agent ran and succeeded.
-      findings: ${{ steps.prep.outputs.mode == 'review' && steps.review.outcome == 'success' && steps.review.outputs.structured_output || '' }}
+      # The verdict for adversarial-review-record; empty unless the agent gave an answer, also one
+      # that finished past its turn limit (AI-1447).
+      findings: ${{ steps.prep.outputs.mode == 'review' && (steps.review.outcome == 'success' && steps.review.outputs.structured_output || steps.finish.outputs.recovered-findings) || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -129,6 +130,7 @@ jobs:
             --json-schema '${{ steps.prep.outputs.schema }}'
 
       - name: Finish
+        id: finish
         if: needs.adversarial-review-scope.outputs.owner != 'true'
         uses: ./platform/actions/agent-review-finish
         with:

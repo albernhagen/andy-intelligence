@@ -86,7 +86,7 @@ const spends = (step: LadderStep) => step !== "release_lease";
 export interface StallLadderDeps {
   stalls: Pick<StallStore, "listOpen" | "listClosedSince" | "writeLadder">;
   tracker: Pick<WorkTracker, "getTicket">;
-  runStore: Pick<RunStore, "listActive">;
+  runStore: Pick<RunStore, "listActive" | "listForTicket">;
   host: Pick<
     CodeHost,
     "listRequiredChecks" | "listHeadChecks" | "branchSha" | "headContains" | "updateBranch"
@@ -246,7 +246,11 @@ export class StallLadder {
     if (ticket.stage === "done" || ticket.stage === "cancelled") return null;
     const required = await this.deps.host.listRequiredChecks(repo, pr.baseRef);
     const checks = await this.deps.host.listHeadChecks(repo, pr.headSha);
-    const looked = failedRequiredChecks(required, checks, this.deps.now());
+    // AI-1484: a merge refused over code scanning alerts counts as that tool's failure.
+    const builds = await this.deps.runStore.listForTicket(project.id, ticket.id, "build");
+    const refusal = builds.find((b) => b.links.pullRequest === pr.url)?.prFix?.scanRefusal;
+    const head = { headSha: pr.headSha, refusal };
+    const looked = failedRequiredChecks(required, checks, this.deps.now(), head);
     return looked.settled ? { project, repo, stall, ticket, pr, failed: looked.failed } : null;
   }
 

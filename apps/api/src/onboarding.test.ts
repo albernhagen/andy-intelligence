@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import {
   InMemoryAgentTokenSource,
   InMemoryAgentTokenSyncLedger,
@@ -5,6 +6,7 @@ import {
   InMemoryRoutingConfigStore,
   InMemoryRunStore,
   InMemoryWorkTracker,
+  TERRAFORM_ENVIRONMENTS,
   type Onboarding,
 } from "@andy/contracts";
 import { BASELINE_FILES, BASELINE_SOURCE_PATHS } from "@andy/domain";
@@ -13,6 +15,7 @@ import { createdApp, githubApp, REPO } from "./github/test-app";
 import {
   ONBOARDING_REFRESH_MIN_MS,
   provingRefine,
+  readOnboardingRepo,
   REFINE_LOOKBACK_RUNS,
   REFINE_TICKET_PROBES,
 } from "./onboarding";
@@ -112,6 +115,79 @@ describe("onboarding API: deploy environments (AI-109: M6.22)", () => {
     const step = (await t.read("?refresh=true")).body.steps.find((s) => s.key === "deploy_env")!;
     expect(step.status).toBe("done");
     expect(step.commands).toEqual([]);
+  });
+});
+
+describe("onboarding API: Terraform approvals (AI-1483)", () => {
+  it("GivenACloudRunProject_WhenRead_ThenTheStepShowsGitHubsAnswerLive", async () => {
+    const t = await setup();
+    const project = (await t.tracker.listProjects()).find((p) => p.key === "WID")!;
+    const step = async () =>
+      (await t.read()).body.steps.find((s) => s.key === "terraform_environments")!;
+    expect(await step()).toMatchObject({ status: "done", owner: "system" });
+
+    await t.tracker.updateProject(project.id, { deployKind: "cloud-run" });
+    t.host.settings.set(`${KEY}#`, { status: 200, data: { owner: { id: 7, type: "User" } } });
+    t.host.settings.set(`${KEY}#actions/secrets?per_page=100`, { status: 200, data: {} });
+    t.host.settings.set(`${KEY}#environments/plan`, { status: 200, data: {} });
+    t.host.settings.set(`${KEY}#environments/plan/secrets?per_page=100`, { status: 200, data: {} });
+    t.host.settings.set(`${KEY}#environments/plan/deployment_protection_rules`, {
+      status: 200,
+      data: { custom_deployment_protection_rules: [{ app: { id: Number(createdApp.appId) } }] },
+    });
+    vi.useFakeTimers({ now: Date.now() + 120_000, toFake: ["Date"] });
+    const read = await step();
+    vi.useRealTimers();
+
+    expect(read.checks.map((c) => c.status)).toEqual(["not_yet", "done", "not_yet", "not_yet"]);
+    expect(t.host.settingWrites).toEqual([]);
+  });
+
+  it("GivenTheMostARepoCanHold_WhenReadWithAndWithoutTerraform_ThenTheCallsAreTheThreatModelsCaps", async () => {
+    const t = await setup();
+    // No platform file on main and a first platform files PR open: its reads are made too.
+    for (let i = 0; i < 60; i++) t.host.files.set(`.github/workflows/w${i}.yml`, "on: push\n");
+    t.host.baselineProposals.push({
+      fullName: REPO,
+      proposal: {} as never,
+      opened: { number: 1, url: `https://github.com/${REPO}/pull/1`, branch: "baseline/abc1234" },
+    });
+    const answer = (path: string, data: object) =>
+      t.host.settings.set(`${KEY}#${path}`, { status: 200, data });
+    answer("", { owner: { id: 7, type: "User" } });
+    answer("actions/secrets?per_page=100", {});
+    for (const env of ["agent", ...TERRAFORM_ENVIRONMENTS]) {
+      const path = `environments/${env}`;
+      answer(path, { deployment_branch_policy: { custom_branch_policies: true } });
+      answer(`${path}/deployment-branch-policies?per_page=100`, {});
+      answer(`${path}/secrets?per_page=100`, {});
+      answer(`${path}/deployment_protection_rules`, {});
+    }
+    let calls = 0;
+    const counted = new Proxy(t.host, {
+      get(target, key) {
+        const value: unknown = Reflect.get(target, key, target);
+        if (typeof value !== "function") return value;
+        return (...args: unknown[]): unknown => {
+          // The open PR list is up to five pages, one call each.
+          calls += key === "listOpenPullRequests" ? 5 : 1;
+          return Reflect.apply(value, target, args);
+        };
+      },
+    });
+    const facts = await readOnboardingRepo(counted, REPO, { deployKind: "cloud-run", appId: 1 });
+    const withTerraform = calls;
+    calls = 0;
+    // The workflow files are read here too: only they say that none names an environment.
+    const without = await readOnboardingRepo(counted, REPO, { deployKind: "none", appId: 1 });
+    expect(without).toMatchObject({ terraform: { kind: "read", value: [] } });
+    expect(facts).toMatchObject({ kind: "read", terraform: { kind: "read" } });
+    expect(facts).toMatchObject({ baselinePr: { value: { lacksWorkflows: true } } });
+    const doc = readFileSync(
+      new URL("../../../docs/security/onboarding.md", import.meta.url),
+      "utf8",
+    );
+    expect(doc).toContain(`at most ${withTerraform} calls (${calls} without Terraform)`);
   });
 });
 

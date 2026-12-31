@@ -29,3 +29,7 @@ export interface MergePrResult {
   /** What the queue did or waits for; null when it wasn't offered. */
   queueNote: string | null;
 }
+
+/** AI-853: the drop note's addition while the PR's update-from-main task still runs. */
+export const STILL_RESOLVING =
+  "an update-from-main task is still resolving its conflict, and if it stops the ticket moves to Needs you with the conflicting files";
