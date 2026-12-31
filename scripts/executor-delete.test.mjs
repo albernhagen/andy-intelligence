@@ -108,7 +108,7 @@ describe("executor delete (AI-655)", () => {
       globs,
     );
     expect(reasons).toEqual([
-      ".github/actions/setup/action.yml: protected (**/.github/actions/**)",
+      ".github/actions/setup/action.yml: protected (**/.github/**)",
       "payments/a.ts: protected (payments/**)",
       "nope: not tracked",
     ]);

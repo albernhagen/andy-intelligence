@@ -1,6 +1,6 @@
 ---
 title: Build tasks publish kept-path changes on a PR only Andy merges
-status: proposed (AI-873; accepted when Andy merges its PR); amended by 0718 (the profile no longer denies `infra/`)
+status: proposed (AI-873; accepted when Andy merges its PR); amended by 0718 (the profile no longer denies `infra/`); amended by 0731 (a fix may edit a kept path its PR already changes)
 date: 2026-12-22
 amends: 0124 (kept kinds: a build may now change them), 0224 (build agents may edit kept paths the profile doesn't deny)
 ---

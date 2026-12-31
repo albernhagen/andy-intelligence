@@ -476,14 +476,27 @@ jobs:
         env:
           STEP: ${{ needs.context.outputs.step }}
           VERIFY_HOST: ${{ needs.context.outputs.verify_host }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           mv .executor-platform "$RUNNER_TEMP/platform"
           codeowners=""
           for f in .github/CODEOWNERS CODEOWNERS docs/CODEOWNERS; do
             if [ -f "$f" ]; then codeowners="$GITHUB_WORKSPACE/$f"; break; fi
           done
+          # AI-1471 (ADR-0731): a fix may repair an owner-merge file its PR already changes. An
+          # empty list lifts nothing; the publish job works the list out again and checks each file.
+          pr_files="$RUNNER_TEMP/pr-files"
+          : > "$pr_files"
+          if [ "$STEP" = fix ]; then
+            export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+            git() { command git -c core.hooksPath=/dev/null -c core.fsmonitor=false "$@"; }
+            if base=$(git merge-base "refs/remotes/origin/$DEFAULT_BRANCH" HEAD); then
+              git diff --name-only -z --no-renames "$base" HEAD > "$pr_files"
+            fi
+          fi
           node "$RUNNER_TEMP/platform/scripts/executor-profile.mjs" --step "$STEP" \
             --root "$GITHUB_WORKSPACE" --codeowners "$codeowners" --verify-host "$VERIFY_HOST" \
+            --pr-files "$pr_files" \
             --out "$RUNNER_TEMP/managed-settings.json"
           # Managed settings are Claude Code's top-precedence source: the project's .claude/
           # can't loosen them. Root-owned, and the only managed source on the runner.
@@ -1980,11 +1993,11 @@ jobs:
       # AI-1189: an Improve task's PRs, JSON [{fix, number}].
       improve_pull_requests: ${{ steps.improve.outputs.pull_requests }}
     steps:
-      - name: Check out the agent's base commit (the PR head with history for sync)
+      - name: Check out the agent's base commit (the PR head with history for sync and fix)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ (needs.context.outputs.step == 'sync' || needs.context.outputs.step == 'fix') && needs.context.outputs.head_sha || needs.agent.outputs.base_sha }}
-          fetch-depth: ${{ fromJSON(needs.context.outputs.step == 'sync' && '0' || '1') }}
+          fetch-depth: ${{ fromJSON((needs.context.outputs.step == 'sync' || needs.context.outputs.step == 'fix') && '0' || '1') }}
           persist-credentials: false
 
       - name: Check out the platform
@@ -2122,6 +2135,8 @@ jobs:
           BRANCH: ${{ needs.context.outputs.branch }}
           REPO: ${{ github.repository }}
           HEAD_SHA: ${{ needs.context.outputs.head_sha }}
+          # AI-1471: publish compares the PR with it to know which files the PR changes.
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           mv .executor-platform "$RUNNER_TEMP/platform"
           # AI-451: the default branch's CODEOWNERS, never the PR head's.

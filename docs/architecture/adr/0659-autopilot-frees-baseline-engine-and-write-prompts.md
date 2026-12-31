@@ -1,6 +1,6 @@
 ---
 title: On Autopilot, the baseline engine and the write steps' prompts merge on green checks and both reviews
-status: proposed (Andy chose "All four" on Dec 29 in the thread "Make Autopilot need me less"; the coordinator took the recommended "Safe set, with a clear ask" for this part; accepted when he merges its PR)
+status: proposed (Andy chose "All four" on Dec 29 in the thread "Make Autopilot need me less"; the coordinator took the recommended "Safe set, with a clear ask" for this part; accepted when he merges its PR); amended by 0731 (a fix may edit a listed file its PR already changes)
 date: 2026-12-29
 amends: 0124, 0224, 0296 (what the kept list holds, and that it depends on Autopilot)
 ---

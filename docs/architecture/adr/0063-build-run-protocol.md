@@ -1,6 +1,6 @@
 ---
 title: "Build run: `autoBuild` dispatcher, sandboxed Bash, App token per run"
-status: accepted, amended by 0071 (Bash containment, sandbox check), 0072 (dependencies), 0178 (fix runs push), 0718 (builds may edit `infra/`)
+status: accepted, amended by 0071 (Bash containment, sandbox check), 0072 (dependencies), 0178 (fix runs push), 0718 (builds may edit `infra/`), 0731 (the profile no longer denies `.github/` or `platform/actions/`)
 date: 2026-11-05
 amends: 0051 (permission profile, token policy)
 ---
