@@ -53,6 +53,14 @@ const BASE: Record<OnboardingStepKey, Base> = {
     link: null,
     how: "live",
   },
+  terraform_environments: {
+    key: "terraform_environments",
+    label: "Terraform approvals",
+    instruction: "Nothing to set up: this project doesn't use Terraform.",
+    commands: [],
+    link: null,
+    how: "live",
+  },
   reusable_workflows: {
     key: "reusable_workflows",
     label: "Allow reusable workflows",
@@ -113,6 +121,7 @@ const CHECKS: Partial<Record<OnboardingStepKey, string[]>> = {
   baseline_pr: ["agent-run.yml on main", "Every platform file on main"],
   repo_settings: ["Ruleset protect-main active"],
   deploy_env: ["Deploy kind none"],
+  terraform_environments: ["No Terraform in this project"],
   agent_environment: ["Environment agent exists", "Deployment branches: main only"],
   model_routing: ["The project has its own routing"],
   proving_refine: ["A refine task succeeded"],

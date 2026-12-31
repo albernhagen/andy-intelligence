@@ -11,6 +11,12 @@ import {
 import { baselineBranch, systemReasonOf } from "@andy/domain";
 import { BASELINE_REF, BASELINE_SOURCE, DATA_NOTE } from "./registration";
 import { ROLLOUT_DEADLINE_MS, SettingsRollout } from "./settings-rollout";
+import {
+  createTerraformEnvironments,
+  Refused,
+  settingFailure,
+  terraformUses,
+} from "./terraform-environments";
 
 /**
  * A new project's repo setup when its platform files PR merges (AI-564, ADR-0216): the App applies the
@@ -18,6 +24,8 @@ import { ROLLOUT_DEADLINE_MS, SettingsRollout } from "./settings-rollout";
  * security) and creates the `agent` environment, deployment branches `main` only, and the empty
  * `review` (AI-1268) and `preview` (AI-1299) environments, so Andy runs
  * neither `apply` nor `token`. The agent token sync (AI-565) then writes the environment's secret.
+ * AI-1483 (ADR-0734): for a project that uses Terraform it also creates the environments its plans
+ * and applies wait in (terraform-environments.ts).
  * A refusal flags one Needs-you ticket per project naming the missing permission and where it is
  * granted; the next platform files PR merge retries while it is open, and closes it once all is set.
  */
@@ -48,9 +56,6 @@ const ERROR_MAX = 300;
 /** GitHub's words for a secondary rate limit or abuse block in a 403/429 body. */
 const RATE_LIMIT = /rate limit|abuse/i;
 
-/** Thrown when the host refuses a write for lack of permission (401/403). */
-class Refused extends Error {}
-
 export type EnvironmentResult = "ok" | "set" | "unsupported";
 
 export type SetupOutcome =
@@ -58,10 +63,17 @@ export type SetupOutcome =
   | { repo: string; result: "applied"; environment: EnvironmentResult }
   | { repo: string; result: "refused" | "failed"; error: string; ticket: string | null };
 
+/** What wasn't set up. `terraform`: the Terraform environments' part; `only`: nothing else failed. */
+type Unfinished = {
+  result: "refused" | "failed";
+  error: string;
+  terraform?: { problems: string[]; only: boolean };
+};
+
 /** One setup attempt, before any Needs-you ticket. */
 type Attempt =
   | { repo: string; result: "applied"; environment: EnvironmentResult }
-  | { repo: string; result: "refused" | "failed"; error: string };
+  | ({ repo: string } & Unfinished);
 
 type Host = Pick<
   CodeHost,
@@ -71,6 +83,7 @@ type Host = Pick<
   | "appAccess"
   | "listChangedFiles"
   | "listCommitsBetween"
+  | "listFiles"
 >;
 type Tracker = Pick<WorkTracker, "listTickets" | "createTicket" | "updateTicket">;
 
@@ -122,6 +135,7 @@ export class NewProjectSetup {
     };
     this.codeHost = {
       readFile: (...a) => host.readFile(...a),
+      listFiles: (...a) => host.listFiles(...a),
       appAccess: (...a) => host.appAccess(...a),
       // Not used here; SettingsRollout's merge follow-ups (AI-577) need them.
       listChangedFiles: (...a) => host.listChangedFiles(...a),
@@ -159,7 +173,7 @@ export class NewProjectSetup {
       // the ticket closes only once the settings are applied too.
       const settings = branch.kind === "registration" || open !== null;
       const outcome = await this.withDeadline(repo, (stop) =>
-        this.setUp(repo, settings, env, stop),
+        this.setUp(project, repo, settings, env, stop),
       );
       if (outcome.result === "applied") {
         if (open) await this.close(project, open.id);
@@ -177,6 +191,7 @@ export class NewProjectSetup {
   }
 
   private async setUp(
+    project: Project,
     repo: string,
     settings: boolean,
     env: RepoSettingRead,
@@ -209,14 +224,59 @@ export class NewProjectSetup {
       refused ||= err instanceof Refused;
       problems.push(errorText(err));
     }
-    if (problems.length > 0) {
-      const error = problems.join("; ").slice(0, ERROR_MAX);
-      // Only a refusal that names no rate limit is a missing permission; a rate limit is noted.
-      const missing = refused && (this.denied || !this.rateLimited);
-      const text = this.rateLimited ? `GitHub rate limit seen; ${error}` : error;
-      return { repo, result: missing ? "refused" : "failed", error: text.slice(0, ERROR_MAX) };
-    }
+    const terraform = await this.terraform(project, repo, stop);
+    refused ||= terraform.refused;
+    if (problems.length > 0 || terraform.problems.length > 0)
+      return { repo, ...this.unfinished(problems, terraform.problems, refused) };
     return { repo, result: "applied", environment };
+  }
+
+  /** What to report: `problems` from the settings and token environments, `terraform`'s apart. */
+  private unfinished(problems: string[], terraform: string[], refused: boolean): Unfinished {
+    const only = problems.length === 0;
+    const error = (only ? terraform : problems).join("; ").slice(0, ERROR_MAX);
+    // Only a refusal that names no rate limit is a missing permission; a rate limit is noted.
+    const missing = refused && (this.denied || !this.rateLimited);
+    const text = this.rateLimited ? `GitHub rate limit seen; ${error}` : error;
+    const limited = this.rateLimited ? ["GitHub rate limit seen: this may pass on a retry"] : [];
+    return {
+      result: missing ? "refused" : "failed",
+      error: text.slice(0, ERROR_MAX),
+      ...(terraform.length > 0
+        ? { terraform: { problems: [...limited, ...terraform], only } }
+        : {}),
+    };
+  }
+
+  /**
+   * AI-1483 (ADR-0734): the environments Terraform plans and applies wait in, for a project that
+   * deploys with Terraform or whose workflows on main name one. Never throws.
+   */
+  private async terraform(
+    project: Project,
+    repo: string,
+    stop: { expired: boolean },
+  ): Promise<{ problems: string[]; refused: boolean }> {
+    try {
+      const needed =
+        project.deployKind !== "none" ||
+        (await terraformUses(this.codeHost, repo, "main")).length > 0;
+      if (!needed) return { problems: [], refused: false };
+      const appId = Number(await this.appId());
+      const out = await createTerraformEnvironments({
+        read: (subpath) => this.read(repo, subpath),
+        write: (method, subpath, body) => this.write(repo, method, subpath, body, stop),
+        finish: (method, subpath, body) =>
+          this.write(repo, method, subpath, body, { expired: false }),
+        appId: Number.isInteger(appId) && appId > 0 ? appId : null,
+      });
+      if (out.created.length > 0)
+        log("INFO", "Terraform environments created", { repo, environments: out.created });
+      return { ...out, problems: out.problems.map((p) => p.slice(0, ERROR_MAX)) };
+    } catch (err) {
+      const problem = `Terraform environments: ${errorText(err)}`;
+      return { problems: [problem], refused: err instanceof Refused };
+    }
   }
 
   /**
@@ -232,7 +292,7 @@ export class NewProjectSetup {
   ): Promise<EnvironmentResult> {
     let changed = false;
     if (env.status !== 200 && env.status !== 404) {
-      throw this.failure(env, `read environment ${AGENT_TOKEN_ENVIRONMENT}`);
+      throw settingFailure(env, `read environment ${AGENT_TOKEN_ENVIRONMENT}`);
     }
     const data = env.data as EnvData;
     if (env.status === 404 || data?.deployment_branch_policy?.custom_branch_policies !== true) {
@@ -248,17 +308,17 @@ export class NewProjectSetup {
       );
       if (put.status === 404 || put.status === 422) return "unsupported";
       if (put.status !== 200)
-        throw this.failure(put, `create environment ${AGENT_TOKEN_ENVIRONMENT}`);
+        throw settingFailure(put, `create environment ${AGENT_TOKEN_ENVIRONMENT}`);
       changed = true;
     }
     const policies = await this.read(repo, POLICIES);
-    if (policies.status !== 200) throw this.failure(policies, "read its branch rules");
+    if (policies.status !== 200) throw settingFailure(policies, "read its branch rules");
     const rules =
       (policies.data as { branch_policies?: { name?: string; type?: string }[] } | null)
         ?.branch_policies ?? [];
     if (!rules.some((p) => p.name === "main" && (p.type ?? "branch") === "branch")) {
       const add = await this.write(repo, "POST", POLICIES, { name: "main", type: "branch" }, stop);
-      if (add.status !== 200) throw this.failure(add, "add branch rule main");
+      if (add.status !== 200) throw settingFailure(add, "add branch rule main");
       changed = true;
     }
     // AI-1268, AI-1299: `review` and `preview`. Only created, never changed: protections Andy
@@ -272,7 +332,7 @@ export class NewProjectSetup {
     const preview = await this.read(repo, PREVIEW_CHECK_ENV);
     if (preview.status === 200) ruled.push(PREVIEW_TOKEN_ENVIRONMENT);
     else if (preview.status !== 404)
-      throw this.failure(preview, `read environment ${PREVIEW_TOKEN_ENVIRONMENT}`);
+      throw settingFailure(preview, `read environment ${PREVIEW_TOKEN_ENVIRONMENT}`);
     for (const name of ruled) {
       changed = (await this.ensureSecretsCheck(repo, name, stop)) || changed;
     }
@@ -288,9 +348,9 @@ export class NewProjectSetup {
     const path = `environments/${name}`;
     const env = await this.read(repo, path);
     if (env.status === 200) return false;
-    if (env.status !== 404) throw this.failure(env, `read environment ${name}`);
+    if (env.status !== 404) throw settingFailure(env, `read environment ${name}`);
     const put = await this.write(repo, "PUT", path, {}, stop);
-    if (put.status !== 200) throw this.failure(put, `create environment ${name}`);
+    if (put.status !== 200) throw settingFailure(put, `create environment ${name}`);
     return true;
   }
 
@@ -316,7 +376,7 @@ export class NewProjectSetup {
       log("WARNING", "secrets check rule unsupported", { repo, environment: name });
       return false;
     }
-    if (rules.status !== 200) throw this.failure(rules, `read ${name}'s protection rules`);
+    if (rules.status !== 200) throw settingFailure(rules, `read ${name}'s protection rules`);
     const listed =
       (rules.data as { custom_deployment_protection_rules?: { app?: { id?: number } }[] } | null)
         ?.custom_deployment_protection_rules ?? [];
@@ -324,14 +384,9 @@ export class NewProjectSetup {
     const add = await this.write(repo, "POST", path, { integration_id: appId }, stop);
     // Only the read says "unsupported": a 422 here can mean a wrong App id, so it fails loudly.
     if (add.status !== 201 && add.status !== 200) {
-      throw this.failure(add, `add the secrets check to ${name}`);
+      throw settingFailure(add, `add the secrets check to ${name}`);
     }
     return true;
-  }
-
-  private failure(res: RepoSettingRead, what: string): Error {
-    const text = `${what}: HTTP ${res.status}`;
-    return res.status === 401 || res.status === 403 ? new Refused(text) : new Error(text);
   }
 
   private async read(repo: string, subpath: string): Promise<RepoSettingRead> {
@@ -431,22 +486,28 @@ export class NewProjectSetup {
   private async needsYou(
     project: Project,
     repo: string,
-    outcome: { result: "refused" | "failed"; error: string },
+    outcome: Unfinished,
     open: { id: string; key: string } | null,
   ): Promise<string | null> {
     try {
       const access = await this.codeHost.appAccess(repo).catch(() => null);
       const refused = outcome.result === "refused";
       const body = [
-        `The App couldn't finish setting up ${repo} after its platform files PR merged: the platform GitHub settings (rulesets, Actions permissions, labels) and the \`${AGENT_TOKEN_ENVIRONMENT}\` environment (main only).`,
-        "",
-        `- ${repo}: ${outcome.error}`,
+        ...(outcome.terraform?.only
+          ? []
+          : [
+              `The App couldn't finish setting up ${repo} after its platform files PR merged: the platform GitHub settings (rulesets, Actions permissions, labels) and the \`${AGENT_TOKEN_ENVIRONMENT}\` environment (main only).`,
+              "",
+              `- ${repo}: ${outcome.error}`,
+              "",
+            ]),
+        ...terraformLines(repo, outcome.terraform?.problems ?? []),
         "",
         refused
-          ? `The GitHub App lacks **Administration: Read and write** on the repo. Grant it in the App's settings ([runbook github-app.md §8](${ADMIN_GRANT_URL}))${access ? `, then accept it on [the installation page](${access.acceptUrl})` : ""}.`
+          ? `The GitHub App lacks **Administration: Read and write** on the repo (or, where a secret name couldn't be read, **Environments: Read and write**, [§10](${RUNBOOK}#10-grant-secrets-and-environments-write-adr-0212)). Grant it in the App's settings ([runbook github-app.md §8](${ADMIN_GRANT_URL}))${access ? `, then accept it on [the installation page](${access.acceptUrl})` : ""}.`
           : "Fix the cause above.",
         "",
-        "Then retry: open the App's update PR in project settings → Platform files and merge it. The App sets the repo up again and closes this ticket once everything is set.",
+        "Then retry: open the App's update PR in project settings → Platform files and merge it. The App sets the repo up again and closes this ticket once everything is set. If you fixed it all in the browser, you can close it yourself.",
         "",
         DATA_NOTE,
       ].join("\n");
@@ -483,6 +544,16 @@ export class NewProjectSetup {
       return null;
     }
   }
+}
+
+/** The Terraform environments' own part of the ticket (AI-1483): which, why, and where to fix it. */
+function terraformLines(repo: string, problems: string[]): string[] {
+  if (problems.length === 0) return [];
+  return [
+    `Some of ${repo}'s GitHub environments for Terraform plans and applies aren't right. The App creates a missing one and never changes one that exists. Fix each in [the repo's environments](https://github.com/${repo}/settings/environments):`,
+    "",
+    ...problems.map((p) => `- ${p}`),
+  ];
 }
 
 type EnvData = {

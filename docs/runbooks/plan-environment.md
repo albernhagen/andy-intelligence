@@ -1,6 +1,6 @@
 # Runbook: the `plan` environment for CI's Terraform plan
 
-AI-1280 (ADR-0622). CI's `terraform plan` signs in as the read-only `tf-plan` identity and reads the `TF_VAR_*` secrets. This moves both behind the secrets check, so a PR that edits a workflow can't reach them. A PR that changes `infra/` also waits for your approval in a second environment, `plan-approval` (AI-1451, ADR-0720). This repo only: managed repos have no CI plan identity. About 10 minutes, after the AI-1280 PR merges and deploys.
+AI-1280 (ADR-0622). CI's `terraform plan` signs in as the read-only `tf-plan` identity and reads the `TF_VAR_*` secrets. This moves both behind the secrets check, so a PR that edits a workflow can't reach them. A PR that changes `infra/` also waits for your approval in a second environment, `plan-approval` (AI-1451, ADR-0720). This repo only: in a managed repo the App creates both environments (AI-1483, ADR-0734) and you run nothing. About 10 minutes, after the AI-1280 PR merges and deploys.
 
 **Already set up before AI-1451?** After its PR merges and deploys, run `pnpm plan-env --no-apply`. It adds `plan-approval` and changes nothing else that is already right. Until then, PRs that change `infra/` get no plan.
 

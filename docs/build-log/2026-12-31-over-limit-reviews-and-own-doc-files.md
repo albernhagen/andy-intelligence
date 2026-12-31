@@ -7,3 +7,4 @@
 - `BASELINE_CLI` goes to v1.16.0 (the catch-up list ships in it).
 - AI-1485 rides along, since Andy merges this PR anyway: a PR that changes an `infra/` folder at any depth needs his plan approval. Merge it before AI-1453 (PR 1326), which lets builds edit nested `infra/` folders. Still open: Terraform in folders not named `infra/`.
 - PR 1341 (AI-1482) and PR 1342 (AI-1484) are merged into this one, so Andy merges once. Both reviews' findings on 1342 are fixed here because its fix task may not edit `gate*` files: a refused merge no longer claims a fix task on the strength of an older flag, and the merge card and the stall ladder read the refusal.
+- PR 1352 (AI-1469) and PR 1346 (AI-1483) are merged in as well: 1346 pinned the same CLI tag as PR 1341, and both conflicted with this PR.

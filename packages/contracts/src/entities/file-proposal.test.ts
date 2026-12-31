@@ -216,6 +216,39 @@ describe("assertSettingWrite agent environment (AI-564)", () => {
     expect(() => assertSettingWrite("PUT", "environments/agent", body)).toThrow();
   });
 
+  // AI-1483 (ADR-0734): each Terraform environment's PUT is exactly its rules.
+  const reviewers = [{ type: "User", id: 7 }];
+  const self = { prevent_self_review: false };
+  const planApproval = { wait_timer: 0, reviewers, ...self, deployment_branch_policy: null };
+  it.each([
+    ["PUT", "plan", {}],
+    ["POST", "plan/deployment_protection_rules", { integration_id: 42 }],
+    ["PUT", "plan-approval", planApproval],
+    ["PUT", "apply", { reviewers: [], ...self, deployment_branch_policy: custom }],
+    ["PUT", "apply-approval", { reviewers, ...self, deployment_branch_policy: custom }],
+    ["POST", "apply/deployment-branch-policies", { name: "main", type: "branch" }],
+    ["POST", "apply-approval/deployment-branch-policies", { name: "main", type: "branch" }],
+  ])("GivenTheTerraformWrite%s %s_WhenChecked_ThenAccepted", (method, path, body) => {
+    expect(() => assertSettingWrite(method, `environments/${path}`, body)).not.toThrow();
+  });
+
+  it.each([
+    ["PUT", "plan", { wait_timer: 0 }],
+    ["PUT", "plan-approval", { ...planApproval, reviewers: [] }],
+    ["PUT", "plan-approval", { ...planApproval, reviewers: [{ type: "Team", id: 7 }] }],
+    ["PUT", "plan-approval", { ...planApproval, reviewers: [...reviewers, ...reviewers] }],
+    ["PUT", "plan-approval", {}],
+    ["PUT", "apply", { reviewers: [], ...self, deployment_branch_policy: null }],
+    ["PUT", "apply-approval", { reviewers: [], ...self, deployment_branch_policy: custom }],
+    ["POST", "apply/deployment-branch-policies", { name: "*", type: "branch" }],
+    ["POST", "plan/deployment-branch-policies", { name: "main", type: "branch" }],
+    ["POST", "apply/deployment_protection_rules", { integration_id: 42 }],
+    ["DELETE", "plan-approval", undefined],
+    ["PUT", "plan/secrets/X", {}],
+  ])("GivenTheTerraformWrite%s %s %j_WhenChecked_ThenRefused", (method, path, body) => {
+    expect(() => assertSettingWrite(method, `environments/${path}`, body)).toThrow();
+  });
+
   it.each([{}, { integration_id: "42" }, { integration_id: 0 }, { integration_id: 42, x: 1 }])(
     "GivenTheProtectionRuleBody%o_WhenChecked_ThenRefused",
     (body) => {
