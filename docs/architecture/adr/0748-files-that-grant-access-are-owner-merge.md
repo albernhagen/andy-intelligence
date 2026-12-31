@@ -7,35 +7,38 @@ amends: 0124, 0659 (the owner-merge list gains the files that grant access)
 
 # 0748 — Files that grant access are owner-merge files
 
-AI-1506. Some files decide who may sign in, which project a caller sees, how tokens and secrets are handed out, and what the build sandbox allows. The merge check held them only in `low-risk` mode (`HIGH_RISK_PATHS`). Both projects use Merge when green (`all-clean`), so a session's PR on them could merge and deploy with no person reading it. The gate already held some of them, but only on PRs a build agent opened.
+AI-1506. Some files decide who may sign in, which project a caller sees, how tokens and secrets are handed out, and what the build sandbox allows. The merge check held them in `low-risk` mode at most (`HIGH_RISK_PATHS`). Both projects use Merge when green (`all-clean`), so a session's PR on them could merge and deploy with no person reading it. The gate already held some of them, but only on PRs a build agent opened.
 
 ## Decision
 
 `KEPT_PATHS` and both CODEOWNERS files gain these, so Andy merges them in every merge mode, on Autopilot too:
 
-| Path                                    | What it controls                                            |
-| --------------------------------------- | ----------------------------------------------------------- |
-| `scripts/executor-*`                    | The build sandbox, and which changed files a task publishes |
-| `apps/api/src/auth.ts`                  | Who may sign in                                             |
-| `apps/api/src/project-access*`          | Which projects a caller may read or change                  |
-| `apps/api/src/github/token*`            | GitHub tokens for CI jobs                                   |
-| `apps/api/src/github/agent-token-sync*` | The Claude token copied to each project's repo              |
-| `apps/api/src/github/run-gate*`         | Which CI jobs may read secrets                              |
+| Path (under `apps/api/src/` unless it says otherwise)  | What it controls                                            |
+| ------------------------------------------------------ | ----------------------------------------------------------- |
+| `scripts/executor-*`, `platform/executor/profile.json` | The build sandbox, and which changed files a task publishes |
+| `auth.ts`, `firebase.ts`                               | Who may sign in                                             |
+| `project-access*`                                      | Which projects a caller may read or change                  |
+| `github/token*`                                        | GitHub tokens for CI jobs                                   |
+| `github/agent-token-sync*`                             | The Claude token copied to each project's repo              |
+| `github/run-gate*`, `packages/domain/src/run-gate*`    | Which CI jobs may read secrets                              |
+| `mcp/oauth*`, `mcp/tokens*`, `mcp/endpoint*`           | MCP sign-in and its access tokens                           |
 
-The merge card asks about each kind apart: sign-in, project access, tokens and secrets, build sandbox (`PROTECTED_FILE_ASK`).
+The merge card asks about each kind apart: sign-in, project access, tokens and secrets, build sandbox (`PROTECTED_FILE_ASK`). A session's PR gets no such card: the board links it on GitHub.
 
-## Measured (30 days to December 31, 791 merges)
+Andy approved the first four kinds as paths. The pre-push review found that sign-in tokens are verified in `firebase.ts`, the secrets decision is made in `packages/domain`, the sandbox's rules sit in `profile.json`, and MCP has its own tokens, so those are here too.
 
-Counted: merged PRs that touch the paths, touch no file already on the list, and were merged by the platform and not by Andy.
+## Measured (December, 790 merges)
 
-| List                                         | More merges by hand a month |
-| -------------------------------------------- | --------------------------- |
-| **These paths**                              | **29**                      |
-| The same, with all of `apps/api/src/github/` | 77                          |
+Counted: merged PRs that touch the paths, touch no file already on the list, and were merged by the platform and not by Andy. Test files on these paths count too.
+
+| List                                             | More merges by hand a month |
+| ------------------------------------------------ | --------------------------- |
+| **These paths**                                  | **33**                      |
+| The four paths as first named (all of `github/`) | 77                          |
 
 ## Options considered
 
-- **All of `apps/api/src/github/`** (the review's list). Safest. Rejected as the default: most of the 48 extra PRs change webhook steps and project settings, and Andy says that with many merges he doesn't really look (ADR-0659).
+- **All of `apps/api/src/github/`** (the review's list). Safest. Rejected as the default: most of the extra PRs change webhook steps and project settings, and Andy says that with many merges he doesn't really look (ADR-0659).
 - **Leave the list.** No extra merges, but nobody reads a change to sign-in or tokens before it deploys.
 
 ## Consequences

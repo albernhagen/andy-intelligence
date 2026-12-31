@@ -142,7 +142,7 @@ export const PROTECTED_GLOBS = [
 /**
  * Test files under core script directories (ADR-0329): a test runs in CI like any other test and
  * no workflow or check runs it as a judge, so on Autopilot it does not hold a PR. Off Autopilot
- * they stay protected.
+ * they stay protected. `scripts/executor-*` tests hold anyway: they are owner-merge files (ADR-0748).
  */
 export const AUTOPILOT_EXEMPT_GLOBS = [
   "scripts/**/*.test.{mjs,js,ts}",

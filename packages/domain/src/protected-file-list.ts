@@ -74,7 +74,7 @@ export const PROTECTED_FILE_ASK: Record<ProtectedFileKind, ProtectedFileAsk> = {
   tokens: {
     label: "Tokens and secrets",
     controls:
-      "How the platform hands out GitHub tokens, copies the Claude token to each project's repo, and decides which CI jobs may read secrets.",
+      "How the platform hands out GitHub and MCP tokens, copies the Claude token to each project's repo, and decides which CI jobs may read secrets.",
     check:
       "No new caller, wider permission or longer lifetime for a token, no check on the caller dropped, and no token or secret logged.",
   },
@@ -88,7 +88,7 @@ export const PROTECTED_FILE_ASK: Record<ProtectedFileKind, ProtectedFileAsk> = {
   access: {
     label: "Credentials and access",
     controls:
-      "Who may call the API's other entry points, how MCP sign-in works, how other tokens are read, and the data rules.",
+      "Who may call the API's other entry points, how other sign-in code and tokens are used, and the data rules.",
     check:
       "No caller, project or task gets more access than before, and no token or secret is logged or passed on.",
   },
@@ -137,13 +137,13 @@ const MERGE_RULES =
   /(^|\/)CODEOWNERS$|^packages\/domain\/src\/(gate|merge-)[^/]*$|^platform\/baseline\/github\//i;
 const REVIEW =
   /^platform\/procedures\/(adversarial-review|security-review|threat-model)|^scripts\/(.*\/)?[^/]*review[^/]*$|^platform\/actions\//i;
-const SIGN_IN = /^apps\/api\/src\/auth\.ts$/i;
+const SIGN_IN = /^apps\/api\/src\/(auth|firebase)\.ts[^/]*$/i;
 const PROJECT_ACCESS = /^apps\/api\/src\/project-access[^/]*$/i;
 const TOKENS =
-  /^apps\/api\/src\/github\/(token|agent-token-sync|run-gate)[^/]*$|^packages\/domain\/src\/run-gate/i;
-const SANDBOX = /^scripts\/executor-[^/]*$|^platform\/executor\/profile\.json$/i;
+  /^apps\/api\/src\/github\/(token|agent-token-sync|run-gate)[^/]*$|^apps\/api\/src\/mcp\/(oauth|tokens|endpoint)[^/]*$|^packages\/domain\/src\/run-gate/i;
+const SANDBOX = /^scripts\/executor-[^/]*$|^platform\/executor\/profile\.json[^/]*$/i;
 const ACCESS =
-  /(^|\/)(auth|authn[^/]*|authz[^/]*|oauth[^/]*)(\/|\.|$)|(^|\/)firestore\.rules$|^scripts\/(claude-token|git-env)\.mjs$|^apps\/api\/src\/(public-routes|watchdog[^/]*)\.ts$|^apps\/api\/src\/mcp\/(oauth|tokens|endpoint)\.ts$/i;
+  /(^|\/)(auth|authn[^/]*|authz[^/]*|oauth[^/]*)(\/|\.|$)|(^|\/)firestore\.rules$|^scripts\/(claude-token|git-env)\.mjs$|^apps\/api\/src\/(public-routes|watchdog[^/]*)\.ts$/i;
 const AGENT_RULES =
   /(^|\/)(AGENTS\.md|CLAUDE\.md)$|(^|\/)\.claude\/|^\.mcp\.json$|^docs\/BUILD-PROMPT\.md$|^platform\/procedures\//i;
 const GIT_HOOKS = /(^|\/)(\.?lefthook\.yml|\.gitattributes)$|(^|\/)(\.husky|\.githooks)\//i;

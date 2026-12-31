@@ -39,13 +39,20 @@ export const KEPT_PATHS: readonly string[] = [
   "**/infra/**",
   ".terraform-version",
   // AI-1506 (ADR-0748): who may sign in, which project a caller sees, how tokens and secrets are
-  // handed out, and what the build sandbox allows and publishes.
+  // handed out, and what the build sandbox allows and publishes. A whole file name ends in `*` so a
+  // repo without it gets no empty stand-in (`makeDenyFiles`), which `./auth` could resolve to.
   "scripts/executor-*",
-  "apps/api/src/auth.ts",
+  "platform/executor/profile.json*",
+  "apps/api/src/auth.ts*",
+  "apps/api/src/firebase.ts*",
   "apps/api/src/project-access*",
   "apps/api/src/github/token*",
   "apps/api/src/github/agent-token-sync*",
   "apps/api/src/github/run-gate*",
+  "packages/domain/src/run-gate*",
+  "apps/api/src/mcp/oauth*",
+  "apps/api/src/mcp/tokens*",
+  "apps/api/src/mcp/endpoint*",
 ];
 
 /**

@@ -62,6 +62,12 @@ describe("mergeVerdict", () => {
     "apps/api/src/github/agent-token-sync.ts",
     "apps/api/src/github/run-gate.ts",
     "apps/api/src/github/run-gate-sweep.ts",
+    "packages/domain/src/run-gate.ts",
+    "platform/executor/profile.json",
+    "apps/api/src/firebase.ts",
+    "apps/api/src/mcp/oauth.ts",
+    "apps/api/src/mcp/tokens.ts",
+    "apps/api/src/mcp/endpoint.ts",
   ])("a clean PR changing %s", (path) => {
     it.each<[MergeMode, boolean]>([
       ["manual", false],

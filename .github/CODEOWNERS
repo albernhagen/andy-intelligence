@@ -46,8 +46,14 @@
 
 # Who gets access: sign-in, project access, tokens and secrets, the build sandbox (ADR-0748).
 /scripts/executor-* @albernhagen
-/apps/api/src/auth.ts @albernhagen
+/platform/executor/profile.json* @albernhagen
+/apps/api/src/auth.ts* @albernhagen
+/apps/api/src/firebase.ts* @albernhagen
 /apps/api/src/project-access* @albernhagen
 /apps/api/src/github/token* @albernhagen
 /apps/api/src/github/agent-token-sync* @albernhagen
 /apps/api/src/github/run-gate* @albernhagen
+/packages/domain/src/run-gate* @albernhagen
+/apps/api/src/mcp/oauth* @albernhagen
+/apps/api/src/mcp/tokens* @albernhagen
+/apps/api/src/mcp/endpoint* @albernhagen
