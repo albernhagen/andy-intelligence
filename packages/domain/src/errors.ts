@@ -52,6 +52,13 @@ export class SlotFull extends DomainError {
   }
 }
 
+/** An automatic build refused because the ticket used up its builds (`MAX_BUILD_RUNS_PER_TICKET`). */
+export class BuildLimit extends DomainError {
+  constructor(message: string, details: string[] = []) {
+    super("run_limit", message, details);
+  }
+}
+
 /**
  * An accept refused because its PR would fail the repo's context budget check (AI-900): the file
  * has no room for the rule. Autopilot rejects the proposal instead of retrying it (AI-1203).

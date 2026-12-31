@@ -140,7 +140,7 @@ const RETRY_REASON: Record<StartRefusal, string> = {
   builds_off: "the project's builds were off, and now they are on.",
   cap: "a cap refused it (a full agent task slot, the spend cap or the quota reserve), and an hour has passed.",
   dispatch:
-    "GitHub refused its agent task (often for the hourly API limit), and an hour has passed.",
+    "GitHub refused its agent task (often for the hourly API limit) or starting it hit an error, and an hour has passed.",
 };
 
 /**
