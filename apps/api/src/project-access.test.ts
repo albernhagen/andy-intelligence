@@ -1,4 +1,13 @@
-import { InMemoryOAuthGrantStore, InMemoryWorkTracker, type EventActor } from "@andy/contracts";
+import {
+  ConfigChange,
+  EpicBreakdown,
+  InMemoryConfigChangeStore,
+  InMemoryEpicBreakdownStore,
+  InMemoryOAuthGrantStore,
+  InMemoryRunStore,
+  InMemoryWorkTracker,
+  type EventActor,
+} from "@andy/contracts";
 import { Hono } from "hono";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -76,6 +85,76 @@ async function seededApp(overrides: Partial<AppDeps>) {
   await tracker.createProject({ key: "AI", name: "andy-intelligence", repos: [] });
   const { app, grants } = fullApp({ verifier, tracker, ...overrides });
   return { app, grants, tracker };
+}
+
+/**
+ * An app whose caller can't read project "ai", with a row in it for every read marked "not
+ * filtered yet": a flagged ticket with a queued task, a pending config change and a waiting epic
+ * breakdown.
+ */
+async function appWithHiddenRows() {
+  const runs = new InMemoryRunStore();
+  const configChanges = new InMemoryConfigChangeStore();
+  const epicBreakdowns = new InMemoryEpicBreakdownStore();
+  const { app, grants, tracker } = await seededApp({
+    projectAccess: recordingAccess().access,
+    runs,
+    configChanges,
+    epicBreakdowns,
+  });
+  const at = new Date().toISOString();
+  const { id } = await tracker.createTicket("ai", { title: "Hidden" }, ANDY);
+  await tracker.updateTicket("ai", id, { fields: { needsAttention: true } }, ANDY);
+  const route = { harness: "claude-code", provider: "claude-sub", model: "opus" } as const;
+  await runs.create({ projectId: "ai", ticketId: id, step: "build", route, tier: null });
+  await configChanges.createPending(
+    ConfigChange.parse({
+      id: "c1",
+      entity: "agent-rules",
+      entityId: "AGENTS.md",
+      diff: {},
+      actor: "agent",
+      reason: "Hidden",
+      status: "pending",
+      createdAt: at,
+      appliedAt: null,
+      projectId: "ai",
+    }),
+    10,
+  );
+  const epic = await tracker.createTicket("ai", { title: "Hidden epic", type: "epic" }, ANDY);
+  await epicBreakdowns.put(
+    EpicBreakdown.parse({
+      projectId: "ai",
+      epicId: epic.id,
+      status: "proposed",
+      proposal: {
+        summary: "Hidden",
+        tickets: [
+          {
+            title: "Hidden child",
+            type: "feature",
+            size: "S",
+            sizeReason: "One form.",
+            body: "A form.",
+            acceptanceCriteria: ["The system shall save a run."],
+            touches: [],
+            blockedBy: [],
+          },
+        ],
+        questions: [],
+      },
+      proposedBy: ANDY,
+      proposedAt: at,
+      decidedBy: null,
+      decidedAt: null,
+      reason: null,
+      ticketIds: [],
+      updatedAt: at,
+    }),
+    null,
+  );
+  return { app, grants };
 }
 
 function call(
@@ -338,33 +417,37 @@ describe("API routes behind the project-access check (AI-252)", () => {
     expect(asked).toEqual([]);
   });
 
-  it("GivenARefusingAccess_WhenACrossProjectReadStillShowsTheProject_ThenItsNoteSaysNotFilteredYet", async () => {
+  it("GivenARefusingAccess_WhenEveryCrossProjectReadIsCalled_ThenTheOnesShowingTheProjectAreTheOnesMarkedNotFilteredYet", async () => {
     // The notes are the to-do list for letting members sign in, so a read that shows an
     // unreadable project's rows must say so, even when it filters its other rows (needs-you).
-    const { app, grants, tracker } = await seededApp({ projectAccess: recordingAccess().access });
-    const { id } = await tracker.createTicket("ai", { title: "Hidden" }, ANDY);
-    await tracker.updateTicket("ai", id, { fields: { needsAttention: true } }, ANDY);
-    const shows = (body: string) => /"(projectId|id)":\s*"ai"|"key":\s*"AI"|"AI-1"/.test(body);
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const { app, grants } = await appWithHiddenRows();
+    const shows = (body: string) => /"(projectId|id)":\s*"ai"|"key":\s*"AI"|"AI-\d+"/.test(body);
+    const marked = (notes: Readonly<Record<string, string>>) =>
+      Object.keys(notes)
+        .filter((name) => /not filtered yet/i.test(notes[name]!))
+        .sort();
+    // An owner-only read shows every project to the owner, whom this caller is.
+    const ownerOnly = (note = "") => /owner only/.test(note);
 
     const routes: string[] = [];
     for (const { route, method, path } of await apiRoutes()) {
       if (method !== "GET" || projectOfPath(path)) continue;
-      // An owner-only read shows every project to the owner, whom this caller is.
-      if (/owner only/.test(CROSS_PROJECT_ROUTES[route] ?? "")) continue;
-      if (shows(await (await call(app, method, path, "andy")).text())) routes.push(route);
+      if (ownerOnly(CROSS_PROJECT_ROUTES[route])) continue;
+      const query = route === "GET /api/work" ? "?view=needs-me" : "";
+      if (shows(await (await call(app, method, path + query, "andy")).text())) routes.push(route);
     }
-    expect(routes).toEqual(expect.arrayContaining(["GET /api/needs-you", "GET /api/projects"]));
-    const unmarked = (notes: Readonly<Record<string, string>>) => (name: string) =>
-      !/not filtered yet/i.test(notes[name] ?? "");
-    expect(routes.filter(unmarked(CROSS_PROJECT_ROUTES))).toEqual([]);
+    expect(routes.sort()).toEqual(marked(CROSS_PROJECT_ROUTES));
 
     const callTool = await mcpCaller(app, grants, "http://localhost/mcp");
     const tools: string[] = [];
-    for (const name of ["dashboard", "list_needs_me", "list_projects", "roadmap"]) {
-      if (shows((await callTool(name)).text)) tools.push(name);
+    // Called without a project; the few writes that aren't owner only refuse without their input.
+    for (const [name, note] of Object.entries(CROSS_PROJECT_TOOLS)) {
+      if (ownerOnly(note)) continue;
+      const { text } = await callTool(name, name === "list_work" ? { view: "needs-me" } : {});
+      if (shows(text)) tools.push(name);
     }
-    expect(tools).toEqual(["list_needs_me", "list_projects"]);
-    expect(tools.filter(unmarked(CROSS_PROJECT_TOOLS))).toEqual([]);
+    expect(tools.sort()).toEqual(marked(CROSS_PROJECT_TOOLS));
   });
 
   it("GivenARefusingAccess_WhenAllRoadmapsAreRead_ThenEachProjectIsAskedOnceAndLeftOut", async () => {
