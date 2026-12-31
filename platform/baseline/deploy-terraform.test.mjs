@@ -353,7 +353,7 @@ describe("the Terraform steps", () => {
     const w = world({ files: ready(), projects: active, planStatus: 0 });
     expect(await runSteps(TERRAFORM_STEPS, { root: ROOT, choices: CHOICES }, w.io)).toBe(0);
     expect(w.calls).toContain(
-      `${INFRA}: terraform init -input=false -reconfigure -backend-config=bucket=widgets-prod-tfstate`,
+      `${INFRA}: terraform init -input=false -no-color -reconfigure -backend-config=bucket=widgets-prod-tfstate`,
     );
   });
 
@@ -423,7 +423,7 @@ describe("the Terraform steps", () => {
     // alert_email is sensitive in the plan, so it and the region are shown before Andy approves.
     expect(w.text()).toContain('Inputs: region = "europe-west1", alert_email = "ops@widgets.test"');
     expect(w.calls).toContain(
-      `${INFRA}: terraform init -input=false -reconfigure -backend-config=bucket=widgets-prod-tfstate`,
+      `${INFRA}: terraform init -input=false -no-color -reconfigure -backend-config=bucket=widgets-prod-tfstate`,
     );
     expect(w.calls).toContain(`${INFRA}: terraform apply -input=false -no-color ${PLAN_FILE}`);
     // Apply prints as it runs, not after minutes of silence.

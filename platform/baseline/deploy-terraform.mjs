@@ -202,6 +202,7 @@ function init(ctx) {
   const r = ctx.run("terraform", [
     "init",
     "-input=false",
+    "-no-color",
     // A corrected project ID changes the state bucket; without this, init stops on the change.
     "-reconfigure",
     `-backend-config=bucket=${stateBucket(prod)}`,
