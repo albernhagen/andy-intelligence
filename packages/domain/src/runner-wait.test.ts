@@ -401,6 +401,31 @@ describe("An agent job GitHub never gives a runner (AI-1495)", () => {
     expect(await shown()).toEqual({ board: "Building · 4 min", wait: null });
   });
 
+  /** The queue refuses only the nth check asked for, as a short outage does. */
+  const refuseCheck = (nth: number) => {
+    const schedule = queue.scheduleCheck.bind(queue);
+    let asked = 0;
+    queue.scheduleCheck = async (check) => {
+      if (++asked === nth) throw new Error("queue unavailable");
+      return schedule(check);
+    };
+  };
+
+  it("GivenTheBackupCheckCantBeQueued_WhenTheJobIsStuck_ThenTheMinuteChecksStillRestartIt", async () => {
+    refuseCheck(2);
+    const run = await queuedBuild();
+    expect((await runOf(run.id)).runnerWaitSince).not.toBeNull();
+    expect(await pass(11)).toEqual([...Array(10).fill("waiting"), "restarted"]);
+    expect(github.cancelled).toEqual(["1"]);
+  });
+
+  it("GivenTheFirstCheckCantBeQueued_WhenTheJobIsStuck_ThenTheBackupCheckRestartsIt", async () => {
+    refuseCheck(1);
+    await queuedBuild();
+    expect(await pass(12)).toEqual(["restarted"]);
+    expect(github.cancelled).toEqual(["1"]);
+  });
+
   it("GivenNoCheckCanBeQueued_WhenStarted_ThenTheTaskShowsNoWaitItCouldNotClear", async () => {
     queue.scheduleCheck = async () => {
       throw new Error("queue unavailable");

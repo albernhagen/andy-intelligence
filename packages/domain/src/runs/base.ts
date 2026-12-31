@@ -459,22 +459,27 @@ export abstract class RunServiceBase {
 
   /**
    * AI-1495: starts the looks at a dispatched run's agent job, with one queued far ahead that
-   * picks them up again if one is lost. When none can be queued, nothing
-   * would clear the wait, so the run shows as before. Logs, never throws.
+   * picks them up again if one is lost. Either alone finds a stuck job, so one refused by the
+   * queue is only logged. With none queued, nothing would clear the wait, so the run shows as
+   * before. Never throws.
    */
   protected async watchRunner(run: Run): Promise<void> {
     if (!run.runnerWaitSince) return;
-    try {
-      await this.queueRunnerCheck(run.id);
-      await this.queueRunnerCheck(run.id, RUNNER_BACKUP_CHECK_MS);
-    } catch (err) {
-      log("ERROR", "runner check not queued", { runId: run.id, error: String(err) });
-      await this.runs
-        .update(run.id, { runnerWaitSince: null }, ACTIVE_RUN_STATUSES)
-        .catch((e: unknown) =>
-          log("ERROR", "runner wait not cleared", { runId: run.id, error: String(e) }),
-        );
+    let watched = false;
+    for (const inMs of [RUNNER_CHECK_MS, RUNNER_BACKUP_CHECK_MS]) {
+      try {
+        await this.queueRunnerCheck(run.id, inMs);
+        watched = true;
+      } catch (err) {
+        log("ERROR", "runner check not queued", { runId: run.id, inMs, error: String(err) });
+      }
     }
+    if (watched) return;
+    await this.runs
+      .update(run.id, { runnerWaitSince: null }, ACTIVE_RUN_STATUSES)
+      .catch((err: unknown) =>
+        log("ERROR", "runner wait not cleared", { runId: run.id, error: String(err) }),
+      );
   }
 
   /**
