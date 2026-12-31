@@ -24,12 +24,14 @@ export function ownerOnlyAccess(): ProjectAccess {
 
 /**
  * `/api` routes that name no project in their path, each with what it reads and any
- * check its handler makes. Any other route without a project in its path is refused.
+ * check its handler makes. "Not filtered yet" marks one that returns rows of projects the caller
+ * can't read, even when `canRead` filters its other rows. Any other route without a project in
+ * its path is refused.
  */
 export const CROSS_PROJECT_ROUTES: Readonly<Record<string, string>> = {
   "GET /api/baseline/rollouts":
     "Platform files rollouts (AI-1057), every managed project's state: readable projects only (canRead, enforced before any read).",
-  "GET /api/config-changes": "Pending changes of every project.",
+  "GET /api/config-changes": "Pending changes of every project. Not filtered yet.",
   "GET /api/dashboard": "Every project's counts: readable projects only (canRead, enforced).",
   "GET /api/github": "GitHub App connection: owner only.",
   "GET /api/github/manifest": "GitHub App setup: owner only.",
@@ -37,23 +39,23 @@ export const CROSS_PROJECT_ROUTES: Readonly<Record<string, string>> = {
     "Add project's repo picker (AI-562): owner only (`register_project`, enforced); lists every project's repos.",
   "GET /api/me": "The caller's own identity: nothing to filter.",
   "GET /api/needs-you":
-    "Every project's inbox; its blockers (AI-901) are readable projects only (canRead, enforced).",
+    "Every project's inbox. Not filtered yet: tickets, questions, waiting merges and dependency alerts. Readable projects only (canRead, enforced): blockers (AI-901), review alerts, section proposals and the tickets waiting behind one.",
   "GET /api/notify/email": "Needs-you email setting: owner only.",
-  "GET /api/epic-breakdowns/waiting": "Every project's waiting epic breakdown.",
+  "GET /api/epic-breakdowns/waiting": "Every project's waiting epic breakdown. Not filtered yet.",
   "GET /api/plan-changes/waiting":
     "Every project's waiting plan change (AI-774): the owner's only; anyone else gets an empty list.",
   "GET /api/now":
-    "The inbox's Now strip over every project's board (AI-545; a `project` query is checked), as GET /api/work.",
-  "GET /api/projects": "Every project.",
+    "The inbox's Now strip over every project's board (AI-545; a `project` query is checked), as GET /api/work. Not filtered yet.",
+  "GET /api/projects": "Every project. Not filtered yet.",
   "GET /api/roadmap": "Every project's roadmap: readable projects only (canRead, enforced).",
   "GET /api/tolerance-review":
     "Tolerance limits review (AI-1250) over every project's weekly outcomes: readable projects only (canRead, enforced).",
   "POST /api/tolerance-review/accept":
     "Accept a tolerance limit (AI-1250) on the readable projects: change_project_settings on each, checked before any write.",
-  "GET /api/routing": "Every project's routing (a `projectId` query is checked).",
+  "GET /api/routing": "Every project's routing (a `projectId` query is checked). Not filtered yet.",
   "GET /api/routing/changes":
     "Global routing's change log (AI-275): owner only (`change_routing`, enforced).",
-  "GET /api/work": "Every project's open tickets (a `project` query is checked).",
+  "GET /api/work": "Every project's open tickets (a `project` query is checked). Not filtered yet.",
   "GET /api/quota": "Subscription quota: owner only.",
   "GET /api/task-evals":
     "Task eval runs (AI-700), platform-wide over every project's cases: owner only (`start_task_evals`, enforced).",
@@ -132,17 +134,18 @@ export const CROSS_PROJECT_TOOLS: Readonly<Record<string, string>> = {
   get_quota: "Subscription quota: owner only.",
   get_routing: "Without `project`, the global routing: nothing to filter.",
   list_config_changes:
-    "Without `project`, every project's changes. With `id` (AI-897): its project readable (canRead, enforced), else the same error as unknown.",
+    "Without `project`, every project's changes: not filtered yet. With `id` (AI-897): its project readable (canRead, enforced), else the same error as unknown.",
   list_installed_repos:
     "Add project's repo picker (AI-562): owner only (`register_project`, enforced); no project yet.",
-  list_needs_me: "Every project's inbox.",
-  list_projects: "Every project.",
+  list_needs_me:
+    "Every project's inbox. Not filtered yet: tickets, questions, epic breakdowns, waiting merges and dependency alerts. Readable projects only (canRead, enforced): blockers, review alerts, config changes, epics to break down and section proposals.",
+  list_projects: "Every project. Not filtered yet.",
   improve_runs:
     "Without `project`, every project's Improve runs (AI-1119): readable projects only (canRead, enforced before any run is read).",
   list_routing_changes:
     "Global routing's change log (AI-275): owner only (`change_routing`, enforced).",
-  list_work: "Without `project`, every project's open tickets.",
-  now: "Without `project`, the Now strip over every project's board (AI-545).",
+  list_work: "Without `project`, every project's open tickets. Not filtered yet.",
+  now: "Without `project`, the Now strip over every project's board (AI-545). Not filtered yet.",
   reject_config_change: "One change: owner only (`decide_config_change`, enforced).",
   set_up_next:
     "Names its projects through `ticket` or `tickets` (AI-999), both checked; with neither it refuses before any read.",
@@ -158,7 +161,8 @@ export const CROSS_PROJECT_TOOLS: Readonly<Record<string, string>> = {
     "Without `project`, every project's roadmap: readable projects only (canRead, enforced).",
   set_setting:
     "Without `project`, a global setting (AI-780): global spend caps (`change_spend_caps`), routing (`change_routing`) and the daily digest (`change_email_settings`), each owner only, enforced by its service; a project setting is refused without one.",
-  status: "Without `ticket`, every project's counts.",
+  status:
+    "Without `ticket`, every project's counts. Not filtered yet: ticket counts, merge holds, and the Needs-you parts `list_needs_me` doesn't filter.",
   system_reviews:
     "Without `project`, every project's review state (AI-584): readable projects only (canRead, enforced).",
   task_evals: "Task eval runs (AI-700), platform-wide: owner only (`start_task_evals`, enforced).",

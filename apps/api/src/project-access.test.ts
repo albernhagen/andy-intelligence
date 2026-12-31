@@ -13,6 +13,7 @@ import { registerTools, withProjectAccess } from "./mcp/tools";
 import { run, type ToolGroup } from "./mcp/tool-deps";
 import {
   CROSS_PROJECT_ROUTES,
+  CROSS_PROJECT_TOOLS,
   ownerOnlyAccess,
   projectOfPath,
   projectsOfInput,
@@ -335,6 +336,35 @@ describe("API routes behind the project-access check (AI-252)", () => {
     expect(cross.length).toBeGreaterThan(10);
     for (const { method, path } of cross) await call(app, method, path, "andy");
     expect(asked).toEqual([]);
+  });
+
+  it("GivenARefusingAccess_WhenACrossProjectReadStillShowsTheProject_ThenItsNoteSaysNotFilteredYet", async () => {
+    // The notes are the to-do list for letting members sign in, so a read that shows an
+    // unreadable project's rows must say so, even when it filters its other rows (needs-you).
+    const { app, grants, tracker } = await seededApp({ projectAccess: recordingAccess().access });
+    const { id } = await tracker.createTicket("ai", { title: "Hidden" }, ANDY);
+    await tracker.updateTicket("ai", id, { fields: { needsAttention: true } }, ANDY);
+    const shows = (body: string) => /"(projectId|id)":\s*"ai"|"key":\s*"AI"|"AI-1"/.test(body);
+
+    const routes: string[] = [];
+    for (const { route, method, path } of await apiRoutes()) {
+      if (method !== "GET" || projectOfPath(path)) continue;
+      // An owner-only read shows every project to the owner, whom this caller is.
+      if (/owner only/.test(CROSS_PROJECT_ROUTES[route] ?? "")) continue;
+      if (shows(await (await call(app, method, path, "andy")).text())) routes.push(route);
+    }
+    expect(routes).toEqual(expect.arrayContaining(["GET /api/needs-you", "GET /api/projects"]));
+    const unmarked = (notes: Readonly<Record<string, string>>) => (name: string) =>
+      !/not filtered yet/i.test(notes[name] ?? "");
+    expect(routes.filter(unmarked(CROSS_PROJECT_ROUTES))).toEqual([]);
+
+    const callTool = await mcpCaller(app, grants, "http://localhost/mcp");
+    const tools: string[] = [];
+    for (const name of ["dashboard", "list_needs_me", "list_projects", "roadmap"]) {
+      if (shows((await callTool(name)).text)) tools.push(name);
+    }
+    expect(tools).toEqual(["list_needs_me", "list_projects"]);
+    expect(tools.filter(unmarked(CROSS_PROJECT_TOOLS))).toEqual([]);
   });
 
   it("GivenARefusingAccess_WhenAllRoadmapsAreRead_ThenEachProjectIsAskedOnceAndLeftOut", async () => {
