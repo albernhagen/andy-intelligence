@@ -1006,6 +1006,52 @@ describe("PlatformFixes", () => {
       expect(start).not.toHaveBeenCalled();
     });
 
+    // AI-1460: a cancelled fix is often a duplicate: the build tries again once before Andy.
+    it("GivenAutoBuildOn_WhenTheFixIsCancelled_ThenTheBuildStartsAgainOnceThenItIsHandedBack", async () => {
+      await tracker.updateProject(medi, { buildEnabled: true, autoBuild: true });
+      const cancel = async () => {
+        const fix = (await fixTickets()).find((t) => t.stage !== "cancelled")!;
+        return tracker.updateTicket(
+          ai,
+          fix.id,
+          { fields: {}, stage: { to: "cancelled", forced: true, reason: null } },
+          "system",
+        );
+      };
+      history = [failedRun(medi, failed.id)];
+      const key = await fixes.failed(failedRun(medi, failed.id));
+      start.mockClear();
+      await fixes.closed(await cancel());
+      expect(start).toHaveBeenCalledExactlyOnceWith(medi, failed.id, "build");
+      const back = await reload(failed);
+      expect(back.blockedBy).not.toContain(key);
+      expect(back.needsAttention).toBe(false);
+
+      await fixes.failed(failedRun(medi, failed.id));
+      start.mockClear();
+      await fixes.closed(await cancel());
+      expect(start).not.toHaveBeenCalled();
+      expect((await reload(failed)).needsYouReason).toMatchObject({ cause: "platform_restart" });
+    });
+
+    it("GivenAutoBuildOnAndNothingToRestart_WhenTheFixIsCancelled_ThenItIsHandedBack", async () => {
+      await tracker.updateProject(medi, { buildEnabled: true, autoBuild: true });
+      await fixes.failed(failedRun(medi, failed.id));
+      history = [];
+      const fix = (await fixTickets())[0]!;
+      start.mockClear();
+      await fixes.closed(
+        await tracker.updateTicket(
+          ai,
+          fix.id,
+          { fields: {}, stage: { to: "cancelled", forced: true, reason: null } },
+          "system",
+        ),
+      );
+      expect(start).not.toHaveBeenCalled();
+      expect((await reload(failed)).needsYouReason).toMatchObject({ cause: "platform_restart" });
+    });
+
     it("GivenTheTicketService_WhenAFixIsCancelled_ThenTheClosedHookRuns", async () => {
       const hook = vi.fn(async () => {});
       service.setTicketClosed(hook);

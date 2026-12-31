@@ -3,11 +3,13 @@ import {
   type PrOutcomeStore,
   type Project,
   type ProjectIdle,
+  type Run,
   type RunStore,
   type StallStore,
   type StoredPrOutcome,
   type Ticket,
 } from "@andy/contracts";
+import { wasDispatched } from "./dispatch-caps";
 import { STALL_AFTER_MS, projectStall } from "./project-stall";
 
 /**
@@ -23,6 +25,9 @@ export const MAX_LATEST_MERGES_READ = 500;
 
 /** Runs that ended in the last 24 hours one project's stall check reads. */
 export const MAX_STALL_RUNS_READ = 200;
+
+/** Merged PR records, of every project, `projectMoved` reads for the last 24 hours (AI-1460). */
+export const MAX_STALL_MERGES_READ = 200;
 
 /** What the stall check reads: runs, and merged PRs. */
 export interface ProjectActivityReads {
@@ -77,6 +82,31 @@ export async function projectIdle(
     stalls: open ? stallLinesOf(open) : [],
     ...projectStall({ project, readyTickets, lastTaskStartAt, lastMergeAt, now }),
   };
+}
+
+/**
+ * AI-1460: whether an agent task started or a PR merged in the project in the last 24 hours, so one
+ * stuck PR isn't told as the whole project stopping. Reads stop at the first sign of work; a
+ * capped read can't rule work out, so it counts as work.
+ */
+export async function projectMoved(
+  reads: {
+    runs: ProjectActivityReads["runs"];
+    prs: Pick<PrOutcomeStore, "listMergedBetween"> | null;
+  },
+  projectId: string,
+  now: Date,
+): Promise<boolean> {
+  const since = new Date(now.getTime() - STALL_AFTER_MS).toISOString();
+  const to = now.toISOString();
+  // A task that never reached the executor started nothing.
+  const started = (r: Run) => wasDispatched(r) && (r.createdAt ?? "") >= since;
+  if ((await reads.runs.listActive(projectId)).some(started)) return true;
+  const ended = await reads.runs.listEndedBetween(projectId, since, to, MAX_STALL_RUNS_READ);
+  if (ended.runs.some(started) || !ended.complete) return true;
+  if (!reads.prs) return false;
+  const merged = await reads.prs.listMergedBetween(projectId, since, to, MAX_STALL_MERGES_READ);
+  return merged.outcomes.length > 0 || !merged.complete;
 }
 
 /** The project's open stalls (AI-987), or null when there is no store or the read failed. */

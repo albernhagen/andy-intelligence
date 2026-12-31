@@ -20,13 +20,19 @@ import {
 } from "@andy/contracts";
 import { rotate } from "./agent-pr-runs";
 import { latestMergedPr } from "./conflict-source";
-import { atGlobalCap, atWarnCap, isInFlight, wasDispatched } from "./dispatch-caps";
+import { atGlobalCap, atWarnCap, isInFlight } from "./dispatch-caps";
 import { dispatchLevel } from "./quota";
 import type { RunService } from "./runs";
 import { DomainError } from "./tickets";
 import { flagForAndy } from "./needs-you-reason";
 import { PLAIN_WRITING_RULE } from "./plain-writing";
 import { repoOfPullRequestUrl } from "./pull-request-sweep";
+import {
+  MAX_SYNC_RUNS_PER_PR_PER_DAY,
+  capNeedsAndy,
+  syncsInLastDay,
+  syncsOfPrInLastDay,
+} from "./sync-cap";
 import { SyncFlags } from "./sync-flag-clearer";
 import { requestUpdateFromMain } from "./sync-update-request";
 import { noLongerConflicts } from "./sync-flags";
@@ -46,8 +52,7 @@ import { isNonSessionOwnerTicket } from "./pr-owner-tickets";
  * passed and it still conflicts, then none again (ADR-0280: a platform fault can cause a stop).
  */
 
-/** Sync runs per PR in any 24 hours, counting runs that reached the executor (ADR-0028). */
-export const MAX_SYNC_RUNS_PER_PR_PER_DAY = 3;
+export { MAX_SYNC_RUNS_PER_PR_PER_DAY, syncsInLastDay, syncsOfPrInLastDay } from "./sync-cap";
 /** Open agent PRs one tick checks on the host (one PR read each, a compare if unknown, ADR-0028); the rest wait a tick. */
 export const MAX_SYNC_PRS_PER_TICK = 20;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -86,31 +91,6 @@ export function maySync(
 export function pullRequestNumber(url: string | undefined): number | null {
   const m = /\/pull\/(\d{1,9})$/.exec(url ?? "");
   return m ? Number(m[1]) : null;
-}
-
-/** Sync runs of the PR that reached the executor in the 24 hours before `now`. */
-export function syncsInLastDay(runs: readonly Run[], buildRunId: string, now: Date): number {
-  return runs.filter(
-    (r) =>
-      r.step === "sync" &&
-      r.syncRun?.buildRunId === buildRunId &&
-      wasDispatched(r) &&
-      now.getTime() - Date.parse(r.createdAt ?? "") < DAY_MS,
-  ).length;
-}
-
-/**
- * Sync runs of the PR at `pullRequest` that reached the executor in the 24 hours before `now`:
- * a session's PR has no build run, so its runs are counted by the PR (AI-715).
- */
-export function syncsOfPrInLastDay(runs: readonly Run[], pullRequest: string, now: Date): number {
-  return runs.filter(
-    (r) =>
-      r.step === "sync" &&
-      r.syncRun?.pullRequest === pullRequest &&
-      wasDispatched(r) &&
-      now.getTime() - Date.parse(r.createdAt ?? "") < DAY_MS,
-  ).length;
 }
 
 /**
@@ -442,7 +422,9 @@ export class SyncRuns {
         ticketBusy: ticketRuns.some((r) => isInFlight(r, now)),
       });
       if (verdict !== "start") {
-        await this.wait(run, ticket, state, verdict, checked, pr.number);
+        const askAndy =
+          verdict === "daily_cap" && capNeedsAndy(ticketRuns, (s) => s.buildRunId === run.id, now);
+        await this.wait(run, ticket, state, verdict, checked, pr.number, askAndy);
         continue;
       }
       try {
@@ -515,7 +497,9 @@ export class SyncRuns {
     });
     if (verdict !== "start") {
       log("INFO", "session PR sync waits", { ticket: ticket.key, pr: pr.number, reason: verdict });
-      if (verdict === "daily_cap") await this.sessionCapFlag(ticket, pr);
+      if (verdict === "daily_cap" && capNeedsAndy(ticketRuns, ofSessionPr(pr.url), now)) {
+        await this.sessionCapFlag(ticket, pr);
+      }
       return null;
     }
     try {
@@ -609,14 +593,14 @@ export class SyncRuns {
     }
   }
 
-  /** The daily cap flags a session PR's ticket once (it isn't flagged already). */
+  /** The daily cap reached two days running flags a session PR's ticket once (it isn't flagged already). */
   private async sessionCapFlag(ticket: Ticket, pr: PullRequest): Promise<void> {
     if (ticket.needsAttention) return;
     await flagForAndy(
       this.tracker,
       ticket,
       "sync_cap",
-      `Needs you: PR #${pr.number} has had ${MAX_SYNC_RUNS_PER_PR_PER_DAY} update-from-main tasks in 24 hours and still conflicts with main. Resolve the conflict on its branch (${pr.url}), or wait: the next update from main starts once the 24 hours pass.`,
+      `Needs you: PR #${pr.number} has had ${MAX_SYNC_RUNS_PER_PR_PER_DAY} update-from-main tasks in 24 hours, two days running, and still conflicts with main. Resolve the conflict on its branch (${pr.url}), or wait: the next update from main starts once the 24 hours pass.`,
     );
   }
 
@@ -687,7 +671,10 @@ export class SyncRuns {
     }
   }
 
-  /** Records why the PR's sync waits (once per change); the daily cap flags Andy once a day. */
+  /**
+   * Records why the PR's sync waits (once per change); the daily cap reached two days running flags Andy
+   * once a day (AI-1460).
+   */
   private async wait(
     run: Run,
     ticket: Ticket,
@@ -695,10 +682,12 @@ export class SyncRuns {
     reason: SyncWaitReason,
     checked: Partial<PrSyncState> = {},
     number: number | null = null,
+    /** The daily cap needs Andy (`capNeedsAndy`). */
+    askAndy = false,
   ): Promise<void> {
     log("INFO", "sync waits", { ticket: ticket.key, reason });
     const today = this.now().toISOString().slice(0, 10);
-    const flag = reason === "daily_cap" && state.capFlaggedDay !== today;
+    const flag = askAndy && state.capFlaggedDay !== today;
     // A sync that can't come while builds are off mustn't hold the gate's veto (see buildsOff).
     const pendingSince =
       reason === "builds_off" ? null : (state.pendingSince ?? this.now().toISOString());
@@ -721,7 +710,7 @@ export class SyncRuns {
       this.tracker,
       ticket,
       "sync_cap",
-      `Needs you: ${number ? `PR #${number}` : "the PR"} has had ${MAX_SYNC_RUNS_PER_PR_PER_DAY} update-from-main tasks in 24 hours and still lacks main. Merge main into it by hand, or wait: the next update from main starts once the 24 hours pass.`,
+      `Needs you: ${number ? `PR #${number}` : "the PR"} has had ${MAX_SYNC_RUNS_PER_PR_PER_DAY} update-from-main tasks in 24 hours, two days running, and still lacks main. Merge main into it by hand, or wait: the next update from main starts once the 24 hours pass.`,
     );
   }
 

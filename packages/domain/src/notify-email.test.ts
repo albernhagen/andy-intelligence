@@ -278,6 +278,23 @@ async function setup(notify?: (n: Notice) => Promise<void>) {
   };
 }
 
+describe("notifyOnNeedsYou", () => {
+  it("GivenAFlaggedFix_WhenItStartsToHoldSeveralTickets_ThenAndyIsToldOnceMore", async () => {
+    const { tracker } = await setup();
+    const told = vi.fn(async () => {});
+    const flagged = notifyOnNeedsYou(tracker, told);
+    const t = await tracker.createTicket("ai", { title: "Fix platform: x" }, "system");
+    const reason = { kind: "system", cause: "platform_fix", note: "n", at: T0.toISOString() };
+    const set = (fields: object) => flagged.updateTicket("ai", t.id, { fields }, "system");
+    await set({ needsAttention: true, needsYouReason: reason });
+    await set({ title: "Fix platform: y" });
+    expect(told).toHaveBeenCalledTimes(1);
+    await set({ title: "Fix platform: several tickets wait: y" });
+    await set({ title: "Fix platform: several tickets wait: z" });
+    expect(told).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("EmailNotifications", () => {
   it("GivenADraftedBreakdownWaits_WhenTheWindowFlushes_ThenTheEmailSaysWhyAndWhatToDo", async () => {
     const { notifications, sent, ticket, setNow } = await setup();

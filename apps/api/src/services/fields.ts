@@ -71,10 +71,10 @@ export function serviceFields(c: MergeReadContext, services: () => Services): Se
     releaseRequests: c.releaseRequests,
     waitingMerges: c.waitingMerges,
     // AI-518: read through the bumps, which start each group's bump ticket on its own.
-    dependencyAlerts: c.dependencyBumps ?? c.alertsReader,
-    alertCounts: c.alertsReader,
+    dependencyAlerts: c.inboxAlerts.starting,
+    alertCounts: c.inboxAlerts.readOnly,
     // AI-558: the plain read, for the daily digest (a digest never starts bumps).
-    dependencyAlertsReadOnly: c.alertsReader,
+    dependencyAlertsReadOnly: c.inboxAlerts.readOnly,
     dependencyBumps: c.dependencyBumps,
     digestSummaries: c.digestSummaries,
     merges: c.merges,

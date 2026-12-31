@@ -1,6 +1,6 @@
 ---
 title: Items blocking all work are pinned first in Needs-you, the header and email
-status: accepted
+status: accepted, amended by 0716 (a platform fix or stalled project counts only when work really stops)
 date: 2026-12-13
 amends: 0211 (the daily digest leads with them; a second, at-once email for them)
 ---

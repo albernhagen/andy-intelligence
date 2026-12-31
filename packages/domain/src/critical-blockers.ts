@@ -11,7 +11,7 @@ import {
   type WaitingMerge,
 } from "@andy/contracts";
 import { DEPLOY_FIX_PREFIX, MAIN_FIX_PREFIX } from "./main-fixes";
-import { PLATFORM_FIX_PREFIX } from "./platform-fixes";
+import { WIDE_PLATFORM_FIX_PREFIX } from "./platform-fix-waiters";
 import type { MergeHold } from "./merge-holds";
 
 /**
@@ -25,21 +25,21 @@ import type { MergeHold } from "./merge-holds";
 export type HaltingCause =
   /** A repo's default branch is red past the hold cap: every merge into it is held. */
   | "main_red"
-  /** A fix for a red default branch, a failed deploy or a platform fault waits for Andy's merge. */
+  /** A fix for a red default branch, a failed deploy or a wide platform fault waits for Andy's merge. */
   | "fix_merge"
-  /** A fix ticket for a red default branch, a failed deploy or a platform fault is flagged. */
+  /** A fix ticket for a red default branch, a failed deploy or a wide platform fault is flagged. */
   | "fix_ticket"
   /** The fix for a red default branch couldn't start (`main_red_fix`). */
   | "main_red_fix"
   /** The fix for a failed deploy couldn't start (`deploy_fix`). */
   | "deploy_fix"
-  /** A platform fault fails agent tasks; its fix couldn't start (`platform_fix`). */
+  /** A platform fault holds several tickets (AI-1460); its fix couldn't start (`platform_fix`). */
   | "platform_fix"
   /** Subscription quota at the pause level. */
   | "quota_paused"
   /** GitHub's API limit for the App used up (AI-917). */
   | "github_limited"
-  /** AI-1066: the repair ladder ran every step on a project's stalled PR and nothing moved. */
+  /** AI-1066, AI-1460: the repair ladder finished on a stalled PR and the project itself stopped. */
   | "project_stalled";
 
 export interface HaltingCauseRule {
@@ -85,7 +85,7 @@ export const HALTING_CAUSES: Record<HaltingCause, HaltingCauseRule> = {
   },
   platform_fix: {
     title: "Platform fault stops agent tasks",
-    why: "Agent tasks keep failing the same way until the platform is fixed; starting them again won't help.",
+    why: "Several tickets wait on this fix: their tasks keep failing the same way until the platform is fixed.",
     action: "Start fix build",
   },
   quota_paused: {
@@ -100,7 +100,7 @@ export const HALTING_CAUSES: Record<HaltingCause, HaltingCauseRule> = {
   },
   project_stalled: {
     title: "Project stalled",
-    why: "The platform tried every repair step on its stalled PRs and none got work moving again; it tries nothing more on them until you settle them.",
+    why: "Nothing started or merged here in 24 hours, and every repair step on its stalled PRs is used up; it tries nothing more on them until you settle them.",
     action: "Open the oldest stalled ticket",
   },
 };
@@ -109,14 +109,18 @@ export const HALTING_CAUSES: Record<HaltingCause, HaltingCauseRule> = {
 export const GITHUB_LIMIT_DOCS =
   "https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api";
 
-/** The Needs-you causes that halt all work: a ticket flagged with one is listed first. */
+/**
+ * The Needs-you causes that halt all work: a ticket flagged with one is listed first.
+ * `platform_fix` halts only on a fix several tickets wait on (`haltingCauseOf`, AI-1460).
+ */
 export const HALTING_TICKET_CAUSES: ReadonlySet<NeedsYouCause> = new Set<NeedsYouCause>([
   "main_red_fix",
   "deploy_fix",
   "platform_fix",
 ]);
 
-const FIX_PREFIXES = [MAIN_FIX_PREFIX, DEPLOY_FIX_PREFIX, PLATFORM_FIX_PREFIX];
+// AI-1460: a platform fix one ticket waits on stops that ticket, not all work: an ordinary row.
+const FIX_PREFIXES = [MAIN_FIX_PREFIX, DEPLOY_FIX_PREFIX, WIDE_PLATFORM_FIX_PREFIX];
 const isFixTitle = (title: string) => FIX_PREFIXES.some((p) => title.startsWith(p));
 
 const isClosed = (t: Partial<Pick<Ticket, "stage" | "archived">>) =>
@@ -124,7 +128,8 @@ const isClosed = (t: Partial<Pick<Ticket, "stage" | "archived">>) =>
 
 /**
  * The halting cause of a flagged ticket, or null: a halting system cause, or any flag on an open
- * fix ticket for a red default branch, a failed deploy or a platform fault (its failed task too).
+ * fix ticket for a red default branch, a failed deploy or a platform fault several tickets wait on
+ * (its failed task too). A `platform_fix` flag on a fix fewer tickets wait on is an ordinary row.
  */
 export function haltingCauseOf(
   ticket: Pick<Ticket, "needsAttention" | "needsYouReason"> &
@@ -132,7 +137,12 @@ export function haltingCauseOf(
 ): HaltingCause | null {
   if (!ticket.needsAttention || isClosed(ticket)) return null;
   const r = ticket.needsYouReason;
-  if (r?.kind === "system" && HALTING_TICKET_CAUSES.has(r.cause)) {
+  const wide = ticket.title?.startsWith(WIDE_PLATFORM_FIX_PREFIX) === true;
+  if (
+    r?.kind === "system" &&
+    HALTING_TICKET_CAUSES.has(r.cause) &&
+    (r.cause !== "platform_fix" || wide)
+  ) {
     return r.cause as "main_red_fix" | "deploy_fix" | "platform_fix";
   }
   return ticket.title && isFixTitle(ticket.title) ? "fix_ticket" : null;
@@ -142,7 +152,7 @@ export function haltingCauseOf(
 export const isHaltingTicket = (ticket: Parameters<typeof haltingCauseOf>[0]) =>
   haltingCauseOf(ticket) !== null;
 
-/** Whether a PR waiting for Andy's merge fixes a red default branch, a failed deploy or the platform. */
+/** Whether a PR waiting for Andy's merge fixes a red default branch, a failed deploy or a wide platform fault. */
 export const isHaltingMerge = (m: Pick<WaitingMerge, "ticketTitle">) => isFixTitle(m.ticketTitle);
 
 /** `owner/repo` of a PR's URL on the code host; null when it isn't one. */
@@ -165,7 +175,10 @@ export interface CriticalFacts {
   quota: Pick<QuotaStatus, "level" | "pausePct" | "windows"> | null;
   /** AI-917: when GitHub's API limit for the App lets calls resume (ISO); null or absent: not limited. */
   gitHubLimitedUntil?: string | null;
-  /** AI-1066: open stall records of the projects read (`StallStore.listOpen`); absent: none read. */
+  /**
+   * AI-1066: open stall records (`StallStore.listOpen`) of the projects that stopped (AI-1460: the
+   * reader leaves out a project that started or merged something in 24 hours); absent: none read.
+   */
   stalls?: readonly Stall[];
 }
 
@@ -255,6 +268,13 @@ export const COVERED_CAUSES: ReadonlySet<NeedsYouCause> = new Set<NeedsYouCause>
 ]);
 
 /**
+ * Whether the repair ladder finished on this open PR stall: every step ran (`ladderDone` in
+ * `stall-ladder.ts`) and nothing moved.
+ */
+export const isStuckPrStall = (s: Stall): boolean =>
+  s.open && s.prNumber !== null && (ladderOf(s)?.rungs.length ?? 0) >= LADDER_STEPS.length;
+
+/**
  * AI-1066: one `project_stalled` row per project with an open PR stall the repair ladder finished
  * (every step ran, the stall is still open: nothing restarted work). It names the oldest such
  * stall, the steps tried on it and their outcomes, and covers the ticket of every such stall in
@@ -271,8 +291,7 @@ export function projectStalls(stalls: readonly Stall[]): CriticalBlocker[] {
   const out: CriticalBlocker[] = [];
   for (const [projectId, open] of byProject) {
     const done = open
-      // Every ladder step ran (`ladderDone` in `stall-ladder.ts`) and the stall is still open.
-      .filter((s) => s.prNumber !== null && (ladderOf(s)?.rungs.length ?? 0) >= LADDER_STEPS.length)
+      .filter(isStuckPrStall)
       .sort((a, b) => a.firstSeenAt.localeCompare(b.firstSeenAt));
     const first = done[0];
     if (!first) continue;

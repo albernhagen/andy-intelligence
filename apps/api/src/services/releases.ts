@@ -1,4 +1,5 @@
 import {
+  BumpingAlerts,
   BaselineConfigService,
   CatchUps,
   ConfigRevert,
@@ -133,6 +134,14 @@ export function projectReads({
   const dependencyBumps = deps.dependencyBumps
     ? new DependencyBumps(alertsReader, deps.tracker, service, deps.dependencyBumps, now)
     : null;
+  // AI-1460: Needs-you, its counts and the digest leave out alerts a moving bump already fixes.
+  const bumping = deps.dependencyBumps
+    ? new BumpingAlerts(deps.tracker, deps.dependencyBumps, now)
+    : null;
+  const inboxAlerts = {
+    starting: bumping && dependencyBumps ? bumping.leftOutOf(dependencyBumps) : alertsReader,
+    readOnly: bumping ? bumping.leftOutOf(alertsReader) : alertsReader,
+  };
   // AI-522: platform catch-up tickets per managed project, opened on their own (once, capped) or by hand.
   const catchUps =
     deps.catchUps && host
@@ -146,5 +155,5 @@ export function projectReads({
           c.baselineConfigs, // AI-587: skipped catch-ups never open a ticket
         )
       : null;
-  return { onboarding, estimates, roadmap, alertsReader, dependencyBumps, catchUps };
+  return { onboarding, estimates, roadmap, inboxAlerts, dependencyBumps, catchUps };
 }

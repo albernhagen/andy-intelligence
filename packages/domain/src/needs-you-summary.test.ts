@@ -51,7 +51,10 @@ describe("needs-you summary", () => {
     expect(routineClusterOf(flagged("a", system("not_ready")), 1)).toBeNull();
     // A halting fix (AI-901) is never routine.
     expect(
-      routineClusterOf(flagged("a", system("platform_fix"), "ai", "Fix platform: x"), 0),
+      routineClusterOf(
+        flagged("a", system("platform_fix"), "ai", "Fix platform: several tickets wait: x"),
+        0,
+      ),
     ).toBeNull();
     expect(routineClusterOf(flagged("a", system("not_ready")), 0)).toBe("not_ready");
     expect(routineClusterOf(flagged("a", system("start_failed")), 0)).toBe("could_not_start");
@@ -60,7 +63,7 @@ describe("needs-you summary", () => {
 
   it("GivenMixedRows_WhenSummarized_ThenPartsAddUpToTheCountPerScope", () => {
     const tickets = [
-      flagged("blocker", system("platform_fix"), "ai", "Fix platform: limit"),
+      flagged("blocker", system("platform_fix"), "ai", "Fix platform: several tickets wait: limit"),
       flagged("failed", failed),
       flagged("nr1", system("not_ready")),
       flagged("nr2", system("not_ready"), "medi"),
