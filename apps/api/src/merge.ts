@@ -19,6 +19,7 @@ import {
   withOwnerFiles,
   effectiveMergeMode,
   assessChecks,
+  type WorkflowChecks,
   queueStateOf,
   mergeVerdict,
   openFindingsFor,
@@ -32,6 +33,7 @@ import {
   systemReasonOf,
   queueTicketFacts,
 } from "@andy/domain";
+import { approvedDiffOf, clearedWorkflows } from "./merge-head";
 import { FixedWindowLimiter } from "./mcp/rate-limit";
 import { baselineHold, withReleaseCheck, type Asker, type ReleaseMatcher } from "./merge-baseline";
 import { headMarksOf, type RefusedMerge } from "./merge-deferral";
@@ -142,6 +144,8 @@ export class PullRequestMerger {
   private runs: Pick<RunStore, "get"> | null = null;
   /** AI-1432: says on an update PR whether it matches the release; set once at startup. */
   releases: ReleaseMatcher | null = null;
+  /** AI-1434: what a workflow edit is judged with; set once at startup. */
+  workflowChecks: WorkflowChecks | null = null;
   /** AI-1484: sends a refused merge's code scanning alerts to a fix task; set once at startup. */
   refused: RefusedMerge = () => Promise.resolve("");
 
@@ -294,7 +298,7 @@ export class PullRequestMerger {
         `PR #${pr.number} is a build agent's PR: the merge check merges it by the merge mode`,
       );
     }
-    const approvedDiff = ownerApproval ? await this.approvedDiffOf(repo, pr) : null;
+    const approvedDiff = ownerApproval ? await approvedDiffOf(this.host, repo, pr) : null;
     const judged = await this.evaluate(project, repo, pr, ownerApproval ? "owner" : "caller");
     const base = {
       projectId: project.id,
@@ -418,28 +422,6 @@ export class PullRequestMerger {
   }
 
   /**
-   * The PR's own diff Andy's click approves (AI-388). Refused when the host can't show all of it
-   * (the approval couldn't be pinned), or when the head moved while it was read.
-   */
-  private async approvedDiffOf(repo: string, pr: PullRequest): Promise<string> {
-    const digest = await this.host!.diffDigest(repo, pr.number);
-    if (!digest) {
-      throw new DomainError(
-        "invalid_field",
-        `PR #${pr.number}'s diff can't be read in full (binary or very large files), so a merge from here can't be pinned to what you approved: merge it in GitHub`,
-      );
-    }
-    const again = await this.host!.getPullRequest(repo, pr.number);
-    if (again?.headSha !== pr.headSha) {
-      throw new DomainError(
-        "invalid_field",
-        `PR #${pr.number} changed while it was read: try again`,
-      );
-    }
-    return digest;
-  }
-
-  /**
    * The verdict for the PR's head, judged on the default branch's current tip. `by`: who asked for
    * the merge, whose clean PR the queue takes whatever the mode merges on its own; null: no one.
    */
@@ -492,6 +474,7 @@ export class PullRequestMerger {
         readyForReview: subject?.stage === "ready_for_review" || baseline !== null,
         // ADR-0659: on Autopilot only the short kept list holds it.
         autopilot: project.autopilot === true,
+        clearedWorkflows: await clearedWorkflows(host, this.workflowChecks, at),
         ...(hold ? { outsideBotClass: hold.outsideBotClass, npmClass: hold.npmClass } : {}),
         // AI-596 (ADR-0219): main's checks, and whether this head fixes a red main.
         ...(await mainFactsFor(host, repo, pr, baseSha, { required, checks }, "merge-pr")),

@@ -1,6 +1,6 @@
 ---
 title: Builds may edit shared actions and .github files; a fix may repair what its PR changes
-status: proposed (AI-1471; accepted when Andy merges its PR)
+status: proposed (AI-1471; accepted when Andy merges its PR), amended by 0745 (on Autopilot a workflow edit that adds no access merges once both reviews started from main passed)
 date: 2026-12-31
 amends: 0063 (fewer profile denies), 0608 (nested `.github/` folders are guarded too), 0178, 0413 and 0659 (what a fix may edit), 0643 (the rest of `.github/`)
 ---

@@ -257,6 +257,32 @@ describe("mergeVerdict", () => {
       expect(only(path, true)).toMatchObject({ verdict: "wait", reasons: ["kept_path"] });
     });
 
+    // AI-1434 (ADR-0745)
+    it("GivenAClearedWorkflow_WhenOnAutopilot_ThenOnlyOtherKeptFilesHoldAndOffAutopilotItWaits", () => {
+      const ci = ".github/workflows/ci.yml";
+      const judged = (
+        paths: string[],
+        over: Partial<MergeFacts> = {},
+        mode: MergeMode = "all-clean",
+      ) =>
+        mergeVerdict(
+          clean({
+            files: { items: paths.map((p) => file(p)), complete: true },
+            clearedWorkflows: [ci],
+            autopilot: true,
+            ...over,
+          }),
+          mode,
+        );
+      expect(judged([ci])).toMatchObject({ verdict: "merge", keptFiles: [] });
+      expect(judged([ci, ".github/CODEOWNERS"]).keptFiles).toEqual([".github/CODEOWNERS"]);
+      expect(judged([ci], { autopilot: false })).toMatchObject({
+        verdict: "wait",
+        keptFiles: [ci],
+      });
+      expect(judged([ci], {}, "low-risk").reasons).toEqual(["high_risk_path"]);
+    });
+
     it("GivenNoAutopilotFact_WhenJudged_ThenTheLongerListApplies", () => {
       const v = mergeVerdict(
         clean({ files: { items: [file("platform/procedures/fix.md")], complete: true } }),

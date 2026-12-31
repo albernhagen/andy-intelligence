@@ -1,6 +1,6 @@
 ---
 title: Review agents run in the review environment; PRs that change review files get Andy's review
-status: proposed (AI-1114; accepted when Andy merges its PR); amended by 0731 (nested `.github/` folders are guarded too)
+status: proposed (AI-1114; accepted when Andy merges its PR); amended by 0731 (nested `.github/` folders are guarded too); amended by 0745 (on Autopilot a workflow edit that adds no access merges once both reviews started from main passed)
 date: 2026-12-26
 amends: 0596 (protected paths become a fixed list of the files a gated job runs)
 ---

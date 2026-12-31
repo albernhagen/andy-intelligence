@@ -29,7 +29,8 @@ import { globToRegExp } from "./gate";
  * other PR, owner-merge files included, keeps its agent reviews (Andy's pick, Dec 26). It covers
  * the workflows (any `.github/` folder, AI-1471, since builds may edit them all) and CODEOWNERS, Claude Code's project settings and MCP servers, the local actions
  * the review jobs use, and the review scripts with what they import. Every entry is a kept path
- * (merge-paths.ts), so a PR with no agent review always waits for Andy. `platform/actions/review-owner-check/scope.test.mjs`
+ * (merge-paths.ts), so a PR with no agent review always waits for Andy; a workflow edit that adds
+ * no access merges without him once the reviews started from the default branch passed (AI-1434). `platform/actions/review-owner-check/scope.test.mjs`
  * fails when a review job starts running a file this list misses.
  */
 export const SECRETS_CHECK_PATHS = [

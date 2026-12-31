@@ -448,7 +448,10 @@ describe("build run flow", () => {
         f.t.call(`${f.ticketPath}/events`),
       );
       const flag = events.map((e) => e.body ?? "").find((b) => b.includes("spike_outside_docs"));
-      expect(flag?.match(/\.github\/workflows\/ci\.yml/g)).toHaveLength(1);
+      expect(flag).toContain("): .github/workflows/ci.yml. ");
+      // AI-1434: then why that workflow waits, naming it once more.
+      expect(flag?.match(/\.github\/workflows\/ci\.yml/g)).toHaveLength(2);
+      expect(flag).toContain("`.github/workflows/ci.yml`: both reviews started from");
     });
 
     it("GivenTwoFinishedChecks_WhenBothPass_ThenOnlyOneMergeIsAttempted", async () => {

@@ -4,6 +4,7 @@ import {
   InMemoryCodeHostConnectionStore,
   InMemoryMergeQueueStore,
   InMemoryOAuthGrantStore,
+  InMemoryReviewDispatchLedger,
   InMemoryRunStore,
   InMemoryWorkTracker,
   fakeOpenPrs,
@@ -74,6 +75,7 @@ async function setup(opts: { mode?: MergeMode | null } = {}) {
     webhookSecret: "whs",
     connectedAt: "2026-11-03T00:00:00.000Z",
   });
+  const reviewDispatches = new InMemoryReviewDispatchLedger();
   const app = createApp({
     projectAccess: ownerOnlyAccess(),
     verifier,
@@ -81,6 +83,7 @@ async function setup(opts: { mode?: MergeMode | null } = {}) {
     version: "test",
     webConfig: { firebaseApiKey: "k", firebaseAuthDomain: "d", projectId: "p" },
     tracker,
+    reviewDispatches,
     runs: new InMemoryRunStore(),
     mcp: { publicUrl: PUBLIC_URL, grants, clients: new ClientMetadataResolver() },
     github: {
@@ -162,7 +165,8 @@ async function setup(opts: { mode?: MergeMode | null } = {}) {
       body,
     });
   };
-  return { app, tracker, host, ticket, call, mergePr, checkHook, pr: host.pullRequests.get(7)! };
+  const pr = host.pullRequests.get(7)!;
+  return { app, tracker, host, ticket, call, mergePr, checkHook, reviewDispatches, pr };
 }
 
 describe("merge_pr (AI-220)", () => {
@@ -195,6 +199,48 @@ describe("merge_pr (AI-220)", () => {
     expect(res.data).toMatchObject({ merged: true });
     expect(t.host.branchUpdates).toEqual([]);
     expect(t.host.merges).toEqual([{ fullName: REPO, number: 7, sha: HEAD }]);
+  });
+
+  it("GivenAWorkflowEditThatAddsNoAccess_WhenMergePrIsCalled_ThenItMergesOnceBothReviewsFromMainPassed", async () => {
+    const t = await setup();
+    const path = ".github/workflows/ci.yml";
+    t.pr.files = { items: [{ path, previousPath: null }], complete: true };
+    t.host.files.set(
+      path,
+      "on: push\npermissions: {}\njobs: { a: { runs-on: x, steps: [{ run: ls }] } }\n",
+    );
+    const record = (adversarial: "passed" | "failed") =>
+      t.reviewDispatches.update("ai", () => ({
+        state: {
+          dispatches: [
+            {
+              id: "11111111-1111-4111-8111-111111111111",
+              repo: REPO,
+              pullNumber: 7,
+              headSha: HEAD,
+              baseRef: "main",
+              attempt: 1,
+              runId: "1",
+              status: "done",
+              results: [
+                { role: "security", verdict: "passed" },
+                { role: "adversarial", verdict: adversarial },
+              ],
+              createdAt: "2026-12-31T00:00:00.000Z",
+              endedAt: "2026-12-31T00:10:00.000Z",
+            },
+          ],
+        },
+        result: null,
+      }));
+    await record("failed");
+    expect((await t.mergePr()).data).toMatchObject({
+      merged: false,
+      reasons: ["kept_path"],
+      keptFiles: [path],
+    });
+    await record("passed");
+    expect((await t.mergePr()).data).toMatchObject({ merged: true, keptFiles: [] });
   });
 
   it("GivenAPrTheModeDoesNotAllow_WhenMergePrIsCalled_ThenItDoesNotMergeAndReturnsEveryReason", async () => {

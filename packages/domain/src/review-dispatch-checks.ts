@@ -8,15 +8,15 @@ import {
 
 /**
  * AI-1433 (ADR-0715): the checks the control plane posts for the reviews it starts from the
- * default branch. While these reviews run beside the required ones they decide nothing, so a
- * failed one is `neutral` and says it would fail: a red check here would only repeat the required
- * review's or alarm for no reason.
+ * default branch, which only a PR its own review workflows can't review gets (AI-1434). Not
+ * required: a review with findings is red so that whoever works on the PR fixes them, and one that
+ * gave no answer is `neutral`, since the PR then waits for Andy as it did before.
  */
 
 export const REVIEWERS: readonly ReviewerRole[] = ["security", "adversarial"];
 
 const FOOT =
-  "Runs from the default branch's own workflow, beside the required review. It decides nothing yet (ADR-0715).";
+  "This PR changes files the review jobs run, so the default branch's own workflow reviewed it (ADR-0715). A workflow edit that adds no access merges without Andy only when both of these reviews pass (ADR-0745).";
 
 export function reviewRunning(role: ReviewerRole, detailsUrl: string): CommitCheck {
   return {
@@ -29,11 +29,18 @@ export function reviewRunning(role: ReviewerRole, detailsUrl: string): CommitChe
   };
 }
 
+const CONCLUSIONS: Record<ReviewDispatchVerdict, "success" | "neutral" | "failure"> = {
+  passed: "success",
+  failed: "failure",
+  skipped: "neutral",
+  not_reviewed: "neutral",
+};
+
 const TITLES: Record<ReviewDispatchVerdict, string> = {
-  passed: "Would pass",
-  failed: "Would fail: see the findings",
+  passed: "Passed",
+  failed: "Failed: see the findings",
   skipped: "Skipped by design",
-  not_reviewed: "Would fail: not reviewed",
+  not_reviewed: "Not reviewed",
 };
 
 /** A reviewer's result; `body` is the review's own text, already cleaned by the review script. */
@@ -45,7 +52,7 @@ export function reviewFinished(
   return {
     name: REVIEW_MAIN_CHECKS[role],
     status: "completed",
-    conclusion: verdict === "passed" ? "success" : "neutral",
+    conclusion: CONCLUSIONS[verdict],
     title: TITLES[verdict],
     summary: `${FOOT}\n\n${body}`.slice(0, REVIEW_BODY_MAX),
     detailsUrl: null,
