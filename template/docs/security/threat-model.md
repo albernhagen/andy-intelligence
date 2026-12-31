@@ -6,7 +6,7 @@ reviewed_by: —
 
 # Threat model
 
-The overall picture. A PR that adds or changes a trust boundary, entry point, credential or IAM grant writes it in its area's own file, `docs/security/<area>.md`, and a new risk in `docs/security/risks/<ID>.md` (front matter `id`, `severity`, `status`, `owner`; then the risk and its mitigation), so parallel PRs don't collide. Edit this file only when the overall picture changes, or to fix a row it already holds. The per-PR security review reads all three.
+The overall picture. A PR that adds or changes a trust boundary, entry point, credential or IAM grant writes it in its area's own file, `docs/security/<area>.md`, and a new risk in its own file in `docs/security/risks/` (format under Open risks), so parallel PRs don't collide. Edit this file only when the overall picture changes, or to fix a row it already holds. The per-PR security review reads all three.
 
 Severity: `critical` (exploitable now, big blast radius) · `high` (exploitable with modest effort, or big blast radius) · `medium` (needs an unlikely precondition) · `low` (defense in depth).
 
@@ -35,6 +35,23 @@ Severity: `critical` (exploitable now, big blast radius) · `high` (exploitable 
 - Project baseline: `main` ruleset, required checks, secret scanning + push protection, Dependabot, read-only default workflow token, actions pinned to SHAs.
 
 ## Open risks
+
+A new risk is its own file, `docs/security/risks/R-<TICKET-KEY>.md` (add `-2` for a ticket's second one). The weekly security review fails on a file in another format:
+
+```markdown
+---
+id: R-<TICKET-KEY>
+severity: medium
+status: open
+owner: <name>
+---
+
+**Risk:** <what can go wrong>
+
+**Mitigation / next step:** <what holds it, or what to do>
+```
+
+`id` is the file name without `.md`. `severity` is `critical`, `high`, `medium` or `low`; `status` is `open`, `mitigated`, `accepted` or `closed`. Never delete a file: close it. The table holds only risks recorded here before.
 
 | ID  | Risk | Severity | Status | Owner | Mitigation / next step |
 | --- | ---- | -------- | ------ | ----- | ---------------------- |

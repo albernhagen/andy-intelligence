@@ -31,13 +31,13 @@ The control plane moves tickets and merges PRs:
 
 ## Docs ship with the change
 
-| If you changed…                              | Update                                                                            |
-| -------------------------------------------- | --------------------------------------------------------------------------------- |
-| Commands, env vars, layout                   | `README.md`                                                                       |
-| A feature or how to use it                   | Its own file, `docs/features/<name>.md`                                           |
-| A decision                                   | A new ADR                                                                         |
-| A step run by hand                           | A runbook                                                                         |
-| Trust boundary, entry point, credential, IAM | Its area's file, `docs/security/<area>.md`; a risk: `docs/security/risks/<ID>.md` |
+| If you changed…                              | Update                                                                               |
+| -------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Commands, env vars, layout                   | `README.md`                                                                          |
+| A feature or how to use it                   | Its own file, `docs/features/<name>.md`                                              |
+| A decision                                   | A new ADR                                                                            |
+| A step run by hand                           | A runbook                                                                            |
+| Trust boundary, entry point, credential, IAM | Its area's file, `docs/security/<area>.md`; a risk: `docs/security/risks/R-<KEY>.md` |
 
 No shared lists: a new entry (feature, risk, entry point) is its own file. Edit the overview or threat model only when the overall picture changes, or to fix a row there. `README.md` covers the project, not features.
 
