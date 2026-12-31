@@ -1,7 +1,12 @@
 import { InMemoryWatchdogQueue, InMemoryWorkTracker, type Project } from "@andy/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OpenPrProjectResult } from "./open-pr-pass";
-import { REPAIR_TASK_BUDGET_MS, RepairPass, type RepairPassDeps } from "./repair-pass";
+import {
+  REPAIR_SPACING_MS,
+  REPAIR_TASK_BUDGET_MS,
+  RepairPass,
+  type RepairPassDeps,
+} from "./repair-pass";
 
 /** AI-1512: the hourly pass queues one repair task per project, each with its own time. */
 
@@ -57,10 +62,9 @@ describe("repair pass", () => {
 
     expect(await repairs.pass()).toEqual(["ai", "web"]);
 
-    const at = "2026-12-31T02:00:00.000Z";
     expect(queued()).toEqual([
-      { kind: "repair_project", projectId: "ai", at },
-      { kind: "repair_project", projectId: "web", at },
+      { kind: "repair_project", projectId: "ai", at: "2026-12-31T02:00:03.000Z" },
+      { kind: "repair_project", projectId: "web", at: "2026-12-31T02:00:15.000Z" },
     ]);
     expect(deps.openPrs!.hourlyPass).not.toHaveBeenCalled();
     // On hold on purpose: the pass closes their stalls itself.
@@ -76,6 +80,34 @@ describe("repair pass", () => {
     clock = Date.parse("2026-12-31T02:59:59.000Z");
     await repairs.pass();
     expect(queued()).toHaveLength(4);
+  });
+
+  const times = () =>
+    queued().flatMap((c) => (c.kind === "repair_project" ? [Date.parse(c.at)] : []));
+
+  it("Given35Projects_WhenThePassFires_ThenNoMinuteHoldsMoreThan5Repairs", async () => {
+    for (let i = 0; i < 33; i++) await project(`P${i}`, { buildEnabled: true });
+    expect(await repairs.pass()).toHaveLength(35);
+    const at = times();
+    expect(at).toHaveLength(35);
+    // A fixed window of the routes' limit (30 a minute) can start at any repair.
+    for (const from of at) {
+      expect(at.filter((t) => t >= from && t < from + 60_000).length).toBeLessThanOrEqual(5);
+    }
+  });
+
+  it("GivenAPassDeliveredLate_WhenItFires_ThenTheRepairsShareTheRestOfItsHour", async () => {
+    clock = Date.parse("2026-12-31T02:59:50.000Z") - 60_000;
+    for (let i = 0; i < 8; i++) await project(`P${i}`, { buildEnabled: true });
+    await repairs.pass();
+    const at = times();
+    expect(at[1]! - at[0]!).toBe(7_000);
+    expect(at[1]! - at[0]!).toBeLessThan(REPAIR_SPACING_MS);
+    expect(at.at(-1)!).toBeLessThan(Date.parse("2026-12-31T03:00:00.000Z"));
+    // Its hour's repairs are queued, so a second delivery adds none.
+    clock += 1_000;
+    await repairs.pass();
+    expect(times()).toHaveLength(10);
   });
 
   it("GivenOneProjectCantBeQueued_WhenThePassFires_ThenTheOthersAreAndItIsLogged", async () => {

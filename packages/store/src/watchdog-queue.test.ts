@@ -107,7 +107,9 @@ describe("CloudTasksWatchdogQueue", () => {
     await queue.scheduleCheck({ kind: "repair_pass", at });
     await queue.scheduleCheck({ kind: "repair_project", projectId: "ai", at });
     await queue.scheduleCheck({ kind: "repair_project", projectId: "web", at });
-    expect(await queue.scheduleCheck({ kind: "repair_project", projectId: "ai", at })).toBe(
+    // Another time in the same hour is the same repair.
+    const later = "2026-12-20T02:59:59.000Z";
+    expect(await queue.scheduleCheck({ kind: "repair_project", projectId: "ai", at: later })).toBe(
       "duplicate",
     );
     const seconds = Date.parse(at) / 1000;

@@ -87,7 +87,8 @@ export const QueuedCheck = z.discriminatedUnion("kind", [
   // AI-1512: the hourly repair pass, which queues the next one and one repair per project.
   z.object({ kind: z.literal("repair_pass"), at: Timestamp }),
   // AI-1512: one project's hourly repair: its open PR pass (AI-981), then its stall check
-  // (AI-987). One per project and second of `at` (the hour), so a pass delivered twice queues one.
+  // (AI-987). One per project and hour of `at`: the pass spreads the times over the hour, and a
+  // pass delivered twice still queues one.
   z.object({ kind: z.literal("repair_project"), projectId: CheckSubject, at: Timestamp }),
   // AI-995: the open PR pass alone for one project, queued after its repo's settings were applied (its
   // required checks may have changed). One per project and minute of `at`.
@@ -178,7 +179,9 @@ const CHECK_KEYS: CheckKeys = {
   ticket_closed: (c, second) => `ticket-closed-${c.ticketId}-${second}`,
   github_limit: (_c, _second, minute) => `github-limit-${minute}`,
   repair_pass: (_c, second) => `repair-pass-${second}`,
-  repair_project: (c, second) => `repair-project-${c.projectId}-${second}`,
+  // Named by the start of its hour, whatever its time in it.
+  repair_project: (c, _second, minute) =>
+    `repair-project-${c.projectId}-${Math.floor(minute / 60) * 3600}`,
   open_pr_project: (c, _second, minute) => `open-pr-project-${c.projectId}-${minute}`,
   breakdown_approve: (c, second) => `breakdown-approve-${c.epicId}-${second}`,
   plan_approve: (c, second) => `plan-approve-${c.projectId}-${second}`,
