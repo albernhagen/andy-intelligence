@@ -29,6 +29,7 @@ export const AUTOPILOT_KIND_TEXT: Record<AutopilotAction["kind"], string> = {
   revert_change: "Opened a PR reverting a change that made things worse",
   retire_rule: "Opened a PR removing a rule that had no effect twice",
   close_unowned_pr: "Closed an unowned PR its note recommended closing",
+  send_doc_fixes: "Sent the weekly review's doc fixes as a PR you merge",
 };
 
 /** Choices one digest lists at most; Autopilot takes at most 10 a project a day anyway. */
@@ -40,6 +41,7 @@ const KEYED = /^([A-Z][A-Z0-9]{0,9}-\d+): /;
 /** The app path of the item an action settled. */
 export function autopilotSubjectHref(projectId: string, action: AutopilotAction): string {
   const p = `/p/${encodeURIComponent(projectId)}`;
+  if (action.subject.type === "doc_fixes") return `${p}/architecture`;
   const key =
     action.subject.type === "config_change" ? undefined : KEYED.exec(action.subject.title)?.[1];
   return key ? `${p}/t/${encodeURIComponent(key)}` : `${p}/settings#automation`;

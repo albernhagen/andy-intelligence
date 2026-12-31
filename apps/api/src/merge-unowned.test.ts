@@ -190,6 +190,31 @@ describe("PullRequestMerger: clean unowned PRs merge by the merge mode (AI-992)"
     expect(res).toMatchObject({ merged: true, ticket: t.owner.key });
   });
 
+  it.each(["all-clean", "low-risk"] as const)(
+    "GivenACleanDocsPrAutopilotSentUnder %s_WhenOfferedOrAskedFor_ThenOnlyAndysMergeButtonMergesIt",
+    async (mode) => {
+      // AI-1415 (ADR-0709): the App's own signed commits, every check green, docs only.
+      const t = await setup(mode);
+      const app = "andy-intelligence[bot]";
+      const headRef = "docs/ai-autopilot-20261230120000-abc123";
+      t.pr.pullRequest.headRef = headRef;
+      t.pr.files.items = [{ path: "docs/architecture/data.md", previousPath: null }];
+      t.pr.commits.items = [{ sha: HEAD, author: app, verified: true }];
+      const [listed] = fakeOpenPrs(t.host).get(REPO)!.items;
+      Object.assign(listed!, { headRef, author: app, authorKind: "app" });
+
+      expect((await t.offer()).result).toBe("not_clean");
+      const ask = { projectId: "ai", repo: REPO, number: 7 };
+      expect(await t.merger.merge(ask, "user:andy")).toMatchObject({
+        merged: false,
+        reasons: expect.arrayContaining(["bot_merge_class"]) as unknown,
+      });
+      expect(t.host.merges).toEqual([]);
+      const his = await t.merger.merge(ask, "user:andy", { ownerApproval: true });
+      expect(his).toMatchObject({ merged: true });
+    },
+  );
+
   it("GivenACheckOutsideTheRequiredOnesFailed_WhenOffered_ThenItIsNotMerged", async () => {
     const t = await setup();
     t.pr.checks.items[1] = { ...passed("ui-screenshots"), conclusion: "failure" };

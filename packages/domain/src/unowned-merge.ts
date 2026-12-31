@@ -10,6 +10,7 @@ import {
   type Ticket,
   type WorkTracker,
 } from "@andy/contracts";
+import { isAutopilotDocsBranch } from "./docs-pr-branch";
 import { isImproveBranch } from "./improve-prs";
 import { isPackagesBranch } from "./packages-prs";
 import { packagesReviewed } from "./packages-review";
@@ -35,7 +36,8 @@ import { isNewer, manifestBumps, versionNumbers } from "./unowned-prs-supersede"
  * security review both finished and green rather than skipped or missing, and that review's
  * comment naming every added package as looked up (`packagesMergeMiss`).
  *
- * An Improve PR (`improve/` branch, ADR-0535) never merges on its own.
+ * An Improve PR (`improve/` branch, ADR-0535) never merges on its own, nor does a docs PR Autopilot
+ * sent (AI-1415, ADR-0709).
  *
  * Anything else, or a fact that can't be read, leaves it for Andy (`bot_merge_class`), which
  * his Merge button waives like his other reasons (ADR-0157).
@@ -135,6 +137,15 @@ export interface UnownedFacts {
   closedKey?: string | null;
 }
 
+/** Why a PR on this branch is always Andy's merge, whatever its commits look like; else null. */
+function andysBranch(headRef: string): string | null {
+  // ADR-0535.
+  if (isImproveBranch(headRef)) return "an Improve PR is always Andy's merge";
+  // AI-1415 (ADR-0709): agent text nobody read before Autopilot sent it, in docs agents trust.
+  if (isAutopilotDocsBranch(headRef)) return "a docs PR Autopilot sent is always Andy's merge";
+  return null;
+}
+
 /** Why the PR's commits can't be taken as `author`'s own, each signed by GitHub; else null. */
 function foreignCommits(commits: Listing<PullRequestCommit>, author: string): string | null {
   if (!commits.complete || commits.items.length === 0) return "its commits couldn't all be read";
@@ -152,8 +163,8 @@ export function unownedMergeMiss(projectKey: string, facts: UnownedFacts): strin
   const closed = closedKey ? new Set([closedKey]) : undefined;
   const kind = listed ? unownedKind(projectKey, listed, closed) : null;
   if (!listed || !kind) return "who opened it couldn't be read";
-  // ADR-0535: an Improve PR is always Andy's merge, whatever its commits look like.
-  if (isImproveBranch(listed.headRef)) return "an Improve PR is always Andy's merge";
+  const andys = andysBranch(listed.headRef);
+  if (andys) return andys;
   if (kind === "session") return null;
   if (kind === "bot" && listed.author !== DEPENDABOT_LOGIN) {
     return "only Dependabot's PRs merge on their own";

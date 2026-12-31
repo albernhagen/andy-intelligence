@@ -42,7 +42,7 @@ describe("needs-you section proposals", () => {
     expect(body.sectionProposals).toEqual([
       expect.objectContaining({
         projectId: mine.id,
-        sections: [{ id: "product.users", reason: null }],
+        sections: [{ id: "product.users", reason: null, at: "2026-12-14T00:00:00.000Z" }],
       }),
     ]);
   });
