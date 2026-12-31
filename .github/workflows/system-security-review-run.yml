@@ -201,7 +201,7 @@ jobs:
           node "$PLATFORM/platform/baseline/deviations.mjs" . "$PROFILE" > .security-review/baseline-deviations.txt \
             || echo "The baseline deviations couldn't be read (deviations.mjs failed): name that as a finding." > .security-review/baseline-deviations.txt
           # Who reads a PR before it merges: Andy's setting (AI-1466).
-          node "$PLATFORM/scripts/merge-choice-risk.mjs" explain > .security-review/merge-choice.txt
+          node "$PLATFORM/scripts/review-merge-choice.mjs" explain > .security-review/merge-choice.txt
 
       # The repo's own Claude Code config (`.claude/`: settings, `apiKeyHelper`, `env`; project
       # `.mcp.json`) could run code in the job that holds the Claude token. Out of the way for the
@@ -253,7 +253,7 @@ jobs:
           else
             rm -f "$MERGE_RISK"
           fi
-          node "$PLATFORM/scripts/merge-choice-risk.mjs" write "$GITHUB_WORKSPACE"
+          node "$PLATFORM/scripts/review-merge-choice.mjs" write "$GITHUB_WORKSPACE"
 
       # Coverage from the agent's own tool calls, not its claims (AI-493). Fails a shallow run,
       # so no PR opens and the next run's scope still starts at the last merged review.

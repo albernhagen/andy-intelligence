@@ -10,11 +10,11 @@ import {
   main,
   mergeChoiceRisk,
   mergeChoiceText,
-} from "./merge-choice-risk.mjs";
+} from "./review-merge-choice.mjs";
 import { parseRisk } from "./risks.mjs";
 import { openRiskList } from "./security-review-coverage.mjs";
 
-const SCRIPT = fileURLToPath(new globalThis.URL("./merge-choice-risk.mjs", import.meta.url));
+const SCRIPT = fileURLToPath(new globalThis.URL("./review-merge-choice.mjs", import.meta.url));
 const WORKFLOW = readFileSync(
   new globalThis.URL("../.github/workflows/system-security-review-run.yml", import.meta.url),
   "utf8",
@@ -43,6 +43,8 @@ describe("mergeChoiceRisk (AI-1466)", () => {
   it.each(["", undefined, "epic", "constructor"])("GivenUnknownMode %s_ThenNoFile", (mode) => {
     expect(mergeChoiceRisk(mode)).toBeNull();
     expect(mergeChoiceText(mode)).toContain("not known");
+    expect(mergeChoiceText(mode)).toContain("close none, add none");
+    expect(mergeChoiceText(mode)).not.toContain("close a risk");
   });
 
   it("GivenEachMode_WhenExplained_ThenTheAgentIsToldToLeaveTheFile", () => {
@@ -53,7 +55,7 @@ describe("mergeChoiceRisk (AI-1466)", () => {
   });
 });
 
-describe("the merge-choice-risk command (AI-1466)", () => {
+describe("the review-merge-choice command (AI-1466)", () => {
   afterEach(() => vi.restoreAllMocks());
   const quiet = (stream) => vi.spyOn(stream, "write").mockReturnValue(true);
 

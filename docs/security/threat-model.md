@@ -8,7 +8,7 @@ reviewed_by: system security review
 
 Living doc (ADR-0025). Update it with any trust-boundary, entry-point, credential or IAM change; the system security review (`platform/procedures/threat-model.md`) updates it weekly and at each milestone end.
 
-**Milestone gate:** a milestone isn't done while a `high` or `critical` risk (below) is `open`, unless Andy marks it `accepted` with a reason.
+**Milestone gate:** a milestone isn't done while a `high` or `critical` risk (below) is `open`, unless Andy marks it `accepted` with a reason (`R-AI-1466` on Manual: dismisses its finding with one, ADR-0735).
 
 Severity: `critical` (exploitable now, big blast radius) · `high` (exploitable with modest effort, or big blast radius) · `medium` (needs an unlikely precondition) · `low` (defense in depth).
 

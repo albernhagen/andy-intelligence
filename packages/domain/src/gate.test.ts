@@ -105,7 +105,7 @@ describe("protected paths", () => {
     "scripts/executor-report.mjs",
     "scripts/review-carry.mjs",
     "scripts/cloud-run-deploy.mjs",
-    "scripts/merge-choice-risk.mjs",
+    "scripts/review-merge-choice.mjs",
     "scripts/executor-judge.mjs",
     "scripts/coverage-report.mjs",
     "scripts/agent-review-testlib.mjs",

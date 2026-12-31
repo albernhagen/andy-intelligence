@@ -6,8 +6,8 @@
 // setting can't stop, a session merging with his GitHub sign-in, as `open`.
 //
 // Usage (env MERGE_MODE: manual | low-risk | all-clean, anything else is "not known"):
-//   node scripts/merge-choice-risk.mjs explain         prints what the review's agent is told
-//   node scripts/merge-choice-risk.mjs write <repo>    writes the risk file; not known: leaves it
+//   node scripts/review-merge-choice.mjs explain         prints what the review's agent is told
+//   node scripts/review-merge-choice.mjs write <repo>    writes the risk file; not known: leaves it
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -43,7 +43,7 @@ export function mergeChoiceRisk(mode) {
     : [
         "open",
         "A Claude session that holds Andy's GitHub sign-in could merge a PR directly, although Andy chose to read every PR first. The platform itself merges nothing here (merge mode Manual, or none saved), but GitHub can't tell that session from Andy.",
-        `Sessions are told never to merge with that sign-in, and nothing enforces it. Stop giving sessions a sign-in that can merge, dismiss this finding with a reason, or pick a mode that merges without Andy (${SETTING}).`,
+        `Sessions are told never to merge with that sign-in, and nothing enforces it. This stays open while the mode is Manual, because the setting can't show whether sessions still have such a sign-in. Dismiss the finding with a reason (for example, that they no longer have one), or pick a mode that merges without Andy (${SETTING}).`,
       ];
   return `---
 id: ${MERGE_CHOICE_RISK}
@@ -63,10 +63,10 @@ owner: Andy
 /** What the review's agent is told about the choice. */
 export function mergeChoiceText(mode) {
   const m = known(mode);
-  const file = `CI writes ${MERGE_CHOICE_FILE} from the setting after you finish: don't edit it or raise the same risk again, and close a risk that says only this, naming it. Do raise a way to merge that ignores the merge mode.`;
   if (!m) {
-    return `Merge mode: not known (the control plane didn't answer). ${file} This run leaves it as it is. Say in the summary that the merge mode couldn't be read.\n`;
+    return `Merge mode: not known (the control plane didn't answer). CI leaves ${MERGE_CHOICE_FILE} as it is and drops any edit you make to it. Leave every other risk about PRs merging unread as it is too: close none, add none. Say in the summary that the merge mode couldn't be read.\n`;
   }
+  const file = `CI writes ${MERGE_CHOICE_FILE} from the setting after you finish: don't edit it or raise the same risk again, and close a risk that says only this, naming it. Do raise a way to merge that ignores the merge mode.`;
   return m.waits
     ? `Merge mode: ${m.name}. Andy accepts that PRs merge without him reading them, by the platform or by a session holding his GitHub sign-in. These must still wait for him: ${m.waits}. ${file}\n`
     : `Merge mode: ${m.name}. Andy reads every PR before it merges, so the platform must merge none on its own. That file raises only that a session holding his GitHub sign-in could merge directly; count it in open_high_or_critical. ${file}\n`;
@@ -90,7 +90,7 @@ export function main([command, repo], mode) {
     process.stdout.write(`${MERGE_CHOICE_FILE} written for merge mode ${mode}\n`);
     return 0;
   }
-  process.stderr.write("usage: MERGE_MODE=<mode> merge-choice-risk.mjs explain | write <repo>\n");
+  process.stderr.write("usage: MERGE_MODE=<mode> review-merge-choice.mjs explain | write <repo>\n");
   return 2;
 }
 

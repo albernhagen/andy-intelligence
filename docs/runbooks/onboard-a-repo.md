@@ -137,6 +137,8 @@ It uses the CLI's own baseline tag, tells new from existing by itself, and needs
 3. **Existing repo: the PR.** Waits for its checks. Failing: prints which, and stops; fix them on the PR, then run `onboard` again (it finds the open PR and resumes there). Passing (and green for a minute with no new run): shows the head commit and its author, and asks `Merge <url> at that commit now (squash)? [y/N]`; no checks at all: not offered; `n`, or no terminal, waits for you to merge on GitHub (Ctrl-C stops; run again to resume).
 4. **`apply`** the GitHub settings (after the merge, since the ruleset's required checks must exist on `main`), then **`check`**. It prints `<repo> is onboarded` when check exits 0, else only what's left.
 
+**Setting up a repo that will be on Manual, with a tag up to v1.14.0:** merge its first platform update PR before Dependabot opens updates. That tag's `dependabot-auto-merge.yml` turns on GitHub's auto-merge for small npm updates whatever the merge mode; later tags only turn it off (ADR-0735).
+
 Then, for every repo:
 
 1. To manage it from the control plane: Settings → GitHub → **Install on repos** → add it, then create its project with the repo in the UI (`docs/runbooks/github-app.md` §4).

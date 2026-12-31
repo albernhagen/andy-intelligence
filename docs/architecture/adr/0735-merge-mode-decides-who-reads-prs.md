@@ -33,5 +33,5 @@ Andy accepted 4 and 5 on 2026-12-31.
 ## Consequences
 
 - npm updates merge a few hours later than before, at most 10 a day per project, and deploy when they merge, because the App makes the merge.
-- A Manual project gets one high finding it can close only by dismissing it, loosening the mode, or giving sessions a sign-in that can't merge.
-- A managed repo keeps the old workflow until its platform update PR merges.
+- A Manual project gets one high finding it can close only by dismissing it or loosening the mode; the setting can't show whether sessions still hold a sign-in that can merge. A dismissal with a reason counts as accepted for the milestone gate.
+- A managed repo keeps the old workflow until its platform update PR merges, and the setup command writes the old one until its pinned tag moves past this change.
