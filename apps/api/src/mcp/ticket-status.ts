@@ -39,7 +39,13 @@ import {
   shownStageFields,
   isPlatformFix,
 } from "@andy/domain";
-import { countsView, decisionsOf, readWaiting, rolloutView } from "../waiting-counts";
+import {
+  countsView,
+  decisionsOf,
+  handChecksView,
+  readWaiting,
+  rolloutView,
+} from "../waiting-counts";
 import { childrenWithWaits } from "./epic-waits";
 import { summary, type ToolDeps } from "./tool-deps";
 
@@ -271,7 +277,7 @@ function decisionsView({ shown, more }: NeedsYouDecisions) {
   };
 }
 
-/** The inbox in the domain's order (`inboxCards`), one card per ticket. */
+/** The inbox in the domain's order (`inboxCards`), one card per inbox row. */
 export async function listNeedsMe(deps: ToolDeps) {
   // As the inbox does: reading alerts may start due security bumps (AI-518).
   const waiting = await readWaiting(
@@ -301,6 +307,8 @@ export async function listNeedsMe(deps: ToolDeps) {
         group: card.group,
         // AI-1058: a platform rollout's row names each project whose ticket for it needs Andy.
         ...rolloutView(card.rollout),
+        // AI-1511: a project's hand checks are one row that names each step's ticket.
+        ...handChecksView(card.handChecks),
         // AI-444, AI-473: the inbox row's reason and next step for a flagged ticket.
         needsYou: ticket ? await adviceWithLinks(deps, ticket, repos, !!detailed) : null,
         statusLine: detailed ? await lineFor(deps, ticket, tickets, card.questions.length) : null,

@@ -22,6 +22,7 @@ import {
 import { InboxAllClear } from "@/components/inbox/AllClear";
 import { BlockerDetail } from "@/components/inbox/CriticalBlockers";
 import { DoAllDialog, MergeAllButton } from "@/components/inbox/DoAllDialog";
+import { HandChecks } from "@/components/inbox/HandChecks";
 import { OpenAtTop } from "@/components/inbox/OpenAtTop";
 import { InboxBreakdown } from "@/components/inbox/InboxBreakdown";
 import { groupSectionId, InboxDecisions } from "@/components/inbox/InboxDecisions";
@@ -388,6 +389,7 @@ function summary(entry: Entry): string {
       .filter(Boolean)
       .join(" · ");
   }
+  if (entry.card.handChecks) return entry.card.handChecks.line;
   const { questions } = entry.card;
   if (questions.length === 0) {
     // AI-444: a failed task's own reason, the same line the ticket page leads with.
@@ -522,7 +524,8 @@ function whyItem(entry: Entry): { projectId: string; item: WhyYouItem | null } {
 function chatAnchorOfEntry(entry: Entry): { projectId: string; anchor: ChatAnchorRef } | null {
   switch (entry.kind) {
     case "ticket":
-      return entry.card.ticket
+      // AI-1511: a hand checks row is about several tickets, so its chat is the project's.
+      return entry.card.ticket && !entry.card.handChecks
         ? { projectId: entry.card.projectId, anchor: `ticket:${entry.card.ticket.key}` }
         : { projectId: entry.card.projectId, anchor: "project" };
     case "breakdown":
@@ -562,6 +565,8 @@ function DetailBody({ entry, only }: { entry: Entry; only?: boolean | undefined 
     return (
       <InboxBreakdown waiting={entry.waiting} card={entry.card} projectName={entry.projectName} />
     );
+  if (entry.card.handChecks)
+    return <HandChecks handChecks={entry.card.handChecks} projectName={entry.projectName} />;
   return (
     <InboxTicketCard
       card={entry.card}

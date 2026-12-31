@@ -168,6 +168,8 @@ export function entryKey(entry: Entry): string {
   if (entry.kind === "breakdown") return entry.waiting.epicKey;
   // AI-1058: a rollout row is one row for all its projects.
   if (entry.card.rollout) return `${entry.card.rollout.projects.length} projects`;
+  // AI-1511: a hand checks row is one row for its project's steps.
+  if (entry.card.handChecks) return entry.projectName;
   return entry.card.ticket?.key ?? "";
 }
 
@@ -182,5 +184,6 @@ export function entryTitle(entry: Entry): string {
   if (entry.kind === "alert-problem") return entry.problem.headline;
   if (entry.kind === "review") return entry.review.headline;
   if (entry.kind === "breakdown") return entry.waiting.epicTitle;
-  return entry.card.rollout?.title ?? entry.card.ticket?.title ?? "Ticket";
+  const { rollout, handChecks, ticket } = entry.card;
+  return (rollout ?? handChecks ?? ticket)?.title ?? "Ticket";
 }

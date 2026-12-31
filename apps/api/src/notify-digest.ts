@@ -9,11 +9,13 @@ import {
   type EventActor,
   type SystemReviewAlert,
   type SystemReviewSummary,
+  type Ticket,
   type WaitingEpicBreakdown,
   type WaitingMerge,
   type WhatChanged,
 } from "@andy/contracts";
 import {
+  DIGEST_SECTION_MAX,
   inboxCards,
   withoutCovered,
   isHaltingMerge,
@@ -79,6 +81,15 @@ const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
 /** AI-647: a ticket's or epic's link opens the chat drawer on it; nothing sends until Andy does. */
 const CHAT = "?chat=1";
+
+/** A line per hand check (AI-1511), as many as a section names; the rest are counted. */
+function stepLines(tickets: readonly Ticket[]): string[] {
+  const more = tickets.length - DIGEST_SECTION_MAX;
+  return [
+    ...tickets.slice(0, DIGEST_SECTION_MAX).map((t) => `${t.key}: ${t.title}`),
+    ...(more > 0 ? [`and ${more} more`] : []),
+  ];
+}
 
 /**
  * Everything waiting on Andy now, each linked to where he settles it. A source that fails is left
@@ -183,7 +194,7 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
     for (const card of inboxCards(withoutCovered(inbox, blockers)).active) {
       const t = card.ticket;
       if (!t) continue;
-      const { rollout } = card;
+      const { rollout, handChecks } = card;
       items.push({
         kind: "ticket",
         project: key(card.projectId),
@@ -200,6 +211,15 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
               details: rollout.projects.map(
                 (p) => `${key(p.projectId)}${p.ticketKey ? ` ${p.ticketKey}` : ""}: ${p.cause}`,
               ),
+              link: `${appUrl}/all/inbox?item=${encodeURIComponent(card.ticketId)}`,
+            }
+          : {}),
+        // AI-1511: one item for a project's hand checks, a line per step, linked to its inbox row.
+        ...(handChecks
+          ? {
+              label: handChecks.title,
+              line: handChecks.line,
+              details: stepLines(handChecks.tickets),
               link: `${appUrl}/all/inbox?item=${encodeURIComponent(card.ticketId)}`,
             }
           : {}),

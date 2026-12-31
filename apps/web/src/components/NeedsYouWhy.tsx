@@ -151,7 +151,7 @@ export function NeedsYouWhy({ ticket, chat = true }: { ticket: Ticket; chat?: bo
 }
 
 /** The box's Move to Done: forced when Done isn't the ticket's next stage. */
-function doneMove(ticket: Ticket, deploys: boolean) {
+export function doneMove(ticket: Ticket, deploys: boolean) {
   const forward = nextMove(ticket.stage, deploys) === "done";
   return { to: "done" as const, force: !forward, reason: "Moved to Done from the Needs-you box" };
 }

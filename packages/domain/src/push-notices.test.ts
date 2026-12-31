@@ -15,6 +15,7 @@ import {
   type TicketChange,
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { CHECK_LINE } from "./hand-checks";
 import { EmailNotifications, notifyOnNeedsYou } from "./notify-email";
 import { PUSH_GROUP_WINDOW_MS, PUSH_HOURLY_CAP, PUSH_OVERFLOW_PHRASE } from "./notify-push";
 import { NeedsYouNotices, NeedsYouPushes, needsYouPushKind } from "./push-notices";
@@ -425,6 +426,42 @@ describe("NeedsYouNotices", () => {
     await windowEnds();
     expect(sender.sent).toHaveLength(0);
     expect(await queuedEmails()).toBe(0);
+  });
+
+  // AI-1511: a project's hand checks are one inbox row, so the push counts them once.
+  describe("hand checks", () => {
+    const setupChecks = async () => {
+      const s = await setup();
+      const handCheck = async (title: string) => {
+        const t = await s.tracker.createTicket("ai", { title, body: CHECK_LINE }, "system");
+        await s.tracker.updateTicket("ai", t.id, flag("Try it."), "system");
+        const flagged = (await s.tracker.getTicket("ai", t.id))!;
+        await s.notices.ticketNeedsYou(flagged);
+        return flagged;
+      };
+      const title = () => payloadOf(s.sender.sent[0]!).notification.title;
+      return { ...s, handCheck, title };
+    };
+
+    it("GivenThreeHandChecksAndAnotherFlag_WhenTheWindowEnds_ThenThePushCountsTheChecksOnce", async () => {
+      const { flagAs, handCheck, windowEnds, title, queuedEmails } = await setupChecks();
+      for (const name of ["One", "Two", "Three"]) await handCheck(name);
+      await flagAs("agent:r1", "Decide this");
+      await windowEnds();
+      expect(title()).toBe("2 things need you");
+      expect(await queuedEmails()).toBe(0);
+    });
+
+    it("GivenAHandCheckThatBlocksATicketInAnotherProject_WhenTheWindowEnds_ThenItCountsOnItsOwn", async () => {
+      const { tracker, handCheck, windowEnds, title } = await setupChecks();
+      await tracker.createProject({ key: "SHOP", name: "Shop", repos: ["o/s"] });
+      const blocking = await handCheck("One");
+      await handCheck("Two");
+      await handCheck("Three");
+      await tracker.createTicket("shop", { title: "Waits", blockedBy: [blocking.key] }, "andy");
+      await windowEnds();
+      expect(title()).toBe("2 things need you");
+    });
   });
 
   it("GivenFlagsInTwoProjects_WhenTheWindowEnds_ThenOnePushCountsBoth", async () => {

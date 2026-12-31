@@ -64,6 +64,9 @@ type Row = Omit<DecisionRow, "halting">;
 /** When a card was flagged: its reason's time, else its oldest open question's. */
 function flaggedAt(card: InboxCard | undefined): string | null {
   if (!card) return null;
+  // AI-1511: a hand checks row is as old as its oldest step.
+  if (card.handChecks)
+    return card.handChecks.tickets.flatMap((t) => t.needsYouReason?.at ?? []).sort()[0] ?? null;
   const asked = card.questions.map((q) => q.createdAt).sort()[0];
   return card.ticket?.needsYouReason?.at ?? asked ?? null;
 }
@@ -131,8 +134,9 @@ export function inboxDecisionRows(s: DecisionSources): DecisionRow[] {
     row({
       id: c.ticketId,
       group,
-      label: c.ticket?.key ?? "",
-      title: c.ticket?.title ?? "Ticket",
+      // AI-1511: a hand checks row is its project's ("AI: 5 things to try"), not its first ticket's.
+      label: (c.handChecks ? c.ticket?.key.replace(/-\d+$/, "") : c.ticket?.key) ?? "",
+      title: c.handChecks?.title ?? c.ticket?.title ?? "Ticket",
       projectId: c.projectId,
       ticketId: c.ticketId,
       cluster: group === "stale" ? "stale" : cardCluster(c),
