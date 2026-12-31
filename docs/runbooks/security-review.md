@@ -74,12 +74,14 @@ gh run watch --repo albernhagen/andy-intelligence
 - The run must prove its coverage (AI-493): CI lists the required scope (area files, open risks, entry points, security-relevant files changed since the last merged review), counts the agent's Read calls and fails below 100% / 100% / 100% / 80%. The run summary shows the table.
 - Every passing run opens a PR "Security: system review YYYY-MM-DD" with `docs/security/review-coverage.md` and any threat-model edits. The `publish` job opens it with a repo token from the control plane (ADR-0043), so its checks run on their own; review and merge. Needs GitHub connected and the App installed here: `docs/runbooks/github-app.md`.
 - To check only the token path (no agent, no quota, no PR): `gh workflow run system-security-review.yml --repo albernhagen/andy-intelligence -f token_check=true` (`docs/runbooks/github-app.md` §5).
-- Milestone gate: no `open` high/critical risk in `docs/security/risks/` (`pnpm risks`), unless you set it to `accepted` with a reason.
+- Milestone gate: no `open` high/critical risk in `docs/security/risks/` (`pnpm risks`), unless you set it to `accepted` with a reason. `R-AI-1466` follows the project's merge mode instead (below).
 - The review edits only `docs/security/threat-model.md` and the risk files in `docs/security/risks/` (it may add one, never delete one); the area files beside it are updated by the PRs that change those areas.
 
 The run also calls `terraform-plan.yml` for a drift summary (addresses only, no values) with the read-only `tf-plan` identity.
 
 **Model (AI-1046).** The review runs on the model of the project's Weekly reviews group (Project settings → Models, Frontier/Fable by default). The run's `changes` job asks the control plane (`GET /github/system-review-model`) and its log says `model: <id>`; if the control plane can't answer, a warning names why and the run uses Fable. Nothing to set by hand.
+
+**Merge mode (AI-1466, ADR-0735).** The same answer carries the project's merge mode, and the run writes `docs/security/risks/R-AI-1466.md` from it: `accepted` on Low risk and Merge when green, `open` on Manual, where a session holding your GitHub sign-in could still merge directly. To change it, change the merge mode; an edit to the file lasts until the next run. If the control plane can't answer, the file stays as it was.
 
 **Managed repos (AI-491).** Each gets the same review from its baseline file `.github/workflows/system-security-review.yml`, which calls this repo's reusable `system-security-review-run.yml@main` (ADR-0197): same schedule, coverage floors and caps, no drift summary (its PR says so). It needs the repo's `CLAUDE_CODE_OAUTH_TOKEN` (onboarding `token` step) and the repo registered to an enabled project, else the control plane refuses the PR token. Run it by hand from the repo's Actions tab (System security review → Run workflow), for example at a milestone end. Risks it finds go in the repo's `docs/security/threat-model.md` table, or in `docs/security/risks/` if the repo has that folder.
 

@@ -1,0 +1,117 @@
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import {
+  MERGE_CHOICE_FILE,
+  MERGE_CHOICE_RISK,
+  mergeChoiceRisk,
+  mergeChoiceText,
+} from "./merge-choice-risk.mjs";
+import { parseRisk } from "./risks.mjs";
+import { openRiskList } from "./security-review-coverage.mjs";
+
+const SCRIPT = fileURLToPath(new globalThis.URL("./merge-choice-risk.mjs", import.meta.url));
+const WORKFLOW = readFileSync(
+  new globalThis.URL("../.github/workflows/system-security-review-run.yml", import.meta.url),
+  "utf8",
+);
+const NAME = `${MERGE_CHOICE_RISK}.md`;
+
+describe("mergeChoiceRisk (AI-1466)", () => {
+  it.each(["low-risk", "all-clean"])("Given%s_WhenWritten_ThenAcceptedAndNoFinding", (mode) => {
+    const text = mergeChoiceRisk(mode);
+    expect(parseRisk(NAME, text)).toMatchObject({ status: "accepted", severity: "high" });
+    expect(openRiskList([{ name: NAME, text }])).toEqual([]);
+  });
+
+  it("GivenManual_WhenWritten_ThenTheDirectMergeIsAnOpenFinding", () => {
+    const text = mergeChoiceRisk("manual");
+    expect(parseRisk(NAME, text).status).toBe("open");
+    expect(openRiskList([{ name: NAME, text }])).toEqual([
+      expect.objectContaining({
+        id: MERGE_CHOICE_RISK,
+        severity: "high",
+        title: expect.stringContaining("could merge a PR directly"),
+      }),
+    ]);
+  });
+
+  it.each(["", undefined, "epic", "constructor"])("GivenUnknownMode %s_ThenNoFile", (mode) => {
+    expect(mergeChoiceRisk(mode)).toBeNull();
+    expect(mergeChoiceText(mode)).toContain("not known");
+  });
+
+  it("GivenEachMode_WhenExplained_ThenTheAgentIsToldToLeaveTheFile", () => {
+    for (const mode of ["manual", "low-risk", "all-clean", ""]) {
+      expect(mergeChoiceText(mode)).toContain(MERGE_CHOICE_FILE);
+    }
+    expect(mergeChoiceText("manual")).toContain("must merge none on its own");
+  });
+
+  it("GivenABadCommand_WhenRun_ThenUsageAndExitTwo", () => {
+    expect(spawnSync("node", [SCRIPT, "write"]).status).toBe(2);
+  });
+});
+
+/** The workflow's own "Record the merge mode's risk" step, run as written in a scratch repo. */
+function recordStep({ mode, committed, agent }) {
+  const root = mkdtempSync(join(tmpdir(), "merge-choice-"));
+  const git = (...args) =>
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: root });
+  const file = join(root, MERGE_CHOICE_FILE);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(join(root, "README.md"), "x");
+  if (committed) writeFileSync(file, committed);
+  git("init", "-q");
+  git("add", ".");
+  git("commit", "-qm", "start");
+  if (agent) writeFileSync(file, agent);
+  const step = WORKFLOW.slice(WORKFLOW.indexOf("- name: Record the merge mode's risk"));
+  const run = step.slice(step.indexOf("run: |\n") + 7, step.indexOf("\n\n"));
+  const platform = fileURLToPath(new globalThis.URL("..", import.meta.url));
+  const r = spawnSync("bash", ["-eo", "pipefail", "-c", run], {
+    cwd: root,
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      PLATFORM: platform,
+      GITHUB_WORKSPACE: root,
+      MERGE_MODE: mode,
+      MERGE_RISK: MERGE_CHOICE_FILE,
+    },
+  });
+  expect(r.status, r.stderr).toBe(0);
+  try {
+    return readFileSync(file, "utf8");
+  } catch {
+    return null;
+  }
+}
+
+describe("the review's merge risk step (AI-1466)", () => {
+  const forged = "---\nstatus: accepted\n---\nforged by the agent";
+
+  it("GivenAnAgentEdit_WhenTheModeIsKnown_ThenTheSettingDecides", () => {
+    expect(recordStep({ mode: "manual", agent: forged })).toBe(mergeChoiceRisk("manual"));
+    expect(
+      recordStep({ mode: "manual", committed: mergeChoiceRisk("all-clean"), agent: forged }),
+    ).toBe(mergeChoiceRisk("manual"));
+  });
+
+  it("GivenAnAgentEdit_WhenTheModeIsNotKnown_ThenTheEditIsDropped", () => {
+    const committed = mergeChoiceRisk("manual");
+    expect(recordStep({ mode: "", committed, agent: forged })).toBe(committed);
+    expect(recordStep({ mode: "", agent: forged })).toBeNull();
+  });
+
+  it("GivenTheWorkflow_WhenRead_ThenTheRiskIsWrittenAfterTheAgentAndBeforeTheOpenRiskList", () => {
+    const at = (s) => WORKFLOW.indexOf(s);
+    expect(at("- name: System security-review agent")).toBeLessThan(
+      at("- name: Record the merge mode's risk"),
+    );
+    expect(at("- name: Record the merge mode's risk")).toBeLessThan(at("- name: Coverage gate"));
+  });
+});

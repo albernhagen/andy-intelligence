@@ -57,7 +57,18 @@ describe("system review model endpoint (AI-1046)", () => {
       tier: "frontier",
       model: "claude-fable-5-2",
       reason: null,
+      mergeMode: "all-clean",
     });
+  });
+
+  it.each([
+    ["low-risk", "low-risk"],
+    ["manual", "manual"],
+    [null, "manual"],
+  ] as const)("GivenMergeMode%s_WhenTheReviewReads_Then%s", async (saved, answered) => {
+    const { read, tracker, project } = await setup();
+    await tracker.updateProject(project.id, { mergeMode: saved });
+    expect(await (await read(review())).json()).toMatchObject({ mergeMode: answered });
   });
 
   it("GivenTheProjectsWeeklyReviewsOnStrong_WhenTheReviewReads_ThenOpus", async () => {
