@@ -34,6 +34,7 @@
         "@octokit/auth-app",
         "@octokit/core",
         "libsodium-wrappers",
+        "yaml",
       ],
     },
     "apps/web": {
