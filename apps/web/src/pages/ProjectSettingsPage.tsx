@@ -206,13 +206,14 @@ function Section({ id, project }: { id: SectionId; project: Project }) {
       return (
         <Rows label="Automation">
           <AutonomySetting project={project} />
+          {/* AI-1466: who reads a PR before it merges is a choice of its own, never under Advanced. */}
+          <MergeModePicker project={project} />
           <ToleranceSetting project={project} />
           <BuildsSwitch project={project} />
           <AdvancedSwitches>
             <AutoRefineSwitch project={project} />
             <AutoPlanSwitch project={project} />
             <AutoBuildSwitch project={project} />
-            <MergeModePicker project={project} />
             <AutoBumpSwitch project={project} />
             <AutoCatchUpSwitch project={project} />
             <AutopilotSwitch project={project} />
