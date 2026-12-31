@@ -35,6 +35,8 @@ export const REVIEW_ATTEMPTS_PER_COMMIT = 3;
 /** No result after this long: the run is lost. Its jobs' own time limits add up to 35 minutes. */
 export const REVIEW_LOST_AFTER_MS = 45 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
+/** How long the sweep keeps a review whose PR can't be read, before it gives up. */
+const REVIEW_RETRY_FOR_MS = 24 * HOUR_MS;
 
 export interface ReviewDispatchDeps {
   ledger: ReviewDispatchLedger;
@@ -188,7 +190,11 @@ export class ReviewDispatches {
     let restarted = 0;
     for (const d of lost) {
       await this.cancelRun(d);
-      if (await this.restart(projectId, d)) restarted += 1;
+      try {
+        if (await this.restart(projectId, d)) restarted += 1;
+      } catch (err) {
+        log("lost review not started again", d, err);
+      }
     }
     return { lost: lost.length, restarted };
   }
@@ -199,16 +205,24 @@ export class ReviewDispatches {
       await giveUp(`${lost.attempt} runs on this commit ended with no result. Push to try again.`);
       return false;
     }
-    try {
-      const pr = await this.deps.codeHost.getPullRequest(lost.repo, lost.pullNumber);
-      if (pr && !reviewRefusal(pr) && pr.headSha === lost.headSha) {
-        const outcome = await this.start(projectId, lost.repo, pr, lost.attempt + 1);
-        return outcome.startsWith("started");
-      }
-    } catch (err) {
-      log("lost review not started again", lost, err);
+    const pr = await this.deps.codeHost
+      .getPullRequest(lost.repo, lost.pullNumber)
+      .catch((err: unknown) => (log("lost review's PR not read", lost, err), null));
+    // `lost` still has its old status: with the PR unreadable, the next pass takes it again.
+    if (!pr && this.now().getTime() - Date.parse(lost.createdAt) < REVIEW_RETRY_FOR_MS) {
+      const { status, endedAt } = lost;
+      await this.change(projectId, lost.id, (d) => ({ ...d, status, endedAt }));
+      return false;
     }
-    await giveUp("The review run ended with no result.");
+    if (pr && !reviewRefusal(pr) && pr.headSha === lost.headSha) {
+      const outcome = await this.start(projectId, lost.repo, pr, lost.attempt + 1);
+      return outcome.startsWith("started");
+    }
+    await giveUp(
+      lost.runId === null
+        ? "The review run couldn't be started. Push to try again."
+        : "The review run ended with no result. Push to try again.",
+    );
     return false;
   }
 
@@ -373,7 +387,8 @@ function decide(all: ReviewDispatch[], next: ReviewDispatch, now: Date): Update 
       pullKey(d) === pull &&
       d.headSha === next.headSha &&
       d.attempt >= next.attempt &&
-      ["open", "done", "lost"].includes(d.status),
+      // A refused start that couldn't be tried again is `lost` with no run: it never ran.
+      (d.status === "lost" ? d.runId !== null : ["open", "done"].includes(d.status)),
   );
   if (known) return { state: { dispatches: all }, result: { kind: "known" } };
   const older = (d: ReviewDispatch) => d.status === "open" && pullKey(d) === pull;
