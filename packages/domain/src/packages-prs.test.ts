@@ -13,7 +13,7 @@ import { routineChoice, routineContext } from "./autopilot-routine";
 import { DomainError } from "./errors";
 import { adviceLine, needsYouAction, needsYouAdvice } from "./needs-you-reason";
 import { MAX_BUILD_RUNS_PER_TICKET } from "./builds";
-import { PackagesPrs } from "./packages-prs";
+import { PackagesPrs, addsPackageScript, isPackagesBranch } from "./packages-prs";
 import { RunService } from "./runs";
 import { WorkflowExecutor, buildOutput } from "./test-executor";
 import { TicketService } from "./tickets";
@@ -188,6 +188,56 @@ describe("a build that needs packages (AI-1435)", () => {
     expect(comment!.body).not.toContain("Needs you");
   });
 
+  it("GivenAScriptWithThePackage_WhenThePrOpens_ThenItsBranchKeepsItForAndyAndTheTicketSaysSo", async () => {
+    // AI-1455 (ADR-0732): the merge check reads the branch.
+    const { ticket, run } = await started();
+    const content = JSON.stringify({
+      name: "web",
+      scripts: { e2e: "playwright test" },
+      dependencies: { zod: "4.1.2" },
+    });
+    await service.requestPackages(run.id, run.executor!, {
+      ...request,
+      files: [{ path: "package.json", content }, request.files[1]!],
+    });
+    await report(run);
+    const { proposal } = host.packagesProposals[0]!;
+    expect(proposal.branch).toMatch(/^packages\/scripts\/[a-z0-9]+$/);
+    expect(isPackagesBranch(proposal.branch) && addsPackageScript(proposal.branch)).toBe(true);
+    expect(proposal.body).toContain("- Script `e2e` of the root: `playwright test`");
+    expect(proposal.body).toContain("it never merges on its own");
+    expect((await runs.get(run.id))!.packagesRequest!.pullRequest!.scripts).toEqual([
+      { name: "e2e", command: "playwright test", workspace: "." },
+    ]);
+    const comments = (await tracker.listEvents(projectId, ticket.id)).map((e) => e.body ?? "");
+    expect(comments.join()).toContain(
+      "adds the package.json script e2e, so it waits for Andy to merge it",
+    );
+    expect(await now(ticket)).toMatchObject({ stage: "ready", needsAttention: false });
+  });
+
+  it("GivenAScriptThePlatformRefuses_WhenTheBuildReports_ThenTheTicketSaysWhy", async () => {
+    const { ticket, run } = await started();
+    const error = 'package.json already has a script "test", and the platform changes none';
+    await service.requestPackages(run.id, run.executor!, { error });
+    // A hook's name still parses in the result, so the reason isn't lost to a rejected result.
+    const script = { name: "postinstall", command: "x" };
+    const plan = { ...stopped.plan, packages: [{ ...stopped.plan.packages[0]!, script }] };
+    await service.report(run.id, run.executor!, {
+      status: "succeeded",
+      summary: "stopped",
+      output: { ...stopped, plan },
+      tokensIn: 1,
+      tokensOut: 1,
+      costUsd: 0,
+      branch: null,
+      pullRequest: null,
+    });
+    const comments = (await tracker.listEvents(projectId, ticket.id)).map((e) => e.body ?? "");
+    expect(comments.join()).toContain(`The platform couldn't add them: ${error}`);
+    expect((await now(ticket)).needsAttention).toBe(true);
+  });
+
   it("GivenThePrMerged_WhenSettled_ThenTheBuildStartsAgainOnceByItself", async () => {
     const { ticket, owner, pr } = await waiting();
     await packages.settled(await end(owner, "done"), pr.number, "merged");
@@ -306,11 +356,7 @@ describe("a build that needs packages (AI-1435)", () => {
 
   it("GivenFilesThatChangeMoreThanPackages_WhenRequested_ThenNoPrOpensAndTheReasonIsKept", async () => {
     const { run } = await started();
-    const content = JSON.stringify({
-      name: "web",
-      scripts: { postinstall: "x" },
-      dependencies: {},
-    });
+    const content = JSON.stringify({ name: "web", bin: "x", dependencies: {} });
     await service.requestPackages(run.id, run.executor!, {
       ...request,
       files: [{ path: "package.json", content }, request.files[1]!],

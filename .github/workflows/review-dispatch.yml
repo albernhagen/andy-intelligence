@@ -140,6 +140,8 @@ jobs:
           ROLE: ${{ matrix.role }}
           FINDINGS: ${{ steps.review.outcome == 'success' && steps.review.outputs.structured_output || '' }}
           EXECUTION_FILE: ${{ steps.review.outputs.execution_file }}
+          OUTCOME: ${{ steps.review.outcome }}
+          MAX_TURNS: "100" # the agent step's --max-turns
           PACKAGES_FILE: ${{ runner.temp }}/new-packages.json
         run: node scripts/review-dispatch.mjs collect
 

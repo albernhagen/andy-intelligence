@@ -115,6 +115,8 @@ describe("headChecksState (every check on the head, ADR-0116)", () => {
       expect(headChecksState(checks, changed("infra/control-plane/main.tf"))).toBe("passed");
       expect(headChecksState(checks, renamed)).toBe("passed");
       expect(headChecksState(checks, changed("a.ts"))).not.toBe("passed");
+      // AI-1485: a deeper infra/ folder may not be a kept path, so its plan still counts.
+      expect(headChecksState(checks, changed("apps/x/infra/main.tf"))).not.toBe("passed");
       const red = { ...checks, items: [...checks.items, check("failure", "ui-screenshots")] };
       expect(headChecksState(red, changed("infra/x.tf"))).toBe("failed");
     }
@@ -179,9 +181,14 @@ describe("unownedMergeMiss", () => {
       files?: Listing<ChangedPatch> | null;
       checks?: HeadCheck[];
       review?: { headSha: string; comment: string | null };
+      headRef?: string;
     }) =>
       unownedMergeMiss("AI", {
-        listed: open(9, { author: app, authorKind: "app", headRef: "packages/run1" }),
+        listed: open(9, {
+          author: app,
+          authorKind: "app",
+          headRef: over.headRef ?? "packages/run1",
+        }),
         commits: commits(own),
         patches: null,
         files: files("apps/web/package.json", "pnpm-lock.yaml"),
@@ -192,6 +199,13 @@ describe("unownedMergeMiss", () => {
 
     it("GivenBothSecurityChecksPassed_WhenJudged_ThenItMayMergeOnItsOwn", () => {
       expect(judge({})).toBeNull();
+    });
+
+    it("GivenItAlsoAddsAScript_WhenJudged_ThenOnlyAndyMergesIt", () => {
+      // AI-1455 (ADR-0732): every check green, and still his.
+      expect(judge({ headRef: "packages/scripts/run1" })).toMatch(
+        /adds a package.json script is always Andy's merge/,
+      );
     });
 
     it.each([

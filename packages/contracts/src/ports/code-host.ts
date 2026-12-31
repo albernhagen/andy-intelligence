@@ -30,6 +30,17 @@ import type {
 import type { DocsCommit } from "../entities/sections";
 import type { DependencyAlertListing, ImageScanListing } from "./dependency-alerts";
 
+/** AI-1484: the host refused a merge because `tool`'s code scanning alerts block it. */
+export class ScanAlertsError extends Error {
+  constructor(
+    readonly tool: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = "ScanAlertsError";
+  }
+}
+
 /** Pages of 100 PR comments `reviewComment` reads at most (ADR-0028). */
 export const REVIEW_COMMENT_PAGES = 3;
 /** The login review workflows comment as. */
@@ -244,8 +255,9 @@ export interface CodeHost {
   listTree(fullName: string, ref: string): Promise<RepoTree | null>;
   /**
    * Squash-merges with the App's identity, only if the head is still `expectedHeadSha`. Throws
-   * when the host refuses (conflict, branch rules, a moved head). Resolves to the squash
-   * commit's sha, or null when the host didn't report one.
+   * when the host refuses (conflict, branch rules, a moved head): `ScanAlertsError` when code
+   * scanning alerts block it (AI-1484). Resolves to the squash commit's sha, or null when the
+   * host didn't report one.
    */
   mergePullRequest(
     fullName: string,

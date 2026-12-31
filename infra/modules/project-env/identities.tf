@@ -75,6 +75,8 @@ resource "google_service_account" "deployer" {
   account_id   = "${var.service_name}-deploy"
   display_name = "Deployer: ${var.service_name} from main"
   description  = "deploy.yml and release.yml on refs/heads/main of ${var.github_repository} (AI-201)"
+
+  depends_on = [google_project_service.apis]
 }
 
 # workflow_ref is "<owner>/<repo>/.github/workflows/<file>@<ref>": the top-level workflow and the
@@ -142,6 +144,8 @@ resource "google_service_account" "preview_deployer" {
   account_id   = "${var.service_name}-pr-deploy"
   display_name = "Deployer: ${local.preview_name} from PRs"
   description  = "pull_request runs of ${var.github_repository}; ${local.preview_name} only (AI-201)"
+
+  depends_on = [google_project_service.apis]
 }
 
 # ADR-0637: only pull_request jobs in the repo's `preview` environment, so the secrets check
@@ -188,6 +192,8 @@ resource "google_service_account" "preview_check" {
   account_id   = "${var.service_name}-pr-check"
   display_name = "Preview check: invokes ${local.preview_name}"
   description  = "agent-run.yml preview-check job on main of ${var.github_repository}; invoke ${local.preview_name} only (AI-876)"
+
+  depends_on = [google_project_service.apis]
 }
 
 resource "google_service_account_iam_member" "preview_check_wif" {
@@ -212,6 +218,8 @@ resource "google_service_account" "runtime" {
   project      = var.project_id
   account_id   = "${var.service_name}-run"
   display_name = "Runtime: ${var.service_name}"
+
+  depends_on = [google_project_service.apis]
 }
 
 resource "google_project_iam_member" "runtime" {
@@ -228,6 +236,8 @@ resource "google_service_account" "preview_runtime" {
   project      = var.project_id
   account_id   = "${var.service_name}-pr-run"
   display_name = "Runtime: ${local.preview_name} (no data access)"
+
+  depends_on = [google_project_service.apis]
 }
 
 resource "google_project_iam_member" "preview_runtime" {

@@ -1,6 +1,6 @@
 ---
 title: When a new repo's baseline PR merges, the App applies the baseline settings and creates the agent environment
-status: proposed (accepted when merged)
+status: proposed (accepted when merged), amended by 0734 (four Terraform environments)
 date: 2026-12-06
 amends: 0173 (a second trigger, and the `agent` environment added to the write allowlist)
 ---

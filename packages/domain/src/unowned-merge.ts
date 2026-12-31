@@ -14,10 +14,9 @@ import {
 } from "@andy/contracts";
 import { isAutopilotDocsBranch } from "./docs-pr-branch";
 import { isImproveBranch } from "./improve-prs";
-import { isPackagesBranch } from "./packages-prs";
+import { addsPackageScript, isPackagesBranch } from "./packages-prs";
 import { packagesReviewed } from "./packages-review";
 import { isOwnerTicketFor } from "./pr-owner-tickets";
-import { changesInfra } from "./run-gate";
 import { unownedKind } from "./unowned-kind";
 import { isNewer, manifestBumps, versionNumbers } from "./unowned-prs-supersede";
 
@@ -37,7 +36,8 @@ import { isNewer, manifestBumps, versionNumbers } from "./unowned-prs-supersede"
  * A packages PR (`packages/` branch, AI-1435, ADR-0706) merges on its own only as the App opened
  * it: one commit, on package.json files and the lockfile alone, with dependency review and the
  * security review both finished and green rather than skipped or missing, and that review's
- * comment naming every added package as looked up (`packagesMergeMiss`).
+ * comment naming every added package as looked up (`packagesMergeMiss`). One that also adds a
+ * package.json script (AI-1455, ADR-0732) never does: CI may run the command.
  *
  * An Improve PR (`improve/` branch, ADR-0535) never merges on its own, nor does a docs PR Autopilot
  * sent (AI-1415, ADR-0709).
@@ -92,11 +92,14 @@ const PLAN_CHECKS = new Set([PLAN_APPROVAL_ENVIRONMENT, "plan"]);
 /**
  * AI-1451 (ADR-0720): a PR that changes `infra/` without its plan checks. They wait for Andy or are
  * refused until he approves, which must not keep the PR from him; he reads the plan on the run.
- * `infra/` is a kept path in every merge mode, so such a PR still never merges on its own.
+ * The top-level `infra/` is a kept path in every merge mode, so such a PR still never merges on its
+ * own. Only that folder, not `changesInfra`'s any depth (AI-1485): a deeper one isn't sure to be kept.
  */
 function withoutPlanChecks(checks: HeadCheck[], files: readonly ChangedFile[]): HeadCheck[] {
   const paths = files.flatMap((f) => (f.previousPath ? [f.path, f.previousPath] : [f.path]));
-  return changesInfra(paths) ? checks.filter((c) => !PLAN_CHECKS.has(c.name)) : checks;
+  return paths.some((p) => p.startsWith("infra/"))
+    ? checks.filter((c) => !PLAN_CHECKS.has(c.name))
+    : checks;
 }
 
 /**
@@ -169,6 +172,9 @@ function andysBranch(headRef: string): string | null {
   if (isImproveBranch(headRef)) return "an Improve PR is always Andy's merge";
   // AI-1415 (ADR-0709): agent text nobody read before Autopilot sent it, in docs agents trust.
   if (isAutopilotDocsBranch(headRef)) return "a docs PR Autopilot sent is always Andy's merge";
+  // AI-1455 (ADR-0732): a command an agent wrote, which CI may run once it is on main.
+  if (addsPackageScript(headRef))
+    return "a packages PR that adds a package.json script is always Andy's merge";
   return null;
 }
 

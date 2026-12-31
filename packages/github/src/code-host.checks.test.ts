@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { newAlertsIn } from "./code-host/checks";
 import { fakeGitHub, host, installed, json } from "./code-host.fixtures";
 
 describe("GitHubCodeHost", () => {
@@ -477,9 +478,84 @@ describe("GitHubCodeHost", () => {
       expect(await host(fetch).listRequiredChecks("albernhagen/andy-intelligence", "main")).toEqual(
         [
           { name: "check", sourceId: null },
-          { name: "CodeQL", sourceId: null, codeScanning: true },
+          {
+            name: "CodeQL",
+            sourceId: null,
+            codeScanning: true,
+            blocksOn: { security: "high_or_higher", other: "errors" },
+          },
         ],
       );
     });
+
+    it("GivenAThresholdThisCodeDoesNotKnow_WhenRequiredChecksRead_ThenTheToolStillCounts", async () => {
+      const tool = {
+        tool: "CodeQL",
+        security_alerts_threshold: "something_new",
+        alerts_threshold: "errors",
+      };
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/rules/branches/main`]: () =>
+          json(200, [{ type: "code_scanning", parameters: { code_scanning_tools: [tool] } }]),
+      });
+      expect(await host(fetch).listRequiredChecks("albernhagen/andy-intelligence", "main")).toEqual(
+        [{ name: "CodeQL", sourceId: null, codeScanning: true }],
+      );
+    });
+
+    it("GivenAPassedCodeqlRunWithNewAlerts_WhenRead_ThenItsAlertsAndTheirPlacesReturn", async () => {
+      // AI-1484: MEDI PR 700's run: conclusion success, two medium alerts in its title.
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/commits/abc/check-runs`]: () =>
+          json(200, {
+            total_count: 1,
+            check_runs: [
+              {
+                id: 7,
+                name: "CodeQL",
+                status: "completed",
+                conclusion: "success",
+                app: { id: 57789 },
+                output: {
+                  title: "2 new alerts including 2 medium severity security vulnerabilities",
+                },
+              },
+            ],
+          }),
+        [`GET ${R}/check-runs/7/annotations`]: () =>
+          json(200, [
+            { path: "apps/web/a.tsx", start_line: 12, title: "Log injection", message: "Bad log." },
+          ]),
+      });
+      const repo = "albernhagen/andy-intelligence";
+      expect((await host(fetch).listHeadChecks(repo, "abc")).items).toEqual([
+        {
+          name: "CodeQL",
+          status: "completed",
+          conclusion: "success",
+          sourceId: "57789",
+          id: 7,
+          newAlerts: { total: 2, severities: ["medium"] },
+        },
+      ]);
+      expect(await host(fetch).checkAnnotations(repo, 7)).toEqual([
+        { title: "Log injection", message: "Bad log.", path: "apps/web/a.tsx", line: 12 },
+      ]);
+    });
+
+    it.each([
+      ["1 new alert including 1 high severity security vulnerability", 1, ["high"]],
+      ["5 new alerts including 2 errors", 5, ["error"]],
+      ["3 new alerts", 3, []],
+    ])("GivenTheTitle_%s_WhenParsed_ThenItsCountAndSeverities", (title, total, severities) => {
+      expect(newAlertsIn(title)).toEqual({ total, severities });
+    });
+
+    it.each(["No new alerts in code changed by this pull request", "0 new alerts", "", null])(
+      "GivenTheTitle_%s_WhenParsed_ThenNoAlerts",
+      (title) => expect(newAlertsIn(title)).toBeUndefined(),
+    );
   });
 });

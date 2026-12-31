@@ -829,6 +829,19 @@ jobs:
           GOMODCACHE: /tmp/go-mod
         run: WORKSPACE="$GITHUB_WORKSPACE" node "$RUNNER_TEMP/platform/scripts/executor-go.mjs" download
 
+      # AI-1469 (ADR-0738): a browser for the repo's own browser tests, only when its lockfile has
+      # @playwright/test. The sandbox can't download one, so the platform's script installs the
+      # matching Chromium here, outside the sandbox: its own copy of Playwright from npm at the
+      # lockfile's exact version (a sync or fix gets here only with the default branch's lockfile),
+      # install scripts off, no credential in this step. /tmp/agent-browser ends up root's: the agent
+      # can read it, not change it. A failed install only warns: CI still runs the browser tests.
+      - name: Install the browser (build)
+        id: browser
+        if: steps.mode.outputs.sandboxed == 'true' && hashFiles('pnpm-lock.yaml') != ''
+        continue-on-error: true
+        timeout-minutes: 8
+        run: WORKSPACE="$GITHUB_WORKSPACE" node "$RUNNER_TEMP/platform/scripts/executor-browser.mjs"
+
       # Design review (AI-589): the default branch's latest screen renders, which the UI check
       # caches on each push to it (`ui-screens-<sha>`, AI-509), into `screenshot-base/` for the
       # agent to Read. The control plane dispatches agent-run.yml on the default branch, so
@@ -983,6 +996,9 @@ jobs:
           GOTOOLCHAIN: ${{ steps.go.outputs.found == 'true' && 'local' || '' }}
           GOENV: ${{ steps.go.outputs.found == 'true' && 'off' || '' }}
           GOTELEMETRY: ${{ steps.go.outputs.found == 'true' && 'off' || '' }}
+          # AI-1469: the installed browser, and the font settings the sandbox hides with /etc.
+          PLAYWRIGHT_BROWSERS_PATH: ${{ steps.browser.outputs.found == 'true' && '/tmp/agent-browser/browsers' || '' }}
+          FONTCONFIG_FILE: ${{ steps.browser.outputs.found == 'true' && '/tmp/agent-browser/fonts/fonts.conf' || '/etc/fonts/fonts.conf' }}
         with:
           claude_code_oauth_token: ${{ inputs.credential == 'subscription' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
           anthropic_api_key: ${{ inputs.credential == 'api_key' && secrets.ANTHROPIC_API_KEY || '' }}
@@ -1283,6 +1299,9 @@ jobs:
           GOTOOLCHAIN: ${{ steps.go.outputs.found == 'true' && 'local' || '' }}
           GOENV: ${{ steps.go.outputs.found == 'true' && 'off' || '' }}
           GOTELEMETRY: ${{ steps.go.outputs.found == 'true' && 'off' || '' }}
+          # AI-1469: the installed browser, and the font settings the sandbox hides with /etc.
+          PLAYWRIGHT_BROWSERS_PATH: ${{ steps.browser.outputs.found == 'true' && '/tmp/agent-browser/browsers' || '' }}
+          FONTCONFIG_FILE: ${{ steps.browser.outputs.found == 'true' && '/tmp/agent-browser/fonts/fonts.conf' || '/etc/fonts/fonts.conf' }}
           # The checks take minutes; Bash's default 2-minute timeout would cut them off.
           BASH_DEFAULT_TIMEOUT_MS: "1500000"
           BASH_MAX_TIMEOUT_MS: "1500000"

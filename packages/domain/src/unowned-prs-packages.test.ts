@@ -135,6 +135,25 @@ describe("a packages PR a build waits on (AI-1435)", () => {
     expect(settled).not.toHaveBeenCalled();
   });
 
+  it("GivenItAddsAScriptAndItsChecksPassed_WhenSwept_ThenAndyIsAskedToMergeItAtOnce", async () => {
+    // AI-1455 (ADR-0732): the merge queue never takes it, and a build waits on it.
+    const green = [check("ci", "success", ago(60_000))];
+    list(pr({ headRef: "packages/scripts/run1" }), green);
+    expect((await sweeper.sweep(project)).flagged).toEqual([50]);
+    const note = ((await tickets())[0]!.needsYouReason as { note: string }).note;
+    expect(note).toContain("adds a script to package.json");
+    expect(recommendationOf(note)).toBe("review_merge");
+    expect((await sweeper.sweep(project)).flagged).toEqual([]);
+  });
+
+  it.each([
+    ["it adds no script", "packages/run1", "success"],
+    ["its checks still run", "packages/scripts/run1", null],
+  ] as const)("GivenAYoungPr, %s_WhenSwept_ThenAndyIsNotAsked", async (_what, headRef, ci) => {
+    list(pr({ headRef }), [check("ci", ci, ci && ago(60_000))]);
+    expect((await sweeper.sweep(project)).flagged).toEqual([]);
+  });
+
   it.each([
     ["merged", "merged"],
     ["closed", "closed"],

@@ -34,8 +34,8 @@ import {
 } from "@andy/domain";
 import { FixedWindowLimiter } from "./mcp/rate-limit";
 import { baselineHold, withReleaseCheck, type Asker, type ReleaseMatcher } from "./merge-baseline";
-import { deferralOf } from "./merge-deferral";
-import type { MergePrResult } from "./merge-result";
+import { headMarksOf, type RefusedMerge } from "./merge-deferral";
+import { STILL_RESOLVING, type MergePrResult } from "./merge-result";
 import { judgedTicketOf, mergeRecord, modeOf, recordedTicketOf } from "./merge-record";
 import {
   UNOWNED_CONFLICT,
@@ -99,10 +99,6 @@ export interface ConflictResolver {
   conflictTaskRunning(project: Project, ticket: Ticket, pr: PullRequest): Promise<boolean>;
 }
 
-/** AI-853: the drop note's addition while the PR's update-from-main task still runs. */
-const STILL_RESOLVING =
-  "an update-from-main task is still resolving its conflict, and if it stops the ticket moves to Needs you with the conflicting files";
-
 /** How a merge was asked for. */
 export interface MergeOptions {
   /** AI-388: Andy's click in the web app; set only by the owner route, never over MCP. */
@@ -146,6 +142,8 @@ export class PullRequestMerger {
   private runs: Pick<RunStore, "get"> | null = null;
   /** AI-1432: says on an update PR whether it matches the release; set once at startup. */
   releases: ReleaseMatcher | null = null;
+  /** AI-1484: sends a refused merge's code scanning alerts to a fix task; set once at startup. */
+  refused: RefusedMerge = () => Promise.resolve("");
 
   constructor(
     private readonly tracker: WorkTracker,
@@ -448,18 +446,18 @@ export class PullRequestMerger {
   private async evaluate(project: Project, repo: string, pr: PullRequest, by: Asker = null) {
     const host = this.host!;
     const { named, ticket } = await judgedTicketOf(this.tracker, project, pr);
-    const [files, required, checks, baseSha, deferral] = await Promise.all([
+    const [files, required, checks, baseSha, marks] = await Promise.all([
       host.listChangedFiles(repo, pr.number),
       host.listRequiredChecks(repo, pr.baseRef),
       host.listHeadChecks(repo, pr.headSha),
       host.branchSha(repo, pr.baseRef),
-      deferralOf(this.runs, this.tracker, project, pr),
+      headMarksOf(this.runs, this.tracker, project, pr),
     ]);
     const gateReasons: GateReason[] = [
       ...(pr.draft ? (["draft"] as const) : []),
       ...(pr.intoDefaultBranch ? [] : (["not_default_branch"] as const)),
       // AI-1235: the gate's rule, so the Merge button and the gate agree on a deferred review.
-      ...assessChecks(required, checks, this.now(), { deferral, headSha: pr.headSha }).reasons,
+      ...assessChecks(required, checks, this.now(), marks).reasons,
     ];
     const fork = pr.fromFork ? ["from_fork"] : [];
     // AI-978 (ADR-0372): a ticketless baseline update PR the App alone wrote; null otherwise.
@@ -488,7 +486,7 @@ export class PullRequestMerger {
           this.findings,
           project.id,
           repo,
-          { ...pr, deferred: deferral?.headSha === pr.headSha && deferral.tickets.length > 0 },
+          { ...pr, deferred: marks.deferred },
           "merge-pr",
         ),
         readyForReview: subject?.stage === "ready_for_review" || baseline !== null,
@@ -640,11 +638,12 @@ export class PullRequestMerger {
       // `record` never throws, so only a refused merge lands here: it spends no daily-cap slot.
       if (isAuto(entry) && owned) this.unownedCap.release(project.id);
       const mergeError = errorText(err);
+      const sent = await this.refused(err, project, repo, pr);
       log("ERROR", "merge_pr merge refused", { ...base, error: mergeError });
       await this.record(
         ticket,
         actor,
-        `merge_pr didn't merge PR #${pr.number} at ${headSha.slice(0, 12)} (asked by ${actor}, merge mode ${mode}, verdict merge): the host refused: ${mergeError}`,
+        `merge_pr didn't merge PR #${pr.number} at ${headSha.slice(0, 12)} (asked by ${actor}, merge mode ${mode}, verdict merge): the host refused: ${mergeError}${sent}`,
       );
       return { merged: false, error: mergeError };
     }

@@ -1,6 +1,6 @@
 ---
 title: Managed projects apply Terraform from GitHub after merge
-status: proposed (AI-1370; accepted when Andy merges its PR)
+status: proposed (AI-1370; accepted when Andy merges its PR), amended by 0734 (the App creates `apply` and `apply-approval`)
 date: 2026-12-30
 amends: 0011 (Andy applies every root), for managed `cloud-run` projects
 ---

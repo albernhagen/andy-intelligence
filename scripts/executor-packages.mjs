@@ -3,8 +3,9 @@
 // never the project's. It runs in the executor's `packages` job, which holds no model credential,
 // no OIDC token and no write token. The names are an agent's words: they are checked here again.
 // pnpm then picks each version (the newest at least 7 days old) with package scripts and pnpmfile
-// hooks off, so no package or project code runs. The control plane checks the files once more
-// before it opens the pull request (packages/domain/src/packages-check.ts).
+// hooks off, so no package or project code runs. A package.json script the build named with a
+// package (AI-1455, ADR-0732) is then written into the file as text, never run. The control plane
+// checks the files once more before it opens the pull request (packages/domain/src/packages-check.ts).
 //
 // Usage: executor-packages.mjs names | add
 //   names: env REPORT (the agent's report JSON). Prints the packages to resolve as JSON, `[]` when
@@ -31,12 +32,55 @@ const PNPM_TIMEOUT_MS = 180_000;
 const NAME = /^(@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
 const WORKSPACE = /^(\.|[A-Za-z0-9_@][A-Za-z0-9._@-]*(\/[A-Za-z0-9_@][A-Za-z0-9._@-]*)*)$/;
 const EXACT = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
+const SCRIPT_NAME = /^[A-Za-z][A-Za-z0-9:._-]*$/;
+/** One line of printable ASCII, no backtick: `PackageScriptCommand` in the contracts. */
+const SCRIPT_COMMAND = /^[!-_a-~]([ -_a-~]*[!-_a-~])?$/;
+/** Same list as `INSTALL_HOOKS` in the contracts. */
+export const INSTALL_HOOKS = [
+  "pnpm:devPreinstall",
+  "preinstall",
+  "install",
+  "postinstall",
+  "preprepare",
+  "prepare",
+  "postprepare",
+  "prepublish",
+  "prepublishOnly",
+  "prepack",
+  "postpack",
+  "publish",
+  "postpublish",
+  "preuninstall",
+  "uninstall",
+  "postuninstall",
+  "dependencies",
+];
 const DEPENDENCY_LISTS = [
   "dependencies",
   "devDependencies",
   "optionalDependencies",
   "peerDependencies",
 ];
+
+/** The script a build named with package `pkg`, checked; null when it named none. */
+function parseScript(script, pkg) {
+  if (script === undefined || script === null) return null;
+  const { name, command } = script;
+  if (typeof name !== "string" || name.length > 60 || !SCRIPT_NAME.test(name)) {
+    throw new Error(`"${String(name).slice(0, 80)}" (for ${pkg}) isn't a package.json script name`);
+  }
+  if (INSTALL_HOOKS.includes(name)) {
+    throw new Error(
+      `the build asked for the package.json script "${name}", an install hook: it would run by itself, so the platform never adds one`,
+    );
+  }
+  if (typeof command !== "string" || command.length > 300 || !SCRIPT_COMMAND.test(command)) {
+    throw new Error(
+      `the command of the package.json script "${name}" isn't one line of plain text of at most 300 characters, without backticks`,
+    );
+  }
+  return { name, command };
+}
 
 /** The packages, checked (untrusted until now); throws with the reason. */
 export function parsePackages(json) {
@@ -51,6 +95,7 @@ export function parsePackages(json) {
     throw new Error(`${list.length} packages; the cap is ${MAX_PACKAGES} per build`);
   }
   const seen = new Set();
+  const scripts = new Set();
   return list.map((p) => {
     const { name, kind, workspace } = p ?? {};
     if (typeof name !== "string" || name.length > 214 || !NAME.test(name)) {
@@ -69,14 +114,21 @@ export function parsePackages(json) {
     }
     if (seen.has(name)) throw new Error(`${name} is named twice`);
     seen.add(name);
-    return { name, kind, workspace };
+    const script = parseScript(p.script, name);
+    if (!script) return { name, kind, workspace };
+    const at = `${workspace}\0${script.name}`;
+    if (scripts.has(at)) {
+      throw new Error(`the package.json script "${script.name}" is named with two packages`);
+    }
+    scripts.add(at);
+    return { name, kind, workspace, script };
   });
 }
 
 /**
- * The packages a finished build stopped for: each name in `neededPackages`, with the kind and
- * workspace its plan gives. A name its plan doesn't describe is kept without them, so `add`
- * refuses it with a reason the ticket shows. Empty for every other report.
+ * The packages a finished build stopped for: each name in `neededPackages`, with the kind,
+ * workspace and script its plan gives. A name its plan doesn't describe is kept without them, so
+ * `add` refuses it with a reason the ticket shows. Empty for every other report.
  */
 export function neededPackages(reportJson) {
   let report;
@@ -92,7 +144,10 @@ export function neededPackages(reportJson) {
   return needed.slice(0, MAX_PACKAGES + 1).map((name) => {
     const plan = planned.find((p) => p?.name === name);
     const cut = (v) => String(v ?? "").slice(0, 301);
-    return { name: cut(name), kind: cut(plan?.kind), workspace: cut(plan?.workspace) };
+    const script = plan?.script
+      ? { script: { name: cut(plan.script.name), command: cut(plan.script.command) } }
+      : {};
+    return { name: cut(name), kind: cut(plan?.kind), workspace: cut(plan?.workspace), ...script };
   });
 }
 
@@ -178,17 +233,70 @@ function checkWorkspaceDir(root, rel) {
 const readManifest = (root, workspace) =>
   JSON.parse(readFileSync(join(root, manifestOf(workspace)), "utf8"));
 
-/** The packages their workspace doesn't list yet; throws when there are none left to add. */
+/**
+ * The packages their workspace doesn't list yet; throws when there are none left to add, or when a
+ * listed one's script is missing.
+ */
 export function missingPackages(root, packages) {
   const missing = packages.filter((p) => {
     const manifest = readManifest(root, p.workspace);
     return !DEPENDENCY_LISTS.some((list) => Object.hasOwn(manifest[list] ?? {}, p.name));
   });
+  checkListedPackages(root, packages, missing);
   if (missing.length === 0) {
     const names = packages.map((p) => p.name).join(", ");
     throw new Error(`the default branch already has ${names}; start the build again`);
   }
   return missing;
+}
+
+/**
+ * Throws when a package the repo already lists comes with a script it lacks. The platform adds a
+ * script only with a new package, and a restarted build would ask for the same one again.
+ */
+function checkListedPackages(root, named, missing) {
+  for (const p of named) {
+    if (!p.script || missing.includes(p)) continue;
+    if (Object.hasOwn(readManifest(root, p.workspace).scripts ?? {}, p.script.name)) continue;
+    throw new Error(
+      `the default branch already has ${p.name} but no script "${p.script.name}", and the platform adds a script only with a new package: add the script to ${manifestOf(p.workspace)} by hand, then start the build again`,
+    );
+  }
+}
+
+/**
+ * Throws when a named script can't go into its workspace's package.json: the name is taken, or it
+ * is the `pre` or `post` of a script there, which would run it by itself.
+ */
+function checkNewScripts(root, packages) {
+  const scripted = packages.filter((p) => p.script);
+  for (const { workspace, script } of scripted) {
+    const file = manifestOf(workspace);
+    const existing = readManifest(root, workspace).scripts ?? {};
+    if (Object.hasOwn(existing, script.name)) {
+      throw new Error(
+        `${file} already has a script "${script.name}", and the platform changes none`,
+      );
+    }
+    const added = scripted.filter((p) => p.workspace === workspace).map((p) => p.script.name);
+    const other = /^(?:pre|post)(.+)$/.exec(script.name)?.[1];
+    if (other && (Object.hasOwn(existing, other) || added.includes(other))) {
+      throw new Error(`the script "${script.name}" would run by itself with "${other}" of ${file}`);
+    }
+  }
+}
+
+/** Writes the named scripts into their package.json as text, in the file's own indentation. */
+function writeScripts(root, packages) {
+  for (const { workspace, script } of packages) {
+    if (!script) continue;
+    const path = join(root, manifestOf(workspace));
+    const text = readFileSync(path, "utf8");
+    const manifest = JSON.parse(text);
+    manifest.scripts = { ...manifest.scripts, [script.name]: script.command };
+    const indent = /^([ \t]+)"/m.exec(text)?.[1] ?? "";
+    writeFileSync(path, JSON.stringify(manifest, null, indent) + (text.endsWith("\n") ? "\n" : ""));
+  }
 }
 
 /** Repo-relative paths git reports as changed or new, sorted. */
@@ -286,7 +394,10 @@ function checkLockfileSources(root) {
   }
 }
 
-/** Adds the packages in `workspace` and returns the changed files with the commit they sit on. */
+/**
+ * Adds the packages, and the scripts named with them, in `workspace`; returns the changed files
+ * with the commit they sit on.
+ */
 export function add({ packagesJson, workspace, run = runPnpm, pnpmVersion }) {
   const named = parsePackages(packagesJson);
   if (!existsSync(join(workspace, LOCKFILE))) {
@@ -294,6 +405,7 @@ export function add({ packagesJson, workspace, run = runPnpm, pnpmVersion }) {
   }
   for (const dir of new Set(named.map((p) => p.workspace))) checkWorkspaceDir(workspace, dir);
   const packages = missingPackages(workspace, named);
+  checkNewScripts(workspace, packages);
   // No credential exists in this job; the env is still kept to what pnpm needs.
   const env = { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", CI: "true" };
   checkPnpmVersion(
@@ -306,6 +418,8 @@ export function add({ packagesJson, workspace, run = runPnpm, pnpmVersion }) {
     process.stdout.write(`pnpm add ${args.slice(args.indexOf("--") + 1).join(" ")}\n`);
     run(args, { cwd: workspace, env });
   }
+  // After the last pnpm command: only git reads follow, so nothing here can run a script.
+  writeScripts(workspace, packages);
   const expected = expectedFiles(packages);
   const changed = changedFiles(workspace);
   const extra = changed.filter((f) => !expected.includes(f));
