@@ -76,7 +76,9 @@ export abstract class RunReports extends RunWatchdog {
     // The outcome is applied before the run is closed: the write is idempotent per run, so a
     // report replayed after a crash here finishes the job instead of duplicating it.
     if (run.step === "refine" && status === "succeeded") {
-      const refined = await this.refineGate().apply(run, result.output);
+      const refined = await this.refineGate().apply(run, result.output, {
+        searched: result.webSearches?.calls.some((c) => !c.refused) ?? false,
+      });
       if ("error" in refined) {
         status = "failed";
         error = refined.error;
@@ -284,6 +286,8 @@ export abstract class RunReports extends RunWatchdog {
           quotaDelta: result.quotaDelta ?? null,
           // AI-1195 (ADR-0530): where the checkout started, so the task can become an eval case.
           ...(result.startSha ? { startSha: result.startSha } : {}),
+          // AI-1472: what a task with web search searched for; null: no log came back.
+          ...(run.webSearchCap ? { webSearches: result.webSearches ?? null } : {}),
           // AI-1256 (ADR-0606): the grades of the scorers the task was given, read leniently.
           scorerGrades: scorerGradesOf(run, result.scorerGrades),
           ...(built

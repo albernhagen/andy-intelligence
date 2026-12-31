@@ -155,6 +155,30 @@
       },
       "required": ["reads"]
     },
+    "webFindings": {
+      "type": "array",
+      "maxItems": 10,
+      "description": "Facts from your web searches that the build needs, each with the page it came from; the build is offline and gets them as data. Empty when you made no search or none settled anything.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "claim": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "description": "One fact, with its version or date when it has one."
+          },
+          "url": {
+            "type": "string",
+            "maxLength": 500,
+            "pattern": "^https://",
+            "description": "The page, exactly as the search returned it."
+          }
+        },
+        "required": ["claim", "url"]
+      }
+    },
     "outcome": {
       "type": "string",
       "enum": ["ready", "send_back", "split"],
@@ -354,6 +378,7 @@
     "postDeployCriteria",
     "epicOutcome",
     "liveCheck",
+    "webFindings",
     "outcome",
     "reason",
     "children",
