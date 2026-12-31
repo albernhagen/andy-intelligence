@@ -19,7 +19,7 @@ import { fileHandOffs } from "./hand-offs";
 import { stopCancelledTask } from "./hand-cancel";
 import { needsYouReasonOf } from "../needs-you-reason";
 import { classifyFailure } from "../failure-cause";
-import { fixAgainComment, noPushOf } from "../fix-no-push";
+import { fixAgainComment } from "../fix-no-push";
 import { fixingSyncComment } from "./second-route";
 import { neededNames, packagesWaitComment } from "../packages-prs";
 import { isPlatformStop, platformStopComment, retriesOnItsOwn } from "../platform-stops";
@@ -259,7 +259,8 @@ export abstract class RunReports extends RunRunnerWaits {
     // AI-1391 (ADR-0708): why a fix pushed nothing: no change, or the publish step's reason.
     if (fixed) {
       const { executorError } = result;
-      const noPush = noPushOf({ record: fixed, executorError, error, summary, failure });
+      const end = { record: fixed, executorError, error, summary, failure };
+      const noPush = await this.noPushFor(run, end, blockers.length > 0);
       if (noPush) fixed = { ...fixed, noPush };
     }
     const usage = result.usage ?? null;

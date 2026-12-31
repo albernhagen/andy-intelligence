@@ -224,17 +224,19 @@ export class CodeHostBase {
             Object.entries(granted).filter(([name]) => !SETTINGS_PERMISSIONS.includes(name)),
           )
         : undefined;
-    const { token } = (await this.octokit.auth({
+    const { token, expiresAt } = (await this.octokit.auth({
       type: "installation",
       installationId,
       ...(permissions ? { permissions } : {}),
     })) as {
       token: string;
+      expiresAt: string;
     };
     const client = new Octokit({ auth: token, request: this.request });
     client.hook.after("request", (res) => this.watchQuota(installationId, res.headers));
     // AI-917: refused here while the limit is used up; GETs asked with their ETag; counted.
-    watchCalls(client, installationId, this.calls);
+    // AI-1513: the expiry time tells one token from the next without keeping the token.
+    watchCalls(client, installationId, this.calls, expiresAt);
     return client;
   }
 

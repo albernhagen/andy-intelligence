@@ -10,6 +10,7 @@ import {
   type TaskEvalCase,
   type Ticket,
 } from "@andy/contracts";
+import { asFixTicket } from "../builds";
 import { modelIdFor } from "../model-catalog";
 import { PROVIDER_BILLING } from "../provider-billing";
 import { evalTicket } from "../task-eval-runs";
@@ -349,8 +350,9 @@ export abstract class RunStarts extends RunTicketChecks {
     if (!repo) throw new DomainError("invalid_repo", `project ${project.key} has no repo`);
     const ticket = evalTicket(c, project, this.now());
     // AI-1136: a review case runs on the live review workflows' model, unless compared.
+    // AI-1507: a fix case runs as a PR's first fix task does.
     const chosen = await this.evalRoute(
-      ticket,
+      c.step === "fix" ? asFixTicket(ticket, false) : ticket,
       c.step,
       route ?? (c.step === "review" ? { ...REVIEW_EVAL_ROUTE } : null),
     );
@@ -621,7 +623,7 @@ export abstract class RunStarts extends RunTicketChecks {
     if (everywhere.length >= cap) {
       throw new DomainError("run_limit", "the cap on agent tasks across all projects is reached");
     }
-    const build = await this.routeFor(await this.withEpic(ticket), "fix");
+    const build = await this.fixRoute(ticket, target);
     const checks = [
       ...failures.slice(0, FIX_LIMITS.checks).map((f) => f.name),
       ...reviews.slice(0, FIX_LIMITS.reviews).map((r) => r.name),
