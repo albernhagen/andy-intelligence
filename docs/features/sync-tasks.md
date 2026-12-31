@@ -10,6 +10,8 @@ When `main` moves, open agent PRs lacking it merge `main` (conflicts keep both s
 
 **Platform stop (AI-1394, ADR-0674):** checks that failed only because the executor's own check run broke (not the project's checks) start no second-route fix and flag nothing; the head's one retry runs as soon as another fix or update in the project pushes, or after 6 hours, instead of after 24.
 
+**Workflow files from main (AI-1496):** a merge that brings in `.github/workflows/` changes is pushed with the GitHub App's workflows permission. If the App's installation hasn't accepted it, nothing is pushed and the flag says where to accept it.
+
 **Daily cap reset (AI-866, AI-1460):** a PR at the cap waits with no flag; the `sync_cap` flag comes only when it also used the cap up in the 24 hours before, and never while an update still runs. Once the 24 hours pass, the next dispatch tick or the hourly open PR pass starts the update from main again, and any flag clears with a timeline note.
 
 **Start an update from main (AI-658):** to go sooner, the `sync_cap` box's button (MCP: `build` with `updateFromMain: true`) starts one more update from main on the PR now. Andy's own start is outside the 3-a-day cap (ADR-0191). It is refused when an agent task is already running on the ticket, when the ticket isn't flagged `sync_cap`, or when its PR isn't open. The cap flag clears on start.

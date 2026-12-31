@@ -397,6 +397,20 @@ describe("a fix task that pushed nothing", () => {
     expect((await ticket()).needsYouReason).toMatchObject({ kind: "system", cause: "fix_cap" });
   });
 
+  it("GivenTheAppLacksWorkflowsWrite_WhenTheFixIsRefused_ThenNoSecondFixStartsAndAndyIsAsked", async () => {
+    const first = await firstFix({
+      status: "failed",
+      output: output("fixed"),
+      executorError: publishFailed(
+        "the fix changes a workflow file, and the GitHub App hasn't accepted workflows write on this repo",
+      ),
+    });
+
+    expect(first.failure).toMatchObject({ cause: "result_rejected", platform: false });
+    expect(await fixes()).toHaveLength(1);
+    expect((await ticket()).needsAttention).toBe(true);
+  });
+
   it("GivenTheAgentHitItsUsageLimit_WhenReported_ThenAndyIsAskedAndNoOtherTryIsClaimed", async () => {
     const first = await firstFix({ status: "failed", summary: "Claude usage limit reached" });
 

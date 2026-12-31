@@ -12,10 +12,16 @@ import {
   SYNC_BRANCH,
   applyChange,
   pushRef,
-  repoToken,
+  pushToken,
   unresolvedFiles,
 } from "./executor-publish-git.mjs";
-import { checkChange, parseRaw, protectedGlobs, toolingFiles } from "./executor-publish-paths.mjs";
+import {
+  checkChange,
+  parseRaw,
+  protectedGlobs,
+  toolingFiles,
+  workflowChanges,
+} from "./executor-publish-paths.mjs";
 
 /**
  * A sync run's publish (AI-72, ADR-0083). In the project checkout at the PR head (with history),
@@ -23,6 +29,8 @@ import { checkChange, parseRaw, protectedGlobs, toolingFiles } from "./executor-
  * agent started from (MERGE_TREE), applies the agent's patch (its conflict resolutions and fixes
  * only) with the same path checks as a build, refuses leftover conflict markers, commits the merge
  * with both parents and pushes it as a fast forward of the PR branch. Never rebases or forces.
+ * A merge that brings in workflow files from the default branch is pushed with workflows write
+ * (AI-1496, ADR-0744); the agent's patch can't change one.
  */
 export async function publishSync({ env, git, fetch: fetchImpl = globalThis.fetch, emit, output }) {
   const reasons = [];
@@ -112,7 +120,18 @@ export async function publishSync({ env, git, fetch: fetchImpl = globalThis.fetc
     "-m",
     `Agent-Run: ${env.RUN_ID}`,
   ]).trim();
-  const token = await repoToken({ env, fetchImpl, emit });
+  // What the push changes on the branch: GitHub takes a workflow file only with workflows write.
+  const pushed = parseRaw(
+    git(["diff-tree", "-r", "--raw", "-z", "--no-renames", env.HEAD_SHA, tree]),
+  );
+  const token = await pushToken({
+    env,
+    fetchImpl,
+    emit,
+    workflows: workflowChanges(pushed).length > 0,
+    refusal: (page) =>
+      `the GitHub App hasn't accepted workflows write: accept it at ${page}, then update from main again (main changed workflow files)`,
+  });
   pushRef({ env, git, emit, token, source: commit });
   output("branch", env.BRANCH);
   output("head_sha", commit);
