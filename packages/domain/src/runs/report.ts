@@ -6,9 +6,7 @@ import {
   TaskEvalGrade,
   weeklyReviewTypeOf,
   BuildOutput,
-  PR_SYNC_EMPTY,
   RUN_SUMMARY_MAX,
-  SYNC_LIMITS,
   type FixRunRecord,
   SYNC_STOP_OUTCOMES,
   WorkTrackerError,
@@ -17,13 +15,11 @@ import {
 } from "@andy/contracts";
 import { fileHandOffs } from "./hand-offs";
 import { stopCancelledTask } from "./hand-cancel";
-import { needsYouReasonOf } from "../needs-you-reason";
 import { classifyFailure } from "../failure-cause";
 import { fixAgainComment, noPushOf } from "../fix-no-push";
 import { fixingSyncComment } from "./second-route";
 import { neededNames, packagesWaitComment } from "../packages-prs";
 import { isPlatformStop, platformStopComment, retriesOnItsOwn } from "../platform-stops";
-import { mergedPrSentence } from "../conflict-source";
 import { costRatesOf, runCost } from "../cost";
 import { PROVIDER_BILLING } from "../provider-billing";
 import { branchFor, isPullRequestOf } from "../builds";
@@ -37,13 +33,13 @@ import {
   syncComment,
   type BuildRecord,
 } from "./result-checks";
-import { RunWatchdog } from "./watchdog";
+import { RunFlags } from "./flags";
 import { scorerGradesOf } from "./scorer-sampling";
 import { evalOutputProblem, refineReadyProblem } from "../task-eval-runs";
 import { gradeReviewFindings } from "../task-eval-reviews";
 
 /** Recording a run's result when it reports back, and what each step's result changes. */
-export abstract class RunReports extends RunWatchdog {
+export abstract class RunReports extends RunFlags {
   /**
    * Records the run's result once; a replayed or late report is a no-op ("duplicate"). The
    * summary goes on the ticket as a comment by `agent:<runId>`.
@@ -533,28 +529,6 @@ export abstract class RunReports extends RunWatchdog {
     return "recorded";
   }
 
-  /**
-   * A rejected refine result leaves its Backlog ticket in Needs-you, so Andy sees it without
-   * looking: the dispatcher doesn't retry it (each try spends quota).
-   */
-  protected async flagFailedRefine(run: Run): Promise<void> {
-    if (!run.ticketId) return;
-    const ticket = await this.tracker.getTicket(run.projectId, run.ticketId);
-    if (ticket?.stage !== "backlog") return;
-    const needsYouReason = needsYouReasonOf(
-      run,
-      "task_failed",
-      run.error ?? run.summary,
-      this.now(),
-    );
-    await this.tracker.updateTicket(
-      run.projectId,
-      run.ticketId,
-      { fields: { needsAttention: true, needsYouReason } },
-      "system",
-    );
-  }
-
   /** AI-989: files the build's hand-off steps; logs and returns "" when that fails. */
   private async fileBuildHandOffs(run: Run, built: BuildRecord): Promise<string> {
     if (!run.ticketId || built.handOffs.length === 0) return "";
@@ -623,83 +597,5 @@ export abstract class RunReports extends RunWatchdog {
       neededGoModules,
       handOffs: parsed.success ? parsed.data.handOffs : [],
     };
-  }
-
-  /**
-   * A sync that stopped (conflict_unresolved, checks_failed): no sync starts on the PR head it
-   * began from (`prSync.stoppedHeadSha` on the PR's build run) but one more after 24 hours if it
-   * still conflicts (ADR-0280; `syncsStoppedOn`), and the ticket is flagged; the
-   * comment with the reason and files is the run's report comment. Logs, never throws.
-   */
-  protected async stopSyncs(
-    run: Run,
-    synced: SyncRunRecord,
-    /** AI-1365: null when a fix task started instead of a flag; else words the flag adds. */
-    second: string | null = "",
-  ): Promise<void> {
-    try {
-      // A session PR (AI-715) has no build run: its stop is read from this run's own record.
-      const buildRun = synced.buildRunId ? await this.runs.get(synced.buildRunId) : null;
-      if (buildRun?.step === "build" && buildRun.projectId === run.projectId) {
-        await this.runs.update(
-          buildRun.id,
-          {
-            prSync: {
-              ...PR_SYNC_EMPTY,
-              ...buildRun.prSync,
-              pendingSince: null,
-              waiting: null,
-              stoppedHeadSha: synced.headSha,
-              stoppedReason: (synced.reason ?? synced.outcome ?? "").slice(0, SYNC_LIMITS.reason),
-            },
-          },
-          ["succeeded"],
-        );
-      }
-      if (second !== null) await this.flagSyncStop(run, synced, second);
-      log("WARNING", "sync stopped", { runId: run.id, outcome: synced.outcome });
-    } catch (err) {
-      log("ERROR", "sync stop not recorded", { runId: run.id, error: String(err) });
-    }
-  }
-
-  /**
-   * AI-715: a stopped update from main flags its ticket with `sync_stopped`, whose action opens
-   * the PR (the conflict is settled on its branch), naming what stopped it and the files.
-   */
-  protected async flagSyncStop(run: Run, synced: SyncRunRecord, also = ""): Promise<void> {
-    if (!run.ticketId) return;
-    const files = synced.conflictFiles;
-    const named = files.length
-      ? ` Files: ${files.slice(0, 5).join(", ")}${files.length > 5 ? ", …" : ""}.`
-      : "";
-    const why =
-      synced.outcome === "checks_failed"
-        ? "checks failed after merging main"
-        : "a conflict it couldn't resolve";
-    const said = synced.reason ? ` ${synced.reason}` : "";
-    // AI-853: and the merged PR the conflict likely came from, so Andy knows whose change met it.
-    const merged = mergedPrSentence(synced.mergedPr);
-    const note = `Update from main stopped on PR #${synced.number} (${why}).${said}${named}${merged}${also}`;
-    await this.flagSyncNote(run, note);
-  }
-
-  /**
-   * Flags the run's ticket Needs-you: a result the control plane rejected (retrying the same
-   * agent rarely fixes it). `rejected`: why the result was rejected, kept on the ticket as its
-   * Needs-you reason (ADR-0177).
-   */
-  protected async flagTicket(run: Run, rejected: string | null): Promise<void> {
-    if (!run.ticketId) return;
-    const needsYouReason = await this.withNoPush(
-      run,
-      needsYouReasonOf(run, "task_failed", rejected ?? run.error ?? run.summary, this.now()),
-    );
-    await this.tracker.updateTicket(
-      run.projectId,
-      run.ticketId,
-      { fields: { needsAttention: true, needsYouReason } },
-      "system",
-    );
   }
 }
