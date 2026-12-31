@@ -17,6 +17,7 @@ import { basename, join } from "node:path";
 import { URL } from "node:url";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_PROFILE } from "./executor-profile.mjs";
+import { OPEN_INFRA_PROFILE } from "./executor-profile-testlib.mjs";
 import {
   GitError,
   MAX_BODY,
@@ -654,6 +655,16 @@ describe("executor publish job", () => {
         expect(pushed(h.calls)).toBeUndefined();
         expect(h.requests).toEqual([]);
       }
+    });
+
+    it("GivenAProfileThatAllowsInfra_WhenABuildPublishesIt_ThenItIsPushedAndListedForAndy", async () => {
+      // AI-1452: the build-only guard never holds a build.
+      const h = harness(["infra/main.tf", "src/a.ts"]);
+      await h.run({ ...baseEnv, PROFILE: OPEN_INFRA_PROFILE, CODEOWNERS: ownersFile() });
+      expect(pushed(h.calls)).toBeDefined();
+      const { body } = JSON.parse(h.requests.at(-1).init.body);
+      expect(body).toContain("Only Andy merges this PR");
+      expect(body).toContain("> - `infra/main.tf`");
     });
 
     it("GivenNoKeptPath_WhenPublished_ThenThePrHasNoKeptNotice", async () => {

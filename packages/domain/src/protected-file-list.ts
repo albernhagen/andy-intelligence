@@ -14,6 +14,7 @@ export const PROTECTED_FILE_KINDS = [
   "access",
   "agent_rules",
   "git_hooks",
+  "infra_script",
   "infra",
   "other",
 ] as const;
@@ -70,10 +71,18 @@ export const PROTECTED_FILE_ASK: Record<ProtectedFileKind, ProtectedFileAsk> = {
     controls: "Commands that run on your computer when you commit, push or pull.",
     check: "Every command is one the repo already uses; nothing downloads or sends anything.",
   },
+  infra_script: {
+    label: "Infrastructure scripts",
+    controls:
+      "Scripts under infra/. Deploy workflows run them with cloud credentials after you merge.",
+    check:
+      "No command creates, deletes or opens up a cloud resource unless the PR says so, prints or sends a secret, or runs code it downloads.",
+  },
   infra: {
     label: "Infrastructure",
     controls: "Cloud resources, IAM and the Terraform that creates them.",
-    check: "Nothing is destroyed or replaced, and no IAM grant is wider than the PR says.",
+    check:
+      "New resources: what each one costs. IAM and service accounts: no grant wider than the PR says. Secrets: no value in a file or an output. Deletions: nothing destroyed or replaced unless the PR says so.",
   },
   other: {
     label: "Other",
@@ -103,18 +112,25 @@ const AGENT_RULES =
   /(^|\/)(AGENTS\.md|CLAUDE\.md)$|(^|\/)\.claude\/|^\.mcp\.json$|^docs\/BUILD-PROMPT\.md$|^platform\/procedures\//i;
 const GIT_HOOKS = /(^|\/)(\.?lefthook\.yml|\.gitattributes)$|(^|\/)(\.husky|\.githooks)\//i;
 const BASELINE = /^platform\/baseline\//i;
+/** By extension, or with no extension at all (`infra/deploy`, a Makefile): those may be run too. */
+const INFRA_SCRIPT =
+  /^infra\/(.*\/)?([^/.]+|[^/]+\.(sh|bash|zsh|ps1|bat|cmd|[cm]?[jt]s|py|rb|pl|go|mk))$/i;
 const INFRA = /^infra\/|^\.terraform-version$/i;
 
-/** Which kind a protected path is: the first match, in this order. */
+/**
+ * Which kind a protected path is: the first match, in this order. `infra/` comes before the access
+ * names, so `infra/auth.tf` asks about resources, IAM and cost (AI-1452).
+ */
 export function protectedFileKind(path: string): ProtectedFileKind {
   if (MERGE_RULES.test(path)) return "merge_rules";
   if (WORKFLOW.test(path)) return "workflow";
   if (BASELINE.test(path)) return "baseline";
   if (REVIEW.test(path)) return "review";
-  if (ACCESS.test(path)) return "access";
   if (AGENT_RULES.test(path)) return "agent_rules";
   if (GIT_HOOKS.test(path)) return "git_hooks";
+  if (INFRA_SCRIPT.test(path)) return "infra_script";
   if (INFRA.test(path)) return "infra";
+  if (ACCESS.test(path)) return "access";
   return "other";
 }
 

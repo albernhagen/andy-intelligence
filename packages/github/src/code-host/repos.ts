@@ -10,6 +10,7 @@ import {
   type Repo,
   RepoName,
   RepoToken,
+  RunApproval,
   WaitingWorkflowRun,
   WorkflowDispatch,
   WorkflowRun,
@@ -273,6 +274,30 @@ export class ReposHost extends CodeHostBase {
     );
     if (!res) return null;
     return [...new Set(res.data.flatMap((d) => (d.environment.name ? [d.environment.name] : [])))];
+  }
+
+  async listRunApprovals(fullName: string, runId: string): Promise<RunApproval[] | null> {
+    if (!/^[0-9]{1,20}$/.test(runId)) return null;
+    const client = await this.repoClient(fullName);
+    if (!client) return null;
+    const res = await this.notFoundAsNull(() =>
+      client.octokit.request("GET /repos/{owner}/{repo}/actions/runs/{run_id}/approvals", {
+        ...client.repo,
+        run_id: Number(runId),
+      }),
+    );
+    if (!res) return null;
+    // An answer in a shape we don't know throws, so the secrets check refuses.
+    return res.data.map((a) => {
+      // The types say there is always a user; a deleted account has none.
+      const user = a.user as { login: string; type: string } | null;
+      return RunApproval.parse({
+        state: a.state,
+        environments: a.environments.flatMap((e) => (e.name ? [e.name] : [])),
+        by: user?.login ?? null,
+        byPerson: user?.type === "User",
+      });
+    });
   }
 
   async cancelWorkflowRun(fullName: string, runId: string): Promise<void> {

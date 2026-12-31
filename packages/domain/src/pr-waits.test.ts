@@ -108,6 +108,13 @@ describe("prWaitOf", () => {
     ).toBe("session_merge");
   });
 
+  it("GivenNoOutputAndAProtectedPath_WhenJudged_ThenTheLineNamesTheProtectedPath", () => {
+    // AI-1479: the protected path keeps it Andy's even once the report is fine.
+    expect(
+      judge(["no_verification_output", "protected_path"], ["gate_not_clean"], "agent").text,
+    ).toBe("touches a protected path");
+  });
+
   it("GivenADraft_WhenJudged_ThenItSaysDraft", () => {
     expect(judge(["draft"], ["gate_not_clean"]).kind).toBe("draft");
   });

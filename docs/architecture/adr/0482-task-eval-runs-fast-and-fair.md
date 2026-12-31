@@ -1,6 +1,6 @@
 ---
 title: Task eval cases run at once, a PR starts a run only when the run reads its change, and graders decide a case
-status: proposed (accepted when Andy merges AI-1154's PR)
+status: proposed (accepted when Andy merges AI-1154's PR); amended by 0717 (a held case waits, for up to a day, instead of failing)
 date: 2026-12-22
 amends: 0245 (cases one at a time), 0282 (a blocker fails a case; the project's checks grade), 0401 (which PR changes start a run)
 ---

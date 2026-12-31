@@ -363,6 +363,25 @@ export const WaitingWorkflowRun = z.object({
 });
 export type WaitingWorkflowRun = z.infer<typeof WaitingWorkflowRun>;
 
+/**
+ * AI-1451 (ADR-0720): the environment a PR's Terraform plan run waits in for Andy, its only
+ * reviewer, and the name of the check that waits. It holds no secrets.
+ * @public Used by @andy/domain through `exports.gen.ts`, which knip doesn't follow.
+ */
+export const PLAN_APPROVAL_ENVIRONMENT = "plan-approval";
+
+/**
+ * AI-1451: one answer a reviewer gave to a workflow run waiting on environments that need a
+ * review. `by` is the reviewer's login; `byPerson` is false for an app, a bot or an unknown one.
+ */
+export const RunApproval = z.object({
+  state: z.enum(["approved", "rejected", "pending"]),
+  environments: z.array(z.string().min(1)),
+  by: z.string().nullable(),
+  byPerson: z.boolean(),
+});
+export type RunApproval = z.infer<typeof RunApproval>;
+
 /** A short-lived token for one repo (contents + pull requests write), e.g. for a CI job. */
 export const RepoToken = z.object({
   token: z.string().min(1),

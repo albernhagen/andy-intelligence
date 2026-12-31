@@ -1,5 +1,5 @@
 import type { TaskEvalCaseResult, TaskEvalRun, TaskEvalVerdict } from "@andy/contracts";
-import { anyCasePassed } from "./task-eval-checks";
+import { anyCasePassed, casesThatRan } from "./task-eval-checks";
 
 // Split from task-evals.ts (AI-1136: max-lines): a run's baseline key, its main baseline and its
 // verdict against it.
@@ -88,7 +88,8 @@ export function mainBaselineOf(
 const round = (n: number, places: number) => Math.round(n * 10 ** places) / 10 ** places;
 
 /** A set of cases' pass rate and cost per completed (passed) case (AI-701). */
-function scoreOf(cases: readonly TaskEvalCaseResult[]) {
+function scoreOf(all: readonly TaskEvalCaseResult[]) {
+  const cases = casesThatRan(all);
   const passed = cases.filter((c) => c.state === "passed").length;
   const passRate = cases.length > 0 ? round((passed / cases.length) * 100, 1) : 0;
   const cost = cases.reduce((sum, c) => sum + (c.costUsd ?? 0), 0);

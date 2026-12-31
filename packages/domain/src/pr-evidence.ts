@@ -15,8 +15,8 @@ import type {
   Ticket,
 } from "@andy/contracts";
 import { judgedRequired } from "./missing-checks";
-import { REVIEW_CHECKS } from "./gate";
-import { OPEN_FINDING_SEVERITIES } from "./merge-verdict";
+import { afterDeferral, REVIEW_CHECKS, type HeadDeferral } from "./gate";
+import { openFindingsOn } from "./merge-verdict";
 
 /**
  * The merge card's evidence (AI-548): what a staff engineer checks before merging, read from the
@@ -83,13 +83,25 @@ function reviewRuns(found: HeadCheck[]): HeadCheck[] {
 }
 
 /**
+ * AI-1439: whether the build run's move of review findings to follow-up tickets applies to this
+ * head, on the terms `afterDeferral` (`gate.ts`) uses to drop the runs before it.
+ */
+function moveApplies(deferral: HeadDeferral | null, headSha: string): boolean {
+  if (!deferral || deferral.headSha !== headSha || deferral.tickets.length === 0) return false;
+  return !Number.isNaN(Date.parse(deferral.at));
+}
+
+/**
  * Required checks (reviews left out) and the two reviews, each with its state and link. A check
  * from another reporter than the branch rules name doesn't count, as in the gate (`gate.ts`).
+ * AI-1439: a move of this head's findings drops the adversarial review runs that finished before
+ * it, as the gate does (ADR-0481: the security review's findings are never moved).
  */
 export function checkEvidence(
   required: readonly RequiredCheck[],
   head: Listing<HeadCheck>,
   checksUrl: string,
+  move?: { deferral: HeadDeferral | null; headSha: string },
 ): { checks: EvidenceCheck[]; reviews: Omit<EvidenceReview, "openFindings">[] } {
   const reporter = required.find((r) => r.sourceId !== null)?.sourceId ?? null;
   const pick = (name: string, sourceId: string | null, review: boolean) => {
@@ -100,7 +112,10 @@ export function checkEvidence(
           ? c.sourceId !== null && c.sourceId === sourceId
           : sourceId === null || c.sourceId === sourceId),
     );
-    const found = review ? reviewRuns(reported) : reported;
+    let found = review ? reviewRuns(reported) : reported;
+    if (name === "adversarial-review") {
+      found = afterDeferral(found, move?.deferral, move?.headSha);
+    }
     return {
       name,
       state: stateOf(found, review),
@@ -129,17 +144,19 @@ export function openFindingsByReviewer(
     "repo" | "pullNumber" | "headSha" | "severity" | "reviewer" | "platform"
   >[],
   pr: { repo: string; number: number; headSha: string },
+  /** AI-1439: this head's should-fix findings moved to follow-up tickets (`openFindingsOn`). */
+  deferred = false,
 ): Record<ReviewerRole, number> | null {
   const pulls = new Set(recent.map((f) => `${f.repo}#${f.pullNumber}`));
   const listed = pulls.has(`${pr.repo}#${pr.number}`);
   if (recent.length >= FINDING_LIMIT || (!listed && pulls.size >= FINDING_PULLS)) return null;
-  const counts: Record<ReviewerRole, number> = { adversarial: 0, security: 0 };
-  for (const f of recent) {
-    if (f.repo !== pr.repo || f.pullNumber !== pr.number || f.headSha !== pr.headSha) continue;
-    // AI-684 (ADR-0562): platform findings are project AI's, not this PR's.
-    if (OPEN_FINDING_SEVERITIES.includes(f.severity) && f.platform !== true) counts[f.reviewer]++;
-  }
-  return counts;
+  const open = (role: ReviewerRole) =>
+    openFindingsOn(
+      recent.filter((f) => f.reviewer === role),
+      pr,
+      deferred,
+    );
+  return { adversarial: open("adversarial"), security: open("security") };
 }
 
 /** The coverage note's percent: "87.5% (35 of 40 changed code lines run in tests)". */
@@ -221,6 +238,8 @@ export class MergeEvidenceReader {
   async read(
     ticket: Pick<Ticket, "projectId" | "risk" | "riskReason">,
     pr: { repo: string; number: number; url: string },
+    /** AI-1439: the build run's move of review findings to follow-up tickets (ADR-0481). */
+    deferral: HeadDeferral | null = null,
   ): Promise<MergeEvidence> {
     const risk = ticket.risk ? { level: ticket.risk, reason: ticket.riskReason ?? null } : null;
     const missing: EvidencePart[] = [];
@@ -254,13 +273,15 @@ export class MergeEvidenceReader {
     ]);
     const diff = found.size ? { ...found.size, url: `${pr.url}/files` } : null;
     if (!diff) missing.push("diff");
-    const all = required && head ? checkEvidence(required, head, checksUrl) : null;
+    const move = { deferral, headSha: found.headSha };
+    const all = required && head ? checkEvidence(required, head, checksUrl, move) : null;
     if (!all) missing.push("checks", "reviews");
     // A cut-short listing: a check absent from it may be on a later page, so it is unknown,
     // not "not reported" (as the gate reads it). Left out, with its part named missing.
     const states = all && head && !head.complete ? withoutUnlisted(all, missing) : all;
+    const deferred = moveApplies(deferral, found.headSha);
     const counts = recent
-      ? openFindingsByReviewer(recent, { ...pr, headSha: found.headSha })
+      ? openFindingsByReviewer(recent, { ...pr, headSha: found.headSha }, deferred)
       : null;
     if (source && !counts) missing.push("findings");
     const reviews =

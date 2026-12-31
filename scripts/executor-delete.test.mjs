@@ -19,6 +19,7 @@ import {
   normalizePaths,
   run,
 } from "./executor-delete.mjs";
+import { OPEN_INFRA_PROFILE } from "./executor-profile-testlib.mjs";
 import { protectedGlobs } from "./executor-publish.mjs";
 import { cleanGitEnv } from "./git-env.mjs";
 
@@ -46,7 +47,7 @@ function repo(files) {
   return dir;
 }
 
-function runIn(dir, structured) {
+function runIn(dir, structured, profileFile = profilePath) {
   const exec = join(dir, "..", `${dir.split("/").pop()}-exec.json`);
   const outFile = join(dir, "..", `${dir.split("/").pop()}-out`);
   writeFileSync(exec, JSON.stringify(result(structured)));
@@ -56,7 +57,7 @@ function runIn(dir, structured) {
     EXECUTION_FILE: exec,
     WORKSPACE: dir,
     GIT_DIR: join(dir, ".git"),
-    PROFILE: profilePath,
+    PROFILE: profileFile,
     GITHUB_OUTPUT: outFile,
   });
   return readFileSync(outFile, "utf8");
@@ -135,6 +136,14 @@ describe("executor delete (AI-655)", () => {
     const dir = repo({ ".github/CODEOWNERS": "/billing/ @andy\n", "billing/a.ts": "x" });
     expect(runIn(dir, { deletePaths: ["billing"] })).toMatch(/billing\/a.ts: protected/);
     expect(existsSync(join(dir, "billing/a.ts"))).toBe(true);
+  });
+
+  it("GivenAProfileAndCodeownersWithoutInfra_WhenAskedToDeleteInfra_ThenItIsRefused", () => {
+    // AI-1452: only a build's own edits change infra/, never its deletePaths.
+    const dir = repo({ ".github/CODEOWNERS": "/billing/ @andy\n", "infra/main.tf": "x" });
+    const out = runIn(dir, { deletePaths: ["infra"] }, OPEN_INFRA_PROFILE);
+    expect(out).toMatch(/infra\/main\.tf: protected/);
+    expect(existsSync(join(dir, "infra/main.tf"))).toBe(true);
   });
 
   it("GivenAnUntrackedPath_WhenRun_ThenItIsRefused", () => {

@@ -210,6 +210,40 @@ describe("GitHubCodeHost", () => {
     expect(await h.listRunGateEnvironments("albernhagen/andy-intelligence", "x/1")).toBeNull();
   });
 
+  it("GivenReviewersAnswers_WhenRead_ThenWhoAnsweredWhatComesBack", async () => {
+    const answer = (state: string, user: unknown) => ({
+      state,
+      comment: "",
+      environments: [{ id: 1, name: "plan-approval" }],
+      user,
+    });
+    let answers = [
+      answer("approved", { login: "albernhagen", type: "User" }),
+      answer("rejected", { login: "x[bot]", type: "Bot" }),
+      answer("pending", null),
+    ];
+    const fetch = fakeGitHub({
+      ...installed,
+      "GET /repos/albernhagen/andy-intelligence/actions/runs/9/approvals": () => json(200, answers),
+      "GET /repos/albernhagen/andy-intelligence/actions/runs/8/approvals": () =>
+        json(404, { message: "Not Found" }),
+      "GET /repos/albernhagen/andy-intelligence/actions/runs/7/approvals": () =>
+        json(502, { message: "down" }),
+    });
+    const read = (id: string) => host(fetch).listRunApprovals("albernhagen/andy-intelligence", id);
+    const environments = ["plan-approval"];
+    expect(await read("9")).toEqual([
+      { state: "approved", environments, by: "albernhagen", byPerson: true },
+      { state: "rejected", environments, by: "x[bot]", byPerson: false },
+      { state: "pending", environments, by: null, byPerson: false },
+    ]);
+    expect(await read("8")).toBeNull();
+    expect(await read("9/../8")).toBeNull();
+    await expect(read("7")).rejects.toThrow();
+    answers = [answer("something-new", null)];
+    await expect(read("9")).rejects.toThrow();
+  });
+
   describe("appAccess", () => {
     const INSTALL = "GET /repos/albernhagen/andy-intelligence/installation";
 

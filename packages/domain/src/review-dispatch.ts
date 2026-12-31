@@ -35,6 +35,9 @@ export const REVIEW_ATTEMPTS_PER_COMMIT = 3;
 /** No result after this long: the run is lost. Its jobs' own time limits add up to 35 minutes. */
 export const REVIEW_LOST_AFTER_MS = 45 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
+/** How long the sweep keeps a review whose PR can't be read, before it gives up. */
+const REVIEW_RETRY_FOR_MS = 24 * HOUR_MS;
+const OVER_A_CAP = "skipped: over a cap";
 
 export interface ReviewDispatchDeps {
   ledger: ReviewDispatchLedger;
@@ -48,7 +51,7 @@ export interface ReviewDispatchDeps {
 type Decision =
   | { kind: "known" }
   | { kind: "capped"; why: string; ended: ReviewDispatch[] }
-  | { kind: "start"; ended: ReviewDispatch[] };
+  | { kind: "start"; next: ReviewDispatch; ended: ReviewDispatch[] };
 
 type Update = { state: ReviewDispatchState; result: Decision };
 
@@ -97,7 +100,7 @@ export class ReviewDispatches {
     if (!pr) return "skipped: the PR couldn't be read";
     const refusal = reviewRefusal(pr);
     if (refusal) return `skipped: ${refusal}`;
-    return this.start(project.id, repo, pr, 1);
+    return this.start(project.id, repo, pr);
   }
 
   /** What an open review's own run may read; `starting` until its run id is saved; null: refused. */
@@ -167,55 +170,69 @@ export class ReviewDispatches {
   }
 
   /**
-   * Ends reviews with no result in time and starts them again while the PR is still open on that
-   * commit, up to `REVIEW_ATTEMPTS_PER_COMMIT`. Returns how many were lost and started again.
+   * Ends reviews with no result in time, and those the host refused to start. Starts them again
+   * while the PR is still open on that commit, up to `REVIEW_ATTEMPTS_PER_COMMIT`. Returns how
+   * many it ended and how many it started again.
    */
   async sweep(projectId: string): Promise<{ lost: number; restarted: number }> {
     const now = this.now();
-    const stale = (d: ReviewDispatch) =>
-      d.status === "open" && now.getTime() - Date.parse(d.createdAt) >= REVIEW_LOST_AFTER_MS;
+    const stale = (d: ReviewDispatch, _: number, all: ReviewDispatch[]) =>
+      (d.status === "open" && now.getTime() - Date.parse(d.createdAt) >= REVIEW_LOST_AFTER_MS) ||
+      retryable(d, all);
     // A plain read first: most passes find nothing, and then nothing is written.
     if (!(await this.dispatches(projectId)).some(stale)) return { lost: 0, restarted: 0 };
+    // Ended as `not_started`, which later passes take again: whatever fails below, nothing is lost.
     const lost = await this.deps.ledger.update<ReviewDispatch[]>(projectId, (state) => {
       const all = state?.dispatches ?? [];
       return {
-        state: { dispatches: all.map((d) => (stale(d) ? ended(d, "lost", now) : d)) },
+        state: {
+          dispatches: all.map((d, i) => (stale(d, i, all) ? ended(d, "not_started", now) : d)),
+        },
         result: all.filter(stale),
       };
     });
     let restarted = 0;
     for (const d of lost) {
-      await this.cancelRun(d);
-      if (await this.restart(projectId, d)) restarted += 1;
+      try {
+        await this.cancelRun(d);
+        if (await this.restart(projectId, d)) restarted += 1;
+      } catch (err) {
+        log("lost review not started again", d, err);
+      }
     }
     return { lost: lost.length, restarted };
   }
 
+  /** Starts a lost or refused review again, gives it up, or leaves it for the next pass. */
   private async restart(projectId: string, lost: ReviewDispatch): Promise<boolean> {
-    const giveUp = (why: string) => this.postBoth(lost, (role) => reviewStopped(role, why));
-    if (lost.attempt >= REVIEW_ATTEMPTS_PER_COMMIT) {
-      await giveUp(`${lost.attempt} runs on this commit ended with no result. Push to try again.`);
+    const giveUp = () => this.change(projectId, lost.id, (d) => ({ ...d, status: "lost" }));
+    const stop = async (why: string) => {
+      await this.postBoth(lost, (role) => reviewStopped(role, `${why} Push to try again.`));
+      await giveUp();
       return false;
+    };
+    if (lost.attempt >= REVIEW_ATTEMPTS_PER_COMMIT) {
+      return stop(`${lost.attempt} runs on this commit ended with no result.`);
     }
-    try {
-      const pr = await this.deps.codeHost.getPullRequest(lost.repo, lost.pullNumber);
-      if (pr && !reviewRefusal(pr) && pr.headSha === lost.headSha) {
-        const outcome = await this.start(projectId, lost.repo, pr, lost.attempt + 1);
-        return outcome.startsWith("started");
-      }
-    } catch (err) {
-      log("lost review not started again", lost, err);
+    const pr = await this.deps.codeHost
+      .getPullRequest(lost.repo, lost.pullNumber)
+      .catch((err: unknown) => (log("lost review's PR not read", lost, err), null));
+    const age = this.now().getTime() - Date.parse(lost.createdAt);
+    if (!pr && age < REVIEW_RETRY_FOR_MS) return false;
+    if (pr && !reviewRefusal(pr) && pr.headSha === lost.headSha) {
+      const outcome = await this.start(projectId, lost.repo, pr);
+      // Its check already says which cap and when a push starts one.
+      if (outcome === OVER_A_CAP) await giveUp();
+      return outcome.startsWith("started");
     }
-    await giveUp("The review run ended with no result.");
-    return false;
+    return stop(
+      lost.runId === null
+        ? "The review run couldn't be started."
+        : "The review run ended with no result.",
+    );
   }
 
-  private async start(
-    projectId: string,
-    repo: string,
-    pr: PullRequest,
-    attempt: number,
-  ): Promise<string> {
+  private async start(projectId: string, repo: string, pr: PullRequest): Promise<string> {
     const now = this.now();
     const dispatch: ReviewDispatch = {
       id: crypto.randomUUID(),
@@ -223,7 +240,7 @@ export class ReviewDispatches {
       pullNumber: pr.number,
       headSha: pr.headSha,
       baseRef: pr.baseRef,
-      attempt,
+      attempt: 1,
       runId: null,
       status: "open",
       results: [],
@@ -239,7 +256,8 @@ export class ReviewDispatches {
       dropped = dropped.filter((d) => !pulls.has(pullKey(d)));
       return { state: { dispatches: kept }, result: update.result };
     });
-    if (decision.kind === "known") return "skipped: this commit's reviews already started";
+    if (decision.kind === "known")
+      return "skipped: this commit's reviews already started, or used all their attempts";
     // The kept review text goes with the PR's last record, so it can't pile up.
     for (const d of dropped) {
       await this.deps.ledger.putReviews(projectId, d.repo, d.pullNumber, []);
@@ -247,9 +265,9 @@ export class ReviewDispatches {
     let outcome: string;
     if (decision.kind === "capped") {
       await this.postBoth(dispatch, (role) => reviewStopped(role, decision.why));
-      outcome = "skipped: over a cap";
+      outcome = OVER_A_CAP;
     } else {
-      outcome = await this.dispatch(projectId, dispatch);
+      outcome = await this.dispatch(projectId, decision.next);
     }
     for (const d of decision.ended) {
       await this.cancelRun(d);
@@ -279,7 +297,12 @@ export class ReviewDispatches {
       log("review run not started", dispatch, err);
       await this.change(projectId, dispatch.id, (d) => ended(d, "not_started", this.now()));
       await this.postBoth(dispatch, (role) =>
-        reviewStopped(role, "The review run couldn't be started. Push to try again."),
+        reviewStopped(
+          role,
+          dispatch.attempt < REVIEW_ATTEMPTS_PER_COMMIT
+            ? "The review run couldn't be started. It is tried again within 30 minutes."
+            : "The review run couldn't be started. Push to try again.",
+        ),
       );
       return "failed: the review run couldn't be started";
     }
@@ -351,26 +374,37 @@ const ended = (d: ReviewDispatch, status: ReviewDispatch["status"], now: Date): 
   endedAt: now.toISOString(),
 });
 
-/** Whether `next` starts: once per commit and attempt, ending the PR's older open reviews. Pure. */
+/**
+ * The sweep tries it again (AI-1477): its start was refused or its run was lost, with attempts
+ * left and no newer record of the PR.
+ */
+const retryable = (d: ReviewDispatch, all: ReviewDispatch[]) =>
+  d.status === "not_started" &&
+  d.attempt < REVIEW_ATTEMPTS_PER_COMMIT &&
+  all.findLast((other) => pullKey(other) === pullKey(d)) === d;
+
+/**
+ * Whether `next` starts, as which attempt on its commit; it ends the PR's older open reviews. Pure.
+ */
 function decide(all: ReviewDispatch[], next: ReviewDispatch, now: Date): Update {
   const pull = pullKey(next);
-  // A review stopped for a newer commit, or never started, doesn't count: the PR may be back on it.
-  const known = all.some(
-    (d) =>
-      pullKey(d) === pull &&
-      d.headSha === next.headSha &&
-      d.attempt >= next.attempt &&
-      ["open", "done", "lost"].includes(d.status),
+  // A review stopped for a newer commit doesn't count: the PR may be back on it.
+  const sameCommit = all.filter(
+    (d) => pullKey(d) === pull && d.headSha === next.headSha && d.status !== "superseded",
   );
+  const known =
+    sameCommit.length >= REVIEW_ATTEMPTS_PER_COMMIT ||
+    sameCommit.some((d) => d.status === "open" || d.status === "done");
   if (known) return { state: { dispatches: all }, result: { kind: "known" } };
   const older = (d: ReviewDispatch) => d.status === "open" && pullKey(d) === pull;
   const before = all.filter(older);
   const rest = all.map((d) => (older(d) ? ended(d, "superseded", now) : d));
   const why = capReached(all, pull, now);
   if (why) return { state: { dispatches: rest }, result: { kind: "capped", why, ended: before } };
+  const started = { ...next, attempt: sameCommit.length + 1 };
   return {
-    state: { dispatches: [...rest, next] },
-    result: { kind: "start", ended: before },
+    state: { dispatches: [...rest, started] },
+    result: { kind: "start", next: started, ended: before },
   };
 }
 

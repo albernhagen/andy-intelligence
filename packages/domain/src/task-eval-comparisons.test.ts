@@ -268,4 +268,13 @@ describe("comparisonScores", () => {
       ["sonnet", 1, 1],
     ]);
   });
+
+  it("GivenACaseThatNeverRan_WhenScored_ThenItCountsAsSkippedNotFailed (AI-1450)", () => {
+    const run = taskEvalRun({ configurations: [OPUS, SONNET] });
+    const [, sonnet] = comparisonScores({
+      ...run,
+      cases: run.cases.map((c) => ({ ...c, configuration: "sonnet", state: "failed" })),
+    });
+    expect(sonnet).toMatchObject({ cases: 1, skipped: 1, passRate: null });
+  });
 });
