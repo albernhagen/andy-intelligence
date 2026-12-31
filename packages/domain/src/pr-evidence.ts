@@ -12,6 +12,7 @@ import type {
   ReviewFinding,
   ReviewFindingSource,
   ReviewerRole,
+  ScanRefusal,
   Ticket,
 } from "@andy/contracts";
 import { judgedScans } from "./code-scanning";
@@ -95,17 +96,18 @@ function moveApplies(deferral: HeadDeferral | null, headSha: string): boolean {
  * Required checks (reviews left out) and the two reviews, each with its state and link. A check
  * from another reporter than the branch rules name doesn't count, as in the gate (`gate.ts`).
  * AI-1439: a move of this head's findings drops the adversarial review runs that finished before
- * it, as the gate does (ADR-0481: the security review's findings are never moved).
+ * it, as the gate does (ADR-0481: the security review's findings are never moved). AI-1484: a
+ * merge GitHub refused over a tool's alerts shows that tool failed (`judgedScans`).
  */
 export function checkEvidence(
   required: readonly RequiredCheck[],
   head: Listing<HeadCheck>,
   checksUrl: string,
-  move?: { deferral: HeadDeferral | null; headSha: string },
+  move?: { deferral: HeadDeferral | null; headSha: string; refusal?: ScanRefusal | null },
 ): { checks: EvidenceCheck[]; reviews: Omit<EvidenceReview, "openFindings">[] } {
   const reporter = required.find((r) => r.sourceId !== null)?.sourceId ?? null;
   // AI-1124: a code scanning tool is listed once its check run is on the head, as the gate does.
-  const judged = judgedScans(required, head.items);
+  const judged = judgedScans(required, head.items, move);
   const pick = (name: string, sourceId: string | null, review: boolean) => {
     const reported = judged.checks.filter(
       (c) =>
@@ -241,6 +243,8 @@ export class MergeEvidenceReader {
     pr: { repo: string; number: number; url: string },
     /** AI-1439: the build run's move of review findings to follow-up tickets (ADR-0481). */
     deferral: HeadDeferral | null = null,
+    /** AI-1484: the build run's last merge refused over code scanning alerts. */
+    refusal: ScanRefusal | null = null,
   ): Promise<MergeEvidence> {
     const risk = ticket.risk ? { level: ticket.risk, reason: ticket.riskReason ?? null } : null;
     const missing: EvidencePart[] = [];
@@ -274,7 +278,7 @@ export class MergeEvidenceReader {
     ]);
     const diff = found.size ? { ...found.size, url: `${pr.url}/files` } : null;
     if (!diff) missing.push("diff");
-    const move = { deferral, headSha: found.headSha };
+    const move = { deferral, headSha: found.headSha, refusal };
     const all = required && head ? checkEvidence(required, head, checksUrl, move) : null;
     if (!all) missing.push("checks", "reviews");
     // A cut-short listing: a check absent from it may be on a later page, so it is unknown,

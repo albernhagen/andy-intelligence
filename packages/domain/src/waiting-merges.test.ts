@@ -290,6 +290,7 @@ describe("waiting merges", () => {
         url: `${REPO_URL}/pull/${t.key.split("-")[1]}`,
       },
       null,
+      null,
     );
 
     await tracker.updateTicket(
@@ -315,6 +316,7 @@ describe("waiting merges", () => {
       token: "t",
       tickets: ["AI-9"],
     };
+    const scanRefusal = { headSha: "a".repeat(40), tool: "CodeQL", reading: "" };
     const read = vi.fn<MergeEvidenceReader["read"]>(async () => ({
       headSha: "a".repeat(40),
       checks: [],
@@ -333,13 +335,16 @@ describe("waiting merges", () => {
       null,
       { read },
     );
-    await inReview("Lanes", ["kept_path"], { prFix: { ...PR_FIX_EMPTY, deferral } });
+    await inReview("Lanes", ["kept_path"], {
+      prFix: { ...PR_FIX_EMPTY, deferral, scanRefusal },
+    });
     const listed = vi.spyOn(runs, "listForTicket");
     const got = vi.spyOn(runs, "get");
 
     await withEvidence.read();
 
     expect(read.mock.calls[0]![2]).toEqual(deferral);
+    expect(read.mock.calls[0]![3]).toEqual(scanRefusal);
     expect(listed).toHaveBeenCalledTimes(1);
     expect(got).not.toHaveBeenCalled();
   });

@@ -20,6 +20,8 @@ import type { FailedCheck } from "./review-comments";
  * (a medium alert under a `medium_or_higher` rule), and then refuses the merge. Such a run is
  * read as failed here, once for every reader: the gate, the fix tasks, the merge card. So is
  * the run of a tool whose alerts the host refused this head for, until the run says otherwise.
+ * Two readers don't pass the refusal: a fresh build's prompt (its new PR is judged on its own
+ * head), and PRs no ticket owns, which have no build run to record one on.
  */
 
 /** A head and the refusal recorded on its build run, if any (`PrFixState.scanRefusal`). */

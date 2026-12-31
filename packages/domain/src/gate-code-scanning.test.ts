@@ -4,6 +4,7 @@ import {
   InMemoryQuotaStore,
   InMemoryRunStore,
   InMemoryWorkTracker,
+  PR_FIX_EMPTY,
   ScanAlertsError,
   type AlertThresholds,
   type HeadCheck,
@@ -343,6 +344,37 @@ describe("agent PRs with code scanning alerts", () => {
     scan(codeql({ total: 1, severities: [] }));
     expect(await recheck()).toMatchObject({ result: "merged" });
     expect((await build()).mergeError).toBeNull();
+  });
+
+  it("GivenThisHeadWasFlaggedBefore_WhenAMergeIsRefusedOverAlerts_ThenAndyIsFlagged", async () => {
+    // Flagged for its reviews; they pass now, so the fix look finds nothing to start.
+    await endedFix(HEAD);
+    const { prFix } = await build();
+    await store.update(
+      buildId,
+      {
+        prFix: { ...PR_FIX_EMPTY, ...prFix, capFlaggedHeadSha: HEAD },
+      },
+      ["succeeded"],
+    );
+    refuse();
+    await recheck();
+    expect(await fixes()).toHaveLength(1);
+    expect((await ticket()).needsYouReason).toMatchObject({ cause: "merge_failed" });
+  });
+
+  it("GivenAMergeRefusedOverAlerts_WhenTheCardIsRead_ThenTheToolShowsFailedOnThatHeadOnly", async () => {
+    refuse();
+    await recheck();
+    const refusal = (await build()).prFix!.scanRefusal;
+    const state = (headSha: string) =>
+      checkEvidence(rules(MEDIUM), head(codeql()), "", {
+        deferral: null,
+        headSha,
+        refusal,
+      }).checks.find((c) => c.name === "CodeQL")?.state;
+    expect(state(HEAD)).toBe("failed");
+    expect(state("b".repeat(40))).toBe("passed");
   });
 
   it("GivenNoFixTaskCanTakeIt_WhenAMergeIsRefusedOverAlerts_ThenAndyIsFlaggedAsBefore", async () => {

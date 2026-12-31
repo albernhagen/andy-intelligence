@@ -40,6 +40,7 @@ export async function sendAlertsToFix(
     const scanRefusal = { headSha: pr.headSha, tool, reading: scanReading(tool, checks.items) };
     // Read the latest copy: the fix and sync dispatchers write the same document.
     const current = (await runs.get(run.id)) ?? run;
+    const flaggedBefore = current.prFix?.capFlaggedHeadSha === pr.headSha;
     await runs.update(
       run.id,
       {
@@ -59,7 +60,10 @@ export async function sendAlertsToFix(
       headBranch: pr.headRef,
     });
     const state = (await runs.get(run.id))?.prFix;
-    if (state?.wantedHeadSha === pr.headSha || state?.capFlaggedHeadSha === pr.headSha) return true;
+    if (state?.wantedHeadSha === pr.headSha) return true;
+    // Only a flag this look set told Andy of the alerts: an older one on this head was about
+    // something else, and the look starts nothing after it.
+    if (!flaggedBefore && state?.capFlaggedHeadSha === pr.headSha) return true;
     // One fix per head: one that already ended on this head won't take the alerts.
     const fixes = await runs.listForTicket(run.projectId, run.ticketId, "fix");
     return fixes.some(
