@@ -1,0 +1,6 @@
+# 2026-12-31: The platform adds the Go modules a build needs (AI-1474, AI-1475)
+
+- A build that needs a Go module its repo lacks now names it and stops; the platform opens a pull request that changes only `go.mod` and `go.sum`, and the build starts again when it merges ([ADR-0737](../architecture/adr/0737-platform-adds-go-modules-a-build-needs.md)). It is the npm flow of AI-1435 with its own files and checks.
+- The security review now looks up each Go module a PR adds (AI-1475, [ADR-0739](../architecture/adr/0739-clean-go-modules-prs-merge-by-themselves.md)). A PR that only adds modules it could confirm merges by the project's merge mode; one that raises a version, or adds a module it couldn't confirm, waits for Andy. An agent's ordinary PR that adds a module follows the same rule.
+- The 7-day wait of the job that picks versions uses the commit date, which an author can backdate. The review's age check doesn't: it uses the order of records in Go's checksum database. Tried against the live services on Dec 31: 5 modules in about 1 second.
+- Checked with the real `go` command against a local module proxy in tests, not yet against proxy.golang.org: the build sandbox can't reach it for this repo, which has no `go.mod`.

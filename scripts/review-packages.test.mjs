@@ -6,11 +6,10 @@ import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ROOT, runScript } from "./agent-review-testlib.mjs";
 import { cleanGitEnv } from "./git-env.mjs";
+import { code, MAX_LOOKUPS } from "./review-lookup.mjs";
 import {
-  code,
   isPackageName,
   lockPackages,
-  MAX_LOOKUPS,
   newPackages,
   packagesLine,
   packagesMarker,
@@ -421,6 +420,7 @@ describe("agent-review-prepare: Look up new packages step (AI-1440)", () => {
     expect(text).toContain("- `apps/package.json`: it is a link, not a file");
     expect(text).not.toContain("Everything was checked");
     expect(JSON.parse(readFileSync(join(env.RUNNER_TEMP, "new-packages.json"), "utf8"))).toEqual({
+      go: { modules: [], lookedUp: 0, notChecked: [] },
       direct: [],
       lookedUp: 0,
       notChecked: ["apps/package.json", "bad name"],

@@ -103,11 +103,11 @@ describe("a build that needs packages (AI-1435)", () => {
     await service.context(run.id, run.executor!);
     return { ticket, run };
   };
-  const report = (run: Run) =>
+  const report = (run: Run, output: object = stopped) =>
     service.report(run.id, run.executor!, {
       status: "succeeded",
       summary: "stopped",
-      output: stopped,
+      output,
       tokensIn: 1,
       tokensOut: 1,
       costUsd: 0,
@@ -128,7 +128,13 @@ describe("a build that needs packages (AI-1435)", () => {
         tier: run.tier,
         deadline: null,
       });
-      const pullRequest = { number: 90 + i, url: REPO.url, ticket: "AI-9", packages: [] };
+      const pullRequest = {
+        number: 90 + i,
+        url: REPO.url,
+        ticket: "AI-9",
+        packages: [],
+        goModules: [],
+      };
       await runs.update(
         old.id,
         {
@@ -340,6 +346,77 @@ describe("a build that needs packages (AI-1435)", () => {
     });
   });
 
+  describe("Go modules (AI-1474)", () => {
+    const oauth2 = { module: "golang.org/x/oauth2", dir: "svc" };
+    const goMod = "module example.com/svc\n\ngo 1.24.0\n\nrequire golang.org/x/text v0.14.0\n";
+    const hash = `h1:${"a".repeat(43)}=`;
+    const sums = (module: string, version: string) =>
+      `${module} ${version} ${hash}\n${module} ${version}/go.mod ${hash}\n`;
+    const goSum = sums("golang.org/x/text", "v0.14.0");
+    const goFiles = [
+      {
+        path: "svc/go.mod",
+        content: `${goMod.replace("v0.14.0", "v0.21.0")}\nrequire golang.org/x/oauth2 v0.24.0 // indirect\n`,
+      },
+      {
+        path: "svc/go.sum",
+        content: goSum + sums("golang.org/x/text", "v0.21.0") + sums(oauth2.module, "v0.24.0"),
+      },
+    ];
+    const goRequest = { baseSha: "a".repeat(40), goModules: [oauth2], goFiles };
+    const stoppedForGo = { ...buildOutput, neededGoModules: [oauth2] };
+    beforeEach(() => {
+      host.files.set("svc/go.mod", goMod);
+      host.files.set("svc/go.sum", goSum);
+    });
+
+    it("GivenABuildThatNeedsOne_WhenItsPrMerges_ThenTheBuildStartsAgain", async () => {
+      const { ticket, run } = await started();
+      expect(await service.requestPackages(run.id, run.executor!, goRequest)).toBe(true);
+      await report(run, stoppedForGo);
+      const stored = (await runs.get(run.id))!;
+      expect(stored.neededGoModules).toEqual([oauth2]);
+      expect(stored.error).toContain("needs packages the repo doesn't have (golang.org/x/oauth2)");
+      const pr = stored.packagesRequest!.pullRequest!;
+      expect(pr).toMatchObject({ packages: [], goModules: [{ ...oauth2, version: "v0.24.0" }] });
+      const { proposal } = host.packagesProposals[0]!;
+      expect(proposal.files).toEqual(goFiles);
+      expect(proposal.title).toBe(`${pr.ticket}: Add golang.org/x/oauth2`);
+      expect(proposal.branch).toMatch(/^packages\/[a-z0-9]+$/);
+      expect(proposal.body).toContain("`golang.org/x/text` from v0.14.0 to v0.21.0");
+      expect(await now(ticket)).toMatchObject({ needsAttention: false, blockedBy: [pr.ticket] });
+      const comment = (await tracker.listEvents(projectId, ticket.id)).findLast(
+        (e) => e.kind === "comment",
+      );
+      expect(comment!.body).toContain("golang.org/x/oauth2 v0.24.0");
+      expect(comment!.body).toContain("waits for Andy if it raises a version");
+
+      const owner = (await tracker.getTicketByKey(projectId, pr.ticket))!;
+      await packages.settled(await end(owner, "done"), pr.number, "merged");
+      expect(await builds(ticket)).toHaveLength(2);
+      expect(await now(ticket)).toMatchObject({ stage: "in_progress", needsAttention: false });
+    });
+
+    it("GivenAModuleThatCantBeAdded_WhenTheBuildReports_ThenAndyIsAskedWithTheReason", async () => {
+      const { ticket, run } = await started();
+      const error = "golang.org/x/oauth2 has no version at least 7 days old";
+      expect(await service.requestPackages(run.id, run.executor!, { error })).toBe(false);
+      await report(run, stoppedForGo);
+      expect((await runs.get(run.id))!.error).toContain(`couldn't add them: ${error}.`);
+      expect((await now(ticket)).needsAttention).toBe(true);
+    });
+
+    it("GivenAGoModWithAReplace_WhenRequested_ThenNoPrOpensAndTheReasonIsKept", async () => {
+      const { run } = await started();
+      const [mod, sum] = goFiles;
+      const content = `${mod!.content}\nreplace golang.org/x/text => evil.example/x v1.0.0\n`;
+      const changed = { ...goRequest, goFiles: [{ ...mod!, content }, sum!] };
+      expect(await service.requestPackages(run.id, run.executor!, changed)).toBe(false);
+      expect(host.packagesProposals).toHaveLength(0);
+      expect((await runs.get(run.id))!.packagesRequest!.note).toMatch(/svc\/go\.mod changes more/);
+    });
+  });
+
   it("GivenThePackagesCouldNotBeResolved_WhenTheBuildReports_ThenAndyIsAskedWithTheReason", async () => {
     const { ticket, run } = await started();
     const opened = await service.requestPackages(run.id, run.executor!, {
@@ -381,7 +458,13 @@ describe("a build that needs packages (AI-1435)", () => {
 
   it("GivenThreeEarlierPackagesPrs_WhenRequestedAgain_ThenTheCapRefusesIt", async () => {
     const { ticket, run } = await started();
-    const pullRequest = { number: 1, url: `${REPO.url}/pull/1`, ticket: "AI-9", packages: [] };
+    const pullRequest = {
+      number: 1,
+      url: `${REPO.url}/pull/1`,
+      ticket: "AI-9",
+      packages: [],
+      goModules: [],
+    };
     vi.spyOn(runs, "listForTicket").mockResolvedValue(
       ["a", "b", "c"].map((id) => ({
         ...run,

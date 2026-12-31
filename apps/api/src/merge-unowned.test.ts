@@ -435,6 +435,28 @@ describe("PullRequestMerger: a packages PR (AI-1435, ADR-0706)", () => {
     },
   );
 
+  it.each(["all-clean", "low-risk"] as const)(
+    "GivenAddedGoModulesTheReviewLookedUp_WhenOfferedUnder %s_ThenItMergesAndWithoutThatItWaits",
+    async (mode) => {
+      const goPr = async (marker: string) => {
+        const t = await packagesPr(mode, ["scans"]);
+        const patch = "+\ta.com/a v1.0.0";
+        fakeSupersession(t.host).patches.set(7, {
+          items: [{ path: "go.mod", previousPath: null, patch }],
+          complete: true,
+        });
+        const body = `<!-- security-review -->\n<!-- reviewed-sha: ${HEAD} -->\n${marker}\n### ok`;
+        t.host.prComments.set(7, [{ author: REVIEW_BOT_LOGIN, body }]);
+        return t;
+      };
+      const clean = await goPr("<!-- new-go-modules: a.com/a@v1.0.0 -->");
+      expect((await clean.offer()).result).toBe("merged");
+      const unchecked = await goPr("");
+      await unchecked.offer();
+      expect(unchecked.host.merges).toEqual([]);
+    },
+  );
+
   it("GivenNoDependencyReview_WhenOffered_ThenItWaitsForAndy", async () => {
     const t = await packagesPr("all-clean", []);
     expect((await t.merger.judge("ai", REPO, 7))?.reasons).toContain("bot_merge_class");

@@ -201,6 +201,7 @@ describe("agent task page", () => {
       url: "https://github.com/a/b/pull/41",
       ticket: "AI-9",
       packages: [{ name: "zod", version: "4.1.2", kind: "runtime" as const, workspace: "." }],
+      goModules: [],
     };
     const page = async (packagesRequest: Run["packagesRequest"], text: string) => {
       const run = await h.newRun();
@@ -220,6 +221,12 @@ describe("agent task page", () => {
     await page(
       { at, pullRequest: null, note: "pnpm timed out" },
       "couldn't add them: pnpm timed out. Add them to the repo",
+    );
+    // AI-1474: a PR that adds Go modules says when it waits for Andy.
+    const goModules = [{ module: "golang.org/x/sync", dir: ".", version: "v0.10.0" }];
+    await page(
+      { at, pullRequest: { ...pullRequest, packages: [], goModules }, note: null },
+      "golang.org/x/sync v0.10.0. PR #41 adds them. It waits for Andy if it raises a version",
     );
   });
 

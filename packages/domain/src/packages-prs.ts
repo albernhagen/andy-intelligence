@@ -5,6 +5,7 @@ import {
   PACKAGES_SCRIPT_BRANCH_PREFIX,
   type AddedPackage,
   type CodeHost,
+  type GoModuleNeed,
   type PackagesProposal,
   type PackagesRequest,
   type Run,
@@ -18,6 +19,7 @@ import { MAX_BUILD_RUNS_PER_TICKET } from "./builds";
 import { BuildLimit } from "./errors";
 import { flagForAndy, flagStartFailed } from "./needs-you-reason";
 import { checkPackagesFiles, type PackagesAdditions } from "./packages-check";
+import { addedGoModules, checkGoFiles, GO_MERGE_RULE, goModulesBody } from "./packages-go";
 import { isOpenOwnerFor } from "./pr-owner-tickets";
 import type { RunService } from "./runs";
 import { restartRefusal } from "./start-refusal";
@@ -31,6 +33,10 @@ import { restartRefusal } from "./start-refusal";
  * its build starts again when the PR merges (`settled`). The PR merges on its own only under the
  * merge queue's rules (`packagesMergeMiss`), and never when it also adds a package.json script
  * (AI-1455, ADR-0732): its branch then says so, and Andy merges it.
+ *
+ * Go modules (AI-1474, ADR-0737) go the same way with go.mod and go.sum (`packages-go.ts`); that PR
+ * merges on its own only under `goModulesMiss` (AI-1475, ADR-0739). One PR holds npm packages or Go modules: a build that names both
+ * gets the packages first and asks for the modules when it runs again.
  *
  * Caps (ADR-0191): `PACKAGES_PR_LIMITS.perTicket` requests per ticket, five packages each. A
  * build whose PR opened doesn't count toward the ticket's build limit (AI-1465), which the
@@ -75,11 +81,27 @@ const label = (p: AddedPackage) => `\`${p.name}\` ${p.version}`;
 const where = (p: { workspace: string }) =>
   p.workspace === "." ? "the root" : `\`${p.workspace}\``;
 
-/** "a, b and 2 more": the package names, short enough for a title. */
-function names(packages: readonly AddedPackage[]): string {
-  const shown = packages.slice(0, 3).map((p) => p.name.slice(0, 40));
-  const more = packages.length - shown.length;
+/** What a build stopped for, npm packages then Go modules, by name. */
+export const neededNames = (r: { neededPackages: string[]; neededGoModules: GoModuleNeed[] }) => [
+  ...r.neededPackages,
+  ...new Set(r.neededGoModules.map((m) => m.module)),
+];
+
+/** "a, b and 2 more": the package or module names, short enough for a title. */
+function titleNames(names: readonly string[]): string {
+  const shown = names.slice(0, 3).map((name) => name.slice(0, 50));
+  const more = names.length - shown.length;
   return more > 0 ? `${shown.join(", ")} and ${more} more` : shown.join(", ");
+}
+
+/** A new branch for the run's PR; never a ticket key. */
+const branchOf = (run: Pick<Run, "id">, prefix: string = PACKAGES_BRANCH_PREFIX) =>
+  `${prefix}${run.id.toLowerCase().replace(/[^a-z0-9]/g, "")}`.slice(0, 60);
+
+/** What a request changes, checked, and the PR for it. */
+interface CheckedChange {
+  proposal: PackagesProposal;
+  added: Pick<NonNullable<PackagesRequest["pullRequest"]>, "packages" | "scripts" | "goModules">;
 }
 
 /**
@@ -93,15 +115,11 @@ export function packagesProposal(
   { packages, scripts }: PackagesAdditions,
   request: Extract<RunPackagesRequest, { files: unknown }>,
 ): PackagesProposal {
-  const title = `Add ${names(packages)}`;
+  const title = `Add ${titleNames(packages.map((p) => p.name))}`;
   const count = packages.length === 1 ? "a package" : `${packages.length} packages`;
   const scripted = scripts.length > 0;
   return {
-    branch:
-      `${scripted ? PACKAGES_SCRIPT_BRANCH_PREFIX : PACKAGES_BRANCH_PREFIX}${run.id.toLowerCase().replace(/[^a-z0-9]/g, "")}`.slice(
-        0,
-        60,
-      ),
+    branch: branchOf(run, scripted ? PACKAGES_SCRIPT_BRANCH_PREFIX : PACKAGES_BRANCH_PREFIX),
     baseSha: request.baseSha,
     files: request.files,
     message: title,
@@ -129,7 +147,7 @@ export const packagesWaitComment = (
   pr: NonNullable<PackagesRequest["pullRequest"]>,
   summary: string | null,
 ) =>
-  `The build stopped for packages the repo doesn't have: ${pr.packages.map((p) => `${p.name} ${p.version}`).join(", ")}. PR #${pr.number} adds them (${pr.ticket}).${pr.scripts?.length ? ` It also adds the package.json script ${pr.scripts.map((s) => s.name).join(", ")}, so it waits for Andy to merge it.` : ""} The build starts again on its own when it merges.${summary ? `\n\n${summary}` : ""}`;
+  `The build stopped for packages the repo doesn't have: ${[...pr.packages.map((p) => `${p.name} ${p.version}`), ...pr.goModules.map((m) => `${m.module} ${m.version}`)].join(", ")}. PR #${pr.number} adds them (${pr.ticket}).${pr.scripts?.length ? ` It also adds the package.json script ${pr.scripts.map((s) => s.name).join(", ")}, so it waits for Andy to merge it.` : ""}${pr.goModules.length > 0 ? ` ${GO_MERGE_RULE}` : ""} The build starts again on its own when it merges.${summary ? `\n\n${summary}` : ""}`;
 
 export class PackagesPrs implements PackagesPrFlow {
   constructor(
@@ -193,16 +211,10 @@ export class PackagesPrs implements PackagesPrFlow {
     if (!(await this.host.headContains(repo, info.defaultBranch, request.baseSha))) {
       return "the packages weren't resolved on the default branch";
     }
-    const before = new Map<string, string>();
-    for (const { path } of request.files) {
-      if (path === PACKAGES_LOCKFILE) continue;
-      const content = await this.host.readFile(repo, path, request.baseSha);
-      if (content !== null) before.set(path, content);
-    }
-    const added = checkPackagesFiles(request.files, before);
-    if (typeof added === "string") return added;
-    const proposal = packagesProposal(run, ticket.key, added, request);
-    const pr = await this.host.proposePackages(repo, proposal);
+    const before = await this.current(this.host, repo, request);
+    const checked = this.checked(run, ticket.key, request, before);
+    if (typeof checked === "string") return checked;
+    const pr = await this.host.proposePackages(repo, checked.proposal);
     if (!pr) return "GitHub isn't connected for this repo";
     const owner = (
       await this.tracker.listTickets(run.projectId, { stage: "ready_for_review" })
@@ -210,7 +222,46 @@ export class PackagesPrs implements PackagesPrFlow {
     if (!owner) {
       return `PR ${pr.number} adds them but has no ticket to wait on: merge it, then start the build again`;
     }
-    return { number: pr.number, url: pr.url, ticket: owner.key, ...added };
+    return { number: pr.number, url: pr.url, ticket: owner.key, ...checked.added };
+  }
+
+  /** The repo's own copies of the files the request changes, by path; not the npm lockfile. */
+  private async current(
+    host: Pick<CodeHost, "readFile">,
+    repo: string,
+    request: Exclude<RunPackagesRequest, { error: string }>,
+  ): Promise<Map<string, string>> {
+    const before = new Map<string, string>();
+    for (const { path } of "goFiles" in request ? request.goFiles : request.files) {
+      if (path === PACKAGES_LOCKFILE) continue;
+      const content = await host.readFile(repo, path, request.baseSha);
+      if (content !== null) before.set(path, content);
+    }
+    return before;
+  }
+
+  /** The change the files make, checked against `before` (the repo's own copies), or a refusal. */
+  private checked(
+    run: Run,
+    ticketKey: string,
+    request: Exclude<RunPackagesRequest, { error: string }>,
+    before: ReadonlyMap<string, string>,
+  ): CheckedChange | string {
+    if (!("goFiles" in request)) {
+      const additions = checkPackagesFiles(request.files, before);
+      if (typeof additions === "string") return additions;
+      const proposal = packagesProposal(run, ticketKey, additions, request);
+      return { proposal, added: { ...additions, goModules: [] } };
+    }
+    const { baseSha, goFiles, goModules: named } = request;
+    const changes = checkGoFiles(goFiles, named, before);
+    if (typeof changes === "string") return changes;
+    const title = `Add ${titleNames([...new Set(named.map((m) => m.module))])}`;
+    const body = goModulesBody(ticketKey, changes, named);
+    return {
+      proposal: { branch: branchOf(run), baseSha, files: goFiles, message: title, title, body },
+      added: { packages: [], goModules: addedGoModules(changes, named) },
+    };
   }
 
   async hold(run: Run): Promise<boolean> {

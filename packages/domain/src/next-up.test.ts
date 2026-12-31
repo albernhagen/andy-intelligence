@@ -241,6 +241,7 @@ describe("nextUp", () => {
       url: "https://github.com/o/r/pull/1",
       ticket: "AI-9",
       packages: [],
+      goModules: [],
     };
     const builds = Array.from({ length: MAX_BUILD_RUNS_PER_TICKET }, (_, i) =>
       run("t1", {

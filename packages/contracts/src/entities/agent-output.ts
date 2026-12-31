@@ -3,6 +3,7 @@ import { Size, TicketType, Urgency } from "./common";
 import { ResultBlockers } from "./blockers";
 import { ResultHandOffs } from "./hand-offs";
 import { PACKAGE_LIMITS, PackageName, PlanPackages } from "./packages";
+import { GoModuleNeeds } from "./packages-go";
 import { TouchesOutput } from "./touches";
 import { GapConfidence, GapCost } from "./gap";
 import { siblingDependencyIssues } from "./sibling-dependencies";
@@ -212,6 +213,8 @@ export const BuildOutput = z.strictObject({
    * working around them and the ticket asks Andy to add them (AI-769: no plan step installs them).
    */
   neededPackages: z.array(PackageName).max(PACKAGE_LIMITS.maxPackages).default([]),
+  /** AI-1474: Go modules the build needed that the repo doesn't have; it stops for them too. */
+  neededGoModules: GoModuleNeeds.default([]),
   /**
    * AI-655 (ADR-0235): tracked paths to delete that the sandbox keeps read-only (IDE folders such
    * as `.idea/`); the executor deletes them after the agent, outside the sandbox, unless protected.
