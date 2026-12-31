@@ -12,6 +12,7 @@ import {
   type RoutedStep,
   type Stage,
   type Ticket,
+  type TierKey,
 } from "@andy/contracts";
 import {
   effectiveRouting,
@@ -48,6 +49,21 @@ export function isAndysWork(ticket: Pick<Ticket, "overrides">): boolean {
 /** The branch a build run pushes. One per run, so a retry never overwrites kept partial work. */
 export function branchFor(ticketKey: string, runId: string): string {
   return `agent/${ticketKey}/${runId}`;
+}
+
+/**
+ * AI-1507: the ticket as a PR's fix task is routed. The first one runs on the fast tier; a later
+ * one (`triedBefore`) on `buildTier`, the tier the PR's build ran on, or on the ticket's own when
+ * there was no build task (a session's PR). Only a `by_size` step reads the ticket's tier, so a
+ * group set to one tier still wins, and a model pin stays the first route tried.
+ */
+export function asFixTicket<T extends Pick<Ticket, "overrides">>(
+  ticket: T,
+  triedBefore: boolean,
+  buildTier: TierKey | null = null,
+): T {
+  const tier = triedBefore ? buildTier : "fast";
+  return tier ? { ...ticket, overrides: { ...ticket.overrides, tier } } : ticket;
 }
 
 /**

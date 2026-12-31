@@ -1,6 +1,6 @@
 ---
 title: Tier is computed from size; `overrides.tier` pins one
-status: accepted (size → tier map amended by ADR-0232)
+status: accepted (size → tier map amended by ADR-0232; fix tasks' tier by ADR-0764)
 date: 2026-11-05
 amends: ARCHITECTURE §4.2, §5, §10.4
 ---
