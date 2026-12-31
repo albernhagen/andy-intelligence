@@ -262,6 +262,7 @@ describe("nextUp", () => {
       url: "https://github.com/o/r/pull/1",
       ticket: "AI-9",
       packages: [],
+      goModules: [],
     };
     const builds = Array.from({ length: MAX_BUILD_RUNS_PER_TICKET }, (_, i) =>
       run("t1", {
@@ -487,7 +488,7 @@ describe("readySkip", () => {
   });
 
   it("GivenTouchesOnADeniedPath_WhenAsked_ThenDeniedPathsUnlessAndyPickedTheAgent", () => {
-    const t = ticket(1, { touches: [".github/dependabot.yml", "README.md"] });
+    const t = ticket(1, { touches: [".github/CODEOWNERS", "README.md"] });
     expect(readySkip(t, [t], project)).toBe("denied_paths");
     const picked = ticket(2, { touches: t.touches, overrides: { assignee: "agent" } });
     expect(readySkip(picked, [picked], project)).toBeNull();
@@ -495,7 +496,12 @@ describe("readySkip", () => {
 
   it("GivenTouchesOnOwnerMergeAndProtectedFilesABuildMayEdit_WhenAsked_ThenItIsNotSkipped", () => {
     const t = ticket(1, {
-      touches: ["platform/baseline/baseline.mjs", "scripts/a.mjs", "packages/domain/src/gate.ts"],
+      touches: [
+        "platform/baseline/baseline.mjs",
+        "platform/actions/e2e/action.yml",
+        "template/.github/pull_request_template.md",
+        "packages/domain/src/gate.ts",
+      ],
     });
     expect(readySkip(t, [t], project)).toBeNull();
   });

@@ -440,6 +440,20 @@ describe("the plan environment on an infra/ PR", () => {
 });
 
 describe("runGateProtected", () => {
+  it.each([
+    ".github/dependabot.yml",
+    "template/.github/pull_request_template.md",
+    "platform/actions/e2e/action.yml",
+    "tools/platform/actions/x/action.yml",
+  ])("GivenAPrThatChanges %s_WhenItsRunAsksForSecrets_ThenEveryEnvironmentIsRefused", (path) => {
+    // AI-1471 (ADR-0731): builds may edit these, at any depth.
+    for (const environment of ["agent", "review", "preview-check", "plan", "preview"]) {
+      const d = decideRunGate(facts({ environment, range: range([path]) }));
+      expect(d.approved, environment).toBe(false);
+      expect(d.reason, environment).toContain(path);
+    }
+  });
+
   it("GivenPaths_WhenMatched_ThenOnlyProtectedOnesOnceEach", () => {
     expect(runGateProtected(["a.ts", ".github/ci.yml", ".github/ci.yml", "x/CODEOWNERS"])).toEqual([
       ".github/ci.yml",

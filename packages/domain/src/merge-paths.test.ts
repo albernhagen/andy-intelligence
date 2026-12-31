@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { KEPT_PATHS, KEPT_UNLESS_AUTOPILOT_PATHS } from "./merge-paths";
 
-/** ADR-0659: CODEOWNERS lists both lists, so sync and fix agents may edit neither. */
+/** ADR-0659: CODEOWNERS lists both lists, for the sync and fix agents' edit rules (ADR-0731). */
 const ALL_KEPT = [...KEPT_PATHS, ...KEPT_UNLESS_AUTOPILOT_PATHS];
 
 const OWNER = "@albernhagen";

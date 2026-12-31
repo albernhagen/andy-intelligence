@@ -394,6 +394,8 @@ jobs:
       fix_answer: ${{ steps.settle.outputs.fix_answer }}
       # AI-1435: the packages a stopped build needs, JSON; "[]" when none.
       packages: ${{ steps.packages.outputs.packages }}
+      # AI-1474: the Go modules it needs, the same way; "[]" while npm packages go first.
+      go_modules: ${{ steps.packages.outputs.go_modules }}
     steps:
       # First, before any checkout: the credential the run asked for must be set, in the `agent`
       # environment or as the repo secret (AI-106). Its value never leaves the env of the steps
@@ -476,14 +478,27 @@ jobs:
         env:
           STEP: ${{ needs.context.outputs.step }}
           VERIFY_HOST: ${{ needs.context.outputs.verify_host }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           mv .executor-platform "$RUNNER_TEMP/platform"
           codeowners=""
           for f in .github/CODEOWNERS CODEOWNERS docs/CODEOWNERS; do
             if [ -f "$f" ]; then codeowners="$GITHUB_WORKSPACE/$f"; break; fi
           done
+          # AI-1471 (ADR-0731): a fix may repair an owner-merge file its PR already changes. An
+          # empty list lifts nothing; the publish job works the list out again and checks each file.
+          pr_files="$RUNNER_TEMP/pr-files"
+          : > "$pr_files"
+          if [ "$STEP" = fix ]; then
+            export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+            git() { command git -c core.hooksPath=/dev/null -c core.fsmonitor=false "$@"; }
+            if base=$(git merge-base "refs/remotes/origin/$DEFAULT_BRANCH" HEAD); then
+              git diff --name-only -z --no-renames "$base" HEAD > "$pr_files"
+            fi
+          fi
           node "$RUNNER_TEMP/platform/scripts/executor-profile.mjs" --step "$STEP" \
             --root "$GITHUB_WORKSPACE" --codeowners "$codeowners" --verify-host "$VERIFY_HOST" \
+            --pr-files "$pr_files" \
             --out "$RUNNER_TEMP/managed-settings.json"
           # Managed settings are Claude Code's top-precedence source: the project's .claude/
           # can't loosen them. Root-owned, and the only managed source on the runner.
@@ -1172,7 +1187,13 @@ jobs:
           REPORT: ${{ steps.report.outputs.report }}
         run: |
           packages=$(node "$RUNNER_TEMP/platform/scripts/executor-packages.mjs" names) || packages='[]'
-          echo "packages=$packages" >> "$GITHUB_OUTPUT"
+          # AI-1474: one pull request adds npm packages or Go modules. Packages go first; the build
+          # names the modules again when it restarts.
+          go_modules='[]'
+          if [ "$packages" = '[]' ]; then
+            go_modules=$(node "$RUNNER_TEMP/platform/scripts/executor-go-modules.mjs" names) || go_modules='[]'
+          fi
+          printf 'packages=%s\ngo_modules=%s\n' "$packages" "$go_modules" >> "$GITHUB_OUTPUT"
 
       # AI-701 (eval): a build or fix the agent finished is graded by the project's checks, run as
       # a sync's are below, with the case's hidden tests first written in from its known good
@@ -1888,12 +1909,14 @@ jobs:
   # with it. Safety: the job holds no credential at all (no environment, no OIDC token, a read-only
   # repo token no step passes on), checks out the default branch, never the agent's change, and
   # runs no package or project code (scripts/executor-packages.mjs). Its artifact is data the
-  # control plane checks again before it commits anything.
+  # control plane checks again before it commits anything. AI-1474 (ADR-0737): Go modules the same
+  # way, into go.mod and go.sum (scripts/executor-go-modules.mjs).
   packages:
     needs: [context, agent]
     if: >-
       always() && needs.context.outputs.step == 'build' && needs.context.outputs.eval_sha == '' &&
-      needs.agent.outputs.packages != '' && needs.agent.outputs.packages != '[]'
+      ((needs.agent.outputs.packages != '' && needs.agent.outputs.packages != '[]') ||
+        (needs.agent.outputs.go_modules != '' && needs.agent.outputs.go_modules != '[]'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -1926,17 +1949,28 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
+      # The same Go a build gets, so a module that needs a newer one is refused here.
+      - name: Set up Go (packages)
+        if: needs.agent.outputs.go_modules != '' && needs.agent.outputs.go_modules != '[]'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache: false
 
       - name: Add the packages
         id: add
         env:
           PACKAGES: ${{ needs.agent.outputs.packages }}
+          MODULES: ${{ needs.agent.outputs.go_modules }}
+          GOMODCACHE: ${{ runner.temp }}/go-mod
           WORKSPACE: ${{ github.workspace }}
           OUT: ${{ runner.temp }}/packages.json
           ERROR_FILE: ${{ runner.temp }}/packages-error.txt
         run: |
           mv .executor-platform "$RUNNER_TEMP/platform"
-          if ! node "$RUNNER_TEMP/platform/scripts/executor-packages.mjs" add; then
+          script=executor-packages.mjs
+          if [ -z "$PACKAGES" ] || [ "$PACKAGES" = '[]' ]; then script=executor-go-modules.mjs; fi
+          if ! node "$RUNNER_TEMP/platform/scripts/$script" add; then
             reason=$(head -c 300 "$ERROR_FILE" 2>/dev/null | tr -d '\r\n') || reason=""
             echo "error=${reason:-the job that adds them failed}" >> "$GITHUB_OUTPUT"
             echo "::error title=claude-executor::Couldn't add the packages: ${reason:-see the log}"
@@ -1957,7 +1991,7 @@ jobs:
     # packages; it starts again from scratch once they are in.
     if: >-
       always() && needs.context.outputs.eval_sha == '' && (
-        (needs.context.outputs.step == 'build' && needs.agent.outputs.has_change == 'true' && (needs.agent.outputs.packages == '' || needs.agent.outputs.packages == '[]')) ||
+        (needs.context.outputs.step == 'build' && needs.agent.outputs.has_change == 'true' && (needs.agent.outputs.packages == '' || needs.agent.outputs.packages == '[]') && (needs.agent.outputs.go_modules == '' || needs.agent.outputs.go_modules == '[]')) ||
         (needs.context.outputs.step == 'improve' && needs.agent.outputs.has_change == 'true') ||
         (needs.context.outputs.step == 'sync' && needs.agent.outputs.sync_publish == 'true' && needs.agent.outputs.change_error == '') ||
         (needs.context.outputs.step == 'fix' && needs.agent.outputs.sync_publish == 'true' && needs.agent.outputs.change_error == '' && needs.agent.outputs.has_change == 'true') ||
@@ -1980,11 +2014,11 @@ jobs:
       # AI-1189: an Improve task's PRs, JSON [{fix, number}].
       improve_pull_requests: ${{ steps.improve.outputs.pull_requests }}
     steps:
-      - name: Check out the agent's base commit (the PR head with history for sync)
+      - name: Check out the agent's base commit (the PR head with history for sync and fix)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ (needs.context.outputs.step == 'sync' || needs.context.outputs.step == 'fix') && needs.context.outputs.head_sha || needs.agent.outputs.base_sha }}
-          fetch-depth: ${{ fromJSON(needs.context.outputs.step == 'sync' && '0' || '1') }}
+          fetch-depth: ${{ fromJSON((needs.context.outputs.step == 'sync' || needs.context.outputs.step == 'fix') && '0' || '1') }}
           persist-credentials: false
 
       - name: Check out the platform
@@ -2122,6 +2156,8 @@ jobs:
           BRANCH: ${{ needs.context.outputs.branch }}
           REPO: ${{ github.repository }}
           HEAD_SHA: ${{ needs.context.outputs.head_sha }}
+          # AI-1471: publish compares the PR with it to know which files the PR changes.
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           mv .executor-platform "$RUNNER_TEMP/platform"
           # AI-451: the default branch's CODEOWNERS, never the PR head's.

@@ -56,6 +56,7 @@ export const RunPatch = Run.pick({
   toolingFiles: true,
   neededPackages: true,
   packagesRequest: true,
+  neededGoModules: true,
   pushGrantedAt: true,
   outcome: true,
   wouldAutoMerge: true,

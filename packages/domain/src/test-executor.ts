@@ -49,4 +49,5 @@ export const buildOutput = {
   verification: [{ command: "pnpm test", passed: true, output: "12 passed" }],
   failingTestFiles: [],
   neededPackages: [],
+  neededGoModules: [],
 };

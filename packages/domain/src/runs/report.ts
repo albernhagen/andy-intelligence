@@ -21,7 +21,7 @@ import { needsYouReasonOf } from "../needs-you-reason";
 import { classifyFailure } from "../failure-cause";
 import { fixAgainComment, noPushOf } from "../fix-no-push";
 import { fixingSyncComment } from "./second-route";
-import { packagesWaitComment } from "../packages-prs";
+import { neededNames, packagesWaitComment } from "../packages-prs";
 import { isPlatformStop, platformStopComment, retriesOnItsOwn } from "../platform-stops";
 import { mergedPrSentence } from "../conflict-source";
 import { costRatesOf, runCost } from "../cost";
@@ -293,6 +293,7 @@ export abstract class RunReports extends RunWatchdog {
                 toolingFiles: built.toolingFiles,
                 verification: built.verification,
                 neededPackages: built.neededPackages,
+                neededGoModules: built.neededGoModules,
                 links: { ...run.links, pullRequest: built.pullRequest ?? undefined },
               }
             : {}),
@@ -347,9 +348,10 @@ export abstract class RunReports extends RunWatchdog {
           ? `\n\nChanges tooling or dependency files (review before running the branch locally): ${built.toolingFiles.join(", ")}`
           : "";
       const kept = status === "failed" && built?.branch ? `\n\nBranch kept: ${built.branch}` : "";
+      const missing = built ? neededNames(built) : [];
       const needs =
-        !waits && built && built.neededPackages.length > 0
-          ? `\n\nNeeds you: the build needs packages the repo doesn't have: ${built.neededPackages.join(", ")}. ${packagesPr ? `PR #${packagesPr.number} was opened to add them, but this ticket couldn't wait on it: merge it if it is still open` : "Add them to the repo in a pull request of your own"}, then start the build again.`
+        !waits && missing.length > 0
+          ? `\n\nNeeds you: the build needs packages the repo doesn't have: ${missing.join(", ")}. ${packagesPr ? `PR #${packagesPr.number} was opened to add them, but this ticket couldn't wait on it: merge it if it is still open` : "Add them to the repo in a pull request of your own"}, then start the build again.`
           : "";
       const syncTooling =
         synced && done.toolingFiles.length > 0
@@ -596,13 +598,16 @@ export abstract class RunReports extends RunWatchdog {
     } else if (!pullRequest) {
       error = NO_PULL_REQUEST_ERROR;
     }
-    const neededPackages = parsed.success ? parsed.data.neededPackages : [];
+    const { neededPackages, neededGoModules } = parsed.success
+      ? parsed.data
+      : { neededPackages: [], neededGoModules: [] };
+    const missing = neededNames({ neededPackages, neededGoModules });
     // AI-386: the build stopped for packages the repo lacks; that, not a missing PR, is why.
     // AI-1435: the packages PR adds them; when none opened, the reason goes with it to Andy.
-    if (neededPackages.length > 0) {
+    if (missing.length > 0) {
       const { pullRequest: packagesPr, note } = run.packagesRequest ?? {};
       const why = !packagesPr && note ? ` The platform couldn't add them: ${note}.` : "";
-      error = `It stopped: it needs packages the repo doesn't have (${neededPackages.join(", ")}).${why}`;
+      error = `It stopped: it needs packages the repo doesn't have (${missing.join(", ")}).${why}`;
     }
     const toolingFiles = toolingOf(result);
     const verification = parsed.success ? parsed.data.verification : [];
@@ -615,6 +620,7 @@ export abstract class RunReports extends RunWatchdog {
       toolingFiles,
       verification,
       neededPackages,
+      neededGoModules,
       handOffs: parsed.success ? parsed.data.handOffs : [],
     };
   }

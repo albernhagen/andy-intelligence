@@ -8,6 +8,7 @@ import type {
   ScanRefusal,
   TicketType,
 } from "@andy/contracts";
+import type { GoModVerdict } from "./gate-go-mod";
 import type { ManifestVerdict } from "./gate-manifest";
 import { KEPT_UNLESS_AUTOPILOT_PATHS } from "./merge-paths";
 import { judgedScans } from "./code-scanning";
@@ -59,7 +60,7 @@ export const PROTECTED_GLOBS = [
   "**/infra/**",
   ".terraform-version",
   "platform/executor/**",
-  "platform/actions/**",
+  "**/platform/actions/**",
   "platform/baseline/github/**",
   "platform/baseline/*.mjs",
   "platform/baseline/manifest.json",
@@ -309,6 +310,9 @@ export function outsideDocs(files: ChangedFile[]): string[] {
   return [...new Set(paths.filter((p) => !p.startsWith(SPIKE_DIR)))];
 }
 
+const NO_MANIFESTS: ManifestVerdict = { cleared: [], notes: [] };
+const NO_GO_MODS: GoModVerdict = { held: [], notes: [] };
+
 export interface GateFacts {
   verification: Run["verification"];
   draft: boolean;
@@ -326,6 +330,8 @@ export interface GateFacts {
   autopilot?: boolean;
   /** What `judgeManifests` said of the changed package.json files (AI-1372); absent: all hold. */
   manifests?: ManifestVerdict | undefined;
+  /** What `judgeGoMods` said of the changed go.mod and go.work files (AI-1475), in every mode. */
+  goMods?: GoModVerdict | undefined;
   /** When the facts were read: a required check silent long enough is missing (AI-994). */
   now?: Date | undefined;
   /** The build run's review deferral (AI-982, ADR-0481), if any: see `afterDeferral`. */
@@ -341,7 +347,10 @@ export interface GateDecision {
   /** Empty exactly when `wouldAutoMerge`. */
   reasons: GateReason[];
   protectedFiles: string[];
-  /** Why each package.json among `protectedFiles` holds the PR (AI-1372); on Autopilot only. */
+  /**
+   * Why each package.json (AI-1372, on Autopilot only) or go.mod (AI-1475) among `protectedFiles`
+   * holds the PR.
+   */
   manifestNotes: string[];
   /** A spike's changed paths outside `docs/` (AI-99); empty for other types. */
   outsideDocs: string[];
@@ -497,8 +506,9 @@ export function assessChecks(
 }
 
 /**
- * ADR-0659: CODEOWNERS lists `KEPT_UNLESS_AUTOPILOT_PATHS` too (so sync and fix agents can't edit
- * them), but on Autopilot those lines hold no PR: drop the globs `codeownersGlobs` made from them.
+ * ADR-0659: CODEOWNERS lists `KEPT_UNLESS_AUTOPILOT_PATHS` too (so sync agents can't edit them,
+ * and fix agents only a file the PR already changes), but on Autopilot those lines hold no PR:
+ * drop the globs `codeownersGlobs` made from them.
  * Any other line, a managed repo's own included, still holds.
  */
 export function withoutAutopilotKept(codeowners: readonly string[]): string[] {
@@ -520,7 +530,9 @@ export function decideGate(facts: GateFacts): GateDecision {
   }
   const autopilot = facts.autopilot === true;
   const owners = autopilot ? withoutAutopilotKept(facts.codeowners) : facts.codeowners;
-  const hits = protectedFiles(facts.files.items, owners, autopilot, facts.manifests?.cleared);
+  const { goMods = NO_GO_MODS, manifests = NO_MANIFESTS } = facts;
+  const listed = protectedFiles(facts.files.items, owners, autopilot, manifests.cleared);
+  const hits = [...new Set([...listed, ...goMods.held])];
   if (hits.length > 0) reasons.push("protected_path");
   if (!facts.files.complete) reasons.push("files_incomplete");
   if (facts.draft) reasons.push("draft");
@@ -538,7 +550,7 @@ export function decideGate(facts: GateFacts): GateDecision {
     wouldAutoMerge: reasons.length === 0,
     reasons,
     protectedFiles: hits.slice(0, 50).map((p) => p.slice(0, 300)),
-    manifestNotes: facts.manifests?.notes ?? [],
+    manifestNotes: [...manifests.notes, ...goMods.notes],
     outsideDocs: stray.slice(0, 50).map((p) => p.slice(0, 300)),
     flag: reasons.some((r) => FLAGGED_REASONS.includes(r)),
     ciFailed: checks.ciFailed,

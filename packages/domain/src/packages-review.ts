@@ -1,4 +1,5 @@
 import type { ChangedPatch } from "@andy/contracts";
+import { readGoRequirement } from "./packages-go";
 import { REVIEW_MARKERS } from "./review-comments";
 
 /**
@@ -56,4 +57,67 @@ export function packagesReviewed(
   if (!added || !review) return false;
   const seen = lookedUp(review.comment, review.headSha);
   return added.every((name) => seen.has(name));
+}
+
+/**
+ * The added Go modules (`<module>@<version>`) a completed security review of `headSha` looked up in
+ * full (AI-1475, `scripts/review-go-modules.mjs`), age included. Their marker comes right after the
+ * head's, or after the npm one.
+ */
+export function reviewedGoModules(comment: string | null, headSha: string): ReadonlySet<string> {
+  const [marker, reviewed, third = "", fourth = ""] = (comment ?? "").split(/\r?\n/, 4);
+  if (marker !== REVIEW_MARKERS["security-review"]) return new Set();
+  if (reviewed !== `<!-- reviewed-sha: ${headSha} -->`) return new Set();
+  const line = third.startsWith("<!-- new-packages: ") ? fourth : third;
+  return new Set(/^<!-- new-go-modules: ([^<>]+) -->$/.exec(line)?.[1]?.split(" "));
+}
+
+/** A go.mod patch's changed lines, blank ones and a require block's own aside. */
+const changedLines = (patch: string) =>
+  patch.split("\n").flatMap((raw) => {
+    const text = raw.slice(1).trim();
+    return /^[+-]/.test(raw) && text && !/^(require\s*\(|\))$/.test(text)
+      ? [{ sign: raw.charAt(0), text }]
+      : [];
+  });
+
+/**
+ * The modules a go.mod patch adds, as `<module>@<version>`, or why it does anything more. Go may
+ * move a line or change its `// indirect` mark; that adds nothing.
+ */
+function addedInPatch(patch: string | null): string[] | string {
+  if (patch === null) return "its go.mod change couldn't be read";
+  const was = new Map<string, string>();
+  const now = new Map<string, string>();
+  for (const { sign, text } of changedLines(patch)) {
+    const required = readGoRequirement(text);
+    if (!required) return "it changes more in go.mod than the modules it requires";
+    (sign === "+" ? now : was).set(required.module, required.version);
+  }
+  for (const [module, version] of was) {
+    if (now.get(module) !== version) return "it changes the version of a module the repo has";
+    now.delete(module);
+  }
+  return [...now].map(([module, version]) => `${module}@${version}`);
+}
+
+/**
+ * Why a PR that changes only go.mod and go.sum files is Andy's to merge (AI-1475, ADR-0739); null
+ * when it only adds modules, each looked up by the security review of this head.
+ */
+export function goModulesMiss(
+  files: readonly ChangedPatch[],
+  review: { headSha: string; comment: string | null } | undefined,
+): string | null {
+  const added: string[] = [];
+  for (const { patch } of files.filter((f) => /(^|\/)go\.mod$/.test(f.path))) {
+    const found = addedInPatch(patch);
+    if (typeof found === "string") return found;
+    added.push(...found);
+  }
+  if (added.length === 0) return "it adds no Go module";
+  const seen = review ? reviewedGoModules(review.comment, review.headSha) : new Set();
+  return added.every((id) => seen.has(id))
+    ? null
+    : "the security review didn't look up every Go module it adds, or couldn't confirm each is 7 days old";
 }

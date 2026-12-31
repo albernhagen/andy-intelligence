@@ -208,6 +208,8 @@ describe("build rules", () => {
     expect(prompt.indexOf(SANDBOX_REGISTRIES_LINE)).toBeLessThan(prompt.indexOf("<ticket>"));
     expect(SANDBOX_REGISTRIES_LINE).toContain("GOPROXY=https://proxy.golang.org");
     expect(SANDBOX_REGISTRIES_LINE).toContain("never leave a placeholder digest");
+    // AI-1474: fetching is for tools; a module the code needs stops the build.
+    expect(SANDBOX_REGISTRIES_LINE).toMatch(/only for running a tool.*neededGoModules.*stops/);
   });
 
   it("GivenAnyTicket_WhenPrompted_ThenAManualUpdateBuildIsToldHowToSayTheChangeIsPresent", () => {

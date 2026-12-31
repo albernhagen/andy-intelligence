@@ -24,7 +24,8 @@
 //
 // New packages (AI-1440): PACKAGES_FILE (review-packages.mjs, security only) says which packages the
 // PR adds were looked up. The comment gets a line about them and a hidden marker naming the added
-// direct dependencies that were; a carried verdict keeps both.
+// direct dependencies that were; a carried verdict keeps both. Go modules (AI-1475) get their own
+// line and marker, after the npm ones.
 //
 // Full report (AI-972, ADR-0593): a completed review also returns `report`, the whole report that
 // scripts/review-report.mjs publishes as a pull request artifact; main() writes it to REPORT_FILE.
@@ -34,6 +35,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { passingVerdict, reviewedSha } from "./review-carry.mjs";
+import { goModulesMarker } from "./review-go-modules.mjs";
 import { packagesLine, packagesMarker, readResult } from "./review-packages.mjs";
 import { isPlatformFinding, readPlatformContext } from "./review-platform.mjs";
 import { buildReport, REPORT_LINK } from "./review-report.mjs";
@@ -375,12 +377,15 @@ function reviewedVerdict({
       : "";
   // Usage and the summary live in the full report; the footer keeps the commit and the override.
   const shortFooter = `\n\n<sub>Commit ${safeSha}. Rules: \`${role.procedure}\`. Override: Andy adds the \`${role.label}\` label and writes why in the PR; it is removed on the next push.</sub>`;
-  const marker = packagesMarker(packages);
-  const markers = `${reviewedShaMarker(safeSha)}${marker && `\n${marker}`}`;
-  const added = packagesLine(packages);
+  const markers = [
+    reviewedShaMarker(safeSha),
+    packagesMarker(packages),
+    goModulesMarker(packages?.go),
+  ].filter(Boolean);
+  const added = [packagesLine(packages), packagesLine(packages?.go, "Go modules")].filter(Boolean);
   return {
     pass: blocking.length === 0 || accepted,
-    body: `${head}${markers}\n### ${verdict}\n\n${counts}\n\n${added && `${added}\n\n`}${REPORT_LINK}${table}${otherTable}${platformTable}${resolved}${shortFooter}`,
+    body: `${head}${markers.join("\n")}\n### ${verdict}\n\n${counts}\n\n${added.map((line) => `${line}\n\n`).join("")}${REPORT_LINK}${table}${otherTable}${platformTable}${resolved}${shortFooter}`,
     report: buildReport({
       role,
       verdict,

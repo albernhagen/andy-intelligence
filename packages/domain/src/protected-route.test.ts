@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { globToRegExp } from "./gate";
+import { KEPT_PATHS } from "./merge-paths";
 import { BUILD_DENIED_GLOBS, deniedPathsNote, deniedTouches } from "./protected-route";
 
 const profile = JSON.parse(
@@ -21,24 +23,35 @@ describe("deniedTouches (AI-1253)", () => {
   it("GivenTouches_WhenChecked_ThenOnlyPathsABuildCantEditComeBackOnce", () => {
     expect(
       deniedTouches([
-        ".github/dependabot.yml",
+        ".github/CODEOWNERS",
         "template/infra/cloud-run/main.tf",
         "scripts/review-adversarial.mjs",
         ".github/workflows/ci.yml",
-        ".github/dependabot.yml",
-        ".github/actions/setup/action.yml",
+        ".github/CODEOWNERS",
+        "platform/executor/profile.json",
         "README.md",
       ]),
     ).toEqual([
-      ".github/dependabot.yml",
+      ".github/CODEOWNERS",
       "template/infra/cloud-run/main.tf",
-      ".github/actions/setup/action.yml",
+      "platform/executor/profile.json",
     ]);
   });
 
-  it("GivenWorkflowsAndALaterGithubSubfolder_WhenChecked_ThenABuildMayEditBoth", () => {
-    // AI-1281 (ADR-0643): on purpose; both stay kept paths, so Andy merges them.
-    expect(deniedTouches([".github/workflows/ci.yml", ".github/scripts/check.sh"])).toEqual([]);
+  it("GivenGithubFilesAndSharedActions_WhenChecked_ThenABuildMayEditThemAndAndyMerges", () => {
+    // AI-1281 (ADR-0643), AI-1471 (ADR-0731): on purpose; each stays a kept path.
+    const paths = [
+      ".github/workflows/ci.yml",
+      ".github/scripts/check.sh",
+      ".github/dependabot.yml",
+      ".github/actions/setup/action.yml",
+      "template/.github/pull_request_template.md",
+      "platform/actions/e2e/action.yml",
+      "tools/platform/actions/x/action.yml",
+    ];
+    expect(deniedTouches(paths)).toEqual([]);
+    const kept = KEPT_PATHS.map(globToRegExp);
+    expect(paths.filter((p) => !kept.some((re) => re.test(p)))).toEqual([]);
   });
 
   it("GivenTerraformInAnyFolderButTheTemplates_WhenChecked_ThenABuildMayEditIt", () => {
