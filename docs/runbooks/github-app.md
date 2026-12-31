@@ -167,6 +167,21 @@ The control plane decides whether a workflow job may read a gated environment's 
 
 To revoke, untick the App on each environment first, then set Deployments back to **No access** and untick the event. A job in an environment that still lists the App waits until GitHub times it out (30 days). If the control plane misses a delivery, the sweep (AI-1276) answers the run within 30 minutes of it waiting 10, while the token sync job runs; to answer at once, redeliver it from the App's **Advanced** → **Recent Deliveries**.
 
+## 15. Read what a stored ETag cache would save (AI-1513)
+
+Run once, at least a day after the counts deploy. It reads one busy day of logs and changes nothing. Set `DAY` to that day (UTC).
+
+```bash
+DAY=2027-01-05
+gcloud logging read "jsonPayload.component=\"github-calls\" AND jsonPayload.message=\"github calls\" AND timestamp>=\"${DAY}T00:00:00Z\" AND timestamp<=\"${DAY}T23:59:59Z\"" \
+  --project andy-intelligence-512400 --limit 200000 --format json |
+  jq 'map(.jsonPayload) | {calls: (map(.calls) | add), coldReads: (map(.coldReads // 0) | add), oldTokenReads: (map(.oldTokenReads // 0) | add), oldTokenNotModified: (map(.oldTokenNotModified // 0) | add)}'
+```
+
+- `oldTokenNotModified` is 0 and `oldTokenReads` is in the hundreds: GitHub doesn't honour an ETag got with another token. A restart always gets a new token, so a stored cache saves **0 calls**. Don't build it.
+- Otherwise the most it saves is `coldReads × oldTokenNotModified ÷ oldTokenReads` calls a day. It is an upper bound: `coldReads` includes reads no server ever made (a new PR, a new commit's checks). Under 10% of `calls`: don't build it.
+- `oldTokenReads` near 0: no server lived past one token (an hour), so that day says nothing. Try a busier one.
+
 ## Troubleshooting
 
 | Symptom                                                               | Fix                                                                                                                                                   |

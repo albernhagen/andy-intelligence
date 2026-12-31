@@ -9,6 +9,8 @@ import { currentCaller, currentProject } from "../read-meter";
  * dispatch, or background work), and once a minute one `github calls` line per caller gives its
  * calls, the top routes, the 304s (conditional reads, free), the calls refused while the limit
  * was used up, and the lowest `remaining` seen. Sum `calls` by `caller` to find the spender.
+ * AI-1513 adds what a stored ETag cache would save: hot reads with nothing in memory
+ * (`coldReads`), and whether GitHub answers 304 to an earlier token's ETag (`oldToken…`).
  */
 
 /** The installation limit's state for this server: one per instance, shared by every caller. */
@@ -49,6 +51,9 @@ interface Tally {
   notModified: number;
   refused: number;
   failed: number;
+  coldReads: number;
+  oldTokenReads: number;
+  oldTokenNotModified: number;
   lowestRemaining: number | null;
   limit: number | null;
   routes: Map<string, number>;
@@ -160,12 +165,20 @@ export function countGitHubCall(call: GitHubCall): void {
     notModified: 0,
     refused: 0,
     failed: 0,
+    coldReads: 0,
+    oldTokenReads: 0,
+    oldTokenNotModified: 0,
     lowestRemaining: null,
     limit: null,
     routes: new Map<string, number>(),
   };
   t.calls += 1;
   if (call.status === 304) t.notModified += 1;
+  if (call.coldRead) t.coldReads += 1;
+  if (call.oldToken) {
+    t.oldTokenReads += 1;
+    if (call.status === 304) t.oldTokenNotModified += 1;
+  }
   if (call.refused) t.refused += 1;
   else if (call.status === 0 || call.status >= 400) t.failed += 1;
   if (call.remaining !== null) {
@@ -191,6 +204,9 @@ export function flushGitHubCalls(): void {
         notModified: t.notModified,
         refused: t.refused,
         failed: t.failed,
+        coldReads: t.coldReads,
+        oldTokenReads: t.oldTokenReads,
+        oldTokenNotModified: t.oldTokenNotModified,
         lowestRemaining: t.lowestRemaining,
         limit: t.limit,
         routes: Object.fromEntries([...t.routes].sort((a, b) => b[1] - a[1]).slice(0, TOP_ROUTES)),

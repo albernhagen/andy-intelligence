@@ -67,6 +67,25 @@ describe("GitHub call meter (AI-917)", () => {
   });
 });
 
+describe("what a stored ETag cache would save (AI-1513)", () => {
+  afterEach(() => {
+    lines();
+  });
+
+  it("GivenColdAndOldTokenReads_WhenFlushed_ThenTheLineCountsThem", () => {
+    countGitHubCall(call({ coldRead: true }));
+    countGitHubCall(call({ oldToken: true, status: 304 }));
+    countGitHubCall(call({ oldToken: true }));
+
+    expect(lines()[0]).toMatchObject({
+      calls: 3,
+      coldReads: 1,
+      oldTokenReads: 2,
+      oldTokenNotModified: 1,
+    });
+  });
+});
+
 describe("gitHubQuotaLow (AI-917)", () => {
   it("GivenNoReading_ThenNotLow", () => {
     expect(gitHubQuotaLow(new GitHubApiLimit())).toBe(false);
