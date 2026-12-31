@@ -107,6 +107,8 @@ export const OnboardingStep = z.object({
   link: z.object({ label: z.string(), url: z.url() }).nullable(),
   how: OnboardingHow,
   checks: z.array(OnboardingCheck),
+  /** AI-1483: not done, but the steps after it go on without it. Absent: they wait for it. */
+  canWait: z.boolean().optional(),
   /** Set when Andy marked the step done by hand. */
   marked: OnboardingMark.nullable(),
   status: OnboardingStatus,

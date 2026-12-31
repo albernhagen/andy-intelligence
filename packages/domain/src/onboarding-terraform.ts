@@ -89,32 +89,52 @@ const RULES: Record<TerraformEnvironment, string> = {
   [APPLY_ENVIRONMENT]: "main only",
 };
 
+const MISSING = {
+  /** The platform files PR isn't merged yet: its merge creates the environment. */
+  before: "the App creates it when the platform files PR merges",
+  /** It merged, so this one came later or its create failed: only the next such merge tries again. */
+  after:
+    "missing: the App creates it when the next platform files PR merges. If it couldn't, Needs-you says why. To have it now, create it in the browser with these rules",
+};
+
 type Fact =
   { kind: "read"; value: TerraformEnvironmentFact[] } | { kind: "unknown"; error: string };
 
-function environmentCheck(e: TerraformEnvironmentFact): OnboardingCheck {
+function environmentCheck(e: TerraformEnvironmentFact, filesMerged: boolean): OnboardingCheck {
   const label = `Environment ${e.name}: ${RULES[e.name]}`;
   if (e.state === "right") return { label, status: "done", detail: null };
   const detail =
     e.state === "app_creates"
-      ? "the App creates it when the next platform files PR merges"
+      ? MISSING[filesMerged ? "after" : "before"]
       : `${e.name}: ${e.detail}`;
   return { label, status: "not_yet", detail };
 }
 
 /**
  * A secret nobody set. Before the guided deploy it is that step's to set. After, the app can't
- * tell a needed secret from an optional one, so Andy adds it or marks the step done.
+ * tell a needed secret from an optional one, so Andy adds it or marks the step done. A mark covers
+ * the whole step, so it is offered (`unknown`) only once every environment is right: it must never
+ * hide an environment that is missing or differs.
  */
-function secretsCheck(e: TerraformEnvironmentFact, deployDone: boolean): OnboardingCheck {
+function secretsCheck(
+  e: TerraformEnvironmentFact,
+  deployDone: boolean,
+  allRight: boolean,
+): OnboardingCheck {
+  const label = `Secrets for ${e.name}`;
   const names = e.missingSecrets.join(", ");
-  return {
-    label: `Secrets for ${e.name}`,
-    status: deployDone ? "unknown" : "not_yet",
-    detail: deployDone
-      ? `${names} not set in ${e.name} or the repo; only you have the values. Add them in the browser, or mark this step done if the workflow works without them`
-      : `${names} not set in ${e.name} yet: the guided deploy sets it (step Deploy environments)`,
-  };
+  if (!deployDone) {
+    const detail = `${names} not set in ${e.name} yet: the guided deploy sets it (step Deploy environments)`;
+    return { label, status: "not_yet", detail };
+  }
+  const unset = `${names} not set in ${e.name} or the repo; only you have the values. Add them in the browser`;
+  return allRight
+    ? {
+        label,
+        status: "unknown",
+        detail: `${unset}, or mark this step done if the workflow works without them`,
+      }
+    : { label, status: "not_yet", detail: `${unset}. Fix the environments above first` };
 }
 
 /** The Terraform environments step. Its link is set only while Andy has something to fix. */
@@ -123,12 +143,14 @@ export function terraformEnvironmentsStep(input: {
   fact: Fact | undefined;
   /** Why the repo couldn't be read, when `fact` is undefined. */
   why: string | null;
+  /** Every platform file is on main, so the merge that creates the environments has happened. */
+  filesMerged: boolean;
   /** The guided deploy has run, or this project has none. */
   deployDone: boolean;
   /** The repo's environments page. */
   link: OnboardingStep["link"];
 }): Omit<OnboardingStep, "status" | "marked" | "label" | "owner"> {
-  const { fact, deployDone, link } = input;
+  const { fact, filesMerged, deployDone, link } = input;
   const step = { key: "terraform_environments" as const, commands: [], how: "live" as const };
   if (fact?.kind !== "read") {
     const detail = fact?.error ?? input.why;
@@ -148,16 +170,19 @@ export function terraformEnvironmentsStep(input: {
     };
   }
   const missing = fact.value.filter((e) => e.missingSecrets.length > 0);
-  const forAndy =
-    fact.value.some((e) => e.state === "needs_andy") || (deployDone && missing.length > 0);
+  const differs = fact.value.some((e) => e.state === "needs_andy");
+  const toCreate = fact.value.some((e) => e.state === "app_creates");
+  const forAndy = differs || (filesMerged && toCreate) || (deployDone && missing.length > 0);
   return {
     ...step,
     instruction:
       "The GitHub environments where Terraform plans and applies run, two of them waiting for your approval. The App creates each missing one when a platform files PR merges, and never changes one that exists. Nothing to run. If one differs, fix it in the browser.",
     link: forAndy ? link : null,
+    // Nothing may ever merge again to create a missing one, so the brief, plan and builds go on.
+    ...(toCreate && !differs ? { canWait: true } : {}),
     checks: [
-      ...fact.value.map(environmentCheck),
-      ...missing.map((e) => secretsCheck(e, deployDone)),
+      ...fact.value.map((e) => environmentCheck(e, filesMerged)),
+      ...missing.map((e) => secretsCheck(e, deployDone, !differs && !toCreate)),
     ],
   };
 }

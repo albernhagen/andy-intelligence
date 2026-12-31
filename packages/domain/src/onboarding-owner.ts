@@ -13,7 +13,7 @@ import type {
  * Always Andy's: merging the baseline PR (a kept kind: never merges on its own) and turning builds
  * on (ADR-0063). Any other step becomes Andy's only while it needs him: a command to run, a hand
  * step, a mark where the app can't tell, a repo to add or the App to install, a Terraform
- * environment the App won't change, a routing save that failed, or a first refine to start when
+ * environment the App won't change or hasn't created, a routing save that failed, or a first refine to start when
  * nothing started it.
  */
 
@@ -52,7 +52,7 @@ export function stepOwner(
   if (MARKABLE.has(step.key) && step.status === "unknown") return "andy";
   // No repo, or the App can't see it: adding the repo or installing the App is Andy's.
   if (step.key === "repo_app") return step.status === "done" ? "system" : "andy";
-  // AI-1483: the App creates a missing environment; its step has a link only when Andy must fix one.
+  // AI-1483: the platform files merge creates these; the step has a link only once Andy can act.
   if (step.key === "terraform_environments")
     return step.status !== "done" && step.link !== null ? "andy" : "system";
   // AI-541 saves the routing on its own; only a failed save leaves Andy a Save button.

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import {
   InMemoryAgentTokenSource,
   InMemoryAgentTokenSyncLedger,
@@ -5,6 +6,7 @@ import {
   InMemoryRoutingConfigStore,
   InMemoryRunStore,
   InMemoryWorkTracker,
+  TERRAFORM_ENVIRONMENTS,
   type Onboarding,
 } from "@andy/contracts";
 import { BASELINE_FILES, BASELINE_SOURCE_PATHS } from "@andy/domain";
@@ -13,6 +15,7 @@ import { createdApp, githubApp, REPO } from "./github/test-app";
 import {
   ONBOARDING_REFRESH_MIN_MS,
   provingRefine,
+  readOnboardingRepo,
   REFINE_LOOKBACK_RUNS,
   REFINE_TICKET_PROBES,
 } from "./onboarding";
@@ -138,6 +141,48 @@ describe("onboarding API: Terraform approvals (AI-1483)", () => {
 
     expect(read.checks.map((c) => c.status)).toEqual(["not_yet", "done", "not_yet", "not_yet"]);
     expect(t.host.settingWrites).toEqual([]);
+  });
+
+  it("GivenTheMostARepoCanHold_WhenRead_ThenTheCallsAreTheThreatModelsCap", async () => {
+    const t = await setup();
+    // No platform file on main and a first platform files PR open: its reads are made too.
+    for (let i = 0; i < 60; i++) t.host.files.set(`.github/workflows/w${i}.yml`, "on: push\n");
+    t.host.baselineProposals.push({
+      fullName: REPO,
+      proposal: {} as never,
+      opened: { number: 1, url: `https://github.com/${REPO}/pull/1`, branch: "baseline/abc1234" },
+    });
+    const answer = (path: string, data: object) =>
+      t.host.settings.set(`${KEY}#${path}`, { status: 200, data });
+    answer("", { owner: { id: 7, type: "User" } });
+    answer("actions/secrets?per_page=100", {});
+    for (const env of ["agent", ...TERRAFORM_ENVIRONMENTS]) {
+      const path = `environments/${env}`;
+      answer(path, { deployment_branch_policy: { custom_branch_policies: true } });
+      answer(`${path}/deployment-branch-policies?per_page=100`, {});
+      answer(`${path}/secrets?per_page=100`, {});
+      answer(`${path}/deployment_protection_rules`, {});
+    }
+    let calls = 0;
+    const counted = new Proxy(t.host, {
+      get(target, key) {
+        const value: unknown = Reflect.get(target, key, target);
+        if (typeof value !== "function") return value;
+        return (...args: unknown[]): unknown => {
+          // The open PR list is up to five pages, one call each.
+          calls += key === "listOpenPullRequests" ? 5 : 1;
+          return Reflect.apply(value, target, args);
+        };
+      },
+    });
+    const facts = await readOnboardingRepo(counted, REPO, { deployKind: "cloud-run", appId: 1 });
+    expect(facts).toMatchObject({ kind: "read", terraform: { kind: "read" } });
+    expect(facts).toMatchObject({ baselinePr: { value: { lacksWorkflows: true } } });
+    const doc = readFileSync(
+      new URL("../../../docs/security/onboarding.md", import.meta.url),
+      "utf8",
+    );
+    expect(doc).toContain(`at most ${calls} calls`);
   });
 });
 

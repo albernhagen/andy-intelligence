@@ -46,6 +46,9 @@ const stored = (body: PutBody) => ({
 
 /** A GitHub that keeps environments between calls. */
 class StatefulHost extends InMemoryCodeHost {
+  /** The next writes to a subpath that answer 502; `stored`: GitHub kept them all the same. */
+  readonly failing = new Map<string, { times: number; stored?: boolean }>();
+
   put(subpath: string, data: unknown, status = 200) {
     this.settings.set(`${REPO}#${subpath}`, { status, data });
   }
@@ -65,8 +68,18 @@ class StatefulHost extends InMemoryCodeHost {
   ): Promise<RepoSettingRead | null> {
     const res = await super.writeRepoSetting(...args);
     const [, , subpath, body] = args;
+    const fail = this.failing.get(subpath);
+    if (fail && fail.times-- > 0) {
+      if (fail.stored) this.keep(subpath, body);
+      return { status: 502, data: null };
+    }
+    if (res?.status === 200) this.keep(subpath, body);
+    return res;
+  }
+
+  private keep(subpath: string, body: unknown) {
     const m = /^environments\/([\w-]+)(?:\/([\w-]+))?$/.exec(subpath);
-    if (res?.status !== 200 || !m) return res;
+    if (!m) return;
     if (!m[2]) this.environment(m[1]!, body as PutBody);
     else if (m[2] === "deployment-branch-policies")
       this.put(`${subpath}?per_page=100`, { branch_policies: [body] });
@@ -76,7 +89,6 @@ class StatefulHost extends InMemoryCodeHost {
           { enabled: true, app: { id: (body as { integration_id: number }).integration_id } },
         ],
       });
-    return res;
   }
 }
 
@@ -254,6 +266,69 @@ describe("Terraform environments at a platform files merge (AI-1483)", () => {
     );
     expect(body).toContain("Administration: Read and write");
     expect(t.writes()).toContain("PUT apply");
+  });
+
+  const SECOND_WRITES = [
+    [
+      "plan",
+      "plan/deployment_protection_rules",
+      "add its secrets check",
+      "lacks the App's secrets",
+    ],
+    ["apply", "apply/deployment-branch-policies", "limit it to main", "isn't limited to main"],
+    [
+      "apply-approval",
+      "apply-approval/deployment-branch-policies",
+      "limit it to main",
+      "isn't limited to main",
+    ],
+  ] as const;
+
+  it.each(SECOND_WRITES)(
+    "GivenOneFailedAnswerWhileCompleting%s_WhenMerged_ThenItIsTriedAgainAndFinished",
+    async (env, path) => {
+      const t = await setup({ deployKind: "cloud-run" });
+      t.host.failing.set(`environments/${path}`, { times: 1 });
+      expect(await t.merge()).toMatchObject({ result: "applied" });
+      expect(t.writes().filter((w) => w === `POST ${path}`)).toHaveLength(2);
+      expect((await t.facts()).find((e) => e.name === env)?.state).toBe("right");
+    },
+  );
+
+  it.each(SECOND_WRITES)(
+    "Given%sLeftHalfMade_WhenTheNextPrMerges_ThenItIsLeftToAndyUntilHeFinishesIt",
+    async (env, path, what, differs) => {
+      const t = await setup({ deployKind: "cloud-run" });
+      t.host.failing.set(`environments/${path}`, { times: 3 });
+      await t.merge();
+      expect((await t.ticket())?.body).toContain(
+        `${env}: created, but the App couldn't ${what}: HTTP 502. It won't change it again: finish it in the browser`,
+      );
+
+      const before = t.host.settingWrites.length;
+      await t.merge();
+      expect(t.host.settingWrites).toHaveLength(before);
+      const body = (await t.ticket())?.body;
+      expect(body).toContain(`${env} exists and was left as it is, but it ${differs}`);
+
+      // GitHub works again: Andy adds the rule in the browser, and the next merge closes the ticket.
+      await t.host.writeRepoSetting(
+        REPO,
+        "POST",
+        `environments/${path}`,
+        env === "plan" ? { integration_id: APP } : { name: "main", type: "branch" },
+      );
+      expect(await t.merge()).toMatchObject({ result: "applied" });
+      expect(await t.ticket()).toBeUndefined();
+    },
+  );
+
+  it("GivenAWriteThatWentThroughButAnsweredAnError_WhenReadBack_ThenItCountsAsCreated", async () => {
+    const t = await setup({ deployKind: "cloud-run" });
+    const path = "environments/plan/deployment_protection_rules";
+    t.host.failing.set(path, { times: 3, stored: true });
+    expect(await t.merge()).toMatchObject({ result: "applied" });
+    expect(await t.ticket()).toBeUndefined();
   });
 
   it("GivenGitHubStoresSomethingElse_WhenReadBack_ThenNeedsYouSaysWhat", async () => {

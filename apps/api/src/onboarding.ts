@@ -44,10 +44,12 @@ import type { RouteModule } from "./services";
 /**
  * A managed project's onboarding (AI-381): every step of runbook `managed-project.md` with its
  * status, for the setup path and MCP `project_setup`. The steps are decided by the domain from
- * facts read here: the repo, five folder listings and six settings through the `CodeHost` port
- * (at most 18 code-host calls, ADR-0028: the baseline PR read, up to 5 PR-list pages and the record, only while baseline files are missing), cached per project, plus the project's refine tasks.
+ * facts read here: the repo, its folder listings and settings through the `CodeHost` port, cached
+ * per project, plus the project's refine tasks. At most 101 code-host calls (ADR-0028, tested):
+ * 16 for the repo; 10 only while a platform file is missing (7 for the platform files PR, 3 for
+ * the source repo's folders); and 75 for Terraform (AI-1483): up to 60 of the project's own
+ * workflow files, and 15 for the owner, the secret names and the four environments.
  * The platform files' source repo lists up to three more folders while a file is missing (AI-747).
- * AI-1483: plus the project's own workflow files and, if it uses Terraform, its four environments.
  * Read-only toward the code host: no step is run, no secret or token is read. Actions settings
  * read only once the App has Administration, and the reviewer token is proven by a finished
  * review (AI-446); until then Andy marks those steps done, owner only.

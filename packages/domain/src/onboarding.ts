@@ -515,6 +515,7 @@ function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
     terraform_environments: terraformEnvironmentsStep({
       fact: r?.terraform,
       why,
+      filesMerged: r !== null && missing.length === 0,
       deployDone: f.deployKind === "none" || f.deployed || f.marks.deploy_env !== undefined,
       link: link("Open environments", gh("/settings/environments")),
     }),

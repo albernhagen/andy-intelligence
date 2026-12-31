@@ -144,6 +144,14 @@ describe("setup steps", () => {
     expect(canOpen(setupSteps(f).find((s) => s.key === "brief")!)).toBe(false);
   });
 
+  it("GivenATerraformEnvironmentThatDiffers_WhenRead_ThenItsCardComesFirst", () => {
+    const onboarding = onboardingFixture(
+      { terraform_environments: "not_yet" },
+      { terraform_environments: "andy" },
+    );
+    expect(nextStep({ ...fresh, onboarding })?.key).toBe("terraform_environments");
+  });
+
   it("GivenAnApprovedPlan_WhenTheFirstRefineWaitsForAndy_ThenItIsNext", () => {
     const onboarding = onboardingFixture(
       { proving_refine: "not_yet", builds_on: "not_yet" },

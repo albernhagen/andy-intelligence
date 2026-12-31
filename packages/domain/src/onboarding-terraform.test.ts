@@ -25,12 +25,13 @@ const ALL = [right("plan-approval"), right("plan"), right("apply-approval"), rig
 /** The step with its status and owner, `over` replacing the `apply` environment's fact. */
 function decide(
   over: Partial<TerraformEnvironmentFact> = {},
-  { deployDone = true, marked = false } = {},
+  { deployDone = true, marked = false, filesMerged = true } = {},
 ) {
   const value = [...ALL.slice(0, 3), { ...right("apply"), ...over }];
   const spec = terraformEnvironmentsStep({
     fact: { kind: "read", value },
     why: null,
+    filesMerged,
     deployDone,
     link: LINK,
   });
@@ -56,16 +57,38 @@ describe("terraformEnvironmentsStep", () => {
     ]);
   });
 
-  it("GivenAMissingOne_WhenDecided_ThenItIsTheAppsWithNothingForAndy", () => {
-    const s = decide({ state: "app_creates" });
+  it("GivenAMissingOne_WhenThePlatformFilesPrIsNotMerged_ThenItIsTheAppsWithNothingForAndy", () => {
+    const s = decide({ state: "app_creates" }, { filesMerged: false });
     expect(s).toMatchObject({ status: "not_yet", owner: "system", link: null });
     expect(s.checks[3]?.detail).toContain("the App creates it");
   });
+
+  it("GivenAMissingOne_WhenThePlatformFilesAreMerged_ThenAndyHasACardWithALinkThatHoldsNothing", () => {
+    // The project was set up before AI-1483, or the create failed: no merge may ever come.
+    const s = decide({ state: "app_creates" });
+    expect(s).toMatchObject({ status: "not_yet", owner: "andy", link: LINK, canWait: true });
+    expect(s.checks[3]?.detail).toContain("create it in the browser");
+    expect(decide({ state: "app_creates" }, { marked: true }).status).toBe("not_yet");
+  });
+
+  it.each(["app_creates", "needs_andy"] as const)(
+    "GivenAnEnvironment%sAndAnUnsetSecret_WhenMarked_ThenTheMarkDoesNotHideTheEnvironment",
+    (state) => {
+      const over = { state, detail: "it has no reviewer", missingSecrets: ["OPTIONAL"] };
+      for (const marked of [false, true]) {
+        const s = decide(over, { marked });
+        expect(s).toMatchObject({ status: "not_yet", owner: "andy", link: LINK });
+        expect(s.checks.at(-1)?.detail).toContain("OPTIONAL not set in apply");
+        expect(s.checks.at(-1)?.detail).not.toContain("mark this step done");
+      }
+    },
+  );
 
   it("GivenADifference_WhenDecided_ThenItIsAndysWithTheReasonAndLinkAndNoMarkHidesIt", () => {
     const over = { state: "needs_andy", detail: "it isn't limited to main" } as const;
     const s = decide(over);
     expect(s).toMatchObject({ status: "not_yet", owner: "andy", link: LINK });
+    expect(s.canWait).toBeUndefined();
     expect(s.checks[3]?.detail).toBe("apply: it isn't limited to main");
     expect(decide(over, { marked: true }).status).toBe("not_yet");
   });
@@ -85,7 +108,7 @@ describe("terraformEnvironmentsStep", () => {
   });
 
   it("GivenNoTerraform_WhenDecided_ThenDoneWithNothingToSetUp", () => {
-    const input = { why: null, deployDone: true, link: LINK };
+    const input = { why: null, filesMerged: true, deployDone: true, link: LINK };
     const s = finish(terraformEnvironmentsStep({ ...input, fact: { kind: "read", value: [] } }));
     expect(s).toMatchObject({ status: "done", owner: "system" });
   });
@@ -94,7 +117,9 @@ describe("terraformEnvironmentsStep", () => {
     [{ kind: "unknown", error: "read environment plan: HTTP 403" } as const, null],
     [undefined, "read environment plan: HTTP 403"],
   ])("GivenAFailedRead_WhenDecided_ThenItCantTellAndSaysWhy", (fact, why) => {
-    const s = finish(terraformEnvironmentsStep({ fact, why, deployDone: true, link: LINK }));
+    const s = finish(
+      terraformEnvironmentsStep({ fact, why, filesMerged: true, deployDone: true, link: LINK }),
+    );
     expect(s.status).toBe("unknown");
     expect(s.checks[0]?.detail).toBe("read environment plan: HTTP 403");
   });

@@ -141,28 +141,54 @@ const secretNames = (data: { secrets?: { name?: string }[] } | null) =>
 const needsReviewer = (env: TerraformEnvironment) =>
   env === PLAN_APPROVAL_ENVIRONMENT || env === APPLY_APPROVAL_ENVIRONMENT;
 
-/** Creates one missing environment, its rules included. */
+/** Tries at the write that completes a new environment: GitHub's 5xx answers are often one-offs. */
+const FINISH_TRIES = 3;
+
+/**
+ * The write that completes a new environment; the error to report when it keeps failing, else
+ * null. The environment then stays half made, and a later merge can't tell it from one somebody
+ * made that way: Andy finishes it, so the error says so.
+ */
+async function complete(
+  finish: Write,
+  subpath: string,
+  body: object,
+  what: string,
+): Promise<Error | null> {
+  let failure: Error | null = null;
+  for (let i = 0; i < FINISH_TRIES && !(failure instanceof Refused); i++) {
+    try {
+      const res = await finish("POST", subpath, body);
+      if (res.status === 200 || res.status === 201) return null;
+      failure = settingFailure(res, what);
+    } catch (err) {
+      failure = new Error(`${what}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  const text = `created, but the App couldn't ${failure?.message}. It won't change it again: finish it in the browser`;
+  return failure instanceof Refused ? new Refused(text) : new Error(text);
+}
+
+/** Creates one missing environment, its rules included; null, or why it stayed half made. */
 async function create(
   write: Write,
   finish: Write,
   env: TerraformEnvironment,
   owner: number | null,
   appId: number | null,
-): Promise<void> {
+): Promise<Error | null> {
   const path = `environments/${env}`;
   const put = await write("PUT", path, environmentSettings(env, owner));
   if (put.status !== 200) throw settingFailure(put, "create it");
   if (env === PLAN_ENVIRONMENT) {
     const rule = { integration_id: appId };
-    const add = await finish("POST", `${path}/deployment_protection_rules`, rule);
-    if (add.status !== 200 && add.status !== 201)
-      throw settingFailure(add, "add the secrets check to it");
+    return complete(finish, `${path}/deployment_protection_rules`, rule, "add its secrets check");
   }
   if (env === APPLY_ENVIRONMENT || env === APPLY_APPROVAL_ENVIRONMENT) {
     const main = { name: "main", type: "branch" };
-    const add = await finish("POST", `${path}/deployment-branch-policies`, main);
-    if (add.status !== 200) throw settingFailure(add, "limit it to main");
+    return complete(finish, `${path}/deployment-branch-policies`, main, "limit it to main");
   }
+  return null;
 }
 
 export interface TerraformEnvironmentsResult {
@@ -199,10 +225,13 @@ export async function createTerraformEnvironments(input: {
       if (owner === null && needsReviewer(env)) throw new Error(ORG_OWNER);
       if (appId === null && env === PLAN_ENVIRONMENT)
         throw new Error("the App's id is unknown, so its secrets check can't be added");
-      await create(write, finish, env, owner, appId);
-      const after = await find(read, env, appId);
+      const unfinished = await create(write, finish, env, owner, appId);
+      const after = await find(read, env, appId).catch((err: unknown) => {
+        throw unfinished ?? err;
+      });
+      // What GitHub holds decides: a write that answered an error may still have gone through.
       const wrong = after ? environmentDifference(env, after, owner) : "it isn't there";
-      if (wrong) throw new Error(`GitHub didn't store it as asked: ${wrong}`);
+      if (wrong) throw unfinished ?? new Error(`GitHub didn't store it as asked: ${wrong}`);
       result.created.push(env);
     } catch (err) {
       result.refused ||= err instanceof Refused;
