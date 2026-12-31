@@ -379,6 +379,12 @@ export const WorkflowRun = z.object({
    */
   createdAt: Timestamp.nullable().optional(),
   /**
+   * AI-1515: when this attempt of the run started, and when it finished (null until it has); absent
+   * when not known.
+   */
+  startedAt: Timestamp.nullable().optional(),
+  finishedAt: Timestamp.nullable().optional(),
+  /**
    * AI-1433: this control plane's own App started this attempt of the run (a re-run by anyone else
    * doesn't count); absent when not known.
    */

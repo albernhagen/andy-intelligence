@@ -57,6 +57,21 @@ export class FirestoreDeploymentStore implements DeploymentStore {
     return parsed;
   }
 
+  async recordRun(deployment: NewDeployment & { runUrl: string }): Promise<Deployment | null> {
+    const parsed = Deployment.parse({ ...deployment, id: deploymentKey(deployment.startedAt) });
+    // Equality filters only, like `latestGood`: no composite index. The transaction locks what the
+    // query read, so of two concurrent deliveries one retries and finds the other's record.
+    const seen = this.of(parsed.projectId, parsed.environment)
+      .where("runUrl", "==", parsed.runUrl)
+      .where("status", "==", parsed.status)
+      .limit(1);
+    return this.db.runTransaction(async (tx) => {
+      if (!(await tx.get(seen)).empty) return null;
+      tx.create(this.deployments().doc(parsed.id), parsed);
+      return parsed;
+    });
+  }
+
   async finish(deploymentId: string, finish: DeploymentFinish): Promise<Deployment> {
     DeploymentFinish.parse(finish);
     const ref = this.deployments().doc(deploymentId);

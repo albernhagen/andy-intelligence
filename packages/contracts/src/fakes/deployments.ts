@@ -30,6 +30,13 @@ export class InMemoryDeploymentStore implements DeploymentStore {
     return structuredClone(parsed);
   }
 
+  async recordRun(deployment: NewDeployment & { runUrl: string }): Promise<Deployment | null> {
+    const seen = this.of(deployment.projectId, deployment.environment).some(
+      (d) => d.runUrl === deployment.runUrl && d.status === deployment.status,
+    );
+    return seen ? null : this.record(deployment);
+  }
+
   async finish(deploymentId: string, finish: DeploymentFinish): Promise<Deployment> {
     DeploymentFinish.parse(finish);
     const current = this.deployments.get(deploymentId);

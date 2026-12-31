@@ -18,6 +18,12 @@ export interface DeploymentStore {
   /** Stores a new deployment and returns it with the id the store assigned. */
   record(deployment: NewDeployment): Promise<Deployment>;
   /**
+   * Stores a finished deployment recorded from a workflow run (its `runUrl`), atomically and once
+   * per run and status (AI-1515): null, and nothing written, when the project's environment already
+   * has one with the same `runUrl` and `status`.
+   */
+  recordRun(deployment: NewDeployment & { runUrl: string }): Promise<Deployment | null>;
+  /**
    * Ends a `started` deployment atomically. `conflict` if it already finished (nothing is
    * written), `not_found` if unknown.
    */

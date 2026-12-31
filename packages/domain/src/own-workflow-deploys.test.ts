@@ -1,0 +1,139 @@
+import { InMemoryDeploymentStore, type Project, type WorkflowRun } from "@andy/contracts";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { recordOwnWorkflowDeploy } from "./own-workflow-deploys";
+
+/** AI-1515 (ADR-0763): deployments recorded from the runs of a project's own deploy workflow. */
+
+const REPO = "albernhagen/medi";
+const SHA = "a".repeat(40);
+const RUN_URL = `https://github.com/${REPO}/actions/runs/77`;
+
+const medi = {
+  id: "medi",
+  repos: [REPO, "albernhagen/medi-docs"],
+  deployKind: "own-workflow",
+  deployWorkflow: "deploy-prod.yml",
+  deployUrl: "https://medi.example.com",
+} satisfies Partial<Project>;
+
+const deployRun = (over: Partial<WorkflowRun> = {}): WorkflowRun => ({
+  id: "77",
+  name: "Deploy prod",
+  trigger: "push",
+  status: "completed",
+  conclusion: "success",
+  headBranch: "main",
+  headSha: SHA,
+  // Never copied: the page is built from the repo and the run id.
+  url: "https://elsewhere.example/77",
+  path: ".github/workflows/deploy-prod.yml",
+  onDefaultBranch: true,
+  headRepo: REPO,
+  startedAt: "2026-12-31T10:00:00Z",
+  finishedAt: "2026-12-31T10:06:00Z",
+  ...over,
+});
+
+describe("recordOwnWorkflowDeploy", () => {
+  let store: InMemoryDeploymentStore;
+  let logs: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    store = new InMemoryDeploymentStore();
+    logs = vi.spyOn(console, "log").mockImplementation(() => {});
+  });
+
+  const record = (
+    run: Partial<WorkflowRun> = {},
+    project: Partial<typeof medi> = {},
+    repo = REPO,
+  ) => recordOwnWorkflowDeploy(store, { ...medi, ...project }, repo, deployRun(run));
+  const recorded = () => store.list("medi", "prod");
+
+  it("GivenASucceededRun_WhenItFinishes_ThenOneProdDeploymentHoldsItsCommitPageTimesAndResult", async () => {
+    await record();
+    expect(await recorded()).toEqual([
+      expect.objectContaining({
+        environment: "prod",
+        kind: "deploy",
+        status: "succeeded",
+        gitSha: SHA,
+        runUrl: RUN_URL,
+        startedAt: "2026-12-31T10:00:00.000Z",
+        finishedAt: "2026-12-31T10:06:00.000Z",
+        url: "https://medi.example.com",
+        imageDigest: null,
+        revision: null,
+        actor: "system",
+      }),
+    ]);
+  });
+
+  it.each([
+    ["push", "failure", "failed"],
+    ["push", "timed_out", "failed"],
+    ["workflow_dispatch", "success", "succeeded"],
+  ] as const)("GivenA%sRun_WhenItEnds%s_ThenItIs%s", async (trigger, conclusion, status) => {
+    await record({ trigger, conclusion });
+    expect((await recorded()).map((d) => d.status)).toEqual([status]);
+  });
+
+  it.each([
+    ["a cancelled run", { conclusion: "cancelled" }],
+    ["a skipped run", { conclusion: "skipped" }],
+    ["another workflow file", { path: ".github/workflows/ci.yml" }],
+    ["an unknown workflow file", { path: undefined }],
+    ["another branch", { headBranch: "dev", onDefaultBranch: false }],
+    ["a pull request run", { trigger: "pull_request" }],
+    ["a fork's run", { headRepo: "stranger/medi" }],
+    ["a run whose repo isn't named", { headRepo: null }],
+    ["a scheduled run", { trigger: "schedule" }],
+    ["a run with no start time", { startedAt: null }],
+    ["a run with a short commit", { headSha: "abc1234" }],
+  ] satisfies [string, Partial<WorkflowRun> | { path: undefined }][])(
+    "Given %s, When it finishes, Then nothing is recorded",
+    async (_what, over) => {
+      await record(over);
+      expect(await recorded()).toEqual([]);
+    },
+  );
+
+  it("GivenAnotherKindNoFileOrASecondRepo_WhenARunFinishes_ThenTheStoreIsNotTouched", async () => {
+    const latestGood = vi.spyOn(store, "latestGood");
+    const other = (project: object, repo = REPO) =>
+      recordOwnWorkflowDeploy(store, { ...medi, ...project }, repo, deployRun({ headRepo: repo }));
+    await other({ deployKind: "none" });
+    await other({ deployKind: "cloud-run" });
+    await other({ deployWorkflow: null });
+    await other({}, "albernhagen/medi-docs");
+    expect(await recorded()).toEqual([]);
+    expect(latestGood).not.toHaveBeenCalled();
+  });
+
+  it("GivenAFailedRun_WhenReRun_ThenOnlyADifferentResultIsRecorded", async () => {
+    await record({ conclusion: "failure" });
+    const again = { startedAt: "2026-12-31T11:00:00Z", finishedAt: "2026-12-31T11:05:00Z" };
+    await record({ conclusion: "failure", ...again });
+    expect(await recorded()).toHaveLength(1);
+    await record({ conclusion: "success", ...again });
+    await record({ conclusion: "success", ...again });
+    expect((await recorded()).map((d) => d.status)).toEqual(["succeeded", "failed"]);
+  });
+
+  it("GivenAnEarlierGoodDeploy_WhenTheNextIsRecorded_ThenItNamesTheOneItReplaced", async () => {
+    await record();
+    const [first] = await recorded();
+    await record({
+      id: "78",
+      startedAt: "2026-12-31T12:00:00Z",
+      finishedAt: "2026-12-31T12:01:00Z",
+    });
+    expect((await recorded())[0]).toMatchObject({ previousDeploymentId: first!.id });
+  });
+
+  it("GivenTheStoreFails_WhenARunFinishes_ThenItIsLoggedAndNotThrown", async () => {
+    vi.spyOn(store, "recordRun").mockRejectedValue(new Error("store down"));
+    await expect(record()).resolves.toBeUndefined();
+    expect(logs.mock.calls.flat().join("\n")).toContain("redeliver the event to retry");
+  });
+});

@@ -115,6 +115,11 @@ export const DEPLOY_KIND_OPTIONS: Record<DeployKind, SettingOption> = {
     label: "Cloud Run",
     description: "Releases ship to Cloud Run on GCP, to the environments below.",
   },
+  "own-workflow": {
+    label: "Own workflow",
+    description:
+      "A workflow of the project's own deploys it. Each run is recorded as a prod release; no promote or rollback.",
+  },
 };
 
 /**

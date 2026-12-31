@@ -7,6 +7,7 @@ import {
   MergeModeChoice,
   EnvironmentPolicy,
   DeployKind,
+  DeployKindChoice,
   ProjectSpendCaps,
   DorStatus,
   Id,
@@ -41,6 +42,7 @@ import {
 } from "../entities";
 import { projectAlertPatch } from "../entities/alert-tickets";
 import { projectAutoPlanPatch } from "../entities/auto-plan";
+import { projectOwnWorkflowPatch } from "../entities/own-workflow";
 import { projectSectionPatch } from "../entities/sections";
 import { projectSectionChatPatch } from "../entities/section-chat";
 import { projectPlanChangePatch } from "../entities/plan-change";
@@ -298,6 +300,7 @@ export const ProjectPatch = z.strictObject({
   defaultWorker: DefaultWorker.optional(),
   environments: EnvironmentPolicy.optional(),
   deployKind: DeployKind.optional(),
+  ...projectOwnWorkflowPatch,
   ...projectCheckCommandPatch,
   ...projectAlertPatch,
   spendCaps: ProjectSpendCaps.optional(),
@@ -334,7 +337,9 @@ export const ProjectSettings = ProjectPatch.pick({
   e2eCommand: true,
   alertIdentity: true,
   spendCaps: true,
-});
+})
+  // AI-1515: `own-workflow` is stored but can't be picked yet.
+  .extend({ deployKind: DeployKindChoice.optional() });
 export type ProjectSettings = z.infer<typeof ProjectSettings>;
 
 export const TicketFilter = z.object({

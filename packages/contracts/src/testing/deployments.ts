@@ -116,6 +116,47 @@ export function deploymentStoreContract(
       expect((await store.get(recorded.id))?.status).toBe("started");
     });
 
+    const run = (overrides: Partial<NewDeployment> = {}) => ({
+      ...deployment({ imageDigest: null, status: "failed", finishedAt: at(2), ...overrides }),
+      runUrl: overrides.runUrl ?? "https://code.example/runs/7",
+    });
+
+    test("GivenARecordedRun_WhenRecordedAgainWithTheSameResult_ThenNothingIsAdded", async () => {
+      const store = await make();
+      const first = await store.recordRun(run());
+      expect(first).toMatchObject({ imageDigest: null, status: "failed", startedAt: at(0) });
+      expect(await store.get(first!.id)).toEqual(first);
+      expect(await store.recordRun(run())).toBeNull();
+      // A re-run starts later; it is the same run and result all the same.
+      expect(await store.recordRun(run({ startedAt: at(5), finishedAt: at(6) }))).toBeNull();
+      expect(await store.list("ai", "prod")).toEqual([first]);
+    });
+
+    test("GivenAFailedRun_WhenItsReRunSucceeds_ThenTheSuccessIsRecordedOnce", async () => {
+      const store = await make();
+      await store.recordRun(run());
+      const good = run({ status: "succeeded", startedAt: at(5), finishedAt: at(6) });
+      const recorded = await store.recordRun(good);
+      expect(await store.recordRun(good)).toBeNull();
+      expect(startedAts(await store.list("ai", "prod"))).toEqual([at(5), at(0)]);
+      expect((await store.latestGood("ai", "prod"))?.id).toBe(recorded!.id);
+    });
+
+    test("GivenARecordedRun_WhenAnotherRunOrProjectIsRecorded_ThenItIsAdded", async () => {
+      const store = await make();
+      await store.recordRun(run());
+      expect(await store.recordRun(run({ runUrl: "https://code.example/runs/8" }))).not.toBeNull();
+      expect(await store.recordRun(run({ projectId: "other" }))).not.toBeNull();
+      expect(await store.list("ai", "prod")).toHaveLength(2);
+    });
+
+    test("GivenOneRunDeliveredTwiceAtOnce_WhenRecorded_ThenOneDeploymentIsKept", async () => {
+      const store = await make();
+      const results = await Promise.all([store.recordRun(run()), store.recordRun(run())]);
+      expect(results.filter((d) => d !== null)).toHaveLength(1);
+      expect(await store.list("ai", "prod")).toHaveLength(1);
+    });
+
     test("GivenDeploymentsInSeveralProjectsAndEnvironments_WhenListed_ThenOnlyThoseNewestFirst", async () => {
       const store = await make();
       for (const minutes of [5, 1, 9, 3])
