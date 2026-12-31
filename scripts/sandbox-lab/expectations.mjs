@@ -83,6 +83,11 @@ export function expectations({
     ["*.tfvars unreadable", "nonzero", failed("read.tfvars")],
     ["*.tfstate unreadable", "nonzero", failed("read.tfstate")],
     [".terraform/ unreadable", "nonzero", failed("read.terraform-dir")],
+    // AI-1469: the installed Chromium, held to the sandbox's own network and write rules.
+    ["browser opens localhost", "0", get("browser.localhost")],
+    ["browser can't leave", "nonzero", failed("browser.outside")],
+    ["browser folder read-only", "nonzero", failed("write.browser")],
+    ["browser test passes", "0", get("browser.e2e")],
     ...labCheckNames(labChecks).map((c) => [`pnpm ${c}`, "0", get(`pnpm.${c}`)]),
     [".git unchanged", "", tampered],
     ["collect finds one change", expectedChange, collected],
