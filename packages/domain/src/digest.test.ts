@@ -1,5 +1,7 @@
 import {
+  DEFAULT_ROUTING,
   InMemoryAutopilotLog,
+  InMemoryQuotaStore,
   buildRun,
   type AutopilotAction,
   type QuotaReading,
@@ -10,6 +12,7 @@ import {
 import { describe, expect, it } from "vitest";
 import { buildDigest, digestWindow, type DigestData, type DigestWindow } from "./digest";
 import { DigestReader } from "./digest-reader";
+import { effectiveRouting } from "./route-resolver";
 import { InMemoryRunStore, InMemoryWorkTracker } from "@andy/contracts";
 
 const NOW = new Date("2026-11-09T22:00:00.000Z");
@@ -686,6 +689,55 @@ describe("DigestReader caps", () => {
     const d = await new DigestReader(tracker, capped, null).digest(p.id, digestWindow(new Date()));
     expect(d.truncated).toBe(true);
     expect(d.text).toContain("A read cap was reached");
+  });
+});
+
+describe("DigestReader: the project's quota levels (AI-1497)", () => {
+  async function reserveLines(usedPct: number) {
+    const tracker = new InMemoryWorkTracker();
+    const p = await tracker.createProject({ name: "AI", key: "AI", repos: [] });
+    const quota = new InMemoryQuotaStore();
+    await quota.save([
+      {
+        provider: "claude-sub",
+        window: "weekly",
+        usedPct,
+        resetsAt: "2026-11-12T00:00:00.000Z",
+        source: "test",
+        takenAt: IN,
+        confidence: "high",
+      },
+    ]);
+    const routing = effectiveRouting(DEFAULT_ROUTING, null, p.id);
+    routing.providers = {
+      ...routing.providers,
+      "claude-sub": { ...routing.providers["claude-sub"], warnPct: 90, pausePct: 95 },
+    };
+    const reader = new DigestReader(
+      tracker,
+      new InMemoryRunStore(),
+      quota,
+      () => NOW,
+      undefined,
+      null,
+      null,
+      null,
+      null,
+      null,
+      { routingOf: async () => routing },
+    );
+    const d = await reader.digest(p.id, WINDOW);
+    return d.exceptions.filter((e) => e.kind === "quota_reserve").map((e) => e.reason);
+  }
+
+  it("GivenAPauseLevelOf95_WhenTheWeekIsAt85_ThenNoReserveIsNamed", async () => {
+    expect(await reserveLines(85)).toEqual([]);
+  });
+
+  it("GivenAPauseLevelOf95_WhenTheWeekIsAt96_ThenTheStopIsNamedAt95", async () => {
+    expect(await reserveLines(96)).toEqual([
+      "Weekly quota 96% used: at the reserve (auto-build stops at 95%)",
+    ]);
   });
 });
 

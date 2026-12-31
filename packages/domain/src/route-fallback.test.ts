@@ -1,4 +1,5 @@
 import {
+  InMemoryQuotaStore,
   DEFAULT_ROUTING,
   type ProviderKey,
   type ProviderRouting,
@@ -14,6 +15,7 @@ import {
   quotaBrakeReached,
   routeAvailability,
   subscriptionLevel,
+  syncFixQuotaLevel,
   type RouteAvailability,
 } from "./route-fallback";
 import type { EffectiveRouting, RouteCandidate } from "./route-resolver";
@@ -252,6 +254,28 @@ describe("lowestThresholds", () => {
 
   it("GivenNoProjects_WhenAsked_ThenTheDefaults", () => {
     expect(lowestThresholds("claude-sub", [], FALLBACK)).toEqual(FALLBACK);
+  });
+});
+
+describe("syncFixQuotaLevel (AI-1497)", () => {
+  it("GivenClaudeApiOnToo_WhenClaudeSubIsAtItsPauseLevel_ThenPause", async () => {
+    // Sync and fix starts take the first route with no quota fallback, so they must wait.
+    const on = providers({});
+    on["claude-api"] = { ...on["claude-api"], enabled: true };
+    const store = new InMemoryQuotaStore();
+    await store.save([
+      {
+        provider: "claude-sub",
+        window: "weekly",
+        usedPct: 80,
+        resetsAt: new Date(NOW.getTime() + 3_600_000).toISOString(),
+        source: "test",
+        takenAt: NOW.toISOString(),
+        confidence: "high",
+      },
+    ]);
+    const routing = { providers: on } as EffectiveRouting;
+    expect(await syncFixQuotaLevel(store, routing, NOW)).toBe("pause");
   });
 });
 
