@@ -70,8 +70,7 @@ as_runner bash -c "cd '$WS' && pnpm install --frozen-lockfile --ignore-scripts -
   --store-dir '$TEMP/pnpm-store' --reporter=silent"
 
 echo "== Install the browser (build)"
-: > "$TEMP/browser-output"
-as_runner env WORKSPACE="$WS" GITHUB_OUTPUT="$TEMP/browser-output" node "$WS/scripts/executor-browser.mjs"
+as_runner env WORKSPACE="$WS" RUNNER_TEMP="$TEMP" GITHUB_OUTPUT="$TEMP/browser-output" node "$WS/scripts/executor-browser.mjs"
 cat "$TEMP/browser-output"
 
 # claude-code-action's own git writes (src/github/operations/git-config.ts, restore-config.ts),

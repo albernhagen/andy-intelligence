@@ -833,8 +833,8 @@ jobs:
       # @playwright/test. The sandbox can't download one, so the platform's script installs the
       # matching Chromium here, outside the sandbox: its own copy of Playwright from npm at the
       # lockfile's exact version (a sync or fix gets here only with the default branch's lockfile),
-      # install scripts off, no credential in this step. /tmp/agent-browser is readable inside the
-      # sandbox, not writable. A failed install only warns: CI still runs the browser tests.
+      # install scripts off, no credential in this step. /tmp/agent-browser ends up root's: the agent
+      # can read it, not change it. A failed install only warns: CI still runs the browser tests.
       - name: Install the browser (build)
         id: browser
         if: steps.mode.outputs.sandboxed == 'true' && hashFiles('pnpm-lock.yaml') != ''

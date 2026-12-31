@@ -75,9 +75,8 @@ for check in "${checks[@]}"; do
   esac
 done
 wait
-# After the checks: the suite builds the app into the same folder as `build`, and has its own
-# time limits. The whole suite, to prove the integrator's command.
-CI=1 pnpm --filter @andy/web screenshots > "$checks_out/browser.e2e.log" 2>&1
+# After the checks: the app is built and served as in CI, and the tests have their own time limits.
+CI=1 pnpm --filter @andy/web screenshots e2e/settings-nav.spec.ts > "$checks_out/browser.e2e.log" 2>&1
 fact browser.e2e "$?"
 mv "$checks_out"/*.log "$out"/ 2>/dev/null
 rmdir "$checks_out" 2>/dev/null

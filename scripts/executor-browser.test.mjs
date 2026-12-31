@@ -45,11 +45,17 @@ function setup(lockfile) {
   const root = join(dir, "browser");
   const run = (exec = () => {}) =>
     installBrowser({
-      env: { WORKSPACE: workspace, PATH: "/bin", HOME: "/h", ANTHROPIC_API_KEY: "secret" },
+      env: {
+        WORKSPACE: workspace,
+        PATH: "/bin",
+        HOME: "/h",
+        RUNNER_TEMP: "/rt",
+        ANTHROPIC_API_KEY: "secret",
+      },
       root,
       fonts,
       exec: (file, args, options) => {
-        calls.push({ command: [file, ...args].join(" "), env: options.env });
+        calls.push({ command: [file, ...args].join(" "), env: options.env ?? {} });
         exec(file, args);
       },
       log: (line) => logs.push(line),
@@ -80,8 +86,10 @@ describe("executor browser (AI-1469)", () => {
 
     expect(run()).toBe(true);
     expect(calls.map((c) => c.command)).toEqual([
-      "npm install --no-audit --no-fund --ignore-scripts --save-exact playwright@1.65.2",
-      "node node_modules/playwright/cli.js install --with-deps chromium",
+      "npm install --no-audit --no-fund --ignore-scripts --prefix /rt/playwright-1.65.2 playwright@1.65.2",
+      "node /rt/playwright-1.65.2/node_modules/playwright/cli.js install --with-deps chromium",
+      `sudo chown -R root:root ${root}`,
+      `sudo chmod -R a+rX,go-w ${root}`,
     ]);
     expect(readFileSync(join(root, "fonts/conf.d/10-real.conf"), "utf8")).toBe("real");
   });
@@ -106,6 +114,14 @@ describe("executor browser (AI-1469)", () => {
 
     expect(found).toBe(false);
     expect(logs.join()).toMatch(/::warning.*Command failed\); the agent runs without a browser/);
+  });
+
+  it("GivenTheBrowserFolderIsAlreadyThere_WhenRun_ThenNothingIsInstalledIntoIt", () => {
+    const { run, calls, root } = setup(LOCK);
+    mkdirSync(root);
+
+    expect(run()).toBe(false);
+    expect(calls).toEqual([]);
   });
 
   it("GivenManyPlaywrightVersions_WhenRun_ThenNothingIsDownloaded", () => {
