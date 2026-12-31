@@ -1,5 +1,15 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -20,6 +30,7 @@ import {
   stepFolder,
   TOOLS,
 } from "./deploy.mjs";
+import { loadDeclaredSteps } from "./deploy-declared.mjs";
 
 const ROOT = "/repo";
 const SAVED = { projectId: "widgets-prod", region: "europe-west1" };
@@ -47,6 +58,7 @@ function fakeIo({ tools = {}, files = {}, answers = [], interactive = true } = {
     log: (s) => out.push(s),
     error: (s) => out.push(`ERROR ${s}`),
     readFile: (f) => files[f] ?? null,
+    isSymlink: () => false,
     writeFile: (f, text) => {
       files[f] = text;
     },
@@ -329,13 +341,13 @@ describe("deployCommand", () => {
     });
     expect(await deployCommand(f.io)).toBe(1);
     expect(f.text()).toContain('unknown kind "shell"');
-    expect(f.calls.map((c) => c.line)).toEqual(["git rev-parse --show-toplevel"]);
+    expect(f.calls.filter((c) => !c.line.startsWith("git ")).map((c) => c.line)).toEqual([]);
   });
 });
 
-describe("deployIo", () => {
-  // deployIo runs git with the process env. Under a git hook (lefthook pre-push) GIT_DIR and
-  // friends point at this checkout, so the temp repos below would read it instead.
+// deployIo runs git with the process env. Under a git hook (lefthook pre-push) GIT_DIR and
+// friends point at this checkout, so the temp repos below would read it instead.
+function withoutGitEnv() {
   const saved = {};
   beforeEach(() => {
     for (const key of Object.keys(process.env).filter((k) => k.startsWith("GIT_"))) {
@@ -347,7 +359,11 @@ describe("deployIo", () => {
     Object.assign(process.env, saved);
     for (const key of Object.keys(saved)) delete saved[key];
   });
-  const git = (cwd, ...args) => spawnSync("git", args, { cwd, env: cleanGitEnv() });
+}
+const git = (cwd, ...args) => spawnSync("git", args, { cwd, env: cleanGitEnv() });
+
+describe("deployIo", () => {
+  withoutGitEnv();
 
   it("GivenARepoWithoutTheIgnoreLine_WhenChoicesSaved_ThenGitIgnoresTheFileAndItIsPrivate", () => {
     const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "deploy-io-")));
@@ -387,5 +403,163 @@ describe("deployIo", () => {
     });
     expect(r.status).toBe(0);
     expect(r.stdout).toBe("s3cret-value");
+  });
+});
+
+describe("the deploy's local files (AI-1462)", () => {
+  withoutGitEnv();
+  const TFVARS_PATH = "infra/terraform.tfvars";
+  const DONE_PATH = ".andy/deploy-done.json";
+  const FILES = [
+    CHOICES_FILE,
+    DONE_PATH,
+    TFVARS_PATH,
+    ".andy/state-bucket-lifecycle.json",
+    "infra/deploy.tfplan",
+  ];
+
+  const tempDir = (name) => realpathSync(mkdtempSync(path.join(tmpdir(), name)));
+  const put = (root, file, text) => {
+    mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    writeFileSync(path.join(root, file), text);
+  };
+  const repo = () => {
+    const dir = tempDir("deploy-files-");
+    git(dir, "init", "-q");
+    return dir;
+  };
+
+  // Valid answers, so a choices file the deploy can't see doesn't make it ask forever.
+  const validAnswer = async (q) => (q.includes("region") ? SAVED.region : SAVED.projectId);
+
+  /** Real git and files; every other tool is ready, and the terminal is recorded. */
+  function realIo({ answer = validAnswer } = {}) {
+    const real = deployIo({ ask: async () => "" });
+    const out = [];
+    const io = {
+      ...real,
+      interactive: true,
+      ask: answer,
+      exec: (cmd, args, opts) =>
+        cmd === "git" ? real.exec(cmd, args, opts) : { status: 0, stdout: "x", stderr: "" },
+      log: (s) => out.push(s),
+      error: (s) => out.push(s),
+    };
+    return { io, text: () => out.join("\n") };
+  }
+
+  async function deploy(root) {
+    const log = [];
+    const f = realIo();
+    const code = await deployCommand(f.io, { cwd: root, steps: [fakeStep("a", { log })] });
+    return { code, log, text: f.text() };
+  }
+
+  it("GivenPlainIgnoredFiles_WhenRun_ThenTheStepsRunAsBefore", async () => {
+    const root = repo();
+    put(root, ".gitignore", ".andy/\n*.tfvars\n*.tfplan\n");
+    for (const file of FILES) put(root, file, "[]");
+    put(root, CHOICES_FILE, JSON.stringify(SAVED));
+    const r = await deploy(root);
+    expect(r.code).toBe(0);
+    expect(r.log).toContain(`action a ${root}`);
+  });
+
+  it.each(FILES)(
+    "GivenASymlinkAt_%s_WhenRun_ThenStopsNamingItAndLeavesTheTargetAlone",
+    async (file) => {
+      const root = repo();
+      const outside = path.join(tempDir("deploy-outside-"), "target");
+      put(root, CHOICES_FILE, JSON.stringify(SAVED));
+      rmSync(path.join(root, file), { force: true });
+      mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      // Dangling: a plain exists check says "no file", and a write would create the target.
+      symlinkSync(outside, path.join(root, file));
+      const r = await deploy(root);
+      expect(r.code).toBe(1);
+      expect(r.text).toContain(`${file} is a symlink`);
+      expect(r.log).toEqual([]);
+      expect(existsSync(outside)).toBe(false);
+    },
+  );
+
+  it.each([".andy", "infra"])(
+    "GivenASymlinkedFolder_%s_WhenRun_ThenStopsNamingIt",
+    async (folder) => {
+      const root = repo();
+      symlinkSync(tempDir("deploy-outside-"), path.join(root, folder));
+      const r = await deploy(root);
+      expect(r.code).toBe(1);
+      expect(r.text).toContain(`${folder} is a symlink`);
+      expect(r.log).toEqual([]);
+    },
+  );
+
+  // The last one: on a Mac's case-blind disk that committed name is the file the deploy reads.
+  it.each([...FILES, "Infra/Terraform.tfvars"])(
+    "GivenGitTracks_%s_WhenRun_ThenStopsNamingIt",
+    async (file) => {
+      const root = repo();
+      put(root, CHOICES_FILE, JSON.stringify(SAVED));
+      put(root, file, file === CHOICES_FILE ? JSON.stringify(SAVED) : "[]");
+      git(root, "add", "-f", file);
+      const r = await deploy(root);
+      expect(r.code).toBe(1);
+      expect(r.text).toContain(`git tracks ${file}`);
+      expect(r.log).toEqual([]);
+    },
+  );
+
+  it("GivenAFileTrackedInASubmodule_WhenRun_ThenStopsNamingIt", async () => {
+    const who = ["-c", "user.name=t", "-c", "user.email=t@example.test"];
+    const sub = repo();
+    put(sub, "terraform.tfvars", 'region = "x"\n');
+    git(sub, "add", "-f", "terraform.tfvars");
+    git(sub, ...who, "commit", "-qm", "sub", "--no-verify");
+    const root = repo();
+    git(root, "-c", "protocol.file.allow=always", "submodule", "add", "-q", sub, "infra");
+    put(root, CHOICES_FILE, JSON.stringify(SAVED));
+    const r = await deploy(root);
+    expect(r.code).toBe(1);
+    expect(r.text).toContain(`git tracks ${TFVARS_PATH}`);
+  });
+
+  it("GivenAFileThatTurnsIntoASymlinkMidRun_WhenWritten_ThenRefusesAndLeavesTheTargetAlone", async () => {
+    const root = repo();
+    put(root, CHOICES_FILE, JSON.stringify(SAVED));
+    const outside = path.join(tempDir("deploy-outside-"), "target");
+    const step = {
+      id: "w",
+      title: "w",
+      check: () => false,
+      action: (ctx) => {
+        mkdirSync(path.join(root, "infra"));
+        symlinkSync(outside, path.join(root, TFVARS_PATH));
+        ctx.io.writeFile(path.join(root, TFVARS_PATH), "region = 1");
+      },
+    };
+    const run = deployCommand(realIo().io, { cwd: root, steps: [step] });
+    await expect(run).rejects.toThrow(`${TFVARS_PATH} is a symlink`);
+    expect(existsSync(outside)).toBe(false);
+  });
+
+  it("GivenADoneFileCommittedWhileAndyIsAway_WhenHePressesEnter_ThenStopsWithoutUsingIt", async () => {
+    const root = repo();
+    put(root, CHOICES_FILE, JSON.stringify(SAVED));
+    const steps = JSON.stringify({
+      steps: [
+        { kind: "person", id: "dns", title: "DNS", action: "Do it", link: "https://example.test" },
+      ],
+    });
+    put(root, ".andy/deploy-steps.json", steps);
+    const f = realIo({
+      answer: async () => {
+        put(root, DONE_PATH, '["dns"]');
+        git(root, "add", "-f", DONE_PATH);
+        return "";
+      },
+    });
+    const run = deployCommand(f.io, { cwd: root, steps: loadDeclaredSteps(f.io, root).end });
+    await expect(run).rejects.toThrow(`git tracks ${DONE_PATH}`);
   });
 });
