@@ -7,6 +7,7 @@ import {
   InMemoryRunStore,
   InMemoryWorkTracker,
 } from "@andy/contracts";
+import { flagForAndy } from "@andy/domain";
 import { describe, expect, it, vi } from "vitest";
 import { sign } from "@octokit/webhooks-methods";
 import { createApp } from "./app";
@@ -73,6 +74,7 @@ async function setup() {
   });
   await tracker.createProject({ name: "Andy Intelligence", key: "AI", repos: [AI] });
   await tracker.createProject({ name: "Medi", key: "MEDI", repos: [MEDI] });
+  await tracker.updateProject("medi", { buildEnabled: true });
   host.dependencyAlerts.set(MEDI.toLowerCase(), {
     status: "ok",
     complete: true,
@@ -109,15 +111,21 @@ async function groups(app: Awaited<ReturnType<typeof setup>>["app"]): Promise<Gr
 }
 
 describe("security bumps (AI-518)", () => {
-  it("GivenAutoBumpOn_WhenNeedsYouIsRead_ThenTheBumpTicketStartsAndMcpShowsTheSame", async () => {
+  it("GivenAutoBumpOn_WhenNeedsYouIsRead_ThenTheBumpTicketStartsAndTheRowGoesWhileItMoves", async () => {
     const { app, grants, tracker } = await setup();
-    const [g] = await groups(app);
-    expect(g).toMatchObject({ bump: { ticketKey: "MEDI-1", open: true }, canStartBump: false });
+    // AI-1460: the bump just started fixes it, so nothing is asked of Andy.
+    expect(await groups(app)).toEqual([]);
     const [t] = await tracker.listTickets("medi");
     expect(t?.title).toBe("Bump undici to 7.1.2 (security)");
     const call = await mcpCaller(app, grants, `${PUBLIC_URL}/mcp`);
-    const mcp = (await call("list_needs_me")).data.dependencyAlerts.groups as Group[];
-    expect(mcp[0]?.bump).toMatchObject({ ticketKey: "MEDI-1" });
+    const { dependencyAlerts, counts } = (await call("list_needs_me")).data;
+    expect(dependencyAlerts).toMatchObject({ groups: [], alerts: [] });
+    expect(counts.alerts).toBe(0);
+    // Flagged, the bump needs him: its alert shows again.
+    await flagForAndy(tracker, t!, "fix_cap", "Its fix tasks ran out.");
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 61_000 });
+    const [g] = await groups(app).finally(() => vi.useRealTimers());
+    expect(g).toMatchObject({ bump: { ticketKey: "MEDI-1", open: true }, canStartBump: false });
     // Already open: neither surface starts a second one.
     const web = await app.request("/api/projects/medi/dependency-bumps", {
       method: "POST",
@@ -160,7 +168,7 @@ describe("security bumps (AI-518)", () => {
     expect(res.status).toBe(201);
     expect(await res.json()).toMatchObject({ ticketKey: "MEDI-1", startedBy: "manual" });
     expect(await tracker.listTickets("medi")).toHaveLength(1);
-    expect((await groups(app))[0]).toMatchObject({ bump: { ticketKey: "MEDI-1" } });
+    expect(await groups(app)).toEqual([]);
   });
 
   it("GivenAnUnknownGroup_WhenStarted_ThenNotFound", async () => {

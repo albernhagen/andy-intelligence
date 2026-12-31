@@ -105,10 +105,11 @@ describe("SyncRuns.requestStart", () => {
     await tracker.updateProject(projectId, { buildEnabled: true, runsAtOnce: 4 });
   });
 
-  /** Three syncs ran today and a fourth is wanted: the ticket carries the `sync_cap` flag. */
+  /** Three syncs ran yesterday and three today, and one more is wanted: flagged `sync_cap`. */
   async function cappedPr() {
     const pr = await agentPr(60, sha("a"));
-    for (const head of ["a", "b", "c"]) {
+    for (const [i, head] of ["a", "b", "c", "d", "f", "0"].entries()) {
+      if (i === MAX_SYNC_RUNS_PER_PR_PER_DAY) now = new Date(now.getTime() + 24 * 3_600_000);
       host.pullRequests.get(60)!.pullRequest.headSha = sha(head);
       host.conflictsWithDefault.add(sha(head));
       await sync.defaultBranchMoved(projectId);
@@ -123,7 +124,7 @@ describe("SyncRuns.requestStart", () => {
 
   it("GivenASyncCapFlag_WhenAndyStartsASyncTask_ThenOneStartsPastTheCapAndTheFlagClears", async () => {
     const pr = await cappedPr();
-    expect(await syncRunsOf(pr.ticket.id)).toHaveLength(MAX_SYNC_RUNS_PER_PR_PER_DAY);
+    expect(await syncRunsOf(pr.ticket.id)).toHaveLength(2 * MAX_SYNC_RUNS_PER_PR_PER_DAY);
     expect((await tracker.getTicket(projectId, pr.ticket.id))!.needsYouReason).toMatchObject({
       cause: "sync_cap",
     });
@@ -132,7 +133,7 @@ describe("SyncRuns.requestStart", () => {
 
     expect(started).toMatchObject({ step: "sync" });
     expect(started.syncRun).toMatchObject({ buildRunId: pr.build.id, number: 60 });
-    expect(await syncRunsOf(pr.ticket.id)).toHaveLength(MAX_SYNC_RUNS_PER_PR_PER_DAY + 1);
+    expect(await syncRunsOf(pr.ticket.id)).toHaveLength(2 * MAX_SYNC_RUNS_PER_PR_PER_DAY + 1);
     expect(await tracker.getTicket(projectId, pr.ticket.id)).toMatchObject({
       needsAttention: false,
       needsYouReason: null,
@@ -162,7 +163,7 @@ describe("SyncRuns.requestStart", () => {
     await expect(sync.requestStart(projectId, pr.ticket.id, "andy")).rejects.toThrow(
       /already running/,
     );
-    expect(await syncRunsOf(pr.ticket.id)).toHaveLength(MAX_SYNC_RUNS_PER_PR_PER_DAY + 1);
+    expect(await syncRunsOf(pr.ticket.id)).toHaveLength(2 * MAX_SYNC_RUNS_PER_PR_PER_DAY + 1);
   });
 
   it("GivenTwoPressesAtOnce_WhenBothPassTheInFlightCheck_ThenOnlyOneTaskStarts", async () => {

@@ -21,7 +21,7 @@ Sources: [`refine-sources.md`](refine-sources.md).
 5. **Scope**: `outOfScope` (must not change) and `touches`: the files it edits, owner-merge files too (AI-1035); globs only for files not yet named; other tickets wait on them. Avoid `<shared-files>` where you can; for one over 5 builds named, propose a split ticket in `summary`.
 6. **Dependencies**: tickets or changes needed first.
 7. **Assumptions**: anything you would have to guess.
-8. **Scores** by the rubric below; never block Ready.
+8. **Scores** (below); never block Ready.
 9. **Checked after deploy** (`postDeployCriteria`): criteria visible without sign-in.
 10. **One in, one out** (`AGENTS.md`): adds what that rule lists? It names what it replaces or why nothing can go; else a gap, cost `scope`.
 
@@ -39,8 +39,6 @@ Each gets a one-line reason (file, path or doubt).
 
 ## Outcome
 
-Pick one:
-
 - `ready`: buildable. List its gaps.
 - `send_back`: too vague to build; `reason` says what's missing; nothing else applies.
 - `split`: too big or over 200 files (publish cap); `children` (≤5) join Up next (Ideas if agent-made); `reason` says why.
@@ -56,9 +54,9 @@ An epic never runs; split it:
 
 ## Gaps: the measured rule
 
-For each guess: the question (format below), the `assumption` you'd go with, and two ratings:
+Each guess: its question (format below), your default as `assumption`, two ratings:
 
-- `cost` of a wrong guess: `reversible` (cheap to change), `direction`, `scope`, `trust` or `spend`; `facts` when only Andy has the answer (production data, what he saw); recommend an estimate, never a task ("Paste the numbers").
+- `cost` of a wrong guess: `reversible` (cheap to change), `direction`, `scope`, `trust` (access, credentials, security, steering text; not wording or sample data) or `spend`; `facts` when only Andy has the answer (production data, what he saw); recommend an estimate, never a task ("Paste the numbers").
 - `confidence` in your default: `sure` or `unsure`.
 
 Sure and `reversible` becomes an assumption; anything else is asked. **The control plane applies this and the caps: rate honestly.**
@@ -71,7 +69,7 @@ Each gap must stand alone:
 
 - `question`: one plain sentence ending in `?`. Every ID with its title; no jargon.
 - `context`: two to four sentences: what it changes, today's behaviour, why now.
-- `options` (2-5; empty for an open question): each `{label, consequence}`, what choosing it does or costs.
+- `options` (2-5; empty for an open question): each `{label, consequence}`, what it does or costs.
 - `recommendation`: your pick (an option's exact label, if any) and why, in one line.
 
 No `?`, no context, or an option without a consequence fails it.
@@ -80,7 +78,7 @@ Good: "Should agent evals (AI-6: Agent evals v1) bill Andy's subscription or an 
 
 ## Re-refine
 
-`focusGaps`: Andy answered those. Look only at them; `outcome: ready`, at most one follow-up gap.
+`focusGaps`: Andy answered those. Only those; `outcome: ready`, at most one follow-up gap.
 
 ## Result
 
