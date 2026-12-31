@@ -36,6 +36,9 @@ export function readyForAndysMerge(
   return !(verdictReasons ?? []).some((r) => BEING_FIXED.includes(r));
 }
 
+/** `notReadyWhy` when the gate has no veto left: nothing is being fixed. */
+const NO_VETO = "the merge check no longer vetoes it";
+
 /** Plain words for why a held PR isn't ready for Andy's merge yet; null when it is. */
 export function notReadyWhy(
   gateReasons: readonly string[],
@@ -50,7 +53,7 @@ export function notReadyWhy(
   if (gateReasons.includes("sync_pending")) return "an update from main is running";
   if (gateReasons.includes("checks_pending")) return "its checks are running";
   if (gateReasons.includes("draft")) return "it is a draft";
-  return "it isn't clean yet";
+  return gateReasons.length === 0 ? NO_VETO : "it isn't clean yet";
 }
 
 const PR_IN_NOTE = /\bPR #(\d+)\b/;
@@ -103,11 +106,15 @@ export async function clearMergeHold(
     if (err instanceof WorkTrackerError && err.code === "conflict") return false;
     throw err;
   }
+  const next =
+    why === NO_VETO
+      ? ""
+      : " The platform is fixing it; it comes back for your merge once it is green and doesn't conflict with main.";
   await tracker
     .addComment(
       ticket.projectId,
       ticket.id,
-      `PR #${number} left Needs-you: ${why}. The platform is fixing it; it comes back for your merge once it is green and doesn't conflict with main.`,
+      `PR #${number} left Needs-you: ${why}.${next}`,
       "system",
     )
     .catch(() => undefined);
