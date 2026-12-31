@@ -1,4 +1,5 @@
 import type { ChangedFile, CodeHost, PullRequest } from "@andy/contracts";
+import type { SecurityReviewFromMain } from "./gate-access";
 import { shown } from "./gate-manifest";
 
 /**
@@ -282,6 +283,8 @@ export type ReviewedFromMain = (
 export interface WorkflowChecks {
   parseYaml: ParseYaml;
   reviewed: ReviewedFromMain;
+  /** AI-1506: the security review's own text, to read what it said about access. */
+  securityReview: SecurityReviewFromMain;
 }
 
 const UNREVIEWED = "both reviews started from the default branch haven't passed on this commit";

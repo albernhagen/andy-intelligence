@@ -1206,11 +1206,6 @@
       "count": 2
     }
   },
-  "packages/domain/src/gate.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    }
-  },
   "packages/domain/src/in-flight-view.ts": {
     "max-params": {
       "count": 1

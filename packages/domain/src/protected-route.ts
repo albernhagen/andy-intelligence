@@ -1,5 +1,5 @@
 import type { Ticket } from "@andy/contracts";
-import { globToRegExp } from "./gate";
+import { globToRegExp } from "./gate-glob";
 import { effectiveOverrides } from "./overrides";
 
 /**

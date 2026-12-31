@@ -61,6 +61,25 @@ export const KEPT_UNLESS_AUTOPILOT_PATHS: readonly string[] = [
 ];
 
 /**
+ * AI-1506 (ADR-0748): files that grant access: who may sign in, which project a caller sees, how
+ * tokens and secrets are handed out, what GitHub's webhooks may start, and what the build sandbox
+ * allows and publishes. A PR on them waits for Andy only when the security review says it widens
+ * access, or didn't say (`judgeAccess`). Not in CODEOWNERS: agents may edit them.
+ */
+export const ACCESS_PATHS: readonly string[] = [
+  "scripts/executor-*",
+  "platform/executor/**",
+  "apps/api/src/auth.*",
+  "apps/api/src/firebase.*",
+  "apps/api/src/project-access*",
+  "apps/api/src/github/**",
+  "apps/api/src/mcp/oauth*",
+  "apps/api/src/mcp/tokens*",
+  "apps/api/src/mcp/endpoint*",
+  "packages/domain/src/run-gate*",
+];
+
+/**
  * The high-risk list (ADR-0092's table, as paths): in `low-risk` mode a PR touching any of these
  * waits for Andy. Rows that need judgement beyond a path (a new dependency, a major bump, a
  * loosened rule) are covered by listing the files they live in.
