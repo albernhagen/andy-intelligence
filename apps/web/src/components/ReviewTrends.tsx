@@ -41,6 +41,7 @@ const VERDICT_CELL: Record<SystemReviewVerdict, { label: string; className: stri
   concerns: { label: "Concerns", className: "bg-attention" },
   fail: { label: "Fail", className: "bg-destructive" },
   not_applicable: { label: "Not applicable", className: "bg-muted-foreground/40" },
+  skipped: { label: "Skipped, no changes", className: "bg-muted" },
 };
 
 const INITIAL_SIZE = { width: 320, height: 144 };

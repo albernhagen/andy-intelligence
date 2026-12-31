@@ -62,6 +62,8 @@ const VERDICT: Record<
   concerns: { label: "Concerns", variant: "attention" },
   fail: { label: "Fail", variant: "danger" },
   not_applicable: { label: "Not applicable", variant: "default" },
+  // AI-1508: never a type's latest run; `SkippedBadge` shows it beside that run.
+  skipped: { label: "No changes", variant: "default" },
 };
 
 const SEVERITY: Record<ReviewFindingSeverity, "default" | "attention" | "danger"> = {
@@ -157,6 +159,7 @@ function TypeCard({ projectId, state }: { projectId: string; state: SystemReview
           </span>
         )}
         {state.stale && latest && <Badge variant="attention">Stale</Badge>}
+        {state.skipped && <SkippedBadge />}
         {latest && <OpenCounts counts={state.openCounts} />}
         <span className="ml-auto flex items-center gap-3">
           {latest && <SourceLink projectId={projectId} run={latest} />}
@@ -175,6 +178,11 @@ function TypeCard({ projectId, state }: { projectId: string; state: SystemReview
         </p>
       ) : (
         <>
+          {state.skipped && (
+            <p className="text-sm">
+              Skipped, week of {state.skipped.week}. {state.skipped.reason}
+            </p>
+          )}
           <Markdown className="text-sm text-muted-foreground">{latest.summary}</Markdown>
           <p className="text-xs text-muted-foreground">{state.note}</p>
           <ReviewTrendPanel title={TYPE_TITLE[state.type]} trend={state.trend} />
@@ -212,6 +220,11 @@ function TypeCard({ projectId, state }: { projectId: string; state: SystemReview
       )}
     </section>
   );
+}
+
+/** AI-1508: the type's newest week started no task because nothing merged; the review shown stands. */
+function SkippedBadge() {
+  return <Badge variant={VERDICT.skipped.variant}>{VERDICT.skipped.label}</Badge>;
 }
 
 function ageText(days: number | null): string {
@@ -556,6 +569,7 @@ function GridRow({ project }: { project: ProjectSystemReviews }) {
                 </Badge>
                 <span className="text-xs text-muted-foreground">{ageText(t.ageDays)}</span>
                 {t.stale && <Badge variant="attention">Stale</Badge>}
+                {t.skipped && <SkippedBadge />}
                 {openTotal(t.openCounts) > 0 && (
                   <span className="text-xs tabular-nums">{openTotal(t.openCounts)} open</span>
                 )}
@@ -578,6 +592,7 @@ function cellText(t: SystemReviewTypeState): string {
     VERDICT[t.latest.verdict].label,
     ageText(t.ageDays),
     t.stale ? "stale" : null,
+    t.skipped ? `skipped, week of ${t.skipped.week}` : null,
     open > 0 ? `${open} open` : null,
     trendText(t),
   ]
