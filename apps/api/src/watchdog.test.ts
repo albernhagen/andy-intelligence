@@ -16,8 +16,7 @@ import { Hono } from "hono";
 import type { AuthEnv } from "./auth";
 import {
   GITHUB_LIMIT_PATH,
-  OPEN_PR_PASS_PATH,
-  STALL_CHECK_PATH,
+  REPAIR_PASS_PATH,
   invokerTokenVerifier,
   registerRunWatchdog,
 } from "./watchdog";
@@ -225,7 +224,7 @@ describe("Verifying check endpoint (AI-181)", () => {
     // for review queued its one-hour no-PR check on the same kind and route.
     // AI-1082: each move also queued its project's dispatch tick.
     expect(
-      [...queue.queued.values()].filter((c) => c.kind !== "open_pr_pass" && c.kind !== "dispatch"),
+      [...queue.queued.values()].filter((c) => c.kind !== "repair_pass" && c.kind !== "dispatch"),
     ).toEqual([
       {
         kind: "verifying",
@@ -542,7 +541,7 @@ describe("update retry route (AI-1059)", () => {
   });
 });
 
-describe("hourly open PR pass (AI-981)", () => {
+describe("one project's open PR pass (AI-995)", () => {
   beforeEach(() => {
     vi.spyOn(console, "log").mockImplementation(() => {});
   });
@@ -564,38 +563,11 @@ describe("hourly open PR pass (AI-981)", () => {
     );
     await t.connections.save({ ...createdApp, connectedAt: "2026-11-03T00:00:00Z" });
     const project = await t.tracker.createProject({ name: "Trail", key: "TRL", repos: [REPO] });
-    const pass = (token: string | null = "invoker") =>
-      t.call(OPEN_PR_PASS_PATH, { method: "POST" }, token);
-    return { ...t, queue, project, pass };
+    return { ...t, queue, project };
   }
 
-  it("GivenTheAppBoots_WhenRoutesRegister_ThenTheNextPassIsQueued", async () => {
-    const { queue } = await setup();
-    await vi.waitFor(() =>
-      expect([...queue.queued.values()].map((c) => c.kind)).toContain("open_pr_pass"),
-    );
-  });
-
-  it("GivenNoOrAWrongToken_WhenCalled_Then401", async () => {
-    const { pass } = await setup();
-    expect((await pass(null)).status).toBe(401);
-    expect((await pass("andy")).status).toBe(401);
-  });
-
-  it("GivenTheInvoker_WhenThePassArrives_ThenEachProjectIsReportedAndTheNextPassQueued", async () => {
-    const { pass, project } = await setup();
-    const res = await pass();
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as { next: string; projects: { projectId: string }[] };
-    expect(body.next).toEqual(expect.any(String));
-    // Builds are off for a new project: skipped, nothing read.
-    expect(body.projects).toEqual([
-      expect.objectContaining({ projectId: project.id, skipped: "builds_off", prs: [] }),
-    ]);
-  });
-
   it("GivenTheInvoker_WhenAProjectsPassArrives_ThenOnlyThatProjectIsPassedAndNothingQueued", async () => {
-    // AI-995: queued after a settings apply; it doesn't chain the hourly pass.
+    // AI-995: queued after a settings apply; it doesn't chain the hourly repair pass.
     const { call, project, queue } = await setup();
     await vi.waitFor(() => expect(queue.queued.size).toBeGreaterThan(0));
     const before = queue.queued.size;
@@ -711,9 +683,9 @@ describe("weekly system reviews pass (AI-588)", () => {
   it("GivenTheAppBoots_WhenRoutesRegister_ThenTheNextPassIsQueued", async () => {
     const { queue } = await setup();
     await vi.waitFor(() =>
-      // AI-981: the hourly open PR pass is queued at boot too.
+      // AI-1512: the hourly repair pass is queued at boot too.
       expect([...queue.queued.values()].map((c) => c.kind).sort()).toEqual([
-        "open_pr_pass",
+        "repair_pass",
         "weekly_reviews",
       ]),
     );
@@ -813,18 +785,18 @@ describe("dispatch after GitHub's limit resets (AI-917)", () => {
   });
 });
 
-describe("hourly stall check (AI-987)", () => {
+describe("hourly repair pass (AI-1512)", () => {
   beforeEach(() => {
     vi.spyOn(console, "log").mockImplementation(() => {});
   });
 
   async function setup() {
     const queue = new InMemoryWatchdogQueue();
-    const stalls = new InMemoryStallStore();
     const t = githubApp(
       {},
       {
-        stalls,
+        stalls: new InMemoryStallStore(),
+        taskEvals: new InMemoryTaskEvalStore(),
         watchdog: {
           queue,
           publicUrl: PUBLIC_URL,
@@ -835,57 +807,62 @@ describe("hourly stall check (AI-987)", () => {
         },
       },
     );
-    const project = await t.tracker.createProject({ name: "Trail", key: "TRL", repos: [REPO] });
-    const check = (token: string | null = "invoker") =>
-      t.call(STALL_CHECK_PATH, { method: "POST" }, token);
-    return { queue, project, check };
+    await t.connections.save({ ...createdApp, connectedAt: "2026-11-03T00:00:00Z" });
+    const on = await t.tracker.createProject({ name: "Trail", key: "TRL", repos: [REPO] });
+    await t.tracker.updateProject(on.id, { buildEnabled: true });
+    // Builds are off for a new project, so the pass queues nothing for this one.
+    await t.tracker.createProject({ name: "Off", key: "OFF", repos: [] });
+    const post = (path: string, token: string | null = "invoker") =>
+      t.call(path, { method: "POST" }, token);
+    return { queue, on, post };
   }
 
-  it("GivenTheAppBoots_WhenRoutesRegister_ThenTheNextCheckIsQueued", async () => {
+  it("GivenTheAppBoots_WhenRoutesRegister_ThenTheNextPassIsQueued", async () => {
     const { queue } = await setup();
     await vi.waitFor(() =>
-      expect([...queue.queued.values()].map((c) => c.kind)).toContain("stall_check"),
+      expect([...queue.queued.values()].map((c) => c.kind)).toContain("repair_pass"),
     );
   });
 
-  it("GivenNoOrAWrongToken_WhenCalled_Then401", async () => {
-    const { check } = await setup();
-    expect((await check(null)).status).toBe(401);
-    expect((await check("andy")).status).toBe(401);
+  it("GivenNoOrAWrongToken_WhenEitherRouteIsCalled_Then401AndNothingIsQueued", async () => {
+    const { post, on, queue } = await setup();
+    for (const path of [REPAIR_PASS_PATH, `/projects/${on.id}/repair`]) {
+      expect((await post(path, null)).status).toBe(401);
+      expect((await post(path, "andy")).status).toBe(401);
+    }
+    expect([...queue.queued.values()].map((c) => c.kind)).not.toContain("repair_project");
+    expect((await post("/projects/a.b/repair")).status).toBe(404);
   });
 
-  it("GivenTheInvoker_WhenTheCheckArrives_ThenEachProjectIsReportedAndTheNextCheckQueued", async () => {
-    const { check, project } = await setup();
-    const res = await check();
+  it("GivenTheInvoker_WhenThePassArrives_ThenARepairIsQueuedPerEnabledProjectAndTheNextPass", async () => {
+    const { post, on, queue } = await setup();
+    const res = await post(REPAIR_PASS_PATH);
     expect(res.status).toBe(200);
-    const body = (await res.json()) as { next: string; projects: unknown[] };
-    expect(body.next).toEqual(expect.any(String));
-    expect(body.projects).toEqual([{ projectId: project.id, stalls: 0, capped: false }]);
-  });
-
-  it("GivenTaskEvals_WhenTheCheckArrives_ThenTheWeeklyEvalIsAskedOnce", async () => {
-    const log = vi.mocked(console.log);
-    const t = githubApp(
-      {},
-      {
-        stalls: new InMemoryStallStore(),
-        taskEvals: new InMemoryTaskEvalStore(),
-        watchdog: {
-          queue: new InMemoryWatchdogQueue(),
-          publicUrl: PUBLIC_URL,
-          invokerEmail: INVOKER,
-          verifyInvokerToken: async () => {},
-        },
-      },
-    );
-    log.mockClear();
-    expect((await t.call(STALL_CHECK_PATH, { method: "POST" }, "invoker")).status).toBe(200);
-    // The test app has no platform repo, so the ask is made and logged as not started.
-    const asked = log.mock.calls.filter(([line]) => String(line).includes('"weekly-eval"'));
+    expect(await res.json()).toEqual({ next: expect.any(String), projects: [on.id] });
+    expect([...queue.queued.values()].filter((c) => c.kind === "repair_project")).toEqual([
+      { kind: "repair_project", projectId: on.id, at: expect.any(String) },
+    ]);
+    // The test app has no platform repo, so the weekly eval ask is made and logged as not started.
+    const asked = vi
+      .mocked(console.log)
+      .mock.calls.filter(([line]) => String(line).includes('"weekly-eval"'));
     expect(asked).toHaveLength(1);
   });
 
-  it("GivenTheWeeklyAskRejects_WhenTheCheckArrives_ThenItIsAskedOnceAndStill200", async () => {
+  it("GivenTheInvoker_WhenAProjectsRepairArrives_ThenItsOpenPrPassAndStallCheckRun", async () => {
+    const { post, on } = await setup();
+    const res = await post(`/projects/${on.id}/repair`);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      result: {
+        projectId: on.id,
+        openPrs: expect.objectContaining({ projectId: on.id, skipped: null, prs: [] }),
+        stalls: { projectId: on.id, stalls: 0, capped: false },
+      },
+    });
+  });
+
+  it("GivenTheWeeklyAskRejects_WhenThePassArrives_ThenItIsAskedOnceAndStill200", async () => {
     const weeklyEval = vi.fn(async () => {
       throw new Error("boom");
     });
@@ -893,10 +870,10 @@ describe("hourly stall check (AI-987)", () => {
     registerRunWatchdog(app, {
       runs: {} as never,
       verify: async () => {},
-      stalls: { scheduleNext: async () => "next", pass: async () => [] },
+      repairs: { scheduleNext: async () => "next", pass: async () => [], project: vi.fn() },
       weeklyEval,
     });
-    const res = await app.request(STALL_CHECK_PATH, {
+    const res = await app.request(REPAIR_PASS_PATH, {
       method: "POST",
       headers: { authorization: "Bearer invoker" },
     });

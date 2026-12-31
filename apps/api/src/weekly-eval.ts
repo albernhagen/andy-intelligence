@@ -6,8 +6,8 @@ function log(severity: "INFO" | "WARNING", message: string, fields: object = {})
 
 /**
  * AI-1163: asks for the weekly eval run on main, from the Monday model refresh (Andy 2026-12-22)
- * and after each hourly stall check. Never throws: a refused start is logged, and the next
- * check asks again.
+ * and after each hourly repair pass. Never throws: a refused start is logged, and the next
+ * pass asks again.
  */
 export async function weeklyEval(
   taskEvals: Pick<TaskEvalService, "startWeekly">,
@@ -35,6 +35,6 @@ export const thenWeeklyEval =
     return result;
   };
 
-/** The weekly ask for the hourly stall check; null without task evals. */
+/** The weekly ask for the hourly repair pass; null without task evals. */
 export const weeklyEvalOf = (taskEvals: Pick<TaskEvalService, "startWeekly"> | null) =>
   taskEvals ? () => weeklyEval(taskEvals) : null;

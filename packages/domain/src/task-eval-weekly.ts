@@ -20,7 +20,7 @@ import type { TicketService } from "./tickets";
  * The weekly eval run on main (AI-1163). PR runs measure only the build, refine and fix
  * procedures a PR changes (R-AI-1154); a weekly run measures everything else that reaches the
  * agents (the sandbox, the eval cases, `AGENTS.md`) and keeps a recent score for PR runs to
- * compare with. The Monday model refresh and the hourly stall check both ask for it; it starts
+ * compare with. The Monday model refresh and the hourly repair pass both ask for it; it starts
  * once a week has passed since the last weekly run, never at the quota reserve or while another
  * run goes (the next hourly check tries again), and is skipped, with the reason recorded, when
  * main changed nothing that reaches the agents since main's last finished run.

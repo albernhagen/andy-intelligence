@@ -498,7 +498,7 @@ export const TaskEvalRun = z.object({
    */
   testsChange: z.boolean().default(true),
   /**
-   * AI-1163: a weekly run on main, started by the Monday model refresh or the hourly stall check
+   * AI-1163: a weekly run on main, started by the Monday model refresh or the hourly repair pass
    * once a week has passed since the last one. A skipped week is a stopped weekly run whose
    * `stopReason` says why. False for every other run.
    */

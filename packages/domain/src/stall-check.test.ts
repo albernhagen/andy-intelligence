@@ -3,19 +3,14 @@ import {
   InMemoryRunStore,
   InMemoryStallStore,
   InMemoryWorkTracker,
-  type QueuedCheck,
   type RunPatch,
   type Stage,
   type Ticket,
 } from "@andy/contracts";
 import { DEFAULT_ROUTING } from "@andy/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  STALL_CHECK_BUDGET_MS,
-  STALL_CHECK_MAX_TICKETS,
-  StallCheck,
-  nextStallCheckAt,
-} from "./stall-check";
+import { STALL_CHECK_MAX_TICKETS, StallCheck } from "./stall-check";
+import { StallRepair } from "./stall-repair";
 import { quotaHeldUntil } from "./route-fallback";
 import { effectiveRouting } from "./route-resolver";
 
@@ -30,7 +25,6 @@ describe("stall check", () => {
   let runs: InMemoryRunStore;
   let stalls: InMemoryStallStore;
   let resumesAt: string | null;
-  let queued: QueuedCheck[];
   let check: StallCheck;
 
   beforeEach(async () => {
@@ -40,18 +34,11 @@ describe("stall check", () => {
     runs = new InMemoryRunStore(now);
     stalls = new InMemoryStallStore();
     resumesAt = null;
-    queued = [];
     check = new StallCheck({
       tracker,
       runs,
       stalls,
       resumesAt: async () => resumesAt,
-      queue: {
-        scheduleCheck: async (c) => {
-          queued.push(c);
-          return "scheduled";
-        },
-      },
       now,
     });
     await tracker.createProject({ name: "Medi", key: "MEDI", repos: [] });
@@ -85,6 +72,10 @@ describe("stall check", () => {
     return from ? runs.update(r.id, patch, [from]) : r;
   }
 
+  /** The project's check, as its hourly repair task runs it. */
+  const checked = async (by = check, projectId = "medi") =>
+    by.project((await tracker.getProject(projectId))!);
+
   const open = async () => (await stalls.listOpen("medi")).map((s) => s.ticketKey);
 
   it("GivenOpenWorkIdlePastTwoHoursWithNothingMovingIt_WhenChecked_ThenItIsRecordedAsAStall", async () => {
@@ -92,7 +83,7 @@ describe("stall check", () => {
     await run(t, { status: "failed", links: { pullRequest: `${PR_URL}/7` } });
     clock += 2 * HOUR + 60_000;
 
-    const [result] = await check.pass();
+    const result = await checked();
 
     expect(result).toEqual({ projectId: "medi", stalls: 1, capped: false });
     const [stall] = await stalls.listOpen("medi");
@@ -102,7 +93,7 @@ describe("stall check", () => {
   it("GivenWorkIdleUnderTwoHours_WhenChecked_ThenNoStall", async () => {
     await ticket("in_progress");
     clock += 2 * HOUR - 60_000;
-    await check.pass();
+    await checked();
     expect(await open()).toEqual([]);
   });
 
@@ -117,7 +108,7 @@ describe("stall check", () => {
       "system",
     );
     clock += 3 * HOUR;
-    await check.pass();
+    await checked();
     expect(await open()).toEqual([]);
   });
 
@@ -125,7 +116,7 @@ describe("stall check", () => {
     await ticket("in_progress");
     clock += 3 * HOUR;
     resumesAt = new Date(clock + HOUR).toISOString();
-    await check.pass();
+    await checked();
     expect(await open()).toEqual([]);
   });
 
@@ -169,11 +160,11 @@ describe("stall check", () => {
         const until = await quotaHeldUntil(quota, routing, new Date(clock));
         return until?.toISOString() ?? null;
       },
-      queue: null,
       now: () => new Date(clock),
     });
 
-    await perProject.pass();
+    await checked(perProject, "medi");
+    await checked(perProject, "low");
 
     expect(await open()).toEqual(["MEDI-1"]);
     expect(await stalls.listOpen("low")).toEqual([]);
@@ -189,10 +180,9 @@ describe("stall check", () => {
       resumesAt: async () => {
         throw new Error("quota down");
       },
-      queue: null,
       now: () => new Date(clock),
     });
-    await failing.pass();
+    await checked(failing);
     expect(await open()).toEqual([t.key]);
   });
 
@@ -205,7 +195,7 @@ describe("stall check", () => {
       verdictReasons: ["kept_path"],
     });
     clock += 3 * HOUR;
-    await check.pass();
+    await checked();
     expect(await open()).toEqual([]);
   });
 
@@ -228,7 +218,7 @@ describe("stall check", () => {
       "system",
     );
     clock += 3 * HOUR;
-    await check.pass();
+    await checked();
     expect(await open()).toEqual([]);
   });
 
@@ -240,9 +230,9 @@ describe("stall check", () => {
     await ticket("ready");
     clock += 3 * HOUR;
 
-    const [result] = await check.pass();
+    const result = await checked();
 
-    expect(result?.stalls).toBe(1);
+    expect(result.stalls).toBe(1);
     const [stall] = await stalls.listOpen("medi");
     expect(stall).toMatchObject({ ticketKey: stalled.key, blocked: [r1.key, r2.key] });
   });
@@ -251,7 +241,7 @@ describe("stall check", () => {
     const moving = await ticket("in_progress");
     const closing = await ticket("ready_for_review");
     clock += 3 * HOUR;
-    await check.pass();
+    await checked();
     expect(await open()).toHaveLength(2);
 
     await run(moving, { status: "running" });
@@ -262,7 +252,7 @@ describe("stall check", () => {
       "andy",
     );
     clock += HOUR;
-    await check.pass();
+    await checked();
 
     expect(await open()).toEqual([]);
   });
@@ -276,7 +266,7 @@ describe("stall check", () => {
     clock += 3 * HOUR;
     const reads = vi.spyOn(runs, "listForTicket");
 
-    const [result] = await check.pass();
+    const result = await checked();
 
     expect(reads).toHaveBeenCalledTimes(STALL_CHECK_MAX_TICKETS);
     expect(result).toMatchObject({ stalls: STALL_CHECK_MAX_TICKETS, capped: true });
@@ -298,44 +288,25 @@ describe("stall check", () => {
     const stalled = await ticket("in_progress");
     clock += 3 * HOUR;
 
-    await check.pass();
+    await checked();
     clock += HOUR;
-    await check.pass();
+    await checked();
 
     expect(await open()).toEqual([stalled.key]);
-  });
-
-  it("GivenACheckOutOfTime_WhenChecked_ThenItStopsStartingProjectsAndTheNextHourStartsElsewhere", async () => {
-    await tracker.createProject({ name: "Pharm", key: "PHARM", repos: [] });
-    await tracker.updateProject("pharm", { buildEnabled: true });
-    const list = tracker.listTickets.bind(tracker);
-    vi.spyOn(tracker, "listTickets").mockImplementation(async (projectId) => {
-      clock += STALL_CHECK_BUDGET_MS;
-      return list(projectId);
-    });
-
-    const first = await check.pass();
-    clock += HOUR;
-    const second = await check.pass();
-
-    expect(first).toHaveLength(1);
-    expect(second).toHaveLength(1);
-    expect(second[0]?.projectId).not.toBe(first[0]?.projectId);
-    expect(console.log).toHaveBeenCalledWith(expect.stringContaining("stall check out of time"));
   });
 
   it("GivenAFailedRead_WhenChecked_ThenItLogsAndLeavesRecordedStallsUnchanged", async () => {
     await ticket("in_progress");
     clock += 3 * HOUR;
-    await check.pass();
+    await checked();
     const before = await stalls.listOpen("medi");
     await ticket("in_progress");
     clock += 3 * HOUR;
     vi.spyOn(runs, "listForTicket").mockRejectedValueOnce(new Error("store down"));
 
-    const [result] = await check.pass();
+    const result = await checked();
 
-    expect(result?.stalls).toBeNull();
+    expect(result.stalls).toBeNull();
     expect(await stalls.listOpen("medi")).toEqual(before);
     expect(console.log).toHaveBeenCalledWith(expect.stringContaining("stall check read failed"));
   });
@@ -343,16 +314,37 @@ describe("stall check", () => {
   it("GivenAPausedProject_WhenChecked_ThenItsStallsClose", async () => {
     await ticket("in_progress");
     clock += 3 * HOUR;
-    await check.pass();
+    await checked();
     await tracker.updateProject("medi", { paused: true });
-    await check.pass();
+    await checked();
     expect(await open()).toEqual([]);
   });
 
-  it("GivenAnyTime_WhenTheNextCheckIsQueued_ThenItIsHalfPastTheNextHour", async () => {
-    expect(nextStallCheckAt(new Date("2026-12-22T08:10:00.000Z"))).toBe("2026-12-22T08:30:00.000Z");
-    expect(nextStallCheckAt(new Date("2026-12-22T08:30:00.000Z"))).toBe("2026-12-22T09:30:00.000Z");
-    await check.scheduleNext();
-    expect(queued).toEqual([{ kind: "stall_check", at: "2026-12-22T08:30:00.000Z" }]);
+  // AI-1512: the open PR pass before it may use up the task's time.
+  it("GivenNoTimeLeftForRepairs_WhenChecked_ThenTheStallIsStillRecorded", async () => {
+    const t = await ticket("in_progress");
+    clock += 3 * HOUR;
+    const start = vi.fn();
+    const deps = { tracker, stalls, runs: { start }, runStore: runs, host: null, syncs: null };
+    const now = () => new Date(clock);
+    const repair = new StallRepair({ ...deps, fixer: null, now });
+    const repairing = new StallCheck({
+      tracker,
+      runs,
+      stalls,
+      resumesAt: async () => null,
+      repair,
+      now,
+    });
+    const medi = (await tracker.getProject("medi"))!;
+
+    await repairing.project(medi, () => false);
+    expect(await open()).toEqual([t.key]);
+    expect(start).not.toHaveBeenCalled();
+    expect(console.log).toHaveBeenCalledWith(expect.stringContaining("stall repair out of time"));
+
+    // The stall got no action, so the next hour's check starts it.
+    await repairing.project(medi);
+    expect(start).toHaveBeenCalledWith("medi", t.id, "build");
   });
 });

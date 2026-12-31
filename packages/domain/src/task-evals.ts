@@ -173,7 +173,7 @@ export class TaskEvalService {
   }
 
   /**
-   * AI-1163: the weekly run on main (`startWeeklyRun`). The hourly stall check asks, so it first
+   * AI-1163: the weekly run on main (`startWeeklyRun`). The hourly repair pass asks, so it first
    * settles ended cases and tries waiting ones again.
    */
   async startWeekly(): Promise<WeeklyEvalOutcome> {
