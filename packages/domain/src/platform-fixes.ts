@@ -45,7 +45,8 @@ export { inertLine, projectLine, signatureLine } from "./platform-fix-text";
  * Past the cap nothing is filed: the failed ticket is flagged as before (ADR-0236, with its task
  * log) and told why. When a fix's build can't start, the fix ticket is flagged Needs-you
  * (`platform_fix`) with a Start fix build button; the failed ticket still waits on it. A fix
- * cancelled unfixed starts them again once (AI-1460), else hands them back flagged `platform_restart`.
+ * cancelled unfixed starts them again once (AI-1460), else hands them back flagged `platform_restart`;
+ * a refusal that would repeat always hands back (AI-1464).
  * A fix ticket's own platform failure never files another (it flags as before).
  *
  * AI-687: the daily cap holds under concurrent failures. Each filer counts again after its
@@ -98,7 +99,8 @@ export interface PlatformFixer {
   requested(projectId: string, ticketId: string): Promise<string>;
   /**
    * `ticket` reached Done or was cancelled: when it is a platform fix, restarts the builds
-   * waiting on it (cancelled: once in 24 hours, else they go back to Andy unblocked).
+   * waiting on it (cancelled: once in 24 hours, else, or when the refusal would repeat, they go
+   * back to Andy unblocked).
    */
   closed(ticket: Ticket): Promise<void>;
 }
@@ -179,6 +181,20 @@ const RESTARTABLE = new Set<Run["step"]>(["refine", "build"]);
  */
 export const findsCause = (run: Pick<Run, "step" | "failure">, final: boolean): boolean =>
   final && RESTARTABLE.has(run.step) && failureKind(run.failure) === "unknown";
+
+/** The publish step's policy refusals: a GitHub rule, or a permission the App doesn't have. */
+const POLICY_REFUSAL =
+  /refusing to allow|protected branch|hook declined|rule violation|\bGH\d{3}\b|hasn't accepted workflows write/i;
+
+/**
+ * AI-1464: whether a new try would be refused the same way: a sandbox block, or a publish policy
+ * refusal. A size cap or a cancelled publish job can pass. The run's error is read too, since the
+ * reason may be cut from the evidence line.
+ */
+const refusalRepeats = ({ error, failure }: Pick<Run, "error" | "failure">): boolean =>
+  failure?.cause === "sandbox_blocked" ||
+  (failure?.cause === "executor_limit" &&
+    POLICY_REFUSAL.test(`${error ?? ""}\n${failure.evidence}`));
 
 /** The body holds `line` as a whole line, not inside another (task text sits on its own line). */
 const hasLine = (body: string, line: string) => body.split("\n").includes(line);
@@ -491,7 +507,7 @@ export class PlatformFixes implements PlatformFixer {
         "platform_fix",
         kind === "unknown"
           ? `Needs you: ${failed.key}'s ${stepWords(run.step)} failed twice and no cause rule recognized why. The quoted line may be the agent's own words, so this ticket waits for you instead of starting. Read it: start the fix build here to add a cause rule, or cancel this ticket: ${failed.key} then starts again once, or comes back to you if it can't.`
-          : `Needs you: builds of ${keys} reported the same blocker. It is the agents' own words, not the platform's, so this fix waits for you instead of starting. Read the quoted line: if the platform really blocks it, start the fix build here; if not, cancel this ticket: those tickets then start again once, or come back to you if they can't.`,
+          : `Needs you: builds of ${keys} reported the same blocker. It is the agents' own words, not the platform's, so this fix waits for you instead of starting. Read the quoted line: if the platform really blocks it, start the fix build here; if not, cancel this ticket: those tickets then start again once, or come back to you if they can't or the sandbox refused them.`,
         this.now(),
       );
       // Flagged first, so the dispatcher skips it (`readySkip`); in Ready, Andy's Start fix
@@ -669,8 +685,9 @@ export class PlatformFixes implements PlatformFixer {
   /**
    * AI-1460: a fix cancelled unfixed is often a duplicate or not needed, so the waiting ticket's
    * task starts again once on its own while the project auto-builds. Everything else goes to Andy
-   * (`handBack`): a fix withdrawn past the daily cap, nothing to start again, or a ticket a
-   * cancelled fix already started again in the last 24 hours. A start refused flags it too.
+   * (`handBack`): a fix withdrawn past the daily cap, nothing to start again, a refusal that would
+   * repeat (AI-1464), or a ticket a cancelled fix already started again in the last 24 hours. A
+   * start refused flags it too.
    */
   private async cancelled(t: Ticket, fix: Ticket): Promise<void> {
     const project = await this.tracker.getProject(t.projectId);
@@ -717,7 +734,8 @@ export class PlatformFixes implements PlatformFixer {
   /**
    * Restarts one waiting ticket's build, when its last build failed for the kind of cause `fix`
    * settles: a ticket that finds an unknown cause restarts only an unknown failure (AI-871), and
-   * a platform fix never does. False: there was nothing to start again.
+   * a platform fix never does. False: there was nothing to start again, or the fix was cancelled
+   * and a new try would be refused the same way.
    */
   private async restart(t: Ticket, fix: Ticket): Promise<boolean> {
     const fixKey = fix.key;
@@ -732,6 +750,7 @@ export class PlatformFixes implements PlatformFixer {
     );
     if (!last || findsUnknown !== (failureKind(last.failure) === "unknown")) return false;
     if (!RESTARTABLE.has(last.step)) return false;
+    if (fix.stage === "cancelled" && refusalRepeats(last)) return false;
     if ((await this.runs.activeForTicket(t.projectId, t.id)).length > 0) {
       // The dispatcher started it first: the note still counts as this cancelled fix's one restart.
       const note = `Platform fix ${fixKey} ${how}: its task already runs again.`;
