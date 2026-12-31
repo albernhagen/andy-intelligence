@@ -3,15 +3,40 @@
 // procedure (platform/procedures/<step>.md, from the platform's commit) followed by the run's
 // prompt, and the `--json-schema` argument from <step>.schema.json when there is one.
 //
-// Env: STEP (validated by the context job), RUN_PROMPT (the run's prompt; untrusted ticket text),
-// PROCEDURES_DIR, GITHUB_OUTPUT, and for sync runs SYNC_CONFLICTS_FILE (a file of NUL-separated
-// paths the executor's merge left conflicted; AI-72). Appends `prompt` and, with a schema, `schema_args` outputs.
+// Env: STEP (validated by the context job), RUN_PROMPT_GZ (the run's prompt, gzip then base64;
+// untrusted ticket text), PROCEDURES_DIR, GITHUB_OUTPUT, and for sync runs SYNC_CONFLICTS_FILE (a
+// file of NUL-separated paths the executor's merge left conflicted; AI-72). Appends `prompt` and,
+// with a schema, `schema_args` outputs. Without a prompt it appends `error` and exits 1 (AI-1528).
+import { Buffer } from "node:buffer";
 import { randomBytes } from "node:crypto";
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { gunzipSync } from "node:zlib";
 
 const STEP = /^[a-z][a-z-]{0,31}$/;
+
+/**
+ * Why the task stopped, for the run report. The control plane files a failure as the platform's
+ * setup by the words "agent did not run" (`failure-cause.ts`).
+ */
+export const NO_PROMPT =
+  "The prompt was empty or unreadable in the agent job, so the agent did not run (GitHub drops a job output that looks like a secret)";
+
+/** The context job accepts 200,000 characters, at most 4 bytes each. */
+const MAX_PROMPT_BYTES = 800_000;
+
+/** The run's prompt from the context job's encoded output; null when none of it, or not all, came. */
+export function decodeRunPrompt(encoded) {
+  try {
+    const text = gunzipSync(Buffer.from(encoded ?? "", "base64"), {
+      maxOutputLength: MAX_PROMPT_BYTES,
+    }).toString("utf8");
+    return text.trim() === "" ? null : text;
+  } catch {
+    return null;
+  }
+}
 
 /** The procedure first (stable prefix for caching, ADR-0046), then the run's prompt. */
 export function buildPrompt(procedure, runPrompt) {
@@ -78,14 +103,21 @@ export function outputs({ procedure, schema }, runPrompt) {
   return `${lines.join("\n")}\n`;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+// realpath: under a symlinked folder this must still run, never exit 0 with no prompt.
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const step = process.env.STEP ?? "";
+  const outputFile = process.env.GITHUB_OUTPUT ?? "/dev/stdout";
+  const runPrompt = decodeRunPrompt(process.env.RUN_PROMPT_GZ);
+  if (runPrompt === null) {
+    appendFileSync(outputFile, `error=${NO_PROMPT}\n`);
+    process.stdout.write(`::error title=claude-executor::${NO_PROMPT}\n`);
+    process.exit(1);
+  }
   try {
     const files = loadStep(process.env.PROCEDURES_DIR ?? "", step);
-    const runPrompt = process.env.RUN_PROMPT ?? "";
     const conflictsFile = process.env.SYNC_CONFLICTS_FILE ?? "";
     appendFileSync(
-      process.env.GITHUB_OUTPUT ?? "/dev/stdout",
+      outputFile,
       outputs(
         files,
         step === "sync"
