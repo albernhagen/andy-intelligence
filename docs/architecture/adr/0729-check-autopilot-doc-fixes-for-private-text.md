@@ -22,5 +22,5 @@ ADR-0709 lets Autopilot send the weekly review's Architecture fixes as a docs PR
 ## Consequences
 
 - Good: the common leaks stay private, at no model cost.
-- Bad: it matches patterns only; private text written another way still gets out.
+- Bad: it matches patterns only; private text written another way still gets out, such as a password of letters only.
 - Bad: a host named only in a folder section (the ADRs, feature docs) counts as new, so such a fix waits for Andy. Reading every doc on each send would cost hundreds of GitHub calls.

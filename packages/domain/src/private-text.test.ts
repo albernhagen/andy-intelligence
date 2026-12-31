@@ -20,6 +20,11 @@ describe("mayHoldPrivateText", () => {
     ["a JWT", `${fake("eyJ", 12)}.${fake("", 12)}.sig`],
     ["a model API key", fake("sk-ant-", 40)],
     ["an assigned password", "DB_PASSWORD=hunter2hunter2"],
+    ["a camelCase secret in JSON", `"clientSecret": "${fake("", 16)}"`],
+    ["a camelCase password", "dbPassword=hunter2hunter2"],
+    ["a camelCase token", `accessToken: '${fake("", 16)}'`],
+    ["a name ending after the secret word", "SECRET_KEY=s3cr3t-django-k3y"],
+    ["a basic auth header", `Authorization: Basic ${"dXNlcjpw" + "YXNzd29yZA=="}`],
     ["a bearer token", `Authorization header: Bearer ${fake("", 24)}`],
     ["a password in a URL", "postgres://app:s3cret@localhost/db"],
     ["a long random string", `The value is ${fake("", 40)}.`],
@@ -30,6 +35,7 @@ describe("mayHoldPrivateText", () => {
 
   it.each([
     ["prose naming secrets", "The token: the App's own. Secrets live in Secret Manager."],
+    ["prose after a compound name", "`clientSecret`: the OAuth app's. SECRET_KEY = rotated."],
     ["a commit sha", "Pinned at 8f2c1d9a0b7e6f5c4d3a2b1c0d9e8f7a6b5c4d3e."],
     ["a long path", "See docs/architecture/adr/0596-secrets-check-keeps-secrets-from-runs.md."],
     ["a pinned action and package", "`actions/checkout@v4.1.1` and `pnpm@9.0.0`."],

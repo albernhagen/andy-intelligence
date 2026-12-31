@@ -24,10 +24,15 @@ export const TOKEN_PATTERNS: readonly RegExp[] = [
 export const EMAIL_PATTERN =
   /(?<![\p{L}\p{N}._%+-])[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.\p{L}{2,}/gu;
 
-/** A value given to a secret's name, a bearer token, or a password in a URL. */
+/**
+ * A value given to a secret's name, a bearer or basic token, or a password in a URL. The name may
+ * sit inside a longer one (`dbPassword`, `SECRET_KEY`). An assigned value needs a digit, so prose
+ * passes and so does a password of letters only.
+ */
 const ASSIGNED: readonly RegExp[] = [
-  /(?<![a-z])(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|authorization)["'`]?\s*[:=]\s*["'`]?(?=[^\s"'`,;]*\d)[^\s"'`,;]{8,}/i,
+  /(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|authorization)[\w-]{0,40}["'`]?\s*[:=]\s*["'`]?(?=[^\s"'`,;]*\d)[^\s"'`,;]{8,}/i,
   /\bbearer\s+(?=[a-z._~+/-]*\d)[a-z0-9._~+/-]{16,}/i,
+  /\bauthorization["'`]?\s*[:=]\s*["'`]?basic\s+[a-z0-9+/]{8,}/i,
   /:\/\/[^\s/:@]*:[^\s/@]+@/,
 ];
 
