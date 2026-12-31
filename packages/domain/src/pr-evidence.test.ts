@@ -380,8 +380,14 @@ describe("merge evidence", () => {
       ["passed", 1],
       ["passed", 2],
     ]);
-    for (const none of [null, { ...moved, at: "not a time" }, { ...moved, tickets: [] }]) {
-      expect(await counted(none)).toEqual([
+    const none = [
+      null,
+      { ...moved, headSha: "def5678" },
+      { ...moved, at: "not a time" },
+      { ...moved, tickets: [] },
+    ];
+    for (const deferral of none) {
+      expect(await counted(deferral)).toEqual([
         ["failed", 2],
         ["passed", 2],
       ]);
