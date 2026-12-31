@@ -116,6 +116,16 @@ describe("summaryDue", () => {
     expect(due({ runs })).toMatchObject({ due: false, reason: "no review ran this week yet" });
   });
 
+  it("GivenEveryReviewSkippedOrNotApplicable_WhenChecked_ThenNotDueEvenOnSaturday", () => {
+    const skipped = allThree().map((r) => ({ ...r, verdict: "skipped" as const }));
+    const saturday = new Date("2026-12-12T00:00:00.000Z");
+    expect(due({ runs: skipped, now: saturday })).toMatchObject({ due: false });
+    const mixed = [{ ...skipped[0]!, verdict: "not_applicable" as const }, ...skipped.slice(1)];
+    expect(due({ runs: mixed, now: saturday })).toMatchObject({ due: false });
+    // One review that ran is enough, and the skipped ones count as in.
+    expect(due({ runs: [weekly("architecture"), ...skipped.slice(1)] })).toEqual({ due: true });
+  });
+
   it("GivenOnlyLastWeeksRuns_WhenChecked_ThenNotDue", () => {
     const runs = [weekly("architecture", "2026-11-30"), weekly("design", "2026-11-30")];
     expect(due({ runs })).toMatchObject({ due: false });
@@ -187,6 +197,24 @@ describe("claimSummary", () => {
 });
 
 describe("summaryInput and resolveSummary", () => {
+  it("GivenATypeSkippedThisWeek_WhenBuilt_ThenItsLastReviewIsSentWithTheReason", () => {
+    const skip = weekly("design", WEEK, { verdict: "skipped", summary: "No changes this week." });
+    const last = weekly("design", "2026-11-30", { ranAt: daysAgo(8) });
+    const page = projectSystemReviews(
+      project(),
+      [weekly("architecture"), skip, last],
+      NOW.getTime(),
+    );
+    const types = summaryInput(page, null, WEEK).data.types as Record<string, unknown>[];
+
+    expect(types.find((t) => t.type === "design")).toMatchObject({
+      latest: { thisWeek: false, summary: "The design review." },
+      stale: false,
+      skippedThisWeek: "No changes this week.",
+    });
+    expect(types.find((t) => t.type === "architecture")).toMatchObject({ skippedThisWeek: null });
+  });
+
   const runs = [
     weekly("architecture", WEEK, {
       verdict: "concerns",

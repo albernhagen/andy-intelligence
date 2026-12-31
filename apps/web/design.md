@@ -18,7 +18,7 @@ Stack: React, Tailwind v4, shadcn/ui components in `src/components/ui/`, icons f
 ## Layout
 
 - One shell on every screen (`src/components/AppShell.tsx`, AI-370). Desktop: a sunken left sidebar (picker, New, destinations, Settings group, quota, palette, gear menu). The picker names the project once, so there is no brand row. Settings sits below a rule with a gear icon; its links are nested (indent, left rule, shorter rows) under sentence-case headings "This project" and "All projects", and no two links share a name (AI-862). Every section heading uses `heading-section` and every group label `heading-group` (see [type](design-details.md#type)), never all caps; phone: header (mark, picker) and bottom bar. Pages never draw their own navigation.
-- At most seven destinations. Five (AI-775): Inbox, Product, Architecture, Board (views Stages, Plan, List) and Insights (views State, Metrics, Improve, Releases), plus New and the sidebar's Settings group (AI-528); theme and Sign out in the gear menu. A view is a tab beside the page title with its own URL (`ViewTabs`). A new screen goes under a destination or replaces one (AI-335); `lib/shell-routes.ts` lists it (a test checks every route).
+- At most seven destinations. Six (AI-775, AI-1291): Inbox, Product, Architecture, Plan, Board (views Stages, Ideas, List, In flight) and Insights (views State, Metrics, Improve, Releases), plus New and the sidebar's Settings group (AI-528); theme and Sign out in the gear menu. A view is a tab beside the page title with its own URL (`ViewTabs`). A new screen goes under a destination or replaces one (AI-335); `lib/shell-routes.ts` lists it (a test checks every route).
 - The picker is the global scope: project screens under `/p/<project>/…`, cross-project under `/all/…`. A new screen gets both, or says why not (the board needs one project).
 - Every page uses one of three [page templates](design-details.md#page-templates) beside the sidebar: list with detail, settings with section nav, reading page (AI-371 to AI-378). A content-heavy page is a reading page, built on `ReadingLayout` (AI-739). Padding `px-4 sm:px-6 py-4`.
 - A page opens with `PageHeader` (`src/components/PageHeader.tsx`): title, view controls beside it, actions at the end, a border below. A page with views passes its `ViewTabs` as `tabs`, so they sit straight after the title in the same place on every view, and the view's filters as `toolbar`, a row below (AI-975). On a phone the board's title gives way (`hideTitleOnPhone`) so View and Options fit beside the tabs.
@@ -28,7 +28,7 @@ Stack: React, Tailwind v4, shadcn/ui components in `src/components/ui/`, icons f
 
 Below `sm` (640px; `useIsPhone`):
 
-- Navigation is a bottom bar with the same five destinations; New ticket (+) and the menu (settings, theme, Sign out) sit in the header (AI-775).
+- Navigation is a bottom bar with the same six destinations; New ticket (+) and the menu (settings, theme, Sign out) sit in the header (AI-775).
 - Touch targets at least 44px (`h-11 sm:h-8`); a checkbox's label is its target (`max-sm:min-h-11`). Inputs `text-base` so iOS doesn't zoom. Phone specs check it with `expectTouchTargets` (AI-334).
 - Edge-touching elements pad by `env(safe-area-inset-*)`.
 - No hover-only actions; panels open full-screen.
@@ -78,7 +78,7 @@ Data-heavy screens favour density over air:
 
 ## Form components
 
-shadcn/ui on Radix (`src/components/ui/`, AI-368); never a native `<select>` or checkbox. Fewer than six options: `OptionCards`, every option with its description (`OptionTable` when they differ on two facts); six or more: `Select`. `Switch` applies at once; `Checkbox` for independent choices; `Field` adds label, help, error and saved cue; `Tabs` for views. With `label`, a switch or checkbox row is the 44 px target.
+shadcn/ui on Radix (`src/components/ui/`, AI-368); never a native `<select>` or checkbox. Fewer than six options: `OptionCards`, every option with its description (`OptionTable` when they differ on two facts); six or more: `Select`. `Switch` applies at once; `Checkbox` for independent choices; `ViewTabs` for views. With `label`, a switch or checkbox row is the 44 px target.
 
 ## Status markers
 

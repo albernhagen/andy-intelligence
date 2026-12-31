@@ -5,7 +5,6 @@ import { describe, expect, it } from "vitest";
 import {
   RELEASE_NOTE_MAX_CHARS,
   releaseNoteWords,
-  firstSentence,
   labelOf,
   parseReleaseNote,
   PR_SECTIONS,
@@ -181,26 +180,6 @@ describe("stripComments", () => {
     expect(stripComments("a<!-- x -->b<!-- y -->c")).toBe("abc");
     expect(stripComments("keep <!-- never closed\nWhat changed: hidden")).toBe("keep ");
     expect(stripComments("<!--".repeat(50_000))).toBe("");
-  });
-});
-
-describe("firstSentence", () => {
-  it("GivenALinkHeadingAndProse_WhenRead_ThenTheFirstProseSentence", () => {
-    const body =
-      "https://ai.andybernhagen.com/p/ai/t/AI-1\n\n## Summary\n\nAdds **a page**. Then more.";
-    expect(firstSentence(body)).toBe("Adds a page.");
-  });
-
-  it("GivenALongSentence_WhenRead_ThenCutToTheCapWithAnEllipsis", () => {
-    expect(firstSentence(words(30), 25)).toBe(`${words(25)}…`);
-  });
-
-  it("GivenNoProse_WhenRead_ThenEmpty", () => {
-    expect(firstSentence("## Summary\n<!-- x -->\n```\ncode\n```")).toBe("");
-  });
-
-  it("GivenAListItem_WhenRead_ThenTheMarkerIsDropped", () => {
-    expect(firstSentence("## Summary\n- Ships the store. Also tests.")).toBe("Ships the store.");
   });
 });
 

@@ -133,6 +133,11 @@ describe("ReviewDispatches", () => {
     expect(await passed({ headSha: H2 })).toBe(false);
     expect(await passed({ number: 8 })).toBe(false);
     expect(await passed({}, "acme/other")).toBe(false);
+    // AI-1506: the text is this commit's or none.
+    const body = report(H1).results.find((r) => r.role === "security")!.body;
+    const pr = { number: 7, headSha: H1 };
+    expect(await reviews.reviewOn(P.id, REPO, pr, "security")).toBe(body);
+    expect(await reviews.reviewOn(P.id, REPO, { ...pr, headSha: H2 }, "security")).toBeNull();
     for (const [sha, verdict] of [
       [H2, "failed"],
       ["c".repeat(40), "skipped"],

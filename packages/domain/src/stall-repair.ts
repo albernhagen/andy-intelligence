@@ -144,8 +144,11 @@ interface Refusal {
 export class StallRepair {
   constructor(private readonly deps: StallRepairDeps) {}
 
-  /** Acts on the project's open stalls; the actions it recorded. Never throws. */
-  async project(project: Project): Promise<StallAction[]> {
+  /**
+   * Acts on the project's open stalls; the actions it recorded. `may`: false once the caller is
+   * out of time; the stalls left wait for the next check. Never throws.
+   */
+  async project(project: Project, may: () => boolean = () => true): Promise<StallAction[]> {
     if (project.paused || !project.buildEnabled) return [];
     const now = this.deps.now();
     let open: Stall[];
@@ -174,7 +177,11 @@ export class StallRepair {
       .sort((a, b) => a.firstSeenAt.localeCompare(b.firstSeenAt))
       .slice(0, STALL_REPAIR_MAX);
     const done: StallAction[] = [];
-    for (const stall of due) {
+    for (const [i, stall] of due.entries()) {
+      if (!may()) {
+        log("WARNING", "stall repair out of time", { projectId: project.id, left: due.length - i });
+        break;
+      }
       // A tried start counts toward the cap even if what follows fails (fail closed).
       const made = { tried: false };
       try {

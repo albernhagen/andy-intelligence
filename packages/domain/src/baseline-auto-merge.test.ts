@@ -102,6 +102,7 @@ describe("withOwnerFiles (AI-978)", () => {
     verdict: "merge",
     reasons: [],
     keptFiles: [],
+    keptWhy: [],
     highRiskFiles: [],
     mainRedChecks: [],
     fixesMainRed: false,

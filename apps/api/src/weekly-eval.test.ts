@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { thenWeeklyEval, weeklyEval, weeklyEvalOf } from "./weekly-eval";
 
-/** AI-1163: the weekly eval ask from the hourly stall check and the Monday model refresh. */
+/** AI-1163: the weekly eval ask from the hourly repair pass and the Monday model refresh. */
 describe("weekly eval ask (AI-1163)", () => {
   beforeEach(() => {
     vi.spyOn(console, "log").mockImplementation(() => {});

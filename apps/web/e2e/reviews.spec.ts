@@ -6,7 +6,7 @@ import { expectShellLoaded } from "./shell";
 /**
  * AI-584: the Reviews page over the seeded fake API (e2e/fake-api.ts): OPS has a security run 3
  * days old (one open high risk, one dismissed) and a 20-day-old weekly architecture run; design
- * and product never ran; an earlier milestone-end review of M2 lists apart (AI-770). AI has none. Decisions are intercepted so the seed never changes.
+ * and product never ran; the merged PR audit's week was skipped (AI-1508); an earlier milestone-end review of M2 lists apart (AI-770). AI has none. Decisions are intercepted so the seed never changes.
  */
 
 test.describe("desktop", () => {
@@ -113,6 +113,23 @@ test.describe("desktop", () => {
     await expect(earlier).toContainText("Backups meet M2's outcome.");
     await earlier.getByRole("button", { name: "Create ticket" }).click();
     await expect.poll(() => sent).toEqual({ decision: "ticket" });
+  });
+
+  test("project reviews: a skipped week shows why, beside the last review, and isn't stale", async ({
+    page,
+  }) => {
+    await page.goto("/p/ops/insights");
+    const audit = page.getByRole("region", { name: "Merged PR audit" });
+    await expect(audit).toContainText(/Skipped, week of \d{4}-\d{2}-\d{2}\. No changes this week:/);
+    await expect(audit).toContainText("20 days ago");
+    await expect(audit).toContainText("Three merged PRs did what their tickets asked.");
+    await expect(audit.getByText("Stale", { exact: true })).toHaveCount(0);
+    await page.goto("/all/insights");
+    await expect(
+      page.getByRole("link", {
+        name: /^OPS Merged PR audit: Pass, 20 days ago, skipped, week of \d{4}-\d{2}-\d{2}$/,
+      }),
+    ).toContainText("No changes");
   });
 
   test("project reviews: Create ticket sends the decision", async ({ page }) => {

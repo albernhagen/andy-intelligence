@@ -93,7 +93,7 @@ export function docServices(c: ProjectsContext) {
     store: deps.ideaReviews ?? new InMemoryIdeaReviewStore(),
     turn: chat ? chatSortTurn(chat) : null,
     now,
-    // Autopilot's reviews run as queued checks, so the hourly stall check never waits on a turn.
+    // Autopilot's reviews run as queued checks, so the hourly repair pass never waits on a turn.
     queue: c.queue,
   });
   // AI-436: a ticket's refine chat, the same way; applying goes through the refine gate.

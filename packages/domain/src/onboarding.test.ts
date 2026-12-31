@@ -50,6 +50,7 @@ const readRepo = (over: Partial<Extract<OnboardingRepoFacts, { kind: "read" }>> 
     reviewed: { kind: "read", value: true },
     secrets: { kind: "unknown", error: "the GitHub App may not read actions/secrets" },
     terraform: { kind: "read", value: [] },
+    deployWorkflows: { kind: "read", value: [] },
     baselinePr: null,
     appAccess: null,
     ...over,
@@ -756,6 +757,57 @@ describe("onboarding deploy environments (AI-109: M6.22)", () => {
     const s = step(onboarding(facts()), "deploy_env");
     expect(s.status).toBe("done");
     expect(s.commands).toEqual([]);
+  });
+
+  const deploying = (names: string[]) =>
+    readRepo({ deployWorkflows: { kind: "read", value: names } });
+
+  it("GivenDeployKindNoneAndAWorkflowThatDeploys_WhenDecided_ThenAndyIsAskedToSetTheKindOrMarkIt", () => {
+    const o = onboarding(facts({ repo: deploying(["deploy-prod.yml"]) }));
+    const s = step(o, "deploy_env");
+    expect(s).toMatchObject({ how: "hand", status: "not_yet", owner: "andy", commands: [] });
+    expect(s.instruction).toContain("deploys on push to main (deploy-prod.yml)");
+    expect(s.instruction).toContain("set the deploy kind to cloud-run in project settings");
+    expect(s.instruction).toContain("adds deploy.yml and replaces terraform-apply.yml");
+    expect(s.instruction).toContain("Otherwise mark this step done");
+    expect(s.checks.map((c) => c.status)).toEqual(["not_yet"]);
+    expect(s.link?.url).toBe(`https://github.com/${REPO}/actions/workflows/deploy-prod.yml`);
+    expect(o.complete).toBe(false);
+  });
+
+  it("GivenTheNoticeMarkedDone_WhenDecided_ThenTheStepAndItsCheckReadDone", () => {
+    const o = onboarding(
+      facts({
+        repo: deploying(["deploy-prod.yml"]),
+        marks: { ...facts().marks, deploy_env: { by: "andy@example.com", at: AT } },
+      }),
+    );
+    expect(step(o, "deploy_env").status).toBe("done");
+    expect(step(o, "deploy_env").checks.map((c) => c.status)).toEqual(["done"]);
+    expect(o.complete).toBe(true);
+  });
+
+  it("GivenManyWorkflowsThatDeploy_WhenDecided_ThenThreeAreNamedAndTheRestCounted", () => {
+    const repo = deploying(["a b.yml", "b.yml", "c.yml", "d.yml", "e.yml"]);
+    const s = step(onboarding(facts({ repo })), "deploy_env");
+    expect(s.instruction).toContain("(a b.yml, b.yml, c.yml and 2 more)");
+    expect(s.link?.url).toMatch(/\/a%20b\.yml$/);
+  });
+
+  it("GivenACloudRunProjectWithItsDeployWorkflow_WhenDecided_ThenNoNoticeShows", () => {
+    const o = onboarding(facts({ deployKind: "cloud-run", repo: deploying(["deploy.yml"]) }));
+    expect(step(o, "deploy_env").instruction).not.toContain("deploy.yml");
+  });
+
+  it.each([
+    ["TheWorkflows", readRepo({ deployWorkflows: { kind: "unknown", error: "HTTP 502" } })],
+    ["TheRepo", { kind: "error", repo: REPO, error: "HTTP 502" } as const],
+  ])("Given%sCantBeRead_WhenDecided_ThenTheStepCantTellAndSaysWhy", (_, repo) => {
+    const s = step(onboarding(facts({ repo })), "deploy_env");
+    expect(s).toMatchObject({ status: "unknown", owner: "andy" });
+    expect(s.instruction).toContain("Can't tell whether this project deploys");
+    expect(s.checks[0]?.detail).toContain("HTTP 502");
+    expect(JSON.stringify(s)).not.toContain("doesn't deploy");
   });
 
   it("GivenACloudRunProject_WhenDecided_ThenTheApplyIsAHandStepNotYetDone", () => {

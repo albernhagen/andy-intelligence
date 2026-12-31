@@ -950,7 +950,6 @@ describe("CiFixRuns", () => {
         fixer,
         syncer: { next: async () => null },
         gitHubLimited: () => false,
-        queue: null,
         now: clock,
       });
       const result = await pass.projectPass(projectId);

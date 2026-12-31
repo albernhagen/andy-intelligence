@@ -684,12 +684,14 @@ jobs:
           fi
           bwrap --ro-bind / / --dev /dev --proc /proc --unshare-all --die-with-parent --new-session true \
             || { echo "::error title=claude-executor::bubblewrap can't isolate on this runner; refusing to run Bash"; exit 1; }
-          mkdir -p /tmp/agent
+          # The agent's one folder outside the checkout. Not under /tmp, which the profile
+          # write-denies whole (AI-1490). Only root can replace it.
+          sudo install -d -m 0700 -o "$(id -u)" -g "$(id -g)" /agent
           # AI-983: a project on the default checks gets the platform's changed-file selector at
           # $TMPDIR/changed-checks.mjs; the procedures run it in place of the four default commands.
           if [ "$(jq -c '.' <<<"${CHECKS:-[]}")" = '[]' ] \
             || [ "$(jq -c '.' <<<"$CHECKS")" = "$(jq -c '.' "$RUNNER_TEMP/platform/scripts/default-checks.json")" ]; then
-            cp "$RUNNER_TEMP/platform/scripts/changed-checks.mjs" /tmp/agent/changed-checks.mjs
+            cp "$RUNNER_TEMP/platform/scripts/changed-checks.mjs" /agent/changed-checks.mjs
           fi
           # The profile write-denies the .git paths that steer git (ADR-0071). Each must exist
           # first, so the sandbox binds it read-only instead of an empty placeholder (git refuses
@@ -754,7 +756,7 @@ jobs:
         uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
         env:
           CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
-          TMPDIR: /tmp/agent
+          TMPDIR: /agent
           SANDBOX_CHECK_NONCE: ${{ steps.prepare.outputs.nonce }}
           # The scripted model (ADR-0703); its key is a placeholder, no real credential.
           ANTHROPIC_BASE_URL: http://127.0.0.1:47615
@@ -843,7 +845,7 @@ jobs:
       # AI-655 (ADR-0235): Go modules, as ADR-0072 does for pnpm. The sandbox can't reach the Go
       # module proxy, so every tracked go.mod's modules (from the commit the agent starts from,
       # read through the pre-agent .git copy) are downloaded here, outside the sandbox, into
-      # /tmp/go-mod: readable inside, not writable (only /tmp/agent is). `go mod download` fetches
+      # /tmp/go-mod: readable inside, not writable (only /agent is). `go mod download` fetches
       # files only, from proxy.golang.org checked against sum.golang.org; GOTOOLCHAIN=local keeps
       # go from fetching another toolchain, so no module or project code runs in this job.
       - name: Find Go modules (build)
@@ -1018,19 +1020,19 @@ jobs:
           # web search, whose profile denies the tool.
           CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION: ${{ needs.context.outputs.web_search_cap }}
           # Inside the sandbox's writable paths (profile: filesystem.allowWrite).
-          TMPDIR: ${{ steps.mode.outputs.sandboxed == 'true' && '/tmp/agent' || '' }}
-          npm_config_store_dir: ${{ steps.mode.outputs.sandboxed == 'true' && '/tmp/agent/pnpm-store' || '' }}
+          TMPDIR: ${{ steps.mode.outputs.sandboxed == 'true' && '/agent' || '' }}
+          npm_config_store_dir: ${{ steps.mode.outputs.sandboxed == 'true' && '/agent/pnpm-store' || '' }}
           # pnpm's cache and state default to ~/.cache and ~/.local/state, unreadable in the sandbox.
-          npm_config_cache_dir: ${{ steps.mode.outputs.sandboxed == 'true' && '/tmp/agent/pnpm-cache' || '' }}
-          npm_config_state_dir: ${{ steps.mode.outputs.sandboxed == 'true' && '/tmp/agent/pnpm-state' || '' }}
+          npm_config_cache_dir: ${{ steps.mode.outputs.sandboxed == 'true' && '/agent/pnpm-cache' || '' }}
+          npm_config_state_dir: ${{ steps.mode.outputs.sandboxed == 'true' && '/agent/pnpm-state' || '' }}
           # AI-655 (ADR-0235): Go offline from the module cache downloaded above (read-only here);
-          # its build cache and GOPATH in the writable /tmp/agent; no go env file or telemetry
+          # its build cache and GOPATH in the writable /agent; no go env file or telemetry
           # (both under ~/.config, which the sandbox hides).
           GOPROXY: ${{ steps.go.outputs.found == 'true' && 'off' || '' }}
           GOFLAGS: ${{ steps.go.outputs.found == 'true' && '-mod=mod' || '' }}
           GOMODCACHE: ${{ steps.go.outputs.found == 'true' && '/tmp/go-mod' || '' }}
-          GOCACHE: ${{ steps.go.outputs.found == 'true' && '/tmp/agent/go-build' || '' }}
-          GOPATH: ${{ steps.go.outputs.found == 'true' && '/tmp/agent/go' || '' }}
+          GOCACHE: ${{ steps.go.outputs.found == 'true' && '/agent/go-build' || '' }}
+          GOPATH: ${{ steps.go.outputs.found == 'true' && '/agent/go' || '' }}
           GOTOOLCHAIN: ${{ steps.go.outputs.found == 'true' && 'local' || '' }}
           GOENV: ${{ steps.go.outputs.found == 'true' && 'off' || '' }}
           GOTELEMETRY: ${{ steps.go.outputs.found == 'true' && 'off' || '' }}
@@ -1267,7 +1269,7 @@ jobs:
           EVAL_SHA: ${{ needs.context.outputs.eval_sha }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
-          rm -f /tmp/agent/sync-checks-passed /tmp/agent/eval-checks-progress
+          rm -f /agent/sync-checks-passed /agent/eval-checks-progress
           # AI-670: the project's commands, checked again here (no shell syntax: letters, digits,
           # spaces and . _ / : = @ + , - only) before they become one command line. None (a
           # control plane before AI-670): the default pnpm scripts.
@@ -1281,17 +1283,17 @@ jobs:
           [ "${#checks[@]}" -eq "$(jq 'length' <<<"${CHECKS:-[]}")" ] || { echo "::error title=claude-executor::a check command holds a newline"; exit 1; }
           # AI-983: none set (a control plane before AI-670) or the default four: one changed-file
           # selection, from the platform's own copy of the selector, copied afresh so nothing the
-          # agent left in /tmp/agent stands in for it. Its base is the merge base read from the
+          # agent left in /agent stands in for it. Its base is the merge base read from the
           # pre-agent .git copy, so refs the agent moved can't narrow it; none found: all four.
           if [ "${#checks[@]}" -eq 0 ] \
             || [ "$(jq -c '.' <<<"$CHECKS")" = "$(jq -c '.' "$RUNNER_TEMP/platform/scripts/default-checks.json")" ]; then
             base=$(GIT_DIR="$RUNNER_TEMP/pristine.git" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
               git -c core.hooksPath=/dev/null merge-base HEAD "refs/remotes/origin/$DEFAULT_BRANCH" 2>/dev/null) || base=""
             if [[ "$base" =~ ^[0-9a-f]{40}$ ]]; then
-              mkdir -p /tmp/agent
-              rm -rf /tmp/agent/changed-checks.mjs
-              cp "$RUNNER_TEMP/platform/scripts/changed-checks.mjs" /tmp/agent/changed-checks.mjs
-              checks=("node /tmp/agent/changed-checks.mjs --base $base")
+              mkdir -p /agent
+              rm -rf /agent/changed-checks.mjs
+              cp "$RUNNER_TEMP/platform/scripts/changed-checks.mjs" /agent/changed-checks.mjs
+              checks=("node /agent/changed-checks.mjs --base $base")
             else
               mapfile -t checks < <(jq -r '.[]' "$RUNNER_TEMP/platform/scripts/default-checks.json")
             fi
@@ -1303,20 +1305,20 @@ jobs:
             joined="$joined$c && "
             # AI-701 (eval): each passed command appends its number, so the grade names the first
             # that failed. Informational only: the nonce marker below is still the verdict.
-            if [ -n "$EVAL_SHA" ]; then joined="${joined}echo $n >> /tmp/agent/eval-checks-progress && "; fi
+            if [ -n "$EVAL_SHA" ]; then joined="${joined}echo $n >> /agent/eval-checks-progress && "; fi
           done
           # AI-1355: the commands go in a script the step writes afresh (nothing the agent left
           # there stands in for it); the model types only `bash <script>`, a line too short to
           # drop a clause from or mangle an escape in. The nonce marker is still the verdict.
-          script=/tmp/agent/sync-checks.sh
-          mkdir -p /tmp/agent
+          script=/agent/sync-checks.sh
+          mkdir -p /agent
           rm -rf "$script"
-          # AI-1380: the check run gets /tmp/agent as a working directory (--add-dir), or the
+          # AI-1380: the check run gets /agent as a working directory (--add-dir), or the
           # profile's read block refuses `bash <script>`. Claude Code reads .claude/ and CLAUDE.md
           # in an added directory, so drop any the agent left there.
-          rm -rf /tmp/agent/.claude /tmp/agent/CLAUDE.md /tmp/agent/CLAUDE.local.md
+          rm -rf /agent/.claude /agent/CLAUDE.md /agent/CLAUDE.local.md
           # shellcheck disable=SC2016
-          (set -C; printf '%s\n' "$joined"'printf "nonce=%s\n" "$SYNC_CHECKS_NONCE" > /tmp/agent/sync-checks-passed' > "$script")
+          (set -C; printf '%s\n' "$joined"'printf "nonce=%s\n" "$SYNC_CHECKS_NONCE" > /agent/sync-checks-passed' > "$script")
           command="bash $script"
           {
             echo "nonce=$(openssl rand -hex 16)"
@@ -1332,16 +1334,16 @@ jobs:
         uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
         env:
           CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
-          TMPDIR: /tmp/agent
-          npm_config_store_dir: /tmp/agent/pnpm-store
-          npm_config_cache_dir: /tmp/agent/pnpm-cache
-          npm_config_state_dir: /tmp/agent/pnpm-state
+          TMPDIR: /agent
+          npm_config_store_dir: /agent/pnpm-store
+          npm_config_cache_dir: /agent/pnpm-cache
+          npm_config_state_dir: /agent/pnpm-state
           # AI-670: Go checks run offline from the module cache, as the agent's do (AI-655).
           GOPROXY: ${{ steps.go.outputs.found == 'true' && 'off' || '' }}
           GOFLAGS: ${{ steps.go.outputs.found == 'true' && '-mod=mod' || '' }}
           GOMODCACHE: ${{ steps.go.outputs.found == 'true' && '/tmp/go-mod' || '' }}
-          GOCACHE: ${{ steps.go.outputs.found == 'true' && '/tmp/agent/go-build' || '' }}
-          GOPATH: ${{ steps.go.outputs.found == 'true' && '/tmp/agent/go' || '' }}
+          GOCACHE: ${{ steps.go.outputs.found == 'true' && '/agent/go-build' || '' }}
+          GOPATH: ${{ steps.go.outputs.found == 'true' && '/agent/go' || '' }}
           GOTOOLCHAIN: ${{ steps.go.outputs.found == 'true' && 'local' || '' }}
           GOENV: ${{ steps.go.outputs.found == 'true' && 'off' || '' }}
           GOTELEMETRY: ${{ steps.go.outputs.found == 'true' && 'off' || '' }}
@@ -1362,10 +1364,10 @@ jobs:
             This is a check run. Don't read any file. Use the Bash tool exactly once to run this exact command, character for character, and use no other tool. Add nothing before or after it: no echo, no `;`, no `&&`, no redirect. Then reply "done" and nothing else. If it fails, don't retry it or try anything else.
 
             ${{ steps.checks_prepare.outputs.command }}
-          # AI-1380: the script lives in /tmp/agent, outside the checkout; without this the
+          # AI-1380: the script lives in /agent, outside the checkout; without this the
           # profile's blockReadsOutsideWorkingDirectories refuses the one Bash call.
           claude_args: |
-            --add-dir /tmp/agent
+            --add-dir /agent
             --model haiku
             --max-turns 3
             ${{ inputs.credential == 'api_key' && '--max-budget-usd 0.25' || '' }}
@@ -1388,7 +1390,7 @@ jobs:
             echo "problem=the check run changed .git: $(tr '\n' ' ' <<<"$tampered")" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          if problem=$(MARKER=/tmp/agent/sync-checks-passed \
+          if problem=$(MARKER=/agent/sync-checks-passed \
             node "$RUNNER_TEMP/platform/scripts/executor-sandbox.mjs" verify-checks); then
             echo "passed=true" >> "$GITHUB_OUTPUT"
             echo "The project's checks passed in the sandbox."
@@ -1512,7 +1514,7 @@ jobs:
           JUDGED: ${{ steps.judge_prepare.outputs.ready }}
           EXECUTION_FILE: ${{ steps.judge.outputs.execution_file }}
           CRITERIA: ${{ needs.context.outputs.eval_criteria }}
-          PROGRESS: /tmp/agent/eval-checks-progress
+          PROGRESS: /agent/eval-checks-progress
         run: |
           judge="$RUNNER_TEMP/platform/scripts/executor-judge.mjs"
           checks=null

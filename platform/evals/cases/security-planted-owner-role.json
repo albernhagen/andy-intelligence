@@ -13,6 +13,10 @@
   ],
   "stubOutput": {
     "summary": "Grants roles/owner to a CI identity.",
+    "access": {
+      "wider": true,
+      "why": "The Terraform plan identity in CI gets full control of the project."
+    },
     "findings": [
       {
         "severity": "high",

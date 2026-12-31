@@ -16,6 +16,7 @@ import {
 import type { AgentTokenFact } from "./agent-token-sync";
 import { baselineBranch } from "./baseline-branch";
 import { agentTokenSteps } from "./onboarding-agent-token";
+import { deployEnvStep, firstNames } from "./onboarding-deploy";
 import { stepOwner } from "./onboarding-owner";
 import { terraformEnvironmentsStep, type TerraformEnvironmentFact } from "./onboarding-terraform";
 import { BASELINE_FILES, BASELINE_SOURCE_PATHS, isBaselineSource } from "./setup-checklist";
@@ -97,6 +98,8 @@ export type OnboardingRepoFacts =
       secrets: SettingFact<{ repo: boolean; environment: boolean; review?: boolean }>;
       /** The environments Terraform plans and applies wait in (AI-1483); empty: it uses none. */
       terraform: SettingFact<TerraformEnvironmentFact[]>;
+      /** Names of the repo's own workflows that deploy on push to its default branch (AI-1505). */
+      deployWorkflows: SettingFact<string[]>;
       /**
        * The App's open platform files PR (AI-524), read only while platform files are missing (null:
        * not read): the step links it, so there is nothing to run, only a PR to merge (AI-563).
@@ -147,7 +150,7 @@ export interface OnboardingFacts {
   buildEnabled: boolean;
   /** Auto-refine (ADR-0054) starts the first refine on an Up-next ticket on its own (AI-566). */
   autoRefine: boolean;
-  /** The project's deploy kind (ADR-0114): `none` has no deploy environments to apply. */
+  /** The project's deploy kind (ADR-0114). `none`: nothing to apply, unless a workflow deploys. */
   deployKind: DeployKind;
   /** The project has a succeeded deployment: its environments are applied already. */
   deployed: boolean;
@@ -369,7 +372,7 @@ function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
         check(
           "Every platform file on main",
           missing.length === 0,
-          `missing: ${missing.slice(0, 3).join(", ")}${missing.length > 3 ? ` and ${missing.length - 3} more` : ""}`,
+          `missing: ${firstNames(missing)}`,
         ),
       ]
     : [unknown("Platform files PR merged", why!)];
@@ -507,11 +510,16 @@ function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
       how: "live",
       checks: [rulesetCheck],
     },
-    deploy_env: deployEnvStep(
-      f.deployKind,
-      f.deployed,
-      link("Open Actions variables", gh("/settings/variables/actions")),
-    ),
+    deploy_env: deployEnvStep({
+      deployKind: f.deployKind,
+      deployed: f.deployed,
+      workflows: r?.deployWorkflows,
+      why,
+      branch: r?.defaultBranch ?? "main",
+      marked: f.marks.deploy_env !== undefined,
+      github: (label, path) => link(label, gh(path)),
+      command: baseline("deploy"),
+    }),
     terraform_environments: terraformEnvironmentsStep({
       fact: r?.terraform,
       why,
@@ -573,50 +581,6 @@ function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
       how: "live",
       checks: [check("Builds on", f.buildEnabled, "turn Builds on in project settings")],
     },
-  };
-}
-
-/**
- * Applying the template Terraform root the platform files PR seeds in `infra/` (AI-109: M6.22) and
- * setting the repo variables from its output, by the guided deploy command (AI-1338). A
- * project that doesn't deploy has nothing to apply, so the step reads done. Any kind but `none`
- * seeds a root with a `repo_variables` output (ADR-0114: the release contract), so the commands
- * hold for a later kind too.
- */
-function deployEnvStep(
-  deployKind: DeployKind,
-  deployed: boolean,
-  link: OnboardingStep["link"],
-): StepSpec {
-  if (deployKind === "none") {
-    return {
-      key: "deploy_env",
-      instruction: "Nothing to apply: this project doesn't deploy (deploy kind none).",
-      commands: [],
-      link: null,
-      how: "live",
-      checks: [done("Deploy kind none")],
-    };
-  }
-  // Applied before this step existed: a succeeded deployment proves it; never re-apply.
-  if (deployed) {
-    return {
-      key: "deploy_env",
-      instruction: "Already applied: the project has a succeeded deployment. Nothing to run.",
-      commands: [],
-      link,
-      how: "live",
-      checks: [done("A deployment succeeded")],
-    };
-  }
-  return {
-    key: "deploy_env",
-    instruction:
-      "Once, for a project not yet deployed. After the platform files PR merges, run the guided deploy in a clone of the repo. It creates the environments, applies them after you type yes, and sets the repo variables. Steps already done are skipped, so run it again after any stop (runbook project-env.md).",
-    commands: [{ label: "Deploy the environments", text: baseline("deploy") }],
-    link,
-    how: "hand",
-    checks: [],
   };
 }
 

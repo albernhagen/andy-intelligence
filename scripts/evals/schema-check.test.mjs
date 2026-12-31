@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs";
+/* global URL */
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { AGENTS } from "./config.mjs";
 import { assertSupportedSchema, schemaProblems } from "./schema-check.mjs";
@@ -57,5 +58,21 @@ describe("assertSupportedSchema", () => {
     expect(() =>
       assertSupportedSchema(JSON.parse(readFileSync(AGENTS[agent].schema, "utf8"))),
     ).not.toThrow();
+  });
+});
+
+describe("the committed eval cases", () => {
+  const root = new URL("../../", import.meta.url);
+  const read = (path) => JSON.parse(readFileSync(new URL(path, root), "utf8"));
+  const cases = ["platform/evals/cases/", "platform/evals/selftest/"].flatMap((dir) =>
+    readdirSync(new URL(dir, root))
+      .filter((name) => name !== "baselines.json")
+      .map((name) => dir + name),
+  );
+
+  // The plumbing run in CI answers with these; one the schema refuses gives no answer at all.
+  it.each(cases)("GivenCase_%s_WhenItsStubAnswerIsChecked_ThenItFitsTheAgentsSchema", (path) => {
+    const { agent, stubOutput } = read(path);
+    expect(schemaProblems(stubOutput, read(AGENTS[agent].schema))).toEqual([]);
   });
 });

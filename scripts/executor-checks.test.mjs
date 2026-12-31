@@ -38,8 +38,8 @@ const sync = (over = {}) => ({
 const RUNNER_TEMP = mkdtempSync(join(tmpdir(), "checks-runner-"));
 mkdirSync(join(RUNNER_TEMP, "platform"));
 symlinkSync(join(process.cwd(), "scripts"), join(RUNNER_TEMP, "platform", "scripts"));
-// The step writes into /tmp/agent; the test points it at its own folder. Inside an executor
-// check run /tmp/agent holds the live script running this test, which must not change (AI-1416).
+// The step writes into /agent; the test points it at its own folder. Inside an executor
+// check run /agent holds the live script running this test, which must not change (AI-1416).
 const AGENT = mkdtempSync(join(tmpdir(), "checks-agent-"));
 const SELECTOR = `${AGENT}/changed-checks.mjs`;
 const BASE = (() => {
@@ -69,7 +69,7 @@ function prepare(checks, runnerTemp = RUNNER_TEMP) {
   const dir = mkdtempSync(join(tmpdir(), "checks-step-"));
   const script = join(dir, "step.sh");
   const output = join(dir, "output");
-  writeFileSync(script, stepScript("Prepare the checks (sync)").replaceAll("/tmp/agent", AGENT));
+  writeFileSync(script, stepScript("Prepare the checks (sync)").replaceAll("/agent", AGENT));
   writeFileSync(output, "");
   const res = spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", script], {
     encoding: "utf8",

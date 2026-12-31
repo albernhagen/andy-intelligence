@@ -5,8 +5,8 @@ import { cn } from "@/lib/utils";
 
 /**
  * A free-text input whose text renders as markdown elsewhere (AI-543): the textarea plus a
- * Preview toggle that shows the draft through the same `Markdown` component. Props (and the `id`,
- * `aria-*` a `Field` adds) go to the textarea, which stays mounted while previewing so its label,
+ * Preview toggle that shows the draft through the same `Markdown` component. Props (`id` and
+ * `aria-*` too) go to the textarea, which stays mounted while previewing so its label,
  * value and focus survive. `autoGrow` uses `AutoTextarea`.
  */
 export function MarkdownTextarea({

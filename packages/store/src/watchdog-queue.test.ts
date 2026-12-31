@@ -99,14 +99,24 @@ describe("CloudTasksWatchdogQueue", () => {
     ]);
   });
 
-  it("GivenTheOpenPrPass_WhenScheduled_ThenANamedTaskPostsToThePassOncePerHour", async () => {
+  // AI-1512: the hourly pass, then one task per project, each named by the hour it is for.
+  it("GivenTheHourlyRepairs_WhenScheduledTwice_ThenOneNamedTaskEachPostsToItsRoute", async () => {
     const client = new FakeCloudTasks();
     const queue = make(client);
-    const check = { kind: "open_pr_pass" as const, at: "2026-12-20T02:00:00.000Z" };
-    await queue.scheduleCheck(check);
-    const seconds = Date.parse(check.at) / 1000;
+    const at = "2026-12-20T02:00:00.000Z";
+    await queue.scheduleCheck({ kind: "repair_pass", at });
+    await queue.scheduleCheck({ kind: "repair_project", projectId: "ai", at });
+    await queue.scheduleCheck({ kind: "repair_project", projectId: "web", at });
+    // Another time in the same hour is the same repair.
+    const later = "2026-12-20T02:59:59.000Z";
+    expect(await queue.scheduleCheck({ kind: "repair_project", projectId: "ai", at: later })).toBe(
+      "duplicate",
+    );
+    const seconds = Date.parse(at) / 1000;
     expect(client.tasks.map((t) => [t.task.name, t.task.httpRequest.url])).toEqual([
-      [`${QUEUE}/tasks/open-pr-pass-${seconds}`, `${PUBLIC_URL}/merge-queue/open-pr-pass`],
+      [`${QUEUE}/tasks/repair-pass-${seconds}`, `${PUBLIC_URL}/repairs/hourly-pass`],
+      [`${QUEUE}/tasks/repair-project-ai-${seconds}`, `${PUBLIC_URL}/projects/ai/repair`],
+      [`${QUEUE}/tasks/repair-project-web-${seconds}`, `${PUBLIC_URL}/projects/web/repair`],
     ]);
   });
 

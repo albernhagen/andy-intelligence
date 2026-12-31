@@ -59,8 +59,8 @@ export const QueuedCheck = z.discriminatedUnion("kind", [
   // AI-1083: a project's Autopilot pass, run after a user's settings save answered. One per
   // project and second of `at`, like `dispatch`.
   z.object({ kind: z.literal("autopilot_pass"), projectId: CheckSubject, at: Timestamp }),
-  // AI-1292: Autopilot's ideas review of one project, queued by the hourly stall check so the
-  // check never waits on a model turn. One per project and minute.
+  // AI-1292: Autopilot's ideas review of one project, queued by the hourly repair pass so the
+  // pass never waits on a model turn. One per project and minute.
   z.object({ kind: z.literal("idea_review"), projectId: CheckSubject, at: Timestamp }),
   // AI-1088: a new project's baseline PRs, opened after the create answered. One per project and
   // second of `at`.
@@ -84,13 +84,15 @@ export const QueuedCheck = z.discriminatedUnion("kind", [
     wakeOwn: z.boolean(),
     at: Timestamp,
   }),
-  // AI-981: the hourly pass over open agent and session PRs, which queues the next one.
-  z.object({ kind: z.literal("open_pr_pass"), at: Timestamp }),
-  // AI-995: the same pass for one project, queued after its repo's settings were applied (its
+  // AI-1512: the hourly repair pass, which queues the next one and one repair per project.
+  z.object({ kind: z.literal("repair_pass"), at: Timestamp }),
+  // AI-1512: one project's hourly repair: its open PR pass (AI-981), then its stall check
+  // (AI-987). One per project and hour of `at`: the pass spreads the times over the hour, and a
+  // pass delivered twice still queues one.
+  z.object({ kind: z.literal("repair_project"), projectId: CheckSubject, at: Timestamp }),
+  // AI-995: the open PR pass alone for one project, queued after its repo's settings were applied (its
   // required checks may have changed). One per project and minute of `at`.
   z.object({ kind: z.literal("open_pr_project"), projectId: CheckSubject, at: Timestamp }),
-  // AI-987: the hourly stall check over every project, which queues the next one.
-  z.object({ kind: z.literal("stall_check"), at: Timestamp }),
   // AI-894 (ADR-0300): an approved epic breakdown's tickets, created after Andy's approval returned.
   z.object({
     kind: z.literal("breakdown_approve"),
@@ -176,9 +178,11 @@ const CHECK_KEYS: CheckKeys = {
   held_accept: (c, second) => `held-accept-${c.ticketId}-${second}`,
   ticket_closed: (c, second) => `ticket-closed-${c.ticketId}-${second}`,
   github_limit: (_c, _second, minute) => `github-limit-${minute}`,
-  open_pr_pass: (_c, second) => `open-pr-pass-${second}`,
+  repair_pass: (_c, second) => `repair-pass-${second}`,
+  // Named by the start of its hour, whatever its time in it.
+  repair_project: (c, _second, minute) =>
+    `repair-project-${c.projectId}-${Math.floor(minute / 60) * 3600}`,
   open_pr_project: (c, _second, minute) => `open-pr-project-${c.projectId}-${minute}`,
-  stall_check: (_c, second) => `stall-check-${second}`,
   breakdown_approve: (c, second) => `breakdown-approve-${c.epicId}-${second}`,
   plan_approve: (c, second) => `plan-approve-${c.projectId}-${second}`,
   config_accept: (c, second) => `config-accept-${c.changeId}-${second}`,

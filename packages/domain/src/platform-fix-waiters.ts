@@ -20,6 +20,29 @@ export const CANCELLED_WORDS = "was cancelled";
 const DAY_MS = 24 * 60 * 60_000;
 const isOpen = (t: Ticket) => !t.archived && t.stage !== "done" && t.stage !== "cancelled";
 
+/** Waiters a reused fix comments on, so one repeating failure can't flood it (AI-687). */
+export const REUSED_FIX_COMMENT_CAP = 5;
+const WAITS_TOO = "it waits on this fix too.";
+
+/** Filing order: keys are numbered in the create's own transaction, so no clock counts (AI-1512). */
+export const filedOrder = (t: Pick<Ticket, "key">) => Number(t.key.split("-")[1]);
+/** The fix filed first, so tickets that look at the same moment pick the same one (AI-1512). */
+export const oldest = (fixes: Ticket[]): Ticket | undefined =>
+  [...fixes].sort((a, b) => filedOrder(a) - filedOrder(b))[0];
+
+/** Comments on a reused fix `how` another ticket came to wait on it: its first waiters only. */
+export async function nameWaiter(
+  tracker: Pick<WorkTracker, "listEvents" | "addComment">,
+  fix: Ticket,
+  how: string,
+): Promise<void> {
+  const named = (await tracker.listEvents(fix.projectId, fix.id)).filter(
+    (e) => e.kind === "comment" && e.actor === "system" && e.body?.endsWith(WAITS_TOO),
+  ).length;
+  if (named >= REUSED_FIX_COMMENT_CAP) return;
+  await tracker.addComment(fix.projectId, fix.id, `${how}; ${WAITS_TOO}`, "system");
+}
+
 /**
  * Retitles `fix` once `WIDE_PLATFORM_FIX_WAITERS` open tickets of the project wait on it, so its
  * flag or merge is told as blocking all work. Best effort: the fix is filed and the tickets held

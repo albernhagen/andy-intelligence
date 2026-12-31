@@ -22,7 +22,7 @@ import {
   staleSections,
 } from "./sections";
 import { KEPT_PATHS } from "./merge-paths";
-import { globToRegExp } from "./gate";
+import { globToRegExp } from "./gate-glob";
 
 describe("SECTIONS default layout", () => {
   it("GivenTheDefaultLayout_WhenChecked_ThenEveryPathIsValidAndNoneIsAnOwnerMergePath", () => {
