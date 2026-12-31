@@ -320,30 +320,40 @@ const NAMED_OPENS =
   /^(?:wait|block|hold(?:\s+off)?|pause)\w*(?:\s+(?:this(?:\s+ticket)?|it|the\s+build))?(?:\s+(?:building|starting|to\s+(?:build|start)))?\s+(?:for|on|until|till)(?:\s+after)?\s+/i;
 const WAIT_TAIL =
   /(?:\s+first)?(?:\s+before\s+(?:building|starting)(?:\s+(?:this(?:\s+ticket)?|it))?)?\W*$/i;
+/** A wait that names nothing, "Wait.", "Hold off for now.": it only waits too. */
+const BARE_WAIT =
+  /^(?:wait|block|hold(?:\s+off)?|pause)\w*(?:\s+(?:this(?:\s+ticket)?|it|the\s+build))?(?:\s+(?:building|starting))?(?:\s+for\s+now)?$/i;
 /** "the score-store and factor-fit tickets" is one description, not two things. */
 const HYPHENATED_PAIR =
   /\b((?:the|a|an|those|these|its|their|both)\s+[a-z]+(?:-[a-z]+)+)\s+and\s+(?=[a-z]+(?:-[a-z]+)+\b)/gi;
 /** A word of a bracketed name: no conjunction, pronoun or helping verb. */
 const NAME_WORD = String.raw`(?!(?:it|them|is|are|was|were|be|been|being|gets?|will|should|must|can)(?![\w-]))${WORD}`;
+/** Not a last word ending in a single "s": "the build deletes …" has a verb there. */
+const NO_VERB_S = String.raw`(?![\w/'’-]*[^s\s]s\s+\w)`;
+/** Not a word that reads as an action done: "deleted", "dropping", "too", "later". */
+const NO_ACTION = String.raw`(?![\w/'’-]*(?:ed|ing)(?![\w/'’-])|(?:too|afterwards?|later)(?![\w/'’-]))`;
 /**
  * A bracket that only says what a ticket is, "(the terrain factor)": an article and up to four
  * words. Only the last may end in a single "s": "(the build deletes everything)" is an action.
+ * So is "(the old table dropped too)"; only the word after the article may end in "ed" or "ing"
+ * ("the scoring job").
  */
 const NAME_ASIDE = new RegExp(
-  String.raw`\s*\(\s*(?:${KEY}\s*:\s*)?(?:the|a|an)(?:\s+(?![\w/'’-]*[^s\s]s\s+\w)${NAME_WORD}){0,3}\s+${NAME_WORD}\s*\)`,
+  String.raw`\s*\(\s*(?:${KEY}\s*:\s*)?(?:the|a|an)(?:\s+${NO_VERB_S}${NAME_WORD})?(?:\s+${NO_VERB_S}${NO_ACTION}${NAME_WORD}){0,2}\s+${NO_ACTION}${NAME_WORD}\s*\)`,
   "gi",
 );
 /**
- * The whole answer is a wait, on tickets or PRs. Each thing waited on is checked on its own: one
+ * The whole answer is a wait, bare or on tickets or PRs. Each thing waited on is checked on its own: one
  * pattern repeating the item backtracks exponentially, as "the PR" reads two ways.
  */
 const isNamedWait = (answer: string): boolean => {
   const plain = answer.replace(REF_ASIDE, "").replace(NAME_ASIDE, "").replace(LEAD, "");
-  const opens = NAMED_OPENS.exec(plain);
+  const wait = plain.replace(WAIT_TAIL, "");
+  if (BARE_WAIT.test(wait)) return true;
+  const opens = NAMED_OPENS.exec(wait);
   if (!opens) return false;
-  return plain
+  return wait
     .slice(opens[0].length)
-    .replace(WAIT_TAIL, "")
     .replace(HYPHENATED_PAIR, "$1 ")
     .split(/,\s*and\b|,|&|\band\b/i)
     .every((part) => NAMED_ITEM.test(part.trim().replace(/^(?:for|on)\s+/i, "")));

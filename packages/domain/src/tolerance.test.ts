@@ -447,6 +447,10 @@ describe("answerHold: live MEDI wordings (AI-1410)", () => {
       "Wait for the ticket that builds the job deletes the old tickets",
       "Wait for MEDI-4 (the build deletes the old tickets)",
       "Wait for MEDI-4 (the build deletes everything)",
+      // A bracket that reads as an action done, not a short name.
+      "Wait for MEDI-4 to merge (the old collection deleted afterwards)",
+      "Wait for MEDI-4 to merge (the old table dropped too)",
+      "Wait for MEDI-4 to merge (the old table gone later)",
       // Other wordings that open with a wait.
       "Wait, then delete the old collection",
       "Waiting is fine; delete the old collection",
@@ -497,6 +501,7 @@ describe("answerHold: live MEDI wordings (AI-1410)", () => {
       "Wait for both MEDI-4 and MEDI-6 to merge",
       "Wait for MEDI-338 (the terrain factor) to merge",
       "Wait for MEDI-338 (MEDI-4: the job) to merge",
+      "Wait for MEDI-338 (the scoring job) to merge",
     ]) {
       for (const cost of COSTS) {
         expect(answerHold(cost, q(asked, answer), answer), `${cost}: ${answer}`).toBeNull();
@@ -511,6 +516,11 @@ describe("answerHold: live MEDI wordings (AI-1410)", () => {
       "Block this on MEDI-4",
       "Hold off building until MEDI-4 merges",
       "Wait to build until MEDI-4 merges",
+      "Wait.",
+      "Yes, wait.",
+      "Wait first.",
+      "Hold off.",
+      "Hold off for now.",
     ]) {
       for (const cost of ["direction", "scope", "reversible"] as const) {
         expect(answerHold(cost, q(asked, answer), answer), `${cost}: ${answer}`).toBeNull();
