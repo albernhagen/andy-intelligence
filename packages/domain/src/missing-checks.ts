@@ -1,4 +1,10 @@
-import type { GateReason, HeadCheck, Listing, RequiredCheck } from "@andy/contracts";
+import {
+  PLAN_APPROVAL_ENVIRONMENT,
+  type GateReason,
+  type HeadCheck,
+  type Listing,
+  type RequiredCheck,
+} from "@andy/contracts";
 
 /**
  * AI-994: a required check that never reports on a PR head. Branch rules can name a check no
@@ -23,7 +29,9 @@ export function missingRequiredChecks(
   checks: Listing<HeadCheck>,
   now?: Date,
 ): string[] {
-  if (!now || !checks.complete || checks.items.length === 0) return [];
+  // AI-1451: an infra PR's plan may wait for Andy for days; that says nothing about other checks.
+  const reported = checks.items.filter((c) => c.name !== PLAN_APPROVAL_ENVIRONMENT);
+  if (!now || !checks.complete || reported.length === 0) return [];
   const missing = wanted.filter(
     (want) =>
       !checks.items.some(
@@ -31,8 +39,8 @@ export function missingRequiredChecks(
       ),
   );
   if (missing.length === 0) return [];
-  if (checks.items.some((c) => c.status !== "completed")) return [];
-  const finished = checks.items.map((c) => Date.parse(c.completedAt ?? ""));
+  if (reported.some((c) => c.status !== "completed")) return [];
+  const finished = reported.map((c) => Date.parse(c.completedAt ?? ""));
   if (finished.some(Number.isNaN)) return [];
   if (now.getTime() - Math.max(...finished) < MISSING_CHECK_AFTER_MS) return [];
   return [...new Set(missing.map((m) => m.name))];

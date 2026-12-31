@@ -1,8 +1,10 @@
 import {
+  PLAN_APPROVAL_ENVIRONMENT,
   PREVIEW_DEPLOY_ENVIRONMENT,
   type CodeHost,
   type CommitRange,
   type PullRequest,
+  type RunApproval,
   type WorkflowRun,
 } from "@andy/contracts";
 import { globToRegExp } from "./gate";
@@ -13,8 +15,9 @@ import { globToRegExp } from "./gate";
  * It approves only a run whose files nobody could have changed without Andy's merge in a way that
  * matters: a run on the default branch's own commits, or a run on an open, same-repo PR into the
  * default branch whose changes touch no file a gated job runs (`SECRETS_CHECK_PATHS`). In
- * `preview` only, a closed PR's close run passes on the same terms (AI-1299). Every other case, and
- * every failed or partial read, refuses.
+ * `preview` only, a closed PR's close run passes on the same terms (AI-1299). In `plan`, a PR that
+ * changes `infra/` also needs Andy's approval of that run (AI-1451). Every other case, and every
+ * failed or partial read, refuses.
  *
  * The changed files come from a compare of the default branch with the run's own commit, not from
  * the PR's file list: that list follows the PR's head, which can move while the gate reads it.
@@ -39,6 +42,16 @@ export const SECRETS_CHECK_PATHS = [
   "scripts/git-env.mjs",
 ];
 
+/** The environment that holds the Terraform plan identity and the plan's variable secrets. */
+const PLAN_ENVIRONMENT = "plan";
+
+/**
+ * AI-1451: whether any of these paths (old names of renames included) is in `infra/`, the
+ * Terraform a plan runs. Not in `SECRETS_CHECK_PATHS`: those also cost a PR its agent reviews.
+ */
+export const changesInfra = (paths: readonly string[]): boolean =>
+  paths.some((p) => p.startsWith("infra/"));
+
 /**
  * The only environments the secrets check may approve: the executor's `agent` environment, the
  * review agents' `review` environment (AI-1114) and the preview check's `preview-check`
@@ -53,7 +66,7 @@ export const GATED_ENVIRONMENTS = [
   "agent",
   "review",
   "preview-check",
-  "plan",
+  PLAN_ENVIRONMENT,
   PREVIEW_DEPLOY_ENVIRONMENT,
 ];
 
@@ -92,6 +105,8 @@ export interface RunGateFacts {
   range: CommitRange | null;
   /** AI-1433: `OpenReviewRun`'s answer for this run; false when it wasn't asked. */
   openReview?: boolean;
+  /** AI-1451: the reviewers' answers on this run; null or absent when unread or not needed. */
+  approvals?: RunApproval[] | null;
 }
 
 export interface RunGateDecision {
@@ -170,6 +185,37 @@ function judgePr(facts: RunGateFacts, pr: PullRequest): RunGateDecision | null {
   return null;
 }
 
+/** AI-1451: whether this answer depends on Andy's approval of the run. */
+const needsPlanApproval = (facts: Pick<RunGateFacts, "environment" | "prs" | "range">): boolean =>
+  facts.environment === PLAN_ENVIRONMENT &&
+  facts.prs.length > 0 &&
+  changesInfra(facts.range?.files?.items ?? []);
+
+/**
+ * AI-1451 (ADR-0720): a plan runs the PR's own providers and modules as an identity that reads the
+ * state bucket. So a PR that changes `infra/` gets `plan` only when the repo's owner, a person,
+ * approved this very run in `plan-approval`. Null: the PR needs no approval.
+ */
+function judgePlanApproval(facts: RunGateFacts, numbers: string): RunGateDecision | null {
+  if (!needsPlanApproval(facts)) return null;
+  if (!facts.approvals)
+    return refuse(`PR ${numbers} changes infra/, and this run's approvals couldn't be read.`);
+  const owner = facts.repo.split("/")[0]?.toLowerCase();
+  const approved = facts.approvals.some(
+    (a) =>
+      a.state === "approved" &&
+      a.byPerson &&
+      a.by !== null &&
+      a.by.toLowerCase() === owner &&
+      a.environments.includes(PLAN_APPROVAL_ENVIRONMENT),
+  );
+  return approved
+    ? { approved: true, reason: `The repository's owner approved this run's plan (PR ${numbers}).` }
+    : refuse(
+        `PR ${numbers} changes infra/, and the repository's owner hasn't approved this run in ${PLAN_APPROVAL_ENVIRONMENT}.`,
+      );
+}
+
 /** the secrets check's answer from facts already read. Pure. */
 export function decideRunGate(facts: RunGateFacts): RunGateDecision {
   const { run, repo, range } = facts;
@@ -194,7 +240,12 @@ export function decideRunGate(facts: RunGateFacts): RunGateDecision {
       `PR ${numbers} changes files a job with secrets runs (${hit.slice(0, 5).join(", ")}${more}).`,
     );
   }
-  return { approved: true, reason: `PR ${numbers} changes no file a job with secrets runs.` };
+  return (
+    judgePlanApproval(facts, numbers) ?? {
+      approved: true,
+      reason: `PR ${numbers} changes no file a job with secrets runs.`,
+    }
+  );
 }
 
 export interface RunGateRequest {
@@ -231,10 +282,15 @@ export async function judgeRunGate(
       isReviewDispatch(run) && openReviewRun !== undefined
         ? await openReviewRun(repo.fullName, run.id)
         : false;
+    const { environment } = request;
+    const approvals = needsPlanApproval({ environment, prs, range })
+      ? await host.listRunApprovals(repo.fullName, run.id)
+      : null;
     return decideRunGate({
       openReview,
+      approvals,
       repo: repo.fullName,
-      environment: request.environment,
+      environment,
       defaultBranch: repo.defaultBranch,
       run,
       prs,

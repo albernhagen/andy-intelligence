@@ -131,6 +131,10 @@ export class ConnectedCodeHost implements CodeHost {
     return (await this.connection.codeHost())?.listRunGateEnvironments(fullName, runId) ?? null;
   }
 
+  async listRunApprovals(fullName: string, runId: string) {
+    return (await this.connection.codeHost())?.listRunApprovals(fullName, runId) ?? null;
+  }
+
   async cancelWorkflowRun(fullName: string, runId: string) {
     await (await this.connection.codeHost())?.cancelWorkflowRun(fullName, runId);
   }

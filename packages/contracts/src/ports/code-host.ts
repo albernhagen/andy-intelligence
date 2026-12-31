@@ -22,6 +22,7 @@ import type {
   RepoToken,
   RepoTree,
   RequiredCheck,
+  RunApproval,
   WaitingWorkflowRun,
   WorkflowDispatch,
   WorkflowRun,
@@ -110,6 +111,11 @@ export interface CodeHost {
    * ours). Null when the run, the repo or the install isn't known.
    */
   listRunGateEnvironments(fullName: string, runId: string): Promise<string[] | null>;
+  /**
+   * AI-1451: every answer reviewers gave to the run's environments, in the host's order. Null when
+   * the run, the repo or the install isn't known; empty when nobody answered.
+   */
+  listRunApprovals(fullName: string, runId: string): Promise<RunApproval[] | null>;
   /** Asks the code host to stop the run; a finished or unknown run is a no-op. */
   cancelWorkflowRun(fullName: string, runId: string): Promise<void>;
   /** Null when the pull request or the repo isn't known. */

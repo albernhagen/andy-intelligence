@@ -1,5 +1,7 @@
 import {
   PACKAGES_LOCKFILE,
+  PLAN_APPROVAL_ENVIRONMENT,
+  type ChangedFile,
   type ChangedPatch,
   type HeadCheck,
   type Listing,
@@ -15,6 +17,7 @@ import { isImproveBranch } from "./improve-prs";
 import { isPackagesBranch } from "./packages-prs";
 import { packagesReviewed } from "./packages-review";
 import { isOwnerTicketFor } from "./pr-owner-tickets";
+import { changesInfra } from "./run-gate";
 import { unownedKind } from "./unowned-kind";
 import { isNewer, manifestBumps, versionNumbers } from "./unowned-prs-supersede";
 
@@ -80,8 +83,31 @@ export function npmClassMiss(patches: Listing<ChangedPatch>): string | null {
   return null;
 }
 
-/** The checks on a head, judged as ADR-0116 asks: every one finished and passed. */
-export function headChecksState(checks: Listing<HeadCheck>): "passed" | "pending" | "failed" {
+/**
+ * AI-1451: the two jobs of `.github/workflows/terraform-plan.yml`: Andy's approval, named after its
+ * environment, and the plan.
+ */
+const PLAN_CHECKS = new Set([PLAN_APPROVAL_ENVIRONMENT, "plan"]);
+
+/**
+ * AI-1451 (ADR-0720): a PR that changes `infra/` without its plan checks. They wait for Andy or are
+ * refused until he approves, which must not keep the PR from him; he reads the plan on the run.
+ * `infra/` is a kept path in every merge mode, so such a PR still never merges on its own.
+ */
+function withoutPlanChecks(checks: HeadCheck[], files: readonly ChangedFile[]): HeadCheck[] {
+  const paths = files.flatMap((f) => (f.previousPath ? [f.path, f.previousPath] : [f.path]));
+  return changesInfra(paths) ? checks.filter((c) => !PLAN_CHECKS.has(c.name)) : checks;
+}
+
+/**
+ * The checks on a head, judged as ADR-0116 asks: every one finished and passed, apart from the
+ * plan checks of a PR whose changed `files` include `infra/` (`withoutPlanChecks`).
+ */
+export function headChecksState(
+  listed: Listing<HeadCheck>,
+  files: Listing<ChangedFile>,
+): "passed" | "pending" | "failed" {
+  const checks = { ...listed, items: withoutPlanChecks(listed.items, files.items) };
   if (!checks.complete || checks.items.length === 0) return "pending";
   if (checks.items.some((c) => c.status === "completed" && !PASSED.has(c.conclusion ?? ""))) {
     return "failed";

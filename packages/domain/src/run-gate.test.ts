@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { InMemoryCodeHost, type PullRequest, type WorkflowRun } from "@andy/contracts";
+import {
+  InMemoryCodeHost,
+  type HeadCheck,
+  type PullRequest,
+  type RunApproval,
+  type WorkflowRun,
+} from "@andy/contracts";
+import { failedRequiredChecks } from "./ci-fix-runs";
 import { decideRunGate, judgeRunGate, runGateProtected, type RunGateFacts } from "./run-gate";
+import { checksState } from "./unowned-pr-checks";
 
 const REPO = "acme/app";
 const HEAD = "a".repeat(40);
@@ -320,6 +328,106 @@ describe("decideRunGate", () => {
   });
 });
 
+/** AI-1451 (ADR-0720): a PR that changes infra/ gets `plan` only once Andy approved that run. */
+describe("the plan environment on an infra/ PR", () => {
+  const andys = (over: Partial<RunApproval> = {}): RunApproval => ({
+    state: "approved",
+    environments: ["plan-approval"],
+    by: "Acme",
+    byPerson: true,
+    ...over,
+  });
+  const plan = (over: Partial<RunGateFacts> = {}) =>
+    decideRunGate(
+      facts({ environment: "plan", range: range(["infra/control-plane/main.tf"]), ...over }),
+    );
+
+  it("GivenNoApproval_WhenDecided_ThenRefusedNamingWhereToApprove", () => {
+    const d = plan({ approvals: [] });
+    expect(d.approved).toBe(false);
+    expect(d.reason).toContain("plan-approval");
+  });
+
+  it("GivenAndysApprovalOfTheRun_WhenDecided_ThenApproved", () => {
+    expect(plan({ approvals: [andys()] }).approved).toBe(true);
+    // One approval can cover several environments, and an earlier rejection of a re-run is past.
+    const both = andys({ environments: ["other", "plan-approval"] });
+    expect(plan({ approvals: [andys({ state: "rejected" }), both] }).approved).toBe(true);
+  });
+
+  it("GivenAnApprovalThatIsntAndysForThisEnvironment_WhenDecided_ThenRefused", () => {
+    const wrong: Partial<RunApproval>[] = [
+      { state: "rejected" },
+      { state: "pending" },
+      { environments: ["plan"] },
+      { environments: [] },
+      { by: "acme[bot]", byPerson: false },
+      { byPerson: false },
+      { by: "someone" },
+      { by: null },
+    ];
+    for (const over of wrong) {
+      expect(plan({ approvals: [andys(over)] }).approved, JSON.stringify(over)).toBe(false);
+    }
+  });
+
+  it("GivenApprovalsThatWerentRead_WhenDecided_ThenRefused", () => {
+    expect(plan({ approvals: null }).reason).toContain("couldn't be read");
+    expect(plan().approved).toBe(false);
+  });
+
+  it("GivenAFileMovedOutOfInfra_WhenDecided_ThenItsOldNameNeedsTheApproval", () => {
+    const moved = range(["docs/main.tf", "infra/control-plane/main.tf"]);
+    expect(plan({ range: moved, approvals: [] }).approved).toBe(false);
+  });
+
+  it("GivenAProtectedPathToo_WhenDecided_ThenAnApprovalDoesNotHelp", () => {
+    const paths = range(["infra/x.tf", ".github/workflows/terraform-plan.yml"]);
+    expect(plan({ range: paths, approvals: [andys()] }).approved).toBe(false);
+  });
+
+  it("GivenANewerHead_WhenTheApprovedRunAsks_ThenRefused", () => {
+    const d = plan({ prs: [pr({ headSha: "b".repeat(40) })], approvals: [andys()] });
+    expect(d.approved).toBe(false);
+  });
+
+  it("GivenAnotherEnvironmentOrNoInfraChange_WhenDecided_ThenNoApprovalIsNeeded", () => {
+    for (const environment of ["agent", "review", "preview-check", "preview"]) {
+      expect(plan({ environment }).approved).toBe(true);
+    }
+    expect(plan({ range: range(["apps/infra/a.ts", "infra.md"]) }).approved).toBe(true);
+  });
+
+  it("GivenARunFromMain_WhenDecided_ThenApprovedAsBefore", () => {
+    const identical = { status: "identical" as const, commits: { items: [], complete: true } };
+    for (const trigger of ["workflow_dispatch", "schedule"]) {
+      const onMain = run({ headBranch: "main", trigger });
+      expect(plan({ prs: [], run: onMain, range: identical }).approved).toBe(true);
+    }
+  });
+
+  it("GivenAnInfraPrsPlanWaitingOrRefused_WhenFixesAreConsidered_ThenThereIsNothingToFix", () => {
+    const required = [{ name: "check", sourceId: "1" }];
+    const check = (name: string, conclusion: HeadCheck["conclusion"]): HeadCheck => ({
+      name,
+      status: conclusion ? "completed" : "queued",
+      conclusion,
+      sourceId: "1",
+    });
+    for (const plans of [
+      [check("plan-approval", null)],
+      [check("plan-approval", "failure"), check("plan", "skipped")],
+      [check("plan-approval", "success"), check("plan", "failure")],
+    ]) {
+      const items = [check("check", "success"), ...plans];
+      // A ticket's PR, then one no ticket names.
+      const looked = failedRequiredChecks(required, { items, complete: true });
+      expect(looked).toMatchObject({ settled: true, failed: [], reviewFailed: [] });
+      expect(checksState(required, items)).toMatchObject({ failed: [], waiting: [] });
+    }
+  });
+});
+
 describe("runGateProtected", () => {
   it("GivenPaths_WhenMatched_ThenOnlyProtectedOnesOnceEach", () => {
     expect(runGateProtected(["a.ts", ".github/ci.yml", ".github/ci.yml", "x/CODEOWNERS"])).toEqual([
@@ -361,6 +469,29 @@ describe("judgeRunGate", () => {
     const d = await judgeRunGate(h, request);
     expect(d).toMatchObject({ approved: false });
     expect(d.reason).toContain(".github/workflows/ci.yml");
+  });
+
+  it("GivenAnInfraPr_WhenJudgedForPlan_ThenItsOwnRunsApprovalDecides", async () => {
+    const h = host();
+    h.commitRanges.set(`main...${HEAD}`, range(["infra/main.tf"]));
+    const plan = { ...request, environment: "plan" };
+    expect((await judgeRunGate(h, plan)).approved).toBe(false);
+    const approval: RunApproval = {
+      state: "approved",
+      environments: ["plan-approval"],
+      by: "acme",
+      byPerson: true,
+    };
+    h.runGate.approvals.set("76", [approval]); // an older commit's run
+    expect((await judgeRunGate(h, plan)).approved).toBe(false);
+    h.runGate.approvals.set("77", [approval]);
+    expect((await judgeRunGate(h, plan)).approved).toBe(true);
+    for (const read of [() => Promise.reject(new Error("502")), () => Promise.resolve(null)]) {
+      h.listRunApprovals = read;
+      expect((await judgeRunGate(h, plan)).approved).toBe(false);
+      // Nothing else reads the approvals.
+      expect((await judgeRunGate(h, request)).approved).toBe(true);
+    }
   });
 
   it("GivenAFailedRead_WhenJudged_ThenRefusedWithoutThrowing", async () => {
