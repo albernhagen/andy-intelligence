@@ -1,0 +1,6 @@
+# 2026-12-31: Over-limit reviews count, and docs in their own files (AI-1447, AI-1461)
+
+- One PR for both, at Andy's request (finish Up next overnight, combining PRs that would block each other). Builds can't edit `platform/actions/` or `template/.github/` yet, so a session wrote it.
+- AI-1447: a review that finished past `--max-turns` is gated, posted and recorded as a normal one, in both review workflows and in `review-dispatch.yml`. The executor's over-limit rule (`finishedOverTurnCap`, AI-1197) moved to `scripts/review-answer.mjs`, because the secrets check guards `scripts/review-*` but not `executor-report.mjs`.
+- Not seen: an over-limit review's own execution file. The executor reads the same field from the same action version. If it were missing, the check would still fail as "not reviewed".
+- AI-1461: the managed agent rules send each feature, risk and entry point to its own file. Existing projects get a ticket through catch-up `agent-rules-own-doc-files`.

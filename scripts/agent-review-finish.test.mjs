@@ -58,6 +58,7 @@ function finish({
   putFails = false,
   turns = undefined,
   maxTurns = "",
+  answer = undefined,
 }) {
   const fake = mkdtempSync(join(tmpdir(), "review-finish-"));
   writeFileSync(join(fake, "gh"), FAKE_GH);
@@ -68,7 +69,7 @@ function finish({
   if (turns !== undefined)
     writeFileSync(
       execution,
-      JSON.stringify([{ type: "system" }, { type: "result", num_turns: turns }]),
+      JSON.stringify([{ type: "system" }, { type: "result", num_turns: turns, ...answer }]),
     );
   const result = spawnSync(
     "bash",
@@ -81,6 +82,7 @@ function finish({
         PATH: `${fake}:${process.env.PATH}`,
         FAKE: fake,
         RUNNER_TEMP: fake,
+        GITHUB_OUTPUT: join(fake, "output"),
         GITHUB_ACTION_PATH: ACTION_DIR,
         GITHUB_REPOSITORY: "o/r",
         GH_TOKEN: "x",
@@ -111,6 +113,7 @@ function finish({
     stderr: result.stderr,
     artifact: read("artifact.md"),
     putArgs: read("put-args"),
+    output: read("output"),
   };
 }
 
@@ -150,6 +153,48 @@ describe("agent-review-finish: Gate and comment", () => {
     const result = finish({ mode: "review", outcome: "failure", ...run });
     expect(result.status).toBe(1);
     expect(result.comment).toContain("quota, outage or error");
+  });
+
+  describe("AI-1447: a review that finished past its turn limit", () => {
+    const answered = (structured_output, over = {}) =>
+      finish({
+        mode: "review",
+        outcome: "failure",
+        turns: 41,
+        maxTurns: "40",
+        answer: { subtype: "success", is_error: false, structured_output, ...over },
+      });
+    const blocker = {
+      summary: "s",
+      findings: [
+        { severity: "blocker", kind: "authz", title: "Hole", scenario: "a", recommendation: "r" },
+      ],
+    };
+
+    it("GivenACleanAnswer_WhenFinished_ThenTheCheckPassesAndTheFindingsAreHandedOn", () => {
+      const clean = { summary: "ok", findings: [] };
+      const result = answered(clean);
+      expect(result.status).toBe(0);
+      expect(result.comment).toContain(`<!-- reviewed-sha: ${HEAD} -->`);
+      expect(result.output).toBe(`recovered-findings=${JSON.stringify(clean)}\n`);
+    });
+
+    it("GivenABlockingAnswer_WhenFinished_ThenTheCheckFailsWithTheFinding", () => {
+      const result = answered(blocker);
+      expect(result.status).toBe(1);
+      expect(result.comment).toContain("| blocker | Hole |");
+      expect(result.output).toContain("Hole");
+    });
+
+    it.each([
+      ["was cut off", { subtype: "error_max_turns" }],
+      ["does not match the schema", { structured_output: { findings: [] } }],
+    ])("GivenAnAnswerThat %s_WhenFinished_ThenNotReviewed", (_, over) => {
+      const result = answered(blocker, over);
+      expect(result.status).toBe(1);
+      expect(result.comment).toContain("not reviewed");
+      expect(result.output).toBeNull();
+    });
   });
 
   it("GivenAnAgentRunThatFailed_WhenFinished_ThenTheCheckFails", () => {
@@ -289,6 +334,15 @@ describe("the review workflows' turn limit (AI-1446)", () => {
       const text = readFileSync(join(ROOT, `.github/workflows/${role}-review.yml`), "utf8");
       expect(/--max-turns (\d+)/.exec(text)?.[1]).toBe("100");
       expect(/max-turns: "(\d+)"/.exec(text)?.[1]).toBe("100");
+      // AI-1447: an answer kept past the limit is also recorded.
+      expect(text).toMatch(/^ {6}findings: .*steps\.finish\.outputs\.recovered-findings/m);
+      expect(text).toContain("        id: finish\n");
     },
   );
+
+  it("GivenTheReviewsFromMain_WhenRead_ThenTheCollectStepIsToldTheAgentsOwnLimit", () => {
+    const text = readFileSync(join(ROOT, ".github/workflows/review-dispatch.yml"), "utf8");
+    expect(/--max-turns (\d+)/.exec(text)?.[1]).toBe("100");
+    expect(/MAX_TURNS: "(\d+)"/.exec(text)?.[1]).toBe("100");
+  });
 });

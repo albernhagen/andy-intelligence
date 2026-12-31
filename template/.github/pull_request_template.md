@@ -32,5 +32,5 @@ How it works:
 - [ ] `README.md` — commands, env vars, layout
 - [ ] Architecture doc / ADR — design or decision changed
 - [ ] Runbook — manual steps
-- [ ] `docs/security/threat-model.md` — trust boundary / IAM / credentials changed
+- [ ] `docs/security/<area>.md`, `docs/security/risks/<ID>.md` — trust boundary / IAM / credentials changed (`threat-model.md` only if the overall picture did)
 - [ ] `AGENTS.md` — agent rules

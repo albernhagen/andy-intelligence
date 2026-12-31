@@ -6,7 +6,7 @@ reviewed_by: —
 
 # Threat model
 
-Living doc. Update it in the same PR whenever you add or change a trust boundary, entry point, credential, or IAM grant. The per-PR security review reads it.
+The overall picture. A PR that adds or changes a trust boundary, entry point, credential or IAM grant writes it in its area's own file, `docs/security/<area>.md`, and a new risk in `docs/security/risks/<ID>.md` (front matter `id`, `severity`, `status`, `owner`; then the risk and its mitigation), so parallel PRs don't collide. Edit this file only when the overall picture changes, or to fix a row it already holds. The per-PR security review reads all three.
 
 Severity: `critical` (exploitable now, big blast radius) · `high` (exploitable with modest effort, or big blast radius) · `medium` (needs an unlikely precondition) · `low` (defense in depth).
 

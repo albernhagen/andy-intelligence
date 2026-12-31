@@ -51,6 +51,6 @@ Docs are part of the change, not a follow-up. Every ticket's PR updates the docs
 
 Changing an existing ADR's decision still takes a new ADR, whatever its kind.
 
-Managed projects get the same rule through the template (§8): `docs/features/`, one file per feature (a shared `docs/features.md` list is split by catch-up `one-file-per-entry-docs`), `docs/architecture/overview.md` when the design changes, ADRs for decisions.
+Managed projects get the same rule through the template (§8): `docs/features/`, one file per feature (a shared `docs/features.md` list is split by catch-up `one-file-per-entry-docs`), `docs/security/<area>.md` per area and `docs/security/risks/<ID>.md` per risk, ADRs for decisions. The shared `docs/architecture/overview.md` and `docs/security/threat-model.md` change only when the overall picture does (AI-1461; existing projects adopt it by catch-up `agent-rules-own-doc-files`). A project that hasn't split those files keeps its old rows there and writes new entries as their own files.
 
 The claude.ai Project holds reference copies of `ARCHITECTURE.md` (with the topic files planning needs) and `BUILD-PROMPT.md` for planning conversations. **The repo is canonical**; refresh the Project copies when `docs/architecture/` changes on `main`.
