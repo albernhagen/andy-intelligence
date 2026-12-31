@@ -1,6 +1,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -10,7 +11,9 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { INSTALL_HOOKS as CONTRACT_HOOKS } from "../packages/contracts/src/entities/packages.ts";
 import {
+  INSTALL_HOOKS,
   add,
   addCommands,
   checkPnpmVersion,
@@ -209,6 +212,126 @@ describe("adding them", () => {
     expect(() => runPnpm(["add", "--", "zod"], {}, spawn)).toThrow(
       /couldn't add zod: ERR_PNPM_FETCH_404/,
     );
+  });
+});
+
+describe("a script named with a package (AI-1455)", () => {
+  const e2e = { name: "e2e", command: "zod test" };
+  const web = { name: "zod", kind: "dev", workspace: "apps/web", script: e2e };
+
+  it("GivenAPlanWithAScript_WhenRead_ThenItGoesWithItsPackage", () => {
+    const read = (script) =>
+      neededPackages(
+        json({
+          status: "succeeded",
+          output: { neededPackages: ["zod"], plan: { packages: [{ ...web, why: "w", script }] } },
+        }),
+      )[0];
+    expect(read(e2e)).toEqual(web);
+    expect(read(null)).not.toHaveProperty("script");
+    // Too long: still too long once cut, so `add` refuses it.
+    expect(() => parsePackages(json([read({ ...e2e, command: "x".repeat(400) })]))).toThrow(
+      /at most 300 characters/,
+    );
+  });
+
+  it("GivenAScript_WhenAdded_ThenOnlyItsWorkspaceGetsItAndNothingRunsIt", () => {
+    const before = { name: "web", scripts: { test: "vitest" } };
+    const text = (manifest) => `${JSON.stringify(manifest, null, 4)}\n`;
+    const { dir } = repo({ "apps/web/package.json": text(before) });
+    // As pnpm does: keeps the file's indentation and last newline. The script isn't there yet.
+    const pnpm = (args, opts) => {
+      fakePnpm()(args, opts);
+      const path = join(dir, "apps/web/package.json");
+      const manifest = JSON.parse(readFileSync(path, "utf8"));
+      expect(manifest.scripts).toEqual(before.scripts);
+      writeFileSync(path, text(manifest));
+    };
+    const result = add({
+      packagesJson: json([{ ...web, script: { name: "e2e", command: "touch ran" } }]),
+      workspace: dir,
+      pnpmVersion: "10.28.0",
+      run: pnpm,
+    });
+    expect(result.files.map((f) => f.path)).toEqual(["apps/web/package.json", "pnpm-lock.yaml"]);
+    expect(result.files[0].content).toBe(
+      text({
+        name: "web",
+        scripts: { test: "vitest", e2e: "touch ran" },
+        devDependencies: { zod: "4.1.2" },
+      }),
+    );
+    for (const path of ["ran", "apps/web/ran"]) expect(existsSync(join(dir, path))).toBe(false);
+  });
+
+  it("GivenAWorkspaceWithoutScripts_WhenAdded_ThenTheListIsCreated", () => {
+    const result = run(repo().dir, [web]);
+    expect(JSON.parse(result.files[0].content).scripts).toEqual({ e2e: "zod test" });
+  });
+
+  const listed = { name: "c", kind: "runtime", workspace: ".", script: e2e };
+
+  it("GivenAPackageAndScriptTheRepoHas_WhenAnotherIsAdded_ThenOnlyTheOtherIs", () => {
+    const root = json({ dependencies: { c: "1.0.0" }, scripts: { e2e: "c test" } });
+    const result = run(repo({ "package.json": root }).dir, [listed, web]);
+    expect(result.files.map((f) => f.path)).toEqual(["apps/web/package.json", "pnpm-lock.yaml"]);
+  });
+
+  it.each([
+    ["alone", [listed]],
+    ["with a new package", [listed, web]],
+  ])("GivenAPackageTheRepoHasWithoutItsScript %s_WhenAdded_ThenItIsRefused", (_what, named) => {
+    expect(() => run(repo().dir, named)).toThrow(
+      /already has c but no script "e2e", .* add the script to package\.json by hand/,
+    );
+  });
+
+  it.each([
+    ["is taken", { test: "vitest" }, "test", /already has a script "test"/],
+    ["is taken by an empty script", { e2e: "" }, "e2e", /already has a script "e2e"/],
+    ["runs before another", { test: "vitest" }, "pretest", /would run by itself with "test"/],
+    ["runs after another", { test: "vitest" }, "posttest", /would run by itself with "test"/],
+  ])("GivenAScriptNameThat %s_WhenAdded_ThenItIsRefusedBeforePnpm", (_what, scripts, name, why) => {
+    const { dir } = repo({ "apps/web/package.json": json({ name: "web", scripts }) });
+    const pnpm = () => {
+      throw new Error("pnpm ran");
+    };
+    const packagesJson = json([{ ...web, script: { name, command: "x" } }]);
+    expect(() => add({ packagesJson, workspace: dir, pnpmVersion: "10.28.0", run: pnpm })).toThrow(
+      why,
+    );
+  });
+
+  it("GivenPreviewWithNoViewScript_WhenAdded_ThenItIsAnOrdinaryName", () => {
+    const result = run(repo().dir, [{ ...web, script: { name: "preview", command: "x" } }]);
+    expect(JSON.parse(result.files[0].content).scripts).toEqual({ preview: "x" });
+  });
+
+  it("GivenAnInstallHook_WhenParsed_ThenItIsRefusedWithTheReason", () => {
+    expect(INSTALL_HOOKS).toEqual(CONTRACT_HOOKS);
+    for (const name of INSTALL_HOOKS) {
+      const named = [{ ...web, script: { name, command: "x" } }];
+      expect(() => parsePackages(json(named)), name).toThrow(/an install hook/);
+    }
+  });
+
+  it.each([
+    ["a name with a space", { name: "a b", command: "x" }, /isn't a package.json script name/],
+    ["a prototype name", { name: "__proto__", command: "x" }, /isn't a package.json script name/],
+    ["no name", { command: "x" }, /isn't a package.json script name/],
+    ["text for a script", "e2e", /isn't a package.json script name/],
+    ["an empty command", { name: "e2e", command: "" }, /one line of plain text/],
+    ["two lines", { name: "e2e", command: "a\nb" }, /one line of plain text/],
+    ["a backtick", { name: "e2e", command: "a `b`" }, /one line of plain text/],
+    ["a hidden character", { name: "e2e", command: "a‮b" }, /one line of plain text/],
+  ])("GivenA script with %s_WhenParsed_ThenItIsRefused", (_what, script, why) => {
+    expect(() => parsePackages(json([{ ...web, script }]))).toThrow(why);
+  });
+
+  it("GivenOneScriptOnTwoPackages_WhenParsed_ThenOnlyTheSameWorkspaceIsRefused", () => {
+    const other = { ...web, name: "vite" };
+    expect(() => parsePackages(json([web, other]))).toThrow(/named with two packages/);
+    expect(parsePackages(json([web, { ...other, workspace: "." }]))).toHaveLength(2);
   });
 });
 
