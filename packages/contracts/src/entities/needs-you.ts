@@ -15,7 +15,8 @@ export const FAILURE_EVIDENCE_MAX = 200;
  * `setup_failed`: the executor failed before the agent ran (context, credential, packages).
  * `checks_failed`: the project's checks fail on its code. `turn_limit`: it used all its turns.
  * `timeout`: it passed its deadline. `quota`: a usage, rate or budget limit stopped it.
- * `result_rejected`: the control plane rejected its result. `runner_lost`: history only, a local
+ * `result_rejected`: the control plane rejected its result. `not_started`: its job stayed in the
+ * executor host's queue twice, so the agent never ran (AI-1495). `runner_lost`: history only, a local
  * runner went away (the local runner was removed, ADR-0376; old failures still read). `unknown`:
  * no rule matched.
  */
@@ -28,6 +29,7 @@ export const FailureCause = z.enum([
   "timeout",
   "quota",
   "result_rejected",
+  "not_started",
   "runner_lost",
   "unknown",
 ]);

@@ -124,6 +124,7 @@ export class BoardReader {
                 startedAt: run.startedAt,
                 createdAt: run.createdAt,
                 deadline: run.deadline,
+                runnerWaitSince: run.runnerWaitSince,
               }
             : null,
           pullRequest: prs.get(t.id) ?? null,

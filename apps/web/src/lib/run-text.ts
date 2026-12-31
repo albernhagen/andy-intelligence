@@ -1,4 +1,5 @@
-import type { Run, RunOutcome, RunStep } from "@andy/contracts";
+import type { Run, RunOutcome, RunStatus, RunStep } from "@andy/contracts";
+import { WAITING_FOR_RUNNER, waitsForRunner } from "@andy/domain";
 import { count, elapsed } from "@/lib/format";
 
 /**
@@ -112,11 +113,25 @@ const STATUS_WORD: Record<Run["status"], string> = {
 /** Whole minutes once past one: "1 min", "12 min"; seconds before that. */
 export const about = (ms: number) => elapsed(ms < 60_000 ? ms : Math.round(ms / 60_000) * 60_000);
 
-/** The badge: "Running · 1 min" while it runs (from when it started), "Succeeded · 12 min" after. */
+/** AI-1495: "Waiting for a GitHub runner", for a task whose job GitHub hasn't started. */
+export const WAITING_TEXT = `${WAITING_FOR_RUNNER.charAt(0).toUpperCase()}${WAITING_FOR_RUNNER.slice(1)}`;
+
+/** The status a task's marker is coloured by: one waiting for a runner isn't running yet. */
+export const shownStatus = (run: Pick<Run, "status" | "runnerWaitSince">): RunStatus =>
+  waitsForRunner(run) ? "queued" : run.status;
+
+/**
+ * The badge: "Running · 1 min" while it runs (from when it started), "Succeeded · 12 min" after,
+ * "Waiting for a GitHub runner · 3 min" before its job starts.
+ */
 export function statusText(
-  run: Pick<Run, "status" | "createdAt" | "startedAt" | "endedAt" | "usage">,
+  run: Pick<Run, "status" | "createdAt" | "startedAt" | "endedAt" | "usage"> &
+    Partial<Pick<Run, "runnerWaitSince">>,
   now: Date,
 ): string {
+  if (waitsForRunner(run) && run.runnerWaitSince) {
+    return `${WAITING_TEXT} · ${about(now.getTime() - Date.parse(run.runnerWaitSince))}`;
+  }
   const word = STATUS_WORD[run.status];
   if (run.status === "running") {
     const since = run.startedAt ?? run.createdAt;
@@ -159,7 +174,8 @@ export function runSummary(
     | "error"
     | "wouldAutoMerge"
     | "gateReasons"
-  >,
+  > &
+    Partial<Pick<Run, "runnerWaitSince">>,
   ticketKey: string | null,
   now: Date,
 ): string {
@@ -169,6 +185,7 @@ export function runSummary(
   const what = ticketKey ? ` ${ticketKey}` : "";
   const on = ` on ${run.modelVersion ?? run.route.model}`;
   const wall = wallMs(run);
+  if (waitsForRunner(run)) return `${WAITING_TEXT}: ${going.toLowerCase()}${what}${on}.`;
   switch (run.status) {
     case "queued":
       return `Waiting to start: ${going.toLowerCase()}${what}${on}.`;

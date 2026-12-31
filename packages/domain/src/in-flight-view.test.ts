@@ -91,6 +91,15 @@ describe("inFlightPrs", () => {
     });
   });
 
+  it("GivenAFixWhoseJobIsQueuedOnGitHub_WhenListed_ThenItWaitsForARunner", () => {
+    const fix = { ...task("AI-1", "fix", "r9"), runnerWaitSince: "2026-12-31T14:04:51.000Z" };
+    const [pr] = inFlightPrs([wait("AI-1", "checks_failed", "checks failed")], [fix], titles);
+    expect(pr).toMatchObject({
+      task: { runId: "r9", status: "queued" },
+      line: "fix waiting for a GitHub runner (checks failed)",
+    });
+  });
+
   it("GivenAQueuedFix_WhenListed_ThenTheLineSaysQueuedNotRunning", () => {
     const [pr] = inFlightPrs(
       [wait("AI-1", "review_finding", "a review finding is open")],

@@ -221,6 +221,37 @@ describe("GitHubCodeHost", () => {
       expect(await h.workflowRunLog("albernhagen/andy-intelligence", "not-a-run", 100)).toBeNull();
     });
 
+    it("GivenARunsJobs_WhenListed_ThenOnlyAJobWaitingForARunnerIsQueued", async () => {
+      const at = "2026-12-31T14:04:53Z";
+      const jobs = [
+        { id: 1, name: "agent-run / context", status: "completed", conclusion: "success" },
+        { id: 2, name: "agent-run / agent", status: "queued", conclusion: null },
+        { id: 3, name: "agent-run / preview", status: "completed", conclusion: "skipped" },
+        { id: 4, name: "gated", status: "waiting", conclusion: null },
+      ].map((j) => ({ ...j, created_at: at }));
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/actions/runs/55/jobs`]: () => json(200, { total_count: 4, jobs }),
+        [`GET ${R}/actions/runs/56/jobs`]: () => json(404, { message: "Not Found" }),
+        [`GET ${R}/actions/runs/57/jobs`]: () => json(503, { message: "down" }),
+      });
+      const read = (id: string) => host(fetch).listRunJobs("albernhagen/andy-intelligence", id);
+      const listed = await read("55");
+      expect(listed?.map((j) => [j.status, j.skipped])).toEqual([
+        ["completed", false],
+        ["queued", false],
+        ["completed", true],
+        ["held", false],
+      ]);
+      expect(listed?.[1]).toMatchObject({
+        name: "agent-run / agent",
+        createdAt: "2026-12-31T14:04:53.000Z",
+      });
+      expect(await read("56")).toBeNull();
+      expect(await read("not-a-run")).toBeNull();
+      await expect(read("57")).rejects.toMatchObject({ status: 503 });
+    });
+
     // AI-1468: a live check waits for a read that failed and names a missing log as a gap.
     it("GivenALogReadThatFails_WhenRead_ThenItThrowsItsStatusAndOnlyAMissingLogIsNull", async () => {
       const jobsOf = (id: number) => () =>

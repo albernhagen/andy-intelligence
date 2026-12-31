@@ -182,6 +182,7 @@ export const PROTECTED_UNLESS_AUTOPILOT_GLOBS = [
   // Exact names, so neighbours like notify-digest.ts and test files stay out.
   "apps/api/src/security-headers.ts",
   "packages/domain/src/watchdog.ts",
+  "packages/domain/src/runs/runner-wait.ts",
   "packages/domain/src/runs/watchdog.ts",
   "apps/api/src/budget-notification.ts",
   "apps/api/src/alert-tickets.ts",

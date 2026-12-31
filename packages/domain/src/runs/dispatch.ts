@@ -213,7 +213,12 @@ export abstract class RunDispatch extends RunServiceBase {
     try {
       dispatched = await this.runs.update(
         run.id,
-        { executor: handle.executor, links: { executorRun: handle.url ?? undefined } },
+        {
+          executor: handle.executor,
+          links: { executorRun: handle.url ?? undefined },
+          // AI-1495: it waits for a runner until a check sees its agent job started.
+          runnerWaitSince: this.watchdog ? this.now().toISOString() : null,
+        },
         ["queued"],
       );
     } catch (err) {
@@ -241,6 +246,7 @@ export abstract class RunDispatch extends RunServiceBase {
       attempt: run.attempt,
     });
     await this.scheduleWatchdog(dispatched);
+    await this.watchRunner(dispatched);
     if (!ticket) return dispatched;
     // Best effort: the run is dispatched and recorded, so a failed comment mustn't read as a
     // failed start (a retry would then be flagged Needs-you while it runs).

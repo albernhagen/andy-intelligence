@@ -6,7 +6,7 @@ import { AUTO_FIX_STEPS, findsCause, groupableBlocker } from "../platform-fixes"
 import { rankBetween } from "../ranks";
 import { DomainError, GitHubLimited } from "../errors";
 import { LiveCheckUnanswered } from "../live-check";
-import { afterFailure, deadlineAction, MAX_RUN_ATTEMPTS } from "../watchdog";
+import { afterFailure, deadlineAction, MAX_RUN_ATTEMPTS, RUNNER_CHECK_MS } from "../watchdog";
 import {
   type WatchdogOutcome,
   isProtectedRefusal,
@@ -94,7 +94,10 @@ export abstract class RunWatchdog extends RunSecondRoutes {
       await this.closeSpend(run);
       return "settled";
     }
-    if (run.deadline && Date.parse(run.deadline) > this.now().getTime()) {
+    const left = run.deadline ? Date.parse(run.deadline) - this.now().getTime() : 0;
+    // AI-1495: a run dispatched again has a later deadline, with its own check.
+    if (run.runnerRestart && left > RUNNER_CHECK_MS) return "settled";
+    if (left > 0) {
       log("WARNING", "watchdog check before the deadline", { runId, deadline: run.deadline });
       return "early";
     }
@@ -290,7 +293,7 @@ export abstract class RunWatchdog extends RunSecondRoutes {
    * queue skips, so the ticket is flagged Needs-you. Only for the head the ticket still asks to
    * check (a newer head has its own check) and when nothing else flagged it first.
    */
-  private async flagFailedPreviewCheck(run: Run, reason: string): Promise<"flagged" | "waiting"> {
+  protected async flagFailedPreviewCheck(run: Run, reason: string): Promise<"flagged" | "waiting"> {
     const ticket = run.ticketId ? await this.tracker.getTicket(run.projectId, run.ticketId) : null;
     if (!ticket || ticket.needsAttention) return "waiting";
     if (!run.previewCheck || ticket.previewCheck?.gitSha !== run.previewCheck.gitSha) {

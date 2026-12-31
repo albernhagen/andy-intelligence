@@ -31,6 +31,8 @@ export const InFlightRun = z.object({
   ticketTitle: z.string().nullable(),
   step: RunStep,
   status: z.enum(["queued", "running"]),
+  /** AI-1495: since when it waits for a machine to run on, so it isn't running yet; else null. */
+  runnerWaitSince: Timestamp.nullish(),
   /** The branch a build run pushes; null for other steps. */
   branch: z.string().nullable(),
   pullRequest: z.string().nullable(),

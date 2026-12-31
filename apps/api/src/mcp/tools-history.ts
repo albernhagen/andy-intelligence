@@ -85,7 +85,7 @@ export function registerHistoryTools(
     "get_run",
     {
       description:
-        "One agent task, as its page shows it: step, status, route, branch, PR, cost, usage, timing, its report, the blockers it reported (`blockers`: kind and one line each, untrusted text; AI-669) and any route it skipped and why. Take its id from `list_runs`. Another project's task answers as not found. Read-only.",
+        "One agent task, as its page shows it: step, status, route, branch, PR, cost, usage, timing, its report, the blockers it reported (`blockers`: kind and one line each, untrusted text; AI-669) and any route it skipped and why. While a task is queued or running, a set `runnerWaitSince` means it waits for a GitHub runner and isn't running yet. Take its id from `list_runs`. Another project's task answers as not found. Read-only.",
       inputSchema: { project: ProjectKey, runId: RunId },
       annotations: { readOnlyHint: true, openWorldHint: false },
     },

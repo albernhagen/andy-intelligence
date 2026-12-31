@@ -125,6 +125,35 @@ describe("run watchdog endpoint", () => {
     expect((await runs.get(run.id))?.status).toBe("queued");
   });
 
+  // AI-1495: an agent job GitHub never starts.
+  it("GivenAJobQueuedOverTenMinutes_WhenTheRunnerCheckArrives_ThenItStartsAgain_AndNoTokenIs401", async () => {
+    const { t, host, runs, run } = await setup().then((s) => ({ t: s, ...s }));
+    const check = (token: string | null, id = run.id) =>
+      t.call(`/runs/${id}/runner-check`, { method: "POST" }, token);
+    const job = (status: "queued" | "in_progress") => [
+      {
+        name: "agent-run / context",
+        status: "completed" as const,
+        skipped: false,
+        createdAt: null,
+      },
+      { name: "agent-run / agent", status, skipped: false, createdAt: START.toISOString() },
+    ];
+    host.runJobs.set("1", job("queued"));
+    now = new Date(START.getTime() + 11 * 60_000);
+    expect((await check(null)).status).toBe(401);
+    expect((await check("andy")).status).toBe(401);
+    expect(host.workflowRuns.size).toBe(1);
+    expect((await check("invoker", "a_b")).status).toBe(404);
+    const res = await check("invoker");
+    expect([res.status, await res.json()]).toEqual([200, { outcome: "restarted" }]);
+    expect(host.workflowRuns.get("1")?.run.conclusion).toBe("cancelled");
+    expect(host.workflowRuns.get("2")?.inputs.run_id).toBe(run.id);
+    host.runJobs.set("2", job("in_progress"));
+    expect(await (await check("invoker")).json()).toEqual({ outcome: "started" });
+    expect((await runs.get(run.id))?.runnerWaitSince).toBeNull();
+  });
+
   it("GivenAKilledWorkflowAtTheDeadline_WhenTheCheckArrives_ThenRetriedAndAReplayIsANoOp", async () => {
     const { check, host, runs, run } = await setup();
     const wf = host.workflowRuns.get("1")!;

@@ -33,6 +33,7 @@ import {
   type RepoTree,
   type RequiredCheck,
   type WorkflowDispatch,
+  type WorkflowJob,
   type WorkflowRun,
 } from "../entities";
 import type {
@@ -195,6 +196,13 @@ export class InMemoryCodeHost implements CodeHost {
     const entry = this.workflowRuns.get(runId);
     if (!entry || entry.repo.toLowerCase() !== fullName.toLowerCase()) return null;
     return structuredClone(entry.run);
+  }
+
+  /** AI-1495: test seam: a workflow run's jobs by its id; none set reads as an empty list. */
+  readonly runJobs = new Map<string, WorkflowJob[]>();
+  async listRunJobs(fullName: string, runId: string): Promise<WorkflowJob[] | null> {
+    const run = await this.getWorkflowRun(fullName, runId);
+    return run ? structuredClone(this.runJobs.get(runId) ?? []) : null;
   }
 
   /** AI-1113, AI-1276: secrets check answers and runs waiting on a check (test seams). */

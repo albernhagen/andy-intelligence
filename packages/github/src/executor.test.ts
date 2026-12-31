@@ -1,7 +1,7 @@
-import { InMemoryCodeHost } from "@andy/contracts";
+import { InMemoryCodeHost, type WorkflowJob } from "@andy/contracts";
 import { executorContract } from "@andy/contracts/testing";
 import { describe, expect, it } from "vitest";
-import { CLAUDE_EXECUTOR_REF, ClaudeCodeActionsExecutor } from "./executor";
+import { agentJobOf, CLAUDE_EXECUTOR_REF, ClaudeCodeActionsExecutor } from "./executor";
 
 const repo = {
   fullName: "albernhagen/andy-intelligence",
@@ -83,5 +83,52 @@ describe("ClaudeCodeActionsExecutor", () => {
     const handle = await executor.start(request("r4"));
     await executor.cancel(handle);
     expect((await executor.status(handle)).status).toBe("cancelled");
+  });
+});
+
+/** AI-1495: which of a run's jobs says whether the agent started. */
+describe("agentJobOf", () => {
+  const at = "2026-12-31T14:04:53.000Z";
+  const job = (name: string, status: WorkflowJob["status"], skipped = false): WorkflowJob => ({
+    name: `agent-run / ${name}`,
+    status,
+    skipped,
+    createdAt: at,
+  });
+  const context = job("context", "completed");
+  const skipped = (name: string) => job(name, "completed", true);
+
+  it.each<[string, WorkflowJob[], string, string | null]>([
+    ["no job yet (behind another run)", [], "queued", null],
+    ["the first job queued", [job("context", "queued")], "queued", at],
+    ["the first job running", [job("context", "in_progress")], "pending", null],
+    ["the first job done, the next not listed", [context], "pending", null],
+    ["the agent job queued", [context, skipped("preview"), job("agent", "queued")], "queued", at],
+    ["the agent job held for an approval", [context, job("agent", "held")], "pending", null],
+    ["the agent job running", [context, job("agent", "in_progress")], "started", null],
+    ["a preview check queued", [context, skipped("agent"), job("preview", "queued")], "queued", at],
+    [
+      "a later job queued after the agent",
+      [context, skipped("preview"), job("agent", "completed"), job("publish", "queued")],
+      "started",
+      null,
+    ],
+    [
+      "only the report left after a failed first job",
+      [context, skipped("agent"), skipped("preview"), job("report", "queued")],
+      "started",
+      null,
+    ],
+  ])("Given_%s_WhenRead_ThenItsState", (_name, jobs, state, queuedSince) => {
+    expect(agentJobOf(jobs)).toEqual({ state, queuedSince });
+  });
+
+  it("GivenARunGitHubDoesNotKnow_WhenRead_ThenPending", async () => {
+    const executor = new ClaudeCodeActionsExecutor(new InMemoryCodeHost([repo]));
+    const handle = await executor.start(request("r7"));
+    expect(await executor.agentJob({ ...handle, externalId: "99" })).toEqual({
+      state: "pending",
+      queuedSince: null,
+    });
   });
 });

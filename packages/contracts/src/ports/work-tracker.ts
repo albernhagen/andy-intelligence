@@ -211,7 +211,11 @@ export const TicketSummary = z.object({
     createdAt: true,
   })
     // AI-1246: its time cap, so a task past it shows as stuck, not running. Absent: not read.
-    .extend({ deadline: Run.shape.deadline.optional() })
+    // AI-1495: since when it waits for a machine, so it doesn't show as running. Absent: not read.
+    .extend({
+      deadline: Run.shape.deadline.optional(),
+      runnerWaitSince: Timestamp.nullish(),
+    })
     .nullable(),
   /** The latest `pr_linked` event's pull request; null when none (or not looked up). */
   pullRequest: PullRequestLink.nullable(),

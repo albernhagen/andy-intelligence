@@ -406,6 +406,28 @@ describe("agent task page helpers", () => {
     );
   });
 
+  // AI-1495: the control plane marks the task running before GitHub starts its agent job.
+  it("GivenATaskWhoseJobIsQueuedOnGitHub_WhenItsPageOpens_ThenItWaitsForARunnerAndIsNotRunning", async () => {
+    const h = await setup();
+    const run = await h.newRun();
+    const at = new Date(Date.now() - 3 * 60_000).toISOString();
+    await h.runs.update(run.id, { status: "running", startedAt: at, runnerWaitSince: at }, [
+      "queued",
+    ]);
+    await open(h, `/p/ai/runs/${run.id}`);
+    const page = await screen.findByRole("article", { name: "Agent task" });
+    expect(await within(page).findByText("Waiting for a GitHub runner · 3 min")).toBeTruthy();
+    expect(within(page).getByLabelText("What happened").textContent).toMatch(
+      /^Waiting for a GitHub runner: building/,
+    );
+    expect(await within(page).findByText("Waiting for a GitHub runner")).toBeTruthy();
+    expect(within(page).queryByText(/^Running|Building now/)).toBeNull();
+    expect(timeline((await h.runs.get(run.id))!, [], [], new Date()).map((e) => e.title)).toEqual([
+      "Waiting for a GitHub runner",
+      "Queued",
+    ]);
+  });
+
   it("GivenAFailedTask_WhenItsPageOpens_ThenAOneLineErrorShowsOnceAndALongerOneInFull", async () => {
     const h = await setup();
     const short = await h.newRun();

@@ -40,6 +40,7 @@ const NEXT_STEP: Record<RunNeedsYouReason["kind"], (step: string) => string> = {
 export const FAILURE_CAUSE_LABEL: Record<FailureCause, string> = {
   checks_failed: "Checks failed",
   executor_limit: "Platform limit",
+  not_started: "Not started by GitHub",
   quota: "Usage limit",
   result_rejected: "Result rejected",
   runner_lost: "Your computer went away",
@@ -77,6 +78,11 @@ const FAILURE_ADVICE: Record<
       nextStep: (step) =>
         `Check the task log: if the platform refused the change, the platform needs a fix; otherwise start the ${step} task again.`,
     },
+  },
+  not_started: {
+    headline: (step) => `GitHub is not starting the ${step} task's job`,
+    nextStep: (step) =>
+      `Not your ticket's fault: its job stayed in GitHub's queue twice, so the agent never ran. When githubstatus.com shows Actions working, start the ${step} task again.`,
   },
   quota: {
     headline: (step) => `A usage limit stopped the ${step} task`,
@@ -130,6 +136,8 @@ const FIX_NEXT_STEP: Record<FailureCause, string> = {
   checks_failed: "Read the failing check in the task log, then fix it on the PR.",
   executor_limit:
     "Check the task log: if the platform refused the change, the platform needs a fix; otherwise finish the fix on the PR.",
+  not_started:
+    "GitHub never started the task's job, so nothing changed on the PR: when githubstatus.com shows Actions working, finish the fix there.",
   quota: "A usage limit stopped the task part way: finish the fix on the PR.",
   result_rejected: "Check the task log for why, then finish the fix on the PR.",
   runner_lost: "Check the task log, then finish the fix on the PR.",

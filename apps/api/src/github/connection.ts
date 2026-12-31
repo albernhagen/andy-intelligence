@@ -193,6 +193,10 @@ export class ConnectedCodeHost implements CodeHost {
     return (await this.connection.codeHost())?.checkAnnotations(fullName, checkId) ?? null;
   }
 
+  async listRunJobs(fullName: string, runId: string) {
+    return (await this.connection.codeHost())?.listRunJobs(fullName, runId) ?? null;
+  }
+
   async workflowRunLog(fullName: string, runId: string, maxChars: number, job?: string) {
     const host = await this.connection.codeHost();
     return host?.workflowRunLog(fullName, runId, maxChars, job) ?? null;
