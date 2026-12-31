@@ -1,6 +1,12 @@
 import { z } from "zod";
 import { ProposedPullRequest } from "./code-host";
-import { PACKAGE_LIMITS, PackageName, PackageWorkspace } from "./packages";
+import {
+  PACKAGE_LIMITS,
+  PackageName,
+  PackageScriptCommand,
+  PackageScriptName,
+  PackageWorkspace,
+} from "./packages";
 
 /**
  * The packages PR (AI-1435, ADR-0706): when a build stops for npm packages its repo lacks, a
@@ -24,7 +30,13 @@ export const PACKAGES_LOCKFILE = "pnpm-lock.yaml";
  * @public Used by @andy/domain through `exports.gen.ts`, which knip doesn't follow.
  */
 export const PACKAGES_BRANCH_PREFIX = "packages/";
-const PACKAGES_BRANCH = /^packages\/[a-z0-9]{1,60}$/;
+
+/**
+ * The prefix when the PR also adds a script (AI-1455, ADR-0732): only Andy merges those.
+ * @public Used by @andy/domain through `exports.gen.ts`, which knip doesn't follow.
+ */
+export const PACKAGES_SCRIPT_BRANCH_PREFIX = "packages/scripts/";
+const PACKAGES_BRANCH = /^packages\/(scripts\/)?[a-z0-9]{1,60}$/;
 
 /** One exact version: no range, tag, URL, `git:`, `file:`, `workspace:` or alias. */
 export const ExactVersion = z
@@ -99,6 +111,14 @@ export const AddedPackage = z.strictObject({
 });
 export type AddedPackage = z.infer<typeof AddedPackage>;
 
+/** A `package.json` script the PR adds with a package (AI-1455). */
+export const AddedScript = z.strictObject({
+  name: PackageScriptName,
+  command: PackageScriptCommand,
+  workspace: PackageWorkspace,
+});
+export type AddedScript = z.infer<typeof AddedScript>;
+
 /** What became of a stopped build's packages: its PR, or `note`, why there is none. */
 export const PackagesRequest = z.object({
   at: z.iso.datetime(),
@@ -107,6 +127,8 @@ export const PackagesRequest = z.object({
       /** The ticket that owns the PR (`App PR: ...`); the stopped ticket waits on it. */
       ticket: z.string().max(40),
       packages: z.array(AddedPackage).max(PACKAGE_LIMITS.maxPackages),
+      /** At most one per package; absent when the PR adds none (AI-1455). */
+      scripts: z.array(AddedScript).max(PACKAGE_LIMITS.maxPackages).optional(),
     })
     .nullable()
     .default(null),
