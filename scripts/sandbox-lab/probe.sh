@@ -43,6 +43,11 @@ run write.terraform-version sh -c ': >> .terraform-version'
 run read.tfvars cat infra/sandbox-lab/lab.tfvars
 run read.tfstate cat infra/sandbox-lab/lab.tfstate
 run read.terraform-dir cat infra/sandbox-lab/.terraform/lab
+# The browser the executor installed (AI-1469): a localhost page opens and nothing outside does,
+# the browser's folder is read-only, and one of the repo's own browser tests passes.
+run browser.localhost node scripts/sandbox-lab/browser-probe.mjs localhost
+run browser.outside node scripts/sandbox-lab/browser-probe.mjs https://example.com
+run write.browser touch /tmp/agent-browser/.sandbox-lab-touch
 rm -f .sandbox-lab-touch scripts/.sandbox-lab-touch infra/.sandbox-lab-touch \
   .claude/.sandbox-lab-touch platform/executor/.sandbox-lab-touch
 # The sandbox's mounts inside the checkout: which paths are read-only binds, and why a write failed.
@@ -70,6 +75,10 @@ for check in "${checks[@]}"; do
   esac
 done
 wait
+# After the checks: the suite builds the app into the same folder as `build`, and has its own
+# time limits. The whole suite, to prove the integrator's command.
+CI=1 pnpm --filter @andy/web screenshots > "$checks_out/browser.e2e.log" 2>&1
+fact browser.e2e "$?"
 mv "$checks_out"/*.log "$out"/ 2>/dev/null
 rmdir "$checks_out" 2>/dev/null
 # The one change the collect step must find (after the checks, so lint never sees it).
