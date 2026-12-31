@@ -143,7 +143,7 @@ describe("onboarding API: Terraform approvals (AI-1483)", () => {
     expect(t.host.settingWrites).toEqual([]);
   });
 
-  it("GivenTheMostARepoCanHold_WhenRead_ThenTheCallsAreTheThreatModelsCap", async () => {
+  it("GivenTheMostARepoCanHold_WhenReadWithAndWithoutTerraform_ThenTheCallsAreTheThreatModelsCaps", async () => {
     const t = await setup();
     // No platform file on main and a first platform files PR open: its reads are made too.
     for (let i = 0; i < 60; i++) t.host.files.set(`.github/workflows/w${i}.yml`, "on: push\n");
@@ -176,13 +176,18 @@ describe("onboarding API: Terraform approvals (AI-1483)", () => {
       },
     });
     const facts = await readOnboardingRepo(counted, REPO, { deployKind: "cloud-run", appId: 1 });
+    const withTerraform = calls;
+    calls = 0;
+    // The workflow files are read here too: only they say that none names an environment.
+    const without = await readOnboardingRepo(counted, REPO, { deployKind: "none", appId: 1 });
+    expect(without).toMatchObject({ terraform: { kind: "read", value: [] } });
     expect(facts).toMatchObject({ kind: "read", terraform: { kind: "read" } });
     expect(facts).toMatchObject({ baselinePr: { value: { lacksWorkflows: true } } });
     const doc = readFileSync(
       new URL("../../../docs/security/onboarding.md", import.meta.url),
       "utf8",
     );
-    expect(doc).toContain(`at most ${calls} calls`);
+    expect(doc).toContain(`at most ${withTerraform} calls (${calls} without Terraform)`);
   });
 });
 

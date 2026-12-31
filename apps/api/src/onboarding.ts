@@ -47,8 +47,9 @@ import type { RouteModule } from "./services";
  * facts read here: the repo, its folder listings and settings through the `CodeHost` port, cached
  * per project, plus the project's refine tasks. At most 101 code-host calls (ADR-0028, tested):
  * 16 for the repo; 10 only while a platform file is missing (7 for the platform files PR, 3 for
- * the source repo's folders); and 75 for Terraform (AI-1483): up to 60 of the project's own
- * workflow files, and 15 for the owner, the secret names and the four environments.
+ * the source repo's folders); up to 60 for the project's own workflow files, read for every project
+ * to see whether one names a Terraform environment (AI-1483); and 15 only with Terraform, for the
+ * owner, the secret names and the four environments. So at most 86 without Terraform.
  * The platform files' source repo lists up to three more folders while a file is missing (AI-747).
  * Read-only toward the code host: no step is run, no secret or token is read. Actions settings
  * read only once the App has Administration, and the reviewer token is proven by a finished
