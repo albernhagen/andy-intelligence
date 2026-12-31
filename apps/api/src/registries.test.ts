@@ -206,7 +206,7 @@ describe("code registries (AI-145)", () => {
 /**
  * AI-252: M8.3: every `/api` route and MCP tool that names a project goes through the one
  * project-access check (`project-access.ts`). The rest are listed there (`CROSS_PROJECT_ROUTES`,
- * `CROSS_PROJECT_TOOLS`) with how M8.7 will filter each; at runtime anything else is refused, and
+ * `CROSS_PROJECT_TOOLS`) with what each reads; at runtime anything else is refused, and
  * these tests catch it first.
  */
 /** A concrete path for a route pattern: a ticket key for `:key`, "x" for other params. */

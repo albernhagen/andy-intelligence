@@ -65,15 +65,6 @@ export function releaseNoteStoreContract(name: string, make: () => Promise<Relea
       expect((await store.get("ai", "pr-1"))?.whatChanged).toBe("Edited.");
     });
 
-    it("GivenANoteForThePr_WhenCreated_ThenExistsAndTheFirstStays", async () => {
-      const store = await make();
-      expect(await store.create(note(1))).toBe("created");
-      expect(await store.create(note(1, { source: "backfill", whatChanged: "Old." }))).toBe(
-        "exists",
-      );
-      expect((await store.get("ai", "pr-1"))?.source).toBe("note");
-    });
-
     it("GivenAnInvalidNote_WhenPut_ThenRefusedAndNothingStored", async () => {
       const store = await make();
       await expect(store.put({ ...note(1), whatChanged: "x".repeat(401) })).rejects.toThrow();

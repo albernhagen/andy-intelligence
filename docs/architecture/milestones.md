@@ -59,7 +59,7 @@ Environments as per-project policy (ADR-0050): MVPs get one prod project + PR pr
 The control-plane UI as an installable web app with push (ADR-0052 has the design): verify Web Push on Andy's iPhone first; `web-push` `Notifier` adapter and `PushSubscriptionStore` port; notice types with deep links, caps, quiet hours; phone layout for the inbox, ticket detail, releases; answer, approve, promote, pause from the phone; no agent-written text in a notification. Split into tickets at milestone start.
 
 ### M8: Project members
-Other users on a project with basic roles (AI-18). **Split** 2026-11-20: 15 tickets under AI-18: M8: Project members (design: ADR-0127, proposed); on the roadmap.
+Other users on a project with basic roles (AI-18). **Split** 2026-11-20: 15 tickets under AI-18: M8: Project members (design: ADR-0127, proposed); on the roadmap. The member store AI-251 built was deleted unused (AI-1509), so M8 builds it again.
 
 ### Later (explicitly deferred)
 After M6: Dev → prod releases: **per-project custom domains**. (The control plane's own domain moved up to M1.20: Custom domain, ADR-0044.)

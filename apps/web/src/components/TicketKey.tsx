@@ -80,7 +80,7 @@ export function TicketKey({
 }
 
 /**
- * The project keys that free text may link (`Linkify`, `Markdown`): only keys whose project
+ * The project keys that free text may link (`Markdown`): only keys whose project
  * exists become links, so look-alikes such as `UTF-8` or `SHA-256` stay text. Empty outside
  * the app shell (a bare render), where nothing is linked.
  */

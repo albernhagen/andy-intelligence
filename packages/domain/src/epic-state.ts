@@ -24,7 +24,7 @@ export const EPIC_SYNC_BACKOFF_MS = 100;
  * The ERROR line a sync that still failed logs; an alert can match it. Reworded only with the
  * alert, if one is added.
  */
-// eslint-disable-next-line glossary/terms -- a log line runbooks and ADR-0164 search for
+// eslint-disable-next-line glossary/terms -- a log line ADR-0164 names
 export const EPIC_SYNC_FAILED = "epic stage sync failed";
 
 /** The fields whose change can change a parent epic's stage. */
@@ -221,7 +221,7 @@ function touchesSync(change: TicketChange): boolean {
  * reopen, is put back in step at once), and up the chain. The sync's own writes go to the inner
  * tracker, so they never loop. A failed sync is retried with backoff (`EPIC_SYNC_RETRIES`); one
  * that still fails never fails the write: it is logged and the epic is flagged Needs-you
- * (`reportFailedSync`); the next write, the flag's button (`recomputeEpicStage`) or the fix-up
+ * (`reportFailedSync`); the next write or the flag's button (`recomputeEpicStage`)
  * heals it.
  */
 export function syncEpicStages(
@@ -333,60 +333,4 @@ export async function recomputeEpicStage(
     { fields: { needsAttention: false, needsYouReason: null } },
     actor,
   );
-}
-
-/** One epic the fix-up would move: from its stored stage to the one its tickets give it. */
-export interface EpicStageFix {
-  id: string;
-  key: string;
-  title: string;
-  from: Stage;
-  to: Stage;
-  reason: string;
-}
-
-/**
- * The epics whose stored stage differs from what their tickets give them (ADR-0164 fix-up), in
- * the order to write them: child epics before their parents. Pure: computed in memory over the
- * project's tickets, re-run up to `EPIC_SYNC_MAX_DEPTH` times so a moved child epic moves its
- * parent. Cancelled epics are left alone.
- */
-export function epicStageFixes(tickets: readonly Ticket[]): EpicStageFix[] {
-  const stages = new Map(tickets.map((t) => [t.id, t.stage]));
-  const epics = tickets.filter((t) => t.type === "epic" && t.stage !== "cancelled");
-  const children = (id: string) =>
-    stageCounts(
-      tickets.filter((t) => t.parentId === id).map((t) => ({ stage: stages.get(t.id)! })),
-    );
-  const order: string[] = [];
-  for (let pass = 0; pass < EPIC_SYNC_MAX_DEPTH; pass++) {
-    let changed = false;
-    for (const epic of epics) {
-      const now = stages.get(epic.id)!;
-      const to = epicStage(
-        { stage: now, needsCheck: epic.needsCheck, e2e: epic.e2e },
-        children(epic.id),
-      );
-      if (to === now) continue;
-      stages.set(epic.id, to);
-      // Moved again in a later pass: it goes after the child epics that moved it.
-      const at = order.indexOf(epic.id);
-      if (at >= 0) order.splice(at, 1);
-      order.push(epic.id);
-      changed = true;
-    }
-    if (!changed) break;
-  }
-  const byId = new Map(tickets.map((t) => [t.id, t]));
-  return order
-    .map((id) => byId.get(id)!)
-    .filter((e) => stages.get(e.id) !== e.stage)
-    .map((e) => ({
-      id: e.id,
-      key: e.key,
-      title: e.title,
-      from: e.stage,
-      to: stages.get(e.id)!,
-      reason: epicStageReason(children(e.id)),
-    }));
 }

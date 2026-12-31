@@ -52,7 +52,63 @@ API reference: `$URL/openapi.json`.
 
 ## Restore from a backup
 
-Firestore console → **Disaster recovery** → **Backups** → pick a backup → **Restore** into a **new** database ID, check it, then point `GCP_PROJECT_ID`'s database at it or copy documents back. A restore never overwrites `(default)`.
+### Rehearse it (AI-1514)
+
+Run this on your Mac, from an up-to-date checkout, signed in to `gcloud` as the project's owner:
+
+```sh
+node scripts/restore-rehearsal.mjs
+```
+
+**When:** once per milestone, and before you rely on a backup: after damage to the data, it shows whether the newest backup is good without touching live.
+
+**What it does:** it shows the backup's time and the cost, and on a typed `yes` restores the newest daily backup into a temporary database named `restore-rehearsal-<time>`. Then it compares that database with live, prints the result and deletes it on a second typed `yes`. Leave the terminal open while it restores; it gives up after 2 hours.
+
+**Reading the result:** each project's restored tickets must equal the live tickets created by the backup's time. Tickets created since are listed but don't count as a difference. An older schema version is fine: the app upgrades old documents when it reads them. It compares counts and versions, not every field. After damage to live, `DIFFERENT` can mean live is wrong and the backup is right.
+
+**Cost:** $0.20 per GiB restored and about half a cent per GiB for each day the temporary database exists (Firestore list prices, us-central1). The command prints the amount for the real size before it starts.
+
+**If you stop it halfway or keep the database:** run it again. It offers to delete the leftover first and never makes a second one. It refuses `(default)`, the live database, as a target.
+
+### What a real restore adds
+
+The rehearsal only proves that the backup is readable. A real restore is not automated. Run its commands on your Mac, signed in as for the rehearsal, with `GCP_PROJECT_ID=andy-intelligence-512400` set in that terminal. It also needs:
+
+1. **A decision about lost work.** Everything written since the backup is gone, up to a day of tickets, settings and spend records. If only a few documents are damaged, keep the rehearsal database and copy those back in the Firestore console instead.
+2. **No writes while it runs.** Set every project to **Paused**, wait for running agent tasks to end, merge nothing, and scale the `control-plane` Cloud Run service to 0:
+
+   ```sh
+   gcloud run services update control-plane --region us-central1 --scaling 0 --project="$GCP_PROJECT_ID"
+   ```
+
+   After step 5, resume from [`billing.md`, "Re-enable"](billing.md#re-enable).
+
+3. **A copy of the damaged data.** Take the [manual export](#before-a-risky-deploy-manual-export) first, because step 4 is permanent.
+4. **Replacing `(default)`.** The app only reads `(default)`, and Firestore won't restore into a database that exists. So you delete it, then restore into the same name.
+
+   First list the backups and choose one. Copy its full name (`projects/…/backups/<id>`). Don't go on without a `READY` backup of `(default)`:
+
+   ```sh
+   gcloud firestore backups list --project="$GCP_PROJECT_ID" --sort-by="~snapshotTime" --format="table(name, database, snapshotTime, state)"
+   BACKUP="<the full name you copied>"
+   ```
+
+   Then turn off delete protection and delete the live database. This can't be undone:
+
+   ```sh
+   gcloud firestore databases update --database="(default)" --no-delete-protection --project="$GCP_PROJECT_ID"
+   gcloud firestore databases delete --database="(default)" --project="$GCP_PROJECT_ID"
+   ```
+
+   Then restore. If Firestore says the name is still in use, wait 5 minutes and run it again:
+
+   ```sh
+   gcloud firestore databases restore --source-backup="$BACKUP" --destination-database="(default)" --project="$GCP_PROJECT_ID"
+   gcloud firestore operations list --database="(default)" --project="$GCP_PROJECT_ID"   # repeat until the restore shows done: true
+   ```
+
+5. **Settings a backup doesn't hold.** Document expiry (TTL) on `oauthGrants`, `codeHostEvents` and `codeHostCallDays`, the daily backup schedule and delete protection. Run Terraform apply for `infra/control-plane` ([`terraform-apply.md`](terraform-apply.md)), then check that all three are back.
+6. **Catching up.** Check that sign-in works and ticket counts look right, then compare open PRs with their tickets: GitHub kept moving after the backup.
 
 ## Before a risky deploy: manual export
 

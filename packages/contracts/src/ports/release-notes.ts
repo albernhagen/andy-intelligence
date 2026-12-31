@@ -22,8 +22,6 @@ export interface ReleaseNoteWindow {
 export interface ReleaseNoteStore {
   /** Stores the note under its id, replacing any note for the same PR (a redelivery). */
   put(note: ReleaseNote): Promise<ReleaseNote>;
-  /** Stores the note only when the PR has none yet (the backfill never overwrites). */
-  create(note: ReleaseNote): Promise<"created" | "exists">;
   get(projectId: string, id: string): Promise<ReleaseNote | null>;
   /** The project's notes merged inside the window, newest merge first, at most `limit`. */
   listForProject(projectId: string, window?: ReleaseNoteWindow): Promise<ReleaseNote[]>;

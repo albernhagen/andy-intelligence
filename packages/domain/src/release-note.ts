@@ -209,33 +209,6 @@ export function parseReleaseNote(body: string | null | undefined): ReleaseNotePa
 }
 
 /**
- * The first sentence of a description's first prose paragraph, for notes written before the
- * block existed (the backfill). Skips headings, links-only lines, comments, lists' markers and
- * code; cuts to the field's word cap with "…". Empty when there is no prose.
- */
-export function firstSentence(
-  body: string | null | undefined,
-  maxWords: number = RELEASE_NOTE_CAPS.whatChanged,
-) {
-  let fenced = false;
-  for (const raw of (body ?? "").split(/\r?\n/)) {
-    if (/^\s*(```|~~~)/.test(raw)) {
-      fenced = !fenced;
-      continue;
-    }
-    const line = raw.replace(/^\s*(?:[-*]|\d+\.)\s+/, "").trim();
-    if (fenced || !line || /^(#|<!--|>|\|)/.test(line)) continue;
-    if (/^(ticket:\s*)?<?https?:\/\/\S+>?$/i.test(line)) continue;
-    const text = clean(line.replace(/\*\*|__|`/g, ""));
-    const sentence = /^(.+?[.!?])(\s|$)/.exec(text)?.[1] ?? text;
-    const words = sentence.split(" ");
-    const capped = words.length > maxWords ? `${words.slice(0, maxWords).join(" ")}…` : sentence;
-    return capped.slice(0, RELEASE_NOTE_MAX_CHARS);
-  }
-  return "";
-}
-
-/**
  * The sections every PR description carries after the release-note block (AI-666): build, App
  * and session PRs, here and in managed repos, from this one list. The `release-note` check fails
  * a description missing one or leaving it empty; an alias is an older heading that still counts.
