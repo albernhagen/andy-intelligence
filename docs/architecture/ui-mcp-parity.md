@@ -1,6 +1,6 @@
 # Web UI and MCP parity — inventory
 
-Step 1 of AI-285: Web UI and MCP parity: every action in both, enforced by a test. Taken from `main` at `8a635f1` on 2026-11-21: the 79 signed-in `/api/*` routes and 62 MCP tools (`pnpm --filter @andy/api snapshot`), and every route the web calls (`apps/web/src`). **Parity** means Andy can do the same thing in the web UI and from Claude over MCP; since 2026-11-23 it is required only for actions Andy does from Claude (ADR-0148, rule under "One side on purpose"). Nothing here is built yet; Andy reviews the list first. Gaps in parked milestones (M6: Dev → prod releases, M7: Mobile, M8: Project members, M9: Add Jules + model routing) are listed apart and get no tickets.
+Step 1 of AI-285: Web UI and MCP parity: every action in both, enforced by a test. Taken from `main` at `8a635f1` on 2026-11-21, with every route the web calls (`apps/web/src`). On 2026-12-31 the API has 175 signed-in `/api/*` routes and 127 MCP tools (`pnpm --filter @andy/api snapshot` lists both). **Parity** means Andy can do the same thing in the web UI and from Claude over MCP; since 2026-11-23 it is required only for actions Andy does from Claude (ADR-0148, rule under "One side on purpose"). Nothing here is built yet; Andy reviews the list first. Gaps in parked milestones (M6: Dev → prod releases, M7: Mobile, M8: Project members, M9: Add Jules + model routing) are listed apart and get no tickets.
 
 ## Matched: in both
 

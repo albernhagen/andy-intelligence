@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 
 /**
  * shadcn/ui Switch on Radix (AI-368): an on/off setting that applies at once. With `label`, the
- * whole row is the target (44 px on a phone); without one, put it in a `Field` or a labelled row.
+ * whole row is the target (44 px on a phone); without one, put it in a labelled row.
  */
 export function Switch({
   className,
