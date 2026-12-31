@@ -13,10 +13,13 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import { appPrBody } from "./app-pr-note";
+import { MAX_BUILD_RUNS_PER_TICKET } from "./builds";
+import { BuildLimit, DomainError } from "./errors";
 import { flagForAndy, flagStartFailed } from "./needs-you-reason";
 import { checkPackagesFiles } from "./packages-check";
 import { isOpenOwnerFor } from "./pr-owner-tickets";
 import type { RunService } from "./runs";
+import { startRefusalOf } from "./start-refusal";
 
 /**
  * A build that needs npm packages its repo lacks gets them from the platform (AI-1435, ADR-0706).
@@ -27,8 +30,9 @@ import type { RunService } from "./runs";
  * its build starts again when the PR merges (`settled`). The PR merges on its own only under the
  * merge queue's rules (`packagesMergeMiss`).
  *
- * Caps (ADR-0191): `PACKAGES_PR_LIMITS.perTicket` requests per ticket, five packages each, and
- * the ticket's build cap. Whatever can't be added leaves its reason (`PackagesRequest.note`) and
+ * Caps (ADR-0191): `PACKAGES_PR_LIMITS.perTicket` requests per ticket, five packages each. A
+ * build whose PR opened doesn't count toward the ticket's build limit (AI-1465), which the
+ * restart still obeys. Whatever can't be added leaves its reason (`PackagesRequest.note`) and
  * the ticket goes to Needs-you with it, as every such build did before.
  */
 export interface PackagesPrFlow {
@@ -297,12 +301,26 @@ export class PackagesPrs implements PackagesPrFlow {
     } catch (err) {
       // The build dispatcher, woken by the same merge, may have started it first.
       if ((await this.runs.activeForTicket(ticket.projectId, ticket.id)).length > 0) return;
+      if (err instanceof BuildLimit) {
+        await flagForAndy(
+          this.tracker,
+          ticket,
+          "build_cap",
+          `Needs you: ${why}, but this ticket reached its build limit (${MAX_BUILD_RUNS_PER_TICKET} per ticket), so the platform didn't start the build again.`,
+          this.now(),
+        );
+        return;
+      }
+      const refusedBy = startRefusalOf(err);
       await flagStartFailed(
         this.tracker,
         ticket,
         `Needs you: ${why}, but the build couldn't start again: ${errorText(err)}. Start it here once that is settled.`,
         this.now(),
-        { start: { refusedBy: "dispatch", step: "build" } },
+        {
+          ...(refusedBy ? { start: { refusedBy, step: "build" } } : {}),
+          ...(err instanceof DomainError ? { code: err.code } : {}),
+        },
       );
     }
   }

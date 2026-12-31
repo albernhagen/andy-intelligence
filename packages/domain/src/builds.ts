@@ -35,7 +35,7 @@ export const BUILDABLE_STAGES: readonly Stage[] = ["ready", "in_progress"];
 
 /**
  * Build runs per ticket that reached the executor (ADR-0028: each spends subscription quota):
- * two starts, each with its automatic retry.
+ * two starts, each with its automatic retry. `countsTowardBuildLimit` says which count.
  */
 export const MAX_BUILD_RUNS_PER_TICKET = 4;
 

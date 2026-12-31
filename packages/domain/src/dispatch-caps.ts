@@ -152,3 +152,12 @@ export function isPastDeadline(
 export function wasDispatched(run: Pick<Run, "executor">): boolean {
   return run.executor !== null;
 }
+
+/**
+ * Whether a build task counts toward its ticket's build limit: it reached an executor and didn't
+ * stop only for packages (AI-1465). One whose packages PR opened wrote no code, and
+ * `PACKAGES_PR_LIMITS.perTicket` bounds those.
+ */
+export function countsTowardBuildLimit(run: Pick<Run, "executor" | "packagesRequest">): boolean {
+  return wasDispatched(run) && !run.packagesRequest?.pullRequest;
+}
