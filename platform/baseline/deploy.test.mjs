@@ -31,6 +31,7 @@ import {
   TOOLS,
 } from "./deploy.mjs";
 import { loadDeclaredSteps } from "./deploy-declared.mjs";
+import { TERRAFORM_STEPS } from "./deploy-terraform.mjs";
 
 const ROOT = "/repo";
 const SAVED = { projectId: "widgets-prod", region: "europe-west1" };
@@ -561,5 +562,54 @@ describe("the deploy's local files (AI-1462)", () => {
     });
     const run = deployCommand(f.io, { cwd: root, steps: loadDeclaredSteps(f.io, root).end });
     await expect(run).rejects.toThrow(`git tracks ${DONE_PATH}`);
+  });
+
+  /** The plan-and-apply step alone, with `meanwhile` called for each Terraform command and question. */
+  async function applyWith(meanwhile) {
+    const root = repo();
+    // A repo with infra/main.tf is asked for the cloud-run choices too.
+    const cloudRun = { billingAccount: "AAAAAA-BBBBBB-CCCCCC", alertEmail: "ops@example.test" };
+    put(root, CHOICES_FILE, JSON.stringify({ ...SAVED, ...cloudRun }));
+    put(root, "infra/main.tf", "terraform {}\n");
+    const calls = [];
+    const f = realIo({
+      answer: async () => {
+        meanwhile("approve", root);
+        return "yes";
+      },
+    });
+    const exec = f.io.exec;
+    f.io.exec = (cmd, args, opts) => {
+      if (cmd !== "terraform" || args[0] === "version") return exec(cmd, args, opts);
+      calls.push(args.join(" "));
+      meanwhile(args[0], root);
+      const status = args.includes("-detailed-exitcode") ? 2 : 0;
+      return { status, stdout: args.includes("-json") ? "{}" : "", stderr: "" };
+    };
+    const steps = TERRAFORM_STEPS.filter((s) => s.id === "terraform-apply");
+    const run = deployCommand(f.io, { cwd: root, steps });
+    return { run, calls };
+  }
+
+  it("GivenAPlanFileCommittedWhileAndyReadsThePlan_WhenHeTypesYes_ThenAppliesNothing", async () => {
+    const r = await applyWith((at, root) => {
+      if (at !== "approve") return;
+      put(root, "infra/deploy.tfplan", "someone else's plan");
+      git(root, "add", "-f", "infra/deploy.tfplan");
+    });
+    await expect(r.run).rejects.toThrow("git tracks infra/deploy.tfplan");
+    expect(r.calls.some((c) => c.startsWith("apply"))).toBe(false);
+  });
+
+  it("GivenAPlanFileThatTurnsIntoASymlinkMidRun_WhenPlanning_ThenTerraformNeverWritesIt", async () => {
+    const outside = path.join(tempDir("deploy-outside-"), "target");
+    let linked = false;
+    const r = await applyWith((at, root) => {
+      if (at !== "init" || linked) return;
+      linked = true;
+      symlinkSync(outside, path.join(root, "infra/deploy.tfplan"));
+    });
+    await expect(r.run).rejects.toThrow("infra/deploy.tfplan is a symlink");
+    expect(r.calls.some((c) => c.includes("-out="))).toBe(false);
   });
 });

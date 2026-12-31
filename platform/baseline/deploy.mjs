@@ -193,18 +193,25 @@ function localFileProblem(io, root, file) {
     : null;
 }
 
-/** `io` that checks a local file again at each use: a pull mid-run could have replaced it. */
+/**
+ * `io` that checks a local file again at each use: a pull mid-run could have replaced it.
+ * `checkLocal` is that check alone, for a file a tool reads or writes itself (the saved plan).
+ */
 function guardedIo(io, root) {
   const local = new Map(LOCAL_FILES.map((file) => [path.join(root, file), file]));
+  const checkLocal = (target) => {
+    const problem = local.has(target) && localFileProblem(io, root, local.get(target));
+    if (problem) throw new Error(problem);
+  };
   const guard =
     (use) =>
     (target, ...args) => {
-      const problem = local.has(target) && localFileProblem(io, root, local.get(target));
-      if (problem) throw new Error(problem);
+      checkLocal(target);
       return use(target, ...args);
     };
   return {
     ...io,
+    checkLocal,
     readFile: guard(io.readFile),
     writeFile: guard(io.writeFile),
     modifiedAt: guard(io.modifiedAt),

@@ -136,6 +136,7 @@ function world({
     },
     removeFile: (f) => removed.push(f),
     ensureIgnored: () => {},
+    checkLocal: () => {},
   };
   return { io, out, calls, files, removed, text: () => out.join("\n") };
 }
