@@ -6,6 +6,7 @@ import {
   InMemoryMergeQueueStore,
   InMemoryRunStore,
   InMemoryWorkTracker,
+  type CodeHost,
   type CodeHostEvent,
   type HeadCheck,
   type PullRequest,
@@ -190,6 +191,50 @@ describe("PullRequestGate merge_hold flag (AI-891)", () => {
       /^PR #744 is green and only you merge it \(protected_path\): scripts\/executor-publish\.mjs\./,
     );
     expect(host.merges).toEqual([]);
+  });
+
+  // AI-1372: a package.json waits for Andy only when it changes more than dependency versions.
+  describe("a package.json change", () => {
+    const manifest = async (head: object, autopilot = true) => {
+      const { ticket, pr } = await heldPr(green());
+      await tracker.updateProject(projectId, { autopilot });
+      host.pullRequests.get(744)!.files.items = [{ path: "package.json", previousPath: null }];
+      const base = { scripts: { test: "vitest run" }, dependencies: { react: "^19.0.0" } };
+      const read = vi
+        .spyOn(host as CodeHost, "readFile")
+        .mockImplementation(async (_repo, path, ref) =>
+          path === "package.json"
+            ? JSON.stringify(ref === "main" ? base : { ...base, ...head })
+            : null,
+        );
+      await gate().apply(pushed(pr, "head1", green()), await project());
+      return { after: await ticketNow(ticket), read };
+    };
+
+    it("GivenOnlyAVersionBump_WhenAssessedOnAutopilot_ThenItDoesNotWaitForAndy", async () => {
+      const { after } = await manifest({ dependencies: { react: "^19.1.0" } });
+      expect(after.needsAttention).toBe(false);
+    });
+
+    it("GivenAChangedScript_WhenAssessedOnAutopilot_ThenItWaitsNamingTheField", async () => {
+      const { after } = await manifest({ scripts: { test: "true" } });
+      const reason = after.needsYouReason;
+      expect(reason?.kind === "system" && reason.note).toContain(
+        "`package.json`: it changes `scripts`. Review it, then merge it yourself",
+      );
+    });
+
+    it("GivenANewPackageNoReviewLookedUp_WhenAssessedOnAutopilot_ThenItWaitsNamingIt", async () => {
+      const { after } = await manifest({ dependencies: { react: "^19.0.0", maplibre: "^5.0.0" } });
+      const reason = after.needsYouReason;
+      expect(reason?.kind === "system" && reason.note).toContain("it adds `maplibre`");
+    });
+
+    it("GivenAVersionBump_WhenAssessedOffAutopilot_ThenItWaitsAndNoContentIsRead", async () => {
+      const { after, read } = await manifest({ dependencies: { react: "^19.1.0" } }, false);
+      expect(after.needsAttention).toBe(true);
+      expect(read.mock.calls.filter(([, path]) => path === "package.json")).toEqual([]);
+    });
   });
 
   // AI-1235: a review that failed before its findings moved to follow-up tickets stops counting.

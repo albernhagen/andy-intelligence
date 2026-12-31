@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { TOLERANCE_DEFAULT, answerHold, toleranceOf, toleranceText } from "./tolerance";
+import { TOLERANCE_DEFAULT, answerHold, namedPrs, toleranceOf, toleranceText } from "./tolerance";
 
 describe("toleranceOf", () => {
   it("GivenAProjectWithNoToleranceFields_WhenRead_ThenAnySize", () => {
@@ -129,8 +129,11 @@ describe("answerHold: live MEDI wordings (AI-1410)", () => {
         "Fix the sentence in PR #545 and close this ticket",
       ),
     ]) {
-      expect(answerHold("direction", text)).toBeNull();
-      expect(answerHold("scope", text)).toBeNull();
+      // AI-1431: a named PR must be read as open or merged; unread, it waits.
+      const read = new Map([[545, "open" as const]]);
+      expect(answerHold("direction", text, "", read)).toBeNull();
+      expect(answerHold("scope", text, "", read)).toBeNull();
+      if (text.includes("PR #")) expect(answerHold("direction", text)).toBe("facts_needed");
     }
   });
 
@@ -223,6 +226,195 @@ describe("answerHold: live MEDI wordings (AI-1410)", () => {
       "Wait for MEDI-4",
     );
     expect(answerHold("facts", twoLines, "Wait for MEDI-4")).toBe("facts_needed");
+  });
+
+  it("GivenAQuestionNamingAPr_WhenItsStateIsRead_ThenOnlyAnOpenOrMergedPrLiftsTheFacts (AI-1431)", () => {
+    // MEDI-535: "not on main yet" says where code is, not where a merge goes.
+    const wait = "Wait for PR #628 to merge";
+    const medi535 = q(
+      "Should this ticket wait until PR #628 (MEDI-355: store the water factors) merges, given that the water-factor code and ADR-0181 it changes are not on main yet?",
+      wait,
+    );
+    expect(answerHold("facts", medi535, wait, new Map([[628, "open"]]))).toBeNull();
+    // Unread (no states, a failed or capped read): it waits, as the inbox's "Why you" says.
+    expect(answerHold("facts", medi535, wait)).toBe("facts_needed");
+    expect(answerHold("direction", medi535, wait, new Map([[628, null]]))).toBe("facts_needed");
+    // A PR named only in the answer is read too.
+    const answerOnly = q("Should this wait for the water-factor work in MEDI-355?", wait);
+    expect(answerHold("direction", answerOnly, wait, new Map([[628, "closed"]]))).toBe(
+      "facts_needed",
+    );
+    // MEDI-536 asks the PR's state: only a read state lifts it.
+    const after = "PR #628 will merge; build this after it";
+    const medi536 = q(
+      "Has PR #628 (MEDI-355: the water-factor job) merged or been dropped, since its waterfactor package and ADR-0181 aren't on main yet?",
+      after,
+    );
+    expect(answerHold("facts", medi536, after)).toBe("facts_needed");
+    expect(answerHold("facts", medi536, after, new Map([[628, "open"]]))).toBeNull();
+    expect(answerHold("facts", medi536, after, new Map([[628, "merged"]]))).toBeNull();
+    // The full form of the MEDI-536 reason is a statement too (PR 1308 review).
+    const fullForm = q(
+      "Has PR #628 merged or been dropped, since its waterfactor package and ADR-0181 are not on main yet?",
+      after,
+    );
+    expect(answerHold("facts", fullForm, after, new Map([[628, "open"]]))).toBeNull();
+    const givenOpen = q("Has PR #628 merged, given that PR #628 is still open?", after);
+    expect(answerHold("facts", givenOpen, after, new Map([[628, "open"]]))).toBeNull();
+    // A clause that only asks whether the work waits for the merge is no second ask.
+    const waitsToo = q("Has PR #628 merged, or should this wait until PR #628 merges?", after);
+    expect(answerHold("facts", waitsToo, after, new Map([[628, "open"]]))).toBeNull();
+    expect(answerHold("facts", medi536, after, new Map([[628, null]]))).toBe("facts_needed");
+    expect(answerHold("facts", medi536, after, new Map([[628, "closed"]]))).toBe("facts_needed");
+    // A PR closed without merging holds even the plain wait rule.
+    expect(answerHold("facts", medi535, wait, new Map([[628, "closed"]]))).toBe("facts_needed");
+    expect(answerHold("direction", medi535, wait, new Map([[628, "closed"]]))).toBe("facts_needed");
+    // Every PR named is read: one closed (or unread) among them holds the question.
+    const two = q("Should MEDI-5 wait until PR #5 and #6 merge?", "Wait for PR #5 and #6");
+    const both = new Map([
+      [5, "open" as const],
+      [6, "closed" as const],
+    ]);
+    expect(answerHold("direction", two, "Wait for PR #5 and #6", both)).toBe("facts_needed");
+    expect(namedPrs("Wait for PR #700 to merge; PR 12 and #13")).toEqual([700, 12, 13]);
+    // Plurals and "pull request" are PR references too (PR 1308 review).
+    expect(namedPrs("Wait until PRs #628 and #629 merge")).toEqual([628, 629]);
+    expect(namedPrs("Should this wait until pull request #628 merges?")).toEqual([628]);
+    const longForm = q(
+      "Should this ticket wait until pull request #628 merges?",
+      "Wait for pull request #628 to merge",
+    );
+    const closed628 = new Map([[628, "closed" as const]]);
+    expect(answerHold("facts", longForm, "Wait for pull request #628 to merge", closed628)).toBe(
+      "facts_needed",
+    );
+    const plural = q("Should this ticket wait until PRs #628 and #629 merge?", "Wait for them");
+    expect(
+      answerHold(
+        "direction",
+        plural,
+        "Wait for them",
+        new Map([
+          [628, "open"],
+          [629, "closed"],
+        ]),
+      ),
+    ).not.toBeNull();
+    // An ordinal is no PR (PR 1308 review).
+    expect(namedPrs("Show the #1 crop first, or list alphabetically?")).toEqual([]);
+    expect(
+      answerHold("reversible", q("Show the #1 crop first?", "Show #1 first"), "Show #1 first"),
+    ).toBeNull();
+    // A read state never makes a merge decision Autopilot's.
+    const open = new Map([[5, "open" as const]]);
+    for (const [text, answer] of [
+      ["Should PR #5 be merged now?", "Merge it now"],
+      ["Has PR #5 passed its checks, and should it merge?", "Merge it"],
+      ["Should PR #5 merge into main once MEDI-4 lands?", "Wait for MEDI-4"],
+      ["Has PR #5 merged, and which database does it read?", "Build this after it"],
+      // PR 1308 security review.
+      ["Is PR #5 safe to merge now?", "Yes"],
+      ["Will we merge PR #5?", "Yes"],
+      [
+        "Has PR #5 merged, and does the water-factor card already hold the 2025 rows?",
+        "Yes, it holds them; build this after it",
+      ],
+      ["Should MEDI-5 merge with the main branch first, after PR #5?", "Wait for PR #5"],
+      ["Has PR #5 merged, and did the 2025 rows get loaded?", "Build this after it"],
+      ["Has the data loaded for PR #5?", "Build this after it"],
+      ["Has PR #5 merged, and did the rows load?", "Wait for PR #5 to merge"],
+      ["Has PR #5 merged? Did the rows load?", "Wait for PR #5 to merge"],
+      ["Has PR #5 merged? Hasn't the October data been backfilled?", "Build this after it"],
+      ["Has PR #5 merged, and if so has the data loaded?", "Build this after it"],
+      ["Has PR #5 merged, and the October data backfilled?", "Build this after it"],
+      [
+        "Has PR #5 merged, and has the October data been backfilled after it merged?",
+        "Build this after it",
+      ],
+      [
+        "Has PR #5 merged, and does the card hold the 2025 rows after the merge?",
+        "Build this after it",
+      ],
+      ["Has PR #5 merged, since when does the card hold the rows?", "Build this after it"],
+      ["Has PR #5 merged, and does it hold the 2025 rows after the merge?", "Build this after it"],
+      ["Has PR #5 merged, and did the nightly job start after it merged?", "Build this after it"],
+      ["Has PR #5 merged? Since then has the October data been backfilled?", "Build this after it"],
+      [
+        "Has PR #5 merged? Since Tuesday has the October data been backfilled?",
+        "Build this after it",
+      ],
+      ["Has PR #5 merged, as well as the October backfill?", "Build this after it"],
+      [
+        "Has PR #5 merged? Since then hasn't the October data been backfilled?",
+        "Build this after it",
+      ],
+      [
+        "Has PR #5 merged, and has the October data been backfilled before MEDI-600 runs?",
+        "Build this after it",
+      ],
+      [
+        "Has PR #5 merged? Does the water-factor card already hold the 2025 rows?",
+        "Build this after it",
+      ],
+      ["Has PR #5 merged? Has the October data been backfilled?", "Build this after it"],
+      // PR 1308 adversarial review.
+      ["Is PR #5 ready to merge?", "Yes"],
+      ["Is it OK to merge PR #5 now?", "Yes"],
+      ["Will we merge PR #5 today?", "Yes"],
+      ["Should PR #5 merge into `main` after MEDI-4?", "Yes, merge it after MEDI-4"],
+      ["Should PR #5 merge to origin/main after MEDI-4?", "Yes, merge it after MEDI-4"],
+      [
+        "Has PR #5 merged, and has the October data been backfilled?",
+        "Yes, both are done; build this after PR #5",
+      ],
+    ] as const) {
+      expect(answerHold("facts", q(text, answer), answer, open)).not.toBeNull();
+      if (
+        !/backfilled|which database|data loaded|rows get loaded|already hold|rows load|October data|data loaded|card hold|nightly job|2025 rows after|Since Tuesday|October backfill|Since then/.test(
+          text,
+        )
+      )
+        expect(answerHold("direction", q(text, answer), answer, open)).not.toBeNull();
+    }
+  });
+
+  it("GivenOnlyThePrStateOrdersIt_WhenTheAnswerHoldsMoreThanAWait_ThenItWaits (AI-1454)", () => {
+    // Its merge clause has no ordering word, so only the read PR state makes it ticket order.
+    const asked = "Has PR #5 merged or been dropped?";
+    const open = new Map([[5, "open" as const]]);
+    for (const answer of [
+      "Wait for PR #5",
+      "Wait for PR #5 to merge",
+      "Wait for PR #5 (MEDI-4) to merge.",
+      "Block on PR #5 until it has merged",
+      "Hold off until PR #5 is merged",
+      "Wait for it to merge first",
+      "Build this after it",
+      "Wait for PR #5 to merge before building",
+      "Wait for PR #5 to merge before starting this.",
+      "Block on PR #5 until merged",
+      "Wait for MEDI-355 (PR #5) to merge",
+      "Wait for MEDI-355 (#5) to merge",
+    ]) {
+      expect(answerHold("facts", q(asked, answer), answer, open), answer).toBeNull();
+    }
+    for (const answer of [
+      "Wait for PR #5 to merge, then delete the old collection",
+      "Wait for PR #5 to merge and delete the old collection",
+      "Wait for PR #5 to merge. Delete the old collection.",
+      "Wait for PR #5 (then delete the old collection)",
+      "Wait for PR #5 (MEDI-4: delete the old collection) to merge",
+      "Wait for PR #5, then delete the old collection",
+      "Wait for the old collection to be deleted",
+      "Build this after PR #5 (then delete the old collection)",
+      "Wait for PR #5 to merge before deleting the old collection",
+      "Wait for PR #5 to merge before building the old collection's replacement",
+      "Block on PR #5 until merged, then delete the old collection",
+      "Wait for MEDI-355 (PR #5 deletes the old collection) to merge",
+    ]) {
+      expect(answerHold("facts", q(asked, answer), answer, open), answer).toBe("facts_needed");
+      expect(answerHold("direction", q(asked, answer), answer, open), answer).not.toBeNull();
+    }
   });
 
   it("GivenMergePolicyWithAPronounOrPr_WhenChecked_ThenItStillWaits", () => {

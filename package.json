@@ -46,7 +46,7 @@
     "eslint-plugin-import-x": "^4.18.1",
     "knip": "6.48.0",
     "lefthook": "^2.2.2",
-    "minimatch": "^11.0.25",
+    "minimatch": "^11.0.26",
     "prettier": "^3.10.2",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.75.0",
@@ -56,7 +56,8 @@
     "@grpc/grpc-js@<1.13.6": "GHSA-m9gg-hp2v-232j (high), GHSA-f596-whhp-79r4 (low). @firebase/firestore 4.19 (via firebase) pins ~1.9.0. Remove when it allows >=1.13.6.",
     "glob@>=9.0.0 <14.0.2": "GHSA-3g3m-2fjr-6pw4. rimraf 5 (via gaxios 7.1 and google-gax 5, from gcp-metadata 8 and @google-cloud/firestore-api) needs ^10. Remove when those parents drop rimraf 5.",
     "minimatch@>=7.0.0 <11.0.1": "GHSA-g3hv-75wg-m249, GHSA-cf2h-pxjq-68xw, GHSA-c859-jr93-m5j4, GHSA-hqmv-qgp3-jx75 (fixed in 11.0.8). eslint-plugin-import-x and older parents ask for ^10. Remove when those parents allow >=11.0.8.",
-    "glob>minimatch": "Keeps glob on the same minimatch as the override above. Remove with it."
+    "glob>minimatch": "Keeps glob on the same minimatch as the override above. Remove with it.",
+    "js-yaml@>=4.0.0 <4.3.3": "GHSA-2xrw-5p2q-h55j (high). @redocly/openapi-core 1.34 (via openapi-typescript) pins 4.3.2. Remove when it asks for >=4.3.3."
   },
   "pnpm": {
     "overrides": {
@@ -65,7 +66,8 @@
       "minimatch@>=7.0.0 <11.0.1": "11.0.9",
       "glob>minimatch": "11.0.9",
       "cross-spawn@>=7.0.0 <7.1.1": "7.1.2",
-      "websocket-driver@<0.8.3": "0.8.3"
+      "websocket-driver@<0.8.3": "0.8.3",
+      "js-yaml@>=4.0.0 <4.3.3": "4.3.3"
     }
   }
 }

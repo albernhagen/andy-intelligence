@@ -77,6 +77,7 @@ describe("resultOf", () => {
     runId: "r1",
     projectId: "ai",
     model: "opus",
+    modelVersion: null,
     effort: null,
     costUsd: null,
     turns: null,

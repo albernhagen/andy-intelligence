@@ -47,11 +47,34 @@ export abstract class RunQueuedStarts extends RunStarts {
     actor: EventActor,
     opts: { afterPrClosed?: boolean } = {},
   ): Promise<StartOutcome> {
-    try {
+    return this.orQueue(projectId, ticketId, step, actor, async () => {
       requireCan(actor, "start_run", projectId);
       // `afterPrClosed` (fresh build): the tracker's link still says open until the webhook lands.
       if (step === "build" && !opts.afterPrClosed) await this.checkNoOpenPr(projectId, ticketId);
-      return { run: await this.request(projectId, ticketId, step, actor), queued: null };
+      return this.request(projectId, ticketId, step, actor);
+    });
+  }
+
+  /**
+   * AI-1435: the platform's own start of a build whose packages PR settled, queued like Andy's
+   * when no slot is free. Every rule of an automatic start applies (`start`: caps, blockers).
+   */
+  async resumeBuild(projectId: string, ticketId: string): Promise<StartOutcome> {
+    return this.orQueue(projectId, ticketId, "build", "system", () =>
+      this.start(projectId, ticketId, "build"),
+    );
+  }
+
+  /** Starts through `start`, or queues it when GitHub's limit is used up or no slot is free. */
+  private async orQueue(
+    projectId: string,
+    ticketId: string,
+    step: string,
+    actor: EventActor,
+    start: () => Promise<Run>,
+  ): Promise<StartOutcome> {
+    try {
+      return { run: await start(), queued: null };
     } catch (err) {
       if (err instanceof GitHubLimited) {
         // AI-917: GitHub's API limit is used up: queued, started again after it resets.

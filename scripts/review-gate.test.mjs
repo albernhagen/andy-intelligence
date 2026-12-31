@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MAX_DEFERRED_FINDINGS } from "../packages/contracts/src/entities/ci-fix.ts";
+import { reviewedPackages } from "../packages/domain/src/gate-manifest.ts";
 import {
   MAX_DEFERRED,
   MARKER,
@@ -276,6 +277,24 @@ describe("evaluate (adversarial)", () => {
       "reviewed-sha",
     );
     expect(evaluate({ ...base, mode: "fork" }).body).not.toContain("reviewed-sha");
+  });
+
+  it("GivenNewPackagesLookedUp_WhenReviewed_ThenTheCommentSaysSoAndACarryKeepsIt (AI-1440)", () => {
+    const marker = "\n<!-- new-packages: left-pad -->\n";
+    const packages = { direct: ["left-pad"], lookedUp: 1, notChecked: ["evil"] };
+    const findings = JSON.stringify({ summary: "", findings: [] });
+    const sha = "a".repeat(40);
+    const reviewed = evaluate({ ...base, sha, findings, packages }).body;
+    expect(reviewed).toContain(marker);
+    // The merge gate reads the security review's comment, and only that one (AI-1372).
+    const security = evaluate({ ...base, role: "security", sha, findings, packages }).body;
+    expect([...(reviewedPackages(security, sha) ?? [])]).toEqual(["left-pad"]);
+    expect(reviewedPackages(reviewed, sha)).toBeNull();
+    expect(reviewed).toContain("New packages: 1 looked up, 1 not checked: `evil`.");
+    const next = { ...base, sha: "b".repeat(40), mode: "carried", carriedFrom: sha };
+    expect(evaluate({ ...next, previous: reviewed }).body).toContain(marker);
+    expect(evaluate({ ...base, findings }).body).not.toContain("ew packages");
+    expect(evaluate({ ...base, findings: "", packages }).body).not.toContain("new-packages");
   });
 
   it("GivenACarriedPassingVerdict_WhenEvaluated_ThenPassesAndRecordsTheNewHead", () => {
