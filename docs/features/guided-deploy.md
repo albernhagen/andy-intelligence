@@ -11,7 +11,7 @@ AI-1335. One command for a managed project's first deploy: `deploy` in the basel
 
 **How it works:** the CLI reads the repo root from git, checks each tool and sign-in, loads or asks for the saved choices, then walks the steps in order, checking each before and after its action. Nothing is stored outside the repo's ignored choices file.
 
-**How to use:** inside the managed repo, `npx -y github:albernhagen/andy-intelligence#v1.10.0 deploy`. Run it again after fixing whatever it stopped on.
+**How to use:** inside the managed repo, `npx -y github:albernhagen/andy-intelligence#v1.11.0 deploy`. Run it again after fixing whatever it stopped on.
 
 ## Architecture
 
