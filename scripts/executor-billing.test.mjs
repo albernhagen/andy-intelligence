@@ -161,7 +161,7 @@ describe("executor agent steps: the budget reaches Claude Code (AI-260)", () => 
     );
   });
 
-  it.each(["Check the sandbox (build)", "Run the checks (sync)"])(
+  it.each(["Run the checks (sync)"])(
     "GivenTheHelperCall%s_WhenOnTheApiKey_ThenItHasItsOwnSmallBudget",
     (name) => {
       expect(stepBlock(name).join("\n")).toContain(
@@ -171,7 +171,10 @@ describe("executor agent steps: the budget reaches Claude Code (AI-260)", () => 
   );
 
   it("GivenEveryClaudeCodeCall_WhenItsCredentialsAreRead_ThenTheApiKeyIsUsedOnlyForApiKeyRuns", () => {
-    const keys = WORKFLOW.split("\n").filter((l) => l.includes("anthropic_api_key:"));
+    // The sandbox check's scripted model takes a placeholder key, never a credential (ADR-0703).
+    const keys = WORKFLOW.split("\n").filter(
+      (l) => l.includes("anthropic_api_key:") && l.trim() !== "anthropic_api_key: scripted-model",
+    );
     expect(keys.length).toBeGreaterThan(0);
     for (const l of keys) {
       expect(l.trim()).toBe(

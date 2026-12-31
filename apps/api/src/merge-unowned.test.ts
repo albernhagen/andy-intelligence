@@ -2,6 +2,7 @@ import {
   InMemoryCodeHost,
   InMemoryMergeQueueStore,
   InMemoryWorkTracker,
+  REVIEW_BOT_LOGIN,
   fakeOpenPrs,
   fakeSupersession,
   type HeadCheck,
@@ -379,5 +380,56 @@ describe("PullRequestMerger: a session PR whose ticket is already Done (AI-1266)
     const t = await followUp("all-clean", false);
     expect((await t.merger.judge("ai", REPO, 7))?.reasons).toContain("not_ready_for_review");
     expect((await t.offer()).result).toBe("not_clean");
+  });
+});
+
+describe("PullRequestMerger: a packages PR (AI-1435, ADR-0706)", () => {
+  const packagesPr = async (mode: MergeMode, checks: string[]) => {
+    const t = await setup(mode);
+    const app = InMemoryCodeHost.APP_LOGIN;
+    const listed = fakeOpenPrs(t.host).get(REPO)!.items[0]!;
+    fakeOpenPrs(t.host).set(REPO, {
+      items: [{ ...listed, author: app, authorKind: "app", headRef: "packages/run1" }],
+      complete: true,
+    });
+    t.pr.pullRequest.headRef = "packages/run1";
+    t.pr.commits.items = [{ sha: HEAD, author: app, verified: true }];
+    t.pr.checks.items.push(...checks.map((name) => passed(name)));
+    const added = { path: "package.json", previousPath: null, patch: '+    "left-pad": "1.3.0"' };
+    fakeSupersession(t.host).patches.set(7, { items: [added], complete: true });
+    const body = `<!-- security-review -->\n<!-- reviewed-sha: ${HEAD} -->\n<!-- new-packages: left-pad -->\n### ok`;
+    t.host.prComments.set(7, [{ author: REVIEW_BOT_LOGIN, body }]);
+    return t;
+  };
+
+  it("GivenAReviewCommentTheReviewBotDidntWrite_WhenOffered_ThenItWaitsForAndy", async () => {
+    const t = await packagesPr("all-clean", ["scans"]);
+    const [comment] = t.host.prComments.get(7)!;
+    t.host.prComments.set(7, [{ ...comment!, author: "someone" }]);
+    expect((await t.merger.judge("ai", REPO, 7))?.reasons).toContain("bot_merge_class");
+    await t.offer();
+    expect(t.host.merges).toEqual([]);
+  });
+
+  it.each(["all-clean", "low-risk"] as const)(
+    "GivenDependencyAndSecurityReviewPassed_WhenOfferedUnder %s_ThenItMerges",
+    async (mode) => {
+      const t = await packagesPr(mode, ["scans"]);
+      expect((await t.merger.judge("ai", REPO, 7))?.reasons).toEqual([]);
+      expect((await t.offer()).result).toBe("merged");
+    },
+  );
+
+  it("GivenNoDependencyReview_WhenOffered_ThenItWaitsForAndy", async () => {
+    const t = await packagesPr("all-clean", []);
+    expect((await t.merger.judge("ai", REPO, 7))?.reasons).toContain("bot_merge_class");
+    await t.offer();
+    expect(t.host.merges).toEqual([]);
+  });
+
+  it("GivenManualMerges_WhenOffered_ThenItWaitsForAndy", async () => {
+    const t = await packagesPr("manual", ["scans"]);
+    await t.offer();
+    expect(t.host.merges).toEqual([]);
   });
 });

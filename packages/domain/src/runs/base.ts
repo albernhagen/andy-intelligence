@@ -27,6 +27,7 @@ import {
 } from "@andy/contracts";
 import type { FileLeases } from "../file-leases";
 import { sharedFiles, sharedFilesLines } from "../shared-files";
+import type { PackagesPrFlow } from "../packages-prs";
 import type { PlatformFixer } from "../platform-fixes";
 import { globalCap, isInFlight } from "../dispatch-caps";
 import { cascadesFrom, withEpicOverrides } from "../overrides";
@@ -136,6 +137,14 @@ export abstract class RunServiceBase {
   /** Wired after construction: the fixer starts its fix builds through this service. */
   setPlatformFixer(fixer: PlatformFixer | null): void {
     this.platformFixer = fixer;
+  }
+
+  /** AI-1435 (ADR-0706): opens the PR that adds a stopped build's packages; null: flag as before. */
+  protected packagesPrs: PackagesPrFlow | null = null;
+
+  /** Wired after construction: it starts the waiting build again through this service. */
+  setPackagesPrs(flow: PackagesPrFlow | null): void {
+    this.packagesPrs = flow;
   }
 
   /** AI-866: a `fix_cap` ticket's fresh build (close its PR, build from main); null: none. */

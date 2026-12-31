@@ -249,12 +249,12 @@ describe("mergeVerdict", () => {
     };
 
     it("GivenADependabotNpmClassPr_WhenLowRisk_ThenItsManifestsAndLockfileDontHoldIt", () => {
-      const v = mergeVerdict(clean({ files: npm, dependabotNpm: true }), "low-risk");
+      const v = mergeVerdict(clean({ files: npm, npmClass: true }), "low-risk");
       expect(v).toMatchObject({ verdict: "merge", reasons: [], highRiskFiles: [] });
     });
 
     it("GivenTheSameFilesOnAnyOtherPr_WhenLowRisk_ThenTheyStillHoldIt", () => {
-      for (const facts of [clean({ files: npm }), clean({ files: npm, dependabotNpm: false })]) {
+      for (const facts of [clean({ files: npm }), clean({ files: npm, npmClass: false })]) {
         expect(mergeVerdict(facts, "low-risk")).toMatchObject({
           verdict: "wait",
           reasons: ["high_risk_path"],
@@ -266,14 +266,14 @@ describe("mergeVerdict", () => {
     it("GivenADependabotNpmClassPrThatAlsoChangesNpmrc_WhenLowRisk_ThenNpmrcStillHoldsIt", () => {
       const files = { items: [...npm.items, file(".npmrc")], complete: true };
       expect(highRiskFiles(files.items, true)).toEqual([".npmrc"]);
-      expect(mergeVerdict(clean({ files, dependabotNpm: true }), "low-risk").reasons).toEqual([
+      expect(mergeVerdict(clean({ files, npmClass: true }), "low-risk").reasons).toEqual([
         "high_risk_path",
       ]);
     });
 
     it("GivenADependabotPrOutsideTheNpmClass_WhenLowRisk_ThenItStillWaits", () => {
       const v = mergeVerdict(
-        clean({ files: npm, dependabotNpm: false, outsideBotClass: true }),
+        clean({ files: npm, npmClass: false, outsideBotClass: true }),
         "low-risk",
       );
       expect(v.reasons).toEqual(["high_risk_path", "bot_merge_class"]);

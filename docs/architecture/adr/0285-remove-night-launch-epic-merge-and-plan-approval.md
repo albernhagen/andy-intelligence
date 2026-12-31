@@ -1,6 +1,6 @@
 ---
 title: Remove night launch, the epic merge mode and ticket plan approval
-status: accepted, amended by 0298 (old plan flags settle themselves)
+status: accepted, amended by 0298 (old plan flags settle themselves) and 0706 (the platform adds the packages a build needs)
 date: 2026-12-11
 supersedes: 0049 (overnight runs), 0107 (night merges into the epic branch)
 amends: 0050 (plan approval policy), 0124 (the `epic` merge mode), 0134 (the `mode_epic` wait), 0156 (plan-named packages)

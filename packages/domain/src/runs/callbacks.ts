@@ -4,6 +4,7 @@ import {
   MICRO_USD_PER_USD,
   SCORER_TASKS_DAILY_CAP,
   type BillingType,
+  type RunPackagesRequest,
   type VerifyTarget,
   type Run,
   type RunEvalCase,
@@ -280,6 +281,27 @@ export abstract class RunCallbacks extends RunPreviewChecks {
       throw new DomainError("spend_cap", `run ${run.id} has no usable spend reservation`);
     }
     return agent / MICRO_USD_PER_USD;
+  }
+
+  /**
+   * AI-1435 (ADR-0706): the packages a stopped build named, resolved by its executor's trusted
+   * job, or why they weren't. Opens their PR. The caller must be the build's own executor run,
+   * still in flight; a repeat answers what the first call did. True when the PR is open.
+   */
+  async requestPackages(
+    runId: string,
+    caller: RunCaller,
+    request: RunPackagesRequest,
+  ): Promise<boolean> {
+    const run = await this.requireCaller(runId, caller);
+    if (run.step !== "build" || run.evalCase) {
+      throw new DomainError("forbidden", `run ${runId} isn't a build that can ask for packages`);
+    }
+    if (run.status !== "running") {
+      throw new DomainError("run_finished", `run ${runId} is ${run.status}`);
+    }
+    const done = await this.packagesPrs?.requested(run, caller.repo, request);
+    return !!done?.pullRequest;
   }
 
   /**

@@ -6,6 +6,14 @@ import { describe, expect, it } from "vitest";
 import { npmOffenders, pnpmOffenders, yarnOffenders } from "./lockfile-sources.mjs";
 
 describe("pnpmOffenders", () => {
+  it("GivenASourceAfterABareCarriageReturn_WhenChecked_ThenItIsFound (AI-1440)", () => {
+    const text =
+      "    resolution: {integrity: sha512-a}\r    resolution: {tarball: https://x.test/a}\n";
+    expect(pnpmOffenders(text)).toHaveLength(1);
+    const quoted = "    'resolution': {tarball: https://x.test/a}\n";
+    expect(pnpmOffenders(quoted)).toHaveLength(1);
+  });
+
   it("GivenIntegrityOnlyResolutions_WhenChecked_ThenNone", () => {
     expect(pnpmOffenders("  zod@4.1.0:\n    resolution: {integrity: sha512-abc==}\n")).toEqual([]);
   });

@@ -1,16 +1,19 @@
-import type {
-  ChangedPatch,
-  HeadCheck,
-  Listing,
-  OpenPullRequest,
-  Project,
-  PullRequest,
-  PullRequestCommit,
-  Ticket,
-  WorkTracker,
+import {
+  PACKAGES_LOCKFILE,
+  type ChangedPatch,
+  type HeadCheck,
+  type Listing,
+  type OpenPullRequest,
+  type Project,
+  type PullRequest,
+  type PullRequestCommit,
+  type Ticket,
+  type WorkTracker,
 } from "@andy/contracts";
 import { isAutopilotDocsBranch } from "./docs-pr-branch";
 import { isImproveBranch } from "./improve-prs";
+import { isPackagesBranch } from "./packages-prs";
+import { packagesReviewed } from "./packages-review";
 import { isOwnerTicketFor } from "./pr-owner-tickets";
 import { unownedKind } from "./unowned-kind";
 import { isNewer, manifestBumps, versionNumbers } from "./unowned-prs-supersede";
@@ -27,6 +30,11 @@ import { isNewer, manifestBumps, versionNumbers } from "./unowned-prs-supersede"
  *   its update-from-main commits (ADR-0246) aren't its author's;
  * - a bot's PR merges on its own only when Dependabot opened it and it is in the `npm` class:
  *   every change a patch, or a minor of a 1.0+ package, in package.json files and lockfiles only.
+ *
+ * A packages PR (`packages/` branch, AI-1435, ADR-0706) merges on its own only as the App opened
+ * it: one commit, on package.json files and the lockfile alone, with dependency review and the
+ * security review both finished and green rather than skipped or missing, and that review's
+ * comment naming every added package as looked up (`packagesMergeMiss`).
  *
  * An Improve PR (`improve/` branch, ADR-0535) never merges on its own, nor does a docs PR Autopilot
  * sent (AI-1415, ADR-0709).
@@ -81,6 +89,39 @@ export function headChecksState(checks: Listing<HeadCheck>): "passed" | "pending
   return checks.items.every((c) => c.status === "completed") ? "passed" : "pending";
 }
 
+/**
+ * What must have passed on a packages PR's very head: dependency review, which runs in `scans`
+ * (`.github/workflows/security-scans.yml`), and the agent security review of the new packages.
+ */
+const PACKAGES_CHECKS = [
+  { name: "scans", what: "dependency review" },
+  { name: "security-review", what: "the security review" },
+];
+
+/**
+ * Why a packages PR (AI-1435) is Andy's to merge; null when it may merge on its own. No person
+ * reads the new packages, so dependency review and the security review must both have run and
+ * passed on this very head, and the review must have looked up each package; a skipped or missing
+ * one doesn't count. What the files hold was checked before the App committed them
+ * (`checkPackagesFiles`), and a second commit would be something else.
+ */
+function packagesMergeMiss({ commits, files, checks, review }: UnownedFacts): string | null {
+  if (commits.items.length !== 1) return "a packages PR has more than its one commit";
+  if (!files?.complete || files.items.length === 0) return "its changed files couldn't all be read";
+  const allowed = (f: ChangedPatch) =>
+    !f.previousPath && (f.path === PACKAGES_LOCKFILE || basename(f.path) === "package.json");
+  if (!files.items.every(allowed))
+    return "it changes files other than package.json and the lockfile";
+  const missing = PACKAGES_CHECKS.find(({ name }) => {
+    const runs = (checks?.items ?? []).filter((c) => c.name === name);
+    return runs.length === 0 || runs.some((c) => c.conclusion !== "success");
+  });
+  if (missing) return `${missing.what} hasn't passed on it`;
+  return packagesReviewed(files.items, review)
+    ? null
+    : "the security review didn't look up every package it adds";
+}
+
 /** What the merge needs to know about an owned unowned PR beyond the usual verdict. */
 export interface UnownedFacts {
   /** The PR as the open PR list shows it (author, kind); undefined when it isn't listed. */
@@ -88,6 +129,10 @@ export interface UnownedFacts {
   commits: Listing<PullRequestCommit>;
   /** Its changed files with patches; read for a Dependabot PR only, else null. */
   patches: Listing<ChangedPatch> | null;
+  /** For a packages PR only (AI-1435): its files, head checks and security review comment. */
+  files?: Listing<ChangedPatch> | null;
+  checks?: Listing<HeadCheck>;
+  review?: { headSha: string; comment: string | null };
   /** AI-1266: the ticket the PR names, when the merger read it as Done or Cancelled. */
   closedKey?: string | null;
 }
@@ -99,6 +144,14 @@ function andysBranch(headRef: string): string | null {
   // AI-1415 (ADR-0709): agent text nobody read before Autopilot sent it, in docs agents trust.
   if (isAutopilotDocsBranch(headRef)) return "a docs PR Autopilot sent is always Andy's merge";
   return null;
+}
+
+/** Why the PR's commits can't be taken as `author`'s own, each signed by GitHub; else null. */
+function foreignCommits(commits: Listing<PullRequestCommit>, author: string): string | null {
+  if (!commits.complete || commits.items.length === 0) return "its commits couldn't all be read";
+  return commits.items.some((c) => c.author !== author || c.verified !== true)
+    ? "a commit on it isn't its author's own"
+    : null;
 }
 
 /**
@@ -116,11 +169,9 @@ export function unownedMergeMiss(projectKey: string, facts: UnownedFacts): strin
   if (kind === "bot" && listed.author !== DEPENDABOT_LOGIN) {
     return "only Dependabot's PRs merge on their own";
   }
-  if (!commits.complete || commits.items.length === 0) return "its commits couldn't all be read";
-  if (commits.items.some((c) => c.author !== listed.author || c.verified !== true)) {
-    return "a commit on it isn't its author's own";
-  }
-  if (kind === "app") return null;
+  const foreign = foreignCommits(commits, listed.author);
+  if (foreign) return foreign;
+  if (kind === "app") return isPackagesBranch(listed.headRef) ? packagesMergeMiss(facts) : null;
   const miss = patches ? npmClassMiss(patches) : "its changed files couldn't be read";
   return miss ? `outside Dependabot's npm patch and minor class: ${miss}` : null;
 }

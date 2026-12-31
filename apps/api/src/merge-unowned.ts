@@ -12,8 +12,11 @@ import type {
 import {
   ANDYS_MERGE_REASONS,
   DEPENDABOT_LOGIN,
+  REVIEW_COMMENT_CHARS,
+  REVIEW_MARKERS,
   effectiveMergeMode,
   headChecksState,
+  isPackagesBranch,
   ownerTicketOf,
   ticketKeyFor,
   unownedMergeMiss,
@@ -174,7 +177,7 @@ export async function unownedHold(
   at: { checks: Listing<HeadCheck>; closedKey: string | null },
 ): Promise<{
   outsideBotClass: boolean;
-  dependabotNpm: boolean;
+  npmClass: boolean;
   checks: "checks_failed" | "checks_pending" | null;
 }> {
   const [open, commits] = await Promise.all([
@@ -186,10 +189,20 @@ export async function unownedHold(
   );
   const dependabot = listed?.authorKind === "bot" && listed.author === DEPENDABOT_LOGIN;
   const patches = dependabot ? await host.listChangedPatches(repo, pr.number) : null;
+  // AI-1435: a packages PR's rule also reads its files and what the security review looked at.
+  const packages = listed?.authorKind === "app" && isPackagesBranch(pr.headRef);
+  const files = packages ? await host.listChangedPatches(repo, pr.number) : null;
+  const marker = REVIEW_MARKERS["security-review"] ?? "";
+  const comment = packages
+    ? await host.reviewComment(repo, pr.number, marker, REVIEW_COMMENT_CHARS)
+    : null;
   const miss = unownedMergeMiss(project.key, {
     listed,
     commits,
     patches,
+    files,
+    checks: at.checks,
+    review: { headSha: pr.headSha, comment },
     closedKey: at.closedKey,
   });
   if (miss) {
@@ -207,8 +220,9 @@ export async function unownedHold(
   const state = headChecksState(at.checks);
   return {
     outsideBotClass: miss !== null,
-    // ADR-0561 (AI-1159): in the npm class, so low-risk mode doesn't hold its manifests.
-    dependabotNpm: dependabot && miss === null,
+    // ADR-0561 (AI-1159), ADR-0706 (AI-1435): in the npm class or a packages PR that passed its
+    // own rule, so low-risk mode doesn't hold its manifests and lockfile.
+    npmClass: (dependabot || packages) && miss === null,
     checks: state === "passed" ? null : state === "failed" ? "checks_failed" : "checks_pending",
   };
 }
