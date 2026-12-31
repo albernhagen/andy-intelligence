@@ -28,12 +28,13 @@ import { SECTIONS, type SectionService } from "./sections";
  * sends them as one docs PR on its next pass and logs it with Undo. That PR always waits for
  * Andy's merge (`unownedMergeMiss`, by its branch). Anything else leaves the whole row to Andy,
  * because a docs PR holds every pending change. Undo closes the PR; the fixes stay pending.
+ * AI-1463: opening the PR publishes the text, so text that may be private is never sent.
  */
 
 /** What the rule reads of the inbox row. */
 export type DocFixRow = Pick<
   SectionProposalRow,
-  "sections" | "otherChanges" | "docsPrOpen" | "heldUntil" | "sendFailedAt"
+  "sections" | "otherChanges" | "docsPrOpen" | "heldUntil" | "sendFailedAt" | "privateTextAt"
 >;
 
 /** What Autopilot's log says of a section's fixes: the last one sent, and whether Andy undid any. */
@@ -69,8 +70,9 @@ export function docFixesSent(
 /**
  * The act-or-ask rule for a project's doc fixes. Andy's: a fix on a Product section or on
  * Decisions, any unsent change of his, a chat's or the first fill's (the PR would carry it), a
- * section whose earlier fix he undid, a fix whose send didn't finish, and one whose PR closed
- * without merging (each tried once, never in a loop). Then the limits: Autopilot's day and the docs PRs an hour.
+ * section whose earlier fix he undid, a fix whose send didn't finish, one whose text may be
+ * private (AI-1463), and one whose PR closed without merging (each tried once, never in a loop).
+ * Then the limits: Autopilot's day and the docs PRs an hour.
  */
 export function docFixChoice(row: DocFixRow, ctx: DocFixContext): DocFixChoice {
   const why = askReason(row, ctx);
@@ -101,6 +103,8 @@ function askReason(row: DocFixRow, ctx: DocFixContext): AutopilotAskReason | nul
   if (sent.some((s) => s.last?.undone)) return "undone";
   const failedAt = row.sendFailedAt;
   if (failedAt && sent.some((s) => s.at <= failedAt)) return "doc_fixes_send_failed";
+  const privateAt = row.privateTextAt;
+  if (privateAt && sent.some((s) => s.at <= privateAt)) return "doc_fixes_private_text";
   if (sent.some((s) => s.last && s.at <= s.last.at)) return "doc_fixes_sent_once";
   if (ctx.lastDay >= AUTOPILOT_LIMITS.perDay) return "daily_cap";
   if (row.heldUntil && Date.parse(row.heldUntil) > ctx.now.getTime()) return "docs_pr_cap";
@@ -173,8 +177,9 @@ export class AutopilotDocFixes {
 
   /**
    * Takes the log's slot in one atomic step with the rule, so two passes can't both send, then
-   * opens the PR. A send that fails gives the slot back; `SectionEditService` keeps that it
-   * failed on the project once it began opening a PR, so the same fixes aren't tried again.
+   * opens the PR. A send that fails or is held gives the slot back; `SectionEditService` keeps
+   * on the project that it held them, or that it failed once it began opening a PR, so the same
+   * fixes aren't tried again.
    */
   private async send(projectId: string, row: SectionProposalRow): Promise<AutopilotAction | null> {
     const id = configChangeId();
@@ -202,22 +207,31 @@ export class AutopilotDocFixes {
       return { state: { actions: withAction(current.actions, action) }, result: action };
     });
     if (!reserved) return null;
-    let pr: DocsPullRequest;
+    let pr: DocsPullRequest | null;
     try {
       const chosen = row.sections.map((s) => ({ sectionId: s.id, at: s.at }));
       pr = await this.edits.sendReviewFixes(projectId, chosen, AUTOPILOT_ACTOR);
     } catch (err) {
-      await this.store.update(projectId, (state) => ({
-        // One Andy undid meanwhile stays: Autopilot leaves its sections to him.
-        state: { actions: (state?.actions ?? []).filter((a) => a.id !== id || a.undoneAt) },
-        result: null,
-      }));
+      await this.release(projectId, id);
       log("ERROR", "autopilot couldn't send doc fixes", { projectId, error: String(err) });
+      return null;
+    }
+    if (!pr) {
+      await this.release(projectId, id);
+      log("INFO", "autopilot held doc fixes: the text may be private", { projectId });
       return null;
     }
     const done = await this.logPr(projectId, reserved, pr);
     log("INFO", "autopilot sent doc fixes", { projectId, pr: pr.number, sections: done.sections });
     return done;
+  }
+
+  /** Gives back the log's slot; one Andy undid meanwhile stays, so its sections stay his. */
+  private async release(projectId: string, id: string): Promise<void> {
+    await this.store.update(projectId, (state) => ({
+      state: { actions: (state?.actions ?? []).filter((a) => a.id !== id || a.undoneAt) },
+      result: null,
+    }));
   }
 
   /**

@@ -160,6 +160,8 @@ export const AUTOPILOT_ASK_TEXT: Record<AutopilotAskReason, string> = {
     "Autopilot already sent these fixes once and their docs PR closed without merging, so they wait for you: send or discard them.",
   doc_fixes_send_failed:
     "Autopilot tried to send these fixes and couldn't finish their docs PR, so they wait for you: send or discard them.",
+  doc_fixes_private_text:
+    "A fix may hold a secret, an email address or a link to a site these docs don't link to, so Autopilot sent nothing: read the fixes before you send or discard them.",
   docs_pr_cap:
     "The limit of 5 docs PRs an hour is reached; Autopilot sends the fixes on a pass after it frees.",
   cant_accept:

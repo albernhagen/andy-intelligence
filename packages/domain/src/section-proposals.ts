@@ -24,6 +24,7 @@ export function sectionProposalRow(
     | "docsPullRequest"
     | "docFixesHeldUntil"
     | "docFixSend"
+    | "docFixesPrivateAt"
   >,
 ): SectionProposalRow | null {
   const sections = project.pendingSectionChanges
@@ -39,6 +40,7 @@ export function sectionProposalRow(
     docsPrOpen: project.docsPullRequest !== null,
     heldUntil: project.docFixesHeldUntil,
     sendFailedAt: project.docFixSend?.at ?? null,
+    privateTextAt: project.docFixesPrivateAt,
   };
 }
 

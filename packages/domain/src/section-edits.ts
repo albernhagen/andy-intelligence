@@ -422,13 +422,14 @@ export class SectionEditService {
    * may send, and no docs PR is open; refused otherwise (a change was saved since the choice). A
    * fix whose section changed on the default branch since is dropped and nothing is sent. A send
    * that fails halfway closes what it opened, so no partial PR waits for Andy, and is kept as
-   * failed on the project (`docFixSend`), so the same fixes aren't sent again.
+   * failed on the project (`docFixSend`), so the same fixes aren't sent again. Null: the text may
+   * hold something private, so no PR is opened (AI-1463, `DocFixSends.holdPrivate`).
    */
   async sendReviewFixes(
     projectId: string,
     chosen: readonly Pick<PendingSectionChange, "sectionId" | "at">[],
     actor: EventActor,
-  ): Promise<DocsPullRequest> {
+  ): Promise<DocsPullRequest | null> {
     requireCan(actor, "send_review_fixes", projectId);
     return this.exclusive(projectId, async () => {
       const project = await this.reconcile(projectId, true);
@@ -445,6 +446,7 @@ export class SectionEditService {
         throw new DomainError("not_acceptable", "the pending doc changes are not the ones chosen");
       }
       await this.sends.refuseSpent(project);
+      if (await this.sends.holdPrivate(project)) return null;
       try {
         const sent = await this.sendNow(project, true);
         if (sent.status === "nothing_to_send") throw new Error("no doc fix is pending");

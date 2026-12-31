@@ -87,6 +87,7 @@ export function buildProject(input: NewProject): Project {
     docsPullRequest: null,
     docFixesHeldUntil: null,
     docFixSend: null,
+    docFixesPrivateAt: null,
     firstFill: null,
     planChange: null,
     sectionChat: null,

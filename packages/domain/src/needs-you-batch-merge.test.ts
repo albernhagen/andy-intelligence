@@ -29,6 +29,7 @@ const merged: MergeAllOutcome = {
 };
 
 const heads: Record<string, string> = {};
+const branches: Record<string, string> = {};
 const pins = { "AI-1": "h-AI-1", "AI-2": "h-AI-2", "AI-3": "h-AI-3" };
 
 function setUp(
@@ -37,7 +38,10 @@ function setUp(
 ) {
   const port = {
     waiting: vi.fn(async () => waiting),
-    head: vi.fn(async (m: WaitingMerge) => heads[m.ticketKey] ?? `h-${m.ticketKey}`),
+    head: vi.fn(async (m: WaitingMerge) => ({
+      sha: heads[m.ticketKey] ?? `h-${m.ticketKey}`,
+      branch: branches[m.ticketKey] ?? `${m.ticketKey}/work`,
+    })),
     merge: vi.fn(merge),
   } satisfies MergeAllPort;
   return { port, all: new MergeAll(port) };
@@ -59,6 +63,30 @@ describe("MergeAll.preview", () => {
   it("GivenNotTheOwner_WhenPreviewed_ThenForbidden", async () => {
     const { all } = setUp([pr(1)]);
     await expect(all.preview("agent:r1", null)).rejects.toThrow(/only the owner/);
+  });
+});
+
+describe("MergeAll and Autopilot's docs PRs (AI-1463)", () => {
+  it("GivenADocsPrAutopilotOpened_WhenPreviewedAndRun_ThenItIsLeftOutAndTheRestMerge", async () => {
+    const { all, port } = setUp([pr(1), pr(2), pr(3)]);
+    branches["AI-1"] = "docs/ai-autopilot-20261231-r1";
+    branches["AI-3"] = "docs/ai-20261231-r2";
+    try {
+      const p = await all.preview(OWNER, null);
+      expect(p.rows.map((r) => r.act)).toEqual([false, true, true]);
+      expect(p.rows[0]).toMatchObject({ pin: null, text: expect.stringContaining("Left out") });
+      expect(p.rows[1]!.text).toContain("merges first");
+      // Asked for anyway, with the right head: still not merged.
+      const run = await all.run(OWNER, null, ["AI-1", "AI-2", "AI-3"], "web", pins);
+      expect(port.merge.mock.calls.map(([, m]) => m.prNumber)).toEqual([2, 3]);
+      expect(run.results[0]).toMatchObject({
+        outcome: "skipped",
+        text: expect.stringContaining("Left out") as unknown,
+      });
+    } finally {
+      delete branches["AI-1"];
+      delete branches["AI-3"];
+    }
   });
 });
 
