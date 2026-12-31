@@ -11,6 +11,7 @@ import {
   AUTONOMY_ALWAYS_YOURS,
   AUTONOMY_LEVELS,
   AUTONOMY_TEXT,
+  MERGE_MODE_RISK,
   MERGE_MODE_TEXT,
 } from "@andy/domain";
 import { renderApp } from "@/test/harness";
@@ -329,6 +330,7 @@ describe("project settings page", () => {
     MergeModeChoice.options.forEach((mode, i) => {
       expect(radios[i]!.textContent).toContain(MERGE_MODE_TEXT[mode]);
       expect(radios[i]!.textContent).toContain(YOU_MERGE[i]);
+      expect(radios[i]!.textContent).toContain(`Risk: ${MERGE_MODE_RISK[mode]}`);
     });
     expect(within(group.parentElement!).getByText("← Strictest")).toBeTruthy();
     expect(within(group.parentElement!).getByText("Loosest →")).toBeTruthy();

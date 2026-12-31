@@ -161,6 +161,14 @@ describe("executor publish", () => {
     expect(checkChange([entry(path)], deniedGlobs(profile))).toHaveLength(1);
   });
 
+  it("GivenAnInfraEdit_WhenABuildOrAnyOtherStepChecksIt_ThenOnlyTheBuildPublishesIt", () => {
+    // AI-1453 (ADR-0718): refused outside a build even when CODEOWNERS has no infra/ line.
+    const infra = [entry("infra/main.tf"), entry("apps/api/infra/main.tf")];
+    expect(checkChange(infra, deniedGlobs(profile))).toEqual([]);
+    expect(checkChange(infra, protectedGlobs(profile, ""))).toHaveLength(2);
+    expect(checkChange([entry("template/infra/a.tf")], deniedGlobs(profile))).toHaveLength(1);
+  });
+
   it("GivenCodeThatPrJobsRunWithCredentials_WhenChecked_ThenItIsRefused", () => {
     const paths = [
       "infra/control-plane/main.tf",
@@ -630,7 +638,7 @@ describe("executor publish job", () => {
   });
 
   it("GivenAProtectedPath_WhenPublished_ThenItIsRefusedBeforeAnyTokenOrPush", async () => {
-    const h = harness(["infra/control-plane/main.tf"]);
+    const h = harness([".terraform-version"]);
     await expect(h.run()).rejects.toBeInstanceOf(PublishRefused);
     expect(pushed(h.calls)).toBeUndefined();
     expect(h.requests).toEqual([]);
@@ -648,7 +656,7 @@ describe("executor publish job", () => {
     };
 
     it("GivenAKeptPathTheProfileAllows_WhenPublished_ThenItIsPushedAndThePrListsItForAndy", async () => {
-      const h = harness(["AGENTS.md", "packages/domain/src/gate.ts", "src/a.ts"]);
+      const h = harness(["AGENTS.md", "infra/main.tf", "src/a.ts"]);
       const result = await h.run({ ...baseEnv, CODEOWNERS: ownersFile() });
       expect(result.pullRequest).toBe("https://github.com/albernhagen/andy-intelligence/pull/90");
       expect(pushed(h.calls)).toBeDefined();
@@ -656,14 +664,18 @@ describe("executor publish job", () => {
       const lines = body.split("\n");
       expect(lines[0]).toBe("https://ai.andybernhagen.com/p/ai/t/AI-3");
       expect(lines[2]).toContain("Only Andy merges this PR");
-      expect(lines.slice(3, 5)).toEqual(["> - `AGENTS.md`", "> - `packages/domain/src/gate.ts`"]);
+      expect(lines.slice(3, 5)).toEqual(["> - `AGENTS.md`", "> - `infra/main.tf`"]);
       expect(body).not.toContain("`src/a.ts`");
       expect(body).toContain("Changes kept paths, so only Andy merges it");
       expect(parseReleaseNote(body)).not.toBeNull();
     });
 
     it("GivenAKeptPathTheProfileDenies_WhenPublished_ThenItIsStillRefusedBeforeAnyTokenOrPush", async () => {
-      for (const path of ["platform/executor/profile.json", "infra/main.tf", "CODEOWNERS"]) {
+      for (const path of [
+        "platform/executor/profile.json",
+        "template/infra/main.tf",
+        "CODEOWNERS",
+      ]) {
         const h = harness([path, "AGENTS.md"]);
         await expect(h.run({ ...baseEnv, CODEOWNERS: ownersFile() })).rejects.toBeInstanceOf(
           PublishRefused,

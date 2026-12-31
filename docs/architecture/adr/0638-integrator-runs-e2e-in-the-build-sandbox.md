@@ -1,6 +1,6 @@
 ---
 title: The integrator runs its e2e command with Bash in the build sandbox
-status: proposed (AI-1307; accepted when its PR merges)
+status: proposed (AI-1307; accepted when its PR merges), amended by 0738 (the executor installs a browser first)
 date: 2026-12-28
 amends: 0352 (the integrator), 0224 (unlisted executor steps run read-only)
 ---

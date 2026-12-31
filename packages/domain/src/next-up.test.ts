@@ -485,10 +485,10 @@ describe("readySkip", () => {
   });
 
   it("GivenADeniedPathTicket_WhenTheDryRunLists_ThenItIsSkippedNamingThePath", () => {
-    const t = ticket(1, { touches: ["infra/control-plane/main.tf", "README.md"] });
+    const t = ticket(1, { touches: ["platform/executor/profile.json", "README.md"] });
     const item = nextUp(input({ tickets: [t] })).items[0]!;
     expect(item.status).toBe("skipped");
-    expect(item.reason).toContain("infra/control-plane/main.tf");
+    expect(item.reason).toContain("platform/executor/profile.json");
     expect(item.reason).not.toContain("README.md");
   });
 

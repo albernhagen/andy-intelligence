@@ -217,14 +217,16 @@ describe("fix publish", () => {
       },
     );
 
-    it.each([".github/CODEOWNERS", "platform/executor/profile.json", ".claude/settings.json"])(
-      "GivenThePrChanges %s_WhenAFixEditsIt_ThenTheProfileStillRefusesIt",
-      async (path) => {
-        const h = publishChange({ [path]: "a\n" }, { [path]: "b\n" });
-        await expect(h.run()).rejects.toThrow(`${path}: protected (`);
-        expect(h.pushes).toEqual([]);
-      },
-    );
+    it.each([
+      ".github/CODEOWNERS",
+      "platform/executor/profile.json",
+      ".claude/settings.json",
+      "infra/main.tf",
+    ])("GivenThePrChanges %s_WhenAFixEditsIt_ThenItIsStillRefused", async (path) => {
+      const h = publishChange({ [path]: "a\n" }, { [path]: "b\n" });
+      await expect(h.run()).rejects.toThrow(`${path}: protected (`);
+      expect(h.pushes).toEqual([]);
+    });
 
     it("GivenMainChangedAFileSinceThePrLeftIt_WhenAFixEditsThatFile_ThenItIsRefused", async () => {
       const { root, head } = repo();

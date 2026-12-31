@@ -25,6 +25,7 @@ const ONBOARDING_KEYS: OnboardingStepKey[] = [
   "baseline_pr",
   "repo_settings",
   "deploy_env",
+  "terraform_environments",
   "reusable_workflows",
   "reviewer_token",
   "agent_environment",
@@ -59,6 +60,7 @@ describe("setup steps", () => {
       "baseline_pr",
       "repo_settings",
       "deploy_env",
+      "terraform_environments",
       "reusable_workflows",
       "reviewer_token",
       "agent_environment",
@@ -140,6 +142,14 @@ describe("setup steps", () => {
       blocker: { key: "reviewer_token" },
     });
     expect(canOpen(setupSteps(f).find((s) => s.key === "brief")!)).toBe(false);
+  });
+
+  it("GivenATerraformEnvironmentThatDiffers_WhenRead_ThenItsCardComesFirst", () => {
+    const onboarding = onboardingFixture(
+      { terraform_environments: "not_yet" },
+      { terraform_environments: "andy" },
+    );
+    expect(nextStep({ ...fresh, onboarding })?.key).toBe("terraform_environments");
   });
 
   it("GivenAnApprovedPlan_WhenTheFirstRefineWaitsForAndy_ThenItIsNext", () => {

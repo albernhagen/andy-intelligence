@@ -24,7 +24,7 @@ describe("deniedTouches (AI-1253)", () => {
     expect(
       deniedTouches([
         ".github/CODEOWNERS",
-        "infra/control-plane/main.tf",
+        "template/infra/cloud-run/main.tf",
         "scripts/review-adversarial.mjs",
         ".github/workflows/ci.yml",
         ".github/CODEOWNERS",
@@ -33,7 +33,7 @@ describe("deniedTouches (AI-1253)", () => {
       ]),
     ).toEqual([
       ".github/CODEOWNERS",
-      "infra/control-plane/main.tf",
+      "template/infra/cloud-run/main.tf",
       "platform/executor/profile.json",
     ]);
   });
@@ -52,6 +52,12 @@ describe("deniedTouches (AI-1253)", () => {
     expect(deniedTouches(paths)).toEqual([]);
     const kept = KEPT_PATHS.map(globToRegExp);
     expect(paths.filter((p) => !kept.some((re) => re.test(p)))).toEqual([]);
+  });
+
+  it("GivenTerraformInAnyFolderButTheTemplates_WhenChecked_ThenABuildMayEditIt", () => {
+    // AI-1453 (ADR-0718): on purpose; every one stays a kept path, so Andy merges it.
+    expect(deniedTouches(["infra/control-plane/main.tf", "apps/api/infra/main.tf"])).toEqual([]);
+    expect(deniedTouches(["infra/.terraform-version"])).toEqual(["infra/.terraform-version"]);
   });
 
   it("GivenOwnerMergeAndProtectedFilesABuildMayEdit_WhenChecked_ThenNoneComeBack", () => {

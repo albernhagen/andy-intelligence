@@ -5,7 +5,7 @@
 import { lstatSync, readFileSync, realpathSync, unlinkSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { globToRegExp } from "./executor-globs.mjs";
-import { BUILD_ONLY_GLOBS, codeownersPatterns } from "./executor-profile.mjs";
+import { BUILD_ONLY_GLOBS, FIX_DENIED_GLOBS, codeownersPatterns } from "./executor-profile.mjs";
 
 export { globToRegExp };
 
@@ -108,13 +108,13 @@ export function checkChange(entries, globs) {
 }
 
 /**
- * Reasons a fix's change can't be pushed (AI-1471, ADR-0731). The profile's own denies hold for
- * every file. A file only a build may change, or that CODEOWNERS lists, is refused unless the PR
+ * Reasons a fix's change can't be pushed (AI-1471, ADR-0731). The profile's own denies and
+ * FIX_DENIED_GLOBS hold for every file. A file only a build may change, or that CODEOWNERS lists, is refused unless the PR
  * already changes that same file (`prFiles`, a Set of paths), so a fix never adds an owner-merge
  * file to a PR.
  */
 export function fixRefusals({ entries, profile, codeowners, prFiles }) {
-  const denied = deniedGlobs(profile);
+  const denied = [...deniedGlobs(profile), ...FIX_DENIED_GLOBS];
   const ownerOnly = protectedGlobs(profile, codeowners)
     .filter((g) => !denied.includes(g))
     .map((g) => [g, globToRegExp(g)]);

@@ -96,7 +96,7 @@ describe("BuildDispatcher kept and denied paths (AI-1253)", () => {
 
   it("GivenAndyPickedTheAgent_WhenATicketTouchesADeniedPath_ThenItBuilds", async () => {
     const denied = await inReady("Denied", {
-      touches: ["infra/control-plane/main.tf"],
+      touches: ["platform/executor/profile.json"],
       overrides: { assignee: "agent" },
     });
     expect((await dispatcher.next(projectId))?.ticketId).toBe(denied.id);

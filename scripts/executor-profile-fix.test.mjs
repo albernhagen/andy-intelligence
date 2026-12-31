@@ -38,6 +38,13 @@ describe("a fix's own PR files (AI-1471, ADR-0731)", () => {
     expect(deny).toContain("Edit(//**/platform/executor/**)");
   });
 
+  it("GivenThePrChangesTerraform_WhenAFixIsBuilt_ThenItStaysDenied", () => {
+    // AI-1453 (ADR-0718): only a build changes infra/.
+    const deny = denies("fix", ["infra/main.tf"]);
+    expect(deny).toContain("Edit(//**/infra/**)");
+    expect(deny).toContain("Edit(//work/proj/infra/**)");
+  });
+
   it("GivenPrFiles_WhenAnyOtherStepIsBuilt_ThenNothingIsLeftOut", () => {
     const files = ["AGENTS.md", "platform/actions/e2e/action.yml", ".github/dependabot.yml"];
     for (const step of ["build", "sync", "improve"])

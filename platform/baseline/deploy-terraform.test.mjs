@@ -6,6 +6,7 @@ import {
   riskyChanges,
   setTfvars,
   TERRAFORM_STEPS,
+  terraformErrors,
   tfvarsValues,
 } from "./deploy-terraform.mjs";
 import { DEPLOY_STEPS, runSteps } from "./deploy.mjs";
@@ -352,7 +353,7 @@ describe("the Terraform steps", () => {
     const w = world({ files: ready(), projects: active, planStatus: 0 });
     expect(await runSteps(TERRAFORM_STEPS, { root: ROOT, choices: CHOICES }, w.io)).toBe(0);
     expect(w.calls).toContain(
-      `${INFRA}: terraform init -input=false -reconfigure -backend-config=bucket=widgets-prod-tfstate`,
+      `${INFRA}: terraform init -input=false -no-color -reconfigure -backend-config=bucket=widgets-prod-tfstate`,
     );
   });
 
@@ -422,7 +423,7 @@ describe("the Terraform steps", () => {
     // alert_email is sensitive in the plan, so it and the region are shown before Andy approves.
     expect(w.text()).toContain('Inputs: region = "europe-west1", alert_email = "ops@widgets.test"');
     expect(w.calls).toContain(
-      `${INFRA}: terraform init -input=false -reconfigure -backend-config=bucket=widgets-prod-tfstate`,
+      `${INFRA}: terraform init -input=false -no-color -reconfigure -backend-config=bucket=widgets-prod-tfstate`,
     );
     expect(w.calls).toContain(`${INFRA}: terraform apply -input=false -no-color ${PLAN_FILE}`);
     // Apply prints as it runs, not after minutes of silence.
@@ -440,5 +441,58 @@ describe("the Terraform steps", () => {
       expect(w.text()).toContain(said);
       expect(w.calls.some((c) => c.includes("terraform apply"))).toBe(false);
     }
+  });
+});
+
+describe("terraformErrors", () => {
+  const error = (name, message) =>
+    `\nError: ${message}\nDetails:\n[\n  { "reason": "x" }\n]\n, accessNotConfigured\n\n  with ${name},\n  on main.tf line 57, in resource "x" "y":\n  57: resource "x" "y" {\n`;
+
+  it("GivenSeveralErrors_WhenShown_ThenEachNamesItsResourceAndMessageAndSaysToWaitForTheApi", () => {
+    const stderr = error("module.prod.a", "IAM API off") + error("module.prod.b[0]", "also off");
+    expect(terraformErrors({ stderr, stdout: "" }).split("\n  ")).toEqual([
+      "module.prod.a: IAM API off (main.tf line 57)",
+      "module.prod.b[0]: also off (main.tf line 57)",
+      expect.stringContaining("wait 2 minutes, then run deploy again"),
+    ]);
+  });
+
+  it("GivenABoxedErrorWithNoResource_WhenShown_ThenTheMessageOnly", () => {
+    expect(terraformErrors({ stderr: "╷\n│ Error: No configuration files\n│\n╵\n" })).toBe(
+      "No configuration files",
+    );
+  });
+
+  it("GivenAFailedValidation_WhenShown_ThenTheVariableFileAndReasonToo", () => {
+    const stderr = [
+      "╷",
+      "│ Error: Invalid value for variable",
+      "│ ",
+      '│   on main.tf line 58, in module "prod":',
+      "│   58:   runtime_project_roles = var.runtime_project_roles",
+      "│     ├────────────────",
+      "│     │ var.runtime_project_roles is list of string with 1 element",
+      "│ ",
+      "│ Basic roles such as roles/editor are refused.",
+      "│ ",
+      "│ This was checked by the validation rule at variables.tf:70,3-13.",
+      "╵",
+    ].join("\n");
+    expect(terraformErrors({ stderr })).toBe(
+      "Invalid value for variable (main.tf line 58) Basic roles such as roles/editor are refused. This was checked by the validation rule at variables.tf:70,3-13.",
+    );
+  });
+
+  it("GivenManyErrors_WhenShown_ThenTenAndACount", () => {
+    const stderr = Array.from({ length: 12 }, (_, i) => `\nError: e${i}\n`).join("");
+    const shown = terraformErrors({ stderr }).split("\n  ");
+    expect(shown).toHaveLength(11);
+    expect(shown.at(-1)).toBe("and 2 more");
+  });
+
+  it("GivenNoErrorBlock_WhenShown_ThenTheLastLines", () => {
+    expect(terraformErrors({ stderr: "", stdout: "1\n2\n3\n4\n5\n6" })).toBe(
+      "2\n  3\n  4\n  5\n  6",
+    );
   });
 });

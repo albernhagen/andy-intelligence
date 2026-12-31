@@ -137,6 +137,9 @@ export const KEPT_PATH_STEPS = new Set(["build", "improve"]);
  */
 export const BUILD_ONLY_GLOBS = ["**/.github/**", "**/platform/actions/**", "**/infra/**"];
 
+/** Build-only paths a fix may not edit even when its PR changes them: Terraform (ADR-0718). */
+export const FIX_DENIED_GLOBS = ["**/infra/**"];
+
 /**
  * A lowercase DNS host name: labels of letters, digits and inner hyphens, at least one dot, and a
  * last label that starts with a letter, so no IP address (a metadata endpoint) gets through.
@@ -545,9 +548,9 @@ function stepRulesFor(profile, step, { verifyHost, previewHost }) {
  */
 function withBuildOnlyDenies(settings, step, liftable) {
   if (!WRITE_STEPS.has(step) || step === "build") return settings;
-  const denies = BUILD_ONLY_GLOBS.map((glob) => `//${glob}`)
-    .filter((path) => !liftable([path]))
-    .map((path) => `Edit(${path})`);
+  const denies = BUILD_ONLY_GLOBS.filter(
+    (glob) => FIX_DENIED_GLOBS.includes(glob) || !liftable([`//${glob}`]),
+  ).map((glob) => `Edit(//${glob})`);
   settings.permissions.deny = [...(settings.permissions.deny ?? []), ...denies];
   return settings;
 }

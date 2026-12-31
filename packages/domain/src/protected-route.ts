@@ -11,7 +11,7 @@ import { effectiveOverrides } from "./overrides";
 export const BUILD_DENIED_GLOBS: readonly string[] = [
   "**/CODEOWNERS",
   "**/platform/executor/**",
-  "**/infra/**",
+  "**/template/infra/**",
   "**/.terraform-version",
   "**/.mcp.json",
   "**/.claude/**",

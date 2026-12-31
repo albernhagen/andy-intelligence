@@ -381,6 +381,15 @@ describe("the plan environment on an infra/ PR", () => {
     expect(plan({ range: moved, approvals: [] }).approved).toBe(false);
   });
 
+  it("GivenAnInfraFolderDeeperInTheRepo_WhenDecided_ThenItNeedsTheApproval", () => {
+    for (const path of ["apps/x/infra/main.tf", "apps/infra/a.ts", "template/infra/x/main.tf"]) {
+      expect(plan({ range: range([path]), approvals: [] }).approved, path).toBe(false);
+      expect(plan({ range: range([path]), approvals: [andys()] }).approved, path).toBe(true);
+    }
+    const moved = range(["docs/main.tf", "apps/x/infra/main.tf"]);
+    expect(plan({ range: moved, approvals: [] }).approved).toBe(false);
+  });
+
   it("GivenAProtectedPathToo_WhenDecided_ThenAnApprovalDoesNotHelp", () => {
     const paths = range(["infra/x.tf", ".github/workflows/terraform-plan.yml"]);
     expect(plan({ range: paths, approvals: [andys()] }).approved).toBe(false);
@@ -395,7 +404,9 @@ describe("the plan environment on an infra/ PR", () => {
     for (const environment of ["agent", "review", "preview-check", "preview"]) {
       expect(plan({ environment }).approved).toBe(true);
     }
-    expect(plan({ range: range(["apps/infra/a.ts", "infra.md"]) }).approved).toBe(true);
+    expect(plan({ range: range(["apps/infrared/a.ts", "infra.md", "docs/infra"]) }).approved).toBe(
+      true,
+    );
   });
 
   it("GivenARunFromMain_WhenDecided_ThenApprovedAsBefore", () => {

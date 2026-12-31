@@ -52,6 +52,7 @@ function host(closes = true) {
       ],
     })),
     checkLog: vi.fn(async () => "lots of output\nError: test x failed"),
+    checkAnnotations: vi.fn(async () => null),
     closeProposal: vi.fn(async () => closes),
   };
 }

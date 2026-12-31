@@ -38,6 +38,7 @@ const ORDER: readonly SetupStepKey[] = [
   "baseline_pr",
   "repo_settings",
   "deploy_env",
+  "terraform_environments",
   "reusable_workflows",
   "reviewer_token",
   "agent_environment",
@@ -54,6 +55,7 @@ const HAND_STEPS: ReadonlySet<SetupStepKey> = new Set<SetupStepKey>([
   "baseline_pr",
   "repo_settings",
   "deploy_env",
+  "terraform_environments",
   "reusable_workflows",
   "reviewer_token",
   "agent_environment",
@@ -105,12 +107,21 @@ function ownerOf(key: SetupStepKey, f: SetupFacts): OnboardingOwner {
  */
 const GATED: ReadonlySet<SetupStepKey> = new Set<SetupStepKey>(["brief", "plan", "builds_on"]);
 
-/** Andy's first step not done, and the earlier system step it waits on (null: none). */
+/** The steps after it go on without it (AI-1483: a Terraform environment not created yet). */
+const canWait = (k: SetupStepKey, f: SetupFacts) =>
+  !isProduct(k) && onboardingStep(f, k).canWait === true;
+
+/**
+ * Andy's first step not done, and the earlier system step it waits on (null: none). A step that
+ * can wait is next only once his others are done, and never holds one.
+ */
 function andyNext(f: SetupFacts, done: Record<SetupStepKey, boolean>) {
-  const next = ORDER.find((k) => !done[k] && ownerOf(k, f) === "andy") ?? null;
+  const mine = ORDER.filter((k) => !done[k] && ownerOf(k, f) === "andy");
+  const next = mine.find((k) => !canWait(k, f)) ?? mine[0] ?? null;
   if (!next || !GATED.has(next)) return { next, blocker: null };
   const before = ORDER.slice(0, ORDER.indexOf(next));
-  const blocker = before.find((k) => !done[k] && ownerOf(k, f) === "system") ?? null;
+  const blocker =
+    before.find((k) => !done[k] && ownerOf(k, f) === "system" && !canWait(k, f)) ?? null;
   return { next, blocker };
 }
 

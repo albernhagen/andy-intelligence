@@ -7,6 +7,7 @@ import {
 } from "@andy/contracts";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { MERGE_MODE_RISK, MERGE_MODE_TEXT } from "@andy/domain";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../app";
 import { parseAllowList, type TokenVerifier } from "../auth";
@@ -127,6 +128,8 @@ describe("get_project_settings", () => {
       dailyQuestionCap: 7,
       mergeMode: "low-risk",
       suggestedMergeMode: null,
+      mergeModeText: MERGE_MODE_TEXT["low-risk"],
+      mergeModeRisk: MERGE_MODE_RISK["low-risk"],
       runsAtOnce: 3,
       parallelBuilds: false,
       epicRunsAtOnce: 3,
@@ -549,6 +552,11 @@ describe("set_setting mergeMode and the settings route", () => {
 
     // ADR-0134: nothing merges until a mode is saved; ADR-0124's mapping is only suggested.
     expect(ops).toMatchObject({ mergeMode: null, suggestedMergeMode: "all-clean" });
+    // AI-1466: which PRs merge without Andy and the risk that accepts, for the mode in force.
+    expect(ops).toMatchObject({
+      mergeModeText: expect.stringContaining("You read every PR first"),
+      mergeModeRisk: expect.stringContaining("GitHub sign-in"),
+    });
     expect(ai).toMatchObject({ mergeMode: null, suggestedMergeMode: "all-clean" });
     expect(ops).not.toHaveProperty("autoMerge");
   });

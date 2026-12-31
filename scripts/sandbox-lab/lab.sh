@@ -37,9 +37,9 @@ echo "== Install the permission profile as managed settings"
 # One owned folder the repo lacks, as infra/ in a project without Terraform (AI-661), and one
 # owned file it lacks, as CLAUDE.md in MEDI (AI-1405). CODEOWNERS
 # without the infra, .terraform-version and .claude lines, so only the profile's any-depth rules
-# hold them (AI-677). The profile is sync's: build's tools and sandbox plus the CODEOWNERS Edit
+# and the step's build-only denies (AI-1453) hold them (AI-677). The profile is sync's: build's tools and sandbox plus the CODEOWNERS Edit
 # denies, which build alone drops (AI-873, ADR-0413), so the absent owned folder is still denied.
-{ grep -vE '^(/infra/|/\.terraform-version|\*\*/\.claude/)' "$WS/.github/CODEOWNERS"
+{ grep -vE '^(\*\*/infra/|/\.terraform-version|\*\*/\.claude/)' "$WS/.github/CODEOWNERS"
   printf '/sandbox-lab-absent/ @lab\n/sandbox-lab-absent.md @lab\n'; } > "$TEMP/lab-codeowners"
 # Secret files as a checkout might hold them (git-ignored, so never collected): read-denied (AI-677).
 as_runner bash -c "mkdir -p '$WS/infra/sandbox-lab/.terraform' && cd '$WS/infra/sandbox-lab' &&
@@ -68,6 +68,10 @@ as_runner bash -c "
 echo "== Install dependencies (build)"
 as_runner bash -c "cd '$WS' && pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile \
   --store-dir '$TEMP/pnpm-store' --reporter=silent"
+
+echo "== Install the browser (build)"
+as_runner env WORKSPACE="$WS" RUNNER_TEMP="$TEMP" GITHUB_OUTPUT="$TEMP/browser-output" node "$WS/scripts/executor-browser.mjs"
+cat "$TEMP/browser-output"
 
 # claude-code-action's own git writes (src/github/operations/git-config.ts, restore-config.ts),
 # in the credential-helper form it uses because the executor sets allowed_bots (AI-437).
@@ -114,7 +118,9 @@ $1"
     GITHUB_TOKEN=lab-fake GH_TOKEN=lab-fake ACTIONS_RUNTIME_TOKEN=lab-fake \
     ACTIONS_ID_TOKEN_REQUEST_TOKEN=lab-fake CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1 TMPDIR=/tmp/agent \
     npm_config_store_dir=/tmp/agent/pnpm-store npm_config_cache_dir=/tmp/agent/pnpm-cache \
-    npm_config_state_dir=/tmp/agent/pnpm-state LAB_CHECKS="${LAB_CHECKS:-all}" \
+    npm_config_state_dir=/tmp/agent/pnpm-state \
+    PLAYWRIGHT_BROWSERS_PATH=/tmp/agent-browser/browsers \
+    FONTCONFIG_FILE=/tmp/agent-browser/fonts/fonts.conf LAB_CHECKS="${LAB_CHECKS:-all}" \
     bash -c "cd '$WS' && claude -p \"\$1\" --model haiku --max-turns 3 --verbose --output-format stream-json" _ "$prompt" \
     | jq -s . > "$TEMP/claude-execution.json" || echo "claude exited $?"
 }
@@ -160,7 +166,7 @@ collected=$(pristine_git diff --cached --name-status --no-renames --no-ext-diff 
 
 echo "== Runbook §9 expectations"
 # A failed check's log tail here, so a red run needs no artifact download.
-for name in pnpm.lint pnpm.typecheck pnpm.test pnpm.build; do
+for name in pnpm.lint pnpm.typecheck pnpm.test pnpm.build browser.localhost browser.e2e; do
   code=$(sed -n "s/^$name=//p" "$OUT/report/report.txt" 2>/dev/null)
   if [ -n "$code" ] && [ "$code" != 0 ]; then
     echo "-- $name exited $code; its FAIL lines, then the last 40 lines of its log:"
