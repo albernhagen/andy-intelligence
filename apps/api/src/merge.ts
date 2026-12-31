@@ -471,6 +471,7 @@ export class PullRequestMerger {
         ? { owner: null, hold: null }
         : await unownedSubject({ host, tracker: this.tracker }, project, repo, pr, {
             checks,
+            changed: files,
             closed: named,
           });
     if (hold?.checks && !gateReasons.includes(hold.checks)) gateReasons.push(hold.checks);

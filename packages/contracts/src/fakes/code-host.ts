@@ -205,6 +205,8 @@ export class InMemoryCodeHost implements CodeHost {
   listWaitingRuns: CodeHost["listWaitingRuns"] = (...a) => this.runGate.list(...a);
   listRunGateEnvironments: CodeHost["listRunGateEnvironments"] = (...a) =>
     this.runGate.environments(...a);
+  /** AI-1451: answers set in `runGate.approvals`. */
+  listRunApprovals: CodeHost["listRunApprovals"] = (...a) => this.runGate.listApprovals(...a);
 
   async cancelWorkflowRun(fullName: string, runId: string): Promise<void> {
     const run = await this.getWorkflowRun(fullName, runId);

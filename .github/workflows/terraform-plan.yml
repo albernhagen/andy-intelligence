@@ -22,19 +22,44 @@ permissions:
   contents: read
   id-token: write
 
+# A new commit ends the older one's run, which would otherwise wait for Andy for up to 30 days.
+concurrency:
+  group: terraform-plan-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
+  # AI-1451 (ADR-0720): a plan runs the PR's own providers and modules, so a PR's run waits here
+  # until Andy approves it. No secrets and no cloud sign-in. The control plane's secrets check
+  # reads the approval itself, so a run that skips this job gets nothing.
+  plan-approval:
+    # The same PRs as `plan`. Runs from main never wait.
+    if: >-
+      github.event_name == 'pull_request' && vars.GCP_WIF_PROVIDER != '' &&
+      github.actor != 'dependabot[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: plan-approval # waits here for Andy
+    permissions: {}
+    steps:
+      - run: echo "Approved. The secrets check decides next."
+
   plan:
+    needs: plan-approval
     runs-on: ubuntu-latest
     # Never run for fork PRs, and skip until infra variables exist. Skip Dependabot's PRs too:
     # they can't read Actions secrets, so the job could only fail at "Check variable secrets", and
     # giving Dependabot the plan's secrets and GCP sign-in would widen threat-model risk R1. A
     # provider bump is planned by Andy locally after merge.
+    # !cancelled(): from main `plan-approval` is skipped, which must not skip the plan too.
     if: >-
-      vars.GCP_WIF_PROVIDER != '' && github.actor != 'dependabot[bot]' &&
+      !cancelled() && vars.GCP_WIF_PROVIDER != '' && github.actor != 'dependabot[bot]' &&
       (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' ||
-       github.event.pull_request.head.repo.full_name == github.repository)
+       (github.event.pull_request.head.repo.full_name == github.repository &&
+        needs.plan-approval.result == 'success'))
     # AI-1280: the plan identity and the variable secrets live in the `plan` environment, which
-    # the control plane's secrets check opens only to main and to PRs that change no workflow.
+    # the control plane's secrets check opens only to main and to PRs that change no workflow; a
+    # PR that changes infra/ also needs Andy's approval of this very run (AI-1451).
     environment: plan
     outputs:
       summary: ${{ steps.plan.outputs.summary }}

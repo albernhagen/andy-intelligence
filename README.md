@@ -51,7 +51,7 @@ pnpm ready       # all of the above checks in one run, as CI's `check` (`--body 
 pnpm format      # prettier --write
 pnpm context:check   # agent-loaded docs within their size budgets (ADR-0046)
 pnpm claude-token    # this repo's Claude token: environments, App rule, repo secret removal; --rotate (AI-1282)
-pnpm plan-env        # this repo's plan environment: TF_VAR_* secrets, App rule, repo copies removed, infra/bootstrap apply (AI-1280)
+pnpm plan-env        # this repo's plan environments: plan-approval (you approve an infra PR's plan), TF_VAR_* secrets, App rule, repo copies removed, infra/bootstrap apply (AI-1280)
 pnpm apply-env       # once: GitHub applies infra/control-plane and infra/billing from main (environments, TFVARS secrets, bootstrap apply, billing grants; AI-1360)
 pnpm adr             # ADR index, from each ADR's frontmatter
 pnpm features        # features table

@@ -1,5 +1,8 @@
 // AI-1280: the plan environment script against a fake GitHub that keeps state between calls.
 import { Buffer } from "node:buffer";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { APP_SLUG } from "./claude-token.mjs";
 import { PLAN_SECRETS, parseArgs, setUp, tfvarsValues } from "./plan-environment.mjs";
@@ -10,8 +13,24 @@ const b64 = (s) => Buffer.from(s).toString("base64");
 const NAMED = "jobs:\n  plan:\n    environment: plan\n    steps: []\n";
 const VALUES = { allowed_emails: '["a@example.com"]', alert_email: "a@example.com" };
 
+/** An environment as GitHub answers it, from the settings a PUT sent. */
+const stored = ({ reviewers, prevent_self_review, deployment_branch_policy }) => ({
+  deployment_branch_policy,
+  protection_rules: [
+    {
+      type: "required_reviewers",
+      prevent_self_review,
+      reviewers: reviewers.map(({ type, id }) => ({ type, reviewer: { id } })),
+    },
+  ],
+});
+
 function github(over = {}) {
   const s = {
+    me: { id: 7, login: "O" },
+    approval: null, // plan-approval, as GitHub answers it
+    approvalSecrets: 0,
+    keeps: {}, // what GitHub stores instead of what was sent
     env: null, // { secrets: Set, ruled }
     repoSecrets: new Set(["TF_VAR_ALLOWED_EMAILS", "TF_VAR_ALERT_EMAIL"]),
     agentSecrets: new Set(),
@@ -25,6 +44,12 @@ function github(over = {}) {
     const p = path.replace(`repos/${REPO}`, "");
     if (method !== "GET") s.writes.push(`${method} ${p}`);
     let m;
+    if (p === "user") return ok(s.me);
+    if (p === "/environments/plan-approval") {
+      if (method === "PUT") s.approval = { ...stored(body), ...s.keeps };
+      return s.approval ? ok(s.approval) : none;
+    }
+    if (p === "/environments/plan-approval/secrets") return ok({ total_count: s.approvalSecrets });
     if (p === "") return ok({ default_branch: "main" });
     if (p.startsWith("/contents/.github/workflows/terraform-plan.yml"))
       return s.workflow === null ? none : ok({ content: b64(s.workflow) });
@@ -125,6 +150,140 @@ describe("plan environment setup", () => {
     expect(setUp({ api: g.api, io: g.io, repo: REPO, values: VALUES }).code).toBe(0);
     expect(g.s.agentSecrets.has("ANTHROPIC_API_KEY")).toBe(true);
     expect(g.s.repoSecrets.size).toBe(0);
+  });
+});
+
+// AI-1451: where a PR's plan run waits for Andy.
+describe("plan-approval environment", () => {
+  const go = (g) => setUp({ api: g.api, io: g.io, repo: REPO, values: VALUES });
+  const approvalWrites = (g) => g.s.writes.filter((w) => w.endsWith("plan-approval"));
+
+  it("GivenNoEnvironment_WhenRun_ThenTheOwnerIsItsOnlyReviewerAndASecondRunWritesNothing", () => {
+    const g = github();
+    expect(go(g).code).toBe(0);
+    expect(g.s.approval).toEqual(
+      stored({
+        reviewers: [{ type: "User", id: 7 }],
+        prevent_self_review: false,
+        deployment_branch_policy: null,
+      }),
+    );
+    // No secret is ever written to it.
+    expect(g.s.writes.filter((w) => w.startsWith("secret plan-approval"))).toEqual([]);
+    go(g);
+    expect(approvalWrites(g)).toHaveLength(1);
+  });
+
+  it("GivenOneGitHubMadeWithNoRule_WhenRun_ThenTheReviewerIsSet", () => {
+    const g = github({ approval: { protection_rules: [], deployment_branch_policy: null } });
+    go(g);
+    expect(g.s.approval.protection_rules[0].reviewers).toEqual([
+      { type: "User", reviewer: { id: 7 } },
+    ]);
+  });
+
+  it("GivenGitHubStoredSomethingElse_WhenReadBack_ThenItThrowsBeforeAnythingElse", () => {
+    const rule = (over) => ({
+      type: "required_reviewers",
+      prevent_self_review: false,
+      reviewers: [{ type: "User", reviewer: { id: 7 } }],
+      ...over,
+    });
+    const reviewer = (id, type = "User") => ({ type, reviewer: { id } });
+    const cases = [
+      { keeps: { protection_rules: [] } },
+      { keeps: { protection_rules: [rule({ reviewers: [reviewer(8)] })] } },
+      { keeps: { protection_rules: [rule({ reviewers: [reviewer(7), reviewer(8)] })] } },
+      { keeps: { protection_rules: [rule({ reviewers: [reviewer(7, "Team")] })] } },
+      { keeps: { protection_rules: [rule({ prevent_self_review: true })] } },
+      { keeps: { protection_rules: [rule(), { type: "wait_timer", wait_timer: 5 }] } },
+      { keeps: { deployment_branch_policy: { custom_branch_policies: true } } },
+      { approvalSecrets: 1 },
+    ];
+    for (const over of cases) {
+      const g = github(over);
+      expect(() => go(g), JSON.stringify(over)).toThrow(/plan-approval isn't right/);
+      expect(g.s.writes).toEqual(["PUT /environments/plan-approval"]);
+    }
+  });
+
+  it("GivenGhSignedInAsSomeoneElse_WhenRun_ThenNothingIsWritten", () => {
+    const g = github({ me: { id: 8, login: "someone" } });
+    expect(() => go(g)).toThrow(/sign in as o/);
+    expect(g.s.writes).toEqual([]);
+  });
+});
+
+// AI-1451: the workflow's side, as its file's shape.
+describe("terraform-plan.yml", () => {
+  const text = readFileSync(
+    join(dirname(fileURLToPath(import.meta.url)), "../.github/workflows/terraform-plan.yml"),
+    "utf8",
+  );
+  const code = text
+    .split("\n")
+    .filter((l) => !/^\s*#/.test(l))
+    .join("\n");
+  const job = (name) =>
+    code.split(/^ {2}(?=[\w-]+:$)/m).find((part) => part.startsWith(`${name}:`)) ?? "";
+  const condition = (name) =>
+    /^ {4}if: >-\n((?: {6}.*\n)+)/m.exec(job(name))[1].replace(/\s+/g, " ").trim();
+  /** A job's `if`, run as JavaScript: GitHub's operators and these contexts read the same. */
+  const runs = (name, { event, fork = false, actor = "o", approval = "skipped" }) =>
+    new Function(
+      "github",
+      "vars",
+      "needs",
+      "cancelled",
+      `return ${condition(name).replaceAll("needs.plan-approval", 'needs["plan-approval"]')}`,
+    )(
+      {
+        event_name: event,
+        actor,
+        repository: REPO,
+        event: {
+          pull_request: {
+            head: { repo: { full_name: event === "pull_request" && !fork ? REPO : "" } },
+          },
+        },
+      },
+      { GCP_WIF_PROVIDER: "x" },
+      { "plan-approval": { result: approval } },
+      () => false,
+    );
+
+  it("GivenAPr_WhenItsRunStarts_ThenThePlanStartsOnlyAfterTheApproval", () => {
+    const pr = { event: "pull_request" };
+    expect(runs("plan-approval", pr)).toBe(true);
+    for (const approval of ["skipped", "failure", "cancelled"])
+      expect(runs("plan", { ...pr, approval })).toBe(false);
+    expect(runs("plan", { ...pr, approval: "success" })).toBe(true);
+  });
+
+  it("GivenARunFromMain_WhenItStarts_ThenItWaitsForNoApproval", () => {
+    // `schedule` is the weekly security review calling this workflow.
+    for (const event of ["workflow_dispatch", "schedule"]) {
+      expect(runs("plan-approval", { event })).toBe(false);
+      expect(runs("plan", { event })).toBe(true);
+    }
+  });
+
+  it("GivenAForkOrDependabotPr_WhenItsRunStarts_ThenAndyIsNotAskedAndNothingIsPlanned", () => {
+    for (const over of [{ fork: true }, { actor: "dependabot[bot]" }]) {
+      const pr = { event: "pull_request", ...over };
+      expect(runs("plan-approval", pr)).toBe(false);
+      expect(runs("plan", { ...pr, approval: "skipped" })).toBe(false);
+    }
+  });
+
+  it("GivenTheApprovalJob_WhenRead_ThenItHoldsNoSecretAndNoPermission", () => {
+    expect(job("plan-approval")).toMatch(/^ {4}environment: plan-approval\b/m);
+    expect(job("plan-approval")).toMatch(/^ {4}permissions: \{\}$/m);
+    expect(job("plan-approval")).not.toMatch(/secrets\.|uses:/);
+    expect(job("plan")).toMatch(/^ {4}environment: plan$/m);
+    expect(job("plan")).toMatch(/^ {4}needs: plan-approval$/m);
+    // The merge check knows both checks by their job names (`PLAN_CHECKS` in packages/domain).
+    expect(code).not.toMatch(/^ {4}name:/m);
   });
 });
 
