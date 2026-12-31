@@ -24,7 +24,7 @@ export const BOOTSTRAP_APIS = [
 /** Old state versions the bucket keeps (state holds the alert email and IDs; R-AI-109). */
 export const KEEP_VERSIONS = 10;
 /** The lifecycle rule file for the state bucket, written for one command, then deleted. */
-const LIFECYCLE_FILE = ".andy/state-bucket-lifecycle.json";
+export const LIFECYCLE_FILE = ".andy/state-bucket-lifecycle.json";
 /** Most choices listed at a prompt; anything else can be typed. */
 const LIST_LIMIT = 50;
 
