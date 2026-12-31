@@ -50,6 +50,7 @@ function finishedEvalRun(id: string) {
         runId: null,
         projectId: null,
         model: "fable",
+        modelVersion: null,
         effort: null,
         costUsd: 1.5,
         turns: 12,

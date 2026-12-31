@@ -194,6 +194,7 @@ const finished: TaskEvalCaseResult = {
   runId: "r",
   projectId: "ai",
   model: "opus",
+  modelVersion: null,
   effort: "high",
   costUsd: 0.456,
   turns: 150,
@@ -212,6 +213,12 @@ describe("caseFacts", () => {
   it("GivenAFinishedCase_ThenOneLineOfItsNumbers", () => {
     expect(caseFacts(finished)).toBe(
       "opus, high effort · 150 turns · ~$0.46 at API prices · hit its turn or time limit",
+    );
+  });
+
+  it("GivenACaseWithItsTaskVersion_ThenTheExactVersionReplacesTheFamilyName (AI-1422)", () => {
+    expect(caseFacts({ ...finished, modelVersion: "claude-opus-9-1", capped: false })).toBe(
+      "claude-opus-9-1, high effort · 150 turns · ~$0.46 at API prices",
     );
   });
 
