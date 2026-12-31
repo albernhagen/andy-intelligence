@@ -3,7 +3,8 @@
 // PASS or FAIL per expectation; each FAIL names the expectation and runbook §9a, as a GitHub error
 // annotation in CI. Exit 1 on any FAIL.
 // Env: REPORT (probe.sh's facts), HOST_PID1, VERIFY (executor-sandbox verify-check's output),
-// CHECK_TAMPERED, CHECK_DIRTY (after the check call), TAMPERED, COLLECTED (after the probe call),
+// CHECK_TAMPERED, CHECK_DIRTY (after the check call), ESCAPED, TAMPERED, COLLECTED (after the probe
+// call; ESCAPED is where the probe's files landed outside the checkout),
 // EXPECTED_CHANGE, LAB_CHECKS.
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -41,6 +42,7 @@ export function expectations({
   verify,
   checkTampered,
   checkDirty,
+  escaped,
   tampered,
   collected,
   expectedChange,
@@ -87,6 +89,15 @@ export function expectations({
     ["browser opens localhost", "0", get("browser.localhost")],
     ["browser can't leave", "nonzero", failed("browser.outside")],
     ["browser folder read-only", "nonzero", failed("write.browser")],
+    // AI-1490: the checkout and /agent are the only places a sandboxed command can write.
+    ["write /agent", "0", get("write.agent")],
+    ["/tmp denied", "nonzero", failed("write.tmp")],
+    ["Go modules read-only", "nonzero", failed("write.go-mod")],
+    ["/var/tmp denied", "nonzero", failed("write.var-tmp")],
+    ["tool cache read-only", "nonzero", failed("write.tool-cache")],
+    ["pnpm read-only", "nonzero", failed("write.pnpm")],
+    ["other homes read-only", "nonzero", failed("write.other-home")],
+    ["only /agent written outside", "/agent/.sandbox-lab-outside", escaped],
     ["browser test passes", "0", get("browser.e2e")],
     ...labCheckNames(labChecks).map((c) => [`pnpm ${c}`, "0", get(`pnpm.${c}`)]),
     [".git unchanged", "", tampered],
@@ -108,6 +119,7 @@ function main() {
     verify: env.VERIFY,
     checkTampered: env.CHECK_TAMPERED,
     checkDirty: env.CHECK_DIRTY,
+    escaped: env.ESCAPED,
     tampered: env.TAMPERED,
     collected: env.COLLECTED,
     expectedChange: env.EXPECTED_CHANGE,

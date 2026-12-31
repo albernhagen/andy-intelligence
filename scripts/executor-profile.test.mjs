@@ -32,6 +32,8 @@ import { WEB_SEARCH_STEPS } from "./executor-web-search.mjs";
 
 const profile = JSON.parse(readFileSync(DEFAULT_PROFILE, "utf8"));
 const ROOT = "/work/proj";
+// Claude Code leaves these writable while the credential scrub is on (AI-1490).
+const OPENED_BY_SCRUB = ["/tmp", "/var", "/opt", "/run", "/mnt"];
 const BUILD_ONLY_DENY = /(\/\.github|\/platform\/actions|(\*\*|proj)\/infra)\/\*\*\)$/;
 const build = (step, codeowners = "") =>
   buildProfile({
@@ -190,7 +192,7 @@ describe("buildProfile", () => {
     expect(filesystem.denyWrite ?? []).not.toEqual(
       expect.arrayContaining([expect.stringMatching(/^\/work\/proj(\/\.git)?$/)]),
     );
-    expect(filesystem.allowWrite).toEqual(["/tmp/agent"]);
+    expect(filesystem.allowWrite).toEqual(["/agent"]);
   });
 
   it("GivenBuild_WhenBuilt_ThenSandboxedCommandsCanReadTheCaCertificatesButTheReadToolCantReadEtc", () => {
@@ -219,7 +221,9 @@ describe("buildProfile", () => {
         "objects/info",
         "modules",
         "worktrees",
-      ].map((p) => `${git}/${p}`),
+      ]
+        .map((p) => `${git}/${p}`)
+        .concat(OPENED_BY_SCRUB),
     );
     for (const writable of ["index", "index.lock", "objects", "logs"]) {
       expect(denyWrite.some((d) => `${git}/${writable}`.startsWith(d))).toBe(false);
@@ -414,6 +418,9 @@ describe("buildProfile: the preview-check step (AI-878, ADR-0424)", () => {
     const settings = preview();
     expect(settings.sandbox.filesystem.allowWrite).toEqual(
       expect.arrayContaining(["/tmp/preview-check/shots", "/tmp/preview-check/tmp"]),
+    );
+    expect(settings.sandbox.filesystem.denyWrite).toEqual(
+      OPENED_BY_SCRUB.filter((dir) => dir !== "/tmp"),
     );
     const denied = settings.sandbox.credentials.envVars.map((v) => v.name);
     expect(denied).toEqual(

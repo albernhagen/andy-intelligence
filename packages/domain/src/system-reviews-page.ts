@@ -11,6 +11,7 @@ import {
   type SeverityCounts,
   type SystemReviewFinding,
   type SystemReviewRun,
+  type SystemReviewSkip,
   type SystemReviewStart,
   type SystemReviewStore,
   type SystemReviewSummary,
@@ -38,7 +39,7 @@ import { projectSkipReason, weekOf } from "./weekly-reviews";
 
 const DAY_MS = 86_400_000;
 
-/** A type's latest run older than this many days is stale (the reviews recur weekly). */
+/** A type with nothing recorded for this many days is stale (the reviews recur weekly). */
 export const SYSTEM_REVIEW_STALE_DAYS = 14;
 
 /** Open findings of a run by severity: every reported one less the listed ones Andy decided. */
@@ -114,7 +115,8 @@ export function reviewStart(project: Project, type: SystemReviewType): SystemRev
 
 /**
  * A live weekly type with its switch on, on a project that can start tasks, whose week hasn't
- * been recorded yet (AI-591): Run now would be refused otherwise.
+ * been reviewed yet (AI-591): Run now would be refused otherwise. `latest` is never a skipped week,
+ * which can still be run (AI-1508).
  */
 export function canRunNow(
   project: Project,
@@ -140,6 +142,13 @@ export function shownSummaries(
     .slice(0, max);
 }
 
+/** The skip a type's newest recorded week shows (AI-1508); null when that week was reviewed. */
+function skipOf(newest: SystemReviewRun | undefined): SystemReviewSkip | null {
+  return newest?.verdict === "skipped" && newest.source.kind === "weekly_review"
+    ? { week: newest.source.week, reason: newest.summary }
+    : null;
+}
+
 /** A project's page from its stored runs (newest first) and weekly summaries. Pure. */
 export function projectSystemReviews(
   project: Project,
@@ -151,27 +160,35 @@ export function projectSystemReviews(
   // type's latest run, age and trend come from the reviews that still recur.
   const recurring = runs.filter((r) => r.source.kind !== "milestone_review");
   const types: SystemReviewTypeState[] = SystemReviewType.options.map((type) => {
-    const ofType = recurring
+    const recorded = recurring
       .filter((r) => r.type === type)
       .sort((a, b) => b.ranAt.localeCompare(a.ranAt));
+    // AI-1508: a skipped week reviewed nothing, so the last review stays the latest with its
+    // findings; the skip shows beside it and keeps the type from going stale.
+    const ofType = recorded.filter((r) => r.verdict !== "skipped");
     // A decision made on the previous run of the same repo while this one was being recorded
     // (outside its write) still shows: re-carried on every read, not only at record time.
     const carried = ofType.map((r) => carryDecisions(r, previousOfSource(r, ofType)));
     const latest = carried[0] ?? null;
-    const ageDays = latest
-      ? Math.max(0, Math.floor((nowMs - Date.parse(latest.ranAt)) / DAY_MS))
-      : null;
+    const daysSince = (run: SystemReviewRun | null | undefined) =>
+      run ? Math.max(0, Math.floor((nowMs - Date.parse(run.ranAt)) / DAY_MS)) : null;
+    const recordedDays = daysSince(recorded[0]);
     return {
       type,
       latest,
       openCounts: latest ? openSeverityCounts(latest) : { critical: 0, high: 0, medium: 0, low: 0 },
-      ageDays,
-      stale: ageDays === null || ageDays > SYSTEM_REVIEW_STALE_DAYS,
+      ageDays: daysSince(latest),
+      stale: recordedDays === null || recordedDays > SYSTEM_REVIEW_STALE_DAYS,
+      skipped: skipOf(recorded[0]),
       start: reviewStart(project, type),
       runNow: canRunNow(project, type, latest, nowMs),
       note: NOTE[type],
       runCount: ofType.length,
-      trend: reviewTrend(carried, nowMs),
+      trend: reviewTrend(
+        carried,
+        nowMs,
+        recorded.filter((r) => r.verdict === "skipped"),
+      ),
     };
   });
   return {

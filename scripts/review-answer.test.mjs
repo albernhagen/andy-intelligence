@@ -33,7 +33,7 @@ describe("AI-1447: the answer of a review that finished past its turn limit", ()
   });
 
   it("GivenACleanSecurityAnswer_WhenRead_ThenItIsReturned", () => {
-    const clean = { summary: "ok", findings: [] };
+    const clean = { summary: "ok", access: { wider: false, why: "" }, findings: [] };
     expect(JSON.parse(read({ structured_output: clean }, { role: "security" }))).toEqual(clean);
   });
 

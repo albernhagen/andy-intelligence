@@ -129,7 +129,7 @@ async function setup(opts: { deployKind?: DeployKind; workflow?: string; owner?:
   const facts = (deployKind: DeployKind = project.deployKind, name = REPO) =>
     readTerraformFacts(
       host,
-      { name, defaultBranch: "main", workflows: opts.workflow ? ["plan.yml"] : null },
+      { name, workflows: opts.workflow ? [{ name: "plan.yml", text: opts.workflow }] : [] },
       deployKind,
       APP,
     );

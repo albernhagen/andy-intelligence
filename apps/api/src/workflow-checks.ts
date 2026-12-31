@@ -8,11 +8,12 @@ export const parseWorkflowYaml: ParseYaml = (text) => {
   return doc.toJS({ maxAliasCount: 0 }) as unknown;
 };
 
-/** What both merge checks judge a PR's workflow edits with; null when no review can start. */
+/** What both merge checks read of the reviews started from main; null when no review can start. */
 export const workflowChecks = (
-  reviews: Pick<ReviewDispatches, "passedOn"> | null,
+  reviews: Pick<ReviewDispatches, "passedOn" | "reviewOn"> | null,
 ): WorkflowChecks | null =>
   reviews && {
     parseYaml: parseWorkflowYaml,
     reviewed: (...head) => reviews.passedOn(...head),
+    securityReview: (...head) => reviews.reviewOn(...head, "security"),
   };

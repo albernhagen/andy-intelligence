@@ -15,6 +15,7 @@ import {
   terraformEnvironmentUses,
   type TerraformEnvironmentFact,
   type TerraformEnvironmentUse,
+  type WorkflowFile,
 } from "@andy/domain";
 import {
   environmentDifference,
@@ -58,25 +59,35 @@ async function mustRead(read: Read, subpath: string, what: string): Promise<unkn
 }
 
 /**
- * Each workflow job on `ref` that runs in a Terraform environment. The every-repo platform files
- * name none of them, so only the others are read. `files`: the folder's names, when already listed.
+ * The repo's own workflow files on `ref`, read once for every question asked of them. The every-repo
+ * platform files are left out by name, to save the calls: ours name no Terraform environment and don't
+ * deploy. A repo's own file under such a name is missed; the Deploy environments step says so.
+ * `files`: the folder's names, when already listed.
  */
-export async function terraformUses(
+export async function readWorkflows(
   host: Pick<CodeHost, "listFiles" | "readFile">,
   repo: string,
   ref: string,
   files?: string[] | null,
-): Promise<TerraformEnvironmentUse[]> {
-  const names = files === undefined ? await host.listFiles(repo, WORKFLOWS, ref) : files;
-  const paths = (names ?? [])
-    .filter((n) => /\.ya?ml$/.test(n))
-    .map((n) => `${WORKFLOWS}/${n}`)
-    .filter((p) => !(BASELINE_FILES as readonly string[]).includes(p));
-  if (paths.length > MAX_WORKFLOWS)
+): Promise<WorkflowFile[]> {
+  const listed = files === undefined ? await host.listFiles(repo, WORKFLOWS, ref) : files;
+  const names = (listed ?? []).filter(
+    (n) =>
+      /\.ya?ml$/.test(n) && !(BASELINE_FILES as readonly string[]).includes(`${WORKFLOWS}/${n}`),
+  );
+  if (names.length > MAX_WORKFLOWS)
     throw new Error(`more than ${MAX_WORKFLOWS} workflow files: too many to look through`);
-  const texts = await Promise.all(paths.map((p) => host.readFile(repo, p, ref)));
-  return texts.flatMap((t) => (t === null ? [] : terraformEnvironmentUses(t)));
+  return Promise.all(
+    names.map(async (name) => ({
+      name,
+      text: await host.readFile(repo, `${WORKFLOWS}/${name}`, ref),
+    })),
+  );
 }
+
+/** Each workflow job that runs in a Terraform environment. */
+export const terraformUses = (workflows: readonly WorkflowFile[]): TerraformEnvironmentUse[] =>
+  workflows.flatMap(({ text }) => (text === null ? [] : terraformEnvironmentUses(text)));
 
 /** The repo owner's account id, who approves; null when an organization owns the repo. */
 async function ownerId(read: Read): Promise<number | null> {
@@ -243,12 +254,12 @@ export async function createTerraformEnvironments(input: {
 
 /** What the setup page shows: each environment as GitHub holds it. Empty: the repo uses none. */
 export async function readTerraformFacts(
-  host: Pick<CodeHost, "listFiles" | "readFile" | "readRepoSetting">,
-  repo: { name: string; defaultBranch: string; workflows: string[] | null },
+  host: Pick<CodeHost, "readRepoSetting">,
+  repo: { name: string; workflows: readonly WorkflowFile[] },
   deployKind: DeployKind,
   appId: number | null,
 ): Promise<TerraformEnvironmentFact[]> {
-  const uses = await terraformUses(host, repo.name, repo.defaultBranch, repo.workflows);
+  const uses = terraformUses(repo.workflows);
   if (deployKind === "none" && uses.length === 0) return [];
   const read = async (subpath: string) => {
     const res = await host.readRepoSetting(repo.name, subpath);

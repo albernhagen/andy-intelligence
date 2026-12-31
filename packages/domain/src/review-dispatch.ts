@@ -140,6 +140,20 @@ export class ReviewDispatches {
     );
   }
 
+  /**
+   * AI-1506: the reviewer's comment for this exact commit, from the record; null: none. For a PR
+   * whose own comments can't be trusted, as `passedOn`.
+   */
+  async reviewOn(
+    projectId: string,
+    repo: string,
+    pr: Pick<PullRequest, "number" | "headSha">,
+    role: ReviewerRole,
+  ): Promise<string | null> {
+    const reviews = await this.deps.ledger.getReviews(projectId, repo, pr.number);
+    return reviews.find((r) => r.role === role && r.headSha === pr.headSha)?.body ?? null;
+  }
+
   /** What an open review's own run may read; `starting` until its run id is saved; null: refused. */
   async read(
     projectId: string,

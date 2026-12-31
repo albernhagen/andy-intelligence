@@ -7,7 +7,7 @@ import {
   type RunApproval,
   type WorkflowRun,
 } from "@andy/contracts";
-import { globToRegExp } from "./gate";
+import { globToRegExp } from "./gate-glob";
 
 /**
  * AI-1113 (ADR-0596): the secrets check. A workflow job that names a gated environment waits until the

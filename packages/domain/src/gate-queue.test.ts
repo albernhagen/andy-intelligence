@@ -216,6 +216,7 @@ describe("PullRequestGate with the merge queue (AI-110)", () => {
       }),
       reviewed: async (project_, repo, head) =>
         project_ === projectId && repo === REPO.fullName && head.headSha === pr.headSha,
+      securityReview: async () => null,
     };
     await tracker.updateProject(projectId, { autopilot: false });
     expect(await reviewed.apply(opened(pr), await project())).toEqual([
@@ -224,6 +225,34 @@ describe("PullRequestGate with the merge queue (AI-110)", () => {
     await tracker.updateProject(projectId, { autopilot: true });
     expect(await reviewed.apply(opened(pr), await project())).toEqual([
       expect.objectContaining({ result: "merged", pr: pr.number }),
+    ]);
+  });
+
+  it("GivenATokenFileChange_WhenAssessed_ThenOnlyAReviewThatSaysNobodyGetsMoreAccessMergesIt", async () => {
+    // AI-1506 (ADR-0748).
+    const files = [{ path: "apps/api/src/github/token.ts", previousPath: null }];
+    const said = (sha: string, answer: string) =>
+      `<!-- security-review -->\n<!-- reviewed-sha: ${sha} -->\n${answer}\n### ✅ Security review`;
+    const wider = await agentPr(await readyTicket("Wider"));
+    host.pullRequests.get(wider.pr.number)!.files.items = files;
+    let answer = "";
+    host.reviewComment = async () => answer;
+    await gate().apply(opened(wider.pr), await project());
+    // Flagged before the review answered: its sentence replaces the note.
+    answer = said(wider.pr.headSha, "<!-- access-wider: Preview jobs get a write token. -->");
+    expect(await gate().apply(opened(wider.pr), await project())).toEqual([
+      expect.objectContaining({ result: "assessed" }),
+    ]);
+    const flagged = (await tracker.listTickets(projectId)).find((t) => t.title === "Wider");
+    expect(JSON.stringify(flagged?.needsYouReason)).toContain(
+      "Why you: it widens access: Preview jobs get a write token.",
+    );
+
+    const same = await agentPr(await readyTicket("Same"));
+    host.pullRequests.get(same.pr.number)!.files.items = files;
+    answer = said(same.pr.headSha, "<!-- access: same -->");
+    expect(await gate().apply(opened(same.pr), await project())).toEqual([
+      expect.objectContaining({ result: "merged", pr: same.pr.number }),
     ]);
   });
 

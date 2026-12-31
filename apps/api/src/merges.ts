@@ -38,6 +38,7 @@ export const MergeResult = z
     reasons: z.array(MergeWaitReason),
     gateReasons: z.array(z.string()),
     keptFiles: z.array(z.string()),
+    keptWhy: z.array(z.string()),
     highRiskFiles: z.array(z.string()),
     merged: z.boolean(),
     mergeSha: z.string().nullable(),

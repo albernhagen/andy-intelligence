@@ -30,6 +30,7 @@ const TYPES = {
   array: Array.isArray,
   string: (v) => typeof v === "string",
   integer: Number.isInteger,
+  boolean: (v) => typeof v === "boolean",
 };
 
 /** Whether `value` fits a review schema: the types, `enum`s and `required` names those two use. */
