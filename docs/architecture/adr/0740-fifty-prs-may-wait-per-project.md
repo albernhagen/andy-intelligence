@@ -2,7 +2,7 @@
 title: Up to 50 PRs may wait in a project before auto-build stops
 status: proposed (Andy asked for it on 2026-12-31; accepted when its PR merges)
 date: 2026-12-31
-amends: 0079, 0248, 0461 (the limit on waiting PRs, 10 to 50)
+amends: 0079, 0248, 0461 (the limit on waiting PRs, 10 to 50), 0246 (PRs one update-from-main tick checks)
 ---
 
 # 0740 — Up to 50 PRs may wait in a project before auto-build stops
