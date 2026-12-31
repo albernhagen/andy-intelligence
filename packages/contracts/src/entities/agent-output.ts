@@ -5,6 +5,7 @@ import { ResultHandOffs } from "./hand-offs";
 import { PACKAGE_LIMITS, PackageName, PlanPackages } from "./packages";
 import { TouchesOutput } from "./touches";
 import { GapConfidence, GapCost } from "./gap";
+import { LiveCheck } from "./live-check";
 import { siblingDependencyIssues } from "./sibling-dependencies";
 import { RefineScores } from "./scores";
 import { questionLine, recommendationIsAnOption, refineQuestionFields } from "./question-format";
@@ -109,6 +110,11 @@ export const RefineOutput = z
      * has none. Defaults to null so a result without it still parses.
      */
     epicOutcome: EpicOutcome.nullable().default(null),
+    /**
+     * AI-1468 (ADR-0733): the ticket asks what really happened, not for a change: what to read to
+     * answer it. Null for every other ticket; absent in results from before it.
+     */
+    liveCheck: LiveCheck.nullable().optional(),
     outcome: RefineOutcome,
     /** One line for Andy: why it went back, or why it was split. */
     reason: capped(REFINE_LIMITS.reason).nullable(),

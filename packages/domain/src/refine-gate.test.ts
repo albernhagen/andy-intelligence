@@ -192,6 +192,20 @@ describe("refineFills postDeployCriteria (ADR-0270)", () => {
     expect(refineFills(ticket({}), output(null))).not.toHaveProperty("postDeployCriteria");
   });
 
+  it("GivenALiveCheck_WhenRefined_ThenItsReadsAreRenewedAndAnExplicitNullUnmarksIt (AI-1468)", () => {
+    const reads = (id: string) => ({ reads: [{ kind: "ticket" as const, project: "AI", id }] });
+    const marked = ticket({ liveCheck: reads("AI-1") });
+    const renewed = { ...output(null), liveCheck: reads("AI-2") };
+    expect(refineFills(ticket({}), renewed).liveCheck).toEqual(reads("AI-2"));
+    expect(refineFills(marked, renewed).liveCheck).toEqual(reads("AI-2"));
+    expect(refineFills(marked, { ...output(null), liveCheck: null }).liveCheck).toBeNull();
+    // A result without the field keeps the mark; null on any other ticket writes nothing.
+    expect(refineFills(marked, output(null))).not.toHaveProperty("liveCheck");
+    expect(refineFills(ticket({}), { ...output(null), liveCheck: null })).not.toHaveProperty(
+      "liveCheck",
+    );
+  });
+
   it("GivenAChatProposal_WhenApplied_ThenItsMarksAreWrittenAgainstItsCriteria", () => {
     const fills = refineChatFills({
       ...output(["proposed", "gone"]),

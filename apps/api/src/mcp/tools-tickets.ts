@@ -48,6 +48,9 @@ const EditInput = {
   postDeployCriteria: TicketFields.shape.postDeployCriteria.describe(
     "ADR-0270: the acceptance criteria, copied word for word, a post-deploy check can see on the live app without signing in; the ticket page's Checked after deploy. Replaces the list; [] means none can (the ticket gets only the deploy's health check, then Done as deployed, not verified). Marks that match no criterion are ignored.",
   ),
+  liveCheck: TicketFields.shape.liveCheck.describe(
+    "AI-1468: marks the ticket as a live check, one that asks what really happened and changes no file. `reads` lists what the platform reads for it (at most 10: ticket, pull_request, workflow_run or agent_task, each with its project's key and id), only in projects the ticket's text names. In Ready it runs a read-only task instead of a build. null makes it a build again.",
+  ),
   sourceTicketId: TicketKey.nullable()
     .optional()
     .describe(

@@ -21,7 +21,7 @@ export function Activity(props: {
   projectId: string;
   ticketId: string;
   /** For a running build's branch and touches (AI-342); absent: they aren't shown. */
-  ticket?: Pick<Ticket, "key"> | undefined;
+  ticket?: Pick<Ticket, "key" | "liveCheck"> | undefined;
   events: TicketEvent[];
   runs: Run[];
 }) {
@@ -36,7 +36,12 @@ export function Activity(props: {
     <section aria-label="Activity" className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="heading-section">Activity</h3>
-        <StartRuns path={path} runs={props.runs} openPr={openPr} />
+        <StartRuns
+          path={path}
+          runs={props.runs}
+          openPr={openPr}
+          liveCheck={Boolean(props.ticket?.liveCheck)}
+        />
       </div>
       <ol className="ml-1 space-y-3 border-l border-border py-1">
         {timeline(props.events, props.runs).map((item) =>

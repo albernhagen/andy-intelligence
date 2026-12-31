@@ -87,6 +87,8 @@ export type HarnessKey = z.infer<typeof HarnessKey>;
  * runs the project's e2e command on the latest default branch; read-only, its run is on the epic.
  * `preview-check` (AI-878, AI-879, ADR-0424, ADR-0458) checks an agent PR's preview against its
  * ticket's acceptance criteria in a headless browser; read-only, its run is on the ticket.
+ * `live-check` (AI-1468, ADR-0733) judges a ticket's criteria from evidence in its prompt; read-only,
+ * its run is on the ticket and opens no PR.
  */
 export const RunStep = z.enum([
   "refine",
@@ -129,6 +131,8 @@ export const RunStep = z.enum([
   "preview-check",
   /** AI-1117: the weekly Improve task (ADR-0513, ADR-0520): proposes up to 3 fixes per project. */
   "improve",
+  /** AI-1468 (ADR-0733): answers a live check ticket from evidence the control plane read. */
+  "live-check",
 ]);
 export type RunStep = z.infer<typeof RunStep>;
 

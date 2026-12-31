@@ -120,6 +120,41 @@
       "maxLength": 300,
       "description": "Only when the ticket is (or you type it as) an epic: one sentence, in the words of whoever asked for it, saying what is true when it is done; no implementation detail. null otherwise. Stored only if the epic has no outcome yet."
     },
+    "liveCheck": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "description": "Only when the ticket asks what really happened (did a commit reach the PR, what did a log say, was a check right) and changes no file: what the platform should read to answer it (procedure refine.md, Live checks). null for every other ticket; null also unmarks one marked before.",
+      "properties": {
+        "reads": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 10,
+          "description": "What to read, most telling first. Only from this project or one the ticket text names. A ticket brings its latest PR, its last 3 agent tasks with the end of their logs, and the comments of the platform with it.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["ticket", "pull_request", "workflow_run", "agent_task"]
+              },
+              "project": {
+                "type": "string",
+                "pattern": "^[A-Z][A-Z0-9]{0,9}$",
+                "description": "The project key, e.g. \"AI\"."
+              },
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9-]{1,64}$",
+                "description": "ticket: its key (\"AI-42\"); pull_request: its number; workflow_run: its GitHub Actions run id; agent_task: its id."
+              }
+            },
+            "required": ["kind", "project", "id"]
+          }
+        }
+      },
+      "required": ["reads"]
+    },
     "outcome": {
       "type": "string",
       "enum": ["ready", "send_back", "split"],
@@ -318,6 +353,7 @@
     "acceptanceCriteria",
     "postDeployCriteria",
     "epicOutcome",
+    "liveCheck",
     "outcome",
     "reason",
     "children",

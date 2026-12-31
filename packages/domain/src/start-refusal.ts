@@ -57,7 +57,7 @@ export function startStepOf(note: string): StartFailure["step"] {
  */
 export function firstDispatchFailure(
   runs: readonly Pick<Run, "step" | "error" | "executor">[],
-  step: StartFailure["step"],
+  step: Run["step"],
 ): boolean {
   let failures = 0;
   for (const r of runs) {

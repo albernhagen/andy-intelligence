@@ -67,6 +67,17 @@ export function newAlertsIn(title: string | null | undefined): NewAlerts | undef
   return { total: Number(total), severities: [...severities] };
 }
 
+/** Null for a log or run GitHub says isn't there (404) or has expired (410); other errors throw. */
+async function goneAsNull<T>(call: () => Promise<T>): Promise<T | null> {
+  try {
+    return await call();
+  } catch (err) {
+    const status = (err as { status?: number }).status;
+    if (status === 404 || status === 410) return null;
+    throw err;
+  }
+}
+
 /** Check runs, their logs, posted checks, review comments and required checks. */
 export class ChecksHost extends ReposHost {
   private readonly requiredChecks = new TtlCache<RequiredCheck[]>(this.now);
@@ -161,7 +172,7 @@ export class ChecksHost extends ReposHost {
     if (!client) return null;
     // An Actions check run's id is its job's id. Any failure (another app's check, an expired or
     // oversized log) falls back to the check's own summary.
-    const log = await this.jobLog(client, checkId, maxChars);
+    const log = await this.jobLog(client, checkId, maxChars).catch(() => null);
     if (log !== null) return log;
     const check = await this.notFoundAsNull(() =>
       client.octokit.request("GET /repos/{owner}/{repo}/check-runs/{check_run_id}", {
@@ -177,51 +188,80 @@ export class ChecksHost extends ReposHost {
   /**
    * The end of a job's log, or null. GitHub answers with a redirect to the log file: it is read as
    * a stream, keeping only the end, and dropped past MAX_CHECK_LOG_BYTES (ADR-0028: the PR's or
-   * the task's own code writes the log). Never throws.
+   * the task's own code writes the log). Null only when there is no log to read; a failed read
+   * throws with its `status`, so the caller can tell it from a missing log (AI-1468).
    */
   private async jobLog(
     client: RepoClient,
     jobId: number,
     maxChars: number,
   ): Promise<string | null> {
+    const signal = AbortSignal.timeout(20_000);
+    const res = await goneAsNull(() =>
+      client.octokit.request("GET /repos/{owner}/{repo}/actions/jobs/{job_id}/logs", {
+        ...client.repo,
+        job_id: jobId,
+        request: { signal, redirect: "manual" },
+      }),
+    );
+    if (!res) return null;
+    const location = res.headers.location;
+    const text =
+      typeof location === "string" && location.startsWith("https://")
+        ? await this.logFile(location, signal, maxChars)
+        : typeof res.data === "string"
+          ? res.data
+          : "";
+    return text.trim() === "" ? null : text.slice(-maxChars);
+  }
+
+  /**
+   * The end of a log file; "" when the file store refuses it (an expired link). An outage there, a
+   * lost connection or the timeout throws with a `status`, as GitHub's own client does.
+   */
+  private async logFile(url: string, signal: AbortSignal, maxChars: number): Promise<string> {
+    let status = 500;
+    let cause: unknown;
     try {
-      const signal = AbortSignal.timeout(20_000);
-      const res = await client.octokit.request(
-        "GET /repos/{owner}/{repo}/actions/jobs/{job_id}/logs",
-        { ...client.repo, job_id: jobId, request: { signal, redirect: "manual" } },
-      );
-      const location = res.headers.location;
-      const text =
-        typeof location === "string" && location.startsWith("https://")
-          ? await readTail(await (this.request.fetch ?? fetch)(location, { signal }), maxChars)
-          : typeof res.data === "string"
-            ? res.data
-            : "";
-      return text.trim() === "" ? null : text.slice(-maxChars);
-    } catch {
-      return null;
+      const res = await (this.request.fetch ?? fetch)(url, { signal });
+      const passing = res.status >= 500 || res.status === 408 || res.status === 429;
+      if (!passing) return await readTail(res, maxChars);
+      status = res.status;
+    } catch (err) {
+      cause = err;
     }
+    throw Object.assign(new Error("the log file couldn't be read", { cause }), { status });
   }
 
   /**
    * AI-647: one page of the run's latest jobs, then the first failed job's log (else the last
-   * job's): two calls and the log file. Never throws: a failed read answers null.
+   * job's; with `name`, that job's only): two calls and the log file. Null when the run, the
+   * job or its log isn't there; a failed read throws.
    */
-  async workflowRunLog(fullName: string, runId: string, maxChars: number): Promise<string | null> {
+  async workflowRunLog(
+    fullName: string,
+    runId: string,
+    maxChars: number,
+    name?: string,
+  ): Promise<string | null> {
     if (!/^[0-9]{1,20}$/.test(runId)) return null;
     const client = await this.repoClient(fullName);
     if (!client) return null;
-    try {
-      const res = await client.octokit.request(
-        "GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs",
-        { ...client.repo, run_id: Number(runId), filter: "latest", per_page: PER_PAGE },
-      );
-      const jobs = res.data.jobs;
-      const job = jobs.find((j) => j.conclusion === "failure") ?? jobs.at(-1);
-      return job ? await this.jobLog(client, Number(job.id), maxChars) : null;
-    } catch {
-      return null;
-    }
+    const res = await goneAsNull(() =>
+      client.octokit.request("GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs", {
+        ...client.repo,
+        run_id: Number(runId),
+        filter: "latest",
+        per_page: PER_PAGE,
+      }),
+    );
+    const jobs = res?.data.jobs ?? [];
+    // A job of a called workflow is listed as "<calling job> / <job>".
+    const job =
+      name === undefined
+        ? (jobs.find((j) => j.conclusion === "failure") ?? jobs.at(-1))
+        : jobs.find((j) => j.name === name || j.name.endsWith(` / ${name}`));
+    return job ? this.jobLog(client, Number(job.id), maxChars) : null;
   }
 
   async rerunCheck(fullName: string, checkId: number): Promise<boolean> {

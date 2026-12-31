@@ -1,6 +1,7 @@
 // Andy's starts that wait for a free agent task slot (AI-899, ADR-0298).
-import type { EventActor, Run, StartFailure } from "@andy/contracts";
-import { DomainError, GitHubLimited, SlotFull } from "../errors";
+import type { EventActor, Run, StartFailure, Ticket } from "@andy/contracts";
+import { DomainError, GitHubLimited, GitHubUnanswered, SlotFull } from "../errors";
+import { LiveCheckUnanswered } from "../live-check";
 import { requireCan } from "../permissions";
 import { flagStartFailed } from "../needs-you-reason";
 import { startRefusalOf } from "../start-refusal";
@@ -12,15 +13,18 @@ import {
   type StartableStep,
   type StartOutcome,
 } from "./shared";
-import { RunStarts } from "./start";
+import { RunLiveChecks } from "./live-check";
 import { urgentFirst } from "../urgent";
 
 /** How long after GitHub's limit resets the queued starts are tried again (clock skew). */
 export const LIMIT_RETRY_DELAY_MS = 30_000;
 
-/** The queued line for a start that waits for GitHub's API limit (AI-917). */
-export function limitQueuedText(step: StartableStep, until: Date): string {
-  return `Queued: GitHub's API limit is used up, so the ${step} task starts after it resets at ${until.toISOString().slice(11, 16)} UTC`;
+/** The queued line for a start that waits for GitHub: its API limit (AI-917), or an answer. */
+export function limitQueuedText(step: StartableStep, err: GitHubLimited): string {
+  const at = `${err.until.toISOString().slice(11, 16)} UTC`;
+  return err instanceof GitHubUnanswered
+    ? `Queued: GitHub didn't answer, so the task is tried again after ${at}`
+    : `Queued: GitHub's API limit is used up, so the ${step} task starts after it resets at ${at}`;
 }
 
 /** What refused a queued start (AI-868); undefined when it is none of the five. */
@@ -33,7 +37,7 @@ function queuedRefusal(err: unknown, step: string): StartFailure | undefined {
 const SYSTEM_WAITS: ReadonlySet<string> = new Set(["integrate", "preview-check"]);
 
 /** Queueing Andy's start at a full slot, and starting queued starts when one frees. */
-export abstract class RunQueuedStarts extends RunStarts {
+export abstract class RunQueuedStarts extends RunLiveChecks {
   /**
    * Andy's start (web, API, MCP), queued when no slot is free (AI-899, ADR-0298): at the
    * project's dial or the cap across all projects, the ticket records the step to start, its
@@ -84,7 +88,7 @@ export abstract class RunQueuedStarts extends RunStarts {
           ticketId,
           step as StartableStep,
           actor,
-          limitQueuedText(step as StartableStep, err.until),
+          limitQueuedText(step as StartableStep, err),
         );
         return { run: null, queued };
       }
@@ -192,6 +196,23 @@ export abstract class RunQueuedStarts extends RunStarts {
     return { step, at, message };
   }
 
+  /** Whether a refused queued start needs nothing more here: no flag, and the next one is tried. */
+  private async isSettled(err: unknown, ticket: Ticket): Promise<boolean> {
+    // AI-1468: the ticket already says what is missing, and left the queue.
+    if (err instanceof LiveCheckUnanswered) return true;
+    // Only this live check's evidence couldn't be read: it stays queued, the others may start.
+    if (err instanceof GitHubUnanswered) {
+      await this.retryAfterLimit(err.until);
+      return true;
+    }
+    if (err instanceof GitHubLimited) return false;
+    // A concurrent dispatch started it meanwhile: its run is the queued start.
+    const active = await this.runs.listActive(ticket.projectId);
+    if (!active.some((r) => r.ticketId === ticket.id)) return false;
+    await this.clearQueued(ticket);
+    return true;
+  }
+
   /**
    * Starts the project's queued starts (AI-899), urgent tickets' first (AI-1151), then oldest
    * first, by Andy's start rules, until no slot is free. A start refused for any other reason leaves the queue and flags the ticket
@@ -227,16 +248,12 @@ export abstract class RunQueuedStarts extends RunStarts {
             capped = true;
             break;
           }
+          if (await this.isSettled(err, ticket)) continue;
           // AI-917: every start fails until GitHub's limit resets; they stay queued for then.
           if (err instanceof GitHubLimited) {
             await this.retryAfterLimit(err.until);
             capped = true;
             break;
-          }
-          // A concurrent dispatch started it meanwhile: its run is the queued start.
-          if ((await this.runs.listActive(projectId)).some((r) => r.ticketId === ticket.id)) {
-            await this.clearQueued(ticket);
-            continue;
           }
           const message = err instanceof Error ? err.message : String(err);
           log("WARNING", "queued start refused", { ticket: ticket.key, step, error: message });

@@ -267,6 +267,9 @@ describe("InMemoryCodeHost.workflowRunLog", () => {
     expect(await host.workflowRunLog(REPO, "55", 22)).toBe("Error: sandbox refused");
     expect(await host.workflowRunLog(REPO, "56", 22)).toBeNull();
     expect(host.runLogs.reads).toEqual(["55", "56"]);
+    host.runLogs.logs.set("55/agent", "pushed");
+    expect(await host.workflowRunLog(REPO, "55", 22, "agent")).toBe("pushed");
+    expect(await host.workflowRunLog(REPO, "55", 22, "report")).toBeNull();
   });
 });
 
