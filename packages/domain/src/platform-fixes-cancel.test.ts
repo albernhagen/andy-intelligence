@@ -17,6 +17,7 @@ describe("a cancelled platform fix", () => {
   let medi: string;
   let start: ReturnType<typeof vi.fn>;
   let history: Run[];
+  let active: Run[];
   let fixes: PlatformFixes;
   /** What `waiter` looked like each time the build queue was woken. */
   let woken: boolean[];
@@ -35,6 +36,7 @@ describe("a cancelled platform fix", () => {
     }
     start = vi.fn(async () => ({}));
     history = [];
+    active = [];
     woken = [];
     waiter = null;
     service = new TicketService(
@@ -48,8 +50,8 @@ describe("a cancelled platform fix", () => {
     fixes = new PlatformFixes(
       tracker,
       () => service,
-      { start, activeForTicket: async () => [] } as never,
-      { listForTicket: async () => history },
+      { start, activeForTicket: async () => active } as never,
+      { listForTicket: async (_, ticketId) => history.filter((r) => r.ticketId === ticketId) },
       ai,
       () => NOW,
     );
@@ -97,6 +99,20 @@ describe("a cancelled platform fix", () => {
     expect(back.needsYouReason).toMatchObject({ cause: "platform_restart" });
   });
 
+  it("GivenARefusedEditAndATaskAlreadyRunning_WhenCancelled_ThenTheTicketIsNotFlagged", async () => {
+    const { ticket, key, fix } = await waiting(medi, refusedEdit());
+    active = [{ id: "run-2" } as Run];
+    await cancel(fix);
+    expect(start).not.toHaveBeenCalled();
+    const back = await reload(ticket);
+    expect(back.blockedBy).not.toContain(key);
+    expect(back.needsAttention).toBe(false);
+    const events = await tracker.listEvents(medi, ticket.id);
+    expect(events.map((e) => e.body)).toContain(
+      `Platform fix ${key} was cancelled: its task already runs again.`,
+    );
+  });
+
   it.each([
     "git push failed (exit 1): ! [remote rejected] HEAD -> b (refusing to allow a GitHub App to create or update workflow)",
     "git push failed (exit 1): remote: error: GH013: Repository rule violations found",
@@ -122,6 +138,27 @@ describe("a cancelled platform fix", () => {
     await cancel(fix);
     expect(start).toHaveBeenCalledExactlyOnceWith(medi, ticket.id, "build");
     expect((await reload(ticket)).needsAttention).toBe(false);
+  });
+
+  it("GivenATicketThatOnlyDependsOnTheFix_WhenTheFixIsCancelled_ThenItIsReleasedUnflagged", async () => {
+    service.setTicketClosed((t) => fixes.closed(t));
+    service.setFollowUpQueue({ scheduleCheck: async () => "scheduled" });
+    const { key, fix } = await waiting(ai, refusedEdit());
+    const created = await tracker.createTicket(ai, { title: "Use the API" }, "system");
+    const dependent = await tracker.updateTicket(
+      ai,
+      created.id,
+      { fields: { blockedBy: [key!] } },
+      "andy",
+    );
+    await service.cancel(ai, fix.id, "andy");
+    const released = await reload(dependent);
+    expect(released.blockedBy).toEqual([]);
+    expect(released.needsAttention).toBe(false);
+    const events = await tracker.listEvents(ai, dependent.id);
+    expect(events.map((e) => e.body)).toContain(
+      `Removed ${key} from Blocked by: it was cancelled, so it can't finish.`,
+    );
   });
 
   // In the platform's own project, `cancel` also releases blockers and wakes the build queue.

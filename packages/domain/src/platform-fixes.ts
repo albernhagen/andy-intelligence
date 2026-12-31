@@ -15,6 +15,7 @@ import {
   markWide,
   unmarkWide,
   restartedOnCancel,
+  heldBy,
 } from "./platform-fix-waiters";
 import {
   inertLine,
@@ -690,6 +691,9 @@ export class PlatformFixes implements PlatformFixer {
    * start refused flags it too.
    */
   private async cancelled(t: Ticket, fix: Ticket): Promise<void> {
+    // A platform-project ticket the fix never held only depends on it: the cancel releases it
+    // (`releaseDependents`), with nothing to hand back.
+    if (t.projectId === this.platformProjectId && !(await heldBy(this.tracker, t, fix.key))) return;
     const project = await this.tracker.getProject(t.projectId);
     const auto = !!project?.autoBuild && project.buildEnabled && !project.paused;
     if (
@@ -750,13 +754,13 @@ export class PlatformFixes implements PlatformFixer {
     );
     if (!last || findsUnknown !== (failureKind(last.failure) === "unknown")) return false;
     if (!RESTARTABLE.has(last.step)) return false;
-    if (fix.stage === "cancelled" && refusalRepeats(last)) return false;
     if ((await this.runs.activeForTicket(t.projectId, t.id)).length > 0) {
       // The dispatcher started it first: the note still counts as this cancelled fix's one restart.
       const note = `Platform fix ${fixKey} ${how}: its task already runs again.`;
       await this.tracker.addComment(t.projectId, t.id, note, "system");
       return true;
     }
+    if (fix.stage === "cancelled" && refusalRepeats(last)) return false;
     try {
       await this.runs.start(t.projectId, t.id, last.step);
       await this.tracker.addComment(

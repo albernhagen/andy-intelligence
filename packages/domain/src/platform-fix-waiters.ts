@@ -74,6 +74,22 @@ export async function unmarkWide(
   }
 }
 
+/**
+ * Whether platform fix `fixKey` held this ticket (it says so in a comment on each ticket it
+ * holds), rather than the ticket only listing it in Blocked by.
+ */
+export async function heldBy(
+  tracker: Pick<WorkTracker, "listEvents">,
+  t: Ticket,
+  fixKey: string,
+): Promise<boolean> {
+  const starts = [`Waiting on platform fix ${fixKey}: `, `Waiting on ${fixKey}: `];
+  return (await tracker.listEvents(t.projectId, t.id)).some(
+    (e) =>
+      e.actor === "system" && e.kind === "comment" && starts.some((s) => e.body?.startsWith(s)),
+  );
+}
+
 /** Whether a cancelled fix started this ticket's task again in the last 24 hours. */
 export async function restartedOnCancel(
   tracker: Pick<WorkTracker, "listEvents">,
