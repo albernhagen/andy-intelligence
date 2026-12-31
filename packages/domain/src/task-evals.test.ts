@@ -562,7 +562,7 @@ describe("TaskEvalService", () => {
     },
   );
 
-  it("GivenAnotherCaseOnlyClaimed_WhenACaseHitsTheCap_ThenItFailsInsteadOfWaitingForever (AI-1154)", async () => {
+  it("GivenAnotherCaseOnlyClaimed_WhenACaseHitsTheCap_ThenItStillWaits (AI-1450)", async () => {
     await tracker.updateProject(ai, { runsAtOnce: 3 });
     for (const id of ["a-build", "b-build", "c-build"]) putCase(buildCase(id));
     const run = await evals.start(ANDY, { cases: [] });
@@ -576,7 +576,7 @@ describe("TaskEvalService", () => {
 
     expect((await store.get(run.id))!.cases.map((x) => x.state)).toEqual([
       "passed",
-      "failed",
+      "waiting",
       "running",
     ]);
   });
