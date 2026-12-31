@@ -197,7 +197,8 @@ export const TIER_LABELS: Record<TierKey, RoutingLabel> = {
   },
   fast: {
     name: "Fast",
-    description: "Small tickets, refine, review, post-deploy checks and summaries.",
+    description:
+      "Small tickets, a PR's first fix task, refine, review, post-deploy checks and summaries.",
   },
   cheap: {
     name: "Cheap",
@@ -314,7 +315,8 @@ export const STEP_LABELS: Record<RoutedStep, RoutingLabel> = {
 export const STEP_GROUP_LABELS: Record<StepGroup, RoutingLabel> = {
   building: {
     name: "Building",
-    description: "Build, fix and update from main. By size: the ticket's size picks the tier.",
+    description:
+      "Build, fix and update from main. By size: the ticket's size picks the tier; a PR's first fix task runs on Fast.",
   },
   chat: {
     name: "Chat",
