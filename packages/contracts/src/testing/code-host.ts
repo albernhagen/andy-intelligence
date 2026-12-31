@@ -176,6 +176,32 @@ export function codeHostContract(
       }
     });
 
+    // AI-1435: the packages PR.
+    const packages = {
+      branch: "packages/contracttest",
+      baseSha: "a".repeat(40),
+      files: [
+        { path: "package.json", content: "{}" },
+        { path: "pnpm-lock.yaml" as const, content: "x" },
+      ],
+      message: "x",
+      title: "x",
+      body: "",
+    };
+
+    it("GivenAFileOutsideTheManifestsAndLockfile_WhenPackagesAreProposed_ThenItThrows", async () => {
+      const { host, knownRepo } = await make();
+      for (const path of ["src/index.ts", "../package.json", ".github/workflows/ci.yml"]) {
+        const files = [{ path, content: "x" }, packages.files[1]!];
+        await expect(host.proposePackages(knownRepo, { ...packages, files })).rejects.toThrow();
+      }
+    });
+
+    it("GivenARepoWithoutTheApp_WhenPackagesAreProposed_ThenNull", async () => {
+      const { host, unknownRepo } = await make();
+      expect(await host.proposePackages(unknownRepo, packages)).toBeNull();
+    });
+
     it("GivenARepoWithoutTheApp_WhenABaselineIsProposed_ThenNull", async () => {
       const { host, unknownRepo } = await make();
       expect(await host.proposeFiles(unknownRepo, baseline)).toBeNull();

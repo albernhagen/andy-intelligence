@@ -82,6 +82,7 @@ describe("agent-review-prepare: Decide mode, agent PRs", () => {
       "architecture/medi-20261204120000-ab12",
       "brief/medi-20261204120000-ab12",
       "ideate/search-20261204-ab12",
+      "packages/run1", // AI-1435
     ]) {
       expect(decide({ actor: APP, headRef })).toMatchObject({
         mode: "review",

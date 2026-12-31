@@ -15,6 +15,7 @@ import { runMilestoneFields } from "./review-finding";
 import { runEvalFields } from "./task-evals";
 import { runScorerFields } from "./scorers";
 import { runImproveFields } from "./change-records";
+import { runPackagesFields } from "./packages-pr";
 import { MergeMode } from "./merge-mode";
 import { RunFailure } from "./needs-you";
 import { BUILD_LIMITS, BuildPlan, BuildCheck } from "./agent-output";
@@ -175,8 +176,8 @@ export const Run = z.object({
   /** Tooling or dependency files the build's change touches, flagged on its PR (ADR-0063). */
   toolingFiles: z.array(z.string().max(300)).max(50).default([]),
   /**
-   * AI-386: packages a build stopped for, needing them installed; the ticket is flagged
-   * Needs-you with them (AI-769: no plan step names them any more).
+   * AI-386: packages a build stopped for because its repo lacks them. AI-1435: a packages PR adds
+   * them (`packagesRequest`); without one the ticket is flagged Needs-you with them.
    */
   neededPackages: z.array(PackageName).max(PACKAGE_LIMITS.maxPackages).default([]),
   /** When the run's one repo token was issued to its publish job; null until then. */
@@ -214,6 +215,7 @@ export const Run = z.object({
   ...runImproveFields,
   ...runInFlightFields,
   ...runMilestoneFields,
+  ...runPackagesFields,
   ...runPreviewCheckFields,
   ...runRouteFields,
   ...runScorerFields,

@@ -25,6 +25,7 @@ import {
   prLine,
   retitleAppPrs,
 } from "./pr-owner-tickets";
+import type { PackagesPrFlow } from "./packages-prs";
 import { isPlatformUpdatePr, type PlatformUpdateBugs } from "./platform-update-prs";
 import { hasTitleKey } from "./pr-title";
 import { ticketKeyFor } from "./pull-requests";
@@ -34,7 +35,7 @@ import type { SyncRuns } from "./sync-runs";
 import type { TicketService } from "./tickets";
 import { closedKeysFor, followsNote, unownedKind, type UnownedKind } from "./unowned-kind";
 import { offerClean, type OfferUnowned } from "./unowned-offer";
-import { unownedNote, type UnownedRecommendation } from "./unowned-recommend";
+import { isWaitedOn, waitingNote } from "./unowned-waiting-note";
 import { getsFix, openedBy, rulesCloseComment, safeBranch } from "./unowned-text";
 import { closeSuperseded, patchReads, supersessionOrNull } from "./unowned-prs-supersede";
 
@@ -76,6 +77,9 @@ import { closeSuperseded, patchReads, supersessionOrNull } from "./unowned-prs-s
  *   with a commit that is not the App's, or whose head moved since the list read: it stays open
  *   and keeps its Needs-you row. At most `MAX_CLOSES` per run (below). The proposal stays
  *   accepted; the comment and the cancelled ticket say why the PR closed.
+ * - A packages PR (`packages/` branch, AI-1435) has a stopped build waiting on it, so it is read
+ *   from its first sweep: one in conflict is closed and its build starts again to ask once more;
+ *   one red for `RED_FOR_MS` flags its owner ticket at once. It gets no fix ticket.
  * - A superseded PR is closed with a comment and its owner ticket Cancelled (AI-991, ADR-0479):
  *   its change is already on main (the host's trial merge changes no file), or a newer open PR
  *   from the same bot changes the same manifest entries to newer versions
@@ -124,44 +128,6 @@ function log(severity: "INFO" | "WARNING", message: string, fields: object = {})
 
 const errorText = (err: unknown) =>
   (err instanceof Error ? err.message : String(err)).slice(0, 300);
-
-/**
- * The Needs-you note: what the PR waits on and the step that settles it. Plain text; names only
- * pass `safeChecks`, the login `SAFE_LOGIN`.
- */
-export function waitingNote(
-  repo: string,
-  pr: OpenPullRequest,
-  kind: UnownedKind,
-  detail: { conflicts: boolean | null; checks: ChecksState; fixClosed: boolean },
-): string {
-  const by = openedBy(pr, kind);
-  const head = `PR #${pr.number} in ${repo}, opened by ${by}, has been open over a day and no ticket owns it.`;
-  const names = (list: string[]) => safeChecks(list).join(", ");
-  // AI-993: the reason, then exactly one recommended action (`unowned-recommend.ts`).
-  const [why, next] = ((): [string, UnownedRecommendation] => {
-    const { conflicts, checks, fixClosed } = detail;
-    if (conflicts && kind === "bot")
-      return ["It conflicts with main and a bot's branch gets no update from main.", "rebase"];
-    if (conflicts && kind === "session")
-      return ["It conflicts with main and no update from main resolved it.", "merge_main"];
-    if (conflicts)
-      return ["It conflicts with main; the App opens a fresh one from the latest main.", "close"];
-    const red = `Its required check(s) ${names(checks.failed)} failed.`;
-    if (checks.failed.length && fixClosed)
-      return [`${red} Its fix ticket closed, so the fix replaced it or can't work.`, "close"];
-    if (checks.failed.length && kind === "app")
-      return [`${red} The App writes it from the platform: a fix belongs in project AI.`, "close"];
-    if (checks.failed.length) return [`${red} No fix task is due for it.`, "fix"];
-    if (checks.waiting.length)
-      return [
-        `Its required check(s) ${names(checks.waiting)} haven't passed (cancelled, never run, or still running).`,
-        "rerun",
-      ];
-    return ["Its required checks pass and it waits for a review or a merge.", "merge"];
-  })();
-  return unownedNote(`Needs you: ${head} ${why}`, next);
-}
 
 /**
  * The ticket that owns an unowned PR: the agent's (AI-990), with links only. Filed in Backlog,
@@ -264,6 +230,9 @@ export class UnownedPullRequests {
   /** AI-1323: files a red platform update PR's bug in the platform's project; null: none. */
   private updates: Pick<PlatformUpdateBugs, "red"> | null = null;
 
+  /** AI-1435: the builds waiting on a packages PR; null: none. */
+  private packages: Pick<PackagesPrFlow, "settled"> | null = null;
+
   constructor(
     private readonly host: Pick<
       CodeHost,
@@ -297,6 +266,12 @@ export class UnownedPullRequests {
   /** AI-992: wires the merge queue's offer in, once at startup; returns this sweep. */
   offerWith(offer: OfferUnowned): this {
     this.offer = offer;
+    return this;
+  }
+
+  /** AI-1435: wires in the builds waiting on a packages PR, once at startup; returns this sweep. */
+  releasePackagesWith(packages: Pick<PackagesPrFlow, "settled">): this {
+    this.packages = packages;
     return this;
   }
 
@@ -374,7 +349,8 @@ export class UnownedPullRequests {
       const unowned = listing.items
         .map((pr) => ({ pr, kind: unownedKind(project.key, pr, closed) }))
         .filter((u): u is { pr: OpenPullRequest; kind: UnownedKind } => u.kind !== null)
-        .filter((u) => now.getTime() - Date.parse(u.pr.createdAt) >= RED_FOR_MS)
+        // AI-1435: a build waits on a packages PR, so its conflict or red check is read at once.
+        .filter((u) => isWaitedOn(u) || now.getTime() - Date.parse(u.pr.createdAt) >= RED_FOR_MS)
         // Oldest first: the longest wait is settled first when the caps bite.
         .sort((a, b) => a.pr.createdAt.localeCompare(b.pr.createdAt));
       result.unowned += unowned.length;
@@ -474,6 +450,13 @@ export class UnownedPullRequests {
         }
         // AI-1310: an App PR still without a key waits for its new title's checks, never a fix.
         if (openFix || (kind === "app" && !hasTitleKey(pr.title))) continue;
+        // AI-1435: a packages PR in conflict can't be updated (its lockfile is generated): it is
+        // closed and the waiting build asks again, from the newer default branch.
+        if (isWaitedOn({ pr, kind }) && full.conflicts === true) {
+          if (result.closed.length >= MAX_CLOSES) continue;
+          if (await this.closeConflictedPackages(repo, pr, owner)) result.closed.push(pr.number);
+          continue;
+        }
         listed ??= await this.host.listRequiredChecks(repo, full.baseRef);
         const names = listed.map((c) => c.name);
         const headChecks = (await this.host.listHeadChecks(repo, pr.headSha, names)).items;
@@ -565,7 +548,9 @@ export class UnownedPullRequests {
 
         // Needs-you only for what the platform can't settle: a fix still due or an update from
         // main (whose stop or cap flags the owner itself) needs nothing from Andy yet.
-        if (waited < WAITING_MS || fixDue || updates) continue;
+        // AI-1435: a red packages PR can't fix itself, so its build doesn't wait out the day.
+        const stuck = isWaitedOn({ pr, kind }) && fixRed && redLongEnough;
+        if ((waited < WAITING_MS && !stuck) || fixDue || updates) continue;
         const note = waitingNote(repo, pr, kind, {
           conflicts,
           checks,
@@ -625,6 +610,29 @@ export class UnownedPullRequests {
       }
     }
     return "closed";
+  }
+
+  /**
+   * Closes a packages PR that conflicts with the default branch (AI-1435). The waiting build is
+   * released first, so the close's own webhook finds nothing to hand back to Andy. False when the
+   * host refused or failed: the next sweep tries again.
+   */
+  private async closeConflictedPackages(
+    repo: string,
+    pr: OpenPullRequest,
+    owner: Ticket,
+  ): Promise<boolean> {
+    const reason = `PR #${pr.number} closed automatically: it conflicts with a newer change, and the waiting build asks for its packages again.`;
+    try {
+      await this.packages?.settled(owner, pr.number, "outdated");
+      if (!(await this.host.closeProposal(repo, pr.number, pr.headSha, reason))) return false;
+      await this.settle(owner, pr.number, "closed", reason);
+      log("INFO", "packages PR in conflict closed", { repo, pr: pr.number });
+      return true;
+    } catch (err) {
+      log("WARNING", "packages PR close failed", { repo, pr: pr.number, error: errorText(err) });
+      return false;
+    }
   }
 
   /**
@@ -768,5 +776,9 @@ export class UnownedPullRequests {
       "system",
     );
     log("INFO", "unowned PR settled", { ticket: owner.key, pr: number, state });
+    // AI-1435: a build waiting on this PR for its packages starts again, or goes back to Andy when
+    // someone else closed it (`reason`: the platform did, as out of date).
+    const how = merged ? "merged" : reason ? "outdated" : "closed";
+    await this.packages?.settled(owner, number, how);
   }
 }

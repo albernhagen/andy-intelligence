@@ -21,8 +21,8 @@ import {
   UnownedPullRequests,
   botFixTicket,
   ownerTicket,
-  waitingNote,
 } from "./unowned-prs";
+import { waitingNote } from "./unowned-waiting-note";
 import { unownedKind } from "./unowned-kind";
 import { checksState } from "./unowned-pr-checks";
 import { recommendationOf, type UnownedRecommendation } from "./unowned-recommend";
