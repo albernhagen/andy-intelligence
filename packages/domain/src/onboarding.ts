@@ -17,6 +17,7 @@ import type { AgentTokenFact } from "./agent-token-sync";
 import { baselineBranch } from "./baseline-branch";
 import { agentTokenSteps } from "./onboarding-agent-token";
 import { stepOwner } from "./onboarding-owner";
+import { terraformEnvironmentsStep, type TerraformEnvironmentFact } from "./onboarding-terraform";
 import { BASELINE_FILES, BASELINE_SOURCE_PATHS, isBaselineSource } from "./setup-checklist";
 
 /**
@@ -94,6 +95,8 @@ export type OnboardingRepoFacts =
        * App holds Secrets and Environments (ADR-0212).
        */
       secrets: SettingFact<{ repo: boolean; environment: boolean; review?: boolean }>;
+      /** The environments Terraform plans and applies wait in (AI-1483); empty: it uses none. */
+      terraform: SettingFact<TerraformEnvironmentFact[]>;
       /**
        * The App's open platform files PR (AI-524), read only while platform files are missing (null:
        * not read): the step links it, so there is nothing to run, only a PR to merge (AI-563).
@@ -169,6 +172,7 @@ export const ONBOARDING_LABELS: Record<OnboardingStepKey, string> = {
   baseline_pr: "Merge the platform files PR",
   repo_settings: "Apply the repo settings",
   deploy_env: "Deploy environments",
+  terraform_environments: "Terraform approvals",
   reusable_workflows: "Allow reusable workflows",
   reviewer_token: "Reviewer token",
   agent_environment: "Agent environment",
@@ -182,6 +186,7 @@ const MARKABLE: ReadonlySet<OnboardingStepKey> = new Set<MarkableStepKey>([
   "baseline_pr",
   "repo_settings",
   "deploy_env",
+  "terraform_environments",
   "reusable_workflows",
   "reviewer_token",
   "agent_environment",
@@ -193,7 +198,7 @@ export function isMarkable(key: OnboardingStepKey): key is MarkableStepKey {
 }
 
 /** The baseline CLI, run from GitHub with no checkout, pinned to a tag (AI-409, R-AI-409); equals platform/baseline/files.mjs `BASELINE_CLI` (tested). */
-export const BASELINE_CLI = "npx -y github:albernhagen/andy-intelligence#v1.14.0";
+export const BASELINE_CLI = "npx -y github:albernhagen/andy-intelligence#v1.15.0";
 const baseline = (cmd: string) => `${BASELINE_CLI} ${cmd}`;
 const done = (label: string): OnboardingCheck => ({ label, status: "done", detail: null });
 const check = (label: string, ok: boolean, detail: string): OnboardingCheck =>
@@ -507,6 +512,12 @@ function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
       f.deployed,
       link("Open Actions variables", gh("/settings/variables/actions")),
     ),
+    terraform_environments: terraformEnvironmentsStep({
+      fact: r?.terraform,
+      why,
+      deployDone: f.deployKind === "none" || f.deployed || f.marks.deploy_env !== undefined,
+      link: link("Open environments", gh("/settings/environments")),
+    }),
     reusable_workflows: {
       key: "reusable_workflows",
       instruction: `${APP_APPLIES} the Actions settings: all actions and reusable workflows allowed, workflows read-only. ${SETTINGS_RETRY}`,

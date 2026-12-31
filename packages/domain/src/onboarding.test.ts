@@ -44,6 +44,7 @@ const readRepo = (over: Partial<Extract<OnboardingRepoFacts, { kind: "read" }>> 
     actions: { kind: "read", value: { allowed: true, readOnly: true } },
     reviewed: { kind: "read", value: true },
     secrets: { kind: "unknown", error: "the GitHub App may not read actions/secrets" },
+    terraform: { kind: "read", value: [] },
     baselinePr: null,
     appAccess: null,
     ...over,
@@ -99,6 +100,7 @@ describe("onboarding", () => {
       "baseline_pr",
       "repo_settings",
       "deploy_env",
+      "terraform_environments",
       "reusable_workflows",
       "reviewer_token",
       "agent_environment",
@@ -811,6 +813,22 @@ describe("runbook managed-project.md", () => {
     new URL("../../../docs/runbooks/managed-project.md", import.meta.url),
     "utf8",
   );
+
+  it("GivenTheStepsLeftToAndy_WhenCompared_ThenTheRunbookListsEachCardOfHis", () => {
+    // AI-1483: every step setup still leaves to him, with why. A new card of his is added there.
+    const list = runbook.split("## What setup still leaves to you")[1] ?? "";
+    const mine = onboarding(facts({ deployKind: "cloud-run", buildEnabled: false })).steps.filter(
+      (s) => s.owner === "andy" && !s.marked,
+    );
+    expect(mine.map((s) => s.key)).toContain("deploy_env");
+    for (const s of mine) expect(list).toContain(s.label);
+  });
+
+  it("GivenTheTerraformEnvironments_WhenSetUp_ThenNeitherTheAppNorTheRunbookAsksForACommand", () => {
+    const s = step(onboarding(facts({ deployKind: "cloud-run" })), "terraform_environments");
+    expect(s.commands).toEqual([]);
+    expect(runbook).not.toMatch(/pnpm (plan|apply)-env/);
+  });
 
   it("GivenTheStepsCommands_WhenCompared_ThenTheRunbookHasEachOne", () => {
     // The runbook is the source the UI matches: each command, with the runbook's placeholder.

@@ -115,6 +115,32 @@ describe("onboarding API: deploy environments (AI-109: M6.22)", () => {
   });
 });
 
+describe("onboarding API: Terraform approvals (AI-1483)", () => {
+  it("GivenACloudRunProject_WhenRead_ThenTheStepShowsGitHubsAnswerLive", async () => {
+    const t = await setup();
+    const project = (await t.tracker.listProjects()).find((p) => p.key === "WID")!;
+    const step = async () =>
+      (await t.read()).body.steps.find((s) => s.key === "terraform_environments")!;
+    expect(await step()).toMatchObject({ status: "done", owner: "system" });
+
+    await t.tracker.updateProject(project.id, { deployKind: "cloud-run" });
+    t.host.settings.set(`${KEY}#`, { status: 200, data: { owner: { id: 7, type: "User" } } });
+    t.host.settings.set(`${KEY}#actions/secrets?per_page=100`, { status: 200, data: {} });
+    t.host.settings.set(`${KEY}#environments/plan`, { status: 200, data: {} });
+    t.host.settings.set(`${KEY}#environments/plan/secrets?per_page=100`, { status: 200, data: {} });
+    t.host.settings.set(`${KEY}#environments/plan/deployment_protection_rules`, {
+      status: 200,
+      data: { custom_deployment_protection_rules: [{ app: { id: Number(createdApp.appId) } }] },
+    });
+    vi.useFakeTimers({ now: Date.now() + 120_000, toFake: ["Date"] });
+    const read = await step();
+    vi.useRealTimers();
+
+    expect(read.checks.map((c) => c.status)).toEqual(["not_yet", "done", "not_yet", "not_yet"]);
+    expect(t.host.settingWrites).toEqual([]);
+  });
+});
+
 describe("onboarding API (AI-381)", () => {
   it("GivenAFullyOnboardedRepo_WhenRead_ThenLiveStepsAreDoneAndHandStepsWaitForAMark", async () => {
     const t = await setup();

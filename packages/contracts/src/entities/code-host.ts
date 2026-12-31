@@ -369,6 +369,25 @@ export type WaitingWorkflowRun = z.infer<typeof WaitingWorkflowRun>;
  * @public Used by @andy/domain through `exports.gen.ts`, which knip doesn't follow.
  */
 export const PLAN_APPROVAL_ENVIRONMENT = "plan-approval";
+/** ADR-0622: the environment a PR's Terraform plan reads its identity and secrets from. */
+export const PLAN_ENVIRONMENT = "plan";
+/** ADR-0658: the environment merged Terraform changes that need no approval apply in. */
+export const APPLY_ENVIRONMENT = "apply";
+/** ADR-0658: the environment every other merged Terraform change waits in for Andy. */
+export const APPLY_APPROVAL_ENVIRONMENT = "apply-approval";
+/**
+ * AI-1483 (ADR-0734): the environments the App creates for a repo that uses Terraform. Each
+ * approval comes before the environment it guards.
+ * @public Used by @andy/domain and apps/api through `exports.gen.ts`, which knip does not follow.
+ */
+export const TERRAFORM_ENVIRONMENTS = [
+  PLAN_APPROVAL_ENVIRONMENT,
+  PLAN_ENVIRONMENT,
+  APPLY_APPROVAL_ENVIRONMENT,
+  APPLY_ENVIRONMENT,
+] as const;
+/** @public Used by @andy/domain and apps/api through `exports.gen.ts`, as above. */
+export type TerraformEnvironment = (typeof TERRAFORM_ENVIRONMENTS)[number];
 
 /**
  * AI-1451: one answer a reviewer gave to a workflow run waiting on environments that need a

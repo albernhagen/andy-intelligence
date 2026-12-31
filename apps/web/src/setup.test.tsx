@@ -189,6 +189,36 @@ describe("setup path", () => {
     expect(screen.queryByRole("region", { name: "Model routing" })).toBeNull();
   });
 
+  it("GivenATerraformEnvironmentThatDiffers_WhenOpened_ThenItsCardSaysWhyAndLinksToGitHub", async () => {
+    // AI-1483: the App never changes an environment that exists, so the fix is Andy's.
+    const h = renderApp("/p/trl/setup", { githubConnected: true });
+    await h.tracker.createProject({ name: "Trail log", key: "TRL", repos: [REPO] });
+    await onboard(h);
+    h.codeHost.files.set(
+      ".github/workflows/plan.yml",
+      "jobs:\n  wait:\n    environment: plan-approval\n",
+    );
+    const answers: [string, object][] = [
+      ["", { owner: { id: 7, type: "User" } }],
+      ["actions/secrets?per_page=100", {}],
+      ["environments/plan-approval", { protection_rules: [] }],
+      ["environments/plan-approval/secrets?per_page=100", {}],
+    ];
+    for (const [path, data] of answers)
+      h.codeHost.settings.set(`${REPO.toLowerCase()}#${path}`, { status: 200, data });
+    await h.queryClient.invalidateQueries();
+
+    const card = within(await screen.findByRole("region", { name: "Terraform approvals" }));
+
+    expect(
+      card.getByText("plan-approval: the repository's owner isn't its only required reviewer"),
+    ).toBeTruthy();
+    expect(card.getByRole("link", { name: /Open environments/ }).getAttribute("href")).toBe(
+      `https://github.com/${REPO}/settings/environments`,
+    );
+    expect(card.queryByRole("button", { name: /Copy/ })).toBeNull();
+  });
+
   it("GivenTheAutomaticSaveFailed_WhenAndySavesTheRouting_ThenItIsSavedAndTheBriefStepIsNext", async () => {
     const h = renderApp("/p/trl/setup", { githubConnected: true });
     const put = h.routing.put.bind(h.routing);
@@ -363,7 +393,7 @@ describe("setup path", () => {
 
     expect(await screen.findByRole("heading", { name: "Reviewer token" })).toBeTruthy();
     expect(
-      screen.getByText(`npx -y github:albernhagen/andy-intelligence#v1.14.0 token ${REPO}`),
+      screen.getByText(`npx -y github:albernhagen/andy-intelligence#v1.15.0 token ${REPO}`),
     ).toBeTruthy();
     const stored = (await h.tracker.getProject("trl"))?.setupMarks.reusable_workflows;
     expect(stored?.by).toBe("andy@example.com");

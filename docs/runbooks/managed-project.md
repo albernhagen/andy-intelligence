@@ -26,6 +26,7 @@ The setup path checks each one before the first step (Add project shows public a
 | 3   | Create the project with that repo: Add project → name, key, repo. This opens the repo to dispatch and the push grant. The App opens a baseline PR, or a Needs-you ticket if there is nothing to add (move it to Done) or the repo is empty (run `onboard`).                                                                                                                         | Live: the project exists                                                                                                                                            | [`github-app.md`](github-app.md) §4                         |
 | 4   | Baseline PR: review and merge it; it holds every missing file, workflows included (AI-563). If the setup step says the App hasn't accepted `workflows`, accept it on the linked installation page, then open the update PR in project settings → Baseline. Then `apply --dry-run`, `apply`, `check` (exit 0).                                                                       | Live: every baseline file on `main`; ruleset `protect-main` active                                                                                                  | [`onboard-a-repo.md`](onboard-a-repo.md) §2                 |
 | 4a  | Only when the project's deploy kind is `cloud-run` and it hasn't deployed yet: run the guided deploy: it applies the deploy environments the baseline PR seeded in `infra/` (one environment or two, each with a budget), then sets the repo variables from its output. Run in a clone of the repo. A `none` project shows this step done.                                          | Live once a deployment succeeded; before that, Mark done (the App can't read GCP or repo variables)                                                                 | [`project-env.md`](project-env.md)                          |
+| 4b  | Nothing to do: the App creates the GitHub environments Terraform waits in (`plan-approval`, `plan`, `apply-approval`, `apply`) when a platform files PR merges, with you as the only approver (AI-1483, ADR-0734). It never changes one that exists. If one differs, or the App can't create it, Needs-you says which and why; fix it in the repo's Settings → Environments.        | Live: each environment and its rules; a secret only you have is named, then Mark done if the workflow works without it                                              | [`setup-path.md`](../features/setup-path.md)                |
 | 5   | **Allow reusable workflows.** Repo → Settings → Actions → General: **Allow all actions and reusable workflows**, and Workflow permissions **Read repository contents**. `apply` (and so `onboard`) sets both; `agent-run.yml` can't call the executor without the first.                                                                                                            | Live once the App has Administration (AI-446); until then, Mark done                                                                                                | No other runbook has this step                              |
 | 6   | Reviewer token as a repo secret. The review agents run on PR branches and read it. `onboard` sets it; alone: `token`. Once the control plane holds the token (`github-app.md` §11), it writes this for you.                                                                                                                                                                         | Live while a review agent's finished review is among the repo's 30 newest PR comments (AI-446: proof it worked then; the secret is never read); otherwise Mark done | [`onboard-a-repo.md`](onboard-a-repo.md) §3 step 1          |
 | 7   | Agent tasks' token: environment `agent`, `main` only, with its own `CLAUDE_CODE_OAUTH_TOKEN`. `onboard` sets it up; alone: `token`. Once the control plane holds the token, it writes the secret once the environment exists.                                                                                                                                                       | Live: environment and branch rule; then Mark done for the token                                                                                                     | [`agent-environment.md`](agent-environment.md) steps 1 to 3 |
@@ -40,19 +41,41 @@ The setup path puts the brief and plan steps between 7a and 8: the brief is a PR
 ```sh
 # 1. Create the repo (a new one only), then onboard it: covers steps 4 to 7
 gh repo create <owner>/<name> --public
-npx -y github:albernhagen/andy-intelligence#v1.14.0 onboard <owner>/<name>
+npx -y github:albernhagen/andy-intelligence#v1.15.0 onboard <owner>/<name>
 
 # 4. Without onboard: merge the App's baseline PR, then the repo settings (your gh login; no checkout)
-npx -y github:albernhagen/andy-intelligence#v1.14.0 apply <owner>/<name> --dry-run
-npx -y github:albernhagen/andy-intelligence#v1.14.0 apply <owner>/<name>
-npx -y github:albernhagen/andy-intelligence#v1.14.0 check <owner>/<name>
+npx -y github:albernhagen/andy-intelligence#v1.15.0 apply <owner>/<name> --dry-run
+npx -y github:albernhagen/andy-intelligence#v1.15.0 apply <owner>/<name>
+npx -y github:albernhagen/andy-intelligence#v1.15.0 check <owner>/<name>
 
 # 4a. cloud-run only, in a clone of the repo: the guided deploy (project-env.md)
-npx -y github:albernhagen/andy-intelligence#v1.14.0 deploy
+npx -y github:albernhagen/andy-intelligence#v1.15.0 deploy
 
 # 6 and 7. Without onboard: the repo secret and the agent environment (asks for the token hidden)
-npx -y github:albernhagen/andy-intelligence#v1.14.0 token <owner>/<name>
+npx -y github:albernhagen/andy-intelligence#v1.15.0 token <owner>/<name>
 ```
+
+## What setup still leaves to you
+
+Every step the App doesn't do, and why. Checked on 2026-12-31; a test fails if one of your cards on the setup page is missing here.
+
+| Step                                                                        | Why it is yours                                                                                                                                                       |
+| --------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Create the repo, make it public with default branch `main`                  | The App can't create a repo, and its write list bars changing a repo's visibility or default branch (ADR-0173)                                                        |
+| Repo and GitHub App: install the App on the repo                            | GitHub lets only the account's owner install an App                                                                                                                   |
+| Add project: name, key, repo, deploy kind                                   | Your choice                                                                                                                                                           |
+| Add `pnpm-lock.yaml` and `.nvmrc` to an existing repo that lacks them       | The lockfile needs an install run on the code. The App could add `.nvmrc`: a follow-up of AI-1483                                                                     |
+| Merge the platform files PR                                                 | By design: it changes workflows and agent settings, so you read it (ADR-0142)                                                                                         |
+| Write the brief                                                             | By design: it is your product                                                                                                                                         |
+| Plan the first change: approve it                                           | By design                                                                                                                                                             |
+| Turn builds on                                                              | By design: builds spend your subscription (ADR-0063)                                                                                                                  |
+| Deploy environments (`cloud-run` only): the guided deploy, on your computer | It signs in to Google Cloud as you, to create the projects, give billing roles and run the first Terraform apply. Moving it off your computer: a follow-up of AI-1483 |
+| Terraform approvals: secrets your own workflows read, such as `TF_VAR_*`    | Only you have the values. The setup page names each missing one. The guided deploy sets `TFVARS_INFRA`                                                                |
+| Terraform approvals: pick the approver when an organization owns the repo   | GitHub names no one person as the owner                                                                                                                               |
+| The `preview-check` environment (only with PR previews)                     | The App could create it; today it only adds its rule ([`preview-check.md`](preview-check.md)). A follow-up of AI-1483                                                 |
+| Prove one refine: start it, only with auto-refine off or after a failed one | With auto-refine on, it starts by itself                                                                                                                              |
+
+Once for the whole platform, not per project: grant the App's permissions and store the Claude token ([`github-app.md`](github-app.md) §8, §10, §11). GitHub and Anthropic give both only to you. Until the token is stored, Reviewer token and Agent environment are yours too.
 
 ## If it fails
 

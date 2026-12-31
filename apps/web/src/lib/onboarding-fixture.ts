@@ -13,7 +13,7 @@ import { stepOwner } from "@andy/domain";
 
 const REPO = "albernhagen/widgets";
 const gh = (path: string) => `https://github.com/${REPO}${path}`;
-const cmd = (c: string) => `npx -y github:albernhagen/andy-intelligence#v1.14.0 ${c}`;
+const cmd = (c: string) => `npx -y github:albernhagen/andy-intelligence#v1.15.0 ${c}`;
 
 type Base = Omit<Onboarding["steps"][number], "status" | "marked" | "checks" | "owner">;
 
@@ -49,6 +49,14 @@ const BASE: Record<OnboardingStepKey, Base> = {
     key: "deploy_env",
     label: "Deploy environments",
     instruction: "Nothing to apply: this project doesn't deploy (deploy kind none).",
+    commands: [],
+    link: null,
+    how: "live",
+  },
+  terraform_environments: {
+    key: "terraform_environments",
+    label: "Terraform approvals",
+    instruction: "Nothing to set up: this project doesn't use Terraform.",
     commands: [],
     link: null,
     how: "live",
@@ -113,6 +121,7 @@ const CHECKS: Partial<Record<OnboardingStepKey, string[]>> = {
   baseline_pr: ["agent-run.yml on main", "Every platform file on main"],
   repo_settings: ["Ruleset protect-main active"],
   deploy_env: ["Deploy kind none"],
+  terraform_environments: ["No Terraform in this project"],
   agent_environment: ["Environment agent exists", "Deployment branches: main only"],
   model_routing: ["The project has its own routing"],
   proving_refine: ["A refine task succeeded"],

@@ -6,6 +6,7 @@ import {
   notFound,
   type AgentTokenSyncLedger,
   type CodeHost,
+  type DeployKind,
   type DeploymentStore,
   type EventActor,
   type MarkableStepKey,
@@ -33,9 +34,11 @@ import {
   type ProjectService,
   type RoutingSettings,
   type SettingFact,
+  type TerraformEnvironmentFact,
 } from "@andy/domain";
 import { signedIn, type AuthEnv } from "./auth";
 import { BASELINE_SOURCE } from "./github/registration";
+import { readTerraformFacts } from "./github/terraform-environments";
 import type { RouteModule } from "./services";
 
 /**
@@ -44,6 +47,7 @@ import type { RouteModule } from "./services";
  * facts read here: the repo, five folder listings and six settings through the `CodeHost` port
  * (at most 18 code-host calls, ADR-0028: the baseline PR read, up to 5 PR-list pages and the record, only while baseline files are missing), cached per project, plus the project's refine tasks.
  * The platform files' source repo lists up to three more folders while a file is missing (AI-747).
+ * AI-1483: plus the project's own workflow files and, if it uses Terraform, its four environments.
  * Read-only toward the code host: no step is run, no secret or token is read. Actions settings
  * read only once the App has Administration, and the reviewer token is proven by a finished
  * review (AI-446); until then Andy marks those steps done, owner only.
@@ -225,10 +229,22 @@ async function readAppAccess(
   }
 }
 
+/** The project's Terraform environments (AI-1483), or why they couldn't be read. */
+async function terraformFacts(
+  ...args: Parameters<typeof readTerraformFacts>
+): Promise<SettingFact<TerraformEnvironmentFact[]>> {
+  try {
+    return { kind: "read", value: await readTerraformFacts(...args) };
+  } catch (err) {
+    return { kind: "unknown", error: errorText(err) };
+  }
+}
+
 /** Reads what the steps need from the code host: the repo, its folders and three settings. */
 export async function readOnboardingRepo(
   host: CodeHost | null,
   repo: string | undefined,
+  terraform: { deployKind: DeployKind; appId: number | null },
 ): Promise<OnboardingRepoFacts> {
   if (!repo) return { kind: "no_repo" };
   if (!host) return { kind: "not_installed", repo };
@@ -240,7 +256,12 @@ export async function readOnboardingRepo(
       ONBOARDING_DIRS.map((dir) => host.listFiles(name, dir, found.defaultBranch)),
     );
     const env = `environments/${AGENT_ENVIRONMENT}`;
-    const [ruleset, actionsAllowed, actionsReadOnly, reviewed, environment, secrets] =
+    const at = {
+      name,
+      defaultBranch: found.defaultBranch,
+      workflows: listings[ONBOARDING_DIRS.indexOf(".github/workflows")] ?? null,
+    };
+    const [ruleset, actionsAllowed, actionsReadOnly, reviewed, environment, secrets, environments] =
       await Promise.all([
         setting(host, name, "rulesets", rulesetActive),
         // AI-446: the hand steps the App can now read (three more reads, cached with the rest).
@@ -266,6 +287,7 @@ export async function readOnboardingRepo(
         })),
         // AI-565: the agent token's two secrets, by name (up to two reads).
         secretFacts(host, name),
+        terraformFacts(host, at, terraform.deployKind, terraform.appId),
       ]);
     // Main only: custom branch rules that are exactly `main`. One more read, only when needed.
     let env2: SettingFact<{ exists: boolean; mainOnly: boolean }> =
@@ -326,6 +348,7 @@ export async function readOnboardingRepo(
               },
       reviewed,
       secrets,
+      terraform: environments,
       baselinePr,
       appAccess,
     };
@@ -438,6 +461,8 @@ export class OnboardingReader {
     private readonly routing: Pick<RoutingSettings, "saveDefaults"> | null = null,
     /** The agent token sync's ledger (AI-565); null when the sync isn't configured. */
     private readonly agentTokens: AgentTokenSyncLedger | null = null,
+    /** The App's id (AI-1483): the secrets check on `plan` is this App's rule. */
+    private readonly appId: () => Promise<string | null> = () => Promise.resolve(null),
   ) {}
 
   async read(projectId: string, opts: { refresh?: boolean } = {}): Promise<Onboarding> {
@@ -538,7 +563,10 @@ export class OnboardingReader {
     const fresh =
       hit?.repo === repo && age < (refresh ? ONBOARDING_REFRESH_MIN_MS : ONBOARDING_CACHE_MS);
     if (hit && fresh) return hit;
-    const entry = { at: now, repo, facts: await readOnboardingRepo(this.codeHost, repo) };
+    const appId = Number(await this.appId()) || null;
+    const { deployKind } = project;
+    const facts = await readOnboardingRepo(this.codeHost, repo, { deployKind, appId });
+    const entry = { at: now, repo, facts };
     this.cache.delete(project.id);
     this.cache.set(project.id, entry);
     if (this.cache.size > CACHE_MAX) this.cache.delete(this.cache.keys().next().value!);

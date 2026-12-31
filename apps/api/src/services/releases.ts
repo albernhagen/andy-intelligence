@@ -117,6 +117,7 @@ export function projectReads({
     deps.deployments ?? null,
     c.routing,
     deps.agentTokenSync?.ledger ?? null,
+    async () => (await connection?.get())?.appId ?? null,
   );
   // AI-457: what unfinished tickets are likely to cost, from each project's cached board.
   const estimates = new CostEstimates(board, deps.tracker);
