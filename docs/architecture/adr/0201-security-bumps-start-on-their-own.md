@@ -1,6 +1,6 @@
 ---
 title: Each security alert group with a fix starts one bump ticket on its own, per-project switch on by default, deduped and capped at 3 a day
-status: accepted
+status: accepted, amended by 0716 (an alert leaves Needs-you while its bump is moving)
 date: 2026-12-04
 ---
 

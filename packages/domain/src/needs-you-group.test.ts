@@ -92,9 +92,14 @@ describe("needs-you groups", () => {
   // AI-901: a blocker that stops all work is pinned above every other kind of ask.
   it("GivenHaltingFlags_WhenGrouped_ThenCriticalFirstWhateverElseTheyHold", () => {
     expect(NEEDS_YOU_GROUPS[0]!.id).toBe("critical");
-    for (const cause of ["main_red_fix", "deploy_fix", "platform_fix"] as const) {
+    for (const cause of ["main_red_fix", "deploy_fix"] as const) {
       expect(needsYouGroupOf(flagged("a", system(cause)), 0)).toBe("critical");
     }
+    // AI-1460: a platform fix halts only once several tickets wait on it.
+    const platform = flagged("a", system("platform_fix"));
+    expect(needsYouGroupOf({ ...platform, title: "Fix platform: x" }, 0)).toBe("platform");
+    const wide = { ...platform, title: "Fix platform: several tickets wait: x" };
+    expect(needsYouGroupOf(wide, 0)).toBe("critical");
     // A failed task on a fix ticket halts too, open questions or not.
     const fix = { ...flagged("fix", failed(false)), title: "Fix main: ci is red" };
     expect(needsYouGroupOf(fix, 1)).toBe("critical");

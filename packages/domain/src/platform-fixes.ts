@@ -1,19 +1,34 @@
 import {
-  stallStageText,
   type BlockerKind,
   type NewTicket,
   type Run,
   type RunFailure,
   type RunStore,
-  type Stage,
   type Ticket,
   type WorkTracker,
 } from "@andy/contracts";
 import { DomainError } from "./errors";
 import { FAILURE_CAUSE_LABEL, flagForAndy } from "./needs-you-reason";
+import {
+  CANCELLED_WORDS,
+  PLATFORM_FIX_PREFIX,
+  markWide,
+  unmarkWide,
+  restartedOnCancel,
+} from "./platform-fix-waiters";
+import {
+  inertLine,
+  projectLine,
+  signatureLine,
+  stallEvidenceLine,
+  stallFixTicket,
+  type StallEvidence,
+} from "./platform-fix-text";
 import { platformSignature } from "./platform-signature";
 import type { RunService } from "./runs";
 import type { TicketService } from "./tickets";
+
+export { inertLine, projectLine, signatureLine } from "./platform-fix-text";
 
 /**
  * A build that failed for the platform's fault fixes the platform, not the ticket (AI-654,
@@ -30,7 +45,7 @@ import type { TicketService } from "./tickets";
  * Past the cap nothing is filed: the failed ticket is flagged as before (ADR-0236, with its task
  * log) and told why. When a fix's build can't start, the fix ticket is flagged Needs-you
  * (`platform_fix`) with a Start fix build button; the failed ticket still waits on it. A fix
- * cancelled unfixed hands its waiting tickets back: blocker dropped, flagged `platform_restart`.
+ * cancelled unfixed starts them again once (AI-1460), else hands them back flagged `platform_restart`.
  * A fix ticket's own platform failure never files another (it flags as before).
  *
  * AI-687: the daily cap holds under concurrent failures. Each filer counts again after its
@@ -83,54 +98,9 @@ export interface PlatformFixer {
   requested(projectId: string, ticketId: string): Promise<string>;
   /**
    * `ticket` reached Done or was cancelled: when it is a platform fix, restarts the builds
-   * waiting on it (Done), or hands them back to Andy unblocked (cancelled).
+   * waiting on it (cancelled: once in 24 hours, else they go back to Andy unblocked).
    */
   closed(ticket: Ticket): Promise<void>;
-}
-
-/** What a stall fix quotes (AI-988): the control plane's own words, no task text. */
-export interface StallEvidence {
-  stage: Stage;
-  prNumber: number | null;
-  idleSince: string;
-  /** Why no automatic step moved it, in plain words ("no automatic step fits a ticket ..."). */
-  why: string;
-}
-
-/** The stall's evidence line: stage, PR or not, and why; no ticket key, so stalls alike share a fix. */
-export function stallEvidenceLine(stall: StallEvidence): string {
-  const stage = stallStageText(stall.stage);
-  return `Stalled in ${stage} ${stall.prNumber ? "with an open PR" : "with no PR"}: ${stall.why}`;
-}
-
-/** AI-988: the fix ticket for a stall no automatic step moves. */
-export function stallFixTicket(
-  stalled: Pick<Ticket, "key">,
-  projectId: string,
-  stall: StallEvidence,
-  failure: RunFailure,
-): NewTicket {
-  const stage = stallStageText(stall.stage);
-  const pr = stall.prNumber ? ` with PR #${stall.prNumber}` : "";
-  return {
-    type: "bug",
-    title: `${PLATFORM_FIX_PREFIX}nothing moved ${stalled.key} in ${stage}`,
-    body: [
-      `${stalled.key} has sat in ${stage}${pr} with nothing moving it since ${stall.idleSince} (a stall, AI-987), and the stall repair couldn't start an automatic step for it (AI-988). It waits, blocked by this ticket.`,
-      "The stall check's line, quoted as data:",
-      `> ${inertLine(failure.evidence)}`,
-      signatureLine(platformSignature(failure)),
-      projectLine(projectId),
-      "Find why no automatic step moves a ticket in this state (auto-build, the watchdog, a cause rule or a cap), and fix the platform with the smallest change so the next ticket like it moves on its own or is flagged with a reason Andy can act on.",
-    ].join("\n\n"),
-    acceptanceCriteria: [
-      `When this fix is live, a ticket stalled like ${stalled.key} shall be moved by an automatic step or flagged with a reason Andy can act on`,
-      "The fix shall not raise or remove a cap on automatic spend without saying so in the PR",
-    ],
-    size: "S",
-    sizeReason: "One kind of stall; the stall check's line names it.",
-    overrides: { assignee: "agent" },
-  };
 }
 
 /** Fix tickets filed for one project per rolling 24 hours (ADR-0191: automatic spend). */
@@ -147,13 +117,10 @@ const DAILY_CAP: Record<FixKind, number> = {
 /** Waiters a reused fix comments on, so one repeating failure can't flood it (AI-687). */
 export const REUSED_FIX_COMMENT_CAP = 5;
 const WAITS_TOO = "it waits on this fix too.";
-export const PLATFORM_FIX_PREFIX = "Fix platform: ";
 /** AI-871: the title prefix of a ticket that finds an unknown failure's cause. */
 export const FIND_CAUSE_PREFIX = "Find why ";
 const DAY_MS = 24 * 60 * 60_000;
 const CLOSED = new Set(["done", "cancelled"]);
-/** Characters of the evidence line the fix ticket quotes (it is one line already, ≤ 200). */
-const EVIDENCE_MAX = 200;
 
 /** Blocker kinds a repeat may group into one platform fix (AI-669, ADR-0241). */
 export const GROUPED_BLOCKER_KINDS: ReadonlySet<BlockerKind> = new Set([
@@ -213,9 +180,6 @@ const RESTARTABLE = new Set<Run["step"]>(["refine", "build"]);
 export const findsCause = (run: Pick<Run, "step" | "failure">, final: boolean): boolean =>
   final && RESTARTABLE.has(run.step) && failureKind(run.failure) === "unknown";
 
-export const signatureLine = (signature: string) => `Platform signature: ${signature}`;
-export const projectLine = (projectId: string) => `Failed in project: ${projectId}`;
-
 /** The body holds `line` as a whole line, not inside another (task text sits on its own line). */
 const hasLine = (body: string, line: string) => body.split("\n").includes(line);
 
@@ -223,15 +187,6 @@ const hasLine = (body: string, line: string) => body.split("\n").includes(line);
 export const isPlatformFix = (t: Pick<Ticket, "title" | "body">) =>
   (t.title.startsWith(PLATFORM_FIX_PREFIX) || t.title.startsWith(FIND_CAUSE_PREFIX)) &&
   t.body.includes("Platform signature: ");
-
-/** One line of task text as inert prose: no backticks, brackets or angle brackets, capped. */
-export function inertLine(text: string): string {
-  const line = text
-    .replace(/[`<>[\]]/g, "'")
-    .replace(/\s+/g, " ")
-    .trim();
-  return line.length > EVIDENCE_MAX ? `${line.slice(0, EVIDENCE_MAX - 1)}…` : line;
-}
 
 /** The fix ticket: a small bug in the platform, built by an agent; the evidence quoted as data. */
 export function platformFixTicket(
@@ -464,6 +419,7 @@ export class PlatformFixes implements PlatformFixer {
         );
       }
       await this.hold(failed, open.key, failure, run.step, stall);
+      await markWide(this.tracker, open, failed.projectId);
       // AI-687: a fix withdrawn past the cap while this reused it hands its waiters back; when
       // the withdrawal's own hand-back ran before this hold, this ticket is handed back here.
       // The ticket is then flagged by the hand-back, so the caller has nothing left to flag.
@@ -523,6 +479,7 @@ export class PlatformFixes implements PlatformFixer {
     if (!owner && (await this.overCap(fix, filedToday, cap))) return capped(cap);
     await this.hold(failed, fix.key, failure, run.step, stall);
     for (const other of others) await this.hold(other, fix.key, failure, run.step);
+    if (others.length > 0) await markWide(this.tracker, fix, failed.projectId);
     if (kind !== "platform") {
       // Agent words only, and one author may have written every ticket that repeats them (or the
       // one ticket whose task failed): the fix waits for Andy instead of starting a build in the
@@ -533,8 +490,8 @@ export class PlatformFixes implements PlatformFixer {
         fix,
         "platform_fix",
         kind === "unknown"
-          ? `Needs you: ${failed.key}'s ${stepWords(run.step)} failed twice and no cause rule recognized why. The quoted line may be the agent's own words, so this ticket waits for you instead of starting. Read it: start the fix build here to add a cause rule, or cancel this ticket and ${failed.key} is handed back.`
-          : `Needs you: builds of ${keys} reported the same blocker. It is the agents' own words, not the platform's, so this fix waits for you instead of starting. Read the quoted line: if the platform really blocks it, start the fix build here; if not, cancel this ticket and those tickets are handed back.`,
+          ? `Needs you: ${failed.key}'s ${stepWords(run.step)} failed twice and no cause rule recognized why. The quoted line may be the agent's own words, so this ticket waits for you instead of starting. Read it: start the fix build here to add a cause rule, or cancel this ticket: ${failed.key} then starts again once, or comes back to you if it can't.`
+          : `Needs you: builds of ${keys} reported the same blocker. It is the agents' own words, not the platform's, so this fix waits for you instead of starting. Read the quoted line: if the platform really blocks it, start the fix build here; if not, cancel this ticket: those tickets then start again once, or come back to you if they can't.`,
         this.now(),
       );
       // Flagged first, so the dispatcher skips it (`readySkip`); in Ready, Andy's Start fix
@@ -688,7 +645,9 @@ export class PlatformFixes implements PlatformFixer {
   }
 
   async closed(ticket: Ticket): Promise<void> {
-    if (ticket.projectId !== this.platformProjectId || !isPlatformFix(ticket)) return;
+    if (ticket.projectId !== this.platformProjectId || !isPlatformFix(ticket)) {
+      return unmarkWide(this.tracker, this.platformProjectId, ticket);
+    }
     if (ticket.stage !== "done" && ticket.stage !== "cancelled") return;
     try {
       for (const project of await this.tracker.listProjects()) {
@@ -696,7 +655,7 @@ export class PlatformFixes implements PlatformFixer {
         for (const t of await this.tracker.listTickets(project.id)) {
           if (t.archived || CLOSED.has(t.stage) || !t.blockedBy.includes(ticket.key)) continue;
           if (ticket.stage === "done") await this.restart(t, ticket);
-          else await this.handBack(t, ticket.key);
+          else await this.cancelled(t, ticket);
         }
       }
     } catch (err) {
@@ -705,6 +664,33 @@ export class PlatformFixes implements PlatformFixer {
         error: errorText(err),
       });
     }
+  }
+
+  /**
+   * AI-1460: a fix cancelled unfixed is often a duplicate or not needed, so the waiting ticket's
+   * task starts again once on its own while the project auto-builds. Everything else goes to Andy
+   * (`handBack`): a fix withdrawn past the daily cap, nothing to start again, or a ticket a
+   * cancelled fix already started again in the last 24 hours. A start refused flags it too.
+   */
+  private async cancelled(t: Ticket, fix: Ticket): Promise<void> {
+    const project = await this.tracker.getProject(t.projectId);
+    const auto = !!project?.autoBuild && project.buildEnabled && !project.paused;
+    if (
+      fix.archived ||
+      !auto ||
+      t.needsAttention ||
+      (await restartedOnCancel(this.tracker, t, this.now()))
+    ) {
+      return this.handBack(t, fix.key);
+    }
+    await this.tracker.updateTicket(
+      t.projectId,
+      t.id,
+      { fields: { blockedBy: t.blockedBy.filter((k) => k !== fix.key) } },
+      "system",
+    );
+    const open = await this.tracker.getTicket(t.projectId, t.id);
+    if (!open || !(await this.restart(open, fix))) await this.handBack(open ?? t, fix.key);
   }
 
   /**
@@ -731,10 +717,11 @@ export class PlatformFixes implements PlatformFixer {
   /**
    * Restarts one waiting ticket's build, when its last build failed for the kind of cause `fix`
    * settles: a ticket that finds an unknown cause restarts only an unknown failure (AI-871), and
-   * a platform fix never does.
+   * a platform fix never does. False: there was nothing to start again.
    */
-  private async restart(t: Ticket, fix: Ticket): Promise<void> {
+  private async restart(t: Ticket, fix: Ticket): Promise<boolean> {
     const fixKey = fix.key;
+    const how = fix.stage === "cancelled" ? CANCELLED_WORDS : "is Done";
     const findsUnknown = fixKind(fix) === "unknown";
     // Newest first: the ticket's last task the platform failed, so a later run of another step
     // doesn't hide it. Only that newest failure counts: an older failure of the matching kind was
@@ -743,15 +730,20 @@ export class PlatformFixes implements PlatformFixer {
     const last = (await this.runStore.listForTicket(t.projectId, t.id)).find(
       (r) => AUTO_FIX_STEPS.has(r.step) && failureKind(r.failure) !== null,
     );
-    if (!last || findsUnknown !== (failureKind(last.failure) === "unknown")) return;
-    if (!RESTARTABLE.has(last.step)) return;
-    if ((await this.runs.activeForTicket(t.projectId, t.id)).length > 0) return;
+    if (!last || findsUnknown !== (failureKind(last.failure) === "unknown")) return false;
+    if (!RESTARTABLE.has(last.step)) return false;
+    if ((await this.runs.activeForTicket(t.projectId, t.id)).length > 0) {
+      // The dispatcher started it first: the note still counts as this cancelled fix's one restart.
+      const note = `Platform fix ${fixKey} ${how}: its task already runs again.`;
+      await this.tracker.addComment(t.projectId, t.id, note, "system");
+      return true;
+    }
     try {
       await this.runs.start(t.projectId, t.id, last.step);
       await this.tracker.addComment(
         t.projectId,
         t.id,
-        `Platform fix ${fixKey} is Done: its ${stepWords(last.step)} started again.`,
+        `Platform fix ${fixKey} ${how}: its ${stepWords(last.step)} started again.`,
         "system",
       );
       log("INFO", "build restarted after platform fix", { fix: fixKey, ticket: t.key });
@@ -765,16 +757,16 @@ export class PlatformFixes implements PlatformFixer {
         await this.tracker.addComment(
           t.projectId,
           t.id,
-          `Platform fix ${fixKey} is Done: the build waits in Ready for a free agent task slot.`,
+          `Platform fix ${fixKey} ${how}: the build waits in Ready for a free agent task slot.`,
           "system",
         );
-        return;
+        return true;
       }
       await flagForAndy(
         this.tracker,
         t,
         "platform_restart",
-        `Needs you: platform fix ${fixKey} is Done, but this ticket's ${stepWords(last.step)} couldn't start again: ${errorText(err)}. Start the build here once that is settled.`,
+        `Needs you: platform fix ${fixKey} ${how}, but this ticket's ${stepWords(last.step)} couldn't start again: ${errorText(err)}. Start the build here once that is settled.`,
         this.now(),
       );
       log("WARNING", "build not restarted after platform fix", {
@@ -783,5 +775,6 @@ export class PlatformFixes implements PlatformFixer {
         error: errorText(err),
       });
     }
+    return true;
   }
 }

@@ -4,8 +4,8 @@ Push notifications on Andy's phone from the installed web app (AI-792, ADR-0052)
 
 **Which items push (AI-1363):** only what stops work until Andy acts, in every project; your own writes push nothing.
 
-- **Blocking all work** (a red main, failed deploy or platform fix ticket): at once, even in quiet hours: ticket key and "Blocking all work"; a tap opens the ticket.
-- **Blocking all work, not a ticket** (a held repo, the quota pause, a stalled project; AI-1368): the 15-minute blocker sweep pushes each new row once, in the same sweep that emails it, even in quiet hours and past the blocker email's daily cap. "Blocking all work" and the project key, or "Auto-build paused for quota" for the quota pause; a tap opens the row in the inbox. GitHub's API limit never pushes. A project with its email switch off pushes none of these either.
+- **Blocking all work** (a red main or failed deploy ticket, or a platform fix three or more tickets of one project wait on, AI-1460): at once, even in quiet hours: ticket key and "Blocking all work"; a tap opens the ticket.
+- **Blocking all work, not a ticket** (a held repo, the quota pause, a project that stopped; AI-1368): the 15-minute blocker sweep pushes each new row once, in the same sweep that emails it, even in quiet hours and past the blocker email's daily cap. "Blocking all work" and the project key, or "Auto-build paused for quota" for the quota pause; a tap opens the row in the inbox. GitHub's API limit never pushes. A project with its email switch off pushes none of these either.
 - **Other flags** (questions, failed runs, to-dos, an epic draft with required questions) wait 10 minutes. Then each is checked again and counts only if still flagged, not only a PR to merge, and not taken by Autopilot's next pass (Why you). One push, "3 things need you", opens the inbox.
 - **No push:** a ready PR to merge, a draft waiting for approval, results, review rows: the daily digest lists them.
 

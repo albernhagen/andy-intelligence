@@ -4,12 +4,13 @@
 // isn't done. Non-secret choices (project IDs, billing account, region, alert email) live in a
 // gitignored file, never in exported shell variables. Pure where it can be; git, the tools and the terminal are passed in as `io`.
 //
-// A step (later tickets add them: AI-1336, AI-1337, AI-1339):
+// A step (later tickets add them: AI-1336, AI-1337; a managed repo declares its own, AI-1339):
 //   { id, title, folder?: repo-relative folder its commands run in (default the repo root),
 //     check(ctx) => true when done, else false or a string saying what is missing,
 //     action?(ctx) => runs it (no person needed); a string it returns stops the deploy with that
 //       message, or
-//     person?: { action: what Andy does, link: where } (the CLI waits for him) }
+//     person?: { action: what Andy does, link: where, confirm?(ctx): runs when he says it's
+//       done, before the check } (the CLI waits for him) }
 // ctx: { root, cwd (the step's folder), choices, run(cmd, args) in cwd, io }.
 import { spawnSync } from "node:child_process";
 import {
@@ -27,6 +28,7 @@ import {
   CLOUD_RUN_SETUP_STEPS,
   listProjects,
 } from "./deploy-cloud-run.mjs";
+import { loadDeclaredSteps } from "./deploy-declared.mjs";
 import { TERRAFORM_STEPS } from "./deploy-terraform.mjs";
 
 /** The choices file, from the repo root: gitignored, never committed. */
@@ -57,14 +59,21 @@ export const CHOICES = [
 ];
 
 /**
- * The steps of the first deploy: cloud-run setup (AI-1337), Terraform (AI-1336), then the repo
- * variables (AI-1337); AI-1339 adds more.
+ * The steps of the first deploy: cloud-run setup (AI-1337), the repo's own `before-terraform`
+ * steps (AI-1339), Terraform (AI-1336), the repo variables (AI-1337), then the repo's `end` steps.
  */
-export const DEPLOY_STEPS = [
-  ...CLOUD_RUN_SETUP_STEPS,
-  ...TERRAFORM_STEPS,
-  ...CLOUD_RUN_FINISH_STEPS,
-];
+export function deploySteps(declared = { "before-terraform": [], end: [] }) {
+  return [
+    ...CLOUD_RUN_SETUP_STEPS,
+    ...declared["before-terraform"],
+    ...TERRAFORM_STEPS,
+    ...CLOUD_RUN_FINISH_STEPS,
+    ...declared.end,
+  ];
+}
+
+/** The shared steps alone, as a repo with no step file gets them. */
+export const DEPLOY_STEPS = deploySteps();
 
 /**
  * The tools the steps need, and how to tell each is installed and signed in. A sign-in check is a
@@ -257,6 +266,7 @@ async function waitForPerson(step, ctx, io, failed) {
   for (;;) {
     const answer = await io.ask("Press Enter when done, or type q to stop: ");
     if (answer.trim().toLowerCase() === "q") return false;
+    if (step.person.confirm) await step.person.confirm(ctx);
     const still = await checkStep(step, ctx);
     if (still === null) return true;
     io.log(`Still not done: ${still}`);
@@ -307,12 +317,29 @@ export async function runSteps(steps, { root, choices }, io) {
   return 0;
 }
 
-/** `deploy`, end to end: repo root, tools and sign-ins, choices, then the steps. */
-export async function deployCommand(io, { cwd = process.cwd(), steps = DEPLOY_STEPS } = {}) {
+/**
+ * `deploy`, end to end: repo root, the repo's declared steps (a bad step file stops it here, before
+ * any step), tools and sign-ins, choices, then the steps.
+ */
+export async function deployCommand(io, { cwd = process.cwd(), steps } = {}) {
   const root = repoRoot(io, cwd);
   if (!root) {
     io.error("deploy must run inside the managed repo: no git repository here.");
     return 1;
+  }
+  if (!steps) {
+    try {
+      steps = deploySteps(
+        loadDeclaredSteps(
+          io,
+          root,
+          DEPLOY_STEPS.map((s) => s.id),
+        ),
+      );
+    } catch (e) {
+      io.error(`Not deploying; fix the repo's step file, then run deploy again:\n  ${e.message}`);
+      return 1;
+    }
   }
   const problems = preflight(io);
   if (problems.length) {
@@ -329,24 +356,42 @@ export async function deployCommand(io, { cwd = process.cwd(), steps = DEPLOY_ST
   return code;
 }
 
-/** Git, the tools, the files and the terminal for `deploy`. `ask` is the terminal prompt. */
-export function deployIo(ask) {
-  const exec = (cmd, args, { cwd, quiet, live } = {}) => {
+/**
+ * Git, the tools, the files, the network and the terminal for `deploy`. `ask` is the terminal
+ * prompt; `askHidden` one that echoes nothing (for secrets, AI-1339).
+ */
+export function deployIo({ ask, askHidden }) {
+  const exec = (cmd, args, { cwd, quiet, live, input } = {}) => {
     // Sign-in checks may print a token; it goes nowhere (never captured, never shown). A `live`
     // command (terraform apply) prints as it runs; only its stderr is kept, for the failure message.
+    // `input` (a secret, AI-1339) goes to the command's stdin only.
+    const stdin = input === undefined ? "ignore" : "pipe";
     const stdio = quiet
-      ? ["ignore", "ignore", "ignore"]
+      ? [stdin, "ignore", "ignore"]
       : live
-        ? ["ignore", "inherit", "pipe"]
-        : ["ignore", "pipe", "pipe"];
+        ? [stdin, "inherit", "pipe"]
+        : [stdin, "pipe", "pipe"];
     // A plan's JSON can pass spawnSync's 1 MB default.
-    const r = spawnSync(cmd, args, { cwd, encoding: "utf8", stdio, maxBuffer: 256 * 1024 * 1024 });
+    const r = spawnSync(cmd, args, {
+      cwd,
+      encoding: "utf8",
+      stdio,
+      input,
+      maxBuffer: 256 * 1024 * 1024,
+    });
     return { status: r.error ? null : r.status, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
   };
   return {
     interactive: Boolean(process.stdin.isTTY && process.stdout.isTTY),
     exec,
     ask,
+    askHidden,
+    // One GET with a 15-second limit; the body is null when it isn't JSON.
+    fetchJson: async (url, headers) => {
+      const signal = globalThis.AbortSignal.timeout(15_000);
+      const r = await globalThis.fetch(url, { headers, signal });
+      return { status: r.status, body: await r.json().catch(() => null) };
+    },
     log: (s) => console.log(s),
     error: (s) => console.error(s),
     readFile: (file) => (existsSync(file) ? readFileSync(file, "utf8") : null),

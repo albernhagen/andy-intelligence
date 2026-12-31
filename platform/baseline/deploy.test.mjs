@@ -320,6 +320,17 @@ describe("deployCommand", () => {
     expect(await deployCommand(f.io, { steps: [] })).toBe(0);
     expect(f.text()).toContain("No deploy steps yet");
   });
+
+  it("GivenAStepFileWithAnUnknownKind_WhenRun_ThenExits1NamingItBeforeAnyToolOrStep", async () => {
+    const steps = JSON.stringify({ steps: [{ kind: "shell", id: "x", title: "X" }] });
+    const f = fakeIo({
+      tools: signedIn,
+      files: { ...choicesFile, [`${ROOT}/.andy/deploy-steps.json`]: steps },
+    });
+    expect(await deployCommand(f.io)).toBe(1);
+    expect(f.text()).toContain('unknown kind "shell"');
+    expect(f.calls.map((c) => c.line)).toEqual(["git rev-parse --show-toplevel"]);
+  });
 });
 
 describe("deployIo", () => {
@@ -342,7 +353,7 @@ describe("deployIo", () => {
     const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "deploy-io-")));
     git(dir, "init", "-q");
     mkdirSync(path.join(dir, "infra"));
-    const io = deployIo(async () => "");
+    const io = deployIo({ ask: async () => "" });
     expect(repoRoot(io, path.join(dir, "infra"))).toBe(dir);
     saveChoices(io, dir, SAVED);
     expect(git(dir, "check-ignore", "-q", CHOICES_FILE).status).toBe(0);
@@ -366,11 +377,15 @@ describe("deployIo", () => {
 
   it("GivenAFolderOutsideGit_WhenRootAsked_ThenNull", () => {
     const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "deploy-nogit-")));
-    expect(
-      repoRoot(
-        deployIo(async () => ""),
-        dir,
-      ),
-    ).toBeNull();
+    expect(repoRoot(deployIo({ ask: async () => "" }), dir)).toBeNull();
+  });
+
+  it("GivenInput_WhenExecuted_ThenItReachesTheCommandOnStdinOnly", () => {
+    const io = deployIo({ ask: async () => "" });
+    const r = io.exec(process.execPath, ["-e", "process.stdin.pipe(process.stdout)"], {
+      input: "s3cret-value",
+    });
+    expect(r.status).toBe(0);
+    expect(r.stdout).toBe("s3cret-value");
   });
 });

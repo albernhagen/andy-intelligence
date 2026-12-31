@@ -126,6 +126,18 @@ describe("critical blockers", () => {
     expect(haltingCauseOf(t({ title: "Fix deploy: build failed" }))).toBe("fix_ticket");
     expect(haltingCauseOf(t({ title: "Fix deploy: x", needsAttention: false }))).toBeNull();
     expect(haltingCauseOf(t({ title: "Fix deploy: x", archived: true }))).toBeNull();
+    // AI-1460: a platform fix one ticket waits on is an ordinary row; a wide one halts.
+    const platform = {
+      ...system("merge_hold"),
+      cause: "platform_fix",
+    } as unknown as Ticket["needsYouReason"];
+    const wide = "Fix platform: several tickets wait: usage limit stopped AI-2's build";
+    expect(haltingCauseOf(t({ title: "Fix platform: x", needsYouReason: platform }))).toBeNull();
+    expect(haltingCauseOf(t({ title: "Fix platform: x" }))).toBeNull();
+    expect(haltingCauseOf(t({ title: wide, needsYouReason: platform }))).toBe("platform_fix");
+    expect(haltingCauseOf(t({ title: wide }))).toBe("fix_ticket");
+    expect(isHaltingMerge({ ticketTitle: "Fix platform: x" })).toBe(false);
+    expect(isHaltingMerge({ ticketTitle: wide })).toBe(true);
     expect(isHaltingMerge({ ticketTitle: "Fix main: ci is red" })).toBe(true);
     expect(isHaltingMerge({ ticketTitle: "Fix the main menu" })).toBe(false);
     expect(repoOfPrUrl("https://github.com/Acme/App/pull/3")).toBe("acme/app");

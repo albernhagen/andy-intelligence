@@ -26,6 +26,7 @@ function note(counted: Run[], over: Partial<FixCapNoteInput> = {}): string {
     number: 40,
     cap: 2,
     names: ["ci"],
+    behind: "",
     findings: "",
     fixes: counted,
     reviewOnly: false,
@@ -131,6 +132,13 @@ describe("fixCapNote (AI-996)", () => {
     expect(text).not.toContain("A CI fix");
     expect(text).toMatch(/f…/);
     expect(text).toMatch(/then rerun the review\.$/);
+  });
+
+  it("GivenTicketsBehindThePr_WhenTheNoteIsCut_ThenTheyStayWhole", () => {
+    const behind = " 7 tickets wait on its files: AI-2, AI-3, AI-4, AI-5, AI-6 and 2 more.";
+    const text = note([fix(1, "a".repeat(900)), fix(2, "b".repeat(900))], { behind, spent: true });
+    expect(text).toContain(behind);
+    expect(stored(text, true).length).toBeLessThanOrEqual(NEEDS_YOU_NOTE_MAX);
   });
 
   it("GivenShortSummaries_WhenTheNoteFits_ThenNothingIsCut", () => {

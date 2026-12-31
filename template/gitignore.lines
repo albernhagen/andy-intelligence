@@ -17,3 +17,4 @@ test-results/
 .claude/settings.local.json
 .DS_Store
 .andy/deploy-choices.json
+.andy/deploy-done.json

@@ -1,6 +1,6 @@
 ---
 title: Autopilot takes recommended answers whatever the ticket's score, except spend, trust, merge rules and goals
-status: proposed (AI-1364; accepted when its PR merges)
+status: proposed (AI-1364; accepted when its PR merges); amended by 0716 (what cost `trust` means)
 date: 2026-12-29
 amends: 0428 (Autopilot takes recommended answers on tickets within the project's Tolerance)
 ---

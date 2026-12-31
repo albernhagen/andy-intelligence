@@ -20,7 +20,6 @@ import {
   pullRequestNumber,
   syncPendingFor,
   syncsInLastDay,
-  syncsOfPrInLastDay,
 } from "./sync-runs";
 import { syncWaiting } from "./status-line";
 import { WorkflowExecutor, buildOutput } from "./test-executor";
@@ -486,9 +485,21 @@ describe("SyncRuns", () => {
     });
   });
 
-  it("GivenThreeSyncsToday_WhenMainMovesAgain_ThenNoneStartsTheReasonIsRecordedAndAndyIsToldOnce", async () => {
+  it("GivenThreeSyncsADay_WhenMainMovesAgain_ThenItWaitsTheFirstDayAndAndyIsToldOnceTheSecond", async () => {
     const pr = await agentPr(40, sha("a"));
-    for (const [i, head] of ["a", "b", "c"].entries()) {
+    for (const [i, head] of ["a", "b", "c", "d", "f", "0"].entries()) {
+      if (i === 3) {
+        // AI-1460: the first day at the cap waits, unflagged: the next update starts on its own.
+        host.pullRequests.get(40)!.pullRequest.headSha = sha("1");
+        host.conflictsWithDefault.add(sha("1"));
+        await sync.defaultBranchMoved(projectId);
+        expect((await store.get(pr.build.id))!.prSync).toMatchObject({
+          waiting: "daily_cap",
+          capFlaggedDay: null,
+        });
+        expect((await tracker.getTicket(projectId, pr.ticket.id))!.needsAttention).toBe(false);
+        now = new Date(now.getTime() + 24 * 3_600_000);
+      }
       host.pullRequests.get(40)!.pullRequest.headSha = sha(head);
       host.conflictsWithDefault.add(sha(head));
       await sync.defaultBranchMoved(projectId);
@@ -500,10 +511,10 @@ describe("SyncRuns", () => {
     host.conflictsWithDefault.add(sha("e"));
     await sync.defaultBranchMoved(projectId);
     await sync.defaultBranchMoved(projectId);
-    expect(await syncRunsOf(pr.ticket.id)).toHaveLength(3);
+    expect(await syncRunsOf(pr.ticket.id)).toHaveLength(6);
     expect((await store.get(pr.build.id))!.prSync).toMatchObject({
       waiting: "daily_cap",
-      capFlaggedDay: "2026-11-10",
+      capFlaggedDay: "2026-11-11",
     });
     expect((await tracker.getTicket(projectId, pr.ticket.id))!.needsAttention).toBe(true);
     const capped = (await tracker.listEvents(projectId, pr.ticket.id)).filter((e) =>
@@ -514,7 +525,7 @@ describe("SyncRuns", () => {
     // 24 hours later the cap lifts: the update starts again without Andy, and the flag goes (AI-866).
     now = new Date(now.getTime() + 24 * 3_600_000 + 1);
     await sync.next(projectId);
-    expect(await syncRunsOf(pr.ticket.id)).toHaveLength(4);
+    expect(await syncRunsOf(pr.ticket.id)).toHaveLength(7);
     expect(await tracker.getTicket(projectId, pr.ticket.id)).toMatchObject({
       needsAttention: false,
       needsYouReason: null,
@@ -793,9 +804,13 @@ describe("SyncRuns", () => {
       });
     });
 
-    it("GivenThreeSyncsToday_WhenMainMovesAgain_ThenNoneStartsAndAndyIsToldOnce", async () => {
+    it("GivenThreeSyncsADayTwoDaysRunning_WhenMainMovesAgain_ThenNoneStartsAndAndyIsToldOnce", async () => {
       const pr = await sessionPr(50, sha("a"));
-      for (const head of ["a", "b", "c"]) {
+      for (const [i, head] of ["a", "b", "c", "d", "f", "0"].entries()) {
+        if (i === MAX_SYNC_RUNS_PER_PR_PER_DAY) {
+          expect((await tracker.getTicket(projectId, pr.ticket.id))!.needsAttention).toBe(false);
+          now = new Date(now.getTime() + 24 * 3_600_000);
+        }
         host.pullRequests.get(50)!.pullRequest.headSha = sha(head);
         host.conflictsWithDefault.add(sha(head));
         await sync.defaultBranchMoved(projectId);
@@ -806,7 +821,7 @@ describe("SyncRuns", () => {
       host.conflictsWithDefault.add(sha("e"));
       await sync.defaultBranchMoved(projectId);
       await sync.defaultBranchMoved(projectId);
-      expect(await syncRunsOf(pr.ticket.id)).toHaveLength(MAX_SYNC_RUNS_PER_PR_PER_DAY);
+      expect(await syncRunsOf(pr.ticket.id)).toHaveLength(2 * MAX_SYNC_RUNS_PER_PR_PER_DAY);
       const capped = (await tracker.listEvents(projectId, pr.ticket.id)).filter((e) =>
         e.body?.includes("update-from-main tasks in 24 hours"),
       );
@@ -868,25 +883,6 @@ describe("SyncRuns", () => {
           headSha: sha("a"),
         }),
       ).rejects.toMatchObject({ code: "invalid_field" });
-    });
-
-    it("GivenRunsOfTwoPrs_WhenCountedByPr_ThenOnlyThatPrsDispatchedRunsInTheDayCount", () => {
-      const base = { step: "sync", executor: { repo: "r", ref: "x", externalId: "1" } } as const;
-      const at = (h: number) => new Date(Date.parse("2026-11-10T12:00:00Z") - h * 3_600_000);
-      const run = (over: object) =>
-        ({
-          ...base,
-          syncRun: { pullRequest: "u1" },
-          createdAt: at(1).toISOString(),
-          ...over,
-        }) as Run;
-      const runs = [
-        run({}),
-        run({ createdAt: at(25).toISOString() }),
-        run({ executor: null }),
-        run({ syncRun: { pullRequest: "u2" } }),
-      ];
-      expect(syncsOfPrInLastDay(runs, "u1", at(0))).toBe(1);
     });
   });
 

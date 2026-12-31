@@ -6,6 +6,7 @@ import {
   type Ticket,
 } from "@andy/contracts";
 import { isHaltingTicket } from "./critical-blockers";
+import { waitsForSyncCap } from "./sync-cap";
 import { pullRequestRef, waitingRun } from "./waiting-merges";
 
 /**
@@ -14,8 +15,8 @@ import { pullRequestRef, waitingRun } from "./waiting-merges";
  *
  * An open ticket (In progress, Ready for review or Verifying, not an epic) or its open PR moves
  * when an agent task of it is running or queued (a start waiting for a free slot counts), when a
- * dated wait resumes the project on its own (GitHub's API limit or the quota resetting), or when
- * its PR waits only for Andy's merge (a kept path: `waitingRun`). Anything else idle longer than
+ * dated wait resumes it on its own (GitHub's API limit or the quota resetting; AI-1460: its PR's
+ * daily cap on updates from main, `waitsForSyncCap`), or when its PR waits only for Andy's merge (a kept path: `waitingRun`). Anything else idle longer than
  * `STALL_MS` is a stall. A ticket with a halting blocker (`isHaltingTicket`) is never one: the
  * critical section already shows it.
  *
@@ -81,6 +82,7 @@ function prNumberOf(runs: readonly Run[]): number | null {
 export function stallOf(ticket: Ticket, runs: readonly Run[], now: Date): FoundStall | null {
   if (runs.some(isActive)) return null;
   if (waitingRun(runs)) return null;
+  if (waitsForSyncCap(runs, now)) return null;
   const idleSince = idleSinceOf(ticket, runs);
   if (now.getTime() - Date.parse(idleSince) <= STALL_MS) return null;
   return {

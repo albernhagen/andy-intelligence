@@ -92,10 +92,11 @@ export const PLATFORM_RULES = {
     group: "critical",
   },
   // AI-654: the fix's own build carries what settles it.
+  // AI-1460: one several tickets wait on is "Blocking all work" instead (`haltingCauseOf`).
   platform_fix: {
     action: { kind: "start", step: "build", label: "Start fix build" },
     restart: "helps",
-    group: "critical",
+    group: "platform",
   },
   // The platform fix landed; the build failed to restart for the reason in the note.
   platform_restart: {

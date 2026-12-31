@@ -12,6 +12,7 @@ import {
   type TicketChange,
   type WorkTracker,
 } from "@andy/contracts";
+import { isHaltingTicket } from "./critical-blockers";
 import { isOwner, requireCan } from "./permissions";
 import { adviceLine, needsYouAdvice, type NeedsYouAdvice } from "./needs-you-reason";
 import type { AdviceTicket } from "./needs-you-held";
@@ -436,7 +437,7 @@ export class EmailNotifications {
 
 /**
  * The WorkTracker with one change: when `updateTicket` turns `needsAttention` on, `onNeedsYou`
- * gets the ticket. Every Needs-you path (refine questions, plan approval, sync conflicts, held
+ * gets the ticket (AI-1460: also when a flagged ticket starts to block all work). Every Needs-you path (refine questions, plan approval, sync conflicts, held
  * tickets) flags through `updateTicket`, so this one hook sees them all. Andy's own writes are
  * skipped: he knows already. A Proxy forwards the other methods unchanged.
  */
@@ -450,10 +451,13 @@ export function notifyOnNeedsYou(
     change: TicketChange,
     actor: EventActor,
   ) => {
-    const flags = change.fields?.needsAttention === true && !isOwner(actor);
+    const fields = change.fields;
+    const flags = (fields?.needsAttention === true || !!fields?.title) && !isOwner(actor);
     const before = flags ? await tracker.getTicket(projectId, ticketId) : null;
     const after = await tracker.updateTicket(projectId, ticketId, change, actor);
-    if (before && !before.needsAttention && after.needsAttention) await onNeedsYou(after);
+    const news =
+      before && (!before.needsAttention || (!isHaltingTicket(before) && isHaltingTicket(after)));
+    if (news && after.needsAttention) await onNeedsYou(after);
     return after;
   };
   return new Proxy(tracker, {

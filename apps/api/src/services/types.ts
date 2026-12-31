@@ -107,7 +107,7 @@ export interface Services extends Required<ToolServices> {
   /** AI-188: starts verify tasks on deploys and retries waiting ones; null without deployments. */
   verification: VerificationService | null;
   /** AI-558: dependency alerts without the bump-starting read (AI-518), for the daily digest. */
-  dependencyAlertsReadOnly: DependencyAlertsReader;
+  dependencyAlertsReadOnly: Pick<DependencyAlertsReader, "read">;
   /** The system review record (AI-583, ADR-0218); null without its store or milestones. */
   systemReviews: SystemReviewService | null;
   /** Weekly system reviews (AI-588, ADR-0221); null without the record's store. */

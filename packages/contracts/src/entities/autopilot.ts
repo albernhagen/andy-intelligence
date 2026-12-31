@@ -250,6 +250,8 @@ export const AutopilotAskReason = z.enum([
   "timed_out",
   /** This ticket already had its one fresh build, and its PR's fix tasks ran out again (AI-866). */
   "fresh_build_once",
+  /** A fix task pushed nothing, and no other starts on that head on its own (AI-1391). */
+  "fix_pushed_nothing",
   /** Autopilot already started one fix build for this ticket's failed deploy (AI-867). */
   "deploy_fix_once",
   /** Autopilot already started one fix build for this ticket's eval score drop (AI-1181). */
