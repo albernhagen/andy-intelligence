@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { DomainError } from "./errors";
 import {
   MERGE_MODE_ORDER,
+  MERGE_MODE_RISK,
   MERGE_MODE_TEXT,
   effectiveMergeMode,
   effectiveTicketMergeMode,
@@ -46,7 +47,13 @@ describe("suggestedMergeMode and effectiveMergeMode", () => {
 
   it("GivenEveryMode_WhenListed_ThenEachHasItsLineAndManualIsStrictest", () => {
     expect(MERGE_MODE_ORDER[0]).toBe("manual");
-    for (const m of MERGE_MODE_ORDER) expect(MERGE_MODE_TEXT[m].length).toBeGreaterThan(10);
+    for (const m of MERGE_MODE_ORDER) {
+      expect(MERGE_MODE_TEXT[m].length).toBeGreaterThan(10);
+      // AI-1466: a mode that merges without Andy says its risk is accepted; Manual's stays open.
+      expect(MERGE_MODE_RISK[m]).toContain(m === "manual" ? "open as a finding" : "as accepted");
+      // Every mode leaves this open: no setting stops a session merging with Andy's sign-in.
+      expect(MERGE_MODE_RISK[m]).toContain("GitHub sign-in");
+    }
     expect(isLooser("all-clean", "low-risk")).toBe(true);
     expect(isLooser("manual", "low-risk")).toBe(false);
     expect(isLooser("manual", "manual")).toBe(false);

@@ -40,6 +40,7 @@ import {
   AUTONOMY_ALWAYS_YOURS,
   AUTONOMY_LEVELS,
   AUTONOMY_TEXT,
+  MERGE_MODE_RISK,
   MERGE_MODE_TEXT,
   alertIdentityInUse,
   autonomyLabel,
@@ -261,9 +262,9 @@ export const SETTINGS = {
   mergeMode: def({
     scope: "project",
     value: MergeModeChoice.describe(
-      `Strictest first. ${MergeModeChoice.options.map((m) => `${m}: ${MERGE_MODE_TEXT[m]}`).join(" ")}`,
+      `Strictest first. ${MergeModeChoice.options.map((m) => `${m}: ${MERGE_MODE_TEXT[m]} Risk: ${MERGE_MODE_RISK[m]}`).join(" ")}`,
     ),
-    text: "Who merges the project's PRs (ADR-0124). Here only the same or a stricter mode: loosening is refused, change it on the settings page; with none saved only manual.",
+    text: "Whether PRs may merge without Andy reading them, and which (ADR-0124); it covers every PR the platform merges. Here only the same or a stricter mode: loosening is refused, change it on the settings page; with none saved only manual.",
     apply: async (call, mode) => {
       const p = await call.deps.projects.tightenMergeMode(
         projectOf(call),

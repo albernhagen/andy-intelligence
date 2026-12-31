@@ -1,6 +1,6 @@
 ---
 title: Managed repos run the platform's system security review; its publish job gets a repo token
-status: accepted, amended by 0384
+status: accepted, amended by 0384, 0735 (CI records the merge mode's risk)
 date: 2026-12-03
 amends: 0043
 ---

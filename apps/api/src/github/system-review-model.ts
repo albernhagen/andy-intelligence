@@ -1,5 +1,10 @@
-import type { ModelCatalog } from "@andy/contracts";
-import { modelIdFor, resolveWorkflowRoute, type EffectiveRouting } from "@andy/domain";
+import type { MergeMode, ModelCatalog } from "@andy/contracts";
+import {
+  effectiveMergeMode,
+  modelIdFor,
+  resolveWorkflowRoute,
+  type EffectiveRouting,
+} from "@andy/domain";
 import type { Hono } from "hono";
 import type { AuthEnv } from "../auth";
 import { FixedWindowLimiter } from "../mcp/rate-limit";
@@ -19,7 +24,8 @@ import { RepoIndex } from "./webhooks";
  * asks here and passes the answer to the agent step as `--model`. Same caller rule as the review's
  * repo token and its baseline deviations (ADR-0197): a registered, enabled repo's
  * `system-security-review.yml` on `main`, running the platform's reusable workflow. Read-only: it
- * issues no token and returns only a model id (AI-1420: the version the catalog names now).
+ * issues no token and returns only a model id (AI-1420: the version the catalog names now) and the
+ * project's merge mode (AI-1466).
  */
 
 export const SYSTEM_REVIEW_MODEL_PATH = "/github/system-review-model";
@@ -43,6 +49,11 @@ export interface SystemReviewModelResponse {
   tier: string;
   model: string | null;
   reason: string | null;
+  /**
+   * AI-1466 (ADR-0735): the merge mode in force, Andy's choice of who reads a PR before it merges
+   * (`manual` when none is saved). The review records that risk from it.
+   */
+  mergeMode: MergeMode;
 }
 
 export interface SystemReviewModelDeps {
@@ -88,11 +99,13 @@ export function registerSystemReviewModel(app: Hono<AuthEnv>, deps: SystemReview
       reason: resolved.route
         ? null
         : `no subscription route in the ${resolved.tier} tier: ${resolved.skipped.map((s) => s.reason).join("; ") || "the tier is empty"}`,
+      mergeMode: effectiveMergeMode(project),
     };
     log("INFO", "system review model read", {
       repository: claims.repository,
       tier: body.tier,
       model: body.model,
+      mergeMode: body.mergeMode,
     });
     return c.json(body, 200);
   });
