@@ -198,9 +198,7 @@ function RunDetail({
           )}
           {run.blockers.length > 0 && <Blockers blockers={run.blockers} />}
           {run.plan && <Plan plan={run.plan} />}
-          {(run.neededPackages ?? []).length > 0 && (
-            <NeededPackages names={run.neededPackages} request={run.packagesRequest} />
-          )}
+          <NeededPackages run={run} />
           {run.verification.length > 0 && <Verification checks={run.verification} />}
 
           <Facts title="Details">

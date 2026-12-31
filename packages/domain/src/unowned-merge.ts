@@ -15,7 +15,7 @@ import {
 import { isAutopilotDocsBranch } from "./docs-pr-branch";
 import { isImproveBranch } from "./improve-prs";
 import { addsPackageScript, isPackagesBranch } from "./packages-prs";
-import { packagesReviewed } from "./packages-review";
+import { goModulesMiss, packagesReviewed } from "./packages-review";
 import { isOwnerTicketFor } from "./pr-owner-tickets";
 import { changesInfra } from "./run-gate";
 import { unownedKind } from "./unowned-kind";
@@ -37,8 +37,10 @@ import { isNewer, manifestBumps, versionNumbers } from "./unowned-prs-supersede"
  * A packages PR (`packages/` branch, AI-1435, ADR-0706) merges on its own only as the App opened
  * it: one commit, on package.json files and the lockfile alone, with dependency review and the
  * security review both finished and green rather than skipped or missing, and that review's
- * comment naming every added package as looked up (`packagesMergeMiss`). One that also adds a
- * package.json script (AI-1455, ADR-0732) never does: CI may run the command.
+ * comment naming every added package as looked up (`packagesMergeMiss`). One that adds Go modules
+ * instead changes go.mod and go.sum files alone, raises no version, and has every module named there
+ * too (`goModulesMiss`, AI-1475, ADR-0739). One that also adds a package.json script (AI-1455,
+ * ADR-0732) never does: CI may run the command.
  *
  * An Improve PR (`improve/` branch, ADR-0535) never merges on its own, nor does a docs PR Autopilot
  * sent (AI-1415, ADR-0709).
@@ -58,6 +60,8 @@ const NPM_FILES = new Set([
   "npm-shrinkwrap.json",
   "yarn.lock",
 ]);
+/** AI-1474: the files a PR that adds Go modules changes. */
+const GO_FILES = new Set(["go.mod", "go.sum"]);
 const PASSED = new Set(["success", "neutral", "skipped"]);
 
 const basename = (path: string) => path.slice(path.lastIndexOf("/") + 1);
@@ -130,20 +134,26 @@ const PACKAGES_CHECKS = [
  * reads the new packages, so dependency review and the security review must both have run and
  * passed on this very head, and the review must have looked up each package; a skipped or missing
  * one doesn't count. What the files hold was checked before the App committed them
- * (`checkPackagesFiles`), and a second commit would be something else.
+ * (`checkPackagesFiles`, `checkGoFiles`), and a second commit would be something else.
  */
 function packagesMergeMiss({ commits, files, checks, review }: UnownedFacts): string | null {
   if (commits.items.length !== 1) return "a packages PR has more than its one commit";
   if (!files?.complete || files.items.length === 0) return "its changed files couldn't all be read";
-  const allowed = (f: ChangedPatch) =>
-    !f.previousPath && (f.path === PACKAGES_LOCKFILE || basename(f.path) === "package.json");
-  if (!files.items.every(allowed))
-    return "it changes files other than package.json and the lockfile";
+  const go = files.items.some((f) => GO_FILES.has(basename(f.path)));
+  const allowed = ({ path, previousPath }: ChangedPatch) =>
+    !previousPath &&
+    (go
+      ? GO_FILES.has(basename(path))
+      : path === PACKAGES_LOCKFILE || basename(path) === "package.json");
+  if (!files.items.every(allowed)) {
+    return `it changes files other than ${go ? "go.mod and go.sum" : "package.json and the lockfile"}`;
+  }
   const missing = PACKAGES_CHECKS.find(({ name }) => {
     const runs = (checks?.items ?? []).filter((c) => c.name === name);
     return runs.length === 0 || runs.some((c) => c.conclusion !== "success");
   });
   if (missing) return `${missing.what} hasn't passed on it`;
+  if (go) return goModulesMiss(files.items, review);
   return packagesReviewed(files.items, review)
     ? null
     : "the security review didn't look up every package it adds";

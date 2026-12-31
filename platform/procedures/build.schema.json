@@ -178,6 +178,30 @@
       },
       "description": "npm packages the work needs that are not installed. Name them here, and in plan.packages with their kind and workspace, and stop: do not work around them or hand them off. The platform adds them in its own pull request, then starts the build again. Empty otherwise."
     },
+    "neededGoModules": {
+      "type": "array",
+      "maxItems": 5,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "module": {
+            "type": "string",
+            "maxLength": 200,
+            "pattern": "^[a-z0-9][a-z0-9-]*(\\.[a-z0-9-]+)+(/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)*$",
+            "description": "The Go module path only, as in go.mod (e.g. golang.org/x/sync): no version and no package folder inside the module."
+          },
+          "dir": {
+            "type": "string",
+            "maxLength": 300,
+            "pattern": "^(\\.|[A-Za-z0-9_@][A-Za-z0-9._@-]*(/[A-Za-z0-9_@][A-Za-z0-9._@-]*)*)$",
+            "description": "The repo-relative folder of the go.mod that needs it, or . for the root."
+          }
+        },
+        "required": ["module", "dir"]
+      },
+      "description": "Go modules the code needs that its go.mod does not require. Name them here and stop, as for neededPackages: the platform adds them in its own pull request, which Andy merges, then starts the build again. Empty otherwise."
+    },
     "deletePaths": {
       "type": "array",
       "maxItems": 20,
@@ -378,6 +402,7 @@
     "verification",
     "failingTestFiles",
     "neededPackages",
+    "neededGoModules",
     "deletePaths",
     "releaseNote",
     "selfReview",

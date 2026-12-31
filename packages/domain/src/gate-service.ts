@@ -18,6 +18,7 @@ import {
 import { AGENT_BRANCH, FAILING_CONCLUSIONS, mayBeAgentBranch } from "./check-delivery";
 import type { ChecksRunning } from "./check-delivery";
 import { CODEOWNERS_PATHS, codeownersGlobs, decideGate, type GateDecision } from "./gate";
+import { judgeGoMods } from "./gate-go-mod";
 import { judgeManifests } from "./gate-manifest";
 import {
   mainFactsFor,
@@ -593,17 +594,11 @@ export class PullRequestGate {
       this.host.listHeadChecks(repo, pr.headSha),
       this.runs.listActive(run.projectId),
     ]);
+    const head = { repo, pr, files: files.items, required, checks: checks.items };
     const decision = decideGate({
       // AI-1372: off Autopilot every package.json change holds, so nothing is read.
-      manifests: project.autopilot
-        ? await judgeManifests(this.host, {
-            repo,
-            pr,
-            files: files.items,
-            required,
-            checks: checks.items,
-          })
-        : undefined,
+      manifests: project.autopilot ? await judgeManifests(this.host, head) : undefined,
+      goMods: await judgeGoMods(this.host, head),
       verification: run.verification,
       draft: pr.draft,
       intoDefaultBranch: pr.intoDefaultBranch,

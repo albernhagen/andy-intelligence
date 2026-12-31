@@ -231,7 +231,7 @@ export function previousAttempt(
 /** AI-1435: a build starts again once the platform's PR added the packages it stopped for. */
 const packagesAdvice = (previous: PreviousAttempt): string | null =>
   /^It stopped: it needs packages the repo doesn't have/.test(previous.error ?? "")
-    ? "It stopped for packages the repo didn't have. They may be in package.json now: if so, use them; stop for one again only if it is still missing."
+    ? "It stopped for packages the repo didn't have. They may be in package.json now, or in go.mod for Go modules: if so, use them; stop for one again only if it is still missing."
     : null;
 
 /** What to do differently, by the previous attempt's cause (AI-673). */
@@ -286,7 +286,7 @@ export const VERIFY_FINDINGS_MAX = 6_000;
  * (scripts/executor-profile.mjs, STACK_REGISTRIES). Go stays offline by default (ADR-0235).
  */
 export const SANDBOX_REGISTRIES_LINE =
-  "Bash's sandbox reaches npm, and also the public registries the repo's files call for: the Go module proxy (go.mod), PyPI (a Python project file), and Docker Hub, gcr.io, ghcr.io and mcr.microsoft.com (a Dockerfile or compose file). Go reads a read-only, offline module cache; to fetch a module it lacks, prefix the command with GOPROXY=https://proxy.golang.org GOMODCACHE=$TMPDIR/go-mod. There is no Docker daemon: get a base image digest from the registry's HTTP API with curl (a HEAD on /v2/<image>/manifests/<tag>, with Docker Hub's anonymous pull token from auth.docker.io) and pin it; never leave a placeholder digest.";
+  "Bash's sandbox reaches npm, and also the public registries the repo's files call for: the Go module proxy (go.mod), PyPI (a Python project file), and Docker Hub, gcr.io, ghcr.io and mcr.microsoft.com (a Dockerfile or compose file). Go reads a read-only, offline module cache; to fetch a module it lacks, prefix the command with GOPROXY=https://proxy.golang.org GOMODCACHE=$TMPDIR/go-mod. That is only for running a tool. A Go module the code needs and go.mod lacks goes in neededGoModules, and the build stops: the platform adds it. There is no Docker daemon: get a base image digest from the registry's HTTP API with curl (a HEAD on /v2/<image>/manifests/<tag>, with Docker Hub's anonymous pull token from auth.docker.io) and pin it; never leave a placeholder digest.";
 
 export const DESIGN_FILE_LINE =
   "If the ticket changes a user interface, follow the project's design file: `design.md` at the repo root, or the path the project brief's Design line or AGENTS.md names. Where the ticket contradicts it, don't guess: this build is unattended, so keep to the design file, record the conflict in deviations and carry on (an interactive session would ask instead).";

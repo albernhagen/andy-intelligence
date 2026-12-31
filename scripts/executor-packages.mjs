@@ -300,7 +300,7 @@ function writeScripts(root, packages) {
 }
 
 /** Repo-relative paths git reports as changed or new, sorted. */
-function changedFiles(root) {
+export function changedFiles(root) {
   const out = execFileSync(
     "git",
     ["-c", "core.hooksPath=/dev/null", "status", "--porcelain=v1", "-z", "--untracked-files=all"],
@@ -452,15 +452,19 @@ function main() {
       throw new Error("usage: executor-packages.mjs names | add");
     }
   } catch (err) {
-    // One line, last: the workflow sends it to the control plane, and the ticket shows it.
-    const reason = String(err?.message ?? err)
-      .replace(/\s+/g, " ")
-      .replace(/::/g, ": :")
-      .slice(0, 300);
-    process.stderr.write(`${reason}\n`);
-    if (ERROR_FILE) writeFileSync(ERROR_FILE, reason);
-    process.exit(1);
+    failWith(err, ERROR_FILE);
   }
+}
+
+/** Ends the script with one line, last: the workflow sends it on, and the ticket shows it. */
+export function failWith(err, errorFile) {
+  const reason = String(err?.message ?? err)
+    .replace(/\s+/g, " ")
+    .replace(/::/g, ": :")
+    .slice(0, 300);
+  process.stderr.write(`${reason}\n`);
+  if (errorFile) writeFileSync(errorFile, reason);
+  process.exit(1);
 }
 
 if (
