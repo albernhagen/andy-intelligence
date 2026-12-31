@@ -31,6 +31,27 @@ const clean = (over: Partial<MergeFacts> = {}): MergeFacts => ({
 });
 
 describe("mergeVerdict", () => {
+  // AI-1453 (ADR-0718): a build may edit `infra/`, so no mode and no Autopilot may merge it.
+  describe.each(["infra/control-plane/main.tf", "apps/api/infra/main.tf", "template/infra/a.tf"])(
+    "a clean PR changing %s",
+    (path) => {
+      it.each<[MergeMode, boolean]>([
+        ["manual", false],
+        ["low-risk", false],
+        ["all-clean", false],
+        ["low-risk", true],
+        ["all-clean", true],
+      ])("GivenMode %s AndAutopilot %s_WhenJudged_ThenItWaitsForAndy", (mode, autopilot) => {
+        const v = mergeVerdict(
+          clean({ files: { items: [file(path)], complete: true }, autopilot }),
+          mode,
+        );
+        expect(v.verdict).toBe("wait");
+        expect(v.keptFiles).toEqual([path]);
+      });
+    },
+  );
+
   it("GivenOwnerApproval_WhenACleanPrTouchesAKeptPathInManualModeWithAnAcceptedLabel_ThenItMerges", () => {
     const v = mergeVerdict(
       clean({

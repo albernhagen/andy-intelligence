@@ -13,4 +13,6 @@ When every ticket of an epic has merged, the system starts one integrator task o
 
 **How to use:** set the project's E2E command (Project settings → Defaults, or MCP `set_setting` `e2eCommand`); nothing else to do.
 
-**Limits of the sandbox:** the e2e command can't download anything but packages from the registries, so a suite that fetches browsers or calls other hosts during the run fails. The task then reports "didn't run" with a blocker naming what was missing, rather than opening bug tickets.
+**Browser tests:** when the repo's lockfile has `@playwright/test`, the executor installs the matching Chromium before the task starts (AI-1469, ADR-0738), so a Playwright suite runs. For project `AI` the command is `pnpm --filter @andy/web screenshots`.
+
+**Limits of the sandbox:** the e2e command can't download anything but packages from the registries, so a suite that needs Firefox or WebKit, or calls other hosts, fails. The task then reports "didn't run" with a blocker naming what was missing, rather than opening bug tickets. The same happens when the browser couldn't be installed.

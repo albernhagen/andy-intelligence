@@ -162,6 +162,27 @@ describe("nextUp", () => {
     });
   });
 
+  it("GivenALiveCheck_WhenDryRun_ThenNoBuildHoldAppliesUntilItsOwnCap (AI-1468)", () => {
+    const live = ticket(2, {
+      size: "L",
+      touches: ["apps/web/src/x.ts"],
+      liveCheck: { reads: [{ kind: "ticket", project: "AI", id: "AI-1" }] },
+    });
+    const over: Partial<NextUpInput> = {
+      project: { ...project, autoBuildMaxSize: "S" },
+      tickets: [ticket(1, { stage: "in_progress" }), live],
+      activeRuns: [run("t1", { touches: ["apps/web/src/x.ts"] })],
+    };
+    expect(statuses(nextUp(input(over)))).toEqual(["AI-2 starts_now"]);
+
+    const executor = { repo: "a/b", ref: "main", externalId: "1" };
+    const ran = [1, 2, 3].map((n) =>
+      run("t2", { id: `r${n}`, step: "live-check", status: "succeeded", executor }),
+    );
+    const capped = nextUp(input({ ...over, ticketRuns: new Map([["t2", ran]]) }));
+    expect(capped.items[0]!.reason).toMatch(/live check ran 3 times/);
+  });
+
   it("GivenTwoReadyTicketsThatOverlap_WhenDryRun_ThenTheSecondWaitsOnTheFirst", () => {
     const r = nextUp(
       input({
@@ -241,6 +262,7 @@ describe("nextUp", () => {
       url: "https://github.com/o/r/pull/1",
       ticket: "AI-9",
       packages: [],
+      goModules: [],
     };
     const builds = Array.from({ length: MAX_BUILD_RUNS_PER_TICKET }, (_, i) =>
       run("t1", {
@@ -466,7 +488,7 @@ describe("readySkip", () => {
   });
 
   it("GivenTouchesOnADeniedPath_WhenAsked_ThenDeniedPathsUnlessAndyPickedTheAgent", () => {
-    const t = ticket(1, { touches: [".github/dependabot.yml", "README.md"] });
+    const t = ticket(1, { touches: [".github/CODEOWNERS", "README.md"] });
     expect(readySkip(t, [t], project)).toBe("denied_paths");
     const picked = ticket(2, { touches: t.touches, overrides: { assignee: "agent" } });
     expect(readySkip(picked, [picked], project)).toBeNull();
@@ -474,16 +496,21 @@ describe("readySkip", () => {
 
   it("GivenTouchesOnOwnerMergeAndProtectedFilesABuildMayEdit_WhenAsked_ThenItIsNotSkipped", () => {
     const t = ticket(1, {
-      touches: ["platform/baseline/baseline.mjs", "scripts/a.mjs", "packages/domain/src/gate.ts"],
+      touches: [
+        "platform/baseline/baseline.mjs",
+        "platform/actions/e2e/action.yml",
+        "template/.github/pull_request_template.md",
+        "packages/domain/src/gate.ts",
+      ],
     });
     expect(readySkip(t, [t], project)).toBeNull();
   });
 
   it("GivenADeniedPathTicket_WhenTheDryRunLists_ThenItIsSkippedNamingThePath", () => {
-    const t = ticket(1, { touches: ["infra/control-plane/main.tf", "README.md"] });
+    const t = ticket(1, { touches: ["platform/executor/profile.json", "README.md"] });
     const item = nextUp(input({ tickets: [t] })).items[0]!;
     expect(item.status).toBe("skipped");
-    expect(item.reason).toContain("infra/control-plane/main.tf");
+    expect(item.reason).toContain("platform/executor/profile.json");
     expect(item.reason).not.toContain("README.md");
   });
 

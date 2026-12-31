@@ -1,6 +1,7 @@
 import {
   InMemoryCodeHost,
   InMemoryWorkTracker,
+  MergeModeChoice,
   fakeOpenPrs,
   type ChangedPatch,
   type HeadCheck,
@@ -10,6 +11,7 @@ import {
   type PullRequestCommit,
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { mergeVerdict } from "./merge-verdict";
 import { TicketService } from "./tickets";
 import {
   DEPENDABOT_LOGIN,
@@ -115,6 +117,8 @@ describe("headChecksState (every check on the head, ADR-0116)", () => {
       expect(headChecksState(checks, changed("infra/control-plane/main.tf"))).toBe("passed");
       expect(headChecksState(checks, renamed)).toBe("passed");
       expect(headChecksState(checks, changed("a.ts"))).not.toBe("passed");
+      // AI-1485: a deeper infra/ folder may not be a kept path, so its plan still counts.
+      expect(headChecksState(checks, changed("apps/x/infra/main.tf"))).not.toBe("passed");
       const red = { ...checks, items: [...checks.items, check("failure", "ui-screenshots")] };
       expect(headChecksState(red, changed("infra/x.tf"))).toBe("failed");
     }
@@ -246,6 +250,101 @@ describe("unownedMergeMiss", () => {
       ]) {
         expect(judge({ files: files("package.json", path) })).toMatch(/files other than/);
       }
+    });
+
+    describe("that adds Go modules (AI-1475, ADR-0739)", () => {
+      const goMod = (...lines: string[]): ChangedPatch => ({
+        path: "svc/go.mod",
+        previousPath: null,
+        patch: ["@@ -1,3 +1,4 @@", " module x", ...lines].join("\n"),
+      });
+      const goSum: ChangedPatch = { path: "svc/go.sum", previousPath: null, patch: null };
+      const add = goMod("+require (", "+\ta.com/a v1.0.0", "+\tb.com/b v0.2.0 // indirect", "+)");
+      const go = (patch: ChangedPatch, over: Parameters<typeof judge>[0] = {}) =>
+        judge({
+          files: { items: [patch, goSum], complete: true },
+          review: {
+            headSha: head,
+            comment: reviewed("<!-- new-go-modules: a.com/a@v1.0.0 b.com/b@v0.2.0 -->"),
+          },
+          ...over,
+        });
+
+      it("GivenEveryModuleWasLookedUp_WhenJudged_ThenItMergesUnderEveryModeButManual", () => {
+        expect(go(add)).toBeNull();
+        for (const mode of MergeModeChoice.options) {
+          const { verdict } = mergeVerdict(
+            {
+              gateClean: true,
+              files: { items: [{ path: "svc/go.mod", previousPath: null }], complete: true },
+              labels: [],
+              upToDate: true,
+              conflicts: false,
+              openFindings: 0,
+              readyForReview: true,
+              mainChecks: { state: "passed", failing: [] },
+              headPassesMainRed: false,
+              outsideBotClass: go(add) !== null,
+              npmClass: true,
+            },
+            mode,
+          );
+          expect(verdict, mode).toBe(mode === "manual" ? "wait" : "merge");
+        }
+      });
+
+      it("GivenALineOnlyMovedOrRemarked_WhenJudged_ThenItAddsNothing", () => {
+        const moved = goMod(
+          "-require a.com/c v1.0.0",
+          "+\ta.com/c v1.0.0 // indirect",
+          "+\ta.com/a v1.0.0",
+        );
+        expect(go(moved)).toBeNull();
+      });
+
+      it.each([
+        ["names only one", "<!-- new-go-modules: a.com/a@v1.0.0 -->"],
+        ["names another version", "<!-- new-go-modules: a.com/a@v1.0.1 b.com/b@v0.2.0 -->"],
+        ["names npm packages", "<!-- new-packages: a.com/a@v1.0.0 b.com/b@v0.2.0 -->"],
+        ["is from older platform files", "### ok"],
+        [
+          "quotes the marker lower down",
+          "### ok\n<!-- new-go-modules: a.com/a@v1.0.0 b.com/b@v0.2.0 -->",
+        ],
+      ])("GivenAReviewThat %s_WhenJudged_ThenAndyMergesIt", (_what, marker) => {
+        const review = { headSha: head, comment: reviewed(marker) };
+        expect(go(add, { review })).toMatch(/didn't look up every Go module/);
+      });
+
+      it("GivenAReviewOfAnotherHeadOrNone_WhenJudged_ThenAndyMergesIt", () => {
+        const { comment } = {
+          comment: reviewed("<!-- new-go-modules: a.com/a@v1.0.0 b.com/b@v0.2.0 -->", sha(4)),
+        };
+        expect(go(add, { review: { headSha: head, comment } })).toMatch(/didn't look up/);
+        expect(go(add, { review: { headSha: head, comment: null } })).toMatch(/didn't look up/);
+        expect(go(add, { checks: [green[1]!] })).toMatch(/dependency review/);
+      });
+
+      it.each([
+        [["-\ta.com/a v0.9.0", "+\ta.com/a v1.0.0"], /changes the version of a module/],
+        [["-\ta.com/c v0.9.0", "+\ta.com/a v1.0.0"], /changes the version of a module/],
+        [["+\ta.com/a v1.0.0", "+replace a.com/a => b.com/b v0.2.0"], /changes more in go.mod/],
+        [["+\ta.com/a v1.0.0", "-go 1.24", "+go 1.25"], /changes more in go.mod/],
+        [["+toolchain go1.25.0"], /changes more in go.mod/],
+        [["+\ta.com/a v0.0.0-20230101000000-abcdefabcdef"], /changes more in go.mod/],
+        [[], /adds no Go module/],
+      ])("GivenAnyOtherGoModChange_WhenJudged_ThenAndyMergesIt %#", (lines, why) => {
+        expect(go(goMod(...lines))).toMatch(why);
+      });
+
+      it("GivenOtherFilesOrAnUnreadPatch_WhenJudged_ThenAndyMergesIt", () => {
+        expect(go({ ...add, patch: null })).toMatch(/couldn't be read/);
+        expect(go({ ...add, previousPath: "go.mod" })).toMatch(/files other than go.mod/);
+        for (const path of ["go.work", "package.json", "main.go"]) {
+          const items = [add, { path, previousPath: null, patch: "" }];
+          expect(go(add, { files: { items, complete: true } })).toMatch(/files other than go.mod/);
+        }
+      });
     });
   });
 

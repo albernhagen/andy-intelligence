@@ -30,6 +30,17 @@ import type {
 import type { DocsCommit } from "../entities/sections";
 import type { DependencyAlertListing, ImageScanListing } from "./dependency-alerts";
 
+/** AI-1484: the host refused a merge because `tool`'s code scanning alerts block it. */
+export class ScanAlertsError extends Error {
+  constructor(
+    readonly tool: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = "ScanAlertsError";
+  }
+}
+
 /** Pages of 100 PR comments `reviewComment` reads at most (ADR-0028). */
 export const REVIEW_COMMENT_PAGES = 3;
 /** The login review workflows comment as. */
@@ -85,10 +96,17 @@ export interface CodeHost {
   getWorkflowRun(fullName: string, runId: string): Promise<WorkflowRun | null>;
   /**
    * The end of a workflow run's log, at most `maxChars` characters (AI-647: a failed agent task's
-   * log for its chat): its first failed job's log, else its last job's. Null when the run, the
-   * repo or a log isn't there. Untrusted text: the task's own tools wrote it.
+   * log for its chat): its first failed job's log, else its last job's. With `job`, that job's log
+   * and no other (AI-1468), also when a calling workflow runs it. Null only when the run, the
+   * repo, the job or a log isn't there; a failed read (an outage, the limit) throws. Untrusted
+   * text: the task's own tools wrote it.
    */
-  workflowRunLog(fullName: string, runId: string, maxChars: number): Promise<string | null>;
+  workflowRunLog(
+    fullName: string,
+    runId: string,
+    maxChars: number,
+    job?: string,
+  ): Promise<string | null>;
   /**
    * AI-1113 (ADR-0596): answers a run waiting on the secrets check for `environment`: approved lets
    * its job read that environment's secrets, refused fails the job. `comment` shows on the run.
@@ -237,8 +255,9 @@ export interface CodeHost {
   listTree(fullName: string, ref: string): Promise<RepoTree | null>;
   /**
    * Squash-merges with the App's identity, only if the head is still `expectedHeadSha`. Throws
-   * when the host refuses (conflict, branch rules, a moved head). Resolves to the squash
-   * commit's sha, or null when the host didn't report one.
+   * when the host refuses (conflict, branch rules, a moved head): `ScanAlertsError` when code
+   * scanning alerts block it (AI-1484). Resolves to the squash commit's sha, or null when the
+   * host didn't report one.
    */
   mergePullRequest(
     fullName: string,

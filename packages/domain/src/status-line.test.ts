@@ -349,16 +349,16 @@ describe("paths a build can't edit (AI-1253)", () => {
   const facts = { tickets: [], openQuestions: 0, runs: [], events: [] };
 
   it("GivenAReadyTicketTouchingADeniedPath_WhenComputed_ThenTheLineSaysAutoBuildSkipsIt", () => {
-    const t = ticket({ stage: "ready", touches: ["infra/control-plane/main.tf", "README.md"] });
+    const t = ticket({ stage: "ready", touches: ["platform/executor/profile.json", "README.md"] });
     const text = ticketStatusLine(t, facts, NOW).text;
     expect(text).toContain("Ready · Auto-build skips it");
-    expect(text).toContain("infra/control-plane/main.tf");
+    expect(text).toContain("platform/executor/profile.json");
   });
 
   it("GivenAndysPickOfTheAgent_WhenComputed_ThenTheLineIsPlainReady", () => {
     const t = ticket({
       stage: "ready",
-      touches: ["infra/control-plane/main.tf"],
+      touches: ["platform/executor/profile.json"],
       overrides: { assignee: "agent" },
     });
     expect(ticketStatusLine(t, facts, NOW).text).not.toContain("Auto-build");

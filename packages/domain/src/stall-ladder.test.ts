@@ -10,6 +10,7 @@ import {
   ladderOf,
 } from "@andy/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { scanReading } from "./code-scanning";
 import {
   LADDER_STARTS_HOURLY_CAP,
   StallLadder,
@@ -35,6 +36,7 @@ describe("stall ladder", () => {
   let clock: number;
   let tracker: InMemoryWorkTracker;
   let active: string[];
+  let builds: object[];
   let stalls: InMemoryStallStore;
   let headChecks: Record<string, HeadCheck[]>;
   let contains: boolean;
@@ -49,6 +51,7 @@ describe("stall ladder", () => {
     const now = () => new Date(clock);
     tracker = new InMemoryWorkTracker(now);
     active = [];
+    builds = [];
     stalls = new InMemoryStallStore();
     headChecks = { head: [check("ci", "failure")], tip: [check("ci", "success")] };
     contains = false;
@@ -59,7 +62,10 @@ describe("stall ladder", () => {
     const deps: StallLadderDeps = {
       stalls,
       tracker,
-      runStore: { listActive: async () => active.map((ticketId) => ({ ticketId })) as never },
+      runStore: {
+        listActive: async () => active.map((ticketId) => ({ ticketId })) as never,
+        listForTicket: async () => builds as never,
+      },
       host: {
         listRequiredChecks: async () => [{ name: "ci", sourceId: null }],
         listHeadChecks: async (_repo, sha) => ({ items: headChecks[sha] ?? [], complete: true }),
@@ -102,7 +108,13 @@ describe("stall ladder", () => {
   });
 
   const pr = (n: number): PullRequest =>
-    ({ number: n, headSha: "head", baseRef: "main", state: "open" }) as PullRequest;
+    ({
+      number: n,
+      url: `https://github.com/${REPO}/pull/${n}`,
+      headSha: "head",
+      baseRef: "main",
+      state: "open",
+    }) as PullRequest;
 
   const record = (list: FoundStall[]) =>
     stalls.record("medi", list, [], new Date(clock).toISOString());
@@ -206,6 +218,25 @@ describe("stall ladder", () => {
     ]);
     expect(done[2]!.note).toBe("No required check fails on it: the PR stays.");
     expect(fresh).not.toHaveBeenCalled();
+  });
+
+  it("GivenAMergeRefusedOverScanAlerts_WhenTheLadderRuns_ThenThePrIsRebuiltAsForAFailedCheck", async () => {
+    // AI-1484: the tool's run passed, but GitHub refused this head over its alerts.
+    const t = await ticket();
+    await record([found(t, 7)]);
+    headChecks.head = [check("ci", "success"), check("CodeQL", "success")];
+    const reading = scanReading("CodeQL", headChecks.head);
+    const scanRefusal = { headSha: "head", tool: "CodeQL", reading };
+    builds = [
+      { links: { pullRequest: `https://github.com/${REPO}/pull/7` }, prFix: { scanRefusal } },
+    ];
+    fixStalled.mockResolvedValueOnce(null);
+    const done = await run([[t.key, 7]]);
+    expect(done.map((r) => [r.step, r.outcome])).toEqual([
+      ["update_from_main", "skipped"],
+      ["fix", "skipped"],
+      ["fresh_build", "started"],
+    ]);
   });
 
   it("GivenAStartedStallClosedOrReopenedWithinTheHour_WhenTheLadderRuns_ThenTheHourlyCapStillCountsIt", async () => {

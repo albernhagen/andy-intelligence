@@ -63,9 +63,10 @@ const isWorkspace = (value: string) =>
   (value.startsWith("workspace:") && isRegistryRange(value.slice("workspace:".length)));
 
 /** Text from the PR, shown only when it is plainly a field or package name. */
-const shown = (name: string) => (/^[\w@/.~-]{1,100}$/.test(name) ? `\`${name}\`` : "an odd name");
+export const shown = (name: string) =>
+  /^[\w@/.~+-]{1,300}$/.test(name) ? `\`${name}\`` : "an odd name";
 
-const list = (names: string[]) =>
+export const listed = (names: string[]) =>
   `${names.slice(0, MAX_WHY).map(shown).join(", ")}${names.length > MAX_WHY ? ` and ${names.length - MAX_WHY} more` : ""}`;
 
 type Json = Record<string, unknown>;
@@ -126,10 +127,10 @@ export function manifestChange(base: string | null, head: string | null): Manife
   const changed = after.filter((e) => !had.has(JSON.stringify(e)));
   const elsewhere = changed.filter(([, , v]) => !isWorkspace(v) && !isRegistryRange(v));
   const held: string[] = [];
-  if (fields.length > 0) held.push(`it changes ${list(fields)}`);
+  if (fields.length > 0) held.push(`it changes ${listed(fields)}`);
   if (elsewhere.length > 0) {
     const names = [...new Set(elsewhere.map(([, name]) => name))];
-    held.push(`${list(names)} isn't set to a registry version`);
+    held.push(`${listed(names)} isn't set to a registry version`);
   }
   // A name that was a workspace package, a URL or an alias is new to the registry too, and so is
   // one that was only a peer: an optional peer may never have been installed.
@@ -173,7 +174,7 @@ export interface ManifestVerdict {
   notes: string[];
 }
 
-interface HeadToJudge {
+export interface HeadToJudge {
   repo: string;
   pr: Pick<PullRequest, "number" | "headSha" | "baseRef">;
   files: readonly ChangedFile[];
@@ -181,22 +182,26 @@ interface HeadToJudge {
   checks: readonly HeadCheck[];
 }
 
-/** Why the packages a PR gains weren't all checked on this head; null when they were. */
-async function uncheckedWhy(
+/**
+ * Why the packages a PR gains weren't all checked on this head; null when they were. `looked` reads
+ * which ones the security review's comment says it looked up.
+ */
+export async function uncheckedWhy(
   host: Pick<CodeHost, "reviewComment">,
   { repo, pr, required, checks }: HeadToJudge,
   added: string[],
+  looked: (comment: string, headSha: string) => ReadonlySet<string> | null = reviewedPackages,
 ): Promise<string | null> {
   if (!succeeded(DEPENDENCY_REVIEW_CHECK, required, checks)) {
-    return `it adds ${list(added)}, and dependency review hasn't passed on this commit`;
+    return `it adds ${listed(added)}, and dependency review hasn't passed on this commit`;
   }
   const comment = succeeded("security-review", required, checks)
     ? await host.reviewComment(repo, pr.number, SECURITY_MARKER, COMMENT_MAX)
     : null;
-  const looked = comment === null ? null : reviewedPackages(comment, pr.headSha);
-  const missing = added.filter((name) => !looked?.has(name));
+  const seen = comment === null ? null : looked(comment, pr.headSha);
+  const missing = added.filter((name) => !seen?.has(name));
   return missing.length > 0
-    ? `it adds ${list(missing)}, which this commit's security review didn't look up`
+    ? `it adds ${listed(missing)}, which this commit's security review didn't look up`
     : null;
 }
 
@@ -230,7 +235,7 @@ export async function judgeManifests(
   const unchecked =
     added.length > 0
       ? await uncheckedWhy(host, head, added).catch(
-          () => `it adds ${list(added)}, and the security review's comment couldn't be read`,
+          () => `it adds ${listed(added)}, and the security review's comment couldn't be read`,
         )
       : null;
   for (const { path, held, added: names } of changes) {

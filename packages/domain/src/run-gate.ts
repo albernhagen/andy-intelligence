@@ -16,7 +16,7 @@ import { globToRegExp } from "./gate";
  * matters: a run on the default branch's own commits, or a run on an open, same-repo PR into the
  * default branch whose changes touch no file a gated job runs (`SECRETS_CHECK_PATHS`). In
  * `preview` only, a closed PR's close run passes on the same terms (AI-1299). In `plan`, a PR that
- * changes `infra/` also needs Andy's approval of that run (AI-1451). Every other case, and every
+ * changes an `infra/` folder also needs Andy's approval of that run (AI-1451). Every other case, and every
  * failed or partial read, refuses.
  *
  * The changed files come from a compare of the default branch with the run's own commit, not from
@@ -27,17 +27,17 @@ import { globToRegExp } from "./gate";
  * AI-1114 (ADR-0608): the files a gated job runs, or that steer the agent it starts. A PR that
  * changes one gets no secrets, and its review checks pass as "Andy reviews this PR himself"; any
  * other PR, owner-merge files included, keeps its agent reviews (Andy's pick, Dec 26). It covers
- * the workflows and CODEOWNERS, Claude Code's project settings and MCP servers, the local actions
+ * the workflows (any `.github/` folder, AI-1471, since builds may edit them all) and CODEOWNERS, Claude Code's project settings and MCP servers, the local actions
  * the review jobs use, and the review scripts with what they import. Every entry is a kept path
  * (merge-paths.ts), so a PR with no agent review always waits for Andy. `platform/actions/review-owner-check/scope.test.mjs`
  * fails when a review job starts running a file this list misses.
  */
 export const SECRETS_CHECK_PATHS = [
-  ".github/**",
+  "**/.github/**",
   "**/CODEOWNERS",
   ".claude/settings*.json",
   ".mcp.json",
-  "platform/actions/**",
+  "**/platform/actions/**",
   "scripts/review-*",
   "scripts/git-env.mjs",
 ];
@@ -46,11 +46,12 @@ export const SECRETS_CHECK_PATHS = [
 const PLAN_ENVIRONMENT = "plan";
 
 /**
- * AI-1451: whether any of these paths (old names of renames included) is in `infra/`, the
- * Terraform a plan runs. Not in `SECRETS_CHECK_PATHS`: those also cost a PR its agent reviews.
+ * AI-1451: whether any of these paths (old names of renames included) is in an `infra/` folder,
+ * the Terraform a plan runs. At any depth (AI-1485): a project's plan may use `apps/x/infra/`.
+ * Not in `SECRETS_CHECK_PATHS`: those also cost a PR its agent reviews.
  */
 export const changesInfra = (paths: readonly string[]): boolean =>
-  paths.some((p) => p.startsWith("infra/"));
+  paths.some((p) => /(^|\/)infra\//i.test(p));
 
 /**
  * The only environments the secrets check may approve: the executor's `agent` environment, the

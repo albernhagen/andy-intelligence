@@ -147,6 +147,54 @@ export const stateBucket = (prodProjectId) => `${prodProjectId}-tfstate`;
 const hasRoot = (ctx) => ctx.io.readFile(path.join(ctx.cwd, "main.tf")) !== null;
 const tail = (r) => (r.stderr || r.stdout).trim().split("\n").slice(-5).join("\n  ");
 
+const SHOWN_ERRORS = 10;
+const API_NOT_ON = /accessNotConfigured|SERVICE_DISABLED|has not been used in project/;
+
+/** `text` on one line, at most `max` characters. */
+function oneLine(text, max) {
+  const flat = text.replace(/\s+/g, " ").trim();
+  return flat.length > max ? `${flat.slice(0, max)}...` : flat;
+}
+
+/**
+ * One error block as text: its resource, first line and file line, then its explanation. Google's
+ * errors say it all on the first line; Terraform's own ("Invalid value for variable") explain
+ * themselves in the paragraphs after the quoted code.
+ */
+function errorText(block) {
+  const text = block.replace(/^[ \t]*[│|╵╷][ \t]?/gm, "");
+  const resource = /^[ \t]*with ([^\n]+),\s*$/m.exec(text)?.[1];
+  const where = /^[ \t]*on (\S+ line \d+)/m.exec(text)?.[1];
+  const [head, ...rest] = text.split(/\n[ \t]*\n/);
+  const detail = rest.filter((p) => !/^\s*(with |on \S+ line )/.test(p)).join(" ");
+  return [
+    `${resource ? `${resource}: ` : ""}${oneLine(head.split("\n")[0], 500)}`,
+    where && `(${where})`,
+    oneLine(detail, 500),
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+/**
+ * What failed in a Terraform command, for the terminal: each error's message, resource and
+ * explanation (AI-1482: the last lines alone name a resource but not the problem), or the last
+ * lines when Terraform printed no error block. Says so when Google was still turning an API on.
+ */
+export function terraformErrors(r) {
+  const text = r.stderr || r.stdout;
+  const blocks = text.split(/^[ \t│|]*Error: /m).slice(1);
+  if (blocks.length === 0) return tail(r);
+  const shown = blocks.map(errorText);
+  const lines = shown.slice(0, SHOWN_ERRORS);
+  if (shown.length > SHOWN_ERRORS) lines.push(`and ${shown.length - SHOWN_ERRORS} more`);
+  if (API_NOT_ON.test(text))
+    lines.push(
+      "Google hasn't finished turning on an API this needs: wait 2 minutes, then run deploy again.",
+    );
+  return lines.join("\n  ");
+}
+
 function init(ctx) {
   const tfvars = tfvarsValues(ctx.io.readFile(path.join(ctx.cwd, TFVARS)));
   const prod =
@@ -154,11 +202,12 @@ function init(ctx) {
   const r = ctx.run("terraform", [
     "init",
     "-input=false",
+    "-no-color",
     // A corrected project ID changes the state bucket; without this, init stops on the change.
     "-reconfigure",
     `-backend-config=bucket=${stateBucket(prod)}`,
   ]);
-  return r.status === 0 ? null : `terraform init failed:\n  ${tail(r)}`;
+  return r.status === 0 ? null : `terraform init failed:\n  ${terraformErrors(r)}`;
 }
 
 /** The tfvars inputs each saved choice sets; the cloud-run choices only when chosen (AI-1337). */
@@ -262,7 +311,7 @@ const applyStep = {
     if (r.status === 0) return true;
     return r.status === 2
       ? "the plan has changes to apply"
-      : `terraform plan failed:\n  ${tail(r)}`;
+      : `terraform plan failed:\n  ${terraformErrors(r)}`;
   },
   async action(ctx) {
     const { io } = ctx;
@@ -274,7 +323,7 @@ const applyStep = {
       if (failed) return failed;
       checkPlan();
       const plan = ctx.run("terraform", ["plan", "-input=false", "-no-color", `-out=${PLAN_FILE}`]);
-      if (plan.status !== 0) return `terraform plan failed:\n  ${tail(plan)}`;
+      if (plan.status !== 0) return `terraform plan failed:\n  ${terraformErrors(plan)}`;
       const shown = ctx.run("terraform", ["show", "-json", PLAN_FILE]);
       let json;
       try {
@@ -302,7 +351,7 @@ const applyStep = {
       const applied = ctx.run("terraform", ["apply", "-input=false", "-no-color", PLAN_FILE], {
         live: true,
       });
-      if (applied.status !== 0) return `terraform apply failed:\n  ${tail(applied)}`;
+      if (applied.status !== 0) return `terraform apply failed:\n  ${terraformErrors(applied)}`;
     } finally {
       // The saved plan holds sensitive values in plain text.
       io.removeFile(path.join(ctx.cwd, PLAN_FILE));

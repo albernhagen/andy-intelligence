@@ -2,7 +2,6 @@
 // Every command goes through an injectable `run(cmd, args, opts)` so tests can fake gh and git.
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { setTimeout as wait } from "node:timers/promises";
 
 /** Runs a command; never throws. @returns {{ status: number, stdout: string, stderr: string }} */
 export function sh(cmd, args, opts = {}) {
@@ -114,6 +113,3 @@ export function readPatterns(root = process.cwd()) {
   const read = (adr) => highRiskPatterns(readFileSync(`${root}/${adr}`, "utf8"));
   return { keeps: [...read(ANDY_KEEPS_ADR), ...ANDY_KEEPS_EXTRA], hardest: read(LOOK_HARDEST_ADR) };
 }
-
-/** Waits `ms` milliseconds (injectable so tests don't wait). */
-export const sleep = (ms) => wait(ms);

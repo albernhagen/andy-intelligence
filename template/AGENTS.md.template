@@ -1,6 +1,6 @@
 # Agent rules
 
-Rules for every agent in this repo; `CLAUDE.md` may symlink here. This repo follows the andy-intelligence platform files (version in `.andy/baseline.json`).
+Rules for every agent; `CLAUDE.md` may symlink here. This repo follows the andy-intelligence platform files (`.andy/baseline.json`).
 
 ## Every change
 
@@ -14,9 +14,7 @@ Rules for every agent in this repo; `CLAUDE.md` may symlink here. This repo foll
 
 ## Token use
 
-Keep sessions small:
-
-- Read slices: `grep -n`, then `sed -n` a narrow range; never `cat` a big file or dump whole logs.
+- Read slices: `grep -n`, then narrow `sed -n`; never `cat` a big file or dump whole logs.
 - One PR per session; follow-ups get a new session.
 - Wait for PR or CI events; don't re-check on a timer.
 - Tools broken? Stop and say so; don't keep answering wakes.
@@ -33,15 +31,15 @@ The control plane moves tickets and merges PRs:
 
 ## Docs ship with the change
 
-| If you changed…                              | Update                                                                              |
-| -------------------------------------------- | ----------------------------------------------------------------------------------- |
-| Commands, env vars, layout                   | `README.md`                                                                         |
-| A feature or how to use it                   | Its own file, `docs/features/<name>.md`                                             |
-| A decision                                   | A new ADR                                                                           |
-| Any step a person runs by hand               | A runbook                                                                           |
-| Trust boundary, entry point, credential, IAM | `docs/security/threat-model.md`; a new feature's: its own `docs/security/<area>.md` |
+| If you changed…                              | Update                                                                               |
+| -------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Commands, env vars, layout                   | `README.md`                                                                          |
+| A feature or how to use it                   | Its own file, `docs/features/<name>.md`                                              |
+| A decision                                   | A new ADR                                                                            |
+| A step run by hand                           | A runbook                                                                            |
+| Trust boundary, entry point, credential, IAM | Its area's file, `docs/security/<area>.md`; a risk: `docs/security/risks/R-<KEY>.md` |
 
-No shared lists: a new entry (feature, ADR, security area) is a new file, not a line other PRs edit. `README.md` covers the project, not features.
+No shared lists: a new entry (feature, risk, entry point) is its own file. Edit the overview or threat model only when the overall picture changes, or to fix a row there. `README.md` covers the project, not features.
 
 ## Engineering
 

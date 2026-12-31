@@ -1,6 +1,7 @@
 import { RefineChat, refineChatApplies } from "@/components/RefineChat";
 import { TicketKey } from "@/components/TicketKey";
 import { TicketWorkflow } from "@/components/TicketWorkflow";
+import { LiveCheckReads } from "@/components/tickets/LiveCheckReads";
 import { PostDeployCriteria } from "@/components/tickets/PostDeployCriteria";
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useNavigate, useParams, useRouter, type AnyRouter } from "@tanstack/react-router";
@@ -308,6 +309,7 @@ function Story({ ticket: t }: { ticket: Ticket }) {
             pending={body.pending}
             error={body.error}
           />
+          <LiveCheckReads ticket={t} />
           <ListFields
             ticket={t}
             afterCriteria={

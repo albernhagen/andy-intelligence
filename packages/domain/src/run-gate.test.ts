@@ -381,6 +381,15 @@ describe("the plan environment on an infra/ PR", () => {
     expect(plan({ range: moved, approvals: [] }).approved).toBe(false);
   });
 
+  it("GivenAnInfraFolderDeeperInTheRepo_WhenDecided_ThenItNeedsTheApproval", () => {
+    for (const path of ["apps/x/infra/main.tf", "apps/infra/a.ts", "template/infra/x/main.tf"]) {
+      expect(plan({ range: range([path]), approvals: [] }).approved, path).toBe(false);
+      expect(plan({ range: range([path]), approvals: [andys()] }).approved, path).toBe(true);
+    }
+    const moved = range(["docs/main.tf", "apps/x/infra/main.tf"]);
+    expect(plan({ range: moved, approvals: [] }).approved).toBe(false);
+  });
+
   it("GivenAProtectedPathToo_WhenDecided_ThenAnApprovalDoesNotHelp", () => {
     const paths = range(["infra/x.tf", ".github/workflows/terraform-plan.yml"]);
     expect(plan({ range: paths, approvals: [andys()] }).approved).toBe(false);
@@ -395,7 +404,9 @@ describe("the plan environment on an infra/ PR", () => {
     for (const environment of ["agent", "review", "preview-check", "preview"]) {
       expect(plan({ environment }).approved).toBe(true);
     }
-    expect(plan({ range: range(["apps/infra/a.ts", "infra.md"]) }).approved).toBe(true);
+    expect(plan({ range: range(["apps/infrared/a.ts", "infra.md", "docs/infra"]) }).approved).toBe(
+      true,
+    );
   });
 
   it("GivenARunFromMain_WhenDecided_ThenApprovedAsBefore", () => {
@@ -429,6 +440,20 @@ describe("the plan environment on an infra/ PR", () => {
 });
 
 describe("runGateProtected", () => {
+  it.each([
+    ".github/dependabot.yml",
+    "template/.github/pull_request_template.md",
+    "platform/actions/e2e/action.yml",
+    "tools/platform/actions/x/action.yml",
+  ])("GivenAPrThatChanges %s_WhenItsRunAsksForSecrets_ThenEveryEnvironmentIsRefused", (path) => {
+    // AI-1471 (ADR-0731): builds may edit these, at any depth.
+    for (const environment of ["agent", "review", "preview-check", "plan", "preview"]) {
+      const d = decideRunGate(facts({ environment, range: range([path]) }));
+      expect(d.approved, environment).toBe(false);
+      expect(d.reason, environment).toContain(path);
+    }
+  });
+
   it("GivenPaths_WhenMatched_ThenOnlyProtectedOnesOnceEach", () => {
     expect(runGateProtected(["a.ts", ".github/ci.yml", ".github/ci.yml", "x/CODEOWNERS"])).toEqual([
       ".github/ci.yml",

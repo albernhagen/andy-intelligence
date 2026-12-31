@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { PackagesRequest, RunBlocker } from "@andy/contracts";
+import type { Run, RunBlocker } from "@andy/contracts";
 
 /** Sections of the agent task page (`pages/RunPage.tsx`). */
 
@@ -12,25 +12,34 @@ export function Section({ title, children }: { title: string; children: ReactNod
   );
 }
 
-/** AI-386: packages the build stopped for; AI-1435: the PR that adds them, or why there is none. */
-export function NeededPackages({
-  names,
-  request,
-}: {
-  names: string[];
-  request: PackagesRequest | null | undefined;
-}) {
+/**
+ * AI-386, AI-1474: the packages and Go modules the build stopped for; AI-1435: the PR that adds
+ * them, or why there is none.
+ */
+export function NeededPackages({ run }: { run: Run }) {
+  const names = [...run.neededPackages, ...run.neededGoModules.map((m) => m.module)];
+  if (names.length === 0) return null;
+  const request = run.packagesRequest;
   const pr = request?.pullRequest;
   return (
     <Section title="Packages the repo doesn't have">
       {pr ? (
         <p>
           The build stopped for{" "}
-          <code>{pr.packages.map((p) => `${p.name} ${p.version}`).join(", ")}</code>.{" "}
+          <code>
+            {[
+              ...pr.packages.map((p) => `${p.name} ${p.version}`),
+              ...pr.goModules.map((m) => `${m.module} ${m.version}`),
+            ].join(", ")}
+          </code>
+          .{" "}
           <a href={pr.url} target="_blank" rel="noopener noreferrer" className="underline">
             PR #{pr.number}
           </a>{" "}
-          adds them. The build starts again on its own when it merges.
+          adds them.
+          {pr.goModules.length > 0 &&
+            " It waits for Andy if it raises a version, or if a module couldn't be looked up or shown to be 7 days old."}{" "}
+          The build starts again on its own when it merges.
         </p>
       ) : (
         <p>

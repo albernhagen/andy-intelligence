@@ -16,12 +16,12 @@ import {
   type SyncRunRecord,
 } from "@andy/contracts";
 import { fileHandOffs } from "./hand-offs";
-import { stopCancelledBuild } from "./hand-cancel";
+import { stopCancelledTask } from "./hand-cancel";
 import { needsYouReasonOf } from "../needs-you-reason";
 import { classifyFailure } from "../failure-cause";
 import { fixAgainComment, noPushOf } from "../fix-no-push";
 import { fixingSyncComment } from "./second-route";
-import { packagesWaitComment } from "../packages-prs";
+import { neededNames, packagesWaitComment } from "../packages-prs";
 import { isPlatformStop, platformStopComment, retriesOnItsOwn } from "../platform-stops";
 import { mergedPrSentence } from "../conflict-source";
 import { costRatesOf, runCost } from "../cost";
@@ -191,6 +191,13 @@ export abstract class RunReports extends RunWatchdog {
         }
       }
     }
+    // AI-1468: the finding goes on the ticket and moves it, or the rejected result fails the run.
+    if (run.step === "live-check" && status === "succeeded") {
+      const applied = await this.applyLiveCheckResult(run, result.output);
+      if (applied.error) status = "failed";
+      error = applied.error;
+      summary = applied.summary?.slice(0, RUN_SUMMARY_MAX) ?? summary;
+    }
     // AI-879: the verdict is kept on the run, or the rejected result fails it.
     const preview =
       run.step === "preview-check" && status === "succeeded"
@@ -286,6 +293,7 @@ export abstract class RunReports extends RunWatchdog {
                 toolingFiles: built.toolingFiles,
                 verification: built.verification,
                 neededPackages: built.neededPackages,
+                neededGoModules: built.neededGoModules,
                 links: { ...run.links, pullRequest: built.pullRequest ?? undefined },
               }
             : {}),
@@ -340,9 +348,10 @@ export abstract class RunReports extends RunWatchdog {
           ? `\n\nChanges tooling or dependency files (review before running the branch locally): ${built.toolingFiles.join(", ")}`
           : "";
       const kept = status === "failed" && built?.branch ? `\n\nBranch kept: ${built.branch}` : "";
+      const missing = built ? neededNames(built) : [];
       const needs =
-        !waits && built && built.neededPackages.length > 0
-          ? `\n\nNeeds you: the build needs packages the repo doesn't have: ${built.neededPackages.join(", ")}. ${packagesPr ? `PR #${packagesPr.number} was opened to add them, but this ticket couldn't wait on it: merge it if it is still open` : "Add them to the repo in a pull request of your own"}, then start the build again.`
+        !waits && missing.length > 0
+          ? `\n\nNeeds you: the build needs packages the repo doesn't have: ${missing.join(", ")}. ${packagesPr ? `PR #${packagesPr.number} was opened to add them, but this ticket couldn't wait on it: merge it if it is still open` : "Add them to the repo in a pull request of your own"}, then start the build again.`
           : "";
       const syncTooling =
         synced && done.toolingFiles.length > 0
@@ -400,7 +409,8 @@ export abstract class RunReports extends RunWatchdog {
     } else if (done.step === "refine" && status === "failed") await this.flagFailedRefine(done);
     // AI-383: a rejected draft flags the epic, so Andy sees it was lost (the comment says why).
     else if (done.step === "plan-epic" && status === "failed") await this.flagTicket(done, error);
-    else if (done.step === "build" && status === "failed") await this.flagTicket(done, error);
+    else if ((done.step === "build" || done.step === "live-check") && status === "failed")
+      await this.flagTicket(done, error);
     // After the retry, so a retry keeps the project's run slot.
     await this.runEnded(done);
     return "recorded";
@@ -498,8 +508,8 @@ export abstract class RunReports extends RunWatchdog {
 
   /**
    * A run whose workflow run was cancelled (by hand in GitHub Actions, AI-1262): ended
-   * `cancelled`, never retried, flagged or given a platform fix; a build's ticket goes to Ideas
-   * (`stopCancelledBuild`). A platform cancel already ended it, so its report is a duplicate.
+   * `cancelled`, never retried, flagged or given a platform fix; a build's or live check's ticket goes to Ideas
+   * (`stopCancelledTask`). A platform cancel already ended it, so its report is a duplicate.
    */
   protected async recordCancelled(
     run: Run,
@@ -518,7 +528,7 @@ export abstract class RunReports extends RunWatchdog {
     }
     log("WARNING", "run reported cancelled", { runId: run.id });
     await this.closeSpend(run, usage);
-    await stopCancelledBuild(this.tracker, run);
+    await stopCancelledTask(this.tracker, run);
     await this.runEnded(run);
     return "recorded";
   }
@@ -588,13 +598,16 @@ export abstract class RunReports extends RunWatchdog {
     } else if (!pullRequest) {
       error = NO_PULL_REQUEST_ERROR;
     }
-    const neededPackages = parsed.success ? parsed.data.neededPackages : [];
+    const { neededPackages, neededGoModules } = parsed.success
+      ? parsed.data
+      : { neededPackages: [], neededGoModules: [] };
+    const missing = neededNames({ neededPackages, neededGoModules });
     // AI-386: the build stopped for packages the repo lacks; that, not a missing PR, is why.
     // AI-1435: the packages PR adds them; when none opened, the reason goes with it to Andy.
-    if (neededPackages.length > 0) {
+    if (missing.length > 0) {
       const { pullRequest: packagesPr, note } = run.packagesRequest ?? {};
       const why = !packagesPr && note ? ` The platform couldn't add them: ${note}.` : "";
-      error = `It stopped: it needs packages the repo doesn't have (${neededPackages.join(", ")}).${why}`;
+      error = `It stopped: it needs packages the repo doesn't have (${missing.join(", ")}).${why}`;
     }
     const toolingFiles = toolingOf(result);
     const verification = parsed.success ? parsed.data.verification : [];
@@ -607,6 +620,7 @@ export abstract class RunReports extends RunWatchdog {
       toolingFiles,
       verification,
       neededPackages,
+      neededGoModules,
       handOffs: parsed.success ? parsed.data.handOffs : [],
     };
   }

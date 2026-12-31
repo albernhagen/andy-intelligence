@@ -1,9 +1,12 @@
 import {
+  AlertSeverity,
+  AlertThresholds,
   CheckAnnotation,
   CommitCheck,
   HeadCheck,
   RequiredCheck,
   type Listing,
+  type NewAlerts,
   REVIEW_BOT_LOGIN,
   REVIEW_DEFERRED_LABEL,
   REVIEW_COMMENT_PAGES,
@@ -51,6 +54,30 @@ async function readTail(res: Response, maxChars: number): Promise<string> {
   return new TextDecoder().decode(tail);
 }
 
+/**
+ * AI-1484: the new alerts a code scanning check run's title names, e.g. "2 new alerts including 2
+ * medium severity security vulnerabilities". GitHub passes that run unless one is high, critical
+ * or an error, so its conclusion doesn't say whether the branch's rule blocks. Undefined: none.
+ */
+export function newAlertsIn(title: string | null | undefined): NewAlerts | undefined {
+  const total = /^([1-9]\d{0,5}) new alerts?\b/i.exec(title ?? "")?.[1];
+  if (!title || !total) return undefined;
+  const named = title.matchAll(/\b[1-9]\d{0,5} (critical|high|medium|low|error|warning|note)/gi);
+  const severities = new Set([...named].map((m) => AlertSeverity.parse(m[1]?.toLowerCase())));
+  return { total: Number(total), severities: [...severities] };
+}
+
+/** Null for a log or run GitHub says isn't there (404) or has expired (410); other errors throw. */
+async function goneAsNull<T>(call: () => Promise<T>): Promise<T | null> {
+  try {
+    return await call();
+  } catch (err) {
+    const status = (err as { status?: number }).status;
+    if (status === 404 || status === 410) return null;
+    throw err;
+  }
+}
+
 /** Check runs, their logs, posted checks, review comments and required checks. */
 export class ChecksHost extends ReposHost {
   private readonly requiredChecks = new TtlCache<RequiredCheck[]>(this.now);
@@ -94,6 +121,7 @@ export class ChecksHost extends ReposHost {
         },
       );
       for (const c of res.data.check_runs) {
+        const newAlerts = newAlertsIn((c as { output?: { title?: string | null } }).output?.title);
         byId.set(
           c.id,
           HeadCheck.parse({
@@ -104,6 +132,7 @@ export class ChecksHost extends ReposHost {
             id: c.id,
             url: c.html_url?.startsWith("https://") ? c.html_url : undefined,
             ...(c.completed_at ? { completedAt: new Date(c.completed_at).toISOString() } : {}),
+            ...(newAlerts ? { newAlerts } : {}),
           }),
         );
       }
@@ -132,6 +161,8 @@ export class ChecksHost extends ReposHost {
       CheckAnnotation.parse({
         title: (a.title ?? "").slice(0, 256),
         message: (a.message ?? "").slice(0, 1000),
+        ...(a.path ? { path: a.path.slice(0, 500) } : {}),
+        ...(a.start_line > 0 ? { line: a.start_line } : {}),
       }),
     );
   }
@@ -141,7 +172,7 @@ export class ChecksHost extends ReposHost {
     if (!client) return null;
     // An Actions check run's id is its job's id. Any failure (another app's check, an expired or
     // oversized log) falls back to the check's own summary.
-    const log = await this.jobLog(client, checkId, maxChars);
+    const log = await this.jobLog(client, checkId, maxChars).catch(() => null);
     if (log !== null) return log;
     const check = await this.notFoundAsNull(() =>
       client.octokit.request("GET /repos/{owner}/{repo}/check-runs/{check_run_id}", {
@@ -157,51 +188,80 @@ export class ChecksHost extends ReposHost {
   /**
    * The end of a job's log, or null. GitHub answers with a redirect to the log file: it is read as
    * a stream, keeping only the end, and dropped past MAX_CHECK_LOG_BYTES (ADR-0028: the PR's or
-   * the task's own code writes the log). Never throws.
+   * the task's own code writes the log). Null only when there is no log to read; a failed read
+   * throws with its `status`, so the caller can tell it from a missing log (AI-1468).
    */
   private async jobLog(
     client: RepoClient,
     jobId: number,
     maxChars: number,
   ): Promise<string | null> {
+    const signal = AbortSignal.timeout(20_000);
+    const res = await goneAsNull(() =>
+      client.octokit.request("GET /repos/{owner}/{repo}/actions/jobs/{job_id}/logs", {
+        ...client.repo,
+        job_id: jobId,
+        request: { signal, redirect: "manual" },
+      }),
+    );
+    if (!res) return null;
+    const location = res.headers.location;
+    const text =
+      typeof location === "string" && location.startsWith("https://")
+        ? await this.logFile(location, signal, maxChars)
+        : typeof res.data === "string"
+          ? res.data
+          : "";
+    return text.trim() === "" ? null : text.slice(-maxChars);
+  }
+
+  /**
+   * The end of a log file; "" when the file store refuses it (an expired link). An outage there, a
+   * lost connection or the timeout throws with a `status`, as GitHub's own client does.
+   */
+  private async logFile(url: string, signal: AbortSignal, maxChars: number): Promise<string> {
+    let status = 500;
+    let cause: unknown;
     try {
-      const signal = AbortSignal.timeout(20_000);
-      const res = await client.octokit.request(
-        "GET /repos/{owner}/{repo}/actions/jobs/{job_id}/logs",
-        { ...client.repo, job_id: jobId, request: { signal, redirect: "manual" } },
-      );
-      const location = res.headers.location;
-      const text =
-        typeof location === "string" && location.startsWith("https://")
-          ? await readTail(await (this.request.fetch ?? fetch)(location, { signal }), maxChars)
-          : typeof res.data === "string"
-            ? res.data
-            : "";
-      return text.trim() === "" ? null : text.slice(-maxChars);
-    } catch {
-      return null;
+      const res = await (this.request.fetch ?? fetch)(url, { signal });
+      const passing = res.status >= 500 || res.status === 408 || res.status === 429;
+      if (!passing) return await readTail(res, maxChars);
+      status = res.status;
+    } catch (err) {
+      cause = err;
     }
+    throw Object.assign(new Error("the log file couldn't be read", { cause }), { status });
   }
 
   /**
    * AI-647: one page of the run's latest jobs, then the first failed job's log (else the last
-   * job's): two calls and the log file. Never throws: a failed read answers null.
+   * job's; with `name`, that job's only): two calls and the log file. Null when the run, the
+   * job or its log isn't there; a failed read throws.
    */
-  async workflowRunLog(fullName: string, runId: string, maxChars: number): Promise<string | null> {
+  async workflowRunLog(
+    fullName: string,
+    runId: string,
+    maxChars: number,
+    name?: string,
+  ): Promise<string | null> {
     if (!/^[0-9]{1,20}$/.test(runId)) return null;
     const client = await this.repoClient(fullName);
     if (!client) return null;
-    try {
-      const res = await client.octokit.request(
-        "GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs",
-        { ...client.repo, run_id: Number(runId), filter: "latest", per_page: PER_PAGE },
-      );
-      const jobs = res.data.jobs;
-      const job = jobs.find((j) => j.conclusion === "failure") ?? jobs.at(-1);
-      return job ? await this.jobLog(client, Number(job.id), maxChars) : null;
-    } catch {
-      return null;
-    }
+    const res = await goneAsNull(() =>
+      client.octokit.request("GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs", {
+        ...client.repo,
+        run_id: Number(runId),
+        filter: "latest",
+        per_page: PER_PAGE,
+      }),
+    );
+    const jobs = res?.data.jobs ?? [];
+    // A job of a called workflow is listed as "<calling job> / <job>".
+    const job =
+      name === undefined
+        ? (jobs.find((j) => j.conclusion === "failure") ?? jobs.at(-1))
+        : jobs.find((j) => j.name === name || j.name.endsWith(` / ${name}`));
+    return job ? this.jobLog(client, Number(job.id), maxChars) : null;
   }
 
   async rerunCheck(fullName: string, checkId: number): Promise<boolean> {
@@ -315,9 +375,19 @@ export class ChecksHost extends ReposHost {
       // AI-1124: a code_scanning rule blocks the merge on its tool's results, reported as a check
       // run named after the tool (e.g. `CodeQL`) by GitHub's own code scanning reporter.
       if (rule.type === "code_scanning") {
-        return (rule.parameters?.code_scanning_tools ?? []).map((t) =>
-          RequiredCheck.parse({ name: t.tool, sourceId: null, codeScanning: true }),
-        );
+        return (rule.parameters?.code_scanning_tools ?? []).map((t) => {
+          // AI-1484: a threshold GitHub adds later is left out, so it never breaks the read.
+          const blocksOn = AlertThresholds.safeParse({
+            security: t.security_alerts_threshold,
+            other: t.alerts_threshold,
+          }).data;
+          return RequiredCheck.parse({
+            name: t.tool,
+            sourceId: null,
+            codeScanning: true,
+            ...(blocksOn ? { blocksOn } : {}),
+          });
+        });
       }
       return [];
     });

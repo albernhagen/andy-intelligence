@@ -28,10 +28,10 @@ import {
   makeDenyFiles,
   toRulePaths,
 } from "./executor-profile.mjs";
-import { OPEN_INFRA_PROFILE } from "./executor-profile-testlib.mjs";
 
 const profile = JSON.parse(readFileSync(DEFAULT_PROFILE, "utf8"));
 const ROOT = "/work/proj";
+const BUILD_ONLY_DENY = /(\/\.github|\/platform\/actions|(\*\*|proj)\/infra)\/\*\*\)$/;
 const build = (step, codeowners = "") =>
   buildProfile({
     profile,
@@ -44,26 +44,22 @@ const build = (step, codeowners = "") =>
 
 describe("buildProfile", () => {
   it("GivenTheSyncStep_WhenBuilt_ThenItGetsExactlyTheBuildsToolsAndSandbox", () => {
-    // But the workflows deny (AI-1281).
+    // But the build-only denies (AI-1281, AI-1453, AI-1471).
     const { permissions, ...rest } = build("sync");
     const { permissions: buildPermissions, ...buildRest } = build("build");
     expect(rest).toEqual(buildRest);
     expect(permissions.allow).toEqual(buildPermissions.allow);
-    expect(permissions.deny.filter((r) => !r.endsWith("/.github/workflows/**)"))).toEqual(
-      buildPermissions.deny,
-    );
+    expect(permissions.deny.filter((r) => !BUILD_ONLY_DENY.test(r))).toEqual(buildPermissions.deny);
     expect(build("sync").sandbox).toMatchObject({ enabled: true, failIfUnavailable: true });
   });
 
   it("GivenTheFixStep_WhenBuilt_ThenItGetsExactlyTheBuildsToolsAndSandbox", () => {
-    // But the workflows deny (AI-1281).
+    // But the build-only denies (AI-1281, AI-1453, AI-1471).
     const { permissions, ...rest } = build("fix");
     const { permissions: buildPermissions, ...buildRest } = build("build");
     expect(rest).toEqual(buildRest);
     expect(permissions.allow).toEqual(buildPermissions.allow);
-    expect(permissions.deny.filter((r) => !r.endsWith("/.github/workflows/**)"))).toEqual(
-      buildPermissions.deny,
-    );
+    expect(permissions.deny.filter((r) => !BUILD_ONLY_DENY.test(r))).toEqual(buildPermissions.deny);
     expect(build("fix").sandbox).toMatchObject({ enabled: true, failIfUnavailable: true });
   });
 
@@ -79,33 +75,39 @@ describe("buildProfile", () => {
   });
 
   it("GivenAKeptPathTheProfileDenies_WhenBuilt_ThenTheBuildStepStillCantEditIt", () => {
-    const { deny } = build("build", "/infra/ @andy\n/.github/ @andy\n").permissions;
-    expect(deny).toContain("Edit(//**/infra/**)");
-    expect(deny).toContain("Edit(//**/.github/*.*)");
-    expect(deny).toContain("Edit(//**/.github/actions/**)");
-    // AI-1281: a build may edit workflows; the kept `.github/` line holds its PR for Andy.
-    expect(deny.filter((r) => r.includes(".github/**"))).toEqual([]);
+    const { deny } = build("build", "/platform/executor/ @andy\n/.github/ @andy\n").permissions;
+    expect(deny).toContain("Edit(//**/platform/executor/**)");
+    // AI-1281, AI-1471: a build may edit `.github/`; the kept line holds its PR for Andy.
+    expect(deny.filter((r) => r.includes(".github"))).toEqual([]);
   });
 
-  it("GivenAnyWriteStepButBuild_WhenBuilt_ThenWorkflowsAreDeniedEvenWithoutCodeowners", () => {
-    for (const step of ["sync", "fix", "improve"]) {
-      expect(build(step).permissions.deny).toContain("Edit(//**/.github/workflows/**)");
+  it("GivenAnyWriteStepButBuild_WhenBuilt_ThenGithubFilesAndSharedActionsAreDeniedEvenWithoutCodeowners", () => {
+    for (const folder of [".github", "platform/actions"]) {
+      for (const step of ["sync", "fix", "improve"]) {
+        const { deny } = build(step).permissions;
+        expect(deny).toContain(`Edit(//**/${folder}/**)`);
+        expect(deny).toContain(`Edit(//work/proj/${folder}/**)`);
+      }
+      expect(build("build").permissions.deny.filter((r) => r.includes(folder))).toEqual([]);
     }
-    expect(build("build").permissions.deny).not.toContain("Edit(//**/.github/workflows/**)");
   });
 
-  it("GivenAProfileWithoutTheInfraDeny_WhenBuilt_ThenOnlyTheBuildStepMayEditInfra", () => {
-    // AI-1452: the guard holds without the profile's own infra/ rule or a CODEOWNERS line.
-    const open = JSON.parse(readFileSync(OPEN_INFRA_PROFILE, "utf8"));
-    const denies = (step) =>
-      buildProfile({ profile: open, step, codeowners: "/docs/ @andy\n", root: ROOT }).permissions
-        .deny;
+  it("GivenAnyWriteStep_WhenBuilt_ThenOnlyABuildMayEditInfraWhateverCodeownersSays", () => {
+    // AI-1453 (ADR-0718): a build's PR waits for Andy's merge; no other step may touch Terraform,
+    // though the profile and CODEOWNERS (none here) don't deny it (AI-1452).
     for (const step of ["sync", "fix", "improve"]) {
-      // The Edit tool's rule, and the anchored one that also holds sandboxed Bash (AI-677).
-      expect(denies(step)).toContain("Edit(//**/infra/**)");
-      expect(denies(step)).toContain("Edit(//work/proj/infra/**)");
+      const { deny } = build(step).permissions;
+      expect(deny).toContain("Edit(//**/infra/**)");
+      expect(deny).toContain("Edit(//work/proj/infra/**)"); // the sandbox binds this one
     }
-    expect(denies("build").filter((r) => r.includes("infra"))).toEqual([]);
+    const { deny } = build("build", "**/infra/** @andy\n").permissions;
+    expect(deny.filter((r) => /^Edit\(.*infra/.test(r))).toEqual([
+      "Edit(//**/template/infra/**)",
+      "Edit(//work/proj/template/infra/**)",
+    ]);
+    for (const rule of ["Edit(//**/.terraform-version)", "Read(//**/*.tfvars)"]) {
+      expect(deny).toContain(rule);
+    }
   });
 
   it("GivenCodeownersKeepsGithub_WhenASyncOrFixStepIsBuilt_ThenWorkflowsStayDenied", () => {
@@ -155,8 +157,8 @@ describe("buildProfile", () => {
   });
 
   it("GivenCodeownersPath_WhenBuilt_ThenItBecomesAnEditDeny", () => {
-    const { deny } = build("build", "/infra/ @andy\n").permissions;
-    expect(deny).toContain("Edit(//work/proj/infra/**)");
+    const { deny } = build("fix", "/payments/ @andy\n").permissions;
+    expect(deny).toContain("Edit(//work/proj/payments/**)");
   });
 
   it("GivenRefine_WhenBuilt_ThenNoEditWriteOrBashAllowed", () => {
@@ -324,9 +326,9 @@ describe("buildProfile", () => {
   });
 
   it("GivenTheCatchAllCodeownersLine_WhenBuilt_ThenOnlyTheLinesAfterItBecomeEditDenies", () => {
-    const { deny } = build("build", "* @andy\n/infra/ @andy\n").permissions;
+    const { deny } = build("fix", "* @andy\n/payments/ @andy\n").permissions;
     expect(deny).not.toContain("Edit(//work/proj/**)");
-    expect(deny).toContain("Edit(//work/proj/infra/**)");
+    expect(deny).toContain("Edit(//work/proj/payments/**)");
   });
 
   it("GivenAnyStep_WhenBuilt_ThenBypassPermissionsModeIsDisabled", () => {
@@ -349,9 +351,6 @@ describe("buildProfile", () => {
   it("GivenAnyStep_WhenBuilt_ThenTrustAnchorEditsAreDenied", () => {
     const { deny } = build("build").permissions;
     for (const rule of [
-      "Edit(//**/.github/*.*)",
-      "Edit(//**/.github/actions/**)",
-      "Edit(//**/platform/actions/**)",
       "Edit(//**/CODEOWNERS)",
       "Edit(//**/platform/executor/**)",
       "Edit(//**/.claude/**)",
@@ -743,13 +742,11 @@ describe("denyDirs (AI-661)", () => {
   });
 
   it("GivenOnlyTheProfilesAnyDepthRules_WhenListed_ThenTheirRootFoldersAreListed", () => {
-    // AI-677: `//**/infra/**` is anchored at the root for the sandbox, so an absent one is made.
+    // AI-677: `//**/platform/executor/**` is anchored at the root for the sandbox, so an absent one is made.
     expect(denyDirs(build("build"), ROOT)).toEqual([
       ".claude",
-      ".github/actions",
-      "infra",
-      "platform/actions",
       "platform/executor",
+      "template/infra",
     ]);
   });
 
@@ -805,10 +802,7 @@ describe("makeDenyDirs (AI-661)", () => {
   it("GivenTheCli_WhenRunWithMakeDirs_ThenItMakesAndPrintsTheMissingFolders", () => {
     const root = mkdtempSync(join(tmpdir(), "deny-dirs-"));
     const settings = join(root, "..", `${root.split("/").pop()}-settings.json`);
-    writeFileSync(
-      settings,
-      JSON.stringify(build("build", "/infra/ @andy\n")).replaceAll(ROOT, root),
-    );
+    writeFileSync(settings, JSON.stringify(build("fix", "/infra/ @andy\n")).replaceAll(ROOT, root));
     const run = spawnSync(
       process.execPath,
       [
@@ -946,11 +940,9 @@ describe("anchoredRules (AI-677)", () => {
 
   it("GivenTheProfilesEditDenies_WhenAnchored_ThenEachHasARootRuleEvenWhenAbsent", () => {
     for (const rule of [
-      "Edit(//work/proj/.github/actions/**)",
       "Edit(//work/proj/CODEOWNERS)",
       "Edit(//work/proj/platform/executor/**)",
-      "Edit(//work/proj/platform/actions/**)",
-      "Edit(//work/proj/infra/**)",
+      "Edit(//work/proj/template/infra/**)",
       "Edit(//work/proj/.terraform-version)",
       "Edit(//work/proj/.mcp.json)",
       "Edit(//work/proj/.claude/**)",
@@ -1002,7 +994,8 @@ describe("anchoredRules (AI-677)", () => {
   it("GivenTheBuildStep_WhenBuilt_ThenTheAnchoredRulesJoinItsDenies", () => {
     const scan = () => ({ entries, tracked: new Set() });
     const settings = buildProfile({ profile, step: "build", root: ROOT, scan });
-    expect(settings.permissions.deny).toContain("Edit(//work/proj/infra/**)");
+    expect(settings.permissions.deny).toContain("Edit(//work/proj/platform/executor/**)");
+    expect(settings.permissions.deny).not.toContain("Edit(//work/proj/infra/**)"); // AI-1453
     expect(settings.permissions.deny).toContain("Read(//work/proj/infra/prod.tfvars)");
   });
 
@@ -1110,7 +1103,7 @@ describe("checkoutEntries (AI-677)", () => {
     expect(run.status).toBe(0);
     const { deny } = JSON.parse(readFileSync(out, "utf8")).permissions;
     expect(deny).toContain(`Read(/${root}/infra/prod.tfvars)`);
-    expect(deny).toContain(`Edit(/${root}/infra/**)`);
+    expect(deny).toContain(`Edit(/${root}/template/infra/**)`);
     expect(run.stderr).toBe("");
   });
 });

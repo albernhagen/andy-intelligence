@@ -27,6 +27,8 @@ locals {
   run_service_agent = "serviceAccount:service-${data.google_project.this.number}@serverless-robot-prod.iam.gserviceaccount.com"
 }
 
+# Every resource that needs one of these waits for it (`depends_on`), service accounts too: a new
+# project's first apply otherwise creates them before the IAM API is on (AI-1482).
 resource "google_project_service" "apis" {
   for_each = toset([
     "artifactregistry.googleapis.com",

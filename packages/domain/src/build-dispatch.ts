@@ -30,11 +30,13 @@ import {
   type BuildWait,
 } from "./epic-schedule";
 import { atLeaseCap, blockingLease } from "./file-leases";
+import { isLiveCheck, LiveCheckUnanswered, MAX_LIVE_CHECK_RUNS_PER_TICKET } from "./live-check";
 import { dispatchQuotaLevel, quotaBrakeReached, subscriptionQuotaLevels } from "./route-fallback";
 import type { EffectiveRouting } from "./route-resolver";
 import type { RouteFallback, RunService } from "./runs";
 import { readySkip } from "./next-up";
 import { deniedTouches } from "./protected-route";
+import { GitHubUnanswered } from "./errors";
 import { DomainError } from "./tickets";
 import { flagForAndy, flagStartFailed } from "./needs-you-reason";
 import { firstDispatchFailure } from "./start-refusal";
@@ -48,6 +50,9 @@ function cycleFlagged(t: Ticket): boolean {
     t.needsYouReason.cause === "blocker_cycle"
   );
 }
+
+/** The task a Ready ticket starts: a live check runs its own, never a build (AI-1468). */
+const taskStep = (t: Ticket) => (isLiveCheck(t) ? "live-check" : "build");
 
 /** A Ready ticket that didn't start on this pass, with its wait reason (AI-848). */
 function waits(ticket: Ticket, reason: BuildWait, fields: object = {}) {
@@ -216,7 +221,9 @@ export class BuildDispatcher {
         });
         continue;
       }
-      const blocker = blockingRun(ticket, inFlight);
+      // AI-1468: a live check edits nothing, so no file overlap or lease holds it.
+      const edits = !isLiveCheck(ticket);
+      const blocker = edits ? blockingRun(ticket, inFlight) : null;
       if (blocker) {
         overlapSkipped = true;
         log("INFO", "build waits: touches overlap a run in flight", {
@@ -227,7 +234,7 @@ export class BuildDispatcher {
         });
         continue;
       }
-      const lease = blockingLease(ticket, leases);
+      const lease = edits ? blockingLease(ticket, leases) : null;
       if (lease) {
         overlapSkipped = true;
         log("INFO", "build waits: touches overlap a file lease", {
@@ -238,7 +245,7 @@ export class BuildDispatcher {
         continue;
       }
       // At the lease cap, a start would be refused and fail a counted build run: wait instead.
-      if (atLeaseCap(ticket.id, leases)) {
+      if (edits && atLeaseCap(ticket.id, leases)) {
         overlapSkipped = true;
         log("INFO", "build waits: the project holds the most file leases it may", {
           ticket: ticket.key,
@@ -262,12 +269,16 @@ export class BuildDispatcher {
           avoidOverlap: true,
           fallback,
         });
-        log("INFO", "build started on its own", {
+        log("INFO", edits ? "build started on its own" : "live check started on its own", {
           ticket: ticket.key,
           runId: run.id,
           step: run.step,
         });
         first ??= run;
+        if (!edits) {
+          verdict = await check();
+          continue;
+        }
         inFlight.push(...editingRuns([run], this.now()));
         if (epicId) epicActive.set(epicId, (epicActive.get(epicId) ?? 0) + 1);
         // Its new lease counts toward the cap for the rest of this call.
@@ -281,14 +292,24 @@ export class BuildDispatcher {
         }
       } catch (err) {
         if (!(err instanceof DomainError)) throw err;
+        if (err instanceof LiveCheckUnanswered) {
+          log("INFO", "live check has nothing to read", { ticket: ticket.key });
+          continue;
+        }
+        // It stays Ready and is tried again; the tickets after it don't wait for its evidence.
+        if (err instanceof GitHubUnanswered) {
+          log("WARNING", "live check waits for GitHub", { ticket: ticket.key });
+          await this.runs.retryAfterLimit(err.until);
+          continue;
+        }
         // run_limit: another start won the race. not_buildable: the ticket changed meanwhile.
         log("WARNING", "build not started", { ticket: ticket.key, reason: err.message });
         // AI-931: a first dispatch error may be transient; the next pass tries once more.
         if (
           err.code === "dispatch_failed" &&
           !firstDispatchFailure(
-            await this.runStore.listForTicket(projectId, ticket.id, "build"),
-            "build",
+            await this.runStore.listForTicket(projectId, ticket.id, taskStep(ticket)),
+            taskStep(ticket),
           )
         ) {
           await this.flag(
@@ -462,13 +483,18 @@ export class BuildDispatcher {
     if (unfinishedBlockers(ticket, await this.runs.blockerStages(ticket)).length > 0) {
       return "blocker";
     }
-    const builds = (await this.runStore.listForTicket(ticket.projectId, ticket.id)).filter(
-      (r) => r.step === "build" && countsTowardBuildLimit(r),
-    );
-    if (builds.length >= MAX_BUILD_RUNS_PER_TICKET) {
+    const live = isLiveCheck(ticket);
+    const step = taskStep(ticket);
+    const ran = (await this.runStore.listForTicket(ticket.projectId, ticket.id)).filter(
+      (r) => r.step === step && countsTowardBuildLimit(r),
+    ).length;
+    if (ran >= (live ? MAX_LIVE_CHECK_RUNS_PER_TICKET : MAX_BUILD_RUNS_PER_TICKET)) {
+      const what = live
+        ? `The live check ran ${ran} times without settling the ticket`
+        : `Build ran ${ran} times without a merged change`;
       await this.flag(
         ticket,
-        `Build ran ${builds.length} times without a merged change. Read the last task's reason, then start it again from the ticket (your own start isn't capped) or send it back to refine.`,
+        `${what}. Read the last task's reason, then start it again from the ticket (your own start isn't capped) or send it back to refine.`,
         "build_cap",
       );
       return "build_cap";

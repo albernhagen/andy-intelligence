@@ -29,6 +29,7 @@ import { blockingRun, editingRuns } from "./dispatch-conflicts";
 import { checkDor } from "./dor";
 import { atLeaseCap, blockingLease, leasedPaths } from "./file-leases";
 import { epicOf, withEpicOverrides } from "./overrides";
+import { isLiveCheck, MAX_LIVE_CHECK_RUNS_PER_TICKET } from "./live-check";
 import { dispatchQuotaLevel, subscriptionQuotaLevels } from "./route-fallback";
 import type { EffectiveRouting } from "./route-resolver";
 import { isDispatchable, isSessionHeld } from "./worker";
@@ -89,6 +90,8 @@ export function readySkip(
   if (!isDispatchable(effective, project)) return "not_agent";
   if (ticket.archived) return "archived";
   if (ticket.needsAttention) return "needs_you";
+  // AI-1468: a live check edits nothing: the size and path holds below are about builds.
+  if (isLiveCheck(ticket)) return null;
   if (autoBuildSizeHold(ticket, project.autoBuildMaxSize)) return "size";
   // AI-1253: a build can't edit a path the executor profile denies, so its PR could never meet
   // the criteria; it waits, still the agent's. Owner-merge files build (ADR-0413). Andy's own pick
@@ -246,8 +249,8 @@ export function nextUp(input: NextUpInput): NextUp {
     }
     items.push({ ...label(ticket), status: "starts_now", reason: note });
     wouldStart.add(ticket.id);
-    inFlight.push(dryRun(ticket, now));
-    if (!leases.some((l) => l.ticketId === ticket.id)) {
+    if (!isLiveCheck(ticket)) inFlight.push(dryRun(ticket, now));
+    if (!isLiveCheck(ticket) && !leases.some((l) => l.ticketId === ticket.id)) {
       leases.push({
         ticketId: ticket.id,
         ticketKey: ticket.key,
@@ -339,7 +342,8 @@ function skipReason(
   const hold = input.milestoneHolds.get(ticket.id);
   if (hold) return hold;
 
-  const blocker = blockingRun(ticket, inFlight);
+  const live = isLiveCheck(ticket);
+  const blocker = live ? null : blockingRun(ticket, inFlight);
   if (blocker) {
     const other = blocker.ticketId ? byRef.get(blocker.ticketId) : undefined;
     const who = other ? named(other) : "an agent task";
@@ -348,7 +352,7 @@ function skipReason(
   }
 
   // AI-1002: the dispatcher's lease checks, in its order, naming the holder and its paths.
-  const lease = blockingLease(ticket, leases);
+  const lease = live ? null : blockingLease(ticket, leases);
   if (lease) {
     const other = byRef.get(lease.ticketId) ?? byRef.get(lease.ticketKey);
     const who = other ? named(other) : lease.ticketKey;
@@ -357,7 +361,7 @@ function skipReason(
       : "whose PR is open or build is running";
     return `Its files overlap the file lease ${who} holds on ${leasedPaths(lease.paths)}, ${when}`;
   }
-  if (atLeaseCap(ticket.id, leases)) {
+  if (!live && atLeaseCap(ticket.id, leases)) {
     return `The project holds ${leases.length} file leases, the most it may: waits for a PR to merge or close`;
   }
 
@@ -379,7 +383,13 @@ function skipReason(
   }
 
   const runs = input.ticketRuns.get(ticket.id);
-  const builds = runs?.filter((r) => r.step === "build" && countsTowardBuildLimit(r)).length ?? 0;
+  const step = live ? "live-check" : "build";
+  const builds = runs?.filter((r) => r.step === step && countsTowardBuildLimit(r)).length ?? 0;
+  if (live) {
+    return builds >= MAX_LIVE_CHECK_RUNS_PER_TICKET
+      ? `The live check ran ${builds} times without settling it: waits for Andy to start it again`
+      : null;
+  }
   if (builds >= MAX_BUILD_RUNS_PER_TICKET) {
     return `Build ran ${builds} times without a merged change: waits for Andy to start it again`;
   }

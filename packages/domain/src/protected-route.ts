@@ -9,12 +9,9 @@ import { effectiveOverrides } from "./overrides";
  * merge. A test keeps this list equal to the profile's.
  */
 export const BUILD_DENIED_GLOBS: readonly string[] = [
-  "**/.github/*.*",
-  "**/.github/actions/**",
   "**/CODEOWNERS",
   "**/platform/executor/**",
-  "**/platform/actions/**",
-  "**/infra/**",
+  "**/template/infra/**",
   "**/.terraform-version",
   "**/.mcp.json",
   "**/.claude/**",

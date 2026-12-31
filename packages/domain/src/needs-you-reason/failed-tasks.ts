@@ -242,6 +242,9 @@ export function failedTaskAction(
     return { kind: "start", step: "build", label: "Start build task" };
   if (again && isStartable(advice.step))
     return { kind: "start", step: advice.step, label: `Start ${advice.step} task again` };
+  // AI-1468: starting a live check ticket's build runs its live check.
+  if (again && advice.step === "live-check")
+    return { kind: "start", step: "build", label: "Start live check again" };
   // A task that can't be restarted leads with its page.
   if (advice.runId) return { kind: "task", label: taskLinkLabel(advice), runId: advice.runId };
   return logLink;

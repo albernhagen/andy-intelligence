@@ -9,9 +9,10 @@
  * mode. ADR-0659 keeps only what decides what can merge, the review prompts, agent rules, infra,
  * and the files a PR's agent reviews skip (the secrets check's `SECRETS_CHECK_PATHS`), so a green
  * PR on them was judged by nobody but Andy. `KEPT_UNLESS_AUTOPILOT_PATHS` holds the rest only when
- * Autopilot is off. CODEOWNERS lists both lists: sync and fix agents may edit neither.
+ * Autopilot is off. CODEOWNERS lists both lists: sync agents may edit neither, and fix agents only
+ * a file the PR already changes (ADR-0731).
  * PRs that need Andy's hands (Terraform apply, a secret, an external account) and doubt stay
- * procedural; `infra/**` here covers the first.
+ * procedural; the infra line here covers the first.
  */
 export const KEPT_PATHS: readonly string[] = [
   // Who merges. AI-1326: agent rules files in any folder, not just the root.
@@ -25,23 +26,23 @@ export const KEPT_PATHS: readonly string[] = [
   ".mcp.json",
   "scripts/git-env.mjs",
   "**/CODEOWNERS",
-  "platform/actions/**",
+  "**/platform/actions/**",
   "scripts/review-*",
   "platform/baseline/github/**",
   "platform/procedures/adversarial-review*",
   "platform/procedures/security-review*",
   "platform/procedures/threat-model.md",
-  // Needs Andy's hands.
-  "infra/**",
+  // Needs Andy's hands. AI-1453: `infra/` in any folder, since a build may edit it there.
+  "**/infra/**",
   ".terraform-version",
 ];
 
 /**
  * ADR-0659: kept only while a project's Autopilot is off: the baseline's engine and file lists
  * and the write steps' prompts. A PR on them is reviewed by both agent reviews, so on Autopilot
- * it merges on green checks like any other. They stay in CODEOWNERS, which also keeps sync and
- * fix agents from editing them (`scripts/executor-profile.mjs`); the gate skips their
- * CODEOWNERS lines on Autopilot (`decideGate`).
+ * it merges on green checks like any other. They stay in CODEOWNERS, which also keeps sync agents
+ * from editing them, and fix agents unless the PR already changes the file (ADR-0731,
+ * `scripts/executor-profile.mjs`); the gate skips their CODEOWNERS lines on Autopilot (`decideGate`).
  */
 export const KEPT_UNLESS_AUTOPILOT_PATHS: readonly string[] = [
   "platform/baseline/baseline.mjs",
@@ -65,9 +66,9 @@ export const KEPT_UNLESS_AUTOPILOT_PATHS: readonly string[] = [
 export const HIGH_RISK_PATHS: readonly string[] = [
   // CI and infra, deploy and release.
   "**/.github/**",
-  "infra/**",
+  "**/infra/**",
   ".terraform-version",
-  "platform/actions/**",
+  "**/platform/actions/**",
   "platform/baseline/**",
   "**/Dockerfile",
   // Access: sign-in, the allow-list, permissions, IAM, credentials, outside entry points.

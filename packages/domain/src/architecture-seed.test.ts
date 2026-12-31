@@ -125,6 +125,13 @@ describe("withArchitectureBlock", () => {
     expect(ARCHITECTURE_BLOCK).toContain("**Tests:**");
     expect(ARCHITECTURE_BLOCK).toContain("**Decisions:**");
   });
+
+  it("GivenTheBlock_ThenDetailsGoInTheirOwnFileAndTheOverviewChangesOnlyWithTheOverallPicture", () => {
+    expect(ARCHITECTURE_BLOCK).toContain("in its own file (`docs/features/<name>.md`");
+    expect(ARCHITECTURE_BLOCK).toContain(
+      "`docs/architecture/overview.md` only when the overall picture changes",
+    );
+  });
 });
 
 describe("ArchitectureSeedService", () => {

@@ -130,6 +130,52 @@ describe("kept paths for sync and fix publishes (AI-451)", () => {
   });
 });
 
+describe("the files a fix's PR changes (AI-1471)", () => {
+  /** Runs the profile step's own lines that list them, in a clone where main moved on. */
+  function prFiles(step, defaultBranch = "main") {
+    const script = stepScript("Install the permission profile as managed settings");
+    const from = script.indexOf('pr_files="$RUNNER_TEMP/pr-files"');
+    const part = script.slice(from, script.indexOf("node ", from));
+    const dir = mkdtempSync(join(tmpdir(), "pr-files-"));
+    const setup = [
+      "git init -q -b main . && git config user.name t && git config user.email t@example.com",
+      "echo a > a && git add -A && git commit -qm base && git checkout -qb pr",
+      "mkdir -p platform/actions/x && echo b > platform/actions/x/action.yml",
+      "git add -A && git commit -qm pr && git checkout -q main",
+      "echo c > AGENTS.md && git add -A && git commit -qm moved",
+      "git update-ref refs/remotes/origin/main main && git checkout -q pr",
+    ].join("\n");
+    const env = Object.fromEntries(
+      Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
+    );
+    const run = spawnSync("bash", ["-eo", "pipefail", "-c", `${setup}\n${part}`], {
+      cwd: dir,
+      encoding: "utf8",
+      env: { ...env, RUNNER_TEMP: dir, STEP: step, DEFAULT_BRANCH: defaultBranch },
+    });
+    expect(run.status, run.stderr).toBe(0);
+    return readFileSync(join(dir, "pr-files"), "utf8").split("\0").filter(Boolean);
+  }
+
+  it("GivenAFix_WhenTheProfileIsBuilt_ThenItGetsOnlyTheFilesThePrChanged", () => {
+    expect(prFiles("fix")).toEqual(["platform/actions/x/action.yml"]);
+  });
+
+  it("GivenAnotherStepOrNoSharedHistory_WhenTheProfileIsBuilt_ThenTheListIsEmpty", () => {
+    expect(prFiles("sync")).toEqual([]);
+    expect(prFiles("fix", "gone")).toEqual([]);
+  });
+
+  it("GivenTheFixPublish_WhenRead_ThenItComparesWithTheDefaultBranchItself", () => {
+    expect(block("Publish the fix (fix)")).toContain(
+      "DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}",
+    );
+    expect(
+      block("Check out the agent's base commit (the PR head with history for sync and fix)"),
+    ).toContain("needs.context.outputs.step == 'fix') && '0' || '1')");
+  });
+});
+
 describe("build PRs open as draft on a project with previews (AI-1171)", () => {
   it("GivenTheBuildPublishStep_WhenRead_ThenPreviewsFollowsThePreviewAndCheckVariables", () => {
     const b = block("Publish the change");

@@ -206,13 +206,14 @@ function Section({ id, project }: { id: SectionId; project: Project }) {
       return (
         <Rows label="Automation">
           <AutonomySetting project={project} />
+          {/* AI-1466: who reads a PR before it merges is a choice of its own, never under Advanced. */}
+          <MergeModePicker project={project} />
           <ToleranceSetting project={project} />
           <BuildsSwitch project={project} />
           <AdvancedSwitches>
             <AutoRefineSwitch project={project} />
             <AutoPlanSwitch project={project} />
             <AutoBuildSwitch project={project} />
-            <MergeModePicker project={project} />
             <AutoBumpSwitch project={project} />
             <AutoCatchUpSwitch project={project} />
             <AutopilotSwitch project={project} />
@@ -611,8 +612,8 @@ function EnvironmentsPicker({ project }: { project: Project }) {
 }
 
 /**
- * The merge mode (ADR-0124) as four cards, strictest to loosest, each with what merges without
- * Andy and what still waits for him. Not set (a project stored before the setting): no card is
+ * The merge mode (ADR-0124) as cards, strictest to loosest, each with what merges without Andy,
+ * what still waits for him and the risk that accepts (AI-1466). Not set (a project stored before the setting): no card is
  * picked, the gate merges nothing until Andy picks one (ADR-0134), and ADR-0124's mapping is
  * marked "Suggested".
  */
@@ -627,7 +628,7 @@ function MergeModePicker({ project }: { project: Project }) {
         description={
           saved === null
             ? `Not set: the merge check merges nothing. Suggested: ${MERGE_MODE_OPTIONS[suggested!].label} (from the old auto-merge setting).`
-            : "Who merges this project's agent PRs once every check and both reviews pass. Until a mode is saved the merge check merges nothing."
+            : "Whether PRs in this project may merge without you reading them, and which ones. It covers every PR the platform merges: agents', sessions' and dependency updates."
         }
         state={update}
       />
@@ -636,7 +637,7 @@ function MergeModePicker({ project }: { project: Project }) {
         value={saved ?? undefined}
         disabled={update.isPending}
         onValueChange={(mode) => update.mutate({ mergeMode: mode })}
-        className="sm:grid-cols-2 lg:grid-cols-4"
+        className="lg:grid-cols-3"
         options={MergeModeChoice.options.map((mode) => {
           const o = MERGE_MODE_OPTIONS[mode];
           return {
@@ -648,6 +649,9 @@ function MergeModePicker({ project }: { project: Project }) {
                 <span>{o.description}</span>
                 <span className="border-t border-dashed border-border pt-1.5 text-foreground">
                   You merge: {o.youMerge}
+                </span>
+                <span>
+                  <span className="text-foreground">Risk:</span> {o.risk}
                 </span>
               </span>
             ),

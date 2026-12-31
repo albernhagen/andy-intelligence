@@ -41,6 +41,9 @@ export function mergeQueueSteps(deps: WebhookDeps, now: () => Date): MergeQueueS
   );
   const queue = deps.mergeQueue ?? null;
   gate.leases = deps.fileLeases ?? null; // AI-1182: a PR only Andy merges holds no lease.
+  const fixLook = deps.onCheckCompleted;
+  // AI-1484: a merge refused over code scanning alerts goes to a fix task.
+  gate.fixLook = fixLook ? (project, check) => fixLook(project, check, null) : null;
   gate.wake = deps.wakeBuildQueue ?? null; // AI-1232: a freed lease starts the next.
 
   /** As above: logged, never retried. Any error leaves the PR unmerged, for Andy. */

@@ -170,6 +170,28 @@ export const ChangedPatch = z.object({
 });
 export type ChangedPatch = z.infer<typeof ChangedPatch>;
 
+/** How severe a code scanning alert is: the first four are security alerts, the rest are not. */
+export const AlertSeverity = z.enum([
+  "critical",
+  "high",
+  "medium",
+  "low",
+  "error",
+  "warning",
+  "note",
+]);
+export type AlertSeverity = z.infer<typeof AlertSeverity>;
+
+/**
+ * The new alerts a code scanning tool's check reports on a commit (AI-1484). `severities` are the
+ * ones the host names, which may not cover every alert. A check can pass and still report some.
+ */
+export const NewAlerts = z.object({
+  total: z.number().int().positive(),
+  severities: z.array(AlertSeverity).max(AlertSeverity.options.length),
+});
+export type NewAlerts = z.infer<typeof NewAlerts>;
+
 /** The latest result of one named check on a commit. `sourceId`: the app that reported it. */
 export const HeadCheck = z.object({
   name: z.string().min(1).max(256),
@@ -182,6 +204,8 @@ export const HeadCheck = z.object({
   url: z.url().nullable().optional(),
   /** When it finished (AI-730: how long a bot's PR has been red); null or absent when not done or unknown. */
   completedAt: Timestamp.nullable().optional(),
+  /** AI-1484: new code scanning alerts it reports, whatever its conclusion; absent when none. */
+  newAlerts: NewAlerts.optional(),
 });
 export type HeadCheck = z.infer<typeof HeadCheck>;
 
@@ -230,22 +254,39 @@ export const CommitCheck = z
   });
 export type CommitCheck = z.infer<typeof CommitCheck>;
 
-/** One note a check left on its run (AI-548: CI's changed-line coverage). Untrusted, capped. */
+/**
+ * One note a check left on its run (AI-548: CI's changed-line coverage; AI-1484: a code scanning
+ * alert, with the `path` and `line` it names). Untrusted, capped.
+ */
 export const CheckAnnotation = z.object({
   title: z.string().max(256),
   message: z.string().max(1000),
+  path: z.string().max(500).optional(),
+  line: z.number().int().positive().optional(),
 });
 export type CheckAnnotation = z.infer<typeof CheckAnnotation>;
+
+/**
+ * The alerts a branch's code scanning rule blocks a merge on (AI-1484): `security` for security
+ * alerts, `other` for the rest.
+ */
+export const AlertThresholds = z.object({
+  security: z.enum(["none", "critical", "high_or_higher", "medium_or_higher", "all"]),
+  other: z.enum(["none", "errors", "errors_and_warnings", "all"]),
+});
+export type AlertThresholds = z.infer<typeof AlertThresholds>;
 
 /**
  * A check a branch requires; `sourceId` null means any reporter counts. `codeScanning` marks a
  * code scanning tool the branch rules name (AI-1124): its check run, named after the tool, holds
  * a PR only once it is on the head; a repo that never uploads that tool's results isn't stalled.
+ * `blocksOn`: that rule's thresholds; absent when unknown.
  */
 export const RequiredCheck = z.object({
   name: z.string().min(1).max(256),
   sourceId: z.string().nullable(),
   codeScanning: z.boolean().optional(),
+  blocksOn: AlertThresholds.optional(),
 });
 export type RequiredCheck = z.infer<typeof RequiredCheck>;
 
@@ -369,6 +410,25 @@ export type WaitingWorkflowRun = z.infer<typeof WaitingWorkflowRun>;
  * @public Used by @andy/domain through `exports.gen.ts`, which knip doesn't follow.
  */
 export const PLAN_APPROVAL_ENVIRONMENT = "plan-approval";
+/** ADR-0622: the environment a PR's Terraform plan reads its identity and secrets from. */
+export const PLAN_ENVIRONMENT = "plan";
+/** ADR-0658: the environment merged Terraform changes that need no approval apply in. */
+export const APPLY_ENVIRONMENT = "apply";
+/** ADR-0658: the environment every other merged Terraform change waits in for Andy. */
+export const APPLY_APPROVAL_ENVIRONMENT = "apply-approval";
+/**
+ * AI-1483 (ADR-0734): the environments the App creates for a repo that uses Terraform. Each
+ * approval comes before the environment it guards.
+ * @public Used by @andy/domain and apps/api through `exports.gen.ts`, which knip does not follow.
+ */
+export const TERRAFORM_ENVIRONMENTS = [
+  PLAN_APPROVAL_ENVIRONMENT,
+  PLAN_ENVIRONMENT,
+  APPLY_APPROVAL_ENVIRONMENT,
+  APPLY_ENVIRONMENT,
+] as const;
+/** @public Used by @andy/domain and apps/api through `exports.gen.ts`, as above. */
+export type TerraformEnvironment = (typeof TERRAFORM_ENVIRONMENTS)[number];
 
 /**
  * AI-1451: one answer a reviewer gave to a workflow run waiting on environments that need a

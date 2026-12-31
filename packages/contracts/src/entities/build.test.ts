@@ -41,6 +41,7 @@ const validBuildOutput = {
   verification: [{ command: "pnpm test", passed: true, output: "42 passed" }],
   failingTestFiles: [],
   neededPackages: [],
+  neededGoModules: [],
   deletePaths: [],
 };
 
@@ -132,10 +133,12 @@ describe("BuildOutput", () => {
     const old: Record<string, unknown> = { ...validBuildOutput };
     const oldPlan: Record<string, unknown> = { ...validBuildOutput.plan };
     delete old.neededPackages;
+    delete old.neededGoModules;
     delete oldPlan.packages;
     const parsed = BuildOutput.parse({ ...old, plan: oldPlan });
     expect(parsed.plan.packages).toEqual([]);
     expect(parsed.neededPackages).toEqual([]);
+    expect(parsed.neededGoModules).toEqual([]);
   });
 
   it("GivenAResultWrittenBeforeDeletePaths_WhenParsed_ThenTheyDefaultToEmpty", () => {

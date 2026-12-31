@@ -192,6 +192,20 @@ describe("refineFills postDeployCriteria (ADR-0270)", () => {
     expect(refineFills(ticket({}), output(null))).not.toHaveProperty("postDeployCriteria");
   });
 
+  it("GivenALiveCheck_WhenRefined_ThenItsReadsAreRenewedAndAnExplicitNullUnmarksIt (AI-1468)", () => {
+    const reads = (id: string) => ({ reads: [{ kind: "ticket" as const, project: "AI", id }] });
+    const marked = ticket({ liveCheck: reads("AI-1") });
+    const renewed = { ...output(null), liveCheck: reads("AI-2") };
+    expect(refineFills(ticket({}), renewed).liveCheck).toEqual(reads("AI-2"));
+    expect(refineFills(marked, renewed).liveCheck).toEqual(reads("AI-2"));
+    expect(refineFills(marked, { ...output(null), liveCheck: null }).liveCheck).toBeNull();
+    // A result without the field keeps the mark; null on any other ticket writes nothing.
+    expect(refineFills(marked, output(null))).not.toHaveProperty("liveCheck");
+    expect(refineFills(ticket({}), { ...output(null), liveCheck: null })).not.toHaveProperty(
+      "liveCheck",
+    );
+  });
+
   it("GivenAChatProposal_WhenApplied_ThenItsMarksAreWrittenAgainstItsCriteria", () => {
     const fills = refineChatFills({
       ...output(["proposed", "gone"]),
@@ -858,13 +872,13 @@ describe("RefineGate never routes agent work to Andy (AI-1253)", () => {
     const t = await setup();
     const applied = await t.gate.apply(
       t.run,
-      output([".github/dependabot.yml", "packages/domain/src/a.ts"]),
+      output([".github/CODEOWNERS", "packages/domain/src/a.ts"]),
     );
     const ticket = await t.ticket();
     expect(ticket.stage).toBe("ready");
     expect(ticket.overrides.assignee).toBeUndefined();
     expect(ticket.needsAttention).toBe(false);
-    expect(JSON.stringify(applied)).toContain(".github/dependabot.yml");
+    expect(JSON.stringify(applied)).toContain(".github/CODEOWNERS");
     expect(JSON.stringify(applied)).not.toContain("packages/domain/src/a.ts");
   });
 
@@ -872,7 +886,7 @@ describe("RefineGate never routes agent work to Andy (AI-1253)", () => {
     const t = await setup();
     const own = await t.ticket();
     await t.tracker.askQuestions(own.projectId, own.id, [{ text: "Which job?" }], "agent:r0", "r0");
-    await t.gate.apply(t.run, output([".github/dependabot.yml"]));
+    await t.gate.apply(t.run, output([".github/CODEOWNERS"]));
     const ticket = await t.ticket();
     expect(ticket.overrides.assignee).toBeUndefined();
     expect(ticket.needsYouReason).toMatchObject({ cause: "questions" });

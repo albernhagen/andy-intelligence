@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { newAlertsIn } from "./code-host/checks";
 import { fakeGitHub, host, installed, json } from "./code-host.fixtures";
 
 describe("GitHubCodeHost", () => {
@@ -220,6 +221,64 @@ describe("GitHubCodeHost", () => {
       expect(await h.workflowRunLog("albernhagen/andy-intelligence", "not-a-run", 100)).toBeNull();
     });
 
+    // AI-1468: a live check waits for a read that failed and names a missing log as a gap.
+    it("GivenALogReadThatFails_WhenRead_ThenItThrowsItsStatusAndOnlyAMissingLogIsNull", async () => {
+      const jobsOf = (id: number) => () =>
+        json(200, { total_count: 1, jobs: [{ id, name: "agent", conclusion: "success" }] });
+      const redirect = (path: string) => () =>
+        new Response(null, { status: 302, headers: { location: `https://logs.example${path}` } });
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/actions/runs/60/jobs`]: () => json(503, { message: "down" }),
+        [`GET ${R}/actions/runs/61/jobs`]: jobsOf(1),
+        [`GET ${R}/actions/jobs/1/logs`]: () => json(502, { message: "down" }),
+        [`GET ${R}/actions/runs/62/jobs`]: jobsOf(2),
+        [`GET ${R}/actions/jobs/2/logs`]: redirect("/down"),
+        "GET /down": () => new Response("busy", { status: 503 }),
+        [`GET ${R}/actions/runs/63/jobs`]: jobsOf(3),
+        [`GET ${R}/actions/jobs/3/logs`]: redirect("/timeout"),
+        "GET /timeout": () => {
+          throw new DOMException("timed out", "TimeoutError");
+        },
+        [`GET ${R}/actions/runs/64/jobs`]: jobsOf(4),
+        [`GET ${R}/actions/jobs/4/logs`]: () => json(410, { message: "expired" }),
+        [`GET ${R}/actions/runs/65/jobs`]: jobsOf(5),
+        [`GET ${R}/actions/jobs/5/logs`]: redirect("/gone"),
+        "GET /gone": () => new Response("no such blob", { status: 404 }),
+        [`GET ${R}/check-runs/1`]: () => json(200, { output: { title: "red", summary: null } }),
+      });
+      const h = host(fetch);
+      const read = (id: string) => h.workflowRunLog("albernhagen/andy-intelligence", id, 100);
+      await expect(read("60")).rejects.toMatchObject({ status: 503 });
+      await expect(read("61")).rejects.toMatchObject({ status: 502 });
+      await expect(read("62")).rejects.toMatchObject({ status: 503 });
+      await expect(read("63")).rejects.toMatchObject({ status: 500 });
+      expect(await read("64")).toBeNull();
+      expect(await read("65")).toBeNull();
+      // A check's log still falls back to the check's own summary.
+      expect(await h.checkLog("albernhagen/andy-intelligence", 1, 100)).toBe("red");
+    });
+
+    // AI-1468: a job of the called executor workflow is listed under the calling job's name.
+    it("GivenAJobsName_WhenItsRunsLogIsRead_ThenThatJobsLogReturnsAndNoOther", async () => {
+      const jobs = [
+        { id: 3, name: "run / agent", conclusion: "success" },
+        { id: 4, name: "run / report", conclusion: "failure" },
+      ];
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/actions/runs/57/jobs`]: () => json(200, { total_count: 2, jobs }),
+        [`GET ${R}/actions/jobs/3/logs`]: () =>
+          new Response(null, { status: 302, headers: { location: "https://logs.example/b3" } }),
+        "GET /b3": () => new Response("the agent's log"),
+      });
+      const h = host(fetch);
+      const read = (job: string) =>
+        h.workflowRunLog("albernhagen/andy-intelligence", "57", 100, job);
+      expect(await read("agent")).toBe("the agent's log");
+      expect(await read("gent")).toBeNull();
+    });
+
     it("GivenACheckWithoutAJobLog_WhenItsLogIsRead_ThenItsSummaryReturnsOrNull", async () => {
       const fetch = fakeGitHub({
         ...installed,
@@ -419,9 +478,84 @@ describe("GitHubCodeHost", () => {
       expect(await host(fetch).listRequiredChecks("albernhagen/andy-intelligence", "main")).toEqual(
         [
           { name: "check", sourceId: null },
-          { name: "CodeQL", sourceId: null, codeScanning: true },
+          {
+            name: "CodeQL",
+            sourceId: null,
+            codeScanning: true,
+            blocksOn: { security: "high_or_higher", other: "errors" },
+          },
         ],
       );
     });
+
+    it("GivenAThresholdThisCodeDoesNotKnow_WhenRequiredChecksRead_ThenTheToolStillCounts", async () => {
+      const tool = {
+        tool: "CodeQL",
+        security_alerts_threshold: "something_new",
+        alerts_threshold: "errors",
+      };
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/rules/branches/main`]: () =>
+          json(200, [{ type: "code_scanning", parameters: { code_scanning_tools: [tool] } }]),
+      });
+      expect(await host(fetch).listRequiredChecks("albernhagen/andy-intelligence", "main")).toEqual(
+        [{ name: "CodeQL", sourceId: null, codeScanning: true }],
+      );
+    });
+
+    it("GivenAPassedCodeqlRunWithNewAlerts_WhenRead_ThenItsAlertsAndTheirPlacesReturn", async () => {
+      // AI-1484: MEDI PR 700's run: conclusion success, two medium alerts in its title.
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/commits/abc/check-runs`]: () =>
+          json(200, {
+            total_count: 1,
+            check_runs: [
+              {
+                id: 7,
+                name: "CodeQL",
+                status: "completed",
+                conclusion: "success",
+                app: { id: 57789 },
+                output: {
+                  title: "2 new alerts including 2 medium severity security vulnerabilities",
+                },
+              },
+            ],
+          }),
+        [`GET ${R}/check-runs/7/annotations`]: () =>
+          json(200, [
+            { path: "apps/web/a.tsx", start_line: 12, title: "Log injection", message: "Bad log." },
+          ]),
+      });
+      const repo = "albernhagen/andy-intelligence";
+      expect((await host(fetch).listHeadChecks(repo, "abc")).items).toEqual([
+        {
+          name: "CodeQL",
+          status: "completed",
+          conclusion: "success",
+          sourceId: "57789",
+          id: 7,
+          newAlerts: { total: 2, severities: ["medium"] },
+        },
+      ]);
+      expect(await host(fetch).checkAnnotations(repo, 7)).toEqual([
+        { title: "Log injection", message: "Bad log.", path: "apps/web/a.tsx", line: 12 },
+      ]);
+    });
+
+    it.each([
+      ["1 new alert including 1 high severity security vulnerability", 1, ["high"]],
+      ["5 new alerts including 2 errors", 5, ["error"]],
+      ["3 new alerts", 3, []],
+    ])("GivenTheTitle_%s_WhenParsed_ThenItsCountAndSeverities", (title, total, severities) => {
+      expect(newAlertsIn(title)).toEqual({ total, severities });
+    });
+
+    it.each(["No new alerts in code changed by this pull request", "0 new alerts", "", null])(
+      "GivenTheTitle_%s_WhenParsed_ThenNoAlerts",
+      (title) => expect(newAlertsIn(title)).toBeUndefined(),
+    );
   });
 });

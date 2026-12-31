@@ -88,7 +88,7 @@ export function handOffTicket(
     ? "It says only you can make this decision: answer its question. Each option says whether it builds this ticket or closes it."
     : handOff.onlyAndy
       ? "It says only you can do this step, so it is yours: do it, then move this ticket to Done."
-      : "It says a later agent task can do this step. Move it to Up next to have it built, or drop it.";
+      : "It says a later agent task can do this step. Move it to Up next, or drop it: refine then sends it to a build, or to a live check when it asks what really happened.";
   const body = [
     `${run} for ${link} ended with a step it couldn't do in its run. ${owner}`,
     `**Step:** ${handOff.step}`,

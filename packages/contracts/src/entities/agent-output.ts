@@ -3,8 +3,10 @@ import { Size, TicketType, Urgency } from "./common";
 import { ResultBlockers } from "./blockers";
 import { ResultHandOffs } from "./hand-offs";
 import { PACKAGE_LIMITS, PackageName, PlanPackages } from "./packages";
+import { GoModuleNeeds } from "./packages-go";
 import { TouchesOutput } from "./touches";
 import { GapConfidence, GapCost } from "./gap";
+import { LiveCheck } from "./live-check";
 import { siblingDependencyIssues } from "./sibling-dependencies";
 import { RefineScores } from "./scores";
 import { questionLine, recommendationIsAnOption, refineQuestionFields } from "./question-format";
@@ -109,6 +111,11 @@ export const RefineOutput = z
      * has none. Defaults to null so a result without it still parses.
      */
     epicOutcome: EpicOutcome.nullable().default(null),
+    /**
+     * AI-1468 (ADR-0733): the ticket asks what really happened, not for a change: what to read to
+     * answer it. Null for every other ticket; absent in results from before it.
+     */
+    liveCheck: LiveCheck.nullable().optional(),
     outcome: RefineOutcome,
     /** One line for Andy: why it went back, or why it was split. */
     reason: capped(REFINE_LIMITS.reason).nullable(),
@@ -212,6 +219,8 @@ export const BuildOutput = z.strictObject({
    * working around them and the ticket asks Andy to add them (AI-769: no plan step installs them).
    */
   neededPackages: z.array(PackageName).max(PACKAGE_LIMITS.maxPackages).default([]),
+  /** AI-1474: Go modules the build needed that the repo doesn't have; it stops for them too. */
+  neededGoModules: GoModuleNeeds.default([]),
   /**
    * AI-655 (ADR-0235): tracked paths to delete that the sandbox keeps read-only (IDE folders such
    * as `.idea/`); the executor deletes them after the agent, outside the sandbox, unless protected.
