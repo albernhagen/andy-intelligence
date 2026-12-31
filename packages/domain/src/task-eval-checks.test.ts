@@ -10,7 +10,7 @@ import {
 import { taskEvalRun } from "@andy/contracts/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { RunService } from "./runs";
-import { endedCheck, evalRunsLink } from "./task-eval-checks";
+import { NO_SLOT_STOP, endedCheck, evalRunsLink } from "./task-eval-checks";
 import { TASK_EVAL_CASES_DIR } from "./task-eval-case-files";
 import { reportOnly, reportingOnly } from "./task-eval-report-only";
 import { forPr } from "./task-eval-prs";
@@ -201,6 +201,24 @@ describe("endedCheck (AI-1450)", () => {
     expect(endedCheck(run, null, false).summary).toContain(
       "Pass rate: 100% (1 of 1 cases). 1 never started.",
     );
+  });
+
+  it("GivenARunThatFoundNoFreeSlot_WhenItEnds_ThenTheCheckSaysSoAndNotTheQuotaReserve", () => {
+    const [waiting] = taskEvalRun().cases;
+    const run = taskEvalRun({
+      status: "stopped",
+      stopReason: NO_SLOT_STOP,
+      cases: [{ ...waiting!, state: "skipped", reason: NO_SLOT_STOP }],
+    });
+
+    const check = endedCheck(run, null, true);
+
+    expect(check).toMatchObject({
+      title: "Cases skipped: no free agent task slot",
+      conclusion: "failure",
+    });
+    expect(check.summary).toContain(NO_SLOT_STOP);
+    expect(check.summary).not.toContain("quota");
   });
 });
 

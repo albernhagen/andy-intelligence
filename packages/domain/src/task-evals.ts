@@ -28,7 +28,7 @@ import {
   comparisonRouteOf,
   comparisonScores,
 } from "./task-eval-comparisons";
-import { evalRunsLink } from "./task-eval-checks";
+import { NO_SLOT_STOP, evalRunsLink } from "./task-eval-checks";
 import { addCaseFromTask } from "./task-eval-task-cases";
 import { gradeOf, secondsOf } from "./task-eval-grades";
 import { harnessOf } from "./task-eval-harness";
@@ -71,6 +71,12 @@ const QUOTA_STOP =
   "The subscription reached its 80% quota reserve, so the cases not started were skipped.";
 
 const RIVAL_STOP = "Another eval run started at the same time, so this one stopped.";
+
+/** AI-1450: a run with cases waiting and none running, so no case end will move it. */
+const onlyWaits = (run: TaskEvalRun) =>
+  run.status === "running" &&
+  run.cases.some((c) => c.state === "waiting") &&
+  !run.cases.some((c) => c.state === "running");
 
 export class TaskEvalService {
   /** AI-1163: files the flagged ticket when a weekly run scores worse; null: none filed. */
@@ -299,10 +305,33 @@ export class TaskEvalService {
   /** AI-1450: tries again the runs with cases waiting and none running: no case end will. */
   private async startWaitingCases(): Promise<void> {
     for (const run of await this.store.listRecent(TASK_EVAL_LIMITS.listed)) {
-      const states = run.cases.map((c) => c.state);
-      if (run.status !== "running" || states.includes("running")) continue;
-      if (states.includes("waiting")) await this.advanceLatest(run.id);
+      if (!onlyWaits(run)) continue;
+      await this.advanceLatest(run.id);
+      await this.giveUpWaiting(run.id);
     }
+  }
+
+  /**
+   * ADR-0717: a day after its start, a run that still has only waiting cases skips them and ends,
+   * so a project that stays full can't hold the one run in flight for good.
+   */
+  private async giveUpWaiting(evalRunId: string): Promise<void> {
+    const run = await this.store.get(evalRunId);
+    if (!run || !onlyWaits(run)) return;
+    if (this.now().getTime() - Date.parse(run.createdAt) < TASK_EVAL_LIMITS.slotWaitMs) return;
+    const cases = run.cases.map((c) =>
+      c.state === "waiting" ? { ...c, state: "skipped" as const, reason: NO_SLOT_STOP } : c,
+    );
+    try {
+      await this.store.put(
+        { ...run, stopReason: NO_SLOT_STOP, cases, updatedAt: this.stamp(run) },
+        run.updatedAt,
+      );
+    } catch (err) {
+      if (!isConflict(err)) throw err;
+      return; // the next hourly ask tries again
+    }
+    await this.advanceLatest(evalRunId); // ends it
   }
 
   /** An eval task ended (reported, or ended by the watchdog): records it, then the next case. */
@@ -371,7 +400,8 @@ export class TaskEvalService {
    * AI-1154 (ADR-0482): starts every waiting case at once, or ends the run when none is waiting
    * or running. A case that can't start fails with the reason, except at an agent-task cap
    * (AI-1450): it stays waiting, the cases after it are still tried, and it is tried again when a
-   * case ends, or hourly when none runs. At the quota reserve the rest are skipped. A case is
+   * case ends, or hourly when none runs (for a day: `giveUpWaiting`). At the quota reserve the
+   * rest are skipped. A case is
    * claimed (running, no task yet) in the run record before its task starts, so two case ends
    * racing can't start one waiting case twice: the losing write conflicts and its caller reads
    * the run again.

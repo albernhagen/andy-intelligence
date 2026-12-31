@@ -61,10 +61,14 @@ export const isAgentPr = (headRef: string) =>
 /** What a skipped run means for the PR: neutral for a person's, a failure for an agent's. */
 const skipConclusion = (agent: boolean) => (agent ? "failure" : "neutral");
 
-const skipNote = (agent: boolean) =>
+const skipNote = (agent: boolean, freed = "quota") =>
   agent
-    ? "An agent wrote this PR, so it can't merge until a run measures it. Push again, or start a run once quota frees up."
+    ? `An agent wrote this PR, so it can't merge until a run measures it. Push again, or start a run once ${freed} frees up.`
     : "A person wrote this PR, so the check lets it through unmeasured. Start a run from Settings to measure it.";
+
+/** AI-1450 (ADR-0717): why a run that waited a day for an agent task slot skipped its cases. */
+export const NO_SLOT_STOP =
+  "No agent task slot came free in 24 hours, so the cases not started were skipped.";
 
 /** AI-945: the PR waits on another eval run; its own starts when that one ends. */
 export function waitingCheck(runId: string, link: string | null): CommitCheck {
@@ -127,12 +131,15 @@ type Outcome = { title: string; conclusion: "success" | "neutral" | "failure"; w
 function outcomeOf(run: TaskEvalRun, agent: boolean): Outcome {
   const skipped = run.cases.filter((c) => c.state === "skipped").length;
   if (run.status !== "finished" || skipped > 0) {
+    const noSlot = run.stopReason === NO_SLOT_STOP;
     return {
-      title: "Cases skipped at the quota reserve",
+      title: noSlot
+        ? "Cases skipped: no free agent task slot"
+        : "Cases skipped at the quota reserve",
       conclusion: skipConclusion(agent),
       why: [
         `${skipped} of ${run.cases.length} cases were skipped: ${run.stopReason ?? "the run stopped."}`,
-        skipNote(agent),
+        skipNote(agent, noSlot ? "a task slot" : "quota"),
       ],
     };
   }

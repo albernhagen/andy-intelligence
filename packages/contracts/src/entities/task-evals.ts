@@ -34,6 +34,8 @@ export const TASK_EVAL_LIMITS = {
   checkLog: 8000,
   summary: 2000,
   reason: 500,
+  /** AI-1450: after this long, a run with cases waiting for a task slot and none running ends. */
+  slotWaitMs: 24 * 60 * 60_000,
   /** AI-884: PRs one run holds to start after it ends, at most. */
   waitingPullRequests: 5,
   /** AI-884: runs one PR may start on its own in 24 hours, at most (ADR-0191 spend cap). */
@@ -444,7 +446,8 @@ const Actor = z.string().min(1).max(200);
 
 /**
  * One eval run (ADR-0245): its cases run one at a time, on the subscription only. `stopped`: the
- * quota reserve was reached, and the cases not started are `skipped` with the reason.
+ * quota reserve was reached, or no task slot came free in a day (AI-1450), and the cases not
+ * started are `skipped` with the reason.
  */
 export const TaskEvalRun = z.object({
   id: Id,

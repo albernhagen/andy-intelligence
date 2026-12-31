@@ -9,6 +9,7 @@ import {
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { RunService } from "./runs";
 import { TASK_EVAL_CASES_DIR, parseCase } from "./task-eval-case-files";
+import { NO_SLOT_STOP } from "./task-eval-checks";
 import { TaskEvalService } from "./task-evals";
 import { WorkflowExecutor, buildOutput } from "./test-executor";
 
@@ -46,8 +47,12 @@ const buildCase = (id: string, project = "AI") => ({
 });
 
 describe("TaskEvalService at a task limit (AI-1450)", () => {
-  const now = new Date("2026-12-10T01:00:00.000Z");
+  const START = Date.parse("2026-12-10T01:00:00.000Z");
+  let now = new Date(START);
   const clock = () => now;
+  const hoursLater = (hours: number) => {
+    now = new Date(START + hours * 60 * 60_000);
+  };
   let tracker: InMemoryWorkTracker;
   let runStore: InMemoryRunStore;
   let host: InMemoryCodeHost;
@@ -104,6 +109,7 @@ describe("TaskEvalService at a task limit (AI-1450)", () => {
 
   beforeEach(async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
+    now = new Date(START);
     tracker = new InMemoryWorkTracker(clock);
     runStore = new InMemoryRunStore(clock);
     host = new InMemoryCodeHost([PLATFORM, MEDI], clock);
@@ -192,6 +198,46 @@ describe("TaskEvalService at a task limit (AI-1450)", () => {
       status: "stopped",
       verdict: null,
       cases: [{ state: "skipped" }],
+    });
+  });
+
+  it("GivenNoFreeSlotForADay_WhenTheHourlyAskComes_ThenTheRunStopsWithItsCasesSkipped (AI-1450)", async () => {
+    await takeASlot();
+    putCase(buildCase("a-build"));
+    const run = await evals.start(ANDY, { cases: [] });
+
+    // A task past its deadline frees its slot, so each ask finds a newer one holding it.
+    hoursLater(23);
+    await takeASlot();
+    await evals.startWeekly();
+    expect((await store.get(run.id))!).toMatchObject({
+      status: "running",
+      cases: [{ state: "waiting" }],
+    });
+
+    hoursLater(24);
+    await evals.startWeekly();
+
+    expect((await store.get(run.id))!).toMatchObject({
+      status: "stopped",
+      stopReason: NO_SLOT_STOP,
+      verdict: null,
+      cases: [{ state: "skipped", reason: NO_SLOT_STOP }],
+    });
+  });
+
+  it("GivenARunOlderThanADay_WhenASlotIsFree_ThenTheHourlyAskStartsItsCaseInsteadOfGivingUp (AI-1450)", async () => {
+    const other = await takeASlot();
+    putCase(buildCase("a-build"));
+    const run = await evals.start(ANDY, { cases: [] });
+    await report(other);
+
+    hoursLater(25);
+    await evals.startWeekly();
+
+    expect((await store.get(run.id))!).toMatchObject({
+      status: "running",
+      cases: [{ state: "running" }],
     });
   });
 });
