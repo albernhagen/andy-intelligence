@@ -5,6 +5,13 @@ import {
   PREVIEW_TOKEN_ENVIRONMENT,
   REVIEW_TOKEN_ENVIRONMENT,
 } from "./agent-token";
+import {
+  APPLY_APPROVAL_ENVIRONMENT,
+  APPLY_ENVIRONMENT,
+  PLAN_APPROVAL_ENVIRONMENT,
+  PLAN_ENVIRONMENT,
+  TERRAFORM_ENVIRONMENTS,
+} from "./code-host";
 
 /**
  * What the App's installation on a repo has accepted (AI-563): whether it may write workflow
@@ -47,8 +54,8 @@ export type RepoSettingMethod = "PUT" | "PATCH" | "POST" | "DELETE";
 /**
  * The settings writes the platform files sections make (AI-429, ADR-0173), and nothing else: the repo
  * itself (PATCH), the security toggles (PUT/DELETE), code scanning default setup (PATCH), Actions
- * permissions (PUT), labels (POST, PATCH one), rulesets (POST, PUT one by id), and the `agent`
- * environment with its branch rule (AI-564).
+ * permissions (PUT), labels (POST, PATCH one), rulesets (POST, PUT one by id), the `agent`
+ * environment with its branch rule (AI-564), and the Terraform environments (AI-1483).
  */
 const SETTING_WRITES: [RegExp, RepoSettingMethod[]][] = [
   [/^$/, ["PATCH"]],
@@ -73,11 +80,51 @@ const SETTING_WRITES: [RegExp, RepoSettingMethod[]][] = [
   // AI-1311 adds `preview-check`, which is only ruled, never created or changed.
   [
     new RegExp(
-      `^environments/(${AGENT_TOKEN_ENVIRONMENT}|${REVIEW_TOKEN_ENVIRONMENT}|${PREVIEW_DEPLOY_ENVIRONMENT}|${PREVIEW_TOKEN_ENVIRONMENT})/deployment_protection_rules$`,
+      `^environments/(${AGENT_TOKEN_ENVIRONMENT}|${REVIEW_TOKEN_ENVIRONMENT}|${PREVIEW_DEPLOY_ENVIRONMENT}|${PREVIEW_TOKEN_ENVIRONMENT}|${PLAN_ENVIRONMENT})/deployment_protection_rules$`,
+    ),
+    ["POST"],
+  ],
+  // AI-1483 (ADR-0734): the Terraform environments, each with its one fixed set of rules.
+  [new RegExp(`^environments/(${TERRAFORM_ENVIRONMENTS.join("|")})$`), ["PUT"]],
+  [
+    new RegExp(
+      `^environments/(${APPLY_ENVIRONMENT}|${APPLY_APPROVAL_ENVIRONMENT})/deployment-branch-policies$`,
     ),
     ["POST"],
   ],
 ];
+
+/**
+ * AI-1483 (ADR-0734): a Terraform environment's PUT is exactly its rules. An approval environment
+ * always names one person as its reviewer, so a bug can't create it open; both apply ones are
+ * limited by branch rules.
+ */
+const oneReviewer = z.tuple([
+  z.strictObject({ type: z.literal("User"), id: z.number().int().positive() }),
+]);
+const branchRulesOnly = z.strictObject({
+  protected_branches: z.literal(false),
+  custom_branch_policies: z.literal(true),
+});
+const TERRAFORM_BODIES: Record<string, z.ZodType> = {
+  [PLAN_ENVIRONMENT]: z.strictObject({}),
+  [PLAN_APPROVAL_ENVIRONMENT]: z.strictObject({
+    wait_timer: z.literal(0),
+    reviewers: oneReviewer,
+    prevent_self_review: z.literal(false),
+    deployment_branch_policy: z.null(),
+  }),
+  [APPLY_ENVIRONMENT]: z.strictObject({
+    reviewers: z.tuple([]),
+    prevent_self_review: z.literal(false),
+    deployment_branch_policy: branchRulesOnly,
+  }),
+  [APPLY_APPROVAL_ENVIRONMENT]: z.strictObject({
+    reviewers: oneReviewer,
+    prevent_self_review: z.literal(false),
+    deployment_branch_policy: branchRulesOnly,
+  }),
+};
 
 /** Fields an environment PUT may carry: the branch rule, and protections kept as they were. */
 const ENVIRONMENT_FIELDS = new Set([
@@ -122,8 +169,13 @@ function assertEnvironmentWrite(subpath: string, body: unknown): void {
     const keys = Object.keys(b).sort().join(",");
     const name = b.name;
     if (keys !== "name,type" || b.type !== "branch" || name !== "main") {
-      throw new Error("the agent environment's branch rule is main, a plain branch");
+      throw new Error("an environment's branch rule is main, a plain branch");
     }
+    return;
+  }
+  const terraform = TERRAFORM_BODIES[subpath.slice("environments/".length)];
+  if (terraform) {
+    if (!terraform.safeParse(b).success) throw new Error(`${subpath} is created only by its rules`);
     return;
   }
   const bad = Object.keys(b).filter((k) => !ENVIRONMENT_FIELDS.has(k));

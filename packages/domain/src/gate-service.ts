@@ -1,4 +1,5 @@
 import {
+  ScanAlertsError,
   WorkTrackerError,
   type CodeHost,
   type CodeHostEvent,
@@ -36,6 +37,7 @@ import {
 } from "./merge-queue";
 import { clearMergeHold, mergeHoldFor, notReadyWhy } from "./merge-hold-flags";
 import { mergeVerdict, type MergeVerdict } from "./merge-verdict";
+import { sendAlertsToFix, type FixLook } from "./scan-refusals";
 import { syncPendingFor } from "./sync-runs";
 import type { FileLeases } from "./file-leases";
 import { agentPrWait } from "./pr-wait";
@@ -92,6 +94,9 @@ export class PullRequestGate {
    * lease held back starts now, not at the next unrelated dispatch; null: no wake.
    */
   wake: ((projectId: string) => Promise<unknown>) | null = null;
+
+  /** AI-1484: the fix tasks' look at a PR GitHub refused to merge over its alerts; null: none. */
+  fixLook: FixLook | null = null;
 
   constructor(
     private readonly host: CodeHost,
@@ -313,8 +318,7 @@ export class PullRequestGate {
     if ("gone" in found) return { merged: false, error: found.gone };
     const { project, pr, agent } = found;
     if (pr.headSha !== headSha) return { merged: false, error: "head moved" };
-    const mode = await this.ticketMode(project, agent.ticket);
-    const result = await this.mergeNow(repo, pr, agent.run, agent.ticket, mode);
+    const result = await this.mergeNow(repo, pr, agent, project);
     if (result.result === "merged") return { merged: true, sha: result.mergeSha ?? null };
     return {
       merged: false,
@@ -428,20 +432,23 @@ export class PullRequestGate {
 
   /**
    * One attempt per head commit: the claim is atomic, and a failure is left to Andy (no retry). A
-   * new commit is a new head, assessed afresh.
+   * new commit is a new head, assessed afresh. AI-1484: a refusal over code scanning alerts goes
+   * to a fix task instead, and frees the attempt for when the alerts change.
    */
   private async mergeNow(
     repo: string,
     pr: PullRequest,
-    run: Run,
-    ticket: Ticket,
-    /** The mode that allowed a merge into the default branch, for the ticket's record. */
-    mode: Project["mergeMode"] = null,
+    { run, ticket }: AgentPr,
+    project: Project,
   ): Promise<GateResult> {
+    // The mode that allowed the merge, for the ticket's record.
+    const mode = await this.ticketMode(project, ticket);
     const base = { pr: pr.number, runId: run.id };
     if (run.mergeAttemptedSha === pr.headSha) return { result: "assessed", ...base };
     try {
-      await this.runs.update(run.id, { mergeAttemptedSha: pr.headSha }, ["succeeded"]);
+      await this.runs.update(run.id, { mergeAttemptedSha: pr.headSha, mergeError: null }, [
+        "succeeded",
+      ]);
     } catch (err) {
       if (err instanceof WorkTrackerError && err.code === "conflict") {
         return { result: "assessed", ...base };
@@ -454,6 +461,14 @@ export class PullRequestGate {
     } catch (err) {
       const mergeError = errorText(err);
       log("ERROR", "auto-merge failed", { ...base, error: mergeError });
+      if (err instanceof ScanAlertsError) {
+        const deps = { runs: this.runs, host: this.host, look: this.fixLook };
+        if (await sendAlertsToFix(deps, { project, repo, pr, run }, err)) {
+          const text = `GitHub refused to merge PR #${pr.number}: ${err.tool} found alerts that block it. They go to a fix task, within the PR's fix limits. If you dismiss them on GitHub instead, the merge is tried again.`;
+          await this.tracker.addComment(ticket.projectId, ticket.id, text, "system");
+          return { result: "merge_failed", ...base };
+        }
+      }
       await this.runs.update(run.id, { mergeError }, ["succeeded"]);
       const note = `Auto-merge of PR #${pr.number} failed; it waits for you: ${mergeError}`;
       await this.tickets.flag(ticket.projectId, ticket.id, "system", {
@@ -615,6 +630,8 @@ export class PullRequestGate {
       now: this.now(),
       // AI-1235: once this head's findings moved to follow-up tickets, review runs before it stop counting.
       deferral: run.prFix?.deferral ?? null,
+      // AI-1484: a merge of this head refused over code scanning alerts, while they stand.
+      scanRefusal: run.prFix?.scanRefusal ?? null,
       headSha: pr.headSha,
     });
     return { decision, files, required, checks };

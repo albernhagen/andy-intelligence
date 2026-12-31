@@ -16,4 +16,6 @@ One place every review of a project's state lands (AI-583, ADR-0218): architectu
 
 **How it works:** the API stores each review as a run with its findings in the store, written when a review's result lands or its PR merges. The Reviews page, alerts, trends, the weekly summary and MCP `system_reviews` read from it.
 
+**PRs that merge unread** (AI-1466, ADR-0735) are Andy's choice, not a finding to decide each week: the review writes risk `R-AI-1466` from the project's merge mode, `accepted` where PRs may merge without him and `open` (so listed here) on Manual, where a session holding his GitHub sign-in could still merge directly.
+
 **How to use:** read and decide runs on the [Reviews page](reviews-page.md) (AI-584) or MCP `system_reviews`; earlier milestone-end reviews list apart and are decided the same way. A security finding's decision carries to the same risk id in the repo's next merged review. Managed projects get it with no step: the review workflow runs the platform's script from `main`.

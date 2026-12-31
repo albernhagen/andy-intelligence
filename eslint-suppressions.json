@@ -1829,11 +1829,6 @@
       "count": 1
     }
   },
-  "scripts/coordinator/merge-queue.mjs": {
-    "complexity": {
-      "count": 1
-    }
-  },
   "scripts/coordinator/resync.mjs": {
     "complexity": {
       "count": 2

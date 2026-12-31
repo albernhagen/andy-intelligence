@@ -1,5 +1,9 @@
 import { readFileSync } from "node:fs";
-import type { OnboardingStepKey, ProvingRefine } from "@andy/contracts";
+import {
+  TERRAFORM_ENVIRONMENTS,
+  type OnboardingStepKey,
+  type ProvingRefine,
+} from "@andy/contracts";
 import { describe, expect, it } from "vitest";
 import { BASELINE_CLI as PINNED_CLI } from "../../../platform/baseline/files.mjs";
 import { BASELINE_FILES, BASELINE_SOURCE_PATHS, BASELINE_SOURCE_REPO } from "./setup-checklist";
@@ -17,6 +21,7 @@ import {
   type OnboardingRepoFacts,
 } from "./onboarding";
 import { AGENT_TOKEN_RUNBOOK } from "./onboarding-agent-token";
+import { canOpen, nextStep, setupSteps, waitingOn, type SetupFacts } from "./setup-steps";
 
 const REPO = "albernhagen/widgets";
 const AT = "2026-11-25T12:00:00.000Z";
@@ -44,6 +49,7 @@ const readRepo = (over: Partial<Extract<OnboardingRepoFacts, { kind: "read" }>> 
     actions: { kind: "read", value: { allowed: true, readOnly: true } },
     reviewed: { kind: "read", value: true },
     secrets: { kind: "unknown", error: "the GitHub App may not read actions/secrets" },
+    terraform: { kind: "read", value: [] },
     baselinePr: null,
     appAccess: null,
     ...over,
@@ -99,6 +105,7 @@ describe("onboarding", () => {
       "baseline_pr",
       "repo_settings",
       "deploy_env",
+      "terraform_environments",
       "reusable_workflows",
       "reviewer_token",
       "agent_environment",
@@ -806,11 +813,73 @@ describe("runbook project-env.md", () => {
   });
 });
 
+describe("setup of a cloud-run project already onboarded, without environment plan (AI-1483)", () => {
+  // Its platform files merged before the App created `plan`, or the create failed; no PR is open.
+  const terraform = TERRAFORM_ENVIRONMENTS.map((name) => ({
+    name,
+    state: name === "plan" ? ("app_creates" as const) : ("right" as const),
+    detail: null,
+    missingSecrets: [],
+  }));
+  const setup = (over: Partial<SetupFacts>, buildEnabled = true): SetupFacts => ({
+    briefOnDefaultBranch: false,
+    onboarding: onboarding(
+      facts({
+        deployKind: "cloud-run",
+        deployed: true,
+        buildEnabled,
+        repo: readRepo({ terraform: { kind: "read", value: terraform } }),
+      }),
+    ),
+    ...over,
+  });
+  const milestones = { total: 1, approved: 1 };
+
+  it.each([
+    ["brief", setup({})],
+    ["plan", setup({ briefOnDefaultBranch: true })],
+    ["builds_on", setup({ milestones }, false)],
+    // Its own card comes last, so setup still ends with every environment right.
+    ["terraform_environments", setup({ milestones })],
+  ])("GivenItIsMissing_WhenRead_ThenItHoldsNoLaterStepAnd%sIsNext", (key, f) => {
+    expect(waitingOn(f)).toBeNull();
+    expect(nextStep(f)?.key).toBe(key);
+    const card = setupSteps(f).find((s) => s.key === "terraform_environments")!;
+    expect(card.owner).toBe("andy");
+    expect(canOpen(card)).toBe(true);
+    expect(step(f.onboarding, "terraform_environments").link?.url).toBe(
+      `https://github.com/${REPO}/settings/environments`,
+    );
+  });
+
+  it("GivenThePlatformFilesPrStillOpen_WhenRead_ThenTheMergeCreatesItWithNothingForAndy", () => {
+    const repo = readRepo({ files: {}, terraform: { kind: "read", value: terraform } });
+    const s = step(onboarding(facts({ deployKind: "cloud-run", repo })), "terraform_environments");
+    expect(s).toMatchObject({ status: "not_yet", owner: "system", link: null });
+  });
+});
+
 describe("runbook managed-project.md", () => {
   const runbook = readFileSync(
     new URL("../../../docs/runbooks/managed-project.md", import.meta.url),
     "utf8",
   );
+
+  it("GivenTheStepsLeftToAndy_WhenCompared_ThenTheRunbookListsEachCardOfHis", () => {
+    // AI-1483: every step setup still leaves to him, with why. A new card of his is added there.
+    const list = runbook.split("## What setup still leaves to you")[1] ?? "";
+    const mine = onboarding(facts({ deployKind: "cloud-run", buildEnabled: false })).steps.filter(
+      (s) => s.owner === "andy" && !s.marked,
+    );
+    expect(mine.map((s) => s.key)).toContain("deploy_env");
+    for (const s of mine) expect(list).toContain(s.label);
+  });
+
+  it("GivenTheTerraformEnvironments_WhenSetUp_ThenNeitherTheAppNorTheRunbookAsksForACommand", () => {
+    const s = step(onboarding(facts({ deployKind: "cloud-run" })), "terraform_environments");
+    expect(s.commands).toEqual([]);
+    expect(runbook).not.toMatch(/pnpm (plan|apply)-env/);
+  });
 
   it("GivenTheStepsCommands_WhenCompared_ThenTheRunbookHasEachOne", () => {
     // The runbook is the source the UI matches: each command, with the runbook's placeholder.

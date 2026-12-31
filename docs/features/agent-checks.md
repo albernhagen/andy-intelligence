@@ -24,6 +24,16 @@ After self-review edits, `--since-last-pass` checks only what changed since the 
 
 **The executor's own pass (sync and fix):** the commands are written to `$TMPDIR/sync-checks.sh` and the check run's model runs only `bash $TMPDIR/sync-checks.sh`, so it can't drop or edit a part of a long line (AI-1355). The check run gets `$TMPDIR` as a working directory (`--add-dir`), since the profile blocks reads outside them; the step deletes any `.claude/` or `CLAUDE.md` the agent left there first (AI-1380). If it runs anything else, the reason quotes what it ran. If the checks fail, the reason keeps the start of their output and its last 297 characters, where the failing check and the summary naming it are (AI-1404). A failed run whose output has the changed-checks summary is the PR's ("the checks didn't all pass"), unless a tool's own error line shows the sandbox refused to let it read a file (`EACCES: permission denied, open ...`), which stays a platform stop that retries once (ADR-0674, AI-1406). Since tools word that error in their own way, changed-checks also tries each word of a failed step's permission-error lines (`EACCES`, `EPERM`, `permission denied`, `operation not permitted`) as a path in the checkout, opened without waiting on named pipes; when one can't be opened (`EACCES` or `EPERM`, as the sandbox's blocked files are), it adds `=== sandbox blocked: <step> (<path>)` after its summary. When every failed step has that line, the stop is the platform's ("the sandbox blocked a file the checks read"); a step that failed for another reason keeps it the PR's. Colour codes are stripped before either test (AI-1418). Its prompt asks for no exit code and says to add nothing to the command, since an appended `echo` fails the exact match (AI-1393). When a fix task's checks fail, nothing is pushed, but its patch stays in the run's `change-<run id>` artifact for 7 days, and the ticket comment names it and the Actions run.
 
+## Browser tests (AI-1469)
+
+Build, fix, update-from-main and integrator tasks can run the project's Playwright tests and look at the screens they change.
+
+**How it works:** when the root `pnpm-lock.yaml` has `@playwright/test`, the executor installs the matching Chromium before the agent starts (`scripts/executor-browser.mjs`). The browser runs inside the build sandbox: it opens the app on `127.0.0.1` and no outside site. A build that changes a screen with browser tests lists the tests it ran in its verification.
+
+**How to use:** nothing to set up. Tests must start their own server (Playwright's `webServer`) and use Chromium. A repo without Playwright downloads nothing.
+
+**When the download fails:** the task goes on without a browser and names it as a blocker; CI still runs the browser tests.
+
 ## E2E command (AI-856)
 
 Each project also names one end-to-end test command, which the integrator runs. **How to use:** Project settings → Defaults → **E2E command**, **Save e2e command**; MCP `set_setting` `e2eCommand` (`value: ""` clears it); `get_project_settings` shows `e2eCommand` and `e2eWarning`. Same rules as one check command. While it is empty the project shows the warning `e2e command missing` (settings row and `e2eWarning`). Owner only; each change is in Settings changes.

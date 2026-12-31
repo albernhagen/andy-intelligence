@@ -42,7 +42,7 @@ Written by Andy Intelligence from its platform files; edit outside the markers (
 - **Layers:** business rules live in the domain layer, with no framework, database, network or cloud SDK imports. The domain owns interfaces (ports) for the I/O it needs; adapters implement them; entry points (HTTP, CLI, jobs, UI) only parse input, call the domain and render output. Dependencies point inward, never from the domain to an adapter.
 - **Tests:** domain logic gets unit tests in the same PR. A bug fix starts with a test that fails without it. Unit tests use no network, real clock or shared state; adapters get their own tests against a fake or an emulator.
 - **Decisions:** a change to the stack, a layer rule, a trust boundary or the data model needs a new ADR (\`docs/architecture/adr/NNNN-<slug>.md\`, frontmatter \`title\` and \`status\`) in the same PR. Never edit a merged ADR's body: supersede it and update the old one's \`status\`.
-- **Overview:** a change that adds, removes or rewires a component updates \`docs/architecture/overview.md\` in the same PR.
+- **Overview:** a feature's or component's details go in its own file (\`docs/features/<name>.md\`; a design topic: \`docs/architecture/<topic>.md\`), in the same PR. Edit the shared \`docs/architecture/overview.md\` only when the overall picture changes: a part of the system added, removed or connected differently.
 - **Conflicts:** if the code and the overview or an ADR disagree, don't silently fix either. In an interactive session, ask; an unattended build records the conflict as a deviation and carries on.
 
 ${ARCHITECTURE_BLOCK_END}`;
@@ -159,7 +159,7 @@ export function renderOverview(f: BriefFacts): string {
 
 ${DATA_NOTE}
 
-The current high-level design. Seeded from the brief (\`docs/product/brief.md\`); keep it true: a change that adds, removes or rewires a component updates this file in the same PR. Decisions: [\`adr/\`](adr/).
+The current high-level design. Seeded from the brief (\`docs/product/brief.md\`); keep it true: a change to the overall picture (a part of the system added, removed or connected differently) updates this file in the same PR; a feature's or component's details go in its own file. Decisions: [\`adr/\`](adr/).
 
 ## Purpose
 

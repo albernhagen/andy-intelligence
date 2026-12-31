@@ -8,6 +8,7 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import { failedRequiredChecks } from "./ci-fix-runs";
+import { failedCheckOf } from "./code-scanning";
 import type { FailedCheck } from "./review-comments";
 import { DomainError } from "./errors";
 import {
@@ -57,7 +58,12 @@ export function freshBuildComment(
 
 type Host = Pick<
   CodeHost,
-  "getPullRequest" | "listRequiredChecks" | "listHeadChecks" | "checkLog" | "closeProposal"
+  | "getPullRequest"
+  | "listRequiredChecks"
+  | "listHeadChecks"
+  | "checkLog"
+  | "checkAnnotations"
+  | "closeProposal"
 >;
 
 function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: object = {}) {
@@ -247,11 +253,8 @@ export class FreshBuilds {
       const { failed, reviewFailed } = failedRequiredChecks(required, checks);
       const failures: FailedCheck[] = [];
       for (const check of failed.slice(0, FIX_LIMITS.checks)) {
-        const text =
-          check.id == null
-            ? null
-            : await host.checkLog(repo, check.id, FRESH_BUILD_LOG_CHARS).catch(() => null);
-        failures.push({ name: check.name, log: text });
+        const read = { repo, required, maxChars: FRESH_BUILD_LOG_CHARS };
+        failures.push(await failedCheckOf(host, check, read));
       }
       return { failures, reviews: reviewFailed.map((c) => c.name) };
     } catch (err) {

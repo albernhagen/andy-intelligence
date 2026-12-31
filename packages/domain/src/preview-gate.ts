@@ -82,6 +82,11 @@ export function failingCheckLines(failures: readonly FailedCheck[]): string[] {
     ...(failures.some((f) => f.name !== PREVIEW_CHECK_NAME)
       ? ["Required CI checks failed on this pull request's head."]
       : []),
+    ...(failures.some((f) => f.alerts)
+      ? [
+          `${failures.flatMap((f, i) => (f.alerts ? [`Entry ${i + 1}`] : [])).join(" and ")} of the failing checks is a code scanning tool: it lists each alert that blocks the merge as \`path:line: message\`. You can't run that tool here, so don't stop because you can't reproduce it: read the code each alert names and change it so the alert no longer applies. Never suppress, exclude or dismiss an alert; if one isn't a real problem, return \`not_fixed\` and say why.`,
+        ]
+      : []),
     ...(preview
       ? [
           `The preview check found acceptance criteria failing on this head's preview: the \`${PREVIEW_CHECK_NAME}\` entry lists them with the evidence it saw.`,

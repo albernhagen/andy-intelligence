@@ -1,47 +1,34 @@
 name: Dependabot auto-merge
 
-# npm patches, and minors of packages at 1.0+, from Dependabot merge on their own once every
-# required check passes; majors, 0.x minors, GitHub Actions and Terraform wait for Andy (ADR-0042).
-# Project baseline caller (ADR-0038). Never `pull_request_target`.
+# Turns GitHub's auto-merge off on open Dependabot PRs (AI-1466, ADR-0735). This workflow used to
+# turn it on for npm patches and minors (ADR-0042) without reading the project's merge mode, so an
+# update could merge on a project where Andy reads every PR. The platform's merge queue merges the
+# same updates by the merge mode (ADR-0485), so nothing here merges any more.
+# Project baseline caller (ADR-0038). It keeps its name so the baseline update replaces the old copy
+# in managed repos: an update never deletes a file.
 #
-# The job holds a write token, so it runs the base branch's copy of the action and script, never
-# the PR's (a Dependabot PR edits pins inside platform/actions/). Only Dependabot's own pushes
-# count: a human push to a Dependabot branch skips the job.
-# deploy.yml also skips pushes made by the bots, so these updates reach prod only with the next
-# merge Andy makes.
-#
-# Starts only on PRs that change an npm manifest or lockfile (AI-731): only npm updates can merge
-# on their own, and `pull_request` can't filter by author, so the `if:` below still skips other
-# authors' PRs that touch these files. Before this, 204 of 208 runs in three days skipped.
+# Runs once when this file lands on main, and by hand. It holds a write token, so it never runs on
+# a PR's event.
 
 on:
-  pull_request:
-    types: [opened, synchronize, reopened]
-    paths:
-      - "**/package.json"
-      - "**/pnpm-lock.yaml"
-      - "**/pnpm-workspace.yaml"
-      - "**/package-lock.json"
-      - "**/npm-shrinkwrap.json"
-      - "**/yarn.lock"
+  push:
+    branches: [main]
+    paths: [".github/workflows/dependabot-auto-merge.yml"]
+  workflow_dispatch:
 
 permissions: {}
 
 jobs:
   dependabot-auto-merge:
-    if: >-
-      github.event.pull_request.user.login == 'dependabot[bot]' &&
-      github.actor == 'dependabot[bot]' &&
-      github.event.pull_request.head.repo.full_name == github.repository
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      contents: write # merge
-      pull-requests: write # enable auto-merge
+      contents: write # GitHub asks for it to change a PR's auto-merge
+      pull-requests: write # turn auto-merge off
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
           persist-credentials: false
       - uses: ./platform/actions/dependabot-auto-merge
         with:

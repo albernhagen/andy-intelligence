@@ -3,6 +3,7 @@ import {
   PullRequestDetails,
   OpenPullRequest,
   ProposedPullRequest,
+  ScanAlertsError,
   type UpdateBranchResult,
   type Listing,
   descriptionFirstLine,
@@ -46,6 +47,17 @@ function trialMergeSha(
   if (pr.base.ref !== pr.base.repo.default_branch) return null;
   const sha = pr.merge_commit_sha;
   return sha && FULL_SHA.test(sha) ? sha : null;
+}
+
+/**
+ * AI-1484: GitHub's merge refusal over a code scanning rule, e.g. "Repository rule violations
+ * found: CodeQL has detected 2 alerts blocking this code from being merged"; null for any other
+ * refusal, such as a rule still waiting for the tool's results.
+ */
+export function scanAlertsError(err: unknown): ScanAlertsError | null {
+  const message = err instanceof Error ? err.message : "";
+  const tool = /([^\n:]{1,200}) has detected \d+ alerts? blocking\b/i.exec(message)?.[1]?.trim();
+  return tool ? new ScanAlertsError(tool, message) : null;
 }
 
 /** Pages of 100 open PRs `listOpenPullRequests` reads at most (AI-484, ADR-0028). */
@@ -258,10 +270,16 @@ export class PullsHost extends ChecksHost {
   ): Promise<string | null> {
     const client = await this.repoClient(fullName);
     if (!client) throw new Error(`the App isn't installed on ${fullName}`);
-    const res = await client.octokit.request(
-      "PUT /repos/{owner}/{repo}/pulls/{pull_number}/merge",
-      { ...client.repo, pull_number: number, sha: expectedHeadSha, merge_method: "squash" },
-    );
+    const res = await client.octokit
+      .request("PUT /repos/{owner}/{repo}/pulls/{pull_number}/merge", {
+        ...client.repo,
+        pull_number: number,
+        sha: expectedHeadSha,
+        merge_method: "squash",
+      })
+      .catch((err: unknown) => {
+        throw scanAlertsError(err) ?? err;
+      });
     const sha = (res.data as { sha?: unknown }).sha;
     return typeof sha === "string" && /^[0-9a-f]{40}$/.test(sha) ? sha : null;
   }

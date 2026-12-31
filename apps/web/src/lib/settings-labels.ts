@@ -11,7 +11,7 @@ import type {
   TierKey,
   DefaultWorker,
 } from "@andy/contracts";
-import { MERGE_MODE_TEXT, type StepGroup } from "@andy/domain";
+import { MERGE_MODE_RISK, MERGE_MODE_TEXT, type StepGroup } from "@andy/domain";
 import { count } from "@/lib/format";
 
 /**
@@ -59,18 +59,31 @@ export interface SettingOption {
   description: string;
 }
 
-/** Merge modes by plain name, strictest first, with what still waits for Andy (ADR-0124). */
-export const MERGE_MODE_OPTIONS: Record<MergeMode, SettingOption & { youMerge: string }> = {
-  manual: { label: "Manual", description: MERGE_MODE_TEXT.manual, youMerge: "every PR" },
+/**
+ * Merge modes by plain name, strictest first, with what still waits for Andy (ADR-0124) and the
+ * risk each one accepts (AI-1466).
+ */
+export const MERGE_MODE_OPTIONS: Record<
+  MergeMode,
+  SettingOption & { youMerge: string; risk: string }
+> = {
+  manual: {
+    label: "Manual",
+    description: MERGE_MODE_TEXT.manual,
+    youMerge: "every PR",
+    risk: MERGE_MODE_RISK.manual,
+  },
   "low-risk": {
     label: "Low risk",
     description: MERGE_MODE_TEXT["low-risk"],
     youMerge: "high-risk PRs",
+    risk: MERGE_MODE_RISK["low-risk"],
   },
   "all-clean": {
     label: "Merge when green",
     description: MERGE_MODE_TEXT["all-clean"],
     youMerge: "owner-merge files only",
+    risk: MERGE_MODE_RISK["all-clean"],
   },
 };
 

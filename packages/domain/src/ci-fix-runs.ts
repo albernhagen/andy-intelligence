@@ -40,7 +40,8 @@ import {
 } from "./fix-cap-note";
 import { urgentFirst } from "./urgent";
 import { previewFailureLine, previewFailureOn } from "./preview-gate";
-import { judgedRequired, missingRequiredChecks } from "./missing-checks";
+import { failedCheckOf, judgedScans, type HeadRefusal } from "./code-scanning";
+import { missingRequiredChecks } from "./missing-checks";
 import { settleMissing } from "./missing-check-flag";
 import { deferLeftovers, type DeferralLook as Look } from "./review-deferral-filer";
 import { REVIEW_MARKERS, findingsLine, reviewHasFindings } from "./review-comments";
@@ -111,22 +112,23 @@ const FAILED = new Set(["failure", "timed_out"]);
  * every failure. A review check that isn't on the head at all is left out, so a repo without
  * review workflows still gets CI fixes. A check of the right name from a reporter the branch
  * rules don't trust is ignored, as the gate does. AI-994: given `now`, an unsettled head also names
- * the required CI checks that never reported while the rest finished (`missing`).
+ * the required CI checks that never reported while the rest finished (`missing`). AI-1484: a code
+ * scanning tool whose alerts block the merge failed, though its run passed (`judgedScans`).
  */
 export function failedRequiredChecks(
   required: readonly RequiredCheck[],
   checks: Listing<HeadCheck>,
   now?: Date,
+  refusal?: HeadRefusal,
 ): { settled: boolean; failed: HeadCheck[]; reviewFailed: HeadCheck[]; missing: string[] } {
-  // AI-1124: a code scanning tool counts once its check run is on the head; failed, it is fixed.
-  const judged = judgedRequired(required, checks.items);
-  const wanted = judged.filter((r) => !REVIEW_CHECKS.includes(r.name));
+  const judged = judgedScans(required, checks.items, refusal);
+  const wanted = judged.required.filter((r) => !REVIEW_CHECKS.includes(r.name));
   const missing = missingRequiredChecks(wanted, checks, now);
   const none = { settled: false, failed: [], reviewFailed: [], missing };
   if (!checks.complete || wanted.length === 0) return none;
   const reporter = required.find((r) => r.sourceId !== null)?.sourceId ?? null;
   const from = (want: RequiredCheck) =>
-    checks.items.filter(
+    judged.checks.filter(
       (c) => c.name === want.name && (want.sourceId === null || c.sourceId === want.sourceId),
     );
   const failed: HeadCheck[] = [];
@@ -171,6 +173,7 @@ type Host = Pick<
   | "listHeadChecks"
   | "listRequiredChecks"
   | "checkLog"
+  | "checkAnnotations"
   | "reviewComment"
   | "rerunCheck"
   | "markReviewDeferred"
@@ -428,7 +431,10 @@ export class CiFixRuns {
       host.listRequiredChecks(repo, pr.baseRef),
       host.listHeadChecks(repo, pr.headSha),
     ]);
-    const looked = failedRequiredChecks(required, checks, this.now());
+    const looked = failedRequiredChecks(required, checks, this.now(), {
+      headSha: pr.headSha,
+      refusal: state.scanRefusal,
+    });
     const { settled, failed, reviewFailed } = looked;
     // AI-994: a fix task can't make an unrun check report; Andy is told once per head.
     if (!quiet && run) {
@@ -523,14 +529,8 @@ export class CiFixRuns {
     }
     const failures: FailedCheck[] = [];
     for (const check of failed.slice(0, FIX_LIMITS.checks)) {
-      const text =
-        check.id == null
-          ? null
-          : await host.checkLog(repo, check.id, FIX_LIMITS.logChars).catch((err: unknown) => {
-              log("WARNING", "check log not read", { check: check.name, error: String(err) });
-              return null;
-            });
-      failures.push({ name: check.name, log: text });
+      const read = { repo, required, maxChars: FIX_LIMITS.logChars };
+      failures.push(await failedCheckOf(host, check, read));
     }
     if (preview) failures.push(preview);
     try {

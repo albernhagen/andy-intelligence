@@ -10,6 +10,7 @@ const onboarding = (left: string[] = []) =>
       "baseline_pr",
       "repo_settings",
       "deploy_env",
+      "terraform_environments",
       "reusable_workflows",
       "reviewer_token",
       "agent_environment",

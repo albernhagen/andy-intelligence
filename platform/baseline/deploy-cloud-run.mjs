@@ -15,12 +15,28 @@ import {
   tfvarsValues,
 } from "./deploy-terraform.mjs";
 
-/** APIs a new project needs before Terraform can turn on the rest (project-env enables those). */
+/**
+ * APIs turned on before Terraform runs. Terraform needs the first three to start; it turns the rest
+ * on itself, but a new API takes a while to work everywhere, so a first apply that uses it seconds
+ * later can fail (AI-1482). A test keeps the list the same as the Terraform modules'.
+ */
 export const BOOTSTRAP_APIS = [
   "cloudresourcemanager.googleapis.com",
   "serviceusage.googleapis.com",
   "storage.googleapis.com",
+  "artifactregistry.googleapis.com",
+  "billingbudgets.googleapis.com",
+  "iam.googleapis.com",
+  "iamcredentials.googleapis.com",
+  "logging.googleapis.com",
+  "monitoring.googleapis.com",
+  "pubsub.googleapis.com",
+  "run.googleapis.com",
+  "secretmanager.googleapis.com",
+  "sts.googleapis.com",
 ];
+/** The opt-in cost kill switch's own APIs (project-budget module), turned on only with it. */
+export const KILL_SWITCH_APIS = ["eventarc.googleapis.com", "workflows.googleapis.com"];
 /** Old state versions the bucket keeps (state holds the alert email and IDs; R-AI-109). */
 export const KEEP_VERSIONS = 10;
 /** The lifecycle rule file for the state bucket, written for one command, then deleted. */
@@ -179,7 +195,15 @@ const billingStep = {
   },
 };
 
-/** The bootstrap APIs a project lacks, or a string when gcloud can't list them. */
+/** The APIs this repo's root uses: its tfvars can opt in to the kill switch. */
+function neededApis(ctx) {
+  const tfvars = tfvarsValues(ctx.io.readFile(path.join(ctx.root, INFRA, TFVARS)));
+  return tfvars.get("kill_switch_enabled") === "true"
+    ? [...BOOTSTRAP_APIS, ...KILL_SWITCH_APIS]
+    : BOOTSTRAP_APIS;
+}
+
+/** The needed APIs a project lacks, or a string when gcloud can't list them. */
 function missingApis(ctx, id) {
   const r = ctx.run("gcloud", [
     "services",
@@ -190,10 +214,10 @@ function missingApis(ctx, id) {
   ]);
   if (r.status !== 0) return `gcloud services list for ${id} failed:\n  ${tail(r)}`;
   const on = new Set(lines(r.stdout));
-  return BOOTSTRAP_APIS.filter((api) => !on.has(api));
+  return neededApis(ctx).filter((api) => !on.has(api));
 }
 
-/** Turns on the APIs Terraform needs before it can turn on the rest. */
+/** Turns on the APIs before Terraform uses them. */
 const apisStep = {
   id: "gcp-apis",
   title: "Turn on the APIs Terraform needs first",
