@@ -52,7 +52,34 @@ API reference: `$URL/openapi.json`.
 
 ## Restore from a backup
 
-Firestore console → **Disaster recovery** → **Backups** → pick a backup → **Restore** into a **new** database ID, check it, then point `GCP_PROJECT_ID`'s database at it or copy documents back. A restore never overwrites `(default)`.
+### Rehearse it (AI-1514)
+
+Run this on your Mac, from an up-to-date checkout, signed in to `gcloud` as the project's owner:
+
+```sh
+node scripts/restore-rehearsal.mjs
+```
+
+**When:** once per milestone, and before you rely on a backup: after damage to the data, it shows whether the newest backup is good without touching live.
+
+**What it does:** it shows the backup's time and the cost, and on a typed `yes` restores the newest daily backup into a temporary database named `restore-rehearsal-<time>`. Then it compares that database with live, prints the result and deletes it on a second typed `yes`. Leave the terminal open while it restores; it gives up after 2 hours.
+
+**Reading the result:** each project's restored tickets must equal the live tickets created by the backup's time. Tickets created since are listed but don't count as a difference. An older schema version is fine: the app upgrades old documents when it reads them. It compares counts and versions, not every field. After damage to live, `DIFFERENT` can mean live is wrong and the backup is right.
+
+**Cost:** $0.20 per GiB restored and about half a cent per GiB for each day the temporary database exists (Firestore list prices, us-central1). The command prints the amount for the real size before it starts.
+
+**If you stop it halfway or keep the database:** run it again. It offers to delete the leftover first and never makes a second one. It refuses `(default)`, the live database, as a target.
+
+### What a real restore adds
+
+The rehearsal only proves that the backup is readable. A real restore is not automated. It also needs:
+
+1. **A decision about lost work.** Everything written since the backup is gone, up to a day of tickets, settings and spend records. If only a few documents are damaged, keep the rehearsal database and copy those back in the Firestore console instead.
+2. **No writes while it runs.** Set every project to **Paused**, wait for running agent tasks to end, merge nothing, and scale the `control-plane` Cloud Run service to 0. Resume from [`billing.md`, "Re-enable"](billing.md#re-enable).
+3. **A copy of the damaged data.** Take the [manual export](#before-a-risky-deploy-manual-export) first, because step 4 is permanent.
+4. **Replacing `(default)`.** The app only reads `(default)`, and Firestore won't restore into a database that exists. So turn off its delete protection, delete it, then restore the backup into the name `(default)`.
+5. **Settings a backup doesn't hold.** Document expiry (TTL) on `oauthGrants`, `codeHostEvents` and `codeHostCallDays`, the daily backup schedule and delete protection. Run Terraform apply for `infra/control-plane` ([`terraform-apply.md`](terraform-apply.md)), then check that all three are back.
+6. **Catching up.** Check that sign-in works and ticket counts look right, then compare open PRs with their tickets: GitHub kept moving after the backup.
 
 ## Before a risky deploy: manual export
 
