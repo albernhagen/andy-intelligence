@@ -8,7 +8,7 @@ reviewed_by: system security review
 
 Living doc (ADR-0025). Update it with any trust-boundary, entry-point, credential or IAM change; the system security review (`platform/procedures/threat-model.md`) updates it weekly and at each milestone end.
 
-**Milestone gate:** a milestone isn't done while a `high` or `critical` risk (below) is `open`, unless Andy marks it `accepted` with a reason.
+**Milestone gate:** a milestone isn't done while a `high` or `critical` risk (below) is `open`, unless Andy marks it `accepted` with a reason (`R-AI-1466` on Manual: dismisses its finding with one, ADR-0735).
 
 Severity: `critical` (exploitable now, big blast radius) · `high` (exploitable with modest effort, or big blast radius) · `medium` (needs an unlikely precondition) · `low` (defense in depth).
 
@@ -38,7 +38,7 @@ Every other `.md` file in this folder, except `review-coverage.md` (the weekly r
 
 - Public-repo secret hygiene: TruffleHog on every PR and push, GitHub push protection, gitignored tfvars/state (ADR-0015).
 - Per-PR scans (CodeQL, dependency review, Trivy on `infra/` and the image, also before deploys: R-AI-495, actionlint; ADR-0030) and security-review agent. Docs-only PRs and Dependabot minor or patch bumps of manifests and lockfiles only skip the agents, passing with the reason (R-AI-394). A review that should run and doesn't fails its check; an App base-branch merge (merge queue, update from main) keeps a verdict only when the PR's diff is unchanged, else the agents review the merge (ADR-0140, ADR-0281, R-AI-346, R-AI-789). Agent PRs get both reviews: the App may start them on `agent/*` only (ADR-0141, R-AI-348).
-- All actions pinned to commit SHAs; Dependabot (npm weekly; Actions, Terraform and Docker base images monthly; security updates unscheduled) with a 7-day cooldown; the root `Dockerfile` base image is pinned tag@digest and watched (AI-399); npm patches and stable minors auto-merge after all required checks, never deploying on their own (ADR-0042); the queue merges clean PRs (ADR-0223); Andy merges what judges a PR and three more kinds (ADR-0124, R23), refused in code by the gate and `merge_pr` (`KEPT_PATHS`); GitHub's code-owner review does not enforce it here (AI-380).
+- All actions pinned to commit SHAs; Dependabot (npm weekly; Actions, Terraform and Docker base images monthly; security updates unscheduled) with a 7-day cooldown; the root `Dockerfile` base image is pinned tag@digest and watched (AI-399); npm patches and stable minors merge through the queue by the merge mode (ADR-0735); the queue merges clean PRs (ADR-0223); Andy merges what judges a PR and three more kinds (ADR-0124, R23), refused in code by the gate and `merge_pr` (`KEPT_PATHS`); GitHub's code-owner review does not enforce it here (AI-380).
 - Project baseline (ADR-0031, ADR-0038): declared in `platform/baseline/github/`; `check` shows drift.
 - Go lint in managed repos' `check` (AI-829): golangci-lint is built with `go install` at a pinned version, its source verified by Go's checksum database, and run with the job's read-only token; only repos with `go.mod` get it (R-AI-829).
 - Cloud Run caps, $25/month budget, usage alerts (ADR-0028, ADR-0029).

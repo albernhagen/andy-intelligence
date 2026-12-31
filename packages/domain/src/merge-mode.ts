@@ -11,11 +11,22 @@ export const MERGE_MODE_ORDER: readonly MergeMode[] = ["manual", "low-risk", "al
 
 /** What merges without Andy in each mode, one line each, for the settings page and MCP. */
 export const MERGE_MODE_TEXT: Record<MergeMode, string> = {
-  manual: "Nothing merges into the default branch without you.",
+  manual:
+    "You read every PR first. The platform merges none on its own, dependency updates included.",
   "low-risk":
-    "A clean PR merges unless its diff touches the high-risk list; the rest wait for you.",
+    "A PR merges without you once every required check passes, unless it changes a high-risk or owner-merge file. Dependabot's small npm updates merge too.",
   "all-clean":
-    "A clean PR merges unless it is a kind you always merge (who merges, what judges a PR, anything needing your hands).",
+    "Any PR merges without you once every required check passes, unless it changes an owner-merge file: what decides who merges, what judges a PR, or what needs your hands.",
+};
+
+/** The risk Andy accepts by picking each mode, in plain words (AI-1466, ADR-0735). */
+export const MERGE_MODE_RISK: Record<MergeMode, string> = {
+  manual:
+    "A Claude session that holds your GitHub sign-in could still merge a PR directly, because GitHub can't tell it from you. The security review keeps this open as a finding.",
+  "low-risk":
+    "A harmful change outside those files that gets past the checks and both reviews lands unread. Docs-only PRs and small npm updates skip the reviews. A Claude session that holds your GitHub sign-in could also merge any PR directly. The security review records this as accepted.",
+  "all-clean":
+    "A harmful change that gets past the checks and both reviews lands unread, high-risk files included. Docs-only PRs and small npm updates skip the reviews. A Claude session that holds your GitHub sign-in could also merge any PR directly. The security review records this as accepted.",
 };
 
 /** ADR-0124's mapping from the old size policy, for projects stored before `mergeMode`. */

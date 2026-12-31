@@ -77,7 +77,7 @@ A managed repo gets the new jobs with its next baseline update PR (`baseline/upd
 
 **GitHub does not enforce it on a repo where you are the only code owner and author every PR (AI-380).** PR #409 changed `platform/actions/**`, showed no review requirement (`reviewDecision` empty, merge state `CLEAN`) and merged with no approval; the rule-suites API logged `pass`, not a bypass. Your sessions open PRs as `albernhagen`. GitHub's docs don't say how they treat an owner-authored PR or code-owner review at 0 approvals. Requiring 1 approval would require it on every PR, so the App could merge none.
 
-**What enforces kept paths:** `mergeVerdict` in the gate and MCP `merge_pr` refuse any PR touching `KEPT_PATHS` (`packages/domain/src/merge-paths.ts`). Those are the App's only merges into the default branch (story PRs merged into an epic branch are judged again as the epic PR). Dependabot auto-merge turns on GitHub auto-merge with the job token for npm updates only (`scripts/dependabot-merge.mjs`), which never touch a kept path. Never merge one with another token (R23).
+**What enforces kept paths:** `mergeVerdict` in the gate and MCP `merge_pr` refuse any PR touching `KEPT_PATHS` (`packages/domain/src/merge-paths.ts`). Those are the App's only merges into the default branch (story PRs merged into an epic branch are judged again as the epic PR). No workflow merges a PR or turns on GitHub's auto-merge (AI-1466). Never merge one with another token (R-AI-1466).
 
 | PR                         | Who can merge it                                                                                    |
 | -------------------------- | --------------------------------------------------------------------------------------------------- |
@@ -137,6 +137,8 @@ It uses the CLI's own baseline tag, tells new from existing by itself, and needs
 3. **Existing repo: the PR.** Waits for its checks. Failing: prints which, and stops; fix them on the PR, then run `onboard` again (it finds the open PR and resumes there). Passing (and green for a minute with no new run): shows the head commit and its author, and asks `Merge <url> at that commit now (squash)? [y/N]`; no checks at all: not offered; `n`, or no terminal, waits for you to merge on GitHub (Ctrl-C stops; run again to resume).
 4. **`apply`** the GitHub settings (after the merge, since the ruleset's required checks must exist on `main`), then **`check`**. It prints `<repo> is onboarded` when check exits 0, else only what's left.
 
+**A repo that will be on Manual, while the pinned tag is v1.14.0:** right after `onboard`, untick **Allow auto-merge** at `https://github.com/<owner>/<name>/settings`. That tag's `dependabot-auto-merge.yml` turns on GitHub's auto-merge for small npm updates whatever the merge mode. The repo's first platform update PR replaces it (ADR-0735).
+
 Then, for every repo:
 
 1. To manage it from the control plane: Settings → GitHub → **Install on repos** → add it, then create its project with the repo in the UI (`docs/runbooks/github-app.md` §4).
@@ -186,24 +188,15 @@ gh pr create --fill && gh pr checks --watch
 3. **Hand change shows as drift:** Settings → Actions → General → Workflow permissions → **Read and write** → Save. `check` again → `actions: drift`, `workflow.default_workflow_permissions: want "read", have "write"`, exit 1. `apply` puts it back.
 4. Clean up: `gh auth refresh -s delete_repo` (once), then `gh repo delete albernhagen/baseline-scratch --yes`.
 
-## 6. Dependabot auto-merge and CODEOWNERS (ADR-0042)
+## 6. Dependabot merges and CODEOWNERS (ADR-0042, ADR-0735)
 
-Once, after the PR that adds them merges:
+The merge queue merges Dependabot's small npm updates by the project's merge mode. No GitHub workflow does. When the PR that brings the new `dependabot-auto-merge.yml` merges, that workflow runs once and turns off the auto-merge the old one had turned on. Nothing to do by hand.
 
-```sh
-npx -y github:albernhagen/andy-intelligence#$SHA apply albernhagen/andy-intelligence --dry-run   # expect: repo.allow_auto_merge false → true
-npx -y github:albernhagen/andy-intelligence#$SHA apply albernhagen/andy-intelligence
-```
-
-Check on the next Dependabot PR:
-
-| Dependabot PR                                             | Expected                                                                                                                                                      |
-| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| npm patch, or minor of a 1.0+ package                     | `dependabot-auto-merge` job enables auto-merge; GitHub squash-merges after the required checks pass; `Deploy` starts no deploy job for that merge (bot actor) |
-| Major, 0.x minor, GitHub Actions, or a Terraform provider | Job logs "… merged by hand"; the PR waits for you                                                                                                             |
-| Any                                                       | No review request: CODEOWNERS lists only the kept paths (§1b). A GitHub Actions bump touches `.github/**`: run the §1b cause check on it                      |
-
-Your next merge deploys the update. If `Deploy` did deploy the bot's merge, note it in the build log: the `deploy.yml` guard failed.
+| Dependabot PR                                             | Expected                                                                                                                                 |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| npm patch, or minor of a 1.0+ package                     | Merge when green or Low risk: the merge queue merges it within a few hours, at most 10 a day per project. Manual: it waits for you       |
+| Major, 0.x minor, GitHub Actions, or a Terraform provider | Waits for you                                                                                                                            |
+| Any                                                       | No review request: CODEOWNERS lists only the kept paths (§1b). A GitHub Actions bump touches `.github/**`: run the §1b cause check on it |
 
 Managed repos get both with the next baseline tag (§4: Update a repo to a newer baseline).
 

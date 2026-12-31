@@ -114,8 +114,8 @@ const GIT_HOOKS = /(^|\/)(\.?lefthook\.yml|\.gitattributes)$|(^|\/)(\.husky|\.gi
 const BASELINE = /^platform\/baseline\//i;
 /** By extension, or with no extension at all (`infra/deploy`, a Makefile): those may be run too. */
 const INFRA_SCRIPT =
-  /^infra\/(.*\/)?([^/.]+|[^/]+\.(sh|bash|zsh|ps1|bat|cmd|[cm]?[jt]s|py|rb|pl|go|mk))$/i;
-const INFRA = /^infra\/|^\.terraform-version$/i;
+  /(^|\/)infra\/(.*\/)?([^/.]+|[^/]+\.(sh|bash|zsh|ps1|bat|cmd|[cm]?[jt]s|py|rb|pl|go|mk))$/i;
+const INFRA = /(^|\/)infra\/|^\.terraform-version$/i;
 
 /**
  * Which kind a protected path is: the first match, in this order. `infra/` comes before the access
