@@ -51,7 +51,7 @@ import { AUTOPILOT_ACTOR } from "./permissions";
  * Caps (ADR-0191): at most `LADDER_STARTS_HOURLY_CAP` steps that start something (steps 1 to 3)
  * per project per hour, counted from the open and recently closed stall records; at the cap nothing more starts,
  * and the next hour resumes at the same step. At most `LADDER_MAX_STALLS` stalls per project per
- * pass.
+ * pass, found by reading at most `LADDER_MAX_READS`.
  */
 
 /** Every ladder step has run on this stall: the stall repair (AI-988) may act on it again. */
@@ -78,8 +78,13 @@ export function ladderHolds(stall: Pick<Stall, "ladder" | "firstSeenAt">, now: D
 
 /** Steps that start something (steps 1 to 3) per project per hour (ADR-0191). */
 export const LADDER_STARTS_HOURLY_CAP = 2;
-/** Stalls one project's ladder looks at per pass (reads per stall, ADR-0191). */
+/** Stalls one project's ladder works per pass (ADR-0191). */
 export const LADDER_MAX_STALLS = 3;
+/**
+ * Stalls it reads to find them: one it can't work (its ticket is in Needs-you, its checks still
+ * run) takes no place from the next (AI-1502).
+ */
+export const LADDER_MAX_READS = 9;
 
 const HOUR_MS = 3_600_000;
 const PASSED = new Set(["success"]);
@@ -118,16 +123,11 @@ function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: ob
 const errorText = (err: unknown) =>
   (err instanceof Error ? err.message : String(err)).slice(0, 200);
 
-/**
- * The order stalls are tried in: a ticket blocking others in review first (AI-1065). Stalls that
- * quota held go last, so they don't take the pass's places from ones that can move (AI-1502).
- */
+/** The order stalls are tried in: a ticket blocking others in review first (AI-1065). */
 export function ladderOrder(stalls: readonly Stall[]): Stall[] {
   const blocksInReview = (s: Stall) => s.stage === "ready_for_review" && s.blocked.length > 0;
-  const held = (s: Stall) => ladderOf(s)?.heldAt !== undefined;
   return [...stalls].sort(
     (a, b) =>
-      Number(held(a)) - Number(held(b)) ||
       Number(blocksInReview(b)) - Number(blocksInReview(a)) ||
       b.blocked.length - a.blocked.length ||
       a.firstSeenAt.localeCompare(b.firstSeenAt),
@@ -191,6 +191,7 @@ export class StallLadder {
     let open: Stall[];
     let closed: Stall[];
     let busy: Set<string>;
+    let waiting: Set<string>;
     try {
       const hourAgo = new Date(this.deps.now().getTime() - HOUR_MS).toISOString();
       const [stalls, recent, active] = await Promise.all([
@@ -201,18 +202,27 @@ export class StallLadder {
       open = stalls;
       closed = recent;
       busy = new Set(active.flatMap((r) => (r.ticketId ? [r.ticketId] : [])));
+      waiting = await this.renewHolds(project, open);
     } catch (err) {
       log("ERROR", "stall ladder read failed", { projectId: project.id, error: errorText(err) });
       return done;
     }
     let starts = startsInHour([...closed, ...open], this.deps.now());
     const due = ladderOrder(
-      open.filter((s) => s.prNumber !== null && !ladderDone(s) && !busy.has(s.ticketId)),
+      open.filter(
+        (s) =>
+          s.prNumber !== null &&
+          !ladderDone(s) &&
+          !busy.has(s.ticketId) &&
+          !waiting.has(s.ticketId),
+      ),
     ).flatMap((stall) => {
       const pr = prs.get(stall.ticketKey);
       return pr && pr.number === stall.prNumber ? [{ stall, pr }] : [];
     });
-    for (const { stall, pr } of due.slice(0, LADDER_MAX_STALLS)) {
+    let worked = 0;
+    for (const { stall, pr } of due.slice(0, LADDER_MAX_READS)) {
+      if (worked >= LADDER_MAX_STALLS) break;
       if (starts >= LADDER_STARTS_HOURLY_CAP) {
         log("INFO", "stall ladder capped", {
           projectId: project.id,
@@ -223,6 +233,7 @@ export class StallLadder {
       if (!may()) break;
       try {
         const target = await this.target(project, repo, stall, pr);
+        if (target) worked++;
         const turn = target
           ? await this.climb(target, () => (may() ? LADDER_STARTS_HOURLY_CAP - starts : 0))
           : [];
@@ -287,6 +298,24 @@ export class StallLadder {
       if (!result || !next || result.outcome === "started") return out;
       current = next;
     }
+  }
+
+  /**
+   * Renews the hold of every stall whose rebuild an earlier pass found held, while quota still
+   * holds new builds, and returns their tickets: they take none of this pass's places. Empty once
+   * builds may start, so the pass works them in their usual order.
+   */
+  private async renewHolds(project: Project, open: readonly Stall[]): Promise<Set<string>> {
+    const held = open.flatMap((s) => {
+      const ladder = ladderOf(s);
+      return ladder?.heldAt ? [{ ticketId: s.ticketId, ladder }] : [];
+    });
+    if (held.length === 0 || !(await this.deps.buildsHeld?.(project.id))) return new Set();
+    const heldAt = this.deps.now().toISOString();
+    for (const { ticketId, ladder } of held) {
+      await this.deps.stalls.writeLadder(project.id, ticketId, ladder, { ...ladder, heldAt });
+    }
+    return new Set(held.map((h) => h.ticketId));
   }
 
   /** Whether the PR would be closed for a fresh build that the 90% quota stop holds (AI-1502). */

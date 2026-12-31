@@ -13,7 +13,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { scanReading } from "./code-scanning";
 import {
   LADDER_HOLD_MS,
-  LADDER_MAX_STALLS,
   LADDER_STARTS_HOURLY_CAP,
   StallLadder,
   ladderHolds,
@@ -269,21 +268,58 @@ describe("stall ladder", () => {
     ]);
   });
 
-  it("GivenThreeStallsHeldByQuota_WhenAFourthStalls_ThenTheNextPassWorksTheFourth", async () => {
-    const held = [await ticket(), await ticket(), await ticket()];
+  it("GivenManyStallsHeldByQuota_WhenAnotherStallsAndTheStopLasts_ThenItIsWorkedAndAllHoldsLast", async () => {
+    const held = await Promise.all(Array.from({ length: 5 }, () => ticket()));
     const list = held.map((t, i) => found(t, i + 1, ["MEDI-9"]));
     const prs = held.map((t, i): [string, number] => [t.key, i + 1]);
     await record(list);
     updateBranch.mockResolvedValue("conflict");
     fixStalled.mockResolvedValue(null);
     buildsHeld = true;
-    expect(LADDER_MAX_STALLS).toBe(3);
     await run(prs);
-    const fourth = await ticket();
     clock += HOUR;
-    await record([...list, found(fourth, 4)]);
-    const next = await run([...prs, [fourth.key, 4]]);
-    expect(next.map((r) => r.ticket)).toEqual([fourth.key, fourth.key]);
+    await run(prs);
+    const late = await ticket();
+    await record([...list, found(late, 6)]);
+    const next = await run([...prs, [late.key, 6]]);
+    expect(next.map((r) => r.ticket)).toEqual([late.key, late.key]);
+    for (let on = 0; on <= LADDER_HOLD_MS; on += HOUR) {
+      clock += HOUR;
+      await run([...prs, [late.key, 6]]);
+    }
+    const open = await stalls.listOpen("medi");
+    expect(open.filter((s) => ladderHolds(s, new Date(clock)))).toHaveLength(6);
+    expect(fresh).not.toHaveBeenCalled();
+    // The stop lifts: every one is rebuilt, at most two an hour (lease releases take places too).
+    buildsHeld = false;
+    for (let i = 0; i < 6; i++) {
+      clock += HOUR + 1;
+      await run([...prs, [late.key, 6]]);
+    }
+    expect(new Set(fresh.mock.calls.map((c) => c[1])).size).toBe(6);
+  });
+
+  it("GivenStallsTheLadderCannotWorkAhead_WhenTheQuotaStopLifts_ThenTheHeldRebuildStillRuns", async () => {
+    const stuck = await Promise.all(Array.from({ length: 3 }, () => ticket()));
+    const t = await ticket();
+    const list = [...stuck.map((s, i) => found(s, i + 1, ["MEDI-9"])), found(t, 7)];
+    const prs: [string, number][] = [
+      ...stuck.map((s, i): [string, number] => [s.key, i + 1]),
+      [t.key, 7],
+    ];
+    for (const s of stuck) {
+      await tracker.updateTicket("medi", s.id, { fields: { needsAttention: true } }, "andy");
+    }
+    await record(list);
+    updateBranch.mockResolvedValue("conflict");
+    fixStalled.mockResolvedValue(null);
+    buildsHeld = true;
+    await run(prs);
+    buildsHeld = false;
+    clock += HOUR;
+    await run(prs);
+    expect(fresh).toHaveBeenCalledTimes(1);
+    expect(fresh).toHaveBeenCalledWith("medi", t.id, "autopilot", true);
   });
 
   it("GivenAMergeRefusedOverScanAlerts_WhenTheLadderRuns_ThenThePrIsRebuiltAsForAFailedCheck", async () => {
