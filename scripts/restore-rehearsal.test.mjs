@@ -1,5 +1,6 @@
 // AI-1514: the restore rehearsal against a fake Firestore REST API that keeps state between calls.
-/* global Response */
+/* global Response, URL */
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   LIVE,
@@ -43,6 +44,9 @@ function firestore(over = {}) {
     opError: undefined,
     expireTokenAt: undefined,
     failGets: 0,
+    // The network drops for good once a request to a path matching this is answered.
+    downAfter: undefined,
+    down: false,
     calls: [],
     ...over,
   };
@@ -109,6 +113,8 @@ function firestore(over = {}) {
       const path = url.replace("https://firestore.googleapis.com/v1/", "");
       const body = init.body && JSON.parse(init.body);
       s.calls.push({ method: init.method, path, body, auth: init.headers.authorization });
+      if (s.down) return Promise.reject(new TypeError("fetch failed"));
+      s.down = s.downAfter?.test(path) ?? false;
       if (s.calls.length === s.expireTokenAt)
         return Promise.resolve(Response.json({ error: { message: "expired" } }, { status: 401 }));
       const a = answer(init.method, path, body);
@@ -263,6 +269,21 @@ describe("restore rehearsal", () => {
     expect(stuck.io.text()).toContain("The rehearsal failed: GET");
   });
 
+  it.each([
+    ["TheRestoreStarts", /databases:restore$/],
+    ["TheComparisonStarts", /:runQuery$/],
+  ])("GivenTheNetworkDropsAfter%s_WhenItStaysDown_ThenNamesTheDatabase", async (_, downAfter) => {
+    const s = firestore({ downAfter });
+    const { io, code } = await rehearse(s);
+    expect(code).toBe(1);
+    expect(Object.keys(s.dbs)).toContain(TARGET);
+    expect(io.text()).toContain("The rehearsal failed: fetch failed");
+    expect(io.text()).toMatch(
+      new RegExp(`temporary database ${TARGET}.*may still exist.*Run this command again to delete`),
+    );
+    expect(io.asked).toHaveLength(1);
+  });
+
   it("GivenARestoreThatNeverEnds_WhenTwoHoursPass_ThenStopsWaiting", async () => {
     const { io, code } = await rehearse(firestore({ polls: Infinity }));
     expect(code).toBe(1);
@@ -315,6 +336,28 @@ describe("the live database guard", () => {
     ["POST", `${BASE}/databases/${LIVE}:importDocuments`, {}],
   ])("GivenAWrite_When%s%s_ThenRefused", (method, path, body) => {
     expect(() => assertAllowed(method, path, body)).toThrow();
+  });
+});
+
+describe("the runbook's real restore", () => {
+  it("GivenTheSteps_WhenRead_ThenEachHasItsCommandAndTheBackupIsChosenBeforeTheDelete", () => {
+    const runbook = readFileSync(
+      new URL("../docs/runbooks/ticket-core.md", import.meta.url),
+      "utf8",
+    );
+    const steps = runbook.split("### What a real restore adds")[1].split("\n## ")[0];
+    expect(steps).toContain(`GCP_PROJECT_ID=${PROJECT}`);
+    const commands = steps.split("\n").map((l) => l.trim());
+    const order = [
+      "gcloud run services update control-plane --region us-central1 --scaling 0",
+      "gcloud firestore backups list",
+      'BACKUP="',
+      `gcloud firestore databases update --database="${LIVE}" --no-delete-protection`,
+      `gcloud firestore databases delete --database="${LIVE}"`,
+      `gcloud firestore databases restore --source-backup="$BACKUP" --destination-database="${LIVE}"`,
+    ].map((start) => commands.findIndex((c) => c.startsWith(start)));
+    expect(order).not.toContain(-1);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
   });
 });
 

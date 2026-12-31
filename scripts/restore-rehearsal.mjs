@@ -329,8 +329,17 @@ export async function run({ api, io, target }) {
     matched = result.problems.length === 0;
   } catch (e) {
     io.log(`The rehearsal failed: ${e.message}`);
+    let left;
+    try {
+      left = await databases(api);
+    } catch (listError) {
+      io.log(
+        `Couldn't check for the temporary database ${target}: ${listError.message}. It may still exist, as a full copy of the data that costs storage each day. Run this command again to delete it.`,
+      );
+      return 1;
+    }
     // A restore that never started leaves nothing to delete.
-    if (!(await databases(api)).some((d) => d.id === target)) return 1;
+    if (!left.some((d) => d.id === target)) return 1;
   }
   return (await offerDelete(ctx, target)) && matched ? 0 : 1;
 }

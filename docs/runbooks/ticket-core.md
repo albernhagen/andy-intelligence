@@ -72,12 +72,41 @@ node scripts/restore-rehearsal.mjs
 
 ### What a real restore adds
 
-The rehearsal only proves that the backup is readable. A real restore is not automated. It also needs:
+The rehearsal only proves that the backup is readable. A real restore is not automated. Run its commands on your Mac, signed in as for the rehearsal, with `GCP_PROJECT_ID=andy-intelligence-512400` set in that terminal. It also needs:
 
 1. **A decision about lost work.** Everything written since the backup is gone, up to a day of tickets, settings and spend records. If only a few documents are damaged, keep the rehearsal database and copy those back in the Firestore console instead.
-2. **No writes while it runs.** Set every project to **Paused**, wait for running agent tasks to end, merge nothing, and scale the `control-plane` Cloud Run service to 0. Resume from [`billing.md`, "Re-enable"](billing.md#re-enable).
+2. **No writes while it runs.** Set every project to **Paused**, wait for running agent tasks to end, merge nothing, and scale the `control-plane` Cloud Run service to 0:
+
+   ```sh
+   gcloud run services update control-plane --region us-central1 --scaling 0 --project="$GCP_PROJECT_ID"
+   ```
+
+   After step 5, resume from [`billing.md`, "Re-enable"](billing.md#re-enable).
+
 3. **A copy of the damaged data.** Take the [manual export](#before-a-risky-deploy-manual-export) first, because step 4 is permanent.
-4. **Replacing `(default)`.** The app only reads `(default)`, and Firestore won't restore into a database that exists. So turn off its delete protection, delete it, then restore the backup into the name `(default)`.
+4. **Replacing `(default)`.** The app only reads `(default)`, and Firestore won't restore into a database that exists. So you delete it, then restore into the same name.
+
+   First list the backups and choose one. Copy its full name (`projects/…/backups/<id>`). Don't go on without a `READY` backup of `(default)`:
+
+   ```sh
+   gcloud firestore backups list --project="$GCP_PROJECT_ID" --sort-by="~snapshotTime" --format="table(name, database, snapshotTime, state)"
+   BACKUP="<the full name you copied>"
+   ```
+
+   Then turn off delete protection and delete the live database. This can't be undone:
+
+   ```sh
+   gcloud firestore databases update --database="(default)" --no-delete-protection --project="$GCP_PROJECT_ID"
+   gcloud firestore databases delete --database="(default)" --project="$GCP_PROJECT_ID"
+   ```
+
+   Then restore. If Firestore says the name is still in use, wait 5 minutes and run it again:
+
+   ```sh
+   gcloud firestore databases restore --source-backup="$BACKUP" --destination-database="(default)" --project="$GCP_PROJECT_ID"
+   gcloud firestore operations list --database="(default)" --project="$GCP_PROJECT_ID"   # repeat until the restore shows done: true
+   ```
+
 5. **Settings a backup doesn't hold.** Document expiry (TTL) on `oauthGrants`, `codeHostEvents` and `codeHostCallDays`, the daily backup schedule and delete protection. Run Terraform apply for `infra/control-plane` ([`terraform-apply.md`](terraform-apply.md)), then check that all three are back.
 6. **Catching up.** Check that sign-in works and ticket counts look right, then compare open PRs with their tickets: GitHub kept moving after the backup.
 
