@@ -2,7 +2,7 @@
 title: Builds may edit shared actions and .github files; a fix may repair what its PR changes
 status: proposed (AI-1471; accepted when Andy merges its PR)
 date: 2026-12-31
-amends: 0063 (two fewer profile denies), 0178 and 0413 (what a fix may edit), 0643 (the rest of `.github/`)
+amends: 0063 (fewer profile denies), 0608 (nested `.github/` folders are guarded too), 0178 and 0413 (what a fix may edit), 0643 (the rest of `.github/`)
 ---
 
 # 0731 — Builds may edit shared actions and `.github` files; a fix may repair what its PR changes
@@ -11,11 +11,12 @@ Andy wants the platform to build whatever a session can. Of 103 session PRs merg
 
 ## Decision
 
-- **Builds may edit all of `.github/` and `platform/actions/`.** The profile drops `Edit(//**/.github/*.*)`, `Edit(//**/.github/actions/**)` and `Edit(//**/platform/actions/**)`; `BUILD_DENIED_GLOBS` follows. Auto-build no longer skips those tickets. The secrets check guards the root `.github/` only, the one GitHub runs. A copy in another folder (`template/.github/`) is plain text that no job with a secret runs, so its PR keeps both agent reviews; Andy still merges it.
+- **Builds may edit all of `.github/` and `platform/actions/`.** The profile drops `Edit(//**/.github/*.*)`, `Edit(//**/.github/actions/**)` and `Edit(//**/platform/actions/**)`; `BUILD_DENIED_GLOBS` follows. Auto-build no longer skips those tickets.
 - **Still refused to every step:** `CODEOWNERS`, `platform/executor/**`, `.mcp.json`, `.claude/**`, `.terraform-version` and, until AI-1453, `infra/**`.
 - **Sync, improve and agent deletes stay refused.** `BUILD_ONLY_GLOBS` is now `**/.github/**`, `**/platform/actions/**` and `**/infra/**`, whatever the profile or CODEOWNERS says.
 - **A fix may edit an owner-merge file only when its PR already changes that same file.** Before, a build could open such a PR but no fix task could repair it. Publish works out the PR's files itself (PR head against its merge base on the default branch) and refuses the whole fix for any other one. The agent job leaves out the matching `Edit` rules, which cover whole folders, so publish is the control.
 - **A fix that changes a workflow** asks for workflows write on its one token, as a build does; not accepted: the fix stops with the installation page.
+- **The secrets check guards every `.github/` folder**, not only the root one (`SECRETS_CHECK_PATHS`, `review-owner-check/paths.json`), so the same rule holds wherever a build may write. A PR that changes a nested one (`template/.github/`) now gets no token, so the PR's own review jobs pass as "Andy reviews this PR himself".
 - **Merging doesn't change.** These paths stay in `KEPT_PATHS`: Andy merges the PR in every mode.
 
 ## Alternatives
@@ -26,5 +27,5 @@ Andy wants the platform to build whatever a session can. Of 103 session PRs merg
 ## Consequences
 
 - A build can change what judges its own PR (a scan's ignore list, a check's action). Its green checks prove less there, so Andy's reading of the diff is the control ([R-AI-1471](../../security/risks/R-AI-1471.md)).
-- Managed projects get this at once: their runs use this profile and these scripts, and their secrets check covers `.github/**`.
+- Managed projects get this at once: their runs use this profile and these scripts, and the secrets check is central. A repo on older platform files still names the review environment for a PR that changes only a nested `.github/` folder; the check refuses it, so that review fails instead of passing as Andy's, until its next platform files update.
 - **Undo:** put the three rules back in `platform/executor/profile.json` and `BUILD_DENIED_GLOBS`, and have `publishFix` pass an empty file list to `fixRefusals`.

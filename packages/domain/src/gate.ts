@@ -490,7 +490,8 @@ export function assessChecks(
 
 /**
  * ADR-0659: CODEOWNERS lists `KEPT_UNLESS_AUTOPILOT_PATHS` too (so sync agents can't edit them,
- * and fix agents only a file the PR already changes), but on Autopilot those lines hold no PR: drop the globs `codeownersGlobs` made from them.
+ * and fix agents only a file the PR already changes), but on Autopilot those lines hold no PR:
+ * drop the globs `codeownersGlobs` made from them.
  * Any other line, a managed repo's own included, still holds.
  */
 export function withoutAutopilotKept(codeowners: readonly string[]): string[] {
