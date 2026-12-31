@@ -1,7 +1,13 @@
 import type { Run, Ticket } from "@andy/contracts";
 import { describe, expect, it } from "vitest";
 import { stallOf } from "./stalls";
-import { capNeedsAndy, syncsOfPrInLastDay, waitsForSyncCap } from "./sync-cap";
+import {
+  capNeedsAndy,
+  MAX_SYNC_RUNS_PER_PR_PER_DAY,
+  syncsInLastDay,
+  syncsOfPrInLastDay,
+  waitsForSyncCap,
+} from "./sync-cap";
 
 const NOW = new Date("2026-12-31T12:00:00.000Z");
 const sync = (hoursAgo: number, status: Run["status"] = "succeeded") =>
@@ -14,16 +20,57 @@ const sync = (hoursAgo: number, status: Run["status"] = "succeeded") =>
     createdAt: new Date(NOW.getTime() - hoursAgo * 3_600_000).toISOString(),
   }) as unknown as Run;
 
+/** A day's worth of updates up to the cap, newest first, from `fromHoursAgo`. */
+const capFrom = (fromHoursAgo: number) =>
+  Array.from({ length: MAX_SYNC_RUNS_PER_PR_PER_DAY }, (_, i) => sync(fromHoursAgo + i));
+
+// AI-1499: the platform's own failures don't use up a PR's updates, once per head.
+describe("the daily cap's count", () => {
+  const failed = (hoursAgo: number, headSha: string, platform = true) =>
+    ({
+      ...sync(hoursAgo, "failed"),
+      syncRun: { pullRequest: "u", buildRunId: "b1", headSha },
+      failure: { cause: "sandbox_blocked", evidence: "e", platform },
+    }) as unknown as Run;
+  const counts = (runs: Run[]) => [
+    syncsInLastDay(runs, "b1", NOW),
+    syncsOfPrInLastDay(runs, "u", NOW),
+  ];
+
+  it("GivenOnePlatformFailureOnEachHead_WhenCounted_ThenNoneCounts", () => {
+    expect(counts([failed(1, "b"), failed(2, "a")])).toEqual([0, 0]);
+  });
+
+  it("GivenRepeatedPlatformFailuresOnAHead_WhenCounted_ThenOnlyTheFirstIsLeftOut", () => {
+    expect(counts([failed(1, "a"), failed(2, "a"), failed(3, "a")])).toEqual([2, 2]);
+    // The first one ages out of the day; the repeat still counts.
+    expect(counts([failed(1, "a"), failed(25, "a")])).toEqual([1, 1]);
+  });
+
+  it("GivenAFailureThatIsNotThePlatforms_WhenCounted_ThenItCounts", () => {
+    expect(counts([failed(1, "a", false)])).toEqual([1, 1]);
+  });
+
+  it("GivenAPlatformFailureTheDayBefore_WhenAskedIfAndyIsNeeded_ThenItIsNotCounted", () => {
+    const own = capFrom(25).map((r) => ({
+      ...r,
+      syncRun: { pullRequest: "u", buildRunId: "b1", headSha: "a" },
+    })) as unknown as Run[];
+    const before = [...own.slice(1), failed(40, "z")];
+    expect(capNeedsAndy([...capFrom(1), ...before], () => true, NOW)).toBe(false);
+  });
+});
+
 // AI-1460: a PR at the daily cap starts again on its own, so one day at it needs nobody.
 describe("capNeedsAndy", () => {
-  const twoDays = [1, 2, 3, 25, 26, 27].map((h) => sync(h));
+  const twoDays = [...capFrom(1), ...capFrom(25)];
 
   it("GivenTheCapUsedUpTwoDaysRunning_WhenAsked_ThenAndyIsNeeded", () => {
     expect(capNeedsAndy(twoDays, () => true, NOW)).toBe(true);
   });
 
   it("GivenOnlyTodayAtTheCapOrAnotherPr_WhenAsked_ThenNot", () => {
-    expect(capNeedsAndy(twoDays.slice(0, 5), () => true, NOW)).toBe(false);
+    expect(capNeedsAndy(twoDays.slice(0, -1), () => true, NOW)).toBe(false);
     expect(capNeedsAndy(twoDays, () => false, NOW)).toBe(false);
   });
 
@@ -68,8 +115,8 @@ describe("waitsForSyncCap", () => {
       startedAt: null,
       endedAt: null,
     }) as unknown as Run;
-  const today = [3, 4, 5].map((h) => sync(h));
-  const both = [...today, ...[25, 26, 27].map((h) => sync(h))];
+  const today = capFrom(3);
+  const both = [...today, ...capFrom(25)];
 
   it("GivenAnAgentPr_WhenAtTheCap_ThenItWaitsTheFirstDayOnly", () => {
     const runs = (list: Run[], waiting: string | null = "daily_cap") => [

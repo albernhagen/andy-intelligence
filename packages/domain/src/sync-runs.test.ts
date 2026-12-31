@@ -31,6 +31,8 @@ const REPO = {
   url: "https://github.com/albernhagen/andy-intelligence",
 };
 const sha = (c: string) => c.repeat(40);
+/** A distinct head per update: more are needed than there are single hex digits. */
+const headNumber = (i: number) => i.toString(16).padStart(40, "0");
 const HOUR_MS = 60 * 60 * 1000;
 
 const syncOutput = (outcome: "synced" | "conflict_unresolved" | "checks_failed") => ({
@@ -485,10 +487,10 @@ describe("SyncRuns", () => {
     });
   });
 
-  it("GivenThreeSyncsADay_WhenMainMovesAgain_ThenItWaitsTheFirstDayAndAndyIsToldOnceTheSecond", async () => {
+  it("GivenADaysUpdatesUsed_WhenMainMovesAgain_ThenItWaitsTheFirstDayAndAndyIsToldOnceTheSecond", async () => {
     const pr = await agentPr(40, sha("a"));
-    for (const [i, head] of ["a", "b", "c", "d", "f", "0"].entries()) {
-      if (i === 3) {
+    for (let i = 0; i < 2 * MAX_SYNC_RUNS_PER_PR_PER_DAY; i++) {
+      if (i === MAX_SYNC_RUNS_PER_PR_PER_DAY) {
         // AI-1460: the first day at the cap waits, unflagged: the next update starts on its own.
         host.pullRequests.get(40)!.pullRequest.headSha = sha("1");
         host.conflictsWithDefault.add(sha("1"));
@@ -500,8 +502,9 @@ describe("SyncRuns", () => {
         expect((await tracker.getTicket(projectId, pr.ticket.id))!.needsAttention).toBe(false);
         now = new Date(now.getTime() + 24 * 3_600_000);
       }
-      host.pullRequests.get(40)!.pullRequest.headSha = sha(head);
-      host.conflictsWithDefault.add(sha(head));
+      const head = headNumber(i);
+      host.pullRequests.get(40)!.pullRequest.headSha = head;
+      host.conflictsWithDefault.add(head);
       await sync.defaultBranchMoved(projectId);
       const run = (await syncRunsOf(pr.ticket.id)).find((r) => r.status === "queued")!;
       expect(await syncRunsOf(pr.ticket.id)).toHaveLength(i + 1);
@@ -511,7 +514,7 @@ describe("SyncRuns", () => {
     host.conflictsWithDefault.add(sha("e"));
     await sync.defaultBranchMoved(projectId);
     await sync.defaultBranchMoved(projectId);
-    expect(await syncRunsOf(pr.ticket.id)).toHaveLength(6);
+    expect(await syncRunsOf(pr.ticket.id)).toHaveLength(2 * MAX_SYNC_RUNS_PER_PR_PER_DAY);
     expect((await store.get(pr.build.id))!.prSync).toMatchObject({
       waiting: "daily_cap",
       capFlaggedDay: "2026-11-11",
@@ -525,7 +528,7 @@ describe("SyncRuns", () => {
     // 24 hours later the cap lifts: the update starts again without Andy, and the flag goes (AI-866).
     now = new Date(now.getTime() + 24 * 3_600_000 + 1);
     await sync.next(projectId);
-    expect(await syncRunsOf(pr.ticket.id)).toHaveLength(7);
+    expect(await syncRunsOf(pr.ticket.id)).toHaveLength(2 * MAX_SYNC_RUNS_PER_PR_PER_DAY + 1);
     expect(await tracker.getTicket(projectId, pr.ticket.id)).toMatchObject({
       needsAttention: false,
       needsYouReason: null,
@@ -815,15 +818,16 @@ describe("SyncRuns", () => {
       });
     });
 
-    it("GivenThreeSyncsADayTwoDaysRunning_WhenMainMovesAgain_ThenNoneStartsAndAndyIsToldOnce", async () => {
+    it("GivenADaysUpdatesUsedTwoDaysRunning_WhenMainMovesAgain_ThenNoneStartsAndAndyIsToldOnce", async () => {
       const pr = await sessionPr(50, sha("a"));
-      for (const [i, head] of ["a", "b", "c", "d", "f", "0"].entries()) {
+      for (let i = 0; i < 2 * MAX_SYNC_RUNS_PER_PR_PER_DAY; i++) {
         if (i === MAX_SYNC_RUNS_PER_PR_PER_DAY) {
           expect((await tracker.getTicket(projectId, pr.ticket.id))!.needsAttention).toBe(false);
           now = new Date(now.getTime() + 24 * 3_600_000);
         }
-        host.pullRequests.get(50)!.pullRequest.headSha = sha(head);
-        host.conflictsWithDefault.add(sha(head));
+        const head = headNumber(i);
+        host.pullRequests.get(50)!.pullRequest.headSha = head;
+        host.conflictsWithDefault.add(head);
         await sync.defaultBranchMoved(projectId);
         const run = (await syncRunsOf(pr.ticket.id)).find((r) => r.status === "queued")!;
         await reportSync(run, { alreadyCurrent: true });

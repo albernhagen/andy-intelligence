@@ -1,34 +1,44 @@
 import type { Run, SyncRunRecord } from "@andy/contracts";
 import { isInFlight, wasDispatched } from "./dispatch-caps";
 
-/** The daily cap on a PR's updates from main (ADR-0083), and when reaching it needs Andy (AI-1460). */
+/** The daily cap on a PR's updates from main (ADR-0083, ADR-0747), and when reaching it needs Andy (AI-1460). */
 
-/** Sync runs per PR in any 24 hours, counting runs that reached the executor (ADR-0028). */
-export const MAX_SYNC_RUNS_PER_PR_PER_DAY = 3;
+/** Sync runs per PR in any 24 hours that count (`countedSyncs`; ADR-0028). */
+export const MAX_SYNC_RUNS_PER_PR_PER_DAY = 10;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** Sync runs of the PR that reached the executor in the 24 hours before `now`. */
+/**
+ * The PR's sync runs that count toward the daily cap: those that reached the executor, except the
+ * first platform failure (ADR-0236) on each head (AI-1499). A repeat on that head counts, so it
+ * still stops. `runs` are the ticket's, newest first.
+ */
+function countedSyncs(runs: readonly Run[], ofPr: (record: SyncRunRecord) => boolean): Run[] {
+  const mine = runs.filter(
+    (r) => r.step === "sync" && !!r.syncRun && ofPr(r.syncRun) && wasDispatched(r),
+  );
+  // Newest first, so the entry each head keeps is its oldest failure.
+  const free = new Set(
+    new Map(mine.filter((r) => r.failure?.platform).map((r) => [r.syncRun?.headSha, r])).values(),
+  );
+  return mine.filter((r) => !free.has(r));
+}
+
+const ageOf = (run: Run, now: Date) => now.getTime() - Date.parse(run.createdAt ?? "");
+
+/** The PR's counted sync runs in the 24 hours before `now`, by the build run that opened it. */
 export function syncsInLastDay(runs: readonly Run[], buildRunId: string, now: Date): number {
-  return runs.filter(
-    (r) =>
-      r.step === "sync" &&
-      r.syncRun?.buildRunId === buildRunId &&
-      wasDispatched(r) &&
-      now.getTime() - Date.parse(r.createdAt ?? "") < DAY_MS,
+  return countedSyncs(runs, (s) => s.buildRunId === buildRunId).filter(
+    (r) => ageOf(r, now) < DAY_MS,
   ).length;
 }
 
 /**
- * Sync runs of the PR at `pullRequest` that reached the executor in the 24 hours before `now`:
- * a session's PR has no build run, so its runs are counted by the PR (AI-715).
+ * The same for the PR at `pullRequest`: a session's PR has no build run, so its runs are counted
+ * by the PR (AI-715).
  */
 export function syncsOfPrInLastDay(runs: readonly Run[], pullRequest: string, now: Date): number {
-  return runs.filter(
-    (r) =>
-      r.step === "sync" &&
-      r.syncRun?.pullRequest === pullRequest &&
-      wasDispatched(r) &&
-      now.getTime() - Date.parse(r.createdAt ?? "") < DAY_MS,
+  return countedSyncs(runs, (s) => s.pullRequest === pullRequest).filter(
+    (r) => ageOf(r, now) < DAY_MS,
   ).length;
 }
 
@@ -43,16 +53,9 @@ export function capNeedsAndy(
   now: Date,
 ): boolean {
   if (runs.some((r) => r.step === "sync" && isInFlight(r, now))) return false;
-  const dayBefore = runs.filter((r) => {
-    const age = now.getTime() - Date.parse(r.createdAt ?? "");
-    return (
-      r.step === "sync" &&
-      !!r.syncRun &&
-      ofPr(r.syncRun) &&
-      wasDispatched(r) &&
-      age >= DAY_MS &&
-      age < 2 * DAY_MS
-    );
+  const dayBefore = countedSyncs(runs, ofPr).filter((r) => {
+    const age = ageOf(r, now);
+    return age >= DAY_MS && age < 2 * DAY_MS;
   });
   return dayBefore.length >= MAX_SYNC_RUNS_PER_PR_PER_DAY;
 }
