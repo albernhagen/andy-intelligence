@@ -104,7 +104,7 @@ describe("BuildDispatcher open-PR cap (AI-1130)", () => {
     dispatcher = new BuildDispatcher(tracker, runStore, runs, now, null);
   });
 
-  it("GivenTenAgentPrsOnlySomeWaitingOnAndy_WhenNext_ThenABuildStarts", async () => {
+  it("GivenACapOfAgentPrsOnlySomeWaitingOnAndy_WhenNext_ThenABuildStarts", async () => {
     const holds = ["checks_failed", "checks_running"] as const;
     for (let i = 0; i < MAX_PRS_WAITING_PER_PROJECT; i++) {
       await inReview(`Built ${i}`, i < 6 ? "your_merge" : holds[i % 2]!);
@@ -112,6 +112,20 @@ describe("BuildDispatcher open-PR cap (AI-1130)", () => {
     const waiting = await ticket("Waiting", "ready");
     expect((await dispatcher.next(projectId))?.ticketId).toBe(waiting.id);
     expect(await builds(waiting.id)).toHaveLength(1);
+  });
+
+  it("GivenFortyNinePrsWaitingOnAndy_WhenNext_ThenABuildStartsFromBuildReadsOnly", async () => {
+    // AI-1491: MEDI stopped at 10 waiting PRs; the 50th slot still starts a build.
+    for (let i = 0; i < 49; i++) await inReview(`Mine ${i}`, "your_merge");
+    const inReviewIds = (await tracker.listTickets(projectId))
+      .filter((t) => t.stage === "ready_for_review")
+      .map((t) => t.id);
+    const waiting = await ticket("Waiting", "ready");
+    const reads = vi.spyOn(runStore, "listForTicket");
+    expect((await dispatcher.next(projectId))?.ticketId).toBe(waiting.id);
+    const steps = reads.mock.calls.filter(([, id]) => inReviewIds.includes(id)).map((c) => c[2]);
+    expect(steps.length).toBeGreaterThanOrEqual(49);
+    expect(new Set(steps)).toEqual(new Set(["build"]));
   });
 
   it("GivenAndysPrsAndTasksInFlightReachTheCap_WhenNext_ThenNothingMoreStartsAtThePrCap", async () => {

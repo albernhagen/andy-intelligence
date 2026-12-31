@@ -135,6 +135,7 @@ export const TicketFields = Ticket.pick({
   e2e: true,
   previewCheck: true,
   liveCheck: true,
+  webFindings: true,
 })
   .partial()
   // Zod 4 applies defaults inside `.partial()`, which would turn "not given" into "reset":

@@ -72,6 +72,8 @@ jobs:
       head_sha: ${{ steps.context.outputs.head_sha }}
       platform_sha: ${{ steps.context.outputs.platform_sha }}
       procedure_sha: ${{ steps.context.outputs.procedure_sha }}
+      web_search_cap: ${{ steps.context.outputs.web_search_cap }}
+      profile_step: ${{ steps.context.outputs.profile_step }}
       max_budget_usd: ${{ steps.context.outputs.max_budget_usd }}
       verify_host: ${{ steps.context.outputs.verify_host }}
       verify_sha: ${{ steps.context.outputs.verify_sha }}
@@ -196,6 +198,13 @@ jobs:
               and (.previewCheck.url | type == "string" and length <= 512)))
             and (.step == "preview-check" or ((.previewCheck // null) == null))
             and ((.fetchHosts // []) | type == "array" and length == 0)
+            # AI-1472 (ADR-0743): only a refine or a build (the control plane: a spike ticket) may
+            # search the web, never an eval, and never past 10 whatever the control plane asks. The
+            # searching profile entries are no step a run can name.
+            and ((.webSearchCap // null) == null or (
+              (.webSearchCap | type == "number" and . == floor and . >= 1 and . <= 10)
+              and (.step == "refine" or .step == "build") and ((.eval // null) == null)))
+            and (.step | IN("refine-search", "spike") | not)
             and ((.baseBranch // null) == null)
             and ((.checks // []) | type == "array" and length <= $max_checks and all(.[];
               type == "string" and length <= 200 and test("\\A[A-Za-z0-9][A-Za-z0-9 ._/:=@+,-]*\\z")))
@@ -307,7 +316,16 @@ jobs:
               ;;
             *) read_only=true ;;
           esac
+          # AI-1472 (ADR-0743): the profile entry the task runs under: its step's, or the one that
+          # may search the web when the control plane gave a cap (checked above).
+          web_search_cap=$(jq -r '.webSearchCap // ""' "$body")
+          profile_step="$step"
+          if [ -n "$web_search_cap" ]; then
+            case "$step" in refine) profile_step=refine-search ;; *) profile_step=spike ;; esac
+          fi
           {
+            echo "web_search_cap=$web_search_cap"
+            echo "profile_step=$profile_step"
             echo "step=$step"
             # AI-1136: the procedure and result schema the agent reads: the step's, or a review
             # eval's agent's (checked above: adversarial-review or security-review).
@@ -477,6 +495,8 @@ jobs:
       - name: Install the permission profile as managed settings
         env:
           STEP: ${{ needs.context.outputs.step }}
+          PROFILE_STEP: ${{ needs.context.outputs.profile_step }}
+          WEB_SEARCH_CAP: ${{ needs.context.outputs.web_search_cap }}
           VERIFY_HOST: ${{ needs.context.outputs.verify_host }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
@@ -496,16 +516,16 @@ jobs:
               git diff --name-only -z --no-renames "$base" HEAD > "$pr_files"
             fi
           fi
-          node "$RUNNER_TEMP/platform/scripts/executor-profile.mjs" --step "$STEP" \
+          node "$RUNNER_TEMP/platform/scripts/executor-profile.mjs" --step "$PROFILE_STEP" \
             --root "$GITHUB_WORKSPACE" --codeowners "$codeowners" --verify-host "$VERIFY_HOST" \
-            --pr-files "$pr_files" \
+            --pr-files "$pr_files" --web-search-cap "$WEB_SEARCH_CAP" \
             --out "$RUNNER_TEMP/managed-settings.json"
           # Managed settings are Claude Code's top-precedence source: the project's .claude/
           # can't loosen them. Root-owned, and the only managed source on the runner.
           sudo rm -rf /etc/claude-code
           sudo install -D -m 0644 -o root -g root "$RUNNER_TEMP/managed-settings.json" \
             /etc/claude-code/managed-settings.json
-          echo "Managed settings for step $STEP (CODEOWNERS: ${codeowners:-none}):"
+          echo "Managed settings for step $PROFILE_STEP (CODEOWNERS: ${codeowners:-none}):"
           cat /etc/claude-code/managed-settings.json
 
       # Sync only (AI-72, ADR-0083), before the agent: git alone (hooks, fsmonitor and global
@@ -994,6 +1014,9 @@ jobs:
           # Build, sync, fix and integrate: strip credentials from every subprocess and give Bash its own PID
           # namespace, so `cat /proc/<pid>/environ` can't reach the model credential (ADR-0063).
           CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: ${{ steps.mode.outputs.sandboxed == 'true' && '1' || '0' }}
+          # AI-1472 (ADR-0743): the managed settings carry the same cap; empty for a task that has no
+          # web search, whose profile denies the tool.
+          CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION: ${{ needs.context.outputs.web_search_cap }}
           # Inside the sandbox's writable paths (profile: filesystem.allowWrite).
           TMPDIR: ${{ steps.mode.outputs.sandboxed == 'true' && '/tmp/agent' || '' }}
           npm_config_store_dir: ${{ steps.mode.outputs.sandboxed == 'true' && '/tmp/agent/pnpm-store' || '' }}
@@ -1028,7 +1051,7 @@ jobs:
           # the step's allow/deny rules (allowManagedPermissionRulesOnly ignores --allowedTools);
           # the flags repeat them for read-only steps as a second layer (summarize: no tools at all,
           # AI-323; verify: WebFetch of the deployed host only, AI-188; integrate: sandboxed Bash and
-          # no edit tool, AI-1307). With a schema, the run
+          # no edit tool, AI-1307; refine with a web search cap: WebSearch too, AI-1472). With a schema, the run
           # must end in structured output matching it (the report sends it as `output`).
           claude_args: |
             --model ${{ needs.context.outputs.model }}
@@ -1036,7 +1059,7 @@ jobs:
             ${{ needs.context.outputs.effort != '' && format('--effort {0}', needs.context.outputs.effort) || '' }}
             ${{ needs.context.outputs.max_budget_usd != '' && format('--max-budget-usd {0}', needs.context.outputs.max_budget_usd) || '' }}
             ${{ steps.procedure.outputs.schema_args }}
-            ${{ needs.context.outputs.no_tools == 'true' && '--disallowedTools "Read,Glob,Grep,Bash,Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch,Task"' || (needs.context.outputs.step == 'verify' && format('--allowedTools "Read,Glob,Grep,WebFetch(domain:{0})" --disallowedTools "Bash,Edit,Write,MultiEdit,NotebookEdit,WebSearch,Task"', needs.context.outputs.verify_host) || (needs.context.outputs.step == 'integrate' && '--allowedTools "Read,Glob,Grep,Bash" --disallowedTools "Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch,Task"' || (needs.context.outputs.read_only == 'true' && '--allowedTools "Read,Glob,Grep" --disallowedTools "Bash,Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch"' || ''))) }}
+            ${{ needs.context.outputs.no_tools == 'true' && '--disallowedTools "Read,Glob,Grep,Bash,Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch,Task"' || (needs.context.outputs.step == 'verify' && format('--allowedTools "Read,Glob,Grep,WebFetch(domain:{0})" --disallowedTools "Bash,Edit,Write,MultiEdit,NotebookEdit,WebSearch,Task"', needs.context.outputs.verify_host) || (needs.context.outputs.step == 'integrate' && '--allowedTools "Read,Glob,Grep,Bash" --disallowedTools "Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch,Task"' || (needs.context.outputs.profile_step == 'refine-search' && '--allowedTools "Read,Glob,Grep,WebSearch" --disallowedTools "Bash,Edit,Write,MultiEdit,NotebookEdit,WebFetch,Task,Agent"') || (needs.context.outputs.read_only == 'true' && '--allowedTools "Read,Glob,Grep" --disallowedTools "Bash,Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch"' || ''))) }}
 
       # AI-655 (ADR-0235): the tracked paths the sandbox kept read-only (IDE folders) that the
       # agent listed in `deletePaths`, deleted here, outside the sandbox, from the platform's
@@ -1136,6 +1159,8 @@ jobs:
         env:
           OUTCOME: ${{ steps.claude.outcome }}
           EXECUTION_FILE: ${{ steps.claude.outputs.execution_file }}
+          # AI-1472: with a cap, the report lists the web searches in the task's log.
+          WEB_SEARCH_CAP: ${{ needs.context.outputs.web_search_cap }}
           # AI-1197: a finished result one turn past the cap still counts (executor-report.mjs).
           MAX_TURNS: ${{ needs.context.outputs.max_turns }}
           REASON: ${{ steps.sandbox_verify.outcome == 'failure' && 'The sandbox check failed, so the agent did not run (a sandboxed Bash call could not write the checkout and .git with credentials unset)' || (steps.scripted_model.outcome == 'failure' && 'The sandbox check''s scripted model did not start, so the agent did not run' || (steps.claude.outcome == 'skipped' && 'Executor setup failed before the agent ran' || '')) }}

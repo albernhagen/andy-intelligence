@@ -55,6 +55,11 @@ import { isNonSessionOwnerTicket } from "./pr-owner-tickets";
 export { MAX_SYNC_RUNS_PER_PR_PER_DAY, syncsInLastDay, syncsOfPrInLastDay } from "./sync-cap";
 /** Open agent PRs one tick checks on the host (one PR read each, a compare if unknown, ADR-0028); the rest wait a tick. */
 export const MAX_SYNC_PRS_PER_TICK = 20;
+/**
+ * Session PRs one tick may always check, however many agent PRs are open (AI-1491, ADR-0740): with
+ * 50 agent PRs waiting, the shared cap alone would leave session PRs none.
+ */
+export const MIN_SYNC_SESSION_PRS_PER_TICK = 10;
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** How long after a stop its head gets its one more sync (ADR-0280). */
 export const SYNC_RETRY_AFTER_MS = DAY_MS;
@@ -454,7 +459,7 @@ export class SyncRuns {
         await this.wait(run, ticket, state, reason, checked, pr.number);
       }
     }
-    const left = Math.max(0, MAX_SYNC_PRS_PER_TICK - all.length);
+    const left = Math.max(MIN_SYNC_SESSION_PRS_PER_TICK, MAX_SYNC_PRS_PER_TICK - all.length);
     const session = await this.sessionPrs(projectId, repo, all, left);
     for (const { ticket, pr } of session) {
       quotaLevel ??= await this.quotaLevel();

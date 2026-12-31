@@ -22,6 +22,7 @@ import {
   type RouteCandidate,
 } from "./route-resolver";
 import { tierFor } from "./tiers";
+import { webFindingLines } from "./web-search";
 import { PLAIN_WRITING_RULE } from "./plain-writing";
 import type { FailedDeployContext } from "./deploy-failure-context";
 
@@ -336,6 +337,8 @@ export function buildPrompt(
     "<ticket>",
     ticketSnapshot(ticket, answered),
     "</ticket>",
+    // AI-1472 (ADR-0743): what refine found on the web; the build itself is offline.
+    ...webFindingLines(ticket.webFindings),
     // AI-458 (ADR-0184): last, so the prefix above stays the same for caching.
     ...(verifyFindings
       ? [

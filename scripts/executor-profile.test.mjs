@@ -28,6 +28,7 @@ import {
   makeDenyFiles,
   toRulePaths,
 } from "./executor-profile.mjs";
+import { WEB_SEARCH_STEPS } from "./executor-web-search.mjs";
 
 const profile = JSON.parse(readFileSync(DEFAULT_PROFILE, "utf8"));
 const ROOT = "/work/proj";
@@ -40,6 +41,7 @@ const build = (step, codeowners = "") =>
     root: ROOT,
     verifyHost: "app.example.run.app",
     previewHost: "pr-3---app-preview-abc123-uc.a.run.app",
+    webSearchCap: WEB_SEARCH_STEPS.has(step) ? 5 : 0,
   });
 
 describe("buildProfile", () => {

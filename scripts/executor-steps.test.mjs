@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { ROOT, runContext, stepScript } from "./executor-workflow-testlib.mjs";
+import { ROOT, WORKFLOW, runContext, stepScript } from "./executor-workflow-testlib.mjs";
 
 /**
  * AI-134: the executor's step list. The context step of `.github/workflows/claude-executor.yml`
@@ -235,5 +235,56 @@ describe("executor context step: fetch hosts (AI-1004)", () => {
     const r = runContext(context("draft-brief"));
     expect(r.status, r.log).toBe(0);
     expect(r.value("read_only")).toBe("true");
+  });
+});
+
+describe("executor context step: web search (AI-1472)", () => {
+  const spike = {
+    ticket: { projectId: "ai", key: "AI-3", title: "A spike" },
+    branch: "agent/AI-3/run1",
+  };
+
+  it("GivenACap_WhenTheContextIsRead_ThenTheSearchingProfileIsPicked", () => {
+    for (const [step, over, entry] of [
+      ["refine", {}, "refine-search"],
+      ["build", spike, "spike"],
+    ]) {
+      const r = runContext(context(step, { ...over, webSearchCap: 5 }));
+      expect(r.status, r.log).toBe(0);
+      expect(r.value("web_search_cap")).toBe("5");
+      expect(r.value("profile_step")).toBe(entry);
+      expect(r.value("step")).toBe(step);
+    }
+  });
+
+  it("GivenNoCap_WhenTheContextIsRead_ThenTheStepsOwnProfileIsUsed", () => {
+    const r = runContext(context("build", spike));
+    expect(r.status, r.log).toBe(0);
+    expect(r.value("web_search_cap")).toBe("");
+    expect(r.value("profile_step")).toBe("build");
+  });
+
+  it("GivenACapOnAnotherStepOrOutOfRange_WhenTheContextIsRead_ThenTheRunIsRefused", () => {
+    for (const step of ["review", "plan-epic", "live-check", "improve"])
+      expect(runContext(context(step, { webSearchCap: 5 })).status, step).not.toBe(0);
+    for (const webSearchCap of [0, 11, 1.5, "5", "5; rm"])
+      expect(runContext(context("refine", { webSearchCap })).status, `${webSearchCap}`).not.toBe(0);
+  });
+
+  it("GivenACapOnAnEval_WhenTheContextIsRead_ThenTheRunIsRefused", () => {
+    const evalRun = { ...spike, eval: { baseSha: "a".repeat(40) } };
+    expect(runContext(context("build", evalRun)).status).toBe(0);
+    expect(runContext(context("build", { ...evalRun, webSearchCap: 5 })).status).not.toBe(0);
+  });
+
+  it("GivenASearchingProfilesNameAsTheStep_WhenTheContextIsRead_ThenTheRunIsRefused", () => {
+    for (const step of ["refine-search", "spike"])
+      expect(runContext(context(step)).status, step).not.toBe(0);
+  });
+
+  it("GivenTheWorkflow_WhenRead_ThenOnlyTheRefineSearchClauseAllowsWebSearch", () => {
+    const allowed = [...WORKFLOW.matchAll(/--allowedTools "([^"]*)"/g)].map((m) => m[1]);
+    expect(allowed.filter((t) => t.includes("WebSearch"))).toEqual(["Read,Glob,Grep,WebSearch"]);
+    expect(WORKFLOW).toMatch(/profile_step == 'refine-search' && '--allowedTools/);
   });
 });

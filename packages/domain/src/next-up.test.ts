@@ -330,13 +330,13 @@ describe("nextUp", () => {
         ticketRuns,
       }),
     );
-    expect(r.idle).toBe("Auto-build is idle: 10 open PRs and tasks (10 wait for your merge)");
+    expect(r.idle).toBe("Auto-build is idle: 50 open PRs and tasks (50 wait for your merge)");
     expect(idleText("prs_waiting_cap", project)).toBe(
-      "Auto-build is idle: PRs waiting for your merge or the merge check, and agent tasks, fill the cap of 10",
+      "Auto-build is idle: PRs waiting for your merge or the merge check, and agent tasks, fill the cap of 50",
     );
   });
 
-  it("GivenTenAgentPrsOnlySomeWaitingOnAndy_WhenDryRun_ThenABuildWouldStart", () => {
+  it("GivenACapOfAgentPrsOnlySomeWaitingOnAndy_WhenDryRun_ThenABuildWouldStart", () => {
     const review = Array.from({ length: MAX_PRS_WAITING_PER_PROJECT }, (_, i) =>
       ticket(100 + i, { stage: "ready_for_review" }),
     );
@@ -386,8 +386,8 @@ describe("nextUp", () => {
         ticketRuns,
       }),
     );
-    expect(r.idle).toBe("Auto-build is idle: 10 open PRs and tasks (10 wait for your merge)");
-    expect(r.idleCap).toEqual({ prs: 10, yourMerge: 10, notJudged: 0, tasks: 0 });
+    expect(r.idle).toBe("Auto-build is idle: 50 open PRs and tasks (50 wait for your merge)");
+    expect(r.idleCap).toEqual({ prs: 50, yourMerge: 50, notJudged: 0, tasks: 0 });
   });
 
   it("GivenTasksRunningAndAWouldStartTicket_WhenCapReached_ThenOnlyRunningTasksAreCounted", () => {
@@ -442,9 +442,9 @@ describe("nextUp", () => {
         ticketRuns,
       }),
     );
-    expect(r.idleCap).toEqual({ prs: 10, yourMerge: 4, notJudged: 6, tasks: 0 });
+    expect(r.idleCap).toEqual({ prs: 50, yourMerge: 4, notJudged: 46, tasks: 0 });
     expect(r.idle).toBe(
-      "Auto-build is idle: 10 open PRs and tasks (4 wait for your merge, 6 not yet judged by the merge check)",
+      "Auto-build is idle: 50 open PRs and tasks (4 wait for your merge, 46 not yet judged by the merge check)",
     );
   });
 

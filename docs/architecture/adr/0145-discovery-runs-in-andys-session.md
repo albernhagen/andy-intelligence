@@ -1,6 +1,6 @@
 ---
 title: Product discovery runs in Andy's own Claude session, not as an agent task
-status: accepted (Andy, 2026-11-23: option A)
+status: accepted (Andy, 2026-11-23: option A), amended by 0743 (proposed: refine and spike tasks may search the web)
 date: 2026-11-23
 ---
 

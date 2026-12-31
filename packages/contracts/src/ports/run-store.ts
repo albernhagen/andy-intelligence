@@ -83,6 +83,8 @@ export const RunPatch = Run.pick({
   startSha: true,
   scorerSampling: true,
   scorerGrades: true,
+  webSearchCap: true,
+  webSearches: true,
 }).partial();
 export type RunPatch = z.input<typeof RunPatch>;
 

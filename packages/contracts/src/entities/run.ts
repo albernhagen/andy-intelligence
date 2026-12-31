@@ -8,6 +8,7 @@ import { BLOCKER_LIMITS, RunBlocker } from "./blockers";
 import { PACKAGE_LIMITS, PackageName } from "./packages";
 import { runIdeaFields } from "./ideate";
 import { runVerifyFields } from "./verify";
+import { runWebSearchFields } from "./web-search";
 import { runPreviewCheckFields } from "./preview-check";
 import { runFetchHostFields } from "./fetch-host";
 import { runRouteFields } from "./routing";
@@ -221,5 +222,6 @@ export const Run = z.object({
   ...runScorerFields,
   ...runSyncFields,
   ...runVerifyFields,
+  ...runWebSearchFields,
 });
 export type Run = z.infer<typeof Run>;

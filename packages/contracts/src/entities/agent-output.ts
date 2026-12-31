@@ -7,6 +7,7 @@ import { GoModuleNeeds } from "./packages-go";
 import { TouchesOutput } from "./touches";
 import { GapConfidence, GapCost } from "./gap";
 import { LiveCheck } from "./live-check";
+import { webFindingsOf } from "./web-search";
 import { siblingDependencyIssues } from "./sibling-dependencies";
 import { RefineScores } from "./scores";
 import { questionLine, recommendationIsAnOption, refineQuestionFields } from "./question-format";
@@ -116,6 +117,8 @@ export const RefineOutput = z
      * answer it. Null for every other ticket; absent in results from before it.
      */
     liveCheck: LiveCheck.nullable().optional(),
+    /** AI-1472: facts from its web searches, each with its source; read leniently. */
+    webFindings: z.unknown().transform(webFindingsOf).optional(),
     outcome: RefineOutcome,
     /** One line for Andy: why it went back, or why it was split. */
     reason: capped(REFINE_LIMITS.reason).nullable(),
