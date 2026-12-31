@@ -23,6 +23,9 @@ import { briefContext } from "../brief-context";
 import { BuildLimit, DomainError } from "../errors";
 import { ticketByRef } from "../ticket-reads";
 import { verifyFindings } from "../verify-history";
+import { isWorkflowsRefusalFailure } from "../failure-cause";
+import { clearMergeHold } from "../merge-hold-flags";
+import type { SyncTarget } from "../sync-runs";
 import {
   type StartableStep,
   MAX_REFINE_RUNS_PER_TICKET,
@@ -334,6 +337,47 @@ export abstract class RunTicketChecks extends RunDispatch {
         ticket: ticket.key,
         error: String(err),
       });
+    }
+  }
+
+  /** AI-1496: a new update from main replaces a refused one's flag; refused again, it flags again. */
+  protected async clearRefusedSyncFlag(ticket: Ticket): Promise<void> {
+    const r = ticket.needsYouReason;
+    if (r?.kind !== "task_failed" || r.step !== "sync") return;
+    if (isWorkflowsRefusalFailure(r.failure)) await this.clearStaleFlag(ticket);
+  }
+
+  /**
+   * AI-891: a PR an update from main is working on isn't ready for Andy's merge, so its
+   * `merge_hold` flag leaves Needs-you; the gate flags it again once the new head is clean. Never
+   * fails the start: a flag left behind clears on the gate's next read of the pushed head.
+   */
+  protected async clearHoldWhileSyncing(projectId: string, ticketId: string, target: SyncTarget) {
+    try {
+      const fresh = await this.tracker.getTicket(projectId, ticketId);
+      if (!fresh) return;
+      await this.clearRefusedSyncFlag(fresh);
+      const cleared = await clearMergeHold(
+        this.tracker,
+        fresh,
+        target.number,
+        "it conflicts with main, and an update from main is merging main into it",
+        this.now(),
+      );
+      // The build task forgets its flag too, so the gate flags the clean synced head again.
+      if (cleared && target.buildRunId) {
+        await this.runs.update(target.buildRunId, { gateFlaggedAt: null }, ["succeeded"]);
+      }
+    } catch (err) {
+      console.log(
+        JSON.stringify({
+          severity: "WARNING",
+          message: "merge hold not cleared at sync start",
+          component: "runs",
+          ticketId,
+          error: err instanceof Error ? err.message : String(err),
+        }),
+      );
     }
   }
 

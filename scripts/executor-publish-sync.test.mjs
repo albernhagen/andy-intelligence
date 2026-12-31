@@ -58,6 +58,7 @@ function repo({ conflict = true } = {}) {
   write(root, "a.txt", conflict ? "one\ntwo from main\nthree\n" : "one\ntwo\nthree\nfour\n");
   sh(root, "commit", "-q", "-am", "main");
   const main = sh(root, "rev-parse", "HEAD");
+  sh(root, "update-ref", "refs/remotes/origin/main", main);
   sh(root, "checkout", "-q", head);
   return { root, head, main };
 }
@@ -96,9 +97,10 @@ function resolution(root, main, files) {
 }
 
 /** publishSync with `push` intercepted; `after(args, env)` runs after each other git call. */
-function harness(root, env, after = () => {}) {
+function harness(root, env, after = () => {}, grant = {}) {
   const real = gitRunner(root);
   const pushes = [];
+  const grants = [];
   const git = (args, extra = {}) => {
     if (args[0] === "push") {
       pushes.push({ args, env: extra });
@@ -109,8 +111,11 @@ function harness(root, env, after = () => {}) {
     return out;
   };
   const reply = (body) => ({ ok: true, status: 200, json: async () => body, text: async () => "" });
-  const fetch = async (url) =>
-    String(url).includes("/github/token") ? reply({ token: "ghs_secret" }) : reply({ value: "o" });
+  const fetch = async (url, init) => {
+    if (!String(url).includes("/github/token")) return reply({ value: "o" });
+    grants.push(JSON.parse(init.body));
+    return reply({ token: "ghs_secret", ...grant });
+  };
   const outputs = {};
   const lines = [];
   const run = () =>
@@ -121,6 +126,7 @@ function harness(root, env, after = () => {}) {
         RUN_ID: "sync1",
         BRANCH: "agent/AI-3/build1",
         REPO: "albernhagen/andy-intelligence",
+        DEFAULT_BRANCH: "main",
         CONTROL_PLANE_URL: "https://ai.andybernhagen.com",
         ACTIONS_ID_TOKEN_REQUEST_URL: "https://actions.example/token?x=1",
         ACTIONS_ID_TOKEN_REQUEST_TOKEN: "req",
@@ -133,7 +139,20 @@ function harness(root, env, after = () => {}) {
       emit: (l) => lines.push(l),
       output: (k, v) => (outputs[k] = v),
     });
-  return { pushes, outputs, lines, run };
+  return { pushes, grants, outputs, lines, run };
+}
+
+/** A clean merge where main also added a workflow file after the PR branched off. */
+function repoWithMainWorkflow() {
+  const { root, head, main } = repo({ conflict: false });
+  sh(root, "checkout", "-q", main);
+  write(root, ".github/workflows/ci.yml", "on: push\n");
+  sh(root, "add", "-A");
+  sh(root, "commit", "-q", "-m", "ci on main");
+  const withWorkflow = sh(root, "rev-parse", "HEAD");
+  sh(root, "update-ref", "refs/remotes/origin/main", withWorkflow);
+  sh(root, "checkout", "-q", head);
+  return { root, head, main: withWorkflow };
 }
 
 describe("sync publish", () => {
@@ -168,6 +187,73 @@ describe("sync publish", () => {
     const result = await h.run();
     expect(sh(root, "show", `${result.headSha}:a.txt`)).toBe("one\nTWO from the PR\nthree\nfour");
     expect(h.pushes).toHaveLength(1);
+  });
+
+  it("GivenAWorkflowFileComingFromMain_WhenPublished_ThenTheTokenAsksForWorkflowsWrite", async () => {
+    const { root, head, main } = repoWithMainWorkflow();
+    const env = { HEAD_SHA: head, MAIN_SHA: main, MERGE_TREE: mergeTree(root, main) };
+    const h = harness(root, env, undefined, { workflows: true });
+    await h.run();
+    expect(h.grants).toEqual([{ runId: "sync1", workflows: true }]);
+    expect(h.pushes).toHaveLength(1);
+  });
+
+  it("GivenTheAppLacksWorkflowsWrite_WhenMainBringsAWorkflow_ThenItSaysWhereToAcceptAndPushesNothing", async () => {
+    const { root, head, main } = repoWithMainWorkflow();
+    const env = { HEAD_SHA: head, MAIN_SHA: main, MERGE_TREE: mergeTree(root, main) };
+    const acceptUrl = "https://github.com/settings/installations/12345678";
+    const h = harness(root, env, undefined, { workflows: false, acceptUrl });
+    await expect(h.run()).rejects.toThrow(
+      `the GitHub App hasn't accepted workflows write: accept it at ${acceptUrl}`,
+    );
+    expect(h.pushes).toEqual([]);
+  });
+
+  it("GivenNoWorkflowFileComingFromMain_WhenPublished_ThenTheTokenDoesNotAskForWorkflowsWrite", async () => {
+    const { root, head, main } = repo({ conflict: false });
+    const h = harness(root, { HEAD_SHA: head, MAIN_SHA: main, MERGE_TREE: mergeTree(root, main) });
+    await h.run();
+    expect(h.grants).toEqual([{ runId: "sync1" }]);
+  });
+
+  it("GivenACommitThatIsNotOnMain_WhenPublished_ThenItIsRefusedBeforeAnyTokenIsAsked", async () => {
+    // The job the agent ran in names MAIN_SHA: a side branch's workflow must never be pushed.
+    const { root, head, main } = repoWithMainWorkflow();
+    sh(root, "update-ref", "refs/remotes/origin/main", `${main}~1`);
+    const env = { HEAD_SHA: head, MAIN_SHA: main, MERGE_TREE: mergeTree(root, main) };
+    const h = harness(root, env, undefined, { workflows: true });
+    await expect(h.run()).rejects.toThrow("the commit to merge isn't on the default branch");
+    expect(h.grants).toEqual([]);
+    expect(h.pushes).toEqual([]);
+  });
+
+  it("GivenMainMovedOn_WhenAnEarlierMainCommitIsMerged_ThenItIsPushed", async () => {
+    const { root, head, main } = repoWithMainWorkflow();
+    const earlier = sh(root, "rev-parse", `${main}~1`);
+    const env = { HEAD_SHA: head, MAIN_SHA: earlier, MERGE_TREE: mergeTree(root, earlier) };
+    const h = harness(root, env);
+    await h.run();
+    expect(h.pushes).toHaveLength(1);
+  });
+
+  it("GivenAWorkflowThePrChangedAndMainDeleted_WhenPublished_ThenItIsRefused", async () => {
+    const { root, main } = repoWithMainWorkflow();
+    const workflow = ".github/workflows/ci.yml";
+    sh(root, "checkout", "-q", main);
+    write(root, workflow, "on: pull_request\n");
+    sh(root, "commit", "-q", "-am", "pr edits ci");
+    const head = sh(root, "rev-parse", "HEAD");
+    sh(root, "checkout", "-q", main);
+    sh(root, "rm", "-q", workflow);
+    sh(root, "commit", "-q", "-m", "main deletes ci");
+    const deleted = sh(root, "rev-parse", "HEAD");
+    sh(root, "update-ref", "refs/remotes/origin/main", deleted);
+    sh(root, "checkout", "-q", head);
+    const env = { HEAD_SHA: head, MAIN_SHA: deleted, MERGE_TREE: mergeTree(root, deleted) };
+    const h = harness(root, env);
+    await expect(h.run()).rejects.toThrow(`${workflow}: conflicts with the default branch`);
+    expect(h.grants).toEqual([]);
+    expect(h.pushes).toEqual([]);
   });
 
   it("GivenConflictMarkersLeft_WhenPublished_ThenItIsRefusedAndNothingIsPushed", async () => {

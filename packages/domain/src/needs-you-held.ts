@@ -1,5 +1,5 @@
-import type { Ticket } from "@andy/contracts";
-import { PROTECTED_PATH } from "./failure-cause";
+import type { RunFailure, Ticket } from "@andy/contracts";
+import { PROTECTED_PATH, isWorkflowsRefusalFailure } from "./failure-cause";
 import { capWords, checkDor, type DorInput, heldGaps } from "./dor";
 import type { NeedsYouAction, NeedsYouAdvice } from "./needs-you-reason";
 
@@ -83,8 +83,26 @@ export function heldAction(advice: NeedsYouAdvice): NeedsYouAction | null {
 export const refusedPath = (a: NeedsYouAdvice): boolean =>
   PROTECTED_PATH.test(a.failure?.evidence ?? "");
 
+/**
+ * AI-1496: the next step after a push refused for the missing workflows permission. Nobody can
+ * start a fix or an update from main by hand, so those two name what happens instead.
+ */
+export function workflowsAcceptStep(step: string): string {
+  const then =
+    step === "sync"
+      ? "An update from main is then tried again on its own, once a day."
+      : step === "fix"
+        ? "Then finish the fix on the PR."
+        : `Then start the ${step} task again.`;
+  return `Accept the GitHub App's workflows permission on its installation page (the task log has the link). ${then}`;
+}
+
 /** The next step for a rejected result; a protected-path refusal is the ticket's to change. */
-export function rejStep(step: string, failure?: { evidence: string } | null): string {
+export function rejStep(
+  step: string,
+  failure?: Pick<RunFailure, "cause" | "evidence"> | null,
+): string {
+  if (isWorkflowsRefusalFailure(failure)) return workflowsAcceptStep(step);
   return PROTECTED_PATH.test(failure?.evidence ?? "")
     ? `Leave the protected path out of the change, or split it into a ticket Andy builds; starting the ${step} task again repeats the refusal.`
     : `Check the task log, then start the ${step} task again.`;

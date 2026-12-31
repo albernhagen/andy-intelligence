@@ -9,10 +9,10 @@ import type {
   RunStep,
 } from "@andy/contracts";
 import { NEEDS_YOU_REASON_MAX } from "@andy/contracts";
-import { refusedPath, rejStep } from "../needs-you-held";
+import { refusedPath, rejStep, workflowsAcceptStep } from "../needs-you-held";
 import { FRESH_BUILD_ACTION } from "../fresh-build-marks";
 import { REVIEW_CHECKS } from "../gate";
-import { PLATFORM_CAUSES, PROTECTED_PATH } from "../failure-cause";
+import { PLATFORM_CAUSES, PROTECTED_PATH, isWorkflowsRefusalFailure } from "../failure-cause";
 import { PLATFORM_FIX_LABEL, PLATFORM_FIX_STEP } from "./platform";
 import type {
   CauseRules,
@@ -59,7 +59,7 @@ const FAILURE_ADVICE: Record<
   FailureCause,
   {
     headline: (step: string) => string;
-    nextStep: (step: string, failure?: { evidence: string } | null) => string;
+    nextStep: (step: string, failure?: Pick<RunFailure, "cause" | "evidence"> | null) => string;
     /** Words when only the agent's report or its checks point to it, not the executor. */
     hint?: { headline: (step: string) => string; nextStep: (step: string) => string };
   } | null
@@ -151,6 +151,7 @@ const FIX_NEXT_STEP: Record<FailureCause, string> = {
 };
 
 function fixNextStep(failure: RunFailure | null): string {
+  if (isWorkflowsRefusalFailure(failure)) return workflowsAcceptStep("fix");
   return PROTECTED_PATH.test(failure?.evidence ?? "")
     ? "Make the protected-path change on the PR yourself: an agent isn't allowed to."
     : FIX_NEXT_STEP[failure?.cause ?? "unknown"];

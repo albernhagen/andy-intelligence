@@ -30,6 +30,7 @@ import { repoOfPullRequestUrl } from "./pull-request-sweep";
 import {
   MAX_SYNC_RUNS_PER_PR_PER_DAY,
   capNeedsAndy,
+  heldForWorkflowsAccept,
   syncsInLastDay,
   syncsOfPrInLastDay,
 } from "./sync-cap";
@@ -122,6 +123,7 @@ export const MAX_SESSION_LINK_READS_PER_TICK = 40;
  * than its first stop is that one retry. `runs` is newest first. A stop with no time holds.
  * AI-1394 (ADR-0674): a first stop the platform caused (`isPlatformStop`) gets that retry as soon
  * as `platformHealed` (the caller's `platformHealedFor` on it) says the platform works again.
+ * AI-1496: a refusal for the missing workflows permission also holds the PR for 24 hours.
  */
 export function syncsStoppedOn(
   runs: readonly Run[],
@@ -130,6 +132,7 @@ export function syncsStoppedOn(
   now: Date,
   platformHealed = false,
 ): boolean {
+  if (heldForWorkflowsAccept(runs, ofPr, now)) return true;
   const onHead = runs.filter(
     (r) => r.step === "sync" && r.syncRun?.headSha === headSha && ofPr(r.syncRun),
   );
@@ -400,15 +403,17 @@ export class SyncRuns {
       if (pr && noLongerConflicts(pr, contains)) await this.flags.clear(ticket, pr.number);
       const url = run.links.pullRequest ?? "";
       const now = this.now();
-      // ADR-0280: a stopped head's runs are read only when it may be due its one more sync.
-      const stoppedRuns =
-        pr && conflicts && state.stoppedHeadSha === pr.headSha
-          ? await this.runStore.listForTicket(projectId, ticket.id)
-          : null;
+      // The ticket's tasks, read only for a PR that conflicts.
+      const ticketRuns =
+        pr && conflicts ? await this.runStore.listForTicket(projectId, ticket.id) : [];
+      // ADR-0280: a stopped head may be due its one more sync.
+      const stopped = state.stoppedHeadSha === pr?.headSha;
       if (
         !pr ||
         !conflicts ||
-        (stoppedRuns && (await this.stoppedOn(stoppedRuns, ofBuildRun(run.id), pr.headSha)))
+        // AI-1496: refused for the App's permission: nothing is wanted for a day.
+        heldForWorkflowsAccept(ticketRuns, ofBuildRun(run.id), now) ||
+        (stopped && (await this.stoppedOn(ticketRuns, ofBuildRun(run.id), pr.headSha)))
       ) {
         // Closed, no conflict, or stopped on this head: nothing wanted.
         if (state.pendingSince || state.waiting || rotate) {
@@ -416,9 +421,8 @@ export class SyncRuns {
         }
         continue;
       }
-      if (stoppedRuns)
+      if (stopped)
         log("INFO", "sync retries a stopped head", { ticket: ticket.key, pr: pr.number });
-      const ticketRuns = stoppedRuns ?? (await this.runStore.listForTicket(projectId, ticket.id));
       quotaLevel ??= await this.quotaLevel();
       const verdict = maySync(project, {
         globalActive: (await this.runs.activeCounts(projectId)).global,
