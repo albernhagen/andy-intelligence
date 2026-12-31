@@ -22,7 +22,7 @@ describe("deniedTouches (AI-1253)", () => {
     expect(
       deniedTouches([
         ".github/dependabot.yml",
-        "infra/control-plane/main.tf",
+        "template/infra/cloud-run/main.tf",
         "scripts/review-adversarial.mjs",
         ".github/workflows/ci.yml",
         ".github/dependabot.yml",
@@ -31,7 +31,7 @@ describe("deniedTouches (AI-1253)", () => {
       ]),
     ).toEqual([
       ".github/dependabot.yml",
-      "infra/control-plane/main.tf",
+      "template/infra/cloud-run/main.tf",
       ".github/actions/setup/action.yml",
     ]);
   });
@@ -39,6 +39,12 @@ describe("deniedTouches (AI-1253)", () => {
   it("GivenWorkflowsAndALaterGithubSubfolder_WhenChecked_ThenABuildMayEditBoth", () => {
     // AI-1281 (ADR-0643): on purpose; both stay kept paths, so Andy merges them.
     expect(deniedTouches([".github/workflows/ci.yml", ".github/scripts/check.sh"])).toEqual([]);
+  });
+
+  it("GivenTerraformInAnyFolderButTheTemplates_WhenChecked_ThenABuildMayEditIt", () => {
+    // AI-1453 (ADR-0718): on purpose; every one stays a kept path, so Andy merges it.
+    expect(deniedTouches(["infra/control-plane/main.tf", "apps/api/infra/main.tf"])).toEqual([]);
+    expect(deniedTouches(["infra/.terraform-version"])).toEqual(["infra/.terraform-version"]);
   });
 
   it("GivenOwnerMergeAndProtectedFilesABuildMayEdit_WhenChecked_ThenNoneComeBack", () => {

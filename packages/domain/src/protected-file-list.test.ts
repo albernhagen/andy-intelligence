@@ -33,6 +33,7 @@ describe("protectedFileKind", () => {
     ["packages/store/firestore.rules", "access"],
     ["apps/web/src/auth/session.ts", "access"],
     ["infra/main.tf", "infra"],
+    ["apps/api/infra/main.tf", "infra"],
     [".terraform-version", "infra"],
     // AI-1452: an access-like name under infra/ still gets the infrastructure ask.
     ["infra/control-plane/auth.tf", "infra"],
@@ -45,6 +46,7 @@ describe("protectedFileKind", () => {
     ["infra/bin/apply", "infra_script"],
     ["infra/Makefile", "infra_script"],
     ["infra/AGENTS.md", "agent_rules"],
+    ["apps/api/infra/deploy.sh", "infra_script"],
     ["apps/api/src/app.ts", "other"],
   ])("%s is %s", (path, kind) => {
     expect(protectedFileKind(path)).toBe(kind);

@@ -14,7 +14,7 @@ export const BUILD_DENIED_GLOBS: readonly string[] = [
   "**/CODEOWNERS",
   "**/platform/executor/**",
   "**/platform/actions/**",
-  "**/infra/**",
+  "**/template/infra/**",
   "**/.terraform-version",
   "**/.mcp.json",
   "**/.claude/**",

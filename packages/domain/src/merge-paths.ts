@@ -11,7 +11,7 @@
  * PR on them was judged by nobody but Andy. `KEPT_UNLESS_AUTOPILOT_PATHS` holds the rest only when
  * Autopilot is off. CODEOWNERS lists both lists: sync and fix agents may edit neither.
  * PRs that need Andy's hands (Terraform apply, a secret, an external account) and doubt stay
- * procedural; `infra/**` here covers the first.
+ * procedural; the infra line here covers the first.
  */
 export const KEPT_PATHS: readonly string[] = [
   // Who merges. AI-1326: agent rules files in any folder, not just the root.
@@ -31,8 +31,8 @@ export const KEPT_PATHS: readonly string[] = [
   "platform/procedures/adversarial-review*",
   "platform/procedures/security-review*",
   "platform/procedures/threat-model.md",
-  // Needs Andy's hands.
-  "infra/**",
+  // Needs Andy's hands. AI-1453: `infra/` in any folder, since a build may edit it there.
+  "**/infra/**",
   ".terraform-version",
 ];
 
@@ -65,7 +65,7 @@ export const KEPT_UNLESS_AUTOPILOT_PATHS: readonly string[] = [
 export const HIGH_RISK_PATHS: readonly string[] = [
   // CI and infra, deploy and release.
   "**/.github/**",
-  "infra/**",
+  "**/infra/**",
   ".terraform-version",
   "platform/actions/**",
   "platform/baseline/**",

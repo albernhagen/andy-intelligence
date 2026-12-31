@@ -37,9 +37,9 @@ echo "== Install the permission profile as managed settings"
 # One owned folder the repo lacks, as infra/ in a project without Terraform (AI-661), and one
 # owned file it lacks, as CLAUDE.md in MEDI (AI-1405). CODEOWNERS
 # without the infra, .terraform-version and .claude lines, so only the profile's any-depth rules
-# hold them (AI-677). The profile is sync's: build's tools and sandbox plus the CODEOWNERS Edit
+# and the step's build-only denies (AI-1453) hold them (AI-677). The profile is sync's: build's tools and sandbox plus the CODEOWNERS Edit
 # denies, which build alone drops (AI-873, ADR-0413), so the absent owned folder is still denied.
-{ grep -vE '^(/infra/|/\.terraform-version|\*\*/\.claude/)' "$WS/.github/CODEOWNERS"
+{ grep -vE '^(\*\*/infra/|/\.terraform-version|\*\*/\.claude/)' "$WS/.github/CODEOWNERS"
   printf '/sandbox-lab-absent/ @lab\n/sandbox-lab-absent.md @lab\n'; } > "$TEMP/lab-codeowners"
 # Secret files as a checkout might hold them (git-ignored, so never collected): read-denied (AI-677).
 as_runner bash -c "mkdir -p '$WS/infra/sandbox-lab/.terraform' && cd '$WS/infra/sandbox-lab' &&
