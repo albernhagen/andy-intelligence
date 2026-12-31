@@ -27,11 +27,12 @@ import {
 } from "@andy/domain";
 import type { Hono } from "hono";
 import type { AuthEnv } from "../auth";
-import type { RouteModule } from "../services";
+import { PLATFORM_PROJECT_ID, type RouteModule } from "../services";
 import { invokerTokenVerifier, type InvokerTokenVerifier } from "../watchdog";
 import { ConnectedCodeHost } from "./connection";
 import { RunGateSweep } from "./run-gate-sweep";
 import { rolloutRepos } from "./settings-rollout";
+import { openReviewRun } from "./webhook-reviews";
 
 /**
  * Agent token sync (AI-565, ADR-0212). Every 30 minutes Cloud Scheduler calls
@@ -381,6 +382,8 @@ export interface AgentTokenSyncRouteDeps {
   job: Pick<AgentTokenSync, "run">;
   /** AI-1276: the missed secrets check sweep, run beside the sync on the same scheduled call. */
   sweep?: Pick<RunGateSweep, "run">;
+  /** AI-1433: ends and restarts lost reviews of the platform's PRs, on the same call. */
+  reviews?: (() => Promise<unknown>) | null;
   verify: InvokerTokenVerifier;
   now?: () => Date;
 }
@@ -414,9 +417,13 @@ export function registerAgentTokenSync(app: Hono<AuthEnv>, deps: AgentTokenSyncR
       log("ERROR", "secrets check sweep failed", { error: errorText(err) });
       return null;
     });
+    const reviewed = deps.reviews?.().catch((err: unknown) => {
+      log("ERROR", "lost review sweep failed", { error: errorText(err) });
+    });
     try {
       const report = await deps.job.run();
       const runGates = (await swept) ?? null;
+      await reviewed;
       // Counts only: repo names and outcomes are in the log, the token nowhere.
       const wrote = report.results.filter((r) => r.decision.action === "write");
       const written = wrote.filter((r) => r.record?.written).length;
@@ -428,6 +435,7 @@ export function registerAgentTokenSync(app: Hono<AuthEnv>, deps: AgentTokenSyncR
     } catch (err) {
       log("ERROR", "agent token sync failed", { error: errorText(err) });
       await swept;
+      await reviewed;
       return c.json({ error: "agent token copy failed" }, 500);
     } finally {
       running = false;
@@ -442,6 +450,7 @@ export function registerAgentTokenSync(app: Hono<AuthEnv>, deps: AgentTokenSyncR
 export const publicRoutes: RouteModule = (app, s) => {
   const cfg = s.deps.agentTokenSync;
   if (!cfg || !s.connection) return;
+  const reviews = s.reviewDispatches;
   registerAgentTokenSync(app, {
     job: new AgentTokenSync({
       codeHost: new ConnectedCodeHost(s.connection),
@@ -454,8 +463,10 @@ export const publicRoutes: RouteModule = (app, s) => {
     sweep: new RunGateSweep({
       codeHost: new ConnectedCodeHost(s.connection),
       tracker: s.deps.tracker,
+      openReviewRun: openReviewRun(s.reviewDispatches, s.deps.tracker),
       now: s.now,
     }),
+    reviews: reviews ? () => reviews.sweep(PLATFORM_PROJECT_ID) : null,
     verify: cfg.verifyInvokerToken ?? invokerTokenVerifier(cfg.publicUrl, cfg.invokerEmail),
     now: s.now,
   });

@@ -70,6 +70,17 @@ export const DEFAULT_BRANCH_TRIGGERS = ["push", "workflow_dispatch", "schedule"]
 /** Most PRs one secrets check reads; the host lists the PRs whose head is the run's commit. */
 export const MAX_GATED_PRS = 5;
 
+/** AI-1433: the workflow on the default branch that runs a PR's reviews (`ReviewDispatches`). */
+export const REVIEW_DISPATCH_WORKFLOW = "review-dispatch.yml";
+/** The environment that holds the review agents' model token. */
+const REVIEW_ENVIRONMENT = "review";
+
+/**
+ * AI-1433: whether a workflow run is the one started for a review record that is still open.
+ * Throws when it can't be read.
+ */
+export type OpenReviewRun = (repo: string, runId: string) => Promise<boolean>;
+
 export interface RunGateFacts {
   repo: string;
   environment: string;
@@ -79,6 +90,8 @@ export interface RunGateFacts {
   prs: PullRequest[];
   /** Compare of the default branch with the run's commit (`default...headSha`); null when unread. */
   range: CommitRange | null;
+  /** AI-1433: `OpenReviewRun`'s answer for this run; false when it wasn't asked. */
+  openReview?: boolean;
 }
 
 export interface RunGateDecision {
@@ -95,6 +108,24 @@ export function runGateProtected(paths: string[]): string[] {
   return [...new Set(paths.filter((p) => res.some((re) => re.test(p))))];
 }
 
+const isReviewDispatch = (run: WorkflowRun) =>
+  run.path === `.github/workflows/${REVIEW_DISPATCH_WORKFLOW}`;
+
+/**
+ * AI-1433 (ADR-0715): anyone with Actions write, a PR's own run included, can start the review
+ * workflow on the default branch. In `review`, a run of it passes only when this control plane's
+ * App started it for a record that is still open. A run whose workflow isn't known is refused.
+ */
+function judgeReviewRun(facts: RunGateFacts): RunGateDecision | null {
+  if (facts.environment !== REVIEW_ENVIRONMENT) return null;
+  if (!facts.run.path) return refuse("The run's workflow file couldn't be read.");
+  if (!isReviewDispatch(facts.run)) return null;
+  if (!facts.run.startedByControlPlane)
+    return refuse("The control plane didn't start this review run.");
+  if (!facts.openReview) return refuse("The review run matches no open review.");
+  return null;
+}
+
 function judgeDefaultBranchRun(facts: RunGateFacts): RunGateDecision {
   const { run, range } = facts;
   if (run.headBranch !== facts.defaultBranch)
@@ -103,6 +134,8 @@ function judgeDefaultBranchRun(facts: RunGateFacts): RunGateDecision {
     return refuse(`A ${run.trigger} run on the default branch isn't let through.`);
   if (!range || (range.status !== "identical" && range.status !== "behind"))
     return refuse("The run's commit isn't on the default branch.");
+  const refused = judgeReviewRun(facts);
+  if (refused) return refused;
   return { approved: true, reason: "The run uses the default branch's own files." };
 }
 
@@ -176,6 +209,8 @@ export interface RunGateRequest {
 export async function judgeRunGate(
   host: CodeHost,
   request: RunGateRequest,
+  /** AI-1433; absent: no review run started from the default branch passes. */
+  openReviewRun?: OpenReviewRun,
 ): Promise<RunGateDecision> {
   try {
     const [repo, run] = await Promise.all([
@@ -192,7 +227,12 @@ export async function judgeRunGate(
       prs.push(pr);
     }
     const range = await host.listCommitsBetween(repo.fullName, repo.defaultBranch, run.headSha);
+    const openReview =
+      isReviewDispatch(run) && openReviewRun !== undefined
+        ? await openReviewRun(repo.fullName, run.id)
+        : false;
     return decideRunGate({
+      openReview,
       repo: repo.fullName,
       environment: request.environment,
       defaultBranch: repo.defaultBranch,

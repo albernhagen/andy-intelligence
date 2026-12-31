@@ -25,6 +25,7 @@ import type {
   IdeaReviewService,
   SystemReviewSummaryService,
   SystemReviewsPage,
+  ReviewDispatches,
   TaskEvalService,
   TicketService,
   DependencyAlertsReader,
@@ -140,6 +141,8 @@ export interface Services extends Required<ToolServices> {
   autopilotLog: AutopilotLog;
   /** Task evals (AI-700, ADR-0245); null without their store. */
   taskEvals: TaskEvalService | null;
+  /** PR reviews started from the default branch (AI-1433, ADR-0715); null without GitHub or a store. */
+  reviewDispatches: ReviewDispatches | null;
 }
 
 /** A module's routes: registered from its own file and listed once in `public-routes.ts` or `api-routes.ts`. */

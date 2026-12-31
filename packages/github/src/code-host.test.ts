@@ -148,9 +148,21 @@ describe("GitHubCodeHost", () => {
           head_sha: "abc",
           html_url: "https://github.com/albernhagen/andy-intelligence/actions/runs/123",
           created_at: "2026-12-28T10:00:00Z",
+          path: ".github/workflows/agent-run.yml@refs/heads/main",
+          triggering_actor: { login: starter },
         }),
     });
+    let starter = "andy-intelligence[bot]";
     const run = await host(fetch).getWorkflowRun("albernhagen/andy-intelligence", "123");
+    // AI-1433: anyone else's start or re-run isn't the control plane's.
+    expect(run).toMatchObject({
+      startedByControlPlane: true,
+      path: ".github/workflows/agent-run.yml",
+    });
+    for (starter of ["github-actions[bot]", "andy-intelligence", "albernhagen"]) {
+      const other = await host(fetch).getWorkflowRun("albernhagen/andy-intelligence", "123");
+      expect(other?.startedByControlPlane).toBe(false);
+    }
     expect(run).toMatchObject({
       id: "123",
       status: "completed",

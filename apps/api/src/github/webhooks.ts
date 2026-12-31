@@ -96,7 +96,13 @@ export function registerGitHubWebhook(app: Hono<AuthEnv>, deps: WebhookDeps): vo
       const { raw, event, deliveryId } = verified;
       if (event === "ping") return c.json({ result: "pong" }, 200);
       if (event === RUN_GATE_EVENT) {
-        const { status, body } = await answerRunGateDelivery(deps.codeHost, repos, raw, deliveryId);
+        const { status, body } = await answerRunGateDelivery(
+          deps.codeHost,
+          repos,
+          raw,
+          deliveryId,
+          deps.openReviewRun,
+        );
         return c.json(body, status);
       }
       if (!isRecordedEvent(event)) {

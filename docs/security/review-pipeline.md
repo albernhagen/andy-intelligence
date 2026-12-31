@@ -1,6 +1,6 @@
 # Threat model: Review pipeline
 
-How PR review findings reach the control plane (ADR-0097: review findings become config proposals). Risks: [R5](risks/R5.md), [R-AI-627](risks/R-AI-627.md), [R-AI-1046](risks/R-AI-1046.md), [R-AI-1420](risks/R-AI-1420.md), [R-AI-394](risks/R-AI-394.md), [R-AI-406](risks/R-AI-406.md), [R-AI-548](risks/R-AI-548.md), [R-AI-831](risks/R-AI-831.md), [R-AI-970](risks/R-AI-970.md), [R-AI-982](risks/R-AI-982.md), [R-AI-684](risks/R-AI-684.md), [R-AI-972](risks/R-AI-972.md), [R-AI-1240](risks/R-AI-1240.md), [R-AI-1440](risks/R-AI-1440.md). PRs that change this area update this file.
+How PR review findings reach the control plane (ADR-0097: review findings become config proposals). Risks: [R5](risks/R5.md), [R-AI-627](risks/R-AI-627.md), [R-AI-1046](risks/R-AI-1046.md), [R-AI-1420](risks/R-AI-1420.md), [R-AI-394](risks/R-AI-394.md), [R-AI-406](risks/R-AI-406.md), [R-AI-548](risks/R-AI-548.md), [R-AI-831](risks/R-AI-831.md), [R-AI-970](risks/R-AI-970.md), [R-AI-982](risks/R-AI-982.md), [R-AI-684](risks/R-AI-684.md), [R-AI-972](risks/R-AI-972.md), [R-AI-1240](risks/R-AI-1240.md), [R-AI-1440](risks/R-AI-1440.md). Reviews the control plane starts from main (AI-1433): [review-dispatch.md](review-dispatch.md). PRs that change this area update this file.
 
 ## Trust boundaries and entry points
 

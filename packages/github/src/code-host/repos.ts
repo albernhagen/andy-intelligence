@@ -198,6 +198,10 @@ export class ReposHost extends CodeHostBase {
       headRepo: (r.head_repository as { full_name: string } | null)?.full_name ?? null,
       // AI-1299: kept on a re-run, so a re-run of a run from before a PR closed stays before it.
       createdAt: r.created_at,
+      // AI-1433: for a run of another ref the path may end with `@<ref>`; the file is what counts.
+      ...(r.path ? { path: r.path.replace(/@.*$/, "").slice(0, 300) } : {}),
+      // The login that started this attempt, so a re-run by anyone else isn't the App's.
+      startedByControlPlane: r.triggering_actor?.login === `${this.credentials.slug}[bot]`,
     });
   }
 

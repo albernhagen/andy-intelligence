@@ -10,6 +10,7 @@ import { SettingsRollout } from "./settings-rollout";
 import { autoOffer, bounded, bumpCheck } from "./webhook-bounded";
 import type { WebhookDeps } from "./webhook-deps";
 import { leaseDeps } from "./webhook-leases";
+import { reviewsOnPrs } from "./webhook-reviews";
 import { evalRunsOnPrs } from "./webhook-task-evals";
 
 // Split from webhooks.ts (AI-1399): the API's services wired into the receiver's dependencies.
@@ -53,6 +54,7 @@ export function webhookDeps(
     },
     onPullRequestPushed: (...args) => s.syncer.prPushed(...args),
     ...evalRunsOnPrs(s.taskEvals, s.changeRecords),
+    ...reviewsOnPrs(s.reviewDispatches, s.deps.tracker),
     onCheckCompleted: (...args) => s.fixer.checkCompleted(...args),
     onFixSweep: (project) => s.fixer.maybeSweep(project),
     releaseNotes: s.deps.releaseNotes,

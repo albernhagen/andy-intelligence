@@ -9,7 +9,12 @@ import { bounded } from "./webhook-bounded";
 // a closed PR goes to the change records, which record a merged improvement.
 
 /** The PR events that may start a run: opened, reopened, turned ready for review, pushed. */
-const EVAL_RUN_ACTIONS = new Set(["opened", "reopened", "ready_for_review", "synchronize"]);
+export const PR_COMMIT_ACTIONS: ReadonlySet<string> = new Set([
+  "opened",
+  "reopened",
+  "ready_for_review",
+  "synchronize",
+]);
 
 type EvalRunStart = (repo: string, pr: PullRequest) => Promise<string>;
 
@@ -42,7 +47,7 @@ export async function evalRunOnPrUpdate(
   projectId: string,
   step: <T>(name: string, fn: () => Promise<T>) => Promise<T>,
 ): Promise<void> {
-  if (!start || record.kind !== "pull_request" || !EVAL_RUN_ACTIONS.has(record.action)) return;
+  if (!start || record.kind !== "pull_request" || !PR_COMMIT_ACTIONS.has(record.action)) return;
   const pr = record.pullRequest;
   const work = step("task eval run", () => start(record.repo, pr)).then((outcome) => {
     const fields = { component: "github-webhook", deliveryId: record.deliveryId, pr: pr.number };
