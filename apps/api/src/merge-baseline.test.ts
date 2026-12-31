@@ -329,19 +329,139 @@ describe("ReleaseMatcher (AI-1432)", () => {
   });
 
   it("GivenACheckThatHangs_WhenItsDeadlinePasses_ThenItIsNoMatch", async () => {
-    const pr = await openPr();
+    await openPr();
     vi.spyOn(host, "listTree").mockReturnValue(new Promise(() => undefined));
-    const matcher = new ReleaseMatcher(host, configs, () => now, 5);
-    const match = await matcher.check({
-      project: (await tracker.getProject(projectId))!,
-      repo: TARGET,
-      pr: pr.pullRequest,
-      files: pr.files,
-      baseSha: BASE,
-      listed: fakeOpenPrs(host).get(TARGET)!.items[0]!,
-      commits: pr.commits,
+    const m = merger();
+    m.releases = new ReleaseMatcher(host, configs, () => now, 5);
+    await m.judge(projectId, TARGET, 7);
+    expect(body()).toContain("couldn't be read or rendered");
+  });
+
+  it.each(["listTree", "editPullRequestBody"] as const)(
+    "GivenASlow %s_WhenJudged_ThenTheVerdictWaitsThreeSecondsAndTheResultIsWrittenLater",
+    async (call) => {
+      await openPr();
+      const real = host[call].bind(host) as (...args: unknown[]) => Promise<never>;
+      let finish = () => {};
+      const slow = new Promise<void>((resolve) => (finish = resolve));
+      vi.spyOn(host, call).mockImplementation(async (...args: unknown[]) => {
+        await slow;
+        return real(...args);
+      });
+      vi.useFakeTimers();
+      try {
+        let answered = false;
+        const judging = merger()
+          .judge(projectId, TARGET, 7)
+          .then((v) => ((answered = true), v));
+        await vi.advanceTimersByTimeAsync(2_900);
+        expect(answered).toBe(false);
+        await vi.advanceTimersByTimeAsync(200);
+        expect(answered).toBe(true);
+        expect(await judging).not.toBeNull();
+        expect(body()).not.toContain("the release.**");
+        finish();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(body()).toContain(MATCHES);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  describe("on a PR that merges on its own", () => {
+    const required = ["ci", "adversarial-review", "security-review"].map((name) => ({
+      name,
+      sourceId: "15368",
+    }));
+    const [ci, ...reviews] = required.map(
+      (r) => ({ ...r, status: "completed", conclusion: "success" }) as const,
+    );
+
+    /** The update PR with only a doc and the record out of date, its required checks green. */
+    async function openOwnMergePr() {
+      await openPr();
+      for (const [path, text] of head) base.set(path, text);
+      base.set(DOC, "old\n");
+      base.set(RECORD, base.get(RECORD)!.replace(VERSION, "d".repeat(40)));
+      host.baselineProposals.length = 0;
+      const pr = await openPr();
+      host.requiredChecks = required;
+      pr.checks.items = [ci!, ...reviews];
+      return pr;
+    }
+    const project = async () => (await tracker.getProject(projectId))!;
+
+    it("GivenItsLastCheckPassed_WhenOffered_ThenItsDescriptionIsWrittenOnlyAfterTheMerge", async () => {
+      await openOwnMergePr();
+      const merge = vi.spyOn(host, "mergePullRequest");
+      const edit = vi.spyOn(host, "editPullRequestBody");
+      expect(await merger().autoOffer(await project(), TARGET, 7)).toBe("merged");
+      expect(edit).toHaveBeenCalledTimes(1);
+      expect(merge.mock.invocationCallOrder[0]).toBeLessThan(edit.mock.invocationCallOrder[0]!);
+      expect(body()).toContain(`${MATCHES} At commit \`aaaaaaa\`, all 2 changed files`);
     });
-    expect(match.matches).toBe(false);
+
+    it("GivenAReleaseCheckThatHangs_WhenOffered_ThenTheMergeDoesNotWaitForIt", async () => {
+      await openOwnMergePr();
+      vi.spyOn(host, "listTree").mockReturnValue(new Promise(() => undefined));
+      const m = merger();
+      m.releases = new ReleaseMatcher(host, configs, () => now, 50);
+      const merge = vi.spyOn(host, "mergePullRequest").mockImplementation(async () => {
+        expect(body()).not.toContain("the release.**");
+        return "f".repeat(40);
+      });
+      expect(await m.autoOffer(await project(), TARGET, 7)).toBe("merged");
+      expect(merge).toHaveBeenCalledTimes(1);
+      expect(body()).toContain(NO_MATCH);
+    });
+
+    it("GivenARequiredCheckStillRunning_WhenJudged_ThenNothingIsWrittenUntilItFails", async () => {
+      const pr = await openOwnMergePr();
+      const m = merger();
+      pr.checks.items = [...reviews, { ...ci!, status: "in_progress", conclusion: null }];
+      expect(await m.judge(projectId, TARGET, 7)).toMatchObject({
+        gateReasons: ["checks_pending"],
+      });
+      expect(body()).not.toContain("the release.**");
+      pr.checks.items = [...reviews, { ...ci!, conclusion: "failure" }];
+      await m.judge(projectId, TARGET, 7);
+      expect(body()).toContain(MATCHES);
+    });
+
+    it("GivenAModeThatLeavesItToAndy_WhenJudgedClean_ThenItIsWritten", async () => {
+      await openOwnMergePr();
+      await tracker.updateProject(projectId, { mergeMode: "low-risk" });
+      expect(await merger().judge(projectId, TARGET, 7)).toMatchObject({
+        verdict: "merge",
+        reasons: [],
+        gateReasons: [],
+      });
+      expect(body()).toContain(MATCHES);
+    });
+
+    it("GivenASlowCheckOfAPrThatBecameClean_WhenItFinishes_ThenNothingIsWrittenBeforeTheMerge", async () => {
+      const pr = await openOwnMergePr();
+      const matcher = new ReleaseMatcher(host, configs, () => now);
+      const at = {
+        project: await project(),
+        repo: TARGET,
+        pr: pr.pullRequest,
+        files: pr.files,
+        baseSha: BASE,
+        listed: fakeOpenPrs(host).get(TARGET)!.items[0]!,
+        commits: pr.commits,
+      };
+      matcher.start(at);
+      const waiting = matcher.say(TARGET, pr.pullRequest, false);
+      // Judged again before the first check finished: the queue may merge it now.
+      matcher.start(at);
+      await matcher.say(TARGET, pr.pullRequest, true);
+      await waiting;
+      expect(body()).not.toContain("the release.**");
+      await matcher.say(TARGET, pr.pullRequest, false);
+      expect(body()).toContain(MATCHES);
+    });
   });
 });
 

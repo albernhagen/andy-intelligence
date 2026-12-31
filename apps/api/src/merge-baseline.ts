@@ -5,6 +5,7 @@ import type {
   ChangedFile,
   CodeHost,
   Listing,
+  MergeMode,
   OpenPullRequest,
   Project,
   PullRequest,
@@ -27,6 +28,8 @@ import { RECORD_PATH } from "../../../platform/baseline/plan.mjs";
 import { BaselineRenderer, planUpdate } from "./github/baseline-render";
 import { parseRecord, updateFiles } from "./github/baseline-update";
 import { BASELINE_REF, BASELINE_SOURCE } from "./github/registration";
+import { bounded } from "./github/webhook-bounded";
+import { autoMerges } from "./merge-unowned";
 
 /** A PR as the merge check read it. */
 export interface BaselinePrFacts {
@@ -45,8 +48,8 @@ export interface BaselinePrFacts {
  * an update branch: one open PR page, the PR's commits, three CODEOWNERS paths. Kept out of
  * `merge.ts` for its size (max-lines).
  *
- * AI-1432: `matcher` also checks an update PR the App opened against the release and writes the
- * result on the PR. That result is never read here, so it can't change what this returns.
+ * AI-1432: `matcher` also starts checking an update PR the App opened against the release. Nothing
+ * here waits for that or reads its result, so it can't change what this returns.
  */
 export async function baselineHold(
   host: CodeHost,
@@ -60,7 +63,7 @@ export async function baselineHold(
     host.listPullRequestCommits(repo, pr.number),
   ]);
   const listed = appUpdatePr(pr, open);
-  if (listed) await matcher?.check({ ...at, listed, commits });
+  if (listed) matcher?.start({ ...at, listed, commits });
   if (!isAppBaselineUpdate(pr, open, commits)) return null;
   const codeowners = await Promise.all(
     CODEOWNERS_PATHS.map((p) => host.readFile(repo, p, pr.baseRef)),
@@ -69,12 +72,42 @@ export async function baselineHold(
   return baselineOwnerFiles(files.items, globs, project.autopilot);
 }
 
+/** Queue states a PR can leave for a merge within seconds, with no new push and no one's say. */
+const MERGES_NEXT = new Set(["merge", "behind", "held", "pending"]);
+
+/** Who asked for a merge: Andy's click, another caller, or null when no one did. */
+export type Asker = "owner" | "caller" | null;
+
+/**
+ * AI-1432: whether the merge queue may merge a PR judged `state` before a required check started
+ * now would finish: the queue takes it by its mode, or because someone asked.
+ */
+export function mayMergeNext(at: {
+  state: string;
+  by: Asker;
+  mode: MergeMode | null;
+  owned: boolean;
+}): boolean {
+  return MERGES_NEXT.has(at.state) && (at.by !== null || autoMerges(at.mode, at.owned));
+}
+
 /** After a check that couldn't finish, the same PR isn't read again for this long (ADR-0191). */
 export const MATCH_RETRY_MS = 10 * 60_000;
-/** A check past this is no match: the merge check never waits longer for it. */
+/** A check past this is no match. The merge check itself waits far less (`bounded`). */
 export const MATCH_DEADLINE_MS = 15_000;
 /** Results kept per instance; the oldest goes first. */
 const MATCH_CACHE_MAX = 200;
+
+const prKey = (repo: string, pr: { number: number }) => `${repo.toLowerCase()}#${pr.number}`;
+
+/** Sets the newest entry and drops the oldest past `MATCH_CACHE_MAX`. */
+function keep<T>(map: Map<string, T>, key: string, value: T): void {
+  map.delete(key);
+  map.set(key, value);
+  if (map.size <= MATCH_CACHE_MAX) return;
+  const oldest = map.keys().next().value;
+  if (oldest !== undefined) map.delete(oldest);
+}
 
 /** Fixed text, so a repeated failure doesn't rewrite the description; the error is in the log. */
 const UNREADABLE = "a file or fact the check needs couldn't be read or rendered";
@@ -83,6 +116,20 @@ type MatchInput = BaselinePrFacts & {
   listed: OpenPullRequest;
   commits: Listing<PullRequestCommit>;
 };
+
+/** One check: its result, until when it holds, and whether the PR's description got it. */
+interface Check {
+  result: Promise<ReleaseMatch>;
+  until: number;
+  said: boolean;
+}
+
+/** The latest judgement of a PR: its check, and whether the PR may merge any moment. */
+interface Judged {
+  input: MatchInput;
+  check: Promise<Check>;
+  mayMerge: boolean;
+}
 
 function log(severity: "INFO" | "WARNING", message: string, fields: object) {
   console.log(JSON.stringify({ severity, message, component: "release-match", ...fields }));
@@ -115,13 +162,18 @@ function recordedVersion(text: string | null, openedAt: string) {
  * branch's tip, with the project's stored settings; every changed file is compared by git blob
  * SHA at the head. Evidence only. Anything unread or unexpected is no match, and it never throws.
  *
+ * An edited description re-runs the required `release-note` check, so it is never written while
+ * the queue may merge the PR: `start` begins the check during the judgement, and `say` writes the
+ * result once the PR is known to wait for something else, or has merged.
+ *
  * Reads per check: at most 100 source files (once per version, `BaselineRenderer`), 60 files of
  * the repo and about seven more. A finished check is kept for its head, base tip and settings; one
  * that couldn't finish is tried again after `MATCH_RETRY_MS`.
  */
 export class ReleaseMatcher {
   private readonly renderer: BaselineRenderer;
-  private readonly checks = new Map<string, { result: Promise<ReleaseMatch>; until: number }>();
+  private readonly checks = new Map<string, Check>();
+  private readonly judged = new Map<string, Judged>();
 
   constructor(
     private readonly host: CodeHost,
@@ -133,12 +185,50 @@ export class ReleaseMatcher {
     this.renderer = new BaselineRenderer(() => this.host);
   }
 
-  /** The PR's match, checked and written once per head, base tip and settings. Never throws. */
-  async check(input: MatchInput): Promise<ReleaseMatch> {
+  /** Starts the PR's check, once per head, base tip and settings. Writes nothing until `say`. */
+  start(input: MatchInput): void {
+    const check = this.checkOf(input);
+    keep(this.judged, prKey(input.repo, input.pr), { input, check, mayMerge: true });
+  }
+
+  /**
+   * Writes the started check's result on the PR, unless the PR `mayMerge` any moment. Waits as
+   * long as a webhook delivery can (`bounded`, 3 s); a slower check writes when it finishes,
+   * unless a later judgement started by then. Never throws.
+   */
+  async say(repo: string, pr: PullRequest, mayMerge: boolean): Promise<void> {
+    const judged = this.judged.get(prKey(repo, pr));
+    if (!judged || judged.input.pr.headSha !== pr.headSha) return;
+    judged.mayMerge = mayMerge;
+    if (!mayMerge) await bounded("release check", this.write(judged), judged.input.project.id);
+  }
+
+  private async write(judged: Judged): Promise<void> {
+    const { repo, pr, project } = judged.input;
+    const check = await judged.check;
+    const match = await check.result;
+    const latest = this.judged.get(prKey(repo, pr)) === judged;
+    if (!latest || judged.mayMerge || check.said) return;
+    check.said = true;
+    try {
+      const note = releaseMatchNote(match, pr.headSha);
+      await this.host.editPullRequestBody(repo, pr.number, (b) => withReleaseMatchNote(b, note));
+    } catch (err) {
+      this.retryLater(check);
+      const fields = { projectId: project.id, repo, pr: pr.number, headSha: pr.headSha };
+      log("WARNING", "release check not written on the PR", { ...fields, error: errorText(err) });
+    }
+  }
+
+  private retryLater(check: Check): void {
+    check.until = this.now().getTime() + MATCH_RETRY_MS;
+  }
+
+  private async checkOf(input: MatchInput): Promise<Check> {
     const { project, repo, pr, baseSha } = input;
     const config = await this.configOf(project.id);
     const key = [
-      `${repo.toLowerCase()}#${pr.number}`,
+      prKey(repo, pr),
       pr.headSha,
       baseSha,
       project.deployKind,
@@ -146,17 +236,12 @@ export class ReleaseMatcher {
       config === undefined ? "unreadable" : config?.updatedAt,
     ].join(":");
     const hit = this.checks.get(key);
-    if (hit && this.now().getTime() < hit.until) return hit.result;
-    const entry = { result: Promise.resolve(noReleaseMatch(UNREADABLE)), until: Infinity };
-    const retryLater = () => (entry.until = this.now().getTime() + MATCH_RETRY_MS);
-    entry.result = this.run(input, config, retryLater);
-    this.checks.delete(key);
-    this.checks.set(key, entry);
-    if (this.checks.size > MATCH_CACHE_MAX) {
-      const oldest = this.checks.keys().next().value;
-      if (oldest !== undefined) this.checks.delete(oldest);
-    }
-    return entry.result;
+    if (hit && this.now().getTime() < hit.until) return hit;
+    const result = Promise.resolve(noReleaseMatch(UNREADABLE));
+    const check: Check = { result, until: Infinity, said: false };
+    check.result = this.run(input, config, () => this.retryLater(check));
+    keep(this.checks, key, check);
+    return check;
   }
 
   /** The project's settings; undefined when they couldn't be read. */
@@ -186,13 +271,6 @@ export class ReleaseMatcher {
       log("WARNING", "release check stopped", { ...fields, error: errorText(err) });
     }
     log("INFO", "release check", { ...fields, ...match });
-    try {
-      const note = releaseMatchNote(match, pr.headSha);
-      await this.host.editPullRequestBody(repo, pr.number, (b) => withReleaseMatchNote(b, note));
-    } catch (err) {
-      retryLater();
-      log("WARNING", "release check not written on the PR", { ...fields, error: errorText(err) });
-    }
     return match;
   }
 

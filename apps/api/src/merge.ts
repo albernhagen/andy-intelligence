@@ -33,7 +33,7 @@ import {
   queueTicketFacts,
 } from "@andy/domain";
 import { FixedWindowLimiter } from "./mcp/rate-limit";
-import { baselineHold, type ReleaseMatcher } from "./merge-baseline";
+import { baselineHold, mayMergeNext, type Asker, type ReleaseMatcher } from "./merge-baseline";
 import { deferralOf } from "./merge-deferral";
 import type { MergePrResult } from "./merge-result";
 import { judgedTicketOf, mergeRecord, modeOf, recordedTicketOf } from "./merge-record";
@@ -297,7 +297,7 @@ export class PullRequestMerger {
       );
     }
     const approvedDiff = ownerApproval ? await this.approvedDiffOf(repo, pr) : null;
-    const judged = await this.evaluate(project, repo, pr, ownerApproval);
+    const judged = await this.evaluate(project, repo, pr, ownerApproval ? "owner" : "caller");
     const base = {
       projectId: project.id,
       repo,
@@ -441,8 +441,11 @@ export class PullRequestMerger {
     return digest;
   }
 
-  /** The verdict for the PR's head, judged on the default branch's current tip. */
-  private async evaluate(project: Project, repo: string, pr: PullRequest, ownerApproval = false) {
+  /**
+   * The verdict for the PR's head, judged on the default branch's current tip. `by`: who asked for
+   * the merge, whose clean PR the queue takes whatever the mode merges on its own; null: no one.
+   */
+  private async evaluate(project: Project, repo: string, pr: PullRequest, by: Asker = null) {
     const host = this.host!;
     const { named, ticket } = await judgedTicketOf(this.tracker, project, pr);
     const [files, required, checks, baseSha, deferral] = await Promise.all([
@@ -495,12 +498,15 @@ export class PullRequestMerger {
         ...(await mainFactsFor(host, repo, pr, baseSha, { required, checks }, "merge-pr")),
       },
       mode,
-      { ownerApproval },
+      { ownerApproval: by === "owner" },
     );
     const verdict = baseline
-      ? withOwnerFiles(judgedVerdict, baseline, ownerApproval)
+      ? withOwnerFiles(judgedVerdict, baseline, by === "owner")
       : judgedVerdict;
     const allGateReasons = [...gateReasons, ...fork];
+    const state = queueStateOf(verdict, allGateReasons);
+    // AI-1432: an edited description re-runs a required check, so not while the queue may merge it.
+    await this.releases?.say(repo, pr, mayMergeNext({ state, by, mode, owned: owner !== null }));
     const result: MergePrResult = {
       repo,
       number: pr.number,
@@ -523,7 +529,7 @@ export class PullRequestMerger {
       result,
       verdict,
       baseSha,
-      state: queueStateOf(verdict, allGateReasons),
+      state,
       ticket: subject,
       baseline: baseline !== null,
       owned: owner !== null,
@@ -549,7 +555,7 @@ export class PullRequestMerger {
       }
       ownerApproval = true;
     }
-    const judged = await this.evaluate(project, repo, pr, ownerApproval);
+    const judged = await this.evaluate(project, repo, pr, ownerApproval ? "owner" : "caller");
     // ADR-0223: an automatic entry stands only while its mode still merges it on its own.
     if (isAuto(entry) && !autoMerges(judged.result.mode, judged.owned)) {
       return { state: "ineligible", headSha: pr.headSha, reasons: [NOT_ALL_CLEAN] };
@@ -628,6 +634,7 @@ export class PullRequestMerger {
       const mergeSha = await this.host!.mergePullRequest(repo, pr.number, headSha);
       log("INFO", "merge_pr merged", { ...base, mode, mergeSha });
       await this.record(ticket, actor, mergeRecord(pr, mode, actor, entry.approval === "owner"));
+      await this.releases?.say(repo, pr, false); // AI-1432: merged, so a re-run check holds nothing.
       return { merged: true, sha: mergeSha };
     } catch (err) {
       // `record` never throws, so only a refused merge lands here: it spends no daily-cap slot.
