@@ -60,8 +60,9 @@ async function mustRead(read: Read, subpath: string, what: string): Promise<unkn
 
 /**
  * The repo's own workflow files on `ref`, read once for every question asked of them. The every-repo
- * platform files are left out: none names a Terraform environment or deploys. `files`: the
- * folder's names, when already listed.
+ * platform files are left out by name, to save the calls: ours name no Terraform environment and don't
+ * deploy. A repo's own file under such a name is missed; the Deploy environments step says so.
+ * `files`: the folder's names, when already listed.
  */
 export async function readWorkflows(
   host: Pick<CodeHost, "listFiles" | "readFile">,

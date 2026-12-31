@@ -10,7 +10,7 @@ import {
   TERRAFORM_ENVIRONMENTS,
   type Onboarding,
 } from "@andy/contracts";
-import { BASELINE_FILES, BASELINE_SOURCE_PATHS } from "@andy/domain";
+import { BASELINE_FILES, BASELINE_SOURCE_PATHS, ProjectService } from "@andy/domain";
 import { describe, expect, it, vi } from "vitest";
 import { createdApp, githubApp, PUBLIC_URL, REPO } from "./github/test-app";
 import { ClientMetadataResolver } from "./mcp/client-metadata";
@@ -168,11 +168,28 @@ jobs:
     expect(t.status(again.body, "deploy_env")).toBe("done");
   });
 
+  it("GivenTheNoticeMarkedDone_WhenTheDeployKindBecomesCloudRun_ThenTheGuidedDeployIsNotYetDone", async () => {
+    const t = await setup();
+    t.host.files.set(DEPLOY, SHIPS);
+    await t.mark("deploy_env");
+    const project = (await t.tracker.listProjects()).find((p) => p.key === "WID")!;
+    const by = { actor: "user:andy", email: "andy@example.com" };
+
+    await new ProjectService(t.tracker, t.host).update(project.id, { deployKind: "cloud-run" }, by);
+
+    const step = deployStep((await t.read()).body);
+    expect(step).toMatchObject({ status: "not_yet", marked: null });
+    expect(step.commands).toHaveLength(1);
+  });
+
   it("GivenNoWorkflowThatDeploys_WhenRead_ThenTheStepIsDone", async () => {
     const t = await setup();
     t.host.files.set(".github/workflows/test.yml", "name: Test\non: push\njobs: {}\n");
 
-    expect(deployStep((await t.read()).body)).toMatchObject({ status: "done", owner: "system" });
+    const step = deployStep((await t.read()).body);
+    expect(step).toMatchObject({ status: "done", owner: "system" });
+    // Files under a platform file's name aren't read, so the step doesn't speak for them.
+    expect(step.instruction).toContain("such as ci.yml or e2e.yml, isn't read");
   });
 
   it("GivenAWorkflowThatCantBeRead_WhenRead_ThenTheStepCantTell", async () => {

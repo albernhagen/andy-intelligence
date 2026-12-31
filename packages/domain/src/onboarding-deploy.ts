@@ -37,15 +37,22 @@ function covers(patterns: unknown, branch: string): boolean {
   return last !== undefined && !last.startsWith("!");
 }
 
+/** Whether a trigger's branch filters let `branch` through; without any, every branch does. */
+function coversBranch(trigger: Data, branch: string): boolean {
+  if (trigger.branches != null) return covers(trigger.branches, branch);
+  const ignored = trigger["branches-ignore"];
+  return ignored == null || !covers(ignored, branch);
+}
+
 /** Whether a workflow's `on` starts it on a push to `branch`. */
 function runsOnPush(on: unknown, branch: string): boolean {
   if (!isMap(on)) return list(on).includes("push");
   if (!Object.hasOwn(on, "push")) return false;
   const push = isMap(on.push) ? on.push : {};
-  if (push.branches != null) return covers(push.branches, branch);
-  if (push["branches-ignore"] != null) return !covers(push["branches-ignore"], branch);
   // With only tag filters, a push to a branch starts nothing.
-  return push.tags == null && push["tags-ignore"] == null;
+  const tagsOnly = push.tags != null || push["tags-ignore"] != null;
+  const anyBranch = push.branches == null && push["branches-ignore"] == null;
+  return !(tagsOnly && anyBranch) && coversBranch(push, branch);
 }
 
 /** A step's action, or a job's reusable workflow, without its owner and version. */
@@ -58,38 +65,141 @@ const ships = (step: Data) =>
   (/deploy/i.test(actionOf(step)) && !/terraform/i.test(actionOf(step))) ||
   /\bgcloud[\s\\]+run[\s\\]+deploy\b/.test(scriptOf(step));
 
-const usesTerraform = (step: Data) => /terraform|tofu/i.test(actionOf(step) + scriptOf(step));
+/** What a script's text holds that must not split it: `${{ }}`, an escape, a string, a comment. */
+const QUOTED = /\$\{\{[^{}]*\}\}|\\[\s\S]|'[^']*'|"(?:[^"\\]|\\[\s\S])*"|(?<=\s)#.*/g;
+const SEPARATOR = /\n|&&|\|\|?|;|(?<![<>])&(?!>)|\$\((?!\()|`/;
+/** Shell words and variables before a command: `if ! TF_LOG=info terraform plan`. */
+const LEAD =
+  /^(?:(?:if|then|else|elif|while|until|do|time|!|[({])(?=\s|$)|\(|[A-Za-z_]\w*=\S*|\s)+/;
 
-/** Checks out, signs in, installs a tool or prints: work any workflow does around its real job. */
+/**
+ * A script's commands, one by one. Strings are blanked, but a command inside one (`"$(…)"`) is
+ * kept. Not a full shell reader: what it misreads counts as a command of its own, so the step
+ * is noticed rather than missed.
+ */
+const commandsOf = (step: Data) =>
+  scriptOf(step)
+    .replace(QUOTED, (text) => {
+      if (text === "\\\n" || text.startsWith("#")) return " ";
+      const inner = text.startsWith('"') ? text.search(/\$\((?!\()|`/) : -1;
+      return inner < 0 ? "_" : `_${text.slice(inner, -1)}`;
+    })
+    .split(SEPARATOR)
+    .map((command) => command.replace(LEAD, "").trim())
+    .filter((command) => command !== "");
+
+const isTerraform = (command: string) => /^(?:terraform|tofu)(?=\s|\)|$)/.test(command);
+/** Prints, moves around or tests something: ships nothing itself. */
+const isHarmless = (command: string) =>
+  /^(?:(?:echo|printf|set|cd|export|mkdir|cat|tee|grep|jq|test|true|exit|for|done|fi|\[\[?)(?=[\s)]|$)|[)}])/.test(
+    command,
+  );
+
+/** Checks out, signs in or installs a tool: work any workflow does around its real job. */
 const prepares = (step: Data) =>
   /^actions\//.test(str(step.uses)) ||
-  /(^|\/)(auth|login|setup|configure)[\w-]*$/.test(actionOf(step)) ||
-  (step.uses === undefined &&
-    scriptOf(step)
-      .split("\n")
-      .every((line) => /^\s*((echo|printf|set|cd)\b.*)?$/.test(line)));
+  /(^|\/)(auth|login|setup|configure)[\w-]*$/.test(actionOf(step));
 
-/** Plans or applies Terraform and does nothing else, whatever its name says. */
-const onlyTerraform = (steps: Data[]) =>
-  steps.some(usesTerraform) && steps.every((s) => usesTerraform(s) || prepares(s));
+/** Whether a step runs Terraform, and whether it does any other real work. */
+function workOf(step: Data): { terraform: boolean; other: boolean } {
+  if (step.uses !== undefined) {
+    const terraform = /terraform|tofu/i.test(actionOf(step));
+    return { terraform, other: !terraform && !prepares(step) };
+  }
+  const commands = commandsOf(step);
+  return {
+    terraform: commands.some(isTerraform),
+    other: commands.some((c) => !isTerraform(c) && !isHarmless(c)),
+  };
+}
 
 const NAMED_DEPLOY = /(?<![a-z0-9])deploy(?![a-z0-9])/i;
+const FOLDER = ".github/workflows/";
 
-/** Whether a workflow deploys on push to `branch`. Throws when its text isn't YAML. */
-function deploys(parseYaml: ParseYaml, name: string, text: string, branch: string): boolean {
-  // Most files name neither: a broken one that can't deploy raises no doubt.
-  if (!text.includes("push") || !/deploy/i.test(name + text)) return false;
+/** What one workflow file says, as far as deploying goes. */
+interface Workflow {
+  file: string;
+  /** What another workflow's `workflow_run` calls it: its name, else its path. */
+  title: string;
+  onPush: boolean;
+  /** The workflows it runs after (`workflow_run`), when that covers the default branch. */
+  follows: string[];
+  /** The repo's workflow files its jobs call. */
+  calls: string[];
+  named: boolean;
+  ships: boolean;
+  terraform: boolean;
+  other: boolean;
+}
+
+/** Reads one file; null when it isn't a workflow. Throws when its text isn't YAML. */
+function readWorkflow(
+  parseYaml: ParseYaml,
+  { name, text }: { name: string; text: string },
+  branch: string,
+  files: ReadonlySet<string>,
+): Workflow | null {
   const root = parseYaml(text);
-  if (!isMap(root) || !runsOnPush(root.on, branch)) return false;
-  const jobs = Object.values(isMap(root.jobs) ? root.jobs : {}).filter(isMap);
-  const steps = jobs.flatMap((job) => [job, ...list(job.steps).filter(isMap)]);
-  const named = NAMED_DEPLOY.test(name) || NAMED_DEPLOY.test(str(root.name));
-  return steps.some(ships) || (named && !onlyTerraform(steps));
+  if (!isMap(root)) return null;
+  const after = isMap(root.on) && isMap(root.on.workflow_run) ? root.on.workflow_run : null;
+  const calls: string[] = [];
+  const steps: Data[] = [];
+  for (const job of Object.values(isMap(root.jobs) ? root.jobs : {}).filter(isMap)) {
+    const called = str(job.uses).replace(/^\.\//, "").replace(FOLDER, "");
+    // A called file that wasn't read is judged by its name, as an action is.
+    if (str(job.uses).startsWith(`./${FOLDER}`) && files.has(called)) calls.push(called);
+    else steps.push(job, ...list(job.steps).filter(isMap));
+  }
+  const work = steps.map(workOf);
+  return {
+    file: name,
+    title: str(root.name) || FOLDER + name,
+    onPush: runsOnPush(root.on, branch),
+    follows: after && coversBranch(after, branch) ? list(after.workflows).map(String) : [],
+    calls,
+    named: NAMED_DEPLOY.test(name) || NAMED_DEPLOY.test(str(root.name)),
+    ships: steps.some(ships),
+    terraform: work.some((w) => w.terraform),
+    other: work.some((w) => w.other),
+  };
 }
 
 /**
- * The names of the workflows that deploy on push to `branch`. Unknown when none is found but one
- * couldn't be read: that one may deploy.
+ * The workflows a push starts: directly, or after another one (`workflow_run`). One that follows a
+ * workflow we didn't read (the platform's own `ci.yml`, say) counts: most of those run on push.
+ */
+function startedByPush(workflows: readonly Workflow[]): Set<Workflow> {
+  const read = new Set(workflows.map((w) => w.title));
+  const started = new Set(workflows.filter((w) => w.onPush));
+  const titles = new Set([...started].map((w) => w.title));
+  for (let before = -1; before !== started.size;) {
+    before = started.size;
+    for (const w of workflows) {
+      if (!w.follows.some((title) => titles.has(title) || !read.has(title))) continue;
+      started.add(w);
+      titles.add(w.title);
+    }
+  }
+  return started;
+}
+
+/** A workflow and every one it calls, directly or not. */
+function withCalled(start: Workflow, byFile: ReadonlyMap<string, Workflow>): Workflow[] {
+  const all = new Set([start]);
+  // A set visits what is added while it is walked.
+  for (const w of all) {
+    for (const file of w.calls) {
+      const called = byFile.get(file);
+      if (called) all.add(called);
+    }
+  }
+  return [...all];
+}
+
+/**
+ * The names of the workflows that deploy on push to `branch`; one that calls a deploy workflow is
+ * named itself, since the push starts it. Unknown when none is found but one couldn't be read:
+ * that one may deploy.
  * @public Used by apps/api through `exports.gen.ts`, which knip doesn't follow.
  */
 export function deployWorkflows(
@@ -97,16 +207,31 @@ export function deployWorkflows(
   files: readonly WorkflowFile[],
   branch: string,
 ): Fact<string[]> {
-  const found: string[] = [];
   const unread: string[] = [];
+  const workflows: Workflow[] = [];
+  const readable = new Set(files.filter((f) => f.text !== null).map((f) => f.name));
   for (const { name, text } of files) {
     try {
+      const workflow =
+        text === null ? null : readWorkflow(parseYaml, { name, text }, branch, readable);
       if (text === null) unread.push(name);
-      else if (deploys(parseYaml, name, text, branch)) found.push(name);
+      else if (workflow) workflows.push(workflow);
     } catch {
-      unread.push(name);
+      // Most files don't name a deploy: a broken one that can't deploy raises no doubt.
+      if (/deploy/i.test(name + text) && /push|workflow_(run|call)/.test(text ?? "")) {
+        unread.push(name);
+      }
     }
   }
+  const byFile = new Map(workflows.map((w) => [w.file, w]));
+  /** Plans or applies Terraform and does nothing else, whatever its name says. */
+  const onlyTerraform = (all: Workflow[]) =>
+    all.some((w) => w.terraform) && !all.some((w) => w.other);
+  const deploys = (w: Workflow) => w.ships || (w.named && !onlyTerraform(withCalled(w, byFile)));
+  const started = startedByPush(workflows);
+  const found = workflows
+    .filter((w) => started.has(w) && withCalled(w, byFile).some(deploys))
+    .map((w) => w.file);
   return found.length === 0 && unread.length > 0
     ? { kind: "unknown", error: `couldn't read ${firstNames(unread)}` }
     : { kind: "read", value: found };
@@ -114,7 +239,7 @@ export function deployWorkflows(
 
 type Spec = Omit<OnboardingStep, "status" | "marked" | "label" | "owner">;
 
-/** The step while the deploy kind is `none`: done only when no workflow deploys either. */
+/** The step while the deploy kind is `none`: done only when no workflow read here deploys. */
 function noKindStep(input: Parameters<typeof deployEnvStep>[0]): Spec {
   const { workflows, why, branch, marked, github } = input;
   const step = { key: "deploy_env" as const, commands: [], link: null };
@@ -132,7 +257,7 @@ function noKindStep(input: Parameters<typeof deployEnvStep>[0]): Spec {
   if (first === undefined) {
     return {
       ...step,
-      instruction: `Nothing to apply: the deploy kind is none, and no workflow deploys on push to ${branch}.`,
+      instruction: `Nothing to apply: the deploy kind is none, and none of the repo's own workflows deploys on push to ${branch}. A file with a platform file's name, such as ci.yml or e2e.yml, isn't read, so a deploy in one doesn't show here.`,
       how: "live",
       checks: [{ label: "Deploy kind none", status: "done", detail: null }],
     };

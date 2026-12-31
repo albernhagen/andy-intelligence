@@ -69,6 +69,21 @@ describe("deployWorkflows: what a workflow does", () => {
       "CD",
       "- run: tofu apply\n      - uses: a/push-image@v1",
     ],
+    ...[
+      "cd web && firebase deploy",
+      "set -e; ./ship.sh",
+      'echo "$MANIFEST" | kubectl apply -f -',
+      "|\n          terraform apply -auto-approve\n          ./ship.sh",
+      'terraform apply && echo "$(./ship.sh)"',
+      "terraform apply & ./ship.sh",
+      "(cd web; ./ship.sh)",
+      "if true; then URL=x ./ship.sh; fi",
+    ].map((run) => [
+      `Terraform and \`${run}\``,
+      "deploy.yml",
+      "CD",
+      `- run: terraform init\n      - run: ${run.startsWith("|") ? run : `|\n          ${run}`}`,
+    ]),
   ])("GivenADeployBy%s_WhenDecided_ThenItCounts", (_, file, name, steps) => {
     expect(deploys(file, workflow("push", steps, name))).toBe(true);
   });
@@ -92,6 +107,22 @@ describe("deployWorkflows: what a workflow does", () => {
         "- run: terraform apply -auto-approve",
       ].join("\n      "),
     ],
+    [
+      "Terraform in a longer script",
+      "deploy-infra.yml",
+      "Deploy",
+      [
+        "- run: |",
+        "    set -euo pipefail # don't go on; stop",
+        "    cd infra && terraform init 2>&1 | tee init.txt",
+        "    if ! TF_LOG=info terraform plan \\",
+        "      -out=plan ${{ inputs.a || '' }}; then",
+        '      echo "failed; see && read the log"; exit 1',
+        "    fi",
+        '    URL="$(terraform output -raw url)"',
+        '    echo "url=$URL" >> "$GITHUB_OUTPUT"',
+      ].join("\n      "),
+    ],
   ])("GivenOnly%s_WhenDecided_ThenItDoesNotCount", (_, file, name, steps) => {
     expect(deploys(file, workflow("push", steps, name))).toBe(false);
   });
@@ -101,12 +132,70 @@ describe("deployWorkflows: what a workflow does", () => {
     expect(deploys("ci.yml", text)).toBe(true);
   });
 
+  it("GivenAWorkflowNamedDeployThatOnlyCallsTerraform_WhenDecided_ThenNeitherCounts", () => {
+    const files = {
+      "main.yml":
+        "name: Deploy\non: push\njobs:\n  a:\n    uses: ./.github/workflows/deploy-infra.yml\n",
+      "deploy-infra.yml": workflow("workflow_call", "- run: terraform apply"),
+    };
+    expect(decide(files)).toEqual({ kind: "read", value: [] });
+  });
+
   it("GivenThePlatformsOwnFiles_WhenDecided_ThenOnlyDeployCounts", () => {
     // terraform-apply.yml waits with an action named wait-for-deploy: that ships nothing.
     const files = ["deploy.yml", "release.yml", "terraform-apply.yml", "preview.yml"];
     const texts = Object.fromEntries(files.map((f) => [f, template(f)]));
     expect(texts["terraform-apply.yml"]).toContain("wait-for-deploy");
     expect(decide(texts)).toEqual({ kind: "read", value: ["deploy.yml"] });
+  });
+});
+
+describe("deployWorkflows: deploys a push reaches through another workflow", () => {
+  const read = (...value: string[]) => ({ kind: "read", value });
+  const after = (filters = "") => workflow(`{ workflow_run: { workflows: [CI]${filters} } }`);
+  const ci = (on: string) => workflow(on, "- run: pnpm test", "CI");
+  const call = (file: string, on = "push") =>
+    `on: ${on}\njobs:\n  a:\n    uses: ./.github/workflows/${file}\n`;
+
+  it.each([
+    ["CI on push", "push", ", branches: [main], types: [completed]", true],
+    ["CI on push, any branch", "push", "", true],
+    ["CI on push, another branch only", "push", ", branches: [develop]", false],
+    ["CI on push, all but the default branch", "push", ", branches-ignore: [main]", false],
+    ["CI on pull requests only", "pull_request", "", false],
+  ])("GivenADeployThatFollows%s_WhenDecided_ThenItCounts:%s", (_, on, filters, expected) => {
+    const files = { "deploy.yml": after(filters), "test.yml": ci(on) };
+    expect(decide(files)).toEqual(expected ? read("deploy.yml") : read());
+  });
+
+  it("GivenADeployThatFollowsAWorkflowNotRead_WhenDecided_ThenItCounts", () => {
+    // The platform's own ci.yml is never among the files.
+    expect(decide({ "deploy.yml": after() })).toEqual(read("deploy.yml"));
+  });
+
+  it("GivenADeployTwoWorkflowsAfterThePush_WhenDecided_ThenItCounts", () => {
+    const image = workflow("{ workflow_run: { workflows: [Test] } }", "- run: ./build.sh", "CI");
+    const files = {
+      "deploy.yml": after(),
+      "image.yml": image,
+      "test.yml": workflow("push", "- run: pnpm test", "Test"),
+    };
+    expect(decide(files)).toEqual(read("deploy.yml"));
+  });
+
+  it("GivenAPushWorkflowThatCallsOneThatShips_WhenDecided_ThenTheCallerIsNamed", () => {
+    const cd = workflow("workflow_call", "- run: gcloud run deploy api", "CD");
+    const files = { "main.yml": call("cd.yml"), "cd.yml": cd };
+    expect(decide(files)).toEqual(read("main.yml"));
+    expect(decide({ ...files, "main.yml": call("cd.yml", "pull_request") })).toEqual(read());
+    const between = { "main.yml": call("mid.yml"), "mid.yml": call("cd.yml", "workflow_call") };
+    expect(decide({ ...files, ...between })).toEqual(read("main.yml"));
+  });
+
+  it("GivenWorkflowsThatCallEachOther_WhenDecided_ThenItEnds", () => {
+    expect(decide({ "a.yml": call("deploy.yml"), "deploy.yml": call("a.yml") })).toEqual(
+      read("a.yml", "deploy.yml"),
+    );
   });
 });
 

@@ -49,7 +49,7 @@ const BASE: Record<OnboardingStepKey, Base> = {
     key: "deploy_env",
     label: "Deploy environments",
     instruction:
-      "Nothing to apply: the deploy kind is none, and no workflow deploys on push to main.",
+      "Nothing to apply: the deploy kind is none, and none of the repo's own workflows deploys on push to main. A file with a platform file's name, such as ci.yml or e2e.yml, isn't read, so a deploy in one doesn't show here.",
     commands: [],
     link: null,
     how: "live",
