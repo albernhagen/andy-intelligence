@@ -1,3 +1,4 @@
+/* global URL */
 import { execFileSync } from "node:child_process";
 import {
   existsSync,
@@ -48,7 +49,7 @@ const json = (status, body = {}) => ({ ok: status < 300, status, json: async () 
 /** A fetch that issues an OIDC token, then gives the control plane's answers in turn. */
 const answers = (...list) =>
   vi.fn(async (url) =>
-    String(url).startsWith("https://oidc.example") ? json(200, { value: "jwt" }) : list.shift(),
+    new URL(url).host === "oidc.example" ? json(200, { value: "jwt" }) : list.shift(),
   );
 
 describe("readRecord", () => {
