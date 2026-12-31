@@ -3,6 +3,9 @@ import {
   InMemoryRunStore,
   InMemoryWatchdogQueue,
   InMemoryWorkTracker,
+  DEFAULT_ROUTING,
+  InMemoryRoutingConfigStore,
+  InMemorySpendLedger,
   type AgentJob,
   type Executor,
   type Run,
@@ -15,6 +18,7 @@ import { BoardReader } from "./board";
 import { FileLeases } from "./file-leases";
 import { needsYouAction, needsYouAdvice } from "./needs-you-reason";
 import { RunService } from "./runs";
+import { SpendGate } from "./spend-gate";
 import { runLabel } from "./status-line";
 import { RUNNER_WAIT_MAX_MS, runnerWaitAction } from "./watchdog";
 
@@ -209,15 +213,17 @@ describe("An agent job GitHub never gives a runner (AI-1495)", () => {
     expect(advice.reason).toContain("GitHub is not starting the job");
     expect(needsYouAction(advice, null)).toMatchObject({ kind: "start", step: "build" });
     expect((await comments()).at(-1)).toMatch(/^Needs you: The build task never started\. GitHub/);
-    expect(await pass(5)).toEqual([]);
+    // The second job's backup check finds the task over.
+    expect(await pass(5)).toEqual(["settled"]);
   });
 
-  it("GivenTheAgentJobStarted_WhenHoursPass_ThenItIsNeverCancelledAndNoCheckIsLeft", async () => {
+  it("GivenTheAgentJobStarted_WhenHoursPass_ThenItIsNeverCancelledAndTheChecksEnd", async () => {
     const run = await queuedBuild();
     await pass(9);
     github.jobs.set("1", { state: "started", queuedSince: null });
     expect(await pass(1)).toEqual(["started"]);
-    expect(await pass(60)).toEqual([]);
+    // Only the backup check queued at dispatch comes, and does nothing.
+    expect(await pass(60)).toEqual(["settled"]);
     expect(github.cancelled).toEqual([]);
     expect(await runOf(run.id)).toMatchObject({ status: "running", runnerWaitSince: null });
   });
@@ -282,13 +288,91 @@ describe("An agent job GitHub never gives a runner (AI-1495)", () => {
 
   it("GivenTheTicketIsCancelledDuringTheRestart_WhenItEnds_ThenNothingStarts", async () => {
     const run = await queuedBuild();
-    github.beforeCancel = async (id) => {
-      if (id === "1") await service.cancelForTicket(projectId, ticketId);
+    github.beforeCancel = async () => {
+      github.beforeCancel = async () => {};
+      await service.cancelForTicket(projectId, ticketId);
     };
     expect((await pass(11)).at(-1)).toBe("settled");
     expect((await runOf(run.id)).status).toBe("cancelled");
-    expect(github.cancelled).toEqual(["1", "2"]);
+    // The stuck job by the ticket's cancel and by the restart, then the one just dispatched.
+    expect(github.cancelled).toEqual(["1", "1", "2"]);
     expect((await ticket()).needsAttention).toBe(false);
+  });
+
+  it("GivenTheStuckJobCantBeCancelled_WhenItsTicketIsCancelled_ThenItFailsUntilTheJobIsStopped", async () => {
+    const run = await queuedBuild();
+    let down = true;
+    github.beforeCancel = async () => {
+      if (down) throw new Error("GitHub answered 500");
+    };
+    expect((await pass(11)).at(-1)).toBe("waiting");
+    expect((await runOf(run.id)).executor).toBeNull();
+    await expect(service.cancelForTicket(projectId, ticketId)).rejects.toMatchObject({
+      code: "cancel_failed",
+    });
+    expect((await runOf(run.id)).status).toBe("queued");
+    down = false;
+    expect(await service.cancelForTicket(projectId, ticketId)).toHaveLength(1);
+    expect(github.cancelled).toEqual(["1"]);
+    expect((await runOf(run.id)).status).toBe("cancelled");
+    expect(github.requests).toHaveLength(1);
+  });
+
+  it("GivenTheStuckJobCantBeCancelled_WhenTheDeadlinePasses_ThenTheDeadlineCheckStopsIt", async () => {
+    const run = await queuedBuild();
+    let down = true;
+    github.beforeCancel = async () => {
+      if (down) throw new Error("GitHub answered 500");
+    };
+    await pass(11);
+    ms = Date.parse((await runOf(run.id)).deadline!);
+    expect(github.cancelled).toEqual([]);
+    down = false;
+    expect(await service.checkDeadline(run.id)).toBe("retried");
+    expect(github.cancelled).toEqual(["1"]);
+    expect(await runOf(run.id)).toMatchObject({
+      status: "cancelled",
+      error: "the agent task passed its deadline",
+    });
+  });
+
+  it("GivenAPaidTaskWhoseFirstJobIsStuckTwice_WhenGivenUp_ThenItsReservationIsReleased", async () => {
+    const route = {
+      harness: "claude-code",
+      provider: "claude-api",
+      model: "claude-sonnet-5-5",
+    } as const;
+    const { providers, tiers, groups, sizeTiers } = structuredClone(DEFAULT_ROUTING);
+    providers["claude-api"].enabled = true;
+    const routing = new InMemoryRoutingConfigStore(now);
+    const paid = Object.fromEntries(Object.keys(tiers).map((k) => [k, [route]])) as typeof tiers;
+    await routing.put(
+      { scope: "global", projectId: null, providers, tiers: paid, groups, sizeTiers },
+      null,
+    );
+    const ledger = new InMemorySpendLedger();
+    const prices = async () => ({ priceInPerMTokUsd: 1, priceOutPerMTokUsd: 2 });
+    const gate = new SpendGate(ledger, prices, undefined, now);
+    service = new RunService(tracker, runs, github, now, queue, null, null, routing, gate);
+    const run = await service.start(projectId, ticketId, "build");
+    stick("1");
+    expect((await pass(11)).at(-1)).toBe("restarted");
+    expect((await ledger.get(run.id))?.state).toBe("reserved");
+    stick("2");
+    expect((await pass(11)).at(-1)).toBe("flagged");
+    expect(await runOf(run.id)).toMatchObject({ status: "failed", startedAt: null });
+    expect((await ledger.get(run.id))?.state).toBe("released");
+  });
+
+  it("GivenAnOutageDropsACheck_WhenTheBackupCheckArrives_ThenTheStuckTaskStartsAgain", async () => {
+    await queuedBuild();
+    await pass(3);
+    // The queue gave up on the next check, so nothing queues another.
+    ms += MIN;
+    expect(queue.takeDue(now())).toHaveLength(1);
+    expect(await pass(7)).toEqual([]);
+    expect(await pass(1)).toEqual(["restarted"]);
+    expect(github.cancelled).toEqual(["1"]);
   });
 
   it("GivenGitHubCantBeRead_WhenChecked_ThenItLooksAgainAndCancelsNothing", async () => {

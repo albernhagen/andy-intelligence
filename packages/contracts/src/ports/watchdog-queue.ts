@@ -122,7 +122,7 @@ export const QueuedCheck = z.discriminatedUnion("kind", [
   // minute of `at`; the retry itself queues none.
   z.object({ kind: z.literal("update_retry"), projectId: CheckSubject, at: Timestamp }),
   // AI-1495: whether a dispatched run's agent job left its host's queue, each minute until it did.
-  // One per run and second of `at`.
+  // One per run and minute of `at`, so a repeated or backup check starts no second series.
   z.object({ kind: z.literal("runner"), runId: CheckSubject, at: Timestamp }),
   // AI-1495: the deadline check of a run dispatched again: `schedule` holds one per run, taken by
   // its first dispatch.
@@ -185,7 +185,7 @@ const CHECK_KEYS: CheckKeys = {
   // One per project, try and minute: repos limited in one apply queue one retry.
   settings_retry: (c, _second, minute) => `settings-retry-${c.projectId}-${c.attempt}-${minute}`,
   update_retry: (c, _second, minute) => `update-retry-${c.projectId}-${minute}`,
-  runner: (c, second) => `runner-${c.runId}-${second}`,
+  runner: (c, _second, minute) => `runner-${c.runId}-${minute}`,
   run_deadline: (c, second) => `run-deadline-${c.runId}-${second}`,
   // One per PR, whatever the time: a webhook redelivery queues no second check.
   source_ruleset: (c) => `source-ruleset-${c.number}`,

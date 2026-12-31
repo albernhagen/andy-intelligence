@@ -421,7 +421,8 @@ describe("agent task page helpers", () => {
       /^Waiting for a GitHub runner: building/,
     );
     expect(await within(page).findByText("Waiting for a GitHub runner")).toBeTruthy();
-    expect(within(page).queryByText(/^Running|Building now/)).toBeNull();
+    expect(within(page).queryByText(/^Running/)).toBeNull();
+    expect(within(page).queryByText(/Building now/)).toBeNull();
     expect(timeline((await h.runs.get(run.id))!, [], [], new Date()).map((e) => e.title)).toEqual([
       "Waiting for a GitHub runner",
       "Queued",

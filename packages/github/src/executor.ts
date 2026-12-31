@@ -97,7 +97,14 @@ export class ClaudeCodeActionsExecutor implements Executor {
     const repo = handle.executor?.repo;
     const jobs = repo ? await this.host.listRunJobs(repo, handle.externalId) : null;
     // A run GitHub doesn't know never starts and never ends here: its deadline check settles it.
-    return jobs ? agentJobOf(jobs) : { state: "pending", queuedSince: null };
+    if (!repo || !jobs) return { state: "pending", queuedSince: null };
+    if (jobs.length === 0) {
+      // GitHub ends a run it can't start (`startup_failure`) with no jobs: it is over, not queued,
+      // so it isn't dispatched again here; its deadline check records the failure.
+      const run = await this.host.getWorkflowRun(repo, handle.externalId);
+      if (run?.status === "completed") return { state: "started", queuedSince: null };
+    }
+    return agentJobOf(jobs);
   }
 
   async cancel(handle: RunHandle): Promise<void> {
@@ -115,8 +122,8 @@ const isAgentJob = (job: WorkflowJob) =>
 
 /**
  * AI-1495: where the agent's job stands, from its run's jobs. GitHub lists a job once the jobs it
- * needs are done, so before that the first job (`context`) decides. No jobs at all: the run waits
- * behind another one of the same task, which is waiting too.
+ * needs are done, so before that the first job (`context`) decides. No jobs at all, on a run that
+ * isn't over: it waits behind another one of the same task, which is waiting too.
  */
 export function agentJobOf(jobs: readonly WorkflowJob[]): AgentJob {
   if (jobs.length === 0) return { state: "queued", queuedSince: null };

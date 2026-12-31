@@ -32,7 +32,7 @@ import type { PackagesPrFlow } from "../packages-prs";
 import type { PlatformFixer } from "../platform-fixes";
 import { globalCap, isInFlight } from "../dispatch-caps";
 import { cascadesFrom, withEpicOverrides } from "../overrides";
-import { RUNNER_CHECK_MS } from "../watchdog";
+import { RUNNER_BACKUP_CHECK_MS, RUNNER_CHECK_MS } from "../watchdog";
 import { DEFAULT_MODEL_CATALOG } from "../model-catalog";
 import { PROVIDER_BILLING } from "../provider-billing";
 import { branchFor } from "../builds";
@@ -452,19 +452,21 @@ export abstract class RunServiceBase {
   }
 
   /** AI-1495: queues the next look at the run's agent job. Throws when the queue does. */
-  protected async queueRunnerCheck(runId: string): Promise<void> {
-    const at = new Date(this.now().getTime() + RUNNER_CHECK_MS).toISOString();
+  protected async queueRunnerCheck(runId: string, inMs = RUNNER_CHECK_MS): Promise<void> {
+    const at = new Date(this.now().getTime() + inMs).toISOString();
     await this.watchdog?.scheduleCheck({ kind: "runner", runId, at });
   }
 
   /**
-   * AI-1495: starts the looks at a dispatched run's agent job. When none can be queued, nothing
+   * AI-1495: starts the looks at a dispatched run's agent job, with one queued far ahead that
+   * picks them up again if one is lost. When none can be queued, nothing
    * would clear the wait, so the run shows as before. Logs, never throws.
    */
   protected async watchRunner(run: Run): Promise<void> {
     if (!run.runnerWaitSince) return;
     try {
       await this.queueRunnerCheck(run.id);
+      await this.queueRunnerCheck(run.id, RUNNER_BACKUP_CHECK_MS);
     } catch (err) {
       log("ERROR", "runner check not queued", { runId: run.id, error: String(err) });
       await this.runs

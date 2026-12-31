@@ -44,6 +44,11 @@ export function deadlineAction(executorStatus: RunStatus | null): DeadlineAction
 export const RUNNER_WAIT_MAX_MS = 10 * 60_000;
 /** AI-1495: how often a waiting job is looked at: the first look, and each next one. */
 export const RUNNER_CHECK_MS = 60_000;
+/**
+ * AI-1495: when one more look is queued at dispatch, past the longest normal wait: each look
+ * queues the next, so one lost to an outage would otherwise end them all.
+ */
+export const RUNNER_BACKUP_CHECK_MS = RUNNER_WAIT_MAX_MS + 2 * RUNNER_CHECK_MS;
 
 /**
  * AI-1495: what to do with a run whose agent job isn't known to have started. `started`: stop

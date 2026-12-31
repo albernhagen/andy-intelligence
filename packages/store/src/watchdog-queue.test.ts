@@ -77,7 +77,7 @@ describe("CloudTasksWatchdogQueue", () => {
     const seconds = Date.parse(at) / 1000;
     expect(client.tasks.map((t) => [t.task.name, t.task.httpRequest.url])).toEqual([
       [`${QUEUE}/tasks/abc`, `${PUBLIC_URL}/runs/abc/watchdog`],
-      [`${QUEUE}/tasks/runner-abc-${seconds}`, `${PUBLIC_URL}/runs/abc/runner-check`],
+      [`${QUEUE}/tasks/runner-abc-${seconds / 60}`, `${PUBLIC_URL}/runs/abc/runner-check`],
       [`${QUEUE}/tasks/run-deadline-abc-${seconds}`, `${PUBLIC_URL}/runs/abc/watchdog`],
     ]);
   });

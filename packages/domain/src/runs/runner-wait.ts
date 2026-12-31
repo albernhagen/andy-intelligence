@@ -33,6 +33,7 @@ const sameExecutor = (a: RunExecutor, b: RunExecutor) =>
  * record, slot, file lease and attempt, its GitHub run is cancelled and it is dispatched again,
  * once. The second job stuck the same way ends the run and flags its ticket. Nothing here touches
  * a job seen as started. The checks end with the run's deadline, which `checkDeadline` settles.
+ * One more look is queued at dispatch, in case an outage drops a check and ends the chain.
  */
 export abstract class RunRunnerWaits extends RunWatchdog {
   /** One look at a run's agent job; throws only when the store or the queue does. */
@@ -174,10 +175,10 @@ export abstract class RunRunnerWaits extends RunWatchdog {
     handle: RunHandle,
   ): Promise<RunnerCheckOutcome> {
     const at = this.now().toISOString();
-    // Ended before the cancel, so the cancelled job's report is a duplicate.
+    // Ended before the cancel, so the cancelled job's report is a duplicate. `startedAt` stays as
+    // it is: null (no instructions fetched, so no model called) releases the spend reservation.
     const ended = await this.patchActive(run, {
       status: "failed",
-      startedAt: run.startedAt ?? at,
       endedAt: at,
       error: NOT_STARTED,
       failure: { cause: "not_started", evidence: evidenceLine(NOT_STARTED), platform: false },

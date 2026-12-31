@@ -123,6 +123,18 @@ describe("agentJobOf", () => {
     expect(agentJobOf(jobs)).toEqual({ state, queuedSince });
   });
 
+  it("GivenARunWithNoJobs_WhenItCompleted_ThenItIsOverAndNotQueued", async () => {
+    const host = new InMemoryCodeHost([repo]);
+    const executor = new ClaudeCodeActionsExecutor(host);
+    const handle = await executor.start(request("r8"));
+    expect((await executor.agentJob(handle)).state).toBe("queued");
+    // A startup failure: GitHub completes the run without creating a job.
+    const entry = host.workflowRuns.get(handle.externalId)!;
+    entry.run = { ...entry.run, status: "completed", conclusion: "failure" };
+    expect(await executor.agentJob(handle)).toEqual({ state: "started", queuedSince: null });
+    expect((await executor.status(handle)).status).toBe("failed");
+  });
+
   it("GivenARunGitHubDoesNotKnow_WhenRead_ThenPending", async () => {
     const executor = new ClaudeCodeActionsExecutor(new InMemoryCodeHost([repo]));
     const handle = await executor.start(request("r7"));

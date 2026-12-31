@@ -17,7 +17,7 @@ import {
 } from "./shared";
 import { noPushOf } from "../fix-no-push";
 import { limitQueuedText } from "./queued";
-import { handleOf } from "./result-checks";
+import { handleOf, replacedHandleOf } from "./result-checks";
 import { RunSecondRoutes } from "./second-route";
 
 const isStartable = (step: string): step is StartableStep =>
@@ -40,7 +40,7 @@ export abstract class RunWatchdog extends RunSecondRoutes {
     const active = await this.activeForTicket(projectId, ticketId);
     const cancelled: Run[] = [];
     for (const run of active) {
-      const handle = handleOf(run);
+      const handle = handleOf(run) ?? replacedHandleOf(run);
       if (handle) {
         if (!this.executor) {
           throw new DomainError(
@@ -101,8 +101,12 @@ export abstract class RunWatchdog extends RunSecondRoutes {
       log("WARNING", "watchdog check before the deadline", { runId, deadline: run.deadline });
       return "early";
     }
-    const handle = this.executor ? handleOf(run) : null;
-    const status = handle ? (await this.executor!.status(handle)).status : null;
+    // AI-1495: a job the run let go of can't finish it, so it is stopped without being asked.
+    const replaced = this.executor ? replacedHandleOf(run) : null;
+    const current = this.executor ? handleOf(run) : null;
+    const handle = current ?? replaced;
+    const asked = current ? (await this.executor!.status(current)).status : null;
+    const status = replaced ? "queued" : asked;
     const action = deadlineAction(status);
     if (action.kind === "end" && action.cancel && handle) {
       await this.executor!.cancel(handle).catch((e: unknown) =>

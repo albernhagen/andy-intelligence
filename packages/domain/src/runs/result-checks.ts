@@ -217,3 +217,13 @@ export function handleOf(run: Run): RunHandle | null {
     executor: run.executor,
   };
 }
+
+/**
+ * AI-1495: the stuck job a run let go of, while no second one is recorded: its cancel may have
+ * failed, so whoever ends the run then must cancel it too.
+ */
+export function replacedHandleOf(run: Run): RunHandle | null {
+  if (run.executor || !run.runnerRestart) return null;
+  const { replaced } = run.runnerRestart;
+  return { runId: run.id, externalId: replaced.externalId, url: null, executor: replaced };
+}
