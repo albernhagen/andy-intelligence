@@ -119,6 +119,7 @@ export const FixNoPush = z.object({
   /**
    * Whether the fix dispatcher looks at the head once more before Andy is asked: one more fix run
    * starts if the PR still stands on it; a PR that moved on is left to its new head's checks.
+   * AI-1449: false when the platform failed the run, then true once its platform fix closed.
    */
   retry: z.boolean(),
 });

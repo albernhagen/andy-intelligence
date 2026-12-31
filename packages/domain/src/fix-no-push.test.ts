@@ -15,8 +15,11 @@ import { whyContext, whyYouReason } from "./autopilot-why";
 import { CiFixRuns } from "./ci-fix-runs";
 import { FileLeases } from "./file-leases";
 import { PUSH_LIMIT_WAIT_MS, noPushWords } from "./fix-no-push";
+import { CAUSE_RULES } from "./needs-you-reason";
+import { PlatformFixes, isPlatformFix } from "./platform-fixes";
 import { RunService, type RunResult } from "./runs";
 import { WorkflowExecutor, buildOutput } from "./test-executor";
+import { TicketService } from "./tickets";
 
 // AI-1391: a fix task that pushed nothing says why, and gets one more try when that can help.
 
@@ -527,5 +530,285 @@ describe("a fix task that pushed nothing", () => {
       retry: false,
     });
     expect((await ticket()).needsAttention).toBe(true);
+  });
+
+  // AI-1449 (ADR-0725): a fix task the platform failed runs once more when its platform fix closes.
+  describe("whose platform fix closed", () => {
+    const TOO_BIG = publishFailed("The change is 23178325 bytes; the cap is 5242880");
+    const STOPPED = { status: "failed" as const, output: output("fixed"), executorError: TOO_BIG };
+    let ai: string;
+    let platformFixes: PlatformFixes;
+
+    beforeEach(async () => {
+      ai = (await tracker.createProject({ name: "AI", key: "AI", repos: ["a/ai"] })).id;
+      const service = new TicketService(tracker, null, async () => {}, clock);
+      platformFixes = new PlatformFixes(tracker, () => service, runs, store, ai, clock);
+      runs.setPlatformFixer(platformFixes);
+      queue.takeDue(new Date("2027-01-01T00:00:00.000Z"));
+    });
+
+    const openFix = async () =>
+      (await tracker.listTickets(ai)).find(
+        (t) => isPlatformFix(t) && t.stage !== "done" && t.stage !== "cancelled",
+      )!;
+    /** Closes the open platform fix and handles that event; the closed fix, to handle it again. */
+    async function close(to: "done" | "cancelled" = "done") {
+      const fix = await openFix();
+      const stage = { to, forced: true, reason: null };
+      const closed = await tracker.updateTicket(ai, fix.id, { stage }, "system");
+      await platformFixes.closed(closed);
+      return closed;
+    }
+    /** Delivers the project's dispatches queued by now. */
+    async function tick() {
+      now = new Date(now.getTime() + 5_000);
+      const due = queue.takeDue(now).filter((c) => c.kind === "dispatch");
+      for (const c of due) await fixer.next(c.projectId);
+      return due.length;
+    }
+    const comments = async (words: string, id = ticketId) =>
+      (await tracker.listEvents(projectId, id)).filter(
+        (e) => e.kind === "comment" && e.body?.includes(words),
+      );
+    const moveTicket = (to: "in_progress" | "ready_for_review") =>
+      tracker.updateTicket(
+        projectId,
+        ticketId,
+        { stage: { to, forced: true, reason: null } },
+        "andy",
+      );
+
+    it("GivenThePrStillOnTheCommit_WhenDone_ThenOneMoreFixStartsAndTheTicketSaysSo", async () => {
+      const first = await firstFix(STOPPED);
+      expect(first).toMatchObject({
+        failure: { cause: "executor_limit", platform: true },
+        fixRun: { noPush: { retry: false } },
+      });
+      const { key } = await openFix();
+      expect((await ticket()).blockedBy).toEqual([key]);
+      await fixer.next(projectId);
+      expect(await fixes()).toHaveLength(1);
+
+      await close();
+      expect(await lastComment()).toBe(
+        `Platform fix ${key} is Done: its fix task on PR #${PR} runs again on the same commit.`,
+      );
+      expect(await tick()).toBe(1);
+
+      const all = await fixes();
+      expect(all).toHaveLength(2);
+      expect(all[1]!.fixRun).toMatchObject({ headSha: sha("a"), afterNoPush: first.id });
+      expect((await ticket()).needsAttention).toBe(false);
+    });
+
+    it("GivenAnInProgressTicketHeldInReady_WhenDone_ThenItGoesBackToInProgressAndItsFixStarts", async () => {
+      reviewFailed(sha("a"));
+      await moveTicket("in_progress");
+      await completed();
+      const [run] = await fixes();
+      await report(run!, STOPPED);
+      expect((await ticket()).stage).toBe("ready");
+
+      await close();
+      await tick();
+      expect((await ticket()).stage).toBe("in_progress");
+      expect(await fixes()).toHaveLength(2);
+    });
+
+    it.each([
+      ["paused", { paused: true }, { paused: false }],
+      ["builds_off", { buildEnabled: false }, { buildEnabled: true }],
+    ] as const)(
+      "GivenTheProjectIs%s_WhenDone_ThenTheFixStaysWantedAndALaterDispatchStartsIt",
+      async (waiting, off, on) => {
+        await firstFix(STOPPED);
+        await tracker.updateProject(projectId, off);
+        await close();
+        await tick();
+        expect(await fixes()).toHaveLength(1);
+        const wanted = { wantedHeadSha: sha("a"), waiting };
+        expect((await store.get(buildId))!.prFix).toMatchObject(wanted);
+
+        await tracker.updateProject(projectId, on);
+        await fixer.next(projectId);
+        expect(await fixes()).toHaveLength(2);
+      },
+    );
+
+    it("GivenAnotherTaskOfTheTicketRuns_WhenDone_ThenTheFixWaitsForItToEnd", async () => {
+      const first = await firstFix(STOPPED);
+      const { route, tier, prompt, maxTurns } = first;
+      const deadline = new Date(now.getTime() + 60 * 60_000).toISOString();
+      const other = await store.create({
+        ...{ projectId, ticketId, step: "sync", route, tier, prompt, maxTurns, deadline },
+        ...{ attempt: 1, retryOf: null },
+      });
+      await close();
+      await tick();
+      expect(await fixes()).toHaveLength(1);
+      expect((await store.get(buildId))!.prFix).toMatchObject({
+        wantedHeadSha: sha("a"),
+        waiting: "ticket_busy",
+      });
+
+      await store.update(other.id, { status: "cancelled" }, ["queued"]);
+      await fixer.next(projectId);
+      expect(await fixes()).toHaveLength(2);
+    });
+
+    it.each([
+      ["has a new commit", { headSha: sha("b") }],
+      ["is closed or merged", { state: "closed" as const }],
+    ])("GivenAPrThat%s_WhenDone_ThenNoFixStartsForTheOldCommit", async (_, moved) => {
+      await firstFix(STOPPED);
+      Object.assign(host.pullRequests.get(PR)!.pullRequest, moved);
+      await close();
+      await tick();
+      await fixer.next(projectId);
+
+      expect(await fixes()).toHaveLength(1);
+      expect(await comments("runs again on the same commit")).toEqual([]);
+      expect((await ticket()).needsAttention).toBe(false);
+      if (!("headSha" in moved)) return;
+      reviewFailed(moved.headSha);
+      await completed();
+      expect((await fixes())[1]!.fixRun).toMatchObject({ headSha: sha("b"), afterNoPush: null });
+    });
+
+    it("GivenThePrsFixTasksAreUsedUp_WhenDone_ThenTheCapRulesFollowAndNoneStarts", async () => {
+      await firstFix({ output: output("fixed"), branch, headSha: sha("b") });
+      reviewFailed(sha("b"));
+      await completed();
+      await report((await fixes())[1]!, STOPPED);
+
+      await close();
+      await tick();
+      expect(await fixes()).toHaveLength(2);
+      expect((await ticket()).needsYouReason).toMatchObject({ kind: "system", cause: "fix_cap" });
+      expect(await comments("runs again on the same commit")).toEqual([]);
+    });
+
+    it("GivenTheExtraFixFailedForThePlatformToo_WhenItsFixIsDone_ThenAndyIsSentToThePr", async () => {
+      await firstFix(STOPPED);
+      const earlier = await close();
+      await tick();
+      const [, second] = await fixes();
+      await report(second!, STOPPED);
+      expect((await openFix()).key).not.toBe(earlier.key);
+
+      // The earlier fix's event again, while the ticket waits on the new one: nothing yet.
+      await platformFixes.closed(earlier);
+      expect((await ticket()).needsAttention).toBe(false);
+
+      const { key } = await openFix();
+      const closed = await close();
+      await platformFixes.closed(closed);
+      await tick();
+      await fixer.next(projectId);
+
+      expect(await fixes()).toHaveLength(2);
+      const row = await ticket();
+      expect(row).toMatchObject({
+        needsAttention: true,
+        needsYouReason: { kind: "system", cause: "stalled" },
+      });
+      expect(CAUSE_RULES.stalled.action).toEqual({ kind: "pr" });
+      const told = await comments("so no third one starts on this commit");
+      expect(told).toHaveLength(1);
+      expect(told[0]!.body).toContain(`platform fix ${key} is Done`);
+      expect(told[0]!.body).toContain(`Open PR #${PR}`);
+    });
+
+    it("GivenTheSameDoneEventTwice_WhenHandled_ThenOneExtraFixStartsAndOneCommentIsLeft", async () => {
+      await firstFix(STOPPED);
+      const closed = await close();
+      await platformFixes.closed(closed);
+      await tick();
+      await platformFixes.closed(closed);
+      await tick();
+      const [, second] = await fixes();
+      await report(second!, { output: output("not_fixed", NOTHING_POSTED) });
+      await platformFixes.closed(closed);
+      await tick();
+
+      expect(await fixes()).toHaveLength(2);
+      expect(await comments("runs again on the same commit")).toHaveLength(1);
+      expect((await ticket()).needsYouReason).toMatchObject({ kind: "task_failed", step: "fix" });
+    });
+
+    it("GivenQueuingTheFixThrows_WhenDone_ThenItsTicketIsFlaggedAndTheOthersStillStart", async () => {
+      await firstFix(STOPPED);
+      const other = await readyTicket("Other", ["apps/web/other.ts"]);
+      const build = await runs.start(projectId, other.id, "build");
+      await report(build, { status: "failed", executorError: TOO_BIG });
+      const { key } = await openFix();
+      expect((await tracker.getTicket(projectId, other.id))!.blockedBy).toEqual([key]);
+
+      vi.spyOn(queue, "scheduleCheck").mockRejectedValueOnce(new Error("queue down"));
+      await close();
+
+      const row = await ticket();
+      expect(row.needsYouReason).toMatchObject({ kind: "system", cause: "stalled" });
+      expect((row.needsYouReason as { note: string }).note).toContain("queue down");
+      const logged = vi.mocked(console.log).mock.calls.map((c) => String(c[0]));
+      expect(logged.some((l) => l.includes('"ERROR"') && l.includes("queue down"))).toBe(true);
+      const restarted = (await store.listForTicket(projectId, other.id)).filter(
+        (r) => r.step === "build",
+      );
+      expect(restarted).toHaveLength(2);
+    });
+
+    it("GivenFlaggingOneTicketThrows_WhenDone_ThenTheOthersStillStart", async () => {
+      await firstFix(STOPPED);
+      const other = await readyTicket("Other", ["apps/web/other.ts"]);
+      await report(await runs.start(projectId, other.id, "build"), {
+        status: "failed",
+        executorError: TOO_BIG,
+      });
+      const add = tracker.addComment.bind(tracker);
+      vi.spyOn(tracker, "addComment").mockImplementation(async (...args) => {
+        if (args[1] === ticketId) throw new Error("store down");
+        return add(...args);
+      });
+      await close();
+      expect(await store.listForTicket(projectId, other.id)).toHaveLength(2);
+    });
+
+    it("GivenAutoBuildOn_WhenThePlatformFixIsCancelled_ThenTheFixRunsAgainOnceIn24Hours", async () => {
+      await tracker.updateProject(projectId, { autoBuild: true });
+      await firstFix(STOPPED);
+      const cancelled = await close("cancelled");
+      await tick();
+      const [, second] = await fixes();
+      expect(second!.fixRun).toMatchObject({ headSha: sha("a") });
+      expect(await comments(`Platform fix ${cancelled.key} was cancelled: its fix`)).toHaveLength(
+        1,
+      );
+      expect((await ticket()).blockedBy).toEqual([]);
+
+      await report(second!, STOPPED);
+      await close("cancelled");
+      await tick();
+      expect(await fixes()).toHaveLength(2);
+      expect((await ticket()).needsYouReason).toMatchObject({ cause: "platform_restart" });
+    });
+
+    it("GivenAutoBuildOff_WhenThePlatformFixIsCancelled_ThenTheTicketIsHandedBack", async () => {
+      await firstFix(STOPPED);
+      await close("cancelled");
+      expect(await tick()).toBe(0);
+      expect(await fixes()).toHaveLength(1);
+      expect((await ticket()).needsYouReason).toMatchObject({ cause: "platform_restart" });
+    });
+
+    it("GivenAFixAfterAStoppedUpdateFromMain_WhenDone_ThenItsOwnRulesStay", async () => {
+      const first = await firstFix(STOPPED);
+      const fixRun = { ...first.fixRun!, afterSync: "sync-1" };
+      await store.update(first.id, { fixRun }, ["failed"]);
+      await close();
+      expect(await tick()).toBe(0);
+      expect(await fixes()).toHaveLength(1);
+      expect((await ticket()).needsAttention).toBe(false);
+    });
   });
 });
