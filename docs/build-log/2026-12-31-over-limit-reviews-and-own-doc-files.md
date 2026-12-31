@@ -5,3 +5,4 @@
 - Not seen: an over-limit review's own execution file. The executor reads the same field from the same action version. If it were missing, the check would still fail as "not reviewed".
 - AI-1461: the managed agent rules send each feature, risk and entry point to its own file. Existing projects get a ticket through catch-up `agent-rules-own-doc-files`.
 - `BASELINE_CLI` goes to v1.16.0 (the catch-up list ships in it); PR 1341 takes v1.15.0.
+- AI-1485 rides along, since Andy merges this PR anyway: a PR that changes an `infra/` folder at any depth needs his plan approval. Merge it before AI-1453 (PR 1326), which lets builds edit nested `infra/` folders. Still open: Terraform in folders not named `infra/`.

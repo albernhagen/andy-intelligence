@@ -17,7 +17,6 @@ import { isImproveBranch } from "./improve-prs";
 import { isPackagesBranch } from "./packages-prs";
 import { packagesReviewed } from "./packages-review";
 import { isOwnerTicketFor } from "./pr-owner-tickets";
-import { changesInfra } from "./run-gate";
 import { unownedKind } from "./unowned-kind";
 import { isNewer, manifestBumps, versionNumbers } from "./unowned-prs-supersede";
 
@@ -92,11 +91,14 @@ const PLAN_CHECKS = new Set([PLAN_APPROVAL_ENVIRONMENT, "plan"]);
 /**
  * AI-1451 (ADR-0720): a PR that changes `infra/` without its plan checks. They wait for Andy or are
  * refused until he approves, which must not keep the PR from him; he reads the plan on the run.
- * `infra/` is a kept path in every merge mode, so such a PR still never merges on its own.
+ * The top-level `infra/` is a kept path in every merge mode, so such a PR still never merges on its
+ * own. Only that folder, not `changesInfra`'s any depth (AI-1485): a deeper one isn't sure to be kept.
  */
 function withoutPlanChecks(checks: HeadCheck[], files: readonly ChangedFile[]): HeadCheck[] {
   const paths = files.flatMap((f) => (f.previousPath ? [f.path, f.previousPath] : [f.path]));
-  return changesInfra(paths) ? checks.filter((c) => !PLAN_CHECKS.has(c.name)) : checks;
+  return paths.some((p) => p.startsWith("infra/"))
+    ? checks.filter((c) => !PLAN_CHECKS.has(c.name))
+    : checks;
 }
 
 /**
