@@ -1,4 +1,4 @@
-# Kept kinds (ADR-0124, narrowed by ADR-0224, ADR-0296, ADR-0659 and ADR-0748, in andy-intelligence): the paths only Andy merges, in every merge mode.
+# Kept kinds (ADR-0124, narrowed by ADR-0224, ADR-0296 and ADR-0659, widened by ADR-0748, in andy-intelligence): the paths only Andy merges, in every merge mode.
 # The control plane's gate and MCP merge_pr refuse them in code. The baseline's `protect-main`
 # ruleset asks for a code owner's review on them; GitHub does not enforce that when the only
 # code owner authors the PR (AI-380, onboard-a-repo.md §1b in andy-intelligence). Every other

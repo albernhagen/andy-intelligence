@@ -1,4 +1,4 @@
-# Kept kinds (ADR-0124, narrowed by ADR-0224, ADR-0296, ADR-0659 and ADR-0748): the paths only Andy merges, in every merge mode. The gate and MCP
+# Kept kinds (ADR-0124, narrowed by ADR-0224, ADR-0296 and ADR-0659, widened by ADR-0748): the paths only Andy merges, in every merge mode. The gate and MCP
 # merge_pr refuse them in code (KEPT_PATHS). The `protect-main` ruleset asks for a code owner's
 # review on them, but GitHub does not enforce it here: every PR is authored by the only code
 # owner (AI-380, runbook onboard-a-repo.md §1b). Every other PR needs no approval.
