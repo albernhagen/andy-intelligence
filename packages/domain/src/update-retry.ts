@@ -1,24 +1,22 @@
-import type { UpdateFailure, UpdateFailureCause } from "@andy/contracts";
+import type { UpdateFailureCause } from "@andy/contracts";
 
 /**
  * AI-1059: what an automatic platform files update does when its PR couldn't open. Like
  * `CAUSE_RULES` (AI-656), each cause declares its action: a cause that clears on its own
  * (GitHub's API limit, a red default branch) gets one retry after it should have cleared; any
  * other cause gets none. One retry per failure at most (ADR-0191): the retry queues no other.
- * The failure stays in the rollout row; it never opens a Needs-you ticket.
+ * The failure stays on the project's platform files read; it never opens a Needs-you ticket.
  */
 
 export interface UpdateRetryRule {
   /** Whether the cause clears on its own, so one retry can help. */
   retry: boolean;
-  /** The cause in the rollout row's note. */
-  label: string;
 }
 
 export const UPDATE_RETRY_RULES: Record<UpdateFailureCause, UpdateRetryRule> = {
-  rate_limit: { retry: true, label: "GitHub's API limit for the App" },
-  red_main: { retry: true, label: "the repo's default branch is red" },
-  other: { retry: false, label: "an error that doesn't clear on its own" },
+  rate_limit: { retry: true },
+  red_main: { retry: true },
+  other: { retry: false },
 };
 
 /** With a red default branch, the retry waits this long: the time a fix usually takes to land. */
@@ -43,13 +41,4 @@ export function updateRetryAt(
   const reset = limitedUntil?.getTime() ?? 0;
   const base = reset > t ? reset : t + UPDATE_RETRY_LIMIT_FALLBACK_MS;
   return new Date(base + UPDATE_RETRY_LIMIT_MARGIN_MS);
-}
-
-/** The rollout row's words for a failed update: its cause, then the retry or why there is none. */
-export function updateFailureNote(f: UpdateFailure): string {
-  const why = `the update PR couldn't open: ${UPDATE_RETRY_RULES[f.cause].label}: ${f.error}`;
-  if (f.retryAt) return `${why}; the App tries once more at ${f.retryAt}`;
-  if (f.retried) return `${why}; the one retry failed too, so it isn't retried again`;
-  if (UPDATE_RETRY_RULES[f.cause].retry) return `${why}; the retry couldn't be queued`;
-  return `${why}; not retried`;
 }

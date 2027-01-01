@@ -10,7 +10,7 @@ import type { AutoUpdateOutcome } from "./baseline-drift";
 import type { SettingsRetry } from "./settings-retry";
 
 /**
- * AI-1059: a failed automatic platform files update, kept for its rollout row, and its one retry.
+ * AI-1059: a failed automatic platform files update, kept for the project's read, and its one retry.
  * GitHub's API limit and a red default branch clear on their own, so the project's update is
  * queued once more for when they should have cleared (`updateRetryAt`); the retry queues none,
  * and any other cause is never retried. Failures live in this API instance only (capped).
@@ -105,7 +105,7 @@ export class UpdateFailures {
   }
 
   /**
-   * Keeps each failed repo's cause for its rollout row and queues one retry per project whose
+   * Keeps each failed repo's cause for the project's read and queues one retry per project whose
    * failures include a cause that clears on its own (`attempt` 1 only: a retry queues none). An
    * opened, current or waiting repo clears its failure. Never throws.
    */

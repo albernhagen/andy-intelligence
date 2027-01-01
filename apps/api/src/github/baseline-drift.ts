@@ -219,7 +219,7 @@ export class BaselineDriftService {
           .status;
       }),
     );
-    // AI-1059: a failed automatic update's cause, for the rollout row.
+    // AI-1059: a failed automatic update's cause.
     const withFailures = repos.map((r) => this.failures.withFailure(r, sourceSha));
     const [listed, ticket] = await Promise.all([catchUps, settingsTicket]);
     return { connected: true, repos: withFailures, cli, ...listed, settingsTicket: ticket };
@@ -277,7 +277,7 @@ export class BaselineDriftService {
   /**
    * AI-1059: the one retry of a project's automatic update, queued after a repo's update failed
    * for a cause that clears on its own. The same run over this project's repos only; a repo that
-   * fails again shows the failure in its rollout row and queues no other retry. Never throws.
+   * fails again shows the failure on the project's read and queues no other retry. Never throws.
    */
   async retryUpdate(projectId: string): Promise<AutoUpdateOutcome[]> {
     if (!this.codeHost) return [];
@@ -304,7 +304,7 @@ export class BaselineDriftService {
     } catch (err) {
       log("WARNING", "baseline auto update: source unreadable", { error: errorText(err) });
       const failed = targets.map(({ repo }) => failedOutcome(repo, err));
-      // No source commit read: the failures are kept against the last one the rollout row shows.
+      // No source commit read: the failures are kept against the last one read.
       await this.failures.record(targets, failed, this.lastSourceSha ?? "", attempt);
       return failed;
     }
