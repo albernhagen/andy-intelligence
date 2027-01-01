@@ -7,6 +7,8 @@ import { recordOwnWorkflowDeploy } from "./own-workflow-deploys";
 const REPO = "albernhagen/medi";
 const SHA = "a".repeat(40);
 const RUN_URL = `https://github.com/${REPO}/actions/runs/77`;
+/** The default branch's tip, as the code host reports it. */
+const TIP = "f".repeat(40);
 
 const medi = {
   id: "medi",
@@ -38,7 +40,23 @@ describe("recordOwnWorkflowDeploy", () => {
   let store: InMemoryDeploymentStore;
   let logs: ReturnType<typeof vi.spyOn>;
 
+  /** `main` holds the commits in `merged`; `headContains(repo, head, base)` as the port says. */
+  const codeHost = () => {
+    const merged = new Set([SHA, "b".repeat(40)]);
+    return {
+      branchSha: vi.fn(async (_repo: string, branch: string): Promise<string | null> =>
+        branch === "main" ? TIP : null,
+      ),
+      headContains: vi.fn(
+        async (_repo: string, head: string, base: string): Promise<boolean | null> =>
+          head === TIP && merged.has(base),
+      ),
+    };
+  };
+  let host: ReturnType<typeof codeHost>;
+
   beforeEach(() => {
+    host = codeHost();
     store = new InMemoryDeploymentStore();
     logs = vi.spyOn(console, "log").mockImplementation(() => {});
   });
@@ -47,7 +65,7 @@ describe("recordOwnWorkflowDeploy", () => {
     run: Partial<WorkflowRun> = {},
     project: Partial<typeof medi> = {},
     repo = REPO,
-  ) => recordOwnWorkflowDeploy(store, { ...medi, ...project }, repo, deployRun(run));
+  ) => recordOwnWorkflowDeploy(store, host, { ...medi, ...project }, repo, deployRun(run));
   const recorded = () => store.list("medi", "prod");
 
   it("GivenASucceededRun_WhenItFinishes_ThenOneProdDeploymentHoldsItsCommitPageTimesAndResult", async () => {
@@ -101,14 +119,45 @@ describe("recordOwnWorkflowDeploy", () => {
   it("GivenAnotherKindNoFileOrASecondRepo_WhenARunFinishes_ThenTheStoreIsNotTouched", async () => {
     const latestGood = vi.spyOn(store, "latestGood");
     const other = (project: object, repo = REPO) =>
-      recordOwnWorkflowDeploy(store, { ...medi, ...project }, repo, deployRun({ headRepo: repo }));
+      recordOwnWorkflowDeploy(
+        store,
+        host,
+        { ...medi, ...project },
+        repo,
+        deployRun({ headRepo: repo }),
+      );
     await other({ deployKind: "none" });
     await other({ deployKind: "cloud-run" });
     await other({ deployWorkflow: null });
     await other({}, "albernhagen/medi-docs");
     expect(await recorded()).toEqual([]);
     expect(latestGood).not.toHaveBeenCalled();
+    expect(host.branchSha).not.toHaveBeenCalled();
   });
+
+  it("GivenATagNamedLikeTheDefaultBranchOnAnUnmergedCommit_WhenItsRunFinishes_ThenNothingIsRecorded", async () => {
+    // The event names the tag where it names a branch, so `onDefaultBranch` reads true.
+    await record({ headSha: "c".repeat(40) });
+    expect(await recorded()).toEqual([]);
+    expect(logs.mock.calls.flat().join("\n")).toContain("its commit isn't on the default branch");
+  });
+
+  it.each([
+    ["the branch's tip is unknown", () => host.branchSha.mockResolvedValueOnce(null)],
+    ["the compare is unknown", () => host.headContains.mockResolvedValueOnce(null)],
+    ["reading the tip fails", () => host.branchSha.mockRejectedValueOnce(new Error("rate limit"))],
+    ["the compare fails", () => host.headContains.mockRejectedValueOnce(new Error("rate limit"))],
+  ])(
+    "Given %s, When the run is seen again later, Then it is recorded only then",
+    async (_what, fail) => {
+      fail();
+      await expect(record()).resolves.toBeUndefined();
+      expect(await recorded()).toEqual([]);
+      expect(logs.mock.calls.flat().join("\n")).toContain("redeliver the event to retry");
+      await record();
+      expect(await recorded()).toHaveLength(1);
+    },
+  );
 
   it("GivenAFailedRun_WhenReRun_ThenEachAttemptIsRecordedOnce", async () => {
     await record({ conclusion: "failure" });
