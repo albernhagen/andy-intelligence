@@ -33,10 +33,11 @@ export async function onCheckFinished(
 /**
  * A workflow run finished. AI-1515: a run of the project's own deploy workflow is recorded as a
  * deployment, on a redelivery too (idempotent, so it repairs a record that failed). AI-726: a
- * failed deploy files its fix ticket, first delivery only.
+ * failed deploy files its fix ticket, first delivery only. AI-1516: a deployment just recorded then
+ * goes through the same verification as one a deploy workflow reports.
  */
 export async function onWorkflowRunFinished(
-  deps: Pick<WebhookDeps, "codeHost" | "deployFixes" | "deployments">,
+  deps: Pick<WebhookDeps, "codeHost" | "deployFixes" | "deployments" | "verification">,
   record: CodeHostEvent,
   project: Project,
   step: Step,
@@ -44,14 +45,19 @@ export async function onWorkflowRunFinished(
 ): Promise<void> {
   if (record.kind !== "workflow_run" || record.action !== "completed") return;
   const { deployments, codeHost } = deps;
-  if (deployments) {
-    const { repo, workflowRun } = record;
-    await step("own deploy", () =>
-      recordOwnWorkflowDeploy(deployments, codeHost, project, repo, workflowRun),
+  const { repo, workflowRun: run } = record;
+  const deployment = deployments
+    ? await step("own deploy", () =>
+        recordOwnWorkflowDeploy(deployments, codeHost, project, repo, run),
+      )
+    : null;
+  if (firstDelivery) {
+    await step("deploy fix", async () =>
+      deps.deployFixes?.workflowRunCompleted(project, repo, run),
     );
   }
-  if (!firstDelivery) return;
-  await step("deploy fix", async () =>
-    deps.deployFixes?.workflowRunCompleted(project, record.repo, record.workflowRun),
+  if (!deployment) return;
+  await step("post-deploy check", async () =>
+    deps.verification?.deploymentFinished(deployment, project, { repo, runId: run.id }),
   );
 }

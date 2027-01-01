@@ -327,6 +327,7 @@ describe("daily digest (AI-558)", () => {
     server = await startFakeEmailServer();
   });
   afterEach(async () => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
     await server.close();
   });
@@ -352,6 +353,21 @@ describe("daily digest (AI-558)", () => {
     expect(sent[0]!.body.text).not.toContain(`AI · ${ticket.key}: Board`);
     // Tomorrow's is queued.
     expect(t.queue.scheduled).toContain("2026-11-11T14:00:00.000Z");
+  });
+
+  it("GivenAFlagInTheWeek_WhenTheDigestSends_ThenOnlyMondaysCarriesTheWeeklyReport", async () => {
+    // The flag's time is the tracker's clock: in the same week as the email's.
+    vi.useFakeTimers({ toFake: ["Date"], now: T0 });
+    const t = await setup(server);
+    await t.flagged("Board", "Which board?");
+    // Tuesday (T0's day), then the next Monday; both past 7 AM Denver.
+    for (const at of ["2026-11-10T14:00:00.000Z", "2026-11-16T15:00:00.000Z"]) {
+      t.setNow(new Date(at));
+      expect(await (await t.flush()).json()).toMatchObject({ digest: "sent" });
+    }
+    const [tuesday, monday] = digests(server).map((r) => String(r.body.text));
+    expect(tuesday).not.toContain("this week");
+    expect(monday).toContain("1 Needs-you row this week");
   });
 
   it("GivenTheProviderFailsTheDigest_WhenTheQueueCalls_ThenARetryIsQueuedAndItSendsThen", async () => {

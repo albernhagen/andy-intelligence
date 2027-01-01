@@ -3,7 +3,6 @@ import {
   InMemoryConfigChangeStore,
   InMemoryOAuthGrantStore,
   type Assumption,
-  type Digest,
   type Question,
   type Ticket,
 } from "@andy/contracts";
@@ -858,19 +857,6 @@ describe("refine gate flow", () => {
         options: ["Kanban", "List"],
         suggestedAnswer: "Kanban",
       });
-    });
-
-    it("GivenATicketWaitingOnAQuestion_WhenTheDigestIsRead_ThenItShowsTheQuestionLine", async () => {
-      const t = await setup();
-      const created = await t.create({ upNext: true });
-      await t.report(created.id, output({ gaps: [wellFormed] }));
-
-      const call = await t.mcp();
-      const { data, text } = await call("digest", { project: "AI" });
-      const waiting = (data as Digest).exceptions.find((e) => e.kind === "waiting_on_andy");
-      expect(waiting?.reason).toBe(`Waiting for you: ${line}`);
-      expect(text).toContain(line);
-      expect(text).not.toContain("q1");
     });
   });
 

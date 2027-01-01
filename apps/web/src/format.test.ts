@@ -53,5 +53,6 @@ describe("settings labels", () => {
 describe("step group labels", () => {
   it("GivenTheWeeklyReviewsGroup_WhenDescribed_ThenNoSummaryIsPromised", () => {
     expect(STEP_GROUP_LABELS["weekly-reviews"].description).not.toMatch(/summar/i);
+    expect(STEP_GROUP_LABELS.reviewing.description).not.toMatch(/summar/i);
   });
 });

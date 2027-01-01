@@ -119,6 +119,49 @@ describe("mainRetryOf", () => {
     expect(mainRetryOf(fixes, sha("a"))).toBeNull();
   });
 
+  describe("after a retry on a stronger model (AI-1547, ADR-0780)", () => {
+    const on = (run: Run, tier: string, model: string, over: object = {}) =>
+      ({ ...run, tier, route: { model }, ...over }) as unknown as Run;
+    const first = on(fix("f1"), "fast", "sonnet");
+    const again = (over: object = {}) =>
+      fix("f2", { afterNoPush: "f1", noPush: { cause: "no_change" }, ...over });
+    const strong = (fixOver: object = {}, over: object = {}) =>
+      on(again(fixOver), "strong", "opus", over);
+    const noTests = { failedFiles: undefined };
+
+    it.each([
+      ["tests stopped both", strong(), first],
+      ["tests stopped the retry alone", strong(), on(fix("f1", noTests), "fast", "sonnet")],
+      ["the retry gave up", strong(noTests), first],
+      [
+        "the retry ran out of time",
+        strong(
+          { ...noTests, outcome: null },
+          { status: "cancelled", failure: { cause: "timeout" } },
+        ),
+        first,
+      ],
+    ])("Given_%s_WhenAsked_ThenTheRetryMayFollow", (_, retry, before) => {
+      expect(mainRetryOf([retry, before], sha("a"))?.id).toBe("f2");
+    });
+
+    it.each([
+      ["the retry ran on the same model", [on(again(), "fast", "sonnet"), first]],
+      ["the retry ran on a weaker tier", [on(again(), "cheap", "haiku"), first]],
+      ["the retry still runs", [strong({ ...noTests, noPush: null, outcome: null }), first]],
+      [
+        "the retry was cancelled by hand",
+        [strong({ ...noTests, outcome: null }, { status: "cancelled" }), first],
+      ],
+      ["tests stopped neither", [strong(noTests), on(fix("f1", noTests), "fast", "sonnet")]],
+      ["a third fix ran there", [fix("f3"), strong(), first]],
+      ["the PR already had it there", [strong({ mainRetryAt: "x" }), first]],
+      ["the PR has a newer head", [fix("f3", { headSha: sha("b") }), strong(), first]],
+    ])("Given_%s_WhenAsked_ThenNone", (_, fixes) => {
+      expect(mainRetryOf(fixes, sha("a"))).toBeNull();
+    });
+  });
+
   it("GivenTheMergesHeadIsKnown_WhenALaterHeadsFixStops_ThenItMayRetryToo", () => {
     const merged = { headSha: sha("0"), mainRetryAt: "x", mainRetryHeadSha: sha("b") };
     expect(mainRetryOf([fix("f2"), fix("f1", merged)], sha("a"))?.id).toBe("f2");

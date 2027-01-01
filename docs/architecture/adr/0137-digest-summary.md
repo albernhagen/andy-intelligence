@@ -1,6 +1,6 @@
 ---
 title: Digest summary, written once a day by an agent task and stored
-status: accepted (Andy, 2026-11-21, AI-323)
+status: superseded by 0781 (project digest removed, AI-1535); was accepted (Andy, 2026-11-21, AI-323)
 date: 2026-11-21
 amends: 0081 (adds one stored document per project per day)
 ---

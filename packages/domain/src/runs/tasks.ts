@@ -19,7 +19,6 @@ import { requireCan } from "../permissions";
 import { TIER_ROUTES } from "../tiers";
 import { resolveRoute, skippedText } from "../route-resolver";
 import { subscriptionQuotaLevels } from "../route-fallback";
-import { DIGEST_SUMMARY_RUN } from "../digest-summary";
 import { VERIFY_RUN } from "../verify-dispatch";
 import { PROJECT_TASK_LIMITS, isProjectTaskStep, projectTaskPrompt } from "../project-tasks";
 import {
@@ -450,90 +449,6 @@ export abstract class RunAgentTasks extends RunQueuedStarts {
         null,
         repo,
         `Started a ${step} task (${run.route.model})`,
-        budget,
-      );
-    } catch (err) {
-      await this.closeSpend(run);
-      throw err;
-    }
-  }
-
-  /**
-   * The digest summary's agent task (AI-323, ADR-0137), started by `DigestSummaryService`: no
-   * ticket, no tools, the `summarize` step's route. Refused while paused, at the quota reserve
-   * (`quota`: the subscriptions' levels), at a run cap or with a summarize task in flight; the
-   * service leaves the day waiting on those. One per project in flight; the oldest wins a race.
-   */
-  async requestDigestSummary(
-    projectId: string,
-    prompt: string,
-    quota: Partial<Record<string, QuotaLevel>>,
-  ): Promise<Run> {
-    if (!this.executor || !this.digestSummaries) {
-      throw new DomainError("executor_unavailable", "nowhere to run it: connect GitHub first");
-    }
-    const project = await this.tracker.getProject(projectId);
-    if (!project) throw notFound("project", projectId);
-    const repo = project.repos[0];
-    if (!repo) throw new DomainError("invalid_repo", `project ${project.key} has no repo`);
-    if (project.paused) throw new DomainError("paused", `auto-build is paused for ${project.key}`);
-    const resolved = await this.agentRoute(projectId, "summarize", "fast");
-    const route = resolved.route;
-    if (PROVIDER_BILLING[route.provider] === "subscription" && quota[route.provider] === "pause") {
-      throw new DomainError("quota_reserve", `${route.provider} is at its quota reserve`);
-    }
-    const sameStep = (r: Run) => r.ticketId === null && r.step === "summarize";
-    const everywhere = await this.inFlightEverywhere();
-    const cap = await this.globalCapFor(projectId);
-    const active = everywhere.filter((r) => r.projectId === projectId);
-    if (active.some(sameStep)) {
-      throw new DomainError(
-        "run_limit",
-        `project ${project.key} already has a summarize task in flight`,
-      );
-    }
-    if (active.filter(countsForDial).length >= project.runsAtOnce) {
-      throw new DomainError(
-        "run_limit",
-        `project ${project.key} is at its agent-tasks-at-once dial`,
-      );
-    }
-    if (everywhere.length >= cap) {
-      throw new DomainError("run_limit", "the cap on agent tasks across all projects is reached");
-    }
-    const run = await this.runs.create({
-      projectId,
-      ticketId: null,
-      step: "summarize",
-      route,
-      routeSkips: resolved.skips,
-      tier: resolved.tier,
-      deadline: new Date(
-        this.now().getTime() + DIGEST_SUMMARY_RUN.timeoutMinutes * 60_000,
-      ).toISOString(),
-      prompt,
-      maxTurns: DIGEST_SUMMARY_RUN.maxTurns,
-    });
-    const after = await this.inFlightEverywhere();
-    const inProject = after.filter((r) => r.projectId === projectId);
-    const won =
-      after.slice(0, cap).some((r) => r.id === run.id) &&
-      inProject
-        .filter(countsForDial)
-        .slice(0, project.runsAtOnce)
-        .some((r) => r.id === run.id) &&
-      inProject.find(sameStep)?.id === run.id;
-    if (!won) {
-      await this.dropDuplicate(run.id);
-      throw new DomainError("run_limit", `project ${project.key} has no free agent task slot`);
-    }
-    const budget = await this.reserveSpend(run);
-    try {
-      return await this.dispatchRun(
-        run,
-        null,
-        repo,
-        `Started a summarize task (${route.model})`,
         budget,
       );
     } catch (err) {

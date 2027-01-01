@@ -2,6 +2,7 @@ import {
   AppPrTickets,
   autopilotPassSoon,
   dispatchSoon,
+  DeployStartCheck,
   DeployFixes,
   MainCheckReruns,
   MainFixes,
@@ -88,7 +89,7 @@ export function mergeServices(c: RunsContext) {
   if (host) merges.releases = new ReleaseMatcher(host, deps.baselineConfigs ?? null, now);
   // AI-992 (ADR-0485): the unowned PR sweep offers clean unowned PRs to the merge queue.
   unownedPrs?.offerWith((project, repo, n) => merges.offer(project, repo, n));
-  // AI-382: repos held while their default branch is red, for the digest and MCP `status`.
+  // AI-382: repos held while their default branch is red, for MCP `status`.
   const mergeHolds = new MergeHoldReader(mergeQueues);
   return { mergeQueues, mergeQueue, deployFixes, unownedPrs, merges, mergeHolds };
 }
@@ -197,5 +198,11 @@ export function dispatchServices({
     // AI-1012: a no-PR ticket in review with a task in flight is looked at again, not flagged.
     (projectId, ticketId) => runs.activeForTicket(projectId, ticketId),
   );
+  // AI-1516: an own-workflow project's merge that started no deploy goes to Done.
+  if (c.host) {
+    verifying.checkDeployStartsWith(
+      new DeployStartCheck(deps.tracker, c.host, () => late.service, now),
+    );
+  }
   return { dispatchNext, wakeSoon, autopilotPass, verifying };
 }

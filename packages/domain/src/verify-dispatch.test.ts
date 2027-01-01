@@ -54,6 +54,10 @@ describe("firstEnvironment and verifiesDeployment", () => {
     expect(firstEnvironment({ deployKind: "none", environments: "dev-and-prod" })).toBeNull();
     expect(firstEnvironment({ deployKind: "cloud-run", environments: "dev-and-prod" })).toBe("dev");
     expect(firstEnvironment({ deployKind: "cloud-run", environments: "prod-only" })).toBe("prod");
+    // ADR-0763: an own workflow's runs are prod deployments, whatever the setting says.
+    expect(firstEnvironment({ deployKind: "own-workflow", environments: "dev-and-prod" })).toBe(
+      "prod",
+    );
   });
 
   it("GivenPromotesRollbacksOtherEnvironmentsOrStarted_WhenChecked_ThenNotVerified", () => {
@@ -300,7 +304,6 @@ describe("VerificationService and VerifyResults (AI-188)", () => {
       null, // routing
       null, // spend gate
       null, // project tasks
-      null, // digest summaries
       null, // epic tasks
       new VerifyResults(tracker, tickets, deployments, () => NOW),
     );

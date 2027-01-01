@@ -30,13 +30,16 @@ import type { TicketService } from "./tickets";
  * A failed deploy on main files its fix (AI-726, ADR-0251). The red-main fixer (AI-615,
  * ADR-0225) acts on failed required checks; a project's deploy workflow is not one, so on Dec 9
  * five deploys failed in a row at the image scan and nothing noticed. Now the repo's deploy
- * workflow (`.github/workflows/deploy.yml`, the same file in every `cloud-run` project) finishing
- * `failure` or `timed_out` on the default branch files one `bug` ticket, "Fix deploy: <job>
- * failed", moves it to Ready and starts its build, like a red main's fix.
+ * workflow (`.github/workflows/deploy.yml`, the same file in every `cloud-run` project; the file
+ * its settings name in an `own-workflow` one, AI-1516) finishing `failure` or `timed_out` on the
+ * default branch files one `bug` ticket, "Fix deploy: <job> failed", moves it to Ready and starts
+ * its build, like a red main's fix.
  *
  * The signal is the code host's `workflow_run` event, not the deploy's own report: a deploy that
  * stops before its deploy job (the image scan) never reports. Only `push` and
- * `workflow_dispatch` runs count; neither can come from a fork.
+ * `workflow_dispatch` runs count; neither can come from a fork. An `own-workflow` project's file
+ * has its own triggers, so a tag named like the default branch can run it: its run also has to be
+ * of a commit that branch holds (`offBranchWhy`).
  *
  * One fix per failure streak: while the repo's fix ticket is open, a further failure comments on
  * it. The ticket is kept on the repo's merge queue record (`deployFix`), so a successful deploy
@@ -80,23 +83,29 @@ function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: ob
 const errorText = (err: unknown) =>
   (err instanceof Error ? err.message : String(err)).slice(0, 500);
 
-/** A finished deploy run on `repo`'s default branch: `failed`, `succeeded`, or null (not one). */
-export function deployOutcome(
-  repo: string,
-  project: Pick<Project, "deployKind">,
-  run: WorkflowRun,
-): "failed" | "succeeded" | null {
-  return project.deployKind === "cloud-run"
-    ? deployRunOutcome(repo, DEPLOY_WORKFLOW_PATH, run)
+/** The workflow file whose runs are the project's deploys; null: the platform follows none. */
+export function deployWorkflowPath(
+  project: Pick<Project, "deployKind" | "deployWorkflow">,
+): string | null {
+  if (project.deployKind === "cloud-run") return DEPLOY_WORKFLOW_PATH;
+  return project.deployKind === "own-workflow" && project.deployWorkflow !== null
+    ? `.github/workflows/${project.deployWorkflow}`
     : null;
 }
 
-/** How a run of the workflow file at `path` ended, by the same rule for any deploy workflow. */
-export function deployRunOutcome(
+/** A finished deploy run on `repo`'s default branch: `failed`, `succeeded`, or null (not one). */
+export function deployOutcome(
   repo: string,
-  path: string,
+  project: Pick<Project, "deployKind" | "deployWorkflow" | "repos">,
   run: WorkflowRun,
 ): "failed" | "succeeded" | null {
+  const path = deployWorkflowPath(project);
+  if (path === null) return null;
+  if (project.deployKind === "own-workflow") {
+    // Releases are read from the project's first repo, so only its own runs are the deploys.
+    const same = (other: string | null | undefined) => other?.toLowerCase() === repo.toLowerCase();
+    if (!same(project.repos[0]) || !same(run.headRepo)) return null;
+  }
   if (run.path !== path || run.onDefaultBranch !== true) return null;
   if (run.status !== "completed" || !TRIGGERS.has(run.trigger)) return null;
   if (!SAFE_REPO.test(repo) || !SAFE_SHA.test(run.headSha) || !SAFE_RUN_ID.test(run.id)) {
@@ -104,6 +113,25 @@ export function deployRunOutcome(
   }
   if (run.conclusion === "success") return "succeeded";
   return run.conclusion && FAILED.has(run.conclusion) ? "failed" : null;
+}
+
+/**
+ * Why the run doesn't count: the default branch (the branch itself, never a tag of that name)
+ * doesn't hold commit `sha`, or the code host can't say. Null when it does. The tip is read first:
+ * a compare by name could resolve to the tag.
+ */
+export async function offBranchWhy(
+  host: Pick<CodeHost, "branchSha" | "headContains">,
+  repo: string,
+  branch: string,
+  sha: string,
+): Promise<string | null> {
+  const tip = await host.branchSha(repo, branch);
+  const onDefault = tip === null ? null : await host.headContains(repo, tip, sha);
+  if (onDefault === true) return null;
+  return onDefault === false
+    ? "its commit isn't on the default branch"
+    : "the code host couldn't say whether its commit is on the default branch";
 }
 
 /** The run's own page: built from the repo and id, never taken from the event. */
@@ -155,23 +183,41 @@ export const deployFixTitle = (jobs: readonly string[]) => {
     : `${DEPLOY_FIX_PREFIX}the deploy workflow failed`;
 };
 
-/** The fix ticket: a small bug, built by an agent, with links only (no log text). */
+/**
+ * The fix ticket: a small bug, built by an agent, with links only (no log text). `ownWorkflow` is
+ * the file an `own-workflow` project deploys with (AI-1516): its steps are the project's own, so
+ * the text names none.
+ */
 export function deployFixTicket(
   repo: string,
   sha: string,
   runId: string,
   jobs: readonly FailedJob[],
+  ownWorkflow: string | null = null,
 ): NewTicket {
   const names = safeChecks(jobs.map((j) => j.name));
   const named = jobs.filter((j) => names.includes(j.name));
   const short = sha.slice(0, 12);
   const commit = `https://github.com/${repo}/commit/${sha}`;
   const run = runUrl(repo, runId);
+  const words = ownWorkflow
+    ? {
+        workflow: `The project's deploy workflow (\`${ownWorkflow}\`)`,
+        live: "What merged since the last good deploy may not be live until a deploy succeeds.",
+        keep: "Don't skip or weaken any step of the workflow, and don't raise timeouts alone.",
+        criterion: "No step of the deploy workflow is skipped or weakened to make it pass",
+      }
+    : {
+        workflow: "The deploy workflow",
+        live: "Nothing merged since the last good deploy is live until a deploy succeeds.",
+        keep: "Don't skip or weaken the image scan or any other step, don't use the deploy's break-glass input, and don't raise timeouts alone. A new vulnerability: update the base image or package that carries it.",
+        criterion: "No scan, check or deploy step is skipped or weakened to make it pass",
+      };
   return {
     type: "bug",
     title: deployFixTitle(named.map((j) => j.name)),
     body: [
-      `The deploy workflow failed on the default branch of ${repo} at [${short}](${commit}): ${run}. Nothing merged since the last good deploy is live until a deploy succeeds.`,
+      `${words.workflow} failed on the default branch of ${repo} at [${short}](${commit}): ${run}. ${words.live}`,
       repoLine(repo),
       `Failed commit: ${sha}`,
       `Failed run: ${run}`,
@@ -179,11 +225,11 @@ export function deployFixTicket(
         "Failed jobs:",
         ...(named.length > 0 ? named.map((j) => `- \`${j.name}\`: ${j.url}`) : [`- ${run}`]),
       ].join("\n"),
-      "Read the failed job's log, find the cause on main, and fix it with the smallest change on a branch from the latest main. Don't skip or weaken the image scan or any other step, don't use the deploy's break-glass input, and don't raise timeouts alone. A new vulnerability: update the base image or package that carries it. A cause outside the repo (a cloud outage, a missing secret, variable or permission): report it as a blocker instead of changing code.",
+      `Read the failed job's log, find the cause on main, and fix it with the smallest change on a branch from the latest main. ${words.keep} A cause outside the repo (a cloud outage, a missing secret, variable or permission): report it as a blocker instead of changing code.`,
     ].join("\n\n"),
     acceptanceCriteria: [
       "When this fix merges, the deploy workflow shall succeed on the default branch",
-      "No scan, check or deploy step is skipped or weakened to make it pass",
+      words.criterion,
     ],
     size: "S",
     sizeReason: "One failed deploy run; the job log names the failure.",
@@ -193,7 +239,7 @@ export function deployFixTicket(
 
 export class DeployFixes {
   constructor(
-    private readonly host: Pick<CodeHost, "listHeadChecks">,
+    private readonly host: Pick<CodeHost, "listHeadChecks" | "branchSha" | "headContains">,
     private readonly tracker: Pick<
       WorkTracker,
       "listTickets" | "getTicket" | "getProject" | "addComment" | "updateTicket"
@@ -230,7 +276,15 @@ export class DeployFixes {
     const outcome = deployOutcome(repo, project, run);
     if (!outcome) return;
     try {
-      if (outcome === "failed") await this.failed(project.id, repo, run);
+      if (project.deployKind === "own-workflow") {
+        // `headBranch` is set whenever there is an outcome: it is the default branch's name.
+        const why = await offBranchWhy(this.host, repo, run.headBranch ?? "", run.headSha);
+        if (why !== null) {
+          log("WARNING", `deploy ${outcome} not acted on: ${why}`, { repo, runId: run.id });
+          return;
+        }
+      }
+      if (outcome === "failed") await this.failed(project, repo, run);
       else await this.succeeded(repo, run);
     } catch (err) {
       log("ERROR", `deploy ${outcome}: fix bookkeeping failed`, {
@@ -241,7 +295,8 @@ export class DeployFixes {
     }
   }
 
-  private async failed(projectId: string, repo: string, run: WorkflowRun): Promise<void> {
+  private async failed(project: Project, repo: string, run: WorkflowRun): Promise<void> {
+    const projectId = project.id;
     const tickets = this.tickets();
     if (!tickets) {
       log("WARNING", "deploy fix: no ticket service", { repo, runId: run.id });
@@ -294,7 +349,13 @@ export class DeployFixes {
     );
     const ticket = await tickets.create(
       projectId,
-      deployFixTicket(repo, run.headSha, run.id, jobs),
+      deployFixTicket(
+        repo,
+        run.headSha,
+        run.id,
+        jobs,
+        project.deployKind === "own-workflow" ? deployWorkflowPath(project) : null,
+      ),
       "system",
     );
     await this.record(repo, claim, ticket);

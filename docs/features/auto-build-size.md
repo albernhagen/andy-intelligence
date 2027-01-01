@@ -6,7 +6,7 @@ A project can limit auto-build to small tickets (AI-725, ADR-0249). Since AI-101
 | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | Ticket status line (web, MCP) | While auto-build is on: "Ready · auto-build skips it: size M is above what auto-build takes (size S only); start it by hand" |
 | Project dispatch decision     | `size_held` when that is the only reason no Ready ticket started                                                             |
-| Daily digest's next up        | The same reason on a skipped ticket                                                                                          |
+| In flight queue               | The same reason on a skipped ticket                                                                                          |
 | Settings change log           | Every change, with Revert                                                                                                    |
 
 **How it works:** the dispatcher starts a Ready ticket on its own only when its size is at or below the project's **Largest auto-build size**. A larger ticket, or one with no size while a limit is set, stays in Ready until Andy starts it by hand. Andy's own start is never held, and the limit never turns auto-build on.

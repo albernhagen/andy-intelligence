@@ -296,6 +296,11 @@ export function codeHostContract(
       expect(await host.getWorkflowRun(unknownRepo, "1")).toBeNull();
     });
 
+    it("GivenARepoWithoutTheApp_WhenAskedForACommitsWorkflowRun_ThenNull", async () => {
+      const { host, unknownRepo } = await make();
+      expect(await host.hasWorkflowRun(unknownRepo, "deploy.yml", "a".repeat(40))).toBeNull();
+    });
+
     it("GivenAnUnknownRun_WhenItsApprovalsAreRead_ThenNull", async () => {
       const { host, knownRepo, unknownRepo } = await make();
       expect(await host.listRunApprovals(knownRepo, "999999999999")).toBeNull();

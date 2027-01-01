@@ -88,6 +88,13 @@ export function noCheckWhy(ticket: Pick<Ticket, "postDeployCriteria">): string {
     : "No post-deploy check ran: none of its criteria can be seen on the live app without signing in, and the deploy succeeded.";
 }
 
+/** Why a deployment's verification was skipped, for its record (ADR-0270). */
+export function skipReason(deployment: Pick<Deployment, "url">): string {
+  return deployment.url
+    ? "No ticket has a criterion that can be seen on the live app without signing in."
+    : "The project has no live URL set.";
+}
+
 /** The ticket text a verdict comment carries: failed and skipped criteria, with evidence. */
 export function verdictComment(verdict: TicketVerdict, deploymentUrl: string | null): string {
   const outcome = ticketOutcome(verdict);
@@ -138,13 +145,21 @@ export async function healthProblem(
   }
 }
 
-/** Tickets with nothing to check go to Done as deployed, not verified, each saying why. */
+/**
+ * Tickets with nothing to check, or (AI-1516) nowhere to check it, go to Done as deployed, not
+ * verified, each saying why.
+ */
 export async function moveUnchecked(
   deps: { tickets: VerifyTickets; tracker: Pick<WorkTracker, "addComment"> },
   projectId: string,
   tickets: readonly Ticket[],
-  deployment: Pick<Deployment, "environment" | "gitSha">,
+  deployment: Pick<Deployment, "environment" | "gitSha" | "url">,
 ): Promise<void> {
+  if (!deployment.url) {
+    const why =
+      "No post-deploy check ran: the project has no live URL set, and the deploy succeeded.";
+    return moveNotVerified(deps, projectId, tickets, deployment, why);
+  }
   for (const judged of [false, true]) {
     const group = tickets.filter((t) => (t.postDeployCriteria !== null) === judged);
     const [first] = group;

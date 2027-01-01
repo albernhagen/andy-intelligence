@@ -93,6 +93,7 @@ export function webhookDeps(
     evalCandidates: s.evalCandidates,
     deployFixes: s.deployFixes,
     deployments: s.deps.deployments ?? null,
+    verification: s.verification,
     unownedPrs: s.unownedPrs,
     ...leaseDeps(s),
     prCards: new PrSummaryCards({

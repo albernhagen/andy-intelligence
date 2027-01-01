@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { InFlightRun, RUN_TOUCHES_MAX } from "../entities/in-flight";
 import { RunStep } from "../entities/common";
-import { DigestNextUpItem } from "./digest";
+import { TicketKey } from "../entities/ticket";
 import { PrWait } from "./pr-waits";
 
 // ── In flight view (read model) ──────────────────────────────────────────────
@@ -16,6 +16,30 @@ export const InFlightPrTask = z.object({
   status: z.enum(["queued", "running"]),
 });
 export type InFlightPrTask = z.infer<typeof InFlightPrTask>;
+
+/**
+ * Ready tickets one view lists as next up (ADR-0028); `queueTruncated` says when more exist.
+ * @public Used by @andy/domain through `exports.gen.ts`, which knip doesn't follow.
+ */
+export const NEXT_UP_MAX = 10;
+
+export const NextUpItem = z.object({
+  ticketKey: TicketKey,
+  title: z.string(),
+  /**
+   * `starts_now`: the dispatcher would start it on its next pass; `next`: in line, waiting for
+   * what `idle` names; `skipped`: passed over, `reason` says why.
+   */
+  status: z.enum(["starts_now", "next", "skipped"]),
+  /**
+   * AI-1151: marked Urgent, so it is taken before every other Ready ticket; `reason` (or `idle`
+   * for a cap or quota) says what it waits on. Absent when not urgent.
+   */
+  urgent: z.literal(true).optional(),
+  /** Why it is skipped, or a note on how it starts (a plan run first); null otherwise. */
+  reason: z.string().nullable(),
+});
+export type NextUpItem = z.infer<typeof NextUpItem>;
 
 /** One in-review PR: what it waits on (AI-549) and the agent task working on it, if any. */
 export const InFlightPr = PrWait.extend({
@@ -72,7 +96,7 @@ export const InFlightView = z.object({
   /** More session PRs than one read judges: some say `not_judged`. */
   prsTruncated: z.boolean(),
   /** Ready tickets in the order auto-build takes them (`nextUp`), epics left out. */
-  queue: z.array(DigestNextUpItem),
+  queue: z.array(NextUpItem),
   /** More Ready tickets than the queue lists. */
   queueTruncated: z.boolean(),
   /** One line on why nothing (more) starts now; null when it couldn't be read. */

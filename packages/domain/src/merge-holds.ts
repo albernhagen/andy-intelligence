@@ -2,8 +2,8 @@ import type { MergeQueueState, MergeQueueStore } from "@andy/contracts";
 
 /**
  * Merge holds (AI-382, ADR-0154): repos whose merge queue is held because a required check failed
- * on the default branch's head. Read from the queue records for the digest's exception and MCP
- * `status`; nothing is stored here.
+ * on the default branch's head. Read from the queue records for critical blockers, What's next and
+ * MCP `status`; nothing is stored here.
  */
 
 /** Repos read per call (ADR-0028): one store read each. */
@@ -28,7 +28,7 @@ export class MergeHoldReader {
 
   /**
    * The held repos among `repos` (at most `MAX_HOLD_REPOS` read), in the order given. A repo whose
-   * read fails is logged and left out: a hold is shown alongside the digest and `status`, and
+   * read fails is logged and left out: a hold is shown alongside `status`, and
    * must never take them down.
    */
   async forRepos(repos: readonly string[]): Promise<MergeHold[]> {

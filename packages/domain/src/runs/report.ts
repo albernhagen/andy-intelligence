@@ -144,18 +144,6 @@ export abstract class RunReports extends RunRunnerWaits {
     } else if (run.step === "improve") {
       await this.improve?.ended(run, error ?? result.summary ?? "the task failed");
     }
-    // AI-323: the day's summary is stored, or the rejected answer fails the run and the summary.
-    if (run.step === "summarize" && status === "succeeded") {
-      const applied = this.digestSummaries
-        ? await this.digestSummaries.apply(run, result.output)
-        : { error: "digest summaries aren't wired on this instance" };
-      if ("error" in applied) {
-        status = "failed";
-        error = applied.error;
-      } else {
-        summary = applied.summary;
-      }
-    }
     // AI-188: the verdict moves its tickets, or the rejected answer fails the run (none move).
     if (run.step === "verify" && status === "succeeded") {
       const applied = this.verifyResults
@@ -376,7 +364,7 @@ export abstract class RunReports extends RunRunnerWaits {
             : fixed?.noPush && fixAgain
               ? fixAgainComment(fixed, fixed.noPush, summary)
               : fixed
-                ? `${fixComment(done, fixed, status, error, summary)}${fixTooling}`
+                ? `${fixComment(done, fixed, status, { error, summary, mayFollowMain: await this.mayFollowMain(done) })}${fixTooling}`
                 : status === "succeeded"
                   ? `${summary ?? "The agent task finished without a summary."}${asks}${lateRefine}${pr}${tooling}${handOffs}`
                   : `The ${done.step} task failed.${error ? ` ${error}` : ""}${summary ? `\n\n${summary}` : ""}${kept}${needs}`;

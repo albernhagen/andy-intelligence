@@ -203,6 +203,15 @@ describe("Verifying on merge (AI-181)", () => {
     expect((await reload(t)).stage).toBe("verifying");
   });
 
+  it("GivenAnOwnWorkflowProject_WhenADocsOnlyPullRequestMerges_ThenVerifyingWithoutReadingItsFiles", async () => {
+    // AI-1516: its workflow has its own path filters; GitHub says later whether it ran.
+    const t = await ticketAt("ready_for_review");
+    const { prs: p, listChangedFiles } = prs(true, ["docs/a.md"]);
+    await p.apply(merged, { ...project, deployKind: "own-workflow" });
+    expect((await reload(t)).stage).toBe("verifying");
+    expect(listChangedFiles).not.toHaveBeenCalled();
+  });
+
   it("GivenATicketInVerifying_WhenAPullRequestMergesWithTheSwitchOff_ThenDone", async () => {
     const t = await ticketAt("ready_for_review");
     await prs(true).prs.apply(merged, deploying());

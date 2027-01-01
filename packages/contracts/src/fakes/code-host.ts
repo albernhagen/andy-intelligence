@@ -204,6 +204,18 @@ export class InMemoryCodeHost implements CodeHost {
     return structuredClone(entry.run);
   }
 
+  async hasWorkflowRun(fullName: string, workflow: string, sha: string): Promise<boolean | null> {
+    const repo = await this.getRepo(fullName);
+    if (!repo) return null;
+    return [...this.workflowRuns.values()].some(
+      (r) =>
+        r.repo === repo.fullName &&
+        r.workflow === workflow &&
+        r.run.headSha === sha &&
+        r.run.conclusion !== "skipped",
+    );
+  }
+
   /** AI-1495: test seam: a workflow run's jobs by its id; none set reads as an empty list. */
   readonly runJobs = new Map<string, WorkflowJob[]>();
   async listRunJobs(fullName: string, runId: string): Promise<WorkflowJob[] | null> {

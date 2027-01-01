@@ -190,7 +190,6 @@ describe("MCP OAuth flow (MCP SDK client)", () => {
       "create_project",
       "create_ticket",
       "dashboard",
-      "digest",
       "discard_section_change",
       "edit_section",
       "edit_ticket",

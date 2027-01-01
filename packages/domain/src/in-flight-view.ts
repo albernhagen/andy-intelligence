@@ -1,5 +1,5 @@
 import {
-  DIGEST_NEXT_UP_MAX,
+  NEXT_UP_MAX,
   notFound,
   type FileLease,
   type InFlightLease,
@@ -168,8 +168,8 @@ export class InFlightViewReader {
   }
 
   /**
-   * Auto-build's dry run over Ready (the digest handover's): the agent tasks of the first
-   * `DIGEST_NEXT_UP_MAX` Ready tickets (the build-run cap) and of up to `IN_REVIEW_READS_MAX`
+   * Auto-build's dry run over Ready (`nextUp`): the agent tasks of the first
+   * `NEXT_UP_MAX` Ready tickets (the build-run cap) and of up to `IN_REVIEW_READS_MAX`
    * in-review ones (the PRs-waiting cap) are read, and each milestone once.
    */
   private async queue(
@@ -187,7 +187,7 @@ export class InFlightViewReader {
     if (!this.dispatch || leases === null) {
       return { queue: [], queueTruncated: ready.length > 0, idle: null, idleCap: null };
     }
-    const first = ready.slice(0, DIGEST_NEXT_UP_MAX);
+    const first = ready.slice(0, NEXT_UP_MAX);
     // The open-PR cap counts in-review agent PRs waiting on Andy or the gate (ADR-0461), so read
     // theirs too, capped (ADR-0191). Those the PR waits say may count are read first, so the cap
     // is reached within the reads whenever the dispatcher, which reads them all, reaches it.

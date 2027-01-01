@@ -2,7 +2,6 @@ import { ClaudeCodeActionsExecutor, PLATFORM_REPO } from "@andy/github";
 import {
   BuildDispatcher,
   CiFixRuns,
-  DigestSummaryResults,
   EslintLayersService,
   ImproveRunsPage,
   ImproveService,
@@ -28,8 +27,7 @@ import { PLATFORM_PROJECT_ID, need } from "./types";
 export type SpendContext = BaseContext & ReturnType<typeof spendServices>;
 
 /**
- * Where agent task results land: first fills, plan-epic tasks, digest summaries and verify
- * verdicts. Each hands its result to a service built later, read from `late` when a task ends.
+ * Where agent task results land: first fills, plan-epic tasks and verify verdicts. Each hands its result to a service built later, read from `late` when a task ends.
  */
 export function taskResults({ deps, late, now }: SpendContext) {
   // AI-741: first-fill results are stored by the first-fill service, built later.
@@ -50,11 +48,6 @@ export function taskResults({ deps, late, now }: SpendContext) {
           applyRun: (run, output) => breakdowns().applyRun(run, output),
         }
       : null;
-  // AI-323: stores and fails digest summaries from summarize runs' reports and ends.
-  const summaryResults =
-    deps.digestSummaries && deps.releaseNotes
-      ? new DigestSummaryResults(deps.digestSummaries, now)
-      : null;
   // AI-188: verify verdicts move their tickets through the ticket service, built later.
   const service = () => need(late.service, "the ticket service");
   const verifyTickets: VerifyTickets = {
@@ -68,7 +61,7 @@ export function taskResults({ deps, late, now }: SpendContext) {
   const verifyResults: VerifyResults | null = deps.deployments
     ? new VerifyResults(deps.tracker, verifyTickets, deps.deployments, now)
     : null;
-  return { projectTasks, epicTasks, summaryResults, verifyResults };
+  return { projectTasks, epicTasks, verifyResults };
 }
 
 export type ResultsContext = SpendContext & ReturnType<typeof taskResults>;
@@ -192,7 +185,6 @@ export function runServices(c: WeeklyContext) {
     c.routingStore,
     c.spendGate,
     c.projectTasks,
-    c.summaryResults,
     c.epicTasks,
     c.verifyResults,
     c.catalogNow,

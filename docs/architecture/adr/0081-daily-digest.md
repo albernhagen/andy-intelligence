@@ -1,6 +1,6 @@
 ---
 title: Daily digest, computed on read
-status: accepted; amended by 0137 (stored digest summary)
+status: superseded by 0781 (project digest removed, AI-1535); was accepted, amended by 0137
 date: 2026-11-09
 ---
 

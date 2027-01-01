@@ -5,7 +5,6 @@ import {
   type CriticalBlocker,
   WorkTrackerError,
   type DependencyAlerts,
-  type DigestAutopilot,
   type EventActor,
   type SystemReviewAlert,
   type Ticket,
@@ -14,6 +13,7 @@ import {
   type WhatChanged,
 } from "@andy/contracts";
 import {
+  type DigestAutopilot,
   DIGEST_SECTION_MAX,
   inboxCards,
   withoutCovered,

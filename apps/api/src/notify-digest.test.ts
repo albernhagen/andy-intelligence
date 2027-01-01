@@ -355,8 +355,8 @@ describe("readDigestItems", () => {
     expect(items.map((i) => i.kind)).toEqual([]);
   });
 
-  // AI-864: on the report day, each project's weekly Needs-you report, the same counts MCP
-  // `digest` returns (both read `NeedsYouWeekly.report`); a failing read leaves that project out.
+  // AI-864: on the report day, each project's weekly Needs-you report, from
+  // `NeedsYouWeekly.report`; a failing read leaves that project out.
   it("GivenWeeklyReports_WhenRead_ThenEachProjectsCountsAndSwitchAreNews", async () => {
     const week = needsYouWeek({
       projectId: "ai",

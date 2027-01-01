@@ -291,15 +291,6 @@ export function needsYouWeekCauseLines(w: NeedsYouWeek): string[] {
   );
 }
 
-/** The report as plain text, for MCP. */
-export function needsYouWeekText(w: NeedsYouWeek): string {
-  return [
-    `Needs-you this week (${w.projectKey}): ${needsYouWeekHeadline(w)}.`,
-    needsYouWeekCounts(w),
-    ...needsYouWeekCauseLines(w).map((l) => `- ${l}`),
-  ].join("\n");
-}
-
 /** Whether `now` is the day the daily digest carries the report: Monday in `timeZone`. */
 export function isNeedsYouWeekDay(now: Date, timeZone: string): boolean {
   return new Intl.DateTimeFormat("en-US", { timeZone, weekday: "short" }).format(now) === "Mon";
@@ -335,7 +326,7 @@ export class NeedsYouWeekly {
     private readonly max: number = NEEDS_YOU_WEEK_TICKET_MAX,
   ) {}
 
-  /** Project access is the caller's check (MCP `withProjectAccess`; the digest is the owner's).
+  /** Project access is the caller's check (the daily email goes to the owner).
    * `at`: the end of the week, default now (the digest passes its own clock). */
   async report(projectId: string, at?: Date): Promise<NeedsYouWeek> {
     const project = await this.tracker.getProject(projectId);

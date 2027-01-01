@@ -21,6 +21,7 @@ import type {
   TaskEvalCandidates,
   TicketService,
   UnownedPullRequests,
+  VerificationService,
 } from "@andy/domain";
 import type { LeaseDeps } from "./webhook-leases";
 import type { ReviewStartDeps } from "./webhook-reviews";
@@ -144,6 +145,8 @@ export interface WebhookDeps extends EvalRunDeps, LeaseDeps, ReviewStartDeps {
    * own deploy workflow is recorded. Unset: nothing is recorded.
    */
   deployments?: Pick<DeploymentStore, "latestGood" | "recordRun"> | null;
+  /** AI-1516: checks a deployment recorded from a run. Never throws. Off when unset. */
+  verification?: Pick<VerificationService, "deploymentFinished"> | null;
   /**
    * AI-730 (ADR-0253): PRs no ticket owns. Hourly per project like the PR sweep; a closed PR
    * naming no ticket cancels its owner ticket. Never throws. Off when unset.

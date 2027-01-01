@@ -87,6 +87,11 @@ describe("recordOwnWorkflowDeploy", () => {
     ]);
   });
 
+  it("GivenARun_WhenRecordedTwice_ThenOnlyTheFirstCallReturnsTheDeployment", async () => {
+    expect(await record()).toMatchObject({ gitSha: SHA, status: "succeeded" });
+    expect(await record()).toBeNull();
+  });
+
   it.each([
     ["push", "failure", "failed"],
     ["push", "timed_out", "failed"],
@@ -151,7 +156,7 @@ describe("recordOwnWorkflowDeploy", () => {
     "Given %s, When the run is seen again later, Then it is recorded only then",
     async (_what, fail) => {
       fail();
-      await expect(record()).resolves.toBeUndefined();
+      await expect(record()).resolves.toBeNull();
       expect(await recorded()).toEqual([]);
       expect(logs.mock.calls.flat().join("\n")).toContain("redeliver the event to retry");
       await record();
@@ -199,7 +204,7 @@ describe("recordOwnWorkflowDeploy", () => {
 
   it("GivenTheStoreFails_WhenARunFinishes_ThenItIsLoggedAndNotThrown", async () => {
     vi.spyOn(store, "recordRun").mockRejectedValue(new Error("store down"));
-    await expect(record()).resolves.toBeUndefined();
+    await expect(record()).resolves.toBeNull();
     expect(logs.mock.calls.flat().join("\n")).toContain("redeliver the event to retry");
   });
 });

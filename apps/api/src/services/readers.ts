@@ -220,7 +220,7 @@ export function boardReads(c: MergeReadContext) {
     work: new WorkReader(deps.tracker, board),
     // AI-393: project logos; absent without a logo store (routes and tools both).
     logos: deps.projectLogos ? new ProjectLogoService(deps.tracker, deps.projectLogos, now) : null,
-    // AI-864: the weekly Needs-you report, for the digest email and MCP `digest`.
+    // AI-864: the weekly Needs-you report, for the daily email on Mondays.
     needsYouWeekly: new NeedsYouWeekly(deps.tracker, c.autopilotLog, now),
     // AI-902: Board → In flight and MCP `list_in_flight`: tasks, in-review PRs and the queue.
     inFlightView: new InFlightViewReader(

@@ -113,6 +113,10 @@ export class ConnectedCodeHost implements CodeHost {
     return (await this.connection.codeHost())?.getWorkflowRun(fullName, runId) ?? null;
   }
 
+  async hasWorkflowRun(fullName: string, workflow: string, sha: string) {
+    return (await this.connection.codeHost())?.hasWorkflowRun(fullName, workflow, sha) ?? null;
+  }
+
   async answerRunGate(
     fullName: string,
     runId: string,

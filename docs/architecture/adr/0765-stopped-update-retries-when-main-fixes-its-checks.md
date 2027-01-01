@@ -1,6 +1,6 @@
 ---
 title: A fix or update from main that failing tests stopped is tried again once main fixes them
-status: proposed
+status: proposed; amended by 0780 (also after a retry on a stronger model; one uncounted fix task per PR, not 2)
 date: 2026-12-31
 amends: 0280 (a stopped update's one retry needn't wait 24 hours), 0178 (one more fix task, uncounted, after main is merged in)
 ---

@@ -1,4 +1,4 @@
-import { buildRun, DIGEST_NEXT_UP_MAX, type Run, type Size, type Ticket } from "@andy/contracts";
+import { buildRun, NEXT_UP_MAX, type Run, type Size, type Ticket } from "@andy/contracts";
 import { describe, expect, it } from "vitest";
 import { MAX_BUILD_RUNS_PER_TICKET } from "./builds";
 import { MAX_ACTIVE_RUNS_GLOBAL, MAX_PRS_WAITING_PER_PROJECT } from "./dispatch-caps";
@@ -458,9 +458,9 @@ describe("nextUp", () => {
   });
 
   it("GivenMoreReadyTicketsThanTheCap_WhenDryRun_ThenCutShortAndSaysSo", () => {
-    const tickets = Array.from({ length: DIGEST_NEXT_UP_MAX + 3 }, (_, i) => ticket(i + 1));
+    const tickets = Array.from({ length: NEXT_UP_MAX + 3 }, (_, i) => ticket(i + 1));
     const r = nextUp(input({ tickets }));
-    expect(r.items).toHaveLength(DIGEST_NEXT_UP_MAX);
+    expect(r.items).toHaveLength(NEXT_UP_MAX);
     expect(r.truncated).toBe(true);
     expect(nextUp(input({ tickets: tickets.slice(0, 2) })).truncated).toBe(false);
   });

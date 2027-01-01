@@ -147,7 +147,7 @@ describe("clear a quota idle", () => {
   });
 
   it("GivenAFalseHighReadingIdlesDispatch_WhenAndyClearsItOverMcp_ThenDispatchResumesAndTheNextReadingIsBelieved", async () => {
-    const { call, json, send, project, reportReading, readyTicket, decision, mcp } = await setup();
+    const { call, json, send, quota, reportReading, readyTicket, decision, mcp } = await setup();
 
     // A run reports a plausible but false 5-hour reading of 95%: dispatch idles at the reserve.
     await reportReading("False high", limits(0.95, 0.2));
@@ -180,13 +180,10 @@ describe("clear a quota idle", () => {
       usedPct: 30,
     });
 
-    // The clear shows in the digest's exceptions.
-    const digest = await json<{ exceptions: { kind: string; reason: string }[] }>(
-      call(`/api/projects/${project.id}/digest`),
-    );
-    expect(digest.exceptions).toContainEqual(
-      expect.objectContaining({ kind: "quota_cleared", reason: expect.stringMatching(/95%/) }),
-    );
+    // The clear is kept as a record of who discarded which reading.
+    expect(await quota.clearsSince("claude-sub", "2026-11-01T00:00:00.000Z", 10)).toMatchObject([
+      { window: "5h", usedPct: 95, by: "andy@example.com" },
+    ]);
   });
 
   it("GivenNoReadingAtTheReserve_WhenAndyClears_ThenRefusedWith409", async () => {

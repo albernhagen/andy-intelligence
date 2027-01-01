@@ -60,6 +60,7 @@ export function githubApp(
     | "epicBreakdowns"
     | "systemReviews"
     | "deployments"
+    | "healthProbe"
     | "releaseRequests"
     | "spendLedger"
     | "chatModel"
