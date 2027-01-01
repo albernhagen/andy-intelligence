@@ -44,7 +44,7 @@ What any reviewer, ours or a hosted one, must post for `mergeVerdict` to count i
 
 **A hosted reviewer** must report both check names from the trusted reporter, `success` only with no blocking word open on that head, and honour the labels. Using the findings store needs a new caller in `reviewCaller`.
 
-**Frozen, no new features** (`docs/build-log/2026-11-23-review-outcome.md`): `scripts/coordinator/`. Worker sessions rely on Auto-fix for CI failures, conflicts and comments, so more PR babysitting would duplicate it; bug fixes still land. **Revisit a hosted reviewer** only when one is open to a personal account, comparing it with these reviews on ten real PRs.
+**Revisit a hosted reviewer** only when one is open to a personal account, comparing it with these reviews on ten real PRs.
 
 ## Merge queue (AI-110)
 
