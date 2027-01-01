@@ -6,6 +6,7 @@ import {
   type NewTicket,
   type Ticket,
 } from "@andy/contracts";
+import { redactTokens } from "./private-text";
 import { ticketHref } from "./workflow";
 
 /**
@@ -223,7 +224,8 @@ export function deferralComment(
 ): string {
   const line = (t: DeferralTicket) => {
     const key = origin ? `[${t.key}](${origin}${ticketHref(projectId, t.key)})` : t.key;
-    return `- ${key}: ${plain(t.title)}${t.existing ? " (already open, not filed again)" : ""}`;
+    const title = plain(redactTokens(t.title));
+    return `- ${key}: ${title}${t.existing ? " (already open, not filed again)" : ""}`;
   };
   return [
     REVIEW_DEFERRED_MARKER,

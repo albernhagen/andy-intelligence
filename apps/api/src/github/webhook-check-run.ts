@@ -36,15 +36,19 @@ export async function onCheckFinished(
  * failed deploy files its fix ticket, first delivery only.
  */
 export async function onWorkflowRunFinished(
-  deps: Pick<WebhookDeps, "deployFixes" | "deployments">,
+  deps: Pick<WebhookDeps, "codeHost" | "deployFixes" | "deployments">,
   record: CodeHostEvent,
   project: Project,
   step: Step,
   firstDelivery: boolean,
 ): Promise<void> {
   if (record.kind !== "workflow_run" || record.action !== "completed") return;
-  if (deps.deployments) {
-    await recordOwnWorkflowDeploy(deps.deployments, project, record.repo, record.workflowRun);
+  const { deployments, codeHost } = deps;
+  if (deployments) {
+    const { repo, workflowRun } = record;
+    await step("own deploy", () =>
+      recordOwnWorkflowDeploy(deployments, codeHost, project, repo, workflowRun),
+    );
   }
   if (!firstDelivery) return;
   await step("deploy fix", async () =>

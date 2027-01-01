@@ -188,6 +188,21 @@ describe("RunService build runs", () => {
     expect(context.prompt).toContain("You are the build step");
   });
 
+  it.each([
+    ["GitHub", "ghp_"],
+    ["Anthropic", "sk-ant-api03-"],
+    ["Google", "AIza"],
+  ])("GivenA%sKeyInTheTitle_WhenTheContextIsFetched_ThenAPlaceholderStandsForIt", async (_, p) => {
+    // Built from parts so no scanner reads this file as holding a key.
+    const title = `Rotate ${p}${"a1B2".repeat(10)} today`;
+    const t = await ticketIn("ready", { title });
+    const run = await service.start(projectId, t.id, "build");
+    const context = await service.context(run.id, run.executor!);
+    // The executor writes the commit message and the PR title from this.
+    expect(context.ticket!.title).toBe("Rotate [redacted] today");
+    expect((await tracker.getTicket(projectId, t.id))!.title).toBe(title);
+  });
+
   it("GivenAFailedDeployRunOnTheTicket_WhenItsFixBuildStarts_ThenThePromptCarriesTheFailedJobsAndLogTail", async () => {
     const memory = new InMemoryCodeHost([REPO]);
     const run = `https://github.com/${REPO.fullName}/actions/runs/77`;
