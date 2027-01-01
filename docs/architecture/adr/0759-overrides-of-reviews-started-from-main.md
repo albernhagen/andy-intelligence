@@ -1,6 +1,6 @@
 ---
 title: The control plane applies override labels, moved findings and description edits to reviews started from main
-status: proposed (accepted when Andy merges AI-1519's PR)
+status: proposed (accepted when Andy merges AI-1519's PR), amended by 0773 (managed repos with reviews from main too)
 date: 2026-12-31
 amends: 0481 (a move passes the check through a label run), 0648 (a description fix re-runs a workflow job), 0715 (nothing changed a verdict's check), 0762 (findings of a review from main never moved, and any accepted label stopped a fix task)
 ---

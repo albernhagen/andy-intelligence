@@ -22,7 +22,8 @@ function executedFiles() {
   for (const wf of REVIEW_WORKFLOWS) {
     for (const [, path] of read(wf).matchAll(/node (?:"\$PLATFORM\/)?(scripts\/[\w.-]+\.mjs)/g))
       scripts.push(path);
-    for (const [, dir] of read(wf).matchAll(/uses:\s*\.\/(platform\/\S+)/g)) {
+    // A local action in any folder; a called workflow is listed in REVIEW_WORKFLOWS itself.
+    for (const [, dir] of read(wf).matchAll(/uses:\s*\.\/(?!\.github\/workflows\/)(\S+)/g)) {
       const action = `${dir}/action.yml`;
       files.add(action);
       const text = read(action);
