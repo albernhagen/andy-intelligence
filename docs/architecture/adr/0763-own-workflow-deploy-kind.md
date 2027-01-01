@@ -1,6 +1,6 @@
 ---
 title: A project's own deploy workflow is a third deploy kind, recorded from its runs
-status: proposed
+status: proposed, amended by 0779 (GitHub is asked whether a run's commit is on the default branch)
 date: 2026-12-31
 amends: 0114 (deploy kinds, the release contract, the Deployment record)
 ---
