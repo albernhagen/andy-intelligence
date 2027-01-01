@@ -2,13 +2,14 @@ import {
   InMemoryCodeHost,
   InMemoryRunStore,
   InMemoryWorkTracker,
+  WorkTrackerError,
   type Run,
   type Ticket,
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { branchFor } from "./builds";
 import { RunService, type RunResult } from "./runs";
-import { HAND_OFF_TICKETS_MAX } from "./runs/hand-offs";
+import { HAND_OFF_TICKETS_MAX, addBuild } from "./runs/hand-offs";
 import { WorkflowExecutor, buildOutput } from "./test-executor";
 
 const REPO = {
@@ -191,5 +192,79 @@ describe("AI-989: a build's hand-off steps", () => {
     const [made] = await others(ticket);
     expect(made!.body).toContain(step.step);
     expect(made!.body).toContain("nothing runs it");
+  });
+
+  it("AI-1557: GivenAStepThatMatchesAnOpenHandOff_WhenTheNextBuildReports_ThenItAddsToThatTicket", async () => {
+    const first = await started();
+    await report(first.run, first.ticket, {
+      output: { ...buildOutput, handOffs: [platformStep] },
+    });
+    const second = await started();
+    const again = { ...platformStep, step: "add the `staticcheck` step to  ci-project.yml." };
+    await report(second.run, second.ticket, {
+      output: { ...buildOutput, handOffs: [again] },
+      pullRequest: `${REPO.url}/pull/10`,
+    });
+    const made = (await others(second.ticket)).filter((t) => t.id !== first.ticket.id);
+    expect(made).toHaveLength(1);
+    expect(made[0]).toMatchObject({ stage: "backlog", upNextRank: null });
+    expect(made[0]!.body).toContain(`/t/${second.ticket.key}`);
+    expect(made[0]!.body).toContain(`${REPO.url}/pull/10`);
+    const comment = (await tracker.listEvents(projectId, second.ticket.id)).at(-1)!.body;
+    expect(comment).toContain(`${made[0]!.key}: ${platformStep.step} (already open: added to it)`);
+  });
+
+  it("AI-1557: GivenTheMatchingHandOffIsDone_WhenTheStepRepeats_ThenANewTicketIsFiled", async () => {
+    const first = await started();
+    const output = { ...buildOutput, handOffs: [platformStep] };
+    await report(first.run, first.ticket, { output });
+    const [made] = await others(first.ticket);
+    await tracker.updateTicket(
+      projectId,
+      made!.id,
+      { stage: { to: "done", forced: true, reason: null } },
+      "andy",
+    );
+    const second = await started();
+    await report(second.run, second.ticket, { output });
+    const all = (await others(second.ticket)).filter((t) => t.id !== first.ticket.id);
+    expect(all).toHaveLength(2);
+  });
+
+  it("AI-1557: GivenTheSameStepOnlyAndyCanDo_WhenTwoBuildsReport_ThenEachIsFiledAsBefore", async () => {
+    const output = { ...buildOutput, handOffs: [andyStep] };
+    const first = await started();
+    await report(first.run, first.ticket, { output });
+    const second = await started();
+    await report(second.run, second.ticket, { output });
+    const made = (await others(second.ticket)).filter((t) => t.id !== first.ticket.id);
+    expect(made).toHaveLength(2);
+    expect(made.every((t) => t.needsAttention)).toBe(true);
+  });
+
+  it("AI-1557: GivenTheTicketListCantBeRead_WhenTheBuildReports_ThenTheStepsAreStillFiled", async () => {
+    const { ticket, run } = await started();
+    const list = vi.spyOn(tracker, "listTickets").mockRejectedValue(new Error("store down"));
+    await report(run, ticket, { output: { ...buildOutput, handOffs: [platformStep, andyStep] } });
+    list.mockRestore();
+    expect(await others(ticket)).toHaveLength(2);
+  });
+
+  it("AI-1557: GivenTheTicketMovedMidWrite_WhenABuildIsAdded_ThenItIsReadAgainAndListedUpToTheCap", async () => {
+    const t = await tracker.createTicket(projectId, { title: "Step", body: "Text" }, "system");
+    const add = (n: number) =>
+      addBuild(tracker, t, {
+        source: { projectId, key: `AI-${n}`, parentId: null },
+        runId: `run${n}`,
+        pullRequest: null,
+      });
+    vi.spyOn(tracker, "updateTicket").mockRejectedValueOnce(
+      new WorkTrackerError("conflict", "changed since"),
+    );
+    for (let n = 100; n < 125; n++) await add(n);
+    const { body } = (await tracker.getTicket(projectId, t.id))!;
+    expect(body).toContain("**Also left over by:**");
+    expect(body).toContain("[AI-100]");
+    expect(body.match(/^- Build of /gm)).toHaveLength(20);
   });
 });
