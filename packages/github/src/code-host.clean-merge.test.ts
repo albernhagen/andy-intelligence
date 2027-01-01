@@ -40,6 +40,20 @@ const base: Files = { "app.ts": "app 1", "main.ts": "main 1", "gone.ts": "x", "s
 const ours: Files = { ...base, "app.ts": "app 2", "new.ts": "new" };
 const theirs: Files = { "app.ts": "app 1", "main.ts": "main 2", "shared.ts": SHARED };
 const merged: Files = { ...theirs, "app.ts": "app 2", "new.ts": "new" };
+const without = (files: Files, path: string): Files =>
+  Object.fromEntries(Object.entries(files).filter(([p]) => p !== path));
+
+/** `count` files that both sides changed in different places, so each merges cleanly. */
+function manyBoth(count: number): Pick<Scene, "base" | "ours" | "theirs" | "merge"> {
+  const paths = Array.from({ length: count }, (_, i) => `shared-${i}.ts`);
+  const all = (text: string) => Object.fromEntries(paths.map((p) => [p, text]));
+  return {
+    base: { ...base, ...all(SHARED) },
+    ours: { ...ours, ...all(SHARED_OURS) },
+    theirs: { ...theirs, ...all(SHARED_THEIRS) },
+    merge: { ...merged, ...all(SHARED_MERGED) },
+  };
+}
 /** Both sides changed `shared.ts`, in different places. */
 const both = {
   ours: { ...ours, "shared.ts": SHARED_OURS },
@@ -48,6 +62,7 @@ const both = {
 };
 
 interface Scene {
+  base: Files;
   ours: Files;
   theirs: Files;
   merge: Files;
@@ -62,6 +77,7 @@ interface Scene {
 /** A PR with the App's commit, then a merge commit by a person; counts the writes made. */
 function scene(over: Partial<Scene> = {}) {
   const s: Scene = {
+    base,
     ours,
     theirs,
     merge: merged,
@@ -83,7 +99,7 @@ function scene(over: Partial<Scene> = {}) {
       status: "diverged",
       merge_base_commit: { sha: BASE },
       files: entriesOf(files)
-        .filter((f) => f.path === "shared.ts")
+        .filter((f) => f.path.startsWith("shared"))
         .map((f) => ({ filename: f.path, sha: f.sha, status: "modified", patch })),
     });
   const fetch = fakeGitHub({
@@ -107,7 +123,7 @@ function scene(over: Partial<Scene> = {}) {
     [`GET ${R}/compare/${THEIRS}...main`]: () => json(200, { status: s.onMain }),
     [`GET ${R}/compare/${THEIRS}...${OURS}`]: compare(s.ours, s.oursPatch),
     [`GET ${R}/compare/${OURS}...${THEIRS}`]: compare(s.theirs, s.theirsPatch),
-    [`GET ${R}/git/trees/${BASE}`]: tree(base),
+    [`GET ${R}/git/trees/${BASE}`]: tree(s.base),
     [`GET ${R}/git/trees/${OURS}`]: tree(s.ours),
     [`GET ${R}/git/trees/${THEIRS}`]: tree(s.theirs),
     [`GET ${R}/git/trees/${MERGE}`]: tree(s.merge),
@@ -131,6 +147,7 @@ describe("a merge of the default branch on the App's pull request (AI-1571)", ()
     ["TheParentsTheOtherWayRound", { parents: [THEIRS, OURS] }],
     ["TheDefaultBranchStillAtThatCommit", { onMain: "identical" }],
     ["OneFileChangedOnBothSidesInDifferentPlaces", both],
+    ["TenFilesChangedOnBothSides", manyBoth(10)],
   ])("GivenACleanMergeWith%s_WhenClosed_ThenThePrCloses", async (_name, over) => {
     const { fetch, writes } = scene(over);
     expect(await host(fetch).closeProposal(NAME, 12, MERGE, "x")).toBe(true);
@@ -159,6 +176,17 @@ describe("a merge of the default branch on the App's pull request (AI-1571)", ()
         theirsPatch: "@@ -1,4 +1,4 @@\n-one\n+1\n two\n three\n four",
       },
     ],
+    // Deleted on one side and changed on the other: a person chose which to keep.
+    ["ThePrsDeleteDroppedForMainsChange", { ours: without(ours, "main.ts") }],
+    [
+      "MainsChangeDroppedForThePrsDelete",
+      { ours: without(ours, "main.ts"), merge: without(merged, "main.ts") },
+    ],
+    ["MainsDeleteDroppedForThePrsChange", { theirs: without(theirs, "app.ts") }],
+    [
+      "ThePrsChangeDroppedForMainsDelete",
+      { theirs: without(theirs, "app.ts"), merge: without(merged, "app.ts") },
+    ],
     // Not a merge of the default branch.
     ["AnotherBranchMergedIn", { onMain: "diverged" }],
     ["NoParentOnThePullRequest", { parents: ["9".repeat(40), THEIRS] }],
@@ -175,6 +203,15 @@ describe("a merge of the default branch on the App's pull request (AI-1571)", ()
     expect(await host(fetch).closeProposal(NAME, 12, MERGE, "x")).toBe(false);
     expect(await host(fetch).appOnlyHead(NAME, 12)).toBeNull();
     expect(writes).toEqual([]);
+  });
+
+  it("GivenMoreFilesChangedOnBothSidesThanTheCap_WhenClosed_ThenRefusedWithoutReadingThem", async () => {
+    const { fetch, writes } = scene(manyBoth(11));
+    expect(await host(fetch).closeProposal(NAME, 12, MERGE, "x")).toBe(false);
+    expect(await host(fetch).appOnlyHead(NAME, 12)).toBeNull();
+    expect(writes).toEqual([]);
+    const reads = fetch.mock.calls.map(([u]) => new URL(u).pathname);
+    expect(reads.filter((p) => p.includes("/blobs/"))).toEqual([]);
   });
 
   it("GivenMoreMergesThanTheCap_WhenClosed_ThenRefusedWithoutReadingThem", async () => {

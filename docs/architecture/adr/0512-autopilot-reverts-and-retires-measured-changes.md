@@ -1,6 +1,6 @@
 ---
 title: "Autopilot reverts and retires changes their records judged"
-status: accepted
+status: accepted, amended by 0797 (Undo also closes a PR updated from main by a clean merge)
 date: 2026-12-23
 ---
 

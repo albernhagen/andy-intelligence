@@ -1,6 +1,6 @@
 ---
 title: A newer baseline update PR replaces the App's stale one
-status: proposed
+status: proposed, amended by 0797 (a clean merge of the default branch counts as no one's work)
 date: 2026-12-08
 amends: 0202 (one open baseline PR holds a repo)
 ---
