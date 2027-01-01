@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { systemReasonOf } from "@andy/domain";
 import { renderApp } from "@/test/harness";
@@ -68,6 +68,24 @@ describe("baseline settings", () => {
     const { proposal } = h.codeHost.baselineProposals[0]!;
     expect(proposal.files.map((f) => f.path)).toContain("lefthook.yml");
     expect(proposal.files.map((f) => f.path)).toContain(".github/workflows/ci.yml");
+  });
+
+  it("GivenTheRepoChanged_WhenCheckAgainPressed_ThenTheFreshDriftShows", async () => {
+    const h = await open();
+    const name = `${TARGET} out-of-date platform files`;
+    const drift = within(await screen.findByRole("list", { name }, { timeout: 5000 }));
+    expect(drift.queryByText("Differs")).toBeNull();
+    // A new commit on main: the file and the branch tip both move.
+    h.codeHost.repoFiles.get(TARGET)!.set("lefthook.yml", "x\n");
+    h.codeHost.branches.set(`${TARGET}#main`, "b".repeat(40));
+    // The API reads GitHub afresh only once its cached read is 10 s old.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 11_000 });
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+      await waitFor(() => expect(drift.getByText("Differs")).toBeTruthy(), { timeout: 5000 });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("GivenAnOlderUpdatePrOpen_WhenOpened_ThenItIsLinkedAndOpenUpdatePrStaysOffered", async () => {
