@@ -19,7 +19,6 @@ export const METERED_READS = {
     "listEvents",
     "getLatestPullRequest",
     "listStageChanges",
-    "listNeedsYouRaises",
     "getQuestion",
     "listQuestions",
   ],

@@ -3,7 +3,6 @@ import {
   InMemoryOAuthGrantStore,
   InMemoryRunStore,
   InMemoryWorkTracker,
-  type FactoryFigure,
   type ScorerPassRates,
 } from "@andy/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -105,6 +104,7 @@ describe("dashboard parity (AI-295)", () => {
     const tool = await call("dashboard", { weeks: 4 });
     expect(tool.isError).toBe(false);
     expect(tool.data).toEqual(rest.body);
+    expect(tool.data).not.toHaveProperty("factory");
   });
 
   it("GivenAProject_WhenReadOverMcp_ThenItIsTheProjectDashboardAndDoraRoutesTogether", async () => {
@@ -115,9 +115,8 @@ describe("dashboard parity (AI-295)", () => {
     expect(dora.status).toBe(200);
     const tool = await call("dashboard", { project: "ai" });
     expect(tool.data).toEqual({ dashboard: dashboard.body, dora: dora.body });
-    // AI-1185: the CI first-try target reaches MCP as it reaches the web.
-    const figures = (dashboard.body as { factory: { figures: FactoryFigure[] } }).factory.figures;
-    expect(figures.find((f) => f.figure === "ciGreenFirstTry")?.target?.value).toBe(0.8);
+    // AI-1542: the factory trend is gone from both.
+    expect(dashboard.body).not.toHaveProperty("factory");
   });
 
   it("GivenAProjectTheCallerMayNotRead_WhenReadWithoutAProject_ThenBothSidesLeaveItOut", async () => {

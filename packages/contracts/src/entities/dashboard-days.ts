@@ -65,14 +65,6 @@ export const StoredRunDay = z.object({
    */
   agentMinutes: z.number().nonnegative().nullable().default(null),
   /**
-   * AI-942: the day's failed tasks by their failure cause (`unknown` when none was recorded).
-   * Null in records written before it: the day is rebuilt on its next read.
-   */
-  failedByCause: z
-    .record(z.string().regex(/^[a-z_]{1,40}$/), z.number().int().nonnegative())
-    .nullable()
-    .default(null),
-  /**
    * AI-1067: what happened to the PRs behind the weekly outcome numbers. Null in records written
    * before it: the day is rebuilt on its next read.
    */

@@ -31,8 +31,7 @@ export const IMPROVE_RUN_LIMITS = {
  * What a run reads. `failure_causes`: why the project's agent tasks failed (`RunFailure.cause`).
  * `blockers`: what the tasks reported stopped them (`RunBlocker.kind`). `review_finding_kinds`:
  * review finding kinds repeated across PRs. `weekly_review_findings`: the open findings of the
- * project's weekly reviews. Factory figures (AI-942) and change verdicts (AI-941) join once
- * those are readable.
+ * project's weekly reviews. Change verdicts (AI-941) join once readable.
  */
 export const ImproveInputKind = z.enum([
   "failure_causes",

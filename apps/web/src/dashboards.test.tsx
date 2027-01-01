@@ -113,6 +113,8 @@ describe("dashboards page", () => {
     expect(
       within(await region("CI green on first try")).getByText(/1 of 1 PRs green/),
     ).toBeTruthy();
+    // AI-1542: the factory block is gone.
+    expect(screen.queryByText("Is the factory getting better?")).toBeNull();
   });
 
   it("GivenFinishedAgentTasks_WhenTheProjectDashboardOpens_ThenCostChartsAndTheExpensiveTableShow", async () => {

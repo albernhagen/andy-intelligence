@@ -535,6 +535,19 @@ describe("DashboardReader (AI-102)", () => {
     expect(histories).toHaveBeenCalled();
   });
 
+  it("GivenATicketUnchangedSinceTheWindow_WhenTheDashboardIsRead_ThenItCountsWithNoHistoryRead", async () => {
+    const tracker = new InMemoryWorkTracker(() => new Date(Date.now() - 60 * 86_400_000));
+    await tracker.createProject({ name: "AI", key: "AI" });
+    await tracker.createTicket("ai", { title: "Old" }, "andy");
+    const histories = vi.spyOn(tracker, "listStageChanges");
+
+    const dash = await newReader(tracker, new InMemoryRunStore()).project("ai", window());
+
+    expect(histories).not.toHaveBeenCalled();
+    expect(dash.weeks.at(-1)!.ticketsByStage.backlog).toBe(1);
+    expect(dash).not.toHaveProperty("factory");
+  });
+
   it("GivenAnUnknownProject_WhenItsDashboardIsRead_ThenNotFound", async () => {
     const reader = newReader(new InMemoryWorkTracker(), new InMemoryRunStore());
 
