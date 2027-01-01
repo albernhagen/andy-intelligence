@@ -1811,24 +1811,6 @@
       "count": 1
     }
   },
-  "scripts/coordinator/fake-gh.mjs": {
-    "complexity": {
-      "count": 1
-    }
-  },
-  "scripts/coordinator/resync.mjs": {
-    "complexity": {
-      "count": 2
-    },
-    "max-lines-per-function": {
-      "count": 1
-    }
-  },
-  "scripts/coordinator/survey.mjs": {
-    "complexity": {
-      "count": 2
-    }
-  },
   "scripts/e2e-stress-summary.mjs": {
     "complexity": {
       "count": 1
