@@ -243,6 +243,26 @@ export function deployWorkflows(
     : { kind: "read", value: found };
 }
 
+/**
+ * Of the workflows that deploy, those a push starts itself: the only ones Own workflow takes
+ * (AI-1517), so the only ones the setup page offers it for. One that follows another
+ * (`workflow_run`) deploys too, but saving it is refused.
+ * @public Used by apps/api through `exports.gen.ts`, which knip doesn't follow.
+ */
+export function startedDirectly(
+  parseYaml: ParseYaml,
+  files: readonly WorkflowFile[],
+  deploys: Fact<string[]>,
+  branch: string,
+): string[] {
+  if (deploys.kind !== "read") return [];
+  // `deployWorkflows` named only files it could read, so none of these throws.
+  return deploys.value.filter((name) => {
+    const text = files.find((f) => f.name === name)?.text;
+    return text != null && startsOnPush(parseYaml, text, branch);
+  });
+}
+
 const workflowPage = (file: string) => `/actions/workflows/${encodeURIComponent(file)}`;
 
 type Spec = Omit<OnboardingStep, "status" | "marked" | "label" | "owner">;
@@ -271,18 +291,27 @@ function noKindStep(input: Parameters<typeof deployEnvStep>[0]): Spec {
     };
   }
   const names = firstNames(workflows.value);
+  // Own workflow is the fix only for a file saving would take.
+  const own = input.ownWorkflows?.[0];
   const check: OnboardingCheck = marked
     ? { label: `Deploys its own way: ${names}`, status: "done", detail: null }
     : {
         label: `Deploys on push to ${branch}: ${names}`,
         status: "not_yet",
-        detail: "set the deploy kind to Own workflow",
+        detail: own
+          ? "set the deploy kind to Own workflow"
+          : "started by another workflow: mark this step done",
       };
+  const unfollowed = `This project deploys on push to ${branch} (${names}), but its deploy kind is none, so the platform doesn't check or record those deploys, or fix a failed one.`;
+  const cloudRun =
+    "it opens a platform files PR that adds deploy.yml and replaces terraform-apply.yml";
   return {
     ...step,
-    instruction: `This project deploys on push to ${branch} (${names}), but its deploy kind is none, so the platform doesn't check or record those deploys, or fix a failed one. Set the deploy kind to Own workflow in project settings → Defaults and name the file: the platform then follows its deploys. If the repo ships one image to one Cloud Run service, Cloud Run adds promote and rollback: it opens a platform files PR that adds deploy.yml and replaces terraform-apply.yml.`,
-    link: github("Open the workflow", workflowPage(first)),
-    settings: "defaults",
+    instruction: own
+      ? `${unfollowed} Set the deploy kind to Own workflow in project settings → Defaults and name the file: the platform then follows its deploys. If the repo ships one image to one Cloud Run service, Cloud Run adds promote and rollback: ${cloudRun}.`
+      : `${unfollowed} Another workflow starts this deploy, and Own workflow can't follow that yet: its file must run on push itself. If the repo ships one image to one Cloud Run service, set the deploy kind to cloud-run in project settings → Defaults: ${cloudRun}. Otherwise mark this step done: the platform doesn't follow those deploys.`,
+    link: github("Open the workflow", workflowPage(own ?? first)),
+    ...(own && { settings: "defaults" as const }),
     how: "hand",
     checks: [check],
   };
@@ -304,6 +333,8 @@ export function deployEnvStep(input: {
   deployed: boolean;
   /** The workflows that deploy on push. Undefined: the repo wasn't read, and `why` says why. */
   workflows: Fact<string[]> | undefined;
+  /** Those of them a push starts itself, which Own workflow takes. */
+  ownWorkflows: readonly string[] | undefined;
   why: string | null;
   /** The repo's default branch. */
   branch: string;

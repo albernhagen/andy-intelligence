@@ -89,6 +89,7 @@ function deploysAnyway() {
     deployWorkflow: null,
     deployed: false,
     workflows: { kind: "read", value: ["deploy-prod.yml"] },
+    ownWorkflows: ["deploy-prod.yml"],
     why: null,
     branch: "main",
     marked: false,

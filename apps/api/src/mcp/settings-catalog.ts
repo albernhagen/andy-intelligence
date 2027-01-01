@@ -311,7 +311,7 @@ export const SETTINGS = {
   deployUrl: field(
     "deployUrl",
     DeploymentUrl.nullable().describe("An https address with no credentials; null: none."),
-    "An own-workflow project's live URL, checked after each deploy; with null there is no health check.",
+    "An own-workflow project's live URL, checked after each deploy if it is a public https host name with no port; with null there is no health check.",
   ),
   alertIdentity: field(
     "alertIdentity",

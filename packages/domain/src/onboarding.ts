@@ -100,6 +100,8 @@ export type OnboardingRepoFacts =
       terraform: SettingFact<TerraformEnvironmentFact[]>;
       /** Names of the repo's own workflows that deploy on push to its default branch (AI-1505). */
       deployWorkflows: SettingFact<string[]>;
+      /** Those of them a push starts itself, which Own workflow takes (AI-1517). */
+      ownWorkflows: string[];
       /**
        * The App's open platform files PR (AI-524), read only while platform files are missing (null:
        * not read): the step links it, so there is nothing to run, only a PR to merge (AI-563).
@@ -517,6 +519,7 @@ function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
       deployWorkflow: f.deployWorkflow,
       deployed: f.deployed,
       workflows: r?.deployWorkflows,
+      ownWorkflows: r?.ownWorkflows,
       why,
       branch: r?.defaultBranch ?? "main",
       marked: f.marks.deploy_env !== undefined,
@@ -631,10 +634,7 @@ export function onboarding(f: OnboardingFacts): Onboarding {
     limits: repoLimits(f.repo, f.repoCount),
     steps,
     refine: f.refine,
-    deployWorkflowFound:
-      f.repo.kind === "read" && f.repo.deployWorkflows.kind === "read"
-        ? (f.repo.deployWorkflows.value[0] ?? null)
-        : null,
+    deployWorkflowFound: f.repo.kind === "read" ? (f.repo.ownWorkflows[0] ?? null) : null,
     complete: steps.every((s) => s.status === "done"),
     readAt: f.readAt,
   };

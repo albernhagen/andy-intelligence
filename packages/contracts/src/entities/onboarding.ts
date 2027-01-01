@@ -150,8 +150,9 @@ export const Onboarding = z.object({
   steps: z.array(OnboardingStep),
   refine: ProvingRefine,
   /**
-   * The first of the repo's own workflows that deploys on push to its default branch (AI-1517: the
-   * Own workflow setting starts from it); null when none was found or they couldn't be read.
+   * The first of the repo's own workflows that deploys and that a push to its default branch starts
+   * itself (AI-1517: the Own workflow setting starts from it); null when none was found or they
+   * couldn't be read.
    */
   deployWorkflowFound: z.string().nullable(),
   /** Every step done. */

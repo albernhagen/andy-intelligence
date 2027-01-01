@@ -32,6 +32,7 @@ import {
   onboarding,
   type OnboardingRepoFacts,
   deployWorkflows,
+  startedDirectly,
   type ProjectService,
   type PullsReviewed,
   type ReviewDispatches,
@@ -271,21 +272,30 @@ async function workflowFacts(
   host: CodeHost,
   repo: { name: string; defaultBranch: string; workflows: string[] | null },
   { deployKind, appId }: { deployKind: DeployKind; appId: number | null },
-): Promise<Pick<Extract<OnboardingRepoFacts, { kind: "read" }>, "terraform" | "deployWorkflows">> {
+): Promise<
+  Pick<
+    Extract<OnboardingRepoFacts, { kind: "read" }>,
+    "terraform" | "deployWorkflows" | "ownWorkflows"
+  >
+> {
   const { name, defaultBranch } = repo;
   let workflows: WorkflowFile[];
   try {
     workflows = await readWorkflows(host, name, defaultBranch, repo.workflows);
   } catch (err) {
     const unknown = { kind: "unknown" as const, error: errorText(err) };
-    return { terraform: unknown, deployWorkflows: unknown };
+    return { terraform: unknown, deployWorkflows: unknown, ownWorkflows: [] };
   }
   const deploys = deployWorkflows(readWorkflowYaml, workflows, defaultBranch);
+  const found = {
+    deployWorkflows: deploys,
+    ownWorkflows: startedDirectly(readWorkflowYaml, workflows, deploys, defaultBranch),
+  };
   try {
     const terraform = await readTerraformFacts(host, { name, workflows }, deployKind, appId);
-    return { terraform: { kind: "read", value: terraform }, deployWorkflows: deploys };
+    return { terraform: { kind: "read", value: terraform }, ...found };
   } catch (err) {
-    return { terraform: { kind: "unknown", error: errorText(err) }, deployWorkflows: deploys };
+    return { terraform: { kind: "unknown", error: errorText(err) }, ...found };
   }
 }
 

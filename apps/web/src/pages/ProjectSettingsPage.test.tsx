@@ -315,6 +315,7 @@ describe("project settings page", () => {
         defaults.getByText(/^Turns on release records, a check after each deploy/),
       ).toBeTruthy();
       expect(defaults.getByText(/Promote and rollback stay off/)).toBeTruthy();
+      expect(defaults.getByText(/a public https host name with no port/)).toBeTruthy();
       await waitFor(() => expect(file.value).toBe("deploy-prod.yml"));
       // Picking it saves nothing yet: it needs the file first.
       expect((await h.tracker.getProject("ai"))?.deployKind).toBe("none");
@@ -344,6 +345,23 @@ describe("project settings page", () => {
       await h.user.clear(defaults.getByLabelText("Live URL (optional)"));
       await h.user.click(saveButton(defaults));
       await waitFor(async () => expect((await h.tracker.getProject("ai"))?.deployUrl).toBeNull());
+    });
+
+    it("GivenOwnWorkflowSavedHere_WhenTheKindChangesElsewhere_ThenThePickerFollows", async () => {
+      const { h, defaults, file } = await openDefaults(SHIPS);
+      await waitFor(() => expect(file.value).toBe("deploy-prod.yml"));
+      await h.user.click(saveButton(defaults));
+      expect(
+        await defaults.findByText(/^Not in use: this project deploys with its own/),
+      ).toBeTruthy();
+
+      // As MCP `set_setting` or a revert does, with this page still open.
+      await h.tracker.updateProject("ai", { deployKind: "none" });
+      await h.queryClient.invalidateQueries();
+
+      const kinds = defaults.getByRole("radiogroup", { name: "Deploy kind" });
+      await waitFor(() => expect(picked(kinds)).toBe("No deploys"));
+      expect(defaults.queryByRole("button", { name: "Save own workflow" })).toBeNull();
     });
 
     it("GivenAFileThatIsNotOnTheDefaultBranch_WhenSaved_ThenTheReasonShowsAndNothingIsStored", async () => {

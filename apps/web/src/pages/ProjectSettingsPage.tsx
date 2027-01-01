@@ -247,7 +247,7 @@ function Section({ id, project }: { id: SectionId; project: Project }) {
             <LayerOrderHint />
           </div>
           <DefaultWorkerSelect project={project} />
-          <DeployKindControl project={project} />
+          <DeployKindControl key={project.id} project={project} />
           <EnvironmentsPicker project={project} />
           <AlertIdentityControl key={`alert:${project.alertIdentity}`} project={project} />
           <CheckCommandsControl key={project.checkCommands.join("\n")} project={project} />

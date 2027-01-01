@@ -16,6 +16,12 @@ export function DeployKindControl({ project }: { project: Project }) {
   const update = useUpdateProject(project.id);
   const [picked, setPicked] = useState(false);
   const saved = project.deployKind;
+  // A save, a revert or an MCP change of the kind drops the pick: the picker shows what is stored.
+  const [seen, setSeen] = useState(saved);
+  if (seen !== saved) {
+    setSeen(saved);
+    setPicked(false);
+  }
   const own = picked || saved === "own-workflow";
   return (
     <PickerRow
@@ -93,7 +99,7 @@ function OwnWorkflowFields({
       />
       <Field
         label={`${SETTING_LABELS.deployUrl} (optional)`}
-        hint="Checked after each deploy. Without it there is no health check."
+        hint="Checked after each deploy if it is a public https host name with no port. Without it there is no health check."
         placeholder="https://app.example.com"
         value={url}
         onChange={setTypedUrl}

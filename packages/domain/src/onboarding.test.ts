@@ -51,6 +51,7 @@ const readRepo = (over: Partial<Extract<OnboardingRepoFacts, { kind: "read" }>> 
     secrets: { kind: "unknown", error: "the GitHub App may not read actions/secrets" },
     terraform: { kind: "read", value: [] },
     deployWorkflows: { kind: "read", value: [] },
+    ownWorkflows: [],
     baselinePr: null,
     appAccess: null,
     ...over,
@@ -761,7 +762,7 @@ describe("onboarding deploy environments (AI-109: M6.22)", () => {
   });
 
   const deploying = (names: string[]) =>
-    readRepo({ deployWorkflows: { kind: "read", value: names } });
+    readRepo({ deployWorkflows: { kind: "read", value: names }, ownWorkflows: names });
 
   it("GivenDeployKindNoneAndAWorkflowThatDeploys_WhenDecided_ThenAndyIsAskedToSetTheKindOrMarkIt", () => {
     const o = onboarding(facts({ repo: deploying(["deploy-prod.yml"]) }));

@@ -204,6 +204,23 @@ jobs:
     expect(t.status(after, "terraform_environments")).toBe("done");
   });
 
+  it("GivenADeployStartedByAnotherWorkflow_WhenRead_ThenOwnWorkflowIsNotOffered", async () => {
+    const t = await setup();
+    t.host.files.set(
+      DEPLOY,
+      SHIPS.replace(/^on:[\s\S]*?^jobs:/m, "on:\n  workflow_run:\n    workflows: [CI]\njobs:"),
+    );
+
+    const read = (await t.read()).body;
+
+    const step = deployStep(read);
+    expect(step).toMatchObject({ status: "not_yet", how: "hand" });
+    expect(step.instruction).toContain("Own workflow can't follow that yet");
+    expect(step.instruction).toContain("Otherwise mark this step done");
+    expect(step.settings).toBeUndefined();
+    expect(read.deployWorkflowFound).toBeNull();
+  });
+
   it("GivenNoWorkflowThatDeploys_WhenRead_ThenTheStepIsDone", async () => {
     const t = await setup();
     t.host.files.set(".github/workflows/test.yml", "name: Test\non: push\njobs: {}\n");
