@@ -237,6 +237,10 @@ describe("executor context step: web search (AI-1472)", () => {
       expect(runContext(context(step)).status, step).not.toBe(0);
   });
 
+  it("GivenTheRetiredSummarizeStep_WhenTheContextIsRead_ThenTheRunIsRefused", () => {
+    expect(runContext(context("summarize", { maxTurns: 3 })).status).not.toBe(0);
+  });
+
   it("GivenTheWorkflow_WhenRead_ThenOnlyTheRefineSearchClauseAllowsWebSearch", () => {
     const allowed = [...WORKFLOW.matchAll(/--allowedTools "([^"]*)"/g)].map((m) => m[1]);
     expect(allowed.filter((t) => t.includes("WebSearch"))).toEqual(["Read,Glob,Grep,WebSearch"]);

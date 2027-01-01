@@ -202,7 +202,8 @@ jobs:
             and ((.webSearchCap // null) == null or (
               (.webSearchCap | type == "number" and . == floor and . >= 1 and . <= 10)
               and (.step == "refine" or .step == "build") and ((.eval // null) == null)))
-            and (.step | IN("refine-search", "spike") | not)
+            # Nor is the retired summarize step, which ran with no tools (AI-1535, ADR-0781).
+            and (.step | IN("refine-search", "spike", "summarize") | not)
             and ((.baseBranch // null) == null)
             and ((.checks // []) | type == "array" and length <= $max_checks and all(.[];
               type == "string" and length <= 200 and test("\\A[A-Za-z0-9][A-Za-z0-9 ._/:=@+,-]*\\z")))

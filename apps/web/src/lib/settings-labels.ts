@@ -340,7 +340,7 @@ export const STEP_GROUP_LABELS: Record<StepGroup, RoutingLabel> = {
   },
   reviewing: {
     name: "Reviewing",
-    description: "PR review, post-deploy checks, the integrator and the daily digest summary.",
+    description: "PR review, post-deploy checks and the integrator.",
   },
   "weekly-reviews": {
     name: "Weekly reviews",
