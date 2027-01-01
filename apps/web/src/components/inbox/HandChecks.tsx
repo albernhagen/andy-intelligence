@@ -14,9 +14,12 @@ import { useMoveTicket } from "@/lib/ticket-queries";
 export function HandChecks({
   handChecks,
   projectName,
+  onTry,
 }: {
   handChecks: InboxHandChecks;
   projectName: string;
+  /** A step's Move to Done was pressed: the row may get another id once the step leaves. */
+  onTry?: () => void;
 }) {
   return (
     <article aria-label={`${projectName}: ${handChecks.title}`} className="space-y-3">
@@ -25,7 +28,7 @@ export function HandChecks({
       <p className="text-sm text-muted-foreground">{handChecks.line}</p>
       <ul aria-label="Things to try" className="divide-y divide-border">
         {handChecks.tickets.map((t) => (
-          <HandCheck key={t.id} ticket={t} />
+          <HandCheck key={t.id} ticket={t} onTry={onTry} />
         ))}
       </ul>
     </article>
@@ -33,7 +36,7 @@ export function HandChecks({
 }
 
 /** One step: its ticket, the whole step (a ticket's title may be cut) and Move to Done. */
-function HandCheck({ ticket }: { ticket: Ticket }) {
+function HandCheck({ ticket, onTry }: { ticket: Ticket; onTry: (() => void) | undefined }) {
   const move = useMoveTicket({ projectId: ticket.projectId, ticketId: ticket.id });
   const project = useProjects().data?.find((p) => p.id === ticket.projectId);
   const advice = needsYouAdvice(ticket);
@@ -58,6 +61,7 @@ function HandCheck({ ticket }: { ticket: Ticket }) {
             size="sm"
             variant="outline"
             className="max-sm:h-11 max-sm:w-full"
+            onClickCapture={onTry}
             aria-label={`${action.label}: ${ticket.key}`}
           >
             {action.label}

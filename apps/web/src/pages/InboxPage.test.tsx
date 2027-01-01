@@ -9,7 +9,7 @@ import type {
   Ticket,
   WaitingMerge,
 } from "@andy/contracts";
-import { groupDependencyAlerts, inboxCards } from "@andy/domain";
+import { CHECK_LINE, groupDependencyAlerts, inboxCards } from "@andy/domain";
 import { InboxPage } from "./InboxPage";
 
 const base = {
@@ -170,6 +170,15 @@ vi.mock("@/lib/plan-change-queries", () => ({
 vi.mock("@/lib/auto-plan", () => ({ useAutoPlanOnMount: () => {} }));
 vi.mock("@/components/ConfigChanges", () => ({ ConfigChanges: () => null }));
 vi.mock("@/components/inbox/NowStrip", () => ({ NowStrip: () => null }));
+// AI-1511: a hand checks row's Move to Done; the test takes the ticket out of the read itself.
+vi.mock("@/lib/ticket-queries", async (original) => ({
+  ...(await original<object>()),
+  useMoveTicket: () => ({ mutate: vi.fn(), isPending: false, isSuccess: false, error: null }),
+}));
+vi.mock("@/components/TicketKey", async (original) => ({
+  ...(await original<object>()),
+  TicketKey: ({ ticketKey }: { ticketKey: string }) => <span>{ticketKey}</span>,
+}));
 vi.mock("@/components/inbox/InboxTicketCard", () => ({
   InboxTicketCard: ({ card }: { card: { ticket: Ticket } }) => (
     <article aria-label={card.ticket.key} />
@@ -499,4 +508,39 @@ describe("InboxPage", () => {
     // AI-1284: the inbox no longer merges a single PR itself.
     expect(within(detail).queryByRole("button", { name: /^Merge PR/ })).toBeNull();
   });
+
+  // AI-1511: another step of his sorts between the first and second hand check.
+  it.each([
+    ["three", ["AI-11", "AI-13", "AI-14"], "ai: 2 things to try"],
+    ["two", ["AI-11", "AI-13"], "AI-13"],
+  ])(
+    "GivenAStepBetween%sHandChecks_WhenTheFirstIsMovedToDone_ThenTheRestStayOpen",
+    (_, checks, after) => {
+      const step = (key: string) =>
+        ({
+          ...base,
+          id: key,
+          key,
+          title: `Step ${key}`,
+          stage: "backlog",
+          rank: key,
+          body: checks.includes(key) ? CHECK_LINE : "A secret to add",
+          needsAttention: true,
+          needsYouReason: { kind: "system", cause: "todo", note: "Do it", at: "2026-12-31" },
+        }) as Ticket;
+      const before = data.tickets;
+      try {
+        const steps = [...new Set([...checks, "AI-12"])].map(step);
+        data.tickets = [...before, ...steps];
+        const view = render(<InboxPage />);
+        fireEvent.click(screen.getByRole("button", { name: `ai: ${checks.length} things to try` }));
+        fireEvent.click(screen.getByRole("button", { name: "Move to Done: AI-11" }));
+        data.tickets = data.tickets.filter((t) => t.key !== "AI-11");
+        view.rerender(<InboxPage />);
+        expect(screen.getByRole("article", { name: after })).toBeTruthy();
+      } finally {
+        data.tickets = before;
+      }
+    },
+  );
 });

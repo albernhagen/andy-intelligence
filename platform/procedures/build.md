@@ -37,6 +37,6 @@ End with the structured output (schema: `build.schema.json`, next to this file):
 - `releaseNote` (opens the PR): `whatChanged` (≤ 25 words), `howItWorks` (≤ 45: the mechanism); plain words, no code names.
 - `selfReview`: step 5's `findings` and `fixed` counts, and each `open` finding with its reason.
 - `blockers`: environment blocks only; never secrets or file contents.
-- `handOffs`: work left over: `step`, `onlyAndy`, `why`. `onlyAndy` only for a secret, an external account, a cloud or billing change, something only he can try (`check` true if nothing needs it, else false), or Andy's decision (fills `decision`, else null); never a file edit. `waitsOn`: this project's tickets an Andy-only step needs Done first, else empty. Each becomes a ticket, never run. Not merging this PR.
+- `handOffs`: work left over: `step`, `onlyAndy`, `why`. `onlyAndy` only for a secret, an external account, a cloud or billing change, something only he can try (`check` true if nothing needs it), or Andy's decision (fills `decision`, else null); never file edits. `waitsOn`: this project's tickets an Andy-only step needs Done first, else empty. Each becomes a ticket, never run. Not merging this PR.
 
 A schema-breaking result, or a run with no PR, fails.

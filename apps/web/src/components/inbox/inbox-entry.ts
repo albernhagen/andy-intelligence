@@ -158,6 +158,28 @@ export function inboxEntries({
   return [...rows, ...stale.map((c) => ticket(c, "stale"))];
 }
 
+/**
+ * Where the picked row is now, -1 when it left. A hand checks row has its first step's id
+ * (AI-1511), so trying that step gives the row another id, and maybe another place. A pick that
+ * holds the row's `steps` follows them: to the row now listing them, else to the one step left.
+ */
+export function pickedIndex(
+  entries: Entry[],
+  picked: { id: string; steps?: string[] } | null,
+): number {
+  const at = entries.findIndex((e) => e.id === picked?.id);
+  const steps = picked?.steps;
+  if (at !== -1 || !steps) return at;
+  return entries.findIndex(
+    (e) =>
+      e.kind === "ticket" &&
+      e.group !== "stale" &&
+      (e.card.handChecks?.tickets.map((t) => t.id) ?? [e.card.ticketId]).some((id) =>
+        steps.includes(id),
+      ),
+  );
+}
+
 /** A row's key or short label: "AI-42", "Red main". */
 export function entryKey(entry: Entry): string {
   if (entry.kind === "blocker") return blockerLabel(entry.blocker);
