@@ -190,6 +190,11 @@ export function InboxPage() {
   const nothing =
     count === 0 && merges.length === 0 && holds.shown.length === 0 && !breakdownsFailed;
   const found = pickedIndex(entries, picked);
+  // The pick moved with its row: save where it is now, so settling it picks the row after it. Its
+  // `steps` stay: a second hand check pressed before the first one left still has to be followed.
+  const row = entries[found];
+  if (picked && row && (found !== picked.index || row.id !== picked.id))
+    setPicked({ ...picked, id: row.id, index: found });
   const index = found !== -1 ? found : Math.min(picked?.index ?? 0, entries.length - 1);
   const current = entries[index];
   const pick = (i: number) => setPicked({ id: entries[i]!.id, index: i });
