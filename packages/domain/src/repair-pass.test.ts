@@ -38,6 +38,15 @@ describe("repair pass", () => {
           return { projectId: id, stalls: 0, capped: false };
         }),
       },
+      leases: {
+        releaseClosedLeases: vi.fn(async (projectId: string) => {
+          calls.push(`leases ${projectId}`);
+          return projectId === "ai" ? ["AI-1"] : [];
+        }),
+      },
+      wake: vi.fn(async (projectId: string) => {
+        calls.push(`wake ${projectId}`);
+      }),
       queue,
       now,
     };
@@ -67,8 +76,8 @@ describe("repair pass", () => {
       { kind: "repair_project", projectId: "web", at: "2026-12-31T02:00:15.000Z" },
     ]);
     expect(deps.openPrs!.hourlyPass).not.toHaveBeenCalled();
-    // On hold on purpose: the pass closes their stalls itself.
-    expect(calls).toEqual(["stalls paused", "stalls off"]);
+    // On hold on purpose: the pass closes their stalls and releases closed tickets' leases itself.
+    expect(calls).toEqual(["leases paused", "stalls paused", "leases off", "stalls off"]);
   });
 
   it("GivenThePassIsDeliveredTwice_WhenItFires_ThenEachProjectIsStillQueuedOnce_AndAgainNextHour", async () => {
@@ -142,7 +151,19 @@ describe("repair pass", () => {
       openPrs: { projectId: "ai" },
       stalls: { projectId: "ai", stalls: 0, capped: false },
     });
-    expect(calls).toEqual(["open PRs ai", "stalls ai"]);
+    expect(calls).toEqual(["open PRs ai", "leases ai", "wake ai", "stalls ai"]);
+  });
+
+  it("GivenNoLeaseToRelease_WhenARepairIsDelivered_ThenTheBuildQueueIsNotWoken (AI-1568)", async () => {
+    await repairs.project("web");
+    expect(deps.leases.releaseClosedLeases).toHaveBeenCalledWith("web");
+    expect(deps.wake).not.toHaveBeenCalled();
+  });
+
+  it("GivenAFailedWake_WhenARepairReleasesALease_ThenItIsLoggedAndTheStallCheckStillRuns (AI-1568)", async () => {
+    vi.mocked(deps.wake).mockRejectedValueOnce(new Error("queue down"));
+    expect(await repairs.project("ai")).toMatchObject({ stalls: { stalls: 0 } });
+    expect(console.log).toHaveBeenCalledWith(expect.stringContaining("build queue not woken"));
   });
 
   it("GivenASlowProject_WhenAnothersRepairRunsBesideIt_ThenEachCountsItsOwnTime", async () => {
