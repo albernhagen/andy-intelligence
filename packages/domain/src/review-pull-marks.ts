@@ -5,7 +5,10 @@ import {
   type Listing,
   type ReviewDispatchState,
 } from "@andy/contracts";
-import { runGateProtected } from "./run-gate";
+import { REVIEW_DISPATCH_WORKFLOW, runGateProtected } from "./run-gate";
+
+/** The branch whose review workflow the control plane starts and answers. */
+const REVIEW_BRANCH = "main";
 
 /**
  * Which PRs are reviewed from the default branch (AI-1518, ADR-0762). A PR seen once changing a
@@ -34,11 +37,40 @@ export function markPull(state: ReviewDispatchState | null, pull: Pull): ReviewD
 }
 
 /**
- * AI-1434 (ADR-0745): whether the PR now changes a file the review jobs run
- * (`SECRETS_CHECK_PATHS`), so its own reviews get no token and the default branch's workflow
- * reviews it. A file list cut short counts as one. `read`: its files, when the caller has them.
+ * AI-1521 (ADR-0773): whether the repo's reviews can start: it is public, and its `main` has the
+ * review workflow. `main` by name, since the run's token is checked against that branch.
  */
-export async function needsReviewFromMain(
+export async function startsReviews(
+  codeHost: Pick<CodeHost, "getRepo" | "readFile">,
+  name: string,
+): Promise<boolean> {
+  const path = `.github/workflows/${REVIEW_DISPATCH_WORKFLOW}`;
+  const [repo, workflow] = await Promise.all([
+    codeHost.getRepo(name),
+    codeHost.readFile(name, path, REVIEW_BRANCH),
+  ]);
+  return repo?.private === false && repo.defaultBranch === REVIEW_BRANCH && workflow !== null;
+}
+
+/**
+ * Whether the default branch's workflow reviews the PR: it changes a review file, and the repo has
+ * that workflow. Without one (AI-1521) the PR's own workflows are all there is, and it waits for
+ * Andy because of the files it changes.
+ */
+export const needsReviewFromMain = async (
+  codeHost: Pick<CodeHost, "listChangedFiles" | "getRepo" | "readFile">,
+  repo: string,
+  number: number,
+  read?: Listing<ChangedFile>,
+): Promise<boolean> =>
+  (await changesReviewFile(codeHost, repo, number, read)) && (await startsReviews(codeHost, repo));
+
+/**
+ * AI-1434 (ADR-0745): whether the PR now changes a file the review jobs run
+ * (`SECRETS_CHECK_PATHS`), so its own reviews get no token. A file list cut short counts as one.
+ * `read`: its files, when the caller has them.
+ */
+export async function changesReviewFile(
   codeHost: Pick<CodeHost, "listChangedFiles">,
   repo: string,
   number: number,

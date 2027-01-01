@@ -1,0 +1,41 @@
+name: Review from main
+
+# Managed by the project baseline (ADR-0031, ADR-0038; AI-1521, ADR-0773). Both PR review agents for
+# a PR that changes a workflow or a review file: its own review workflows give it no review, since
+# it could change them. The control plane starts this on `main` and posts the checks
+# `security-review-main` and `adversarial-review-main`. The jobs are the platform's own reusable
+# workflow (`@main`, like agent-run.yml, ADR-0096): the control plane answers no other. Started by
+# hand it does nothing: the inputs only name a record, which must be open and started as this run.
+# Caps: 6 starts per PR per hour, 3 per commit, 60 per project per day, on CLAUDE_CODE_OAUTH_TOKEN.
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: The pull request.
+        required: true
+        type: string
+      dispatch_id:
+        description: The control plane's record of this review.
+        required: true
+        type: string
+
+permissions: {}
+
+# Never the PR number: anyone who can start this workflow could then cancel a real review.
+concurrency:
+  group: review-dispatch-${{ inputs.dispatch_id }}
+
+jobs:
+  review:
+    permissions:
+      contents: read
+      pull-requests: read # the PR's description and comments
+      id-token: write # the run's `record` and `report` jobs; the agent's job has none
+    uses: albernhagen/andy-intelligence/.github/workflows/review-dispatch-run.yml@main
+    with:
+      pr_number: ${{ inputs.pr_number }}
+      dispatch_id: ${{ inputs.dispatch_id }}
+    secrets:
+      # The run's job reads it from the `review` environment, once the secrets check lets it in.
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}

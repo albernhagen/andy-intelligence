@@ -21,6 +21,7 @@ import {
   reviewOnPrUpdate,
   reviewOverrideOnPr,
   reviewsOnPrs,
+  sweepReviews,
 } from "./webhook-reviews";
 import { deliveryHandler } from "./webhook-delivery";
 import type { WebhookDeps } from "./webhook-deps";
@@ -43,42 +44,66 @@ const event = (over: object = {}) =>
   }) as unknown as CodeHostEvent;
 
 describe("reviewOnPrUpdate", () => {
-  it("GivenAPrEvent_WhenItBringsACommitToThisRepo_ThenTheReviewsStart", async () => {
+  it("GivenAPrEvent_WhenItBringsACommitToAnEnabledProjectsRepo_ThenTheReviewsStart", async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
-    const project = { id: "ai" } as Project;
+    const project = { id: "ai", enabled: true } as Project;
     const start = vi.fn(async () => "started: run 1");
     await reviewOnPrUpdate(start, event(), project, step);
     expect(start).toHaveBeenCalledWith(project, REPO, 12);
-    for (const over of [
-      { action: "closed" },
-      { action: "labeled" },
-      { kind: "check_run" },
-      { repo: "acme/managed" }, // AI-1434 turns managed repos on
-    ]) {
+    await reviewOnPrUpdate(start, event({ repo: "acme/managed" }), project, step);
+    expect(start).toHaveBeenLastCalledWith(project, "acme/managed", 12);
+    for (const over of [{ action: "closed" }, { action: "labeled" }, { kind: "check_run" }]) {
       await reviewOnPrUpdate(start, event(over), project, step);
     }
+    await reviewOnPrUpdate(start, event(), { ...project, enabled: false }, step);
     await reviewOnPrUpdate(undefined, event(), project, step);
-    expect(start).toHaveBeenCalledTimes(1);
+    expect(start).toHaveBeenCalledTimes(2);
+  });
+
+  it("GivenOneProjectsSweepFails_WhenSwept_ThenEveryOtherEnabledProjectStillGetsIts", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const listProjects = async () =>
+      [
+        { id: "ai", enabled: true },
+        { id: "broken", enabled: true },
+        { id: "paused", enabled: false },
+        { id: "app", enabled: true },
+      ] as Project[];
+    const sweep = vi.fn(async (id: string) => {
+      if (id === "broken") throw new Error("store down");
+      return { lost: 0, restarted: 0 };
+    });
+    await sweepReviews({ sweep }, { listProjects });
+    expect(sweep.mock.calls).toEqual([["ai"], ["broken"], ["app"]]);
+    expect(log.mock.calls.flat().join()).toContain('"projectId":"broken","error":"store down"');
   });
 
   it("GivenAFailingOverrideOrEdit_WhenDelivered_ThenItIsLoggedAndTheDeliveryGoesOn", async () => {
     const lines = vi.spyOn(console, "log").mockImplementation(() => {});
-    const project = { id: "ai" } as Project;
+    const project = { id: "ai", enabled: true } as Project;
     const fail = vi.fn(async () => Promise.reject(new Error("store down")));
     await reviewOverrideOnPr(fail, event({ action: "unlabeled" }), project, step);
     await reviewOnPrEdit(fail, event({ action: "edited" }), project, step);
     expect(fail).toHaveBeenCalledTimes(3); // the label twice
     expect(lines.mock.calls.filter(([l]) => String(l).includes("store down"))).toHaveLength(2);
-    // Another repo's, or another action's, never gets there.
-    await reviewOverrideOnPr(fail, event({ repo: "acme/managed" }), project, step);
+    // A disabled project's, or another action's, never gets there.
+    await reviewOverrideOnPr(fail, event(), { ...project, enabled: false }, step);
     await reviewOnPrEdit(fail, event({ action: "labeled" }), project, step);
     expect(fail).toHaveBeenCalledTimes(3);
+    // A managed repo's does (AI-1521).
+    await reviewOverrideOnPr(fail, event({ repo: "acme/managed" }), project, step);
+    expect(fail).toHaveBeenCalledTimes(5);
   });
 
   it("GivenALabelChangeFailsOnce_WhenDelivered_ThenItIsTriedAgain", async () => {
     const once = vi.fn(async () => "withdrawn").mockRejectedValueOnce(new Error("store down"));
     const lines = vi.spyOn(console, "log").mockImplementation(() => {});
-    await reviewOverrideOnPr(once, event({ action: "unlabeled" }), { id: "ai" } as Project, step);
+    await reviewOverrideOnPr(
+      once,
+      event({ action: "unlabeled" }),
+      { id: "ai", enabled: true } as Project,
+      step,
+    );
     expect(once).toHaveBeenCalledTimes(2);
     expect(lines.mock.calls.some(([l]) => String(l).includes("withdrawn"))).toBe(true);
   });
@@ -90,7 +115,10 @@ describe("reviewOnPrUpdate", () => {
   });
 });
 
-describe("reviews from main, webhook to secrets check", () => {
+describe.each([
+  ["this repo", "albernhagen/andy-intelligence"],
+  ["a managed repo", "acme/managed"],
+])("reviews from main, webhook to secrets check, in %s", (_, REPO) => {
   async function setup() {
     vi.spyOn(console, "log").mockImplementation(() => {});
     const tracker = new InMemoryWorkTracker();
@@ -102,6 +130,7 @@ describe("reviews from main, webhook to secrets check", () => {
     const host = new InMemoryCodeHost([
       { fullName: REPO, defaultBranch: "main", private: false, url: `https://github.com/${REPO}` },
     ]);
+    host.files.set(".github/workflows/review-dispatch.yml", "name: Review from main\n");
     host.pullRequests.set(12, {
       pullRequest: {
         number: 12,
@@ -214,7 +243,7 @@ describe("reviews from main, webhook to secrets check", () => {
 
   // AI-1519 (ADR-0759): labels and description edits, from GitHub's payload to the check.
   const LABEL = "review-accepted";
-  const person = { login: "albernhagen", type: "User" };
+  const person = { login: REPO.split("/")[0], type: "User" }; // the repo's owner
   const workflow = { login: "github-actions[bot]", type: "Bot" };
   const change = (action: string, minute: number, sender: object, more: object = {}) => ({
     ...opened,
@@ -290,7 +319,13 @@ describe("reviews from main, webhook to secrets check", () => {
       } as unknown as WebhookDeps,
       () => new Date(),
     );
-    const project = { id: "ai", key: "AI", repos: [REPO], mergeMode: "all-clean" } as Project;
+    const project = {
+      id: "ai",
+      key: "AI",
+      repos: [REPO],
+      enabled: true,
+      mergeMode: "all-clean",
+    } as Project;
     const record = toCodeHostEvent(
       {
         event: "pull_request",

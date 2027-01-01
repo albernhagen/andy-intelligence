@@ -27,12 +27,12 @@ import {
 } from "@andy/domain";
 import type { Hono } from "hono";
 import type { AuthEnv } from "../auth";
-import { PLATFORM_PROJECT_ID, type RouteModule } from "../services";
+import type { RouteModule } from "../services";
 import { invokerTokenVerifier, type InvokerTokenVerifier } from "../watchdog";
 import { ConnectedCodeHost } from "./connection";
 import { RunGateSweep } from "./run-gate-sweep";
 import { rolloutRepos } from "./settings-rollout";
-import { openReviewRun } from "./webhook-reviews";
+import { openReviewRun, sweepReviews } from "./webhook-reviews";
 
 /**
  * Agent token sync (AI-565, ADR-0212). Every 30 minutes Cloud Scheduler calls
@@ -382,7 +382,7 @@ export interface AgentTokenSyncRouteDeps {
   job: Pick<AgentTokenSync, "run">;
   /** AI-1276: the missed secrets check sweep, run beside the sync on the same scheduled call. */
   sweep?: Pick<RunGateSweep, "run">;
-  /** AI-1433: ends and restarts lost reviews of the platform's PRs, on the same call. */
+  /** AI-1433: ends and restarts every project's lost reviews, on the same call. */
   reviews?: (() => Promise<unknown>) | null;
   verify: InvokerTokenVerifier;
   now?: () => Date;
@@ -466,7 +466,7 @@ export const publicRoutes: RouteModule = (app, s) => {
       openReviewRun: openReviewRun(s.reviewDispatches, s.deps.tracker),
       now: s.now,
     }),
-    reviews: reviews ? () => reviews.sweep(PLATFORM_PROJECT_ID) : null,
+    reviews: reviews ? () => sweepReviews(reviews, s.deps.tracker) : null,
     verify: cfg.verifyInvokerToken ?? invokerTokenVerifier(cfg.publicUrl, cfg.invokerEmail),
     now: s.now,
   });
