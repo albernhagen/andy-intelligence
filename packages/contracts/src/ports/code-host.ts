@@ -52,6 +52,18 @@ export const REVIEW_BOT_LOGIN = "github-actions[bot]";
  * check on it only when the App added it; it is removed on the next push.
  */
 export const REVIEW_DEFERRED_LABEL = "review-deferred";
+/** The labels by which the repo's owner accepts one reviewer's findings on a commit. */
+export const REVIEW_ACCEPTED_LABELS = {
+  security: "security-accepted",
+  adversarial: "review-accepted",
+} as const;
+/** AI-1519: the labels that pass a review's check on one commit, so a push removes them. */
+export const REVIEW_OVERRIDE_LABELS = [
+  REVIEW_ACCEPTED_LABELS.security,
+  REVIEW_ACCEPTED_LABELS.adversarial,
+  REVIEW_DEFERRED_LABEL,
+] as const;
+export type ReviewOverrideLabel = (typeof REVIEW_OVERRIDE_LABELS)[number];
 /** AI-982: starts the control App's PR comment naming the follow-up tickets. */
 export const REVIEW_DEFERRED_MARKER = "<!-- review-deferred -->";
 
@@ -251,6 +263,16 @@ export interface CodeHost {
    * known or the App isn't installed. Throws on any other host error.
    */
   markReviewDeferred(fullName: string, number: number, comment: string): Promise<boolean>;
+  /**
+   * AI-1519: takes these labels off the pull request; one that isn't on it is fine. Only the
+   * `REVIEW_OVERRIDE_LABELS`, and this port can't add the owner's two. False when the repo isn't
+   * known or the App isn't installed. Throws on any other host error.
+   */
+  removeReviewLabels(
+    fullName: string,
+    number: number,
+    labels: readonly ReviewOverrideLabel[],
+  ): Promise<boolean>;
   /**
    * The first notes (at most 50) a check left on its run (AI-548: the merge card reads CI's
    * changed-line coverage from one); null when the repo or check isn't known.

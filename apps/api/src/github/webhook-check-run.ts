@@ -37,16 +37,19 @@ export async function onCheckFinished(
  * goes through the same verification as one a deploy workflow reports.
  */
 export async function onWorkflowRunFinished(
-  deps: Pick<WebhookDeps, "deployFixes" | "deployments" | "verification">,
+  deps: Pick<WebhookDeps, "codeHost" | "deployFixes" | "deployments" | "verification">,
   record: CodeHostEvent,
   project: Project,
   step: Step,
   firstDelivery: boolean,
 ): Promise<void> {
   if (record.kind !== "workflow_run" || record.action !== "completed") return;
+  const { deployments, codeHost } = deps;
   const { repo, workflowRun: run } = record;
-  const deployment = deps.deployments
-    ? await recordOwnWorkflowDeploy(deps.deployments, project, repo, run)
+  const deployment = deployments
+    ? await step("own deploy", () =>
+        recordOwnWorkflowDeploy(deployments, codeHost, project, repo, run),
+      )
     : null;
   if (firstDelivery) {
     await step("deploy fix", async () =>

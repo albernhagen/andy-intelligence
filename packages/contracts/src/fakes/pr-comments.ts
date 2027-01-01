@@ -1,4 +1,4 @@
-import type { Repo } from "../entities";
+import type { PullRequest, Repo } from "../entities";
 import { REVIEW_BOT_LOGIN, REVIEW_COMMENT_PAGES } from "../ports";
 
 /** One PR comment the fake code host keeps (AI-831). */
@@ -55,4 +55,17 @@ export function fakeMarkDeferred(
     { author: FAKE_APP, body: comment },
   ]);
   return host.deferredPrs.push(number) > 0;
+}
+
+/** AI-1519: the fake `removeReviewLabels`: takes the labels off the stored pull request. */
+export function fakeRemoveLabels(
+  pullRequests: Map<number, { pullRequest: PullRequest }>,
+  repo: Repo | null,
+  number: number,
+  labels: readonly string[],
+): boolean {
+  const pr = pullRequests.get(number)?.pullRequest;
+  if (!repo || !pr) return false;
+  pr.labels = (pr.labels ?? []).filter((l) => !labels.includes(l));
+  return true;
 }

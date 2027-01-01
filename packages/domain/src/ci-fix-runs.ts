@@ -5,14 +5,12 @@ import {
   type CodeHost,
   type FixWaitReason,
   type HeadCheck,
-  type Listing,
   type NewTicket,
   type PrFixState,
   type Project,
   type PullRequest,
   type QuotaLevel,
   type QuotaStore,
-  type RequiredCheck,
   type Run,
   type RunStore,
   type Stage,
@@ -25,7 +23,6 @@ import { isInFlight } from "./dispatch-caps";
 import { mayFix } from "./fix-may-start";
 import { fixRetryWanted, platformHealedFor } from "./platform-stops";
 import { noPushHeldUntil, noPushRetryWanted } from "./fix-no-push";
-import { REVIEW_CHECKS } from "./gate";
 import { syncFixQuotaLevel } from "./route-fallback";
 import type { RunService } from "./runs";
 import { DomainError } from "./tickets";
@@ -40,13 +37,21 @@ import {
 } from "./fix-cap-note";
 import { urgentFirst } from "./urgent";
 import { previewFailureLine, previewFailureOn } from "./preview-gate";
-import { failedCheckOf, judgedScans, type HeadRefusal } from "./code-scanning";
-import { missingRequiredChecks } from "./missing-checks";
+import { failedCheckOf } from "./code-scanning";
+import { failedRequiredChecks } from "./failed-required-checks";
 import { settleMissing } from "./missing-check-flag";
-import { deferLeftovers, type DeferralLook as Look } from "./review-deferral-filer";
+import {
+  deferFromMain,
+  deferLeftovers,
+  type DeferralInput,
+  type DeferralLook as Look,
+  type StoredReviews,
+} from "./review-deferral-filer";
 import { findingsLine, reviewHasFindings } from "./review-comments";
 import type { FailedCheck, ReviewFindings } from "./review-comments";
 import { headReviewsOf, type HeadReviews, type ReviewsFromMain } from "./review-source";
+
+export { failedRequiredChecks } from "./failed-required-checks";
 
 /**
  * Fix runs (AI-443, ADR-0178). When every required CI check of an open agent PR has finished on
@@ -108,52 +113,6 @@ export const SESSION_FIX_AFTER_MS = 2 * 60 * 60_000;
 
 /** Stages with an open agent PR: in review, or back in progress for rework. */
 const PR_STAGES = new Set<Stage>(["ready_for_review", "in_progress"]);
-/** Conclusions a fix can do something about; a cancelled or stale check is rerun, not fixed. */
-const FAILED = new Set(["failure", "timed_out"]);
-
-/**
- * The required CI checks that failed on a head, once all of them have finished, and the review
- * checks that failed (AI-831). `settled` is false while a required CI check is missing or still
- * running, or a review check is still running: more results are coming, and one run should see
- * every failure. A review check that isn't on the head at all is left out, so a repo without
- * review workflows still gets CI fixes. A check of the right name from a reporter the branch
- * rules don't trust is ignored, as the gate does. AI-994: given `now`, an unsettled head also names
- * the required CI checks that never reported while the rest finished (`missing`). AI-1484: a code
- * scanning tool whose alerts block the merge failed, though its run passed (`judgedScans`).
- */
-export function failedRequiredChecks(
-  required: readonly RequiredCheck[],
-  checks: Listing<HeadCheck>,
-  now?: Date,
-  refusal?: HeadRefusal,
-): { settled: boolean; failed: HeadCheck[]; reviewFailed: HeadCheck[]; missing: string[] } {
-  const judged = judgedScans(required, checks.items, refusal);
-  const wanted = judged.required.filter((r) => !REVIEW_CHECKS.includes(r.name));
-  const missing = missingRequiredChecks(wanted, checks, now);
-  const none = { settled: false, failed: [], reviewFailed: [], missing };
-  if (!checks.complete || wanted.length === 0) return none;
-  const reporter = required.find((r) => r.sourceId !== null)?.sourceId ?? null;
-  const from = (want: RequiredCheck) =>
-    judged.checks.filter(
-      (c) => c.name === want.name && (want.sourceId === null || c.sourceId === want.sourceId),
-    );
-  const failed: HeadCheck[] = [];
-  for (const want of wanted) {
-    const found = from(want);
-    if (found.length === 0 || found.some((c) => c.status !== "completed")) return none;
-    const bad = found.find((c) => FAILED.has(c.conclusion ?? ""));
-    if (bad) failed.push(bad);
-  }
-  const reviewFailed: HeadCheck[] = [];
-  for (const name of REVIEW_CHECKS) {
-    const sourceId = required.find((r) => r.name === name)?.sourceId ?? reporter;
-    const found = from({ name, sourceId });
-    if (found.some((c) => c.status !== "completed")) return none;
-    const bad = found.find((c) => FAILED.has(c.conclusion ?? ""));
-    if (bad) reviewFailed.push(bad);
-  }
-  return { settled: true, failed, reviewFailed, missing: [] };
-}
 
 /**
  * AI-1226: whether every failed check finished at least `SESSION_FIX_AFTER_MS` before `now`.
@@ -201,8 +160,11 @@ export class CiFixRuns {
     create: (projectId: string, input: NewTicket) => Promise<Ticket>;
     origin: string | null; // the web app's, for ticket links in the PR comment
   } | null = null;
-  /** AI-1518: the kept reviews of PRs reviewed from the default branch; null: no PR is. */
-  reviewsFromMain: ReviewsFromMain | null = null;
+  /**
+   * AI-1518: the kept reviews of PRs reviewed from the default branch; null: no PR is. AI-1519:
+   * `overrides` records that their leftover findings moved to tickets; absent: none move.
+   */
+  reviewsFromMain: (ReviewsFromMain & { overrides?: StoredReviews }) | null = null;
   private readonly lastSweep = new Map<string, number>();
   private readonly sweepCursor = new Map<string, number>();
   /** AI-1226: per project, where the next sweep's session PR reads start (key order). */
@@ -653,7 +615,8 @@ export class CiFixRuns {
   /** The answered head's reviews still fail: deferred (AI-982) or Andy's, once per head. */
   private async flagAnswered(look: HeadLook, refused: boolean): Promise<void> {
     const { pr, run, ticket, reviewFailed, source } = look;
-    const deferred = refused ? "" : await this.defer(look, true);
+    // A review from the default branch can't read the answers on this commit: refused is its rule.
+    const deferred = refused && !source.fromMain ? "" : await this.defer(look, true);
     if (deferred === true) return;
     const reviews: ReviewFindings[] = [];
     for (const check of reviewFailed) {
@@ -675,12 +638,12 @@ export class CiFixRuns {
 
   /**
    * AI-982: `deferLeftovers` once the review fix tasks are spent (`answered`: count them first).
-   * True when moved or under way; else why not, for Andy's note ("" when off, and for a review
-   * from the default branch: no label passes it).
+   * True when moved or under way; else why not, for Andy's note ("" when off). A review from the
+   * default branch: `deferFromMain`, since no label passes it (AI-1519).
    */
   private async defer({ source, ...look }: HeadLook, answered = false): Promise<true | string> {
     const { run, ticket } = look;
-    if (!this.deferrals || !this.host || source.fromMain) return "";
+    if (!this.deferrals || !this.host) return "";
     if (answered) {
       const fixes = fixRunsOf(
         await this.runStore.listForTicket(ticket.projectId, ticket.id),
@@ -688,17 +651,33 @@ export class CiFixRuns {
       );
       if (fixes.filter(isReviewFix).length < MAX_REVIEW_FIX_RUNS_PER_PR) return "";
     }
+    const input = this.deferralInput(look, this.deferrals, this.host);
+    if (source.fromMain) {
+      const stored = this.reviewsFromMain?.overrides;
+      return stored ? deferFromMain(stored, input) : "";
+    }
     return deferLeftovers({
-      ...this.deferrals,
+      ...input,
+      readReview: (check) => this.readReview(source, check),
+    });
+  }
+
+  private deferralInput(
+    look: Look,
+    deferrals: NonNullable<CiFixRuns["deferrals"]>,
+    host: Host,
+  ): Omit<DeferralInput, "readReview"> {
+    const { run } = look;
+    return {
+      ...deferrals,
       ...look,
-      host: this.host,
+      host,
       tracker: this.tracker,
       now: this.now,
       state: run.prFix ?? PR_FIX_EMPTY,
-      readReview: (check) => this.readReview(source, check),
       stored: async () => (await this.runStore.get(run.id))?.prFix ?? null,
       setState: (patch) => this.setState(run, patch),
-    });
+    };
   }
 
   /** The review's text, or null when it can't be read (logged). */

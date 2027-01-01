@@ -6,6 +6,7 @@ import { postFakeCheck, withPostedChecks, type PostedCheck } from "./posted-chec
 import {
   fakeMarkDeferred,
   fakePutAppComment,
+  fakeRemoveLabels,
   fakeReviewComment,
   type FakeComment,
 } from "./pr-comments";
@@ -330,6 +331,10 @@ export class InMemoryCodeHost implements CodeHost {
   async markReviewDeferred(fullName: string, number: number, comment: string): Promise<boolean> {
     return fakeMarkDeferred(this, await this.getRepo(fullName), number, comment);
   }
+
+  /** AI-1519: takes the labels off the stored pull request. */
+  removeReviewLabels: CodeHost["removeReviewLabels"] = async (fullName, number, labels) =>
+    fakeRemoveLabels(this.pullRequests, await this.getRepo(fullName), number, labels);
 
   readonly runLogs = new FakeWorkflowRunLogs(); // Test seam (AI-647): run logs and reads.
   workflowRunLog = (_repo: string, runId: string, max: number, job?: string) =>
