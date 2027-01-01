@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import {
   DEFAULT_ROUTING,
   NewTicket,
@@ -58,6 +59,9 @@ export type EditableFields = Omit<
   TicketFields,
   "dorStatus" | "milestoneId" | "verification" | "e2e"
 >;
+
+/** The fields whose change can make a Ready ticket startable (AI-1572). */
+const BUILD_QUEUE_FIELDS = ["touches", "blockedBy", "size", "overrides"] as const;
 
 /** The edits only the owner may make, each checked only when it changes the ticket. */
 function requireOwnerEdits(current: Ticket, fields: EditableFields, actor: EventActor): void {
@@ -375,8 +379,19 @@ export class TicketService extends TicketQuestions {
       actor,
     );
     // AI-116: an epic's overrides cascade, so an edit may free its Ready children to build.
-    if (current.type === "epic" && fields.overrides !== undefined) {
-      await this.dispatchNext?.(projectId);
+    const epicOverrides = current.type === "epic" && fields.overrides !== undefined;
+    // AI-1572: a Ready ticket's edit may make it startable, and nothing else would wake the queue.
+    const mayStart =
+      updated.stage === "ready" &&
+      BUILD_QUEUE_FIELDS.some((f) => !isDeepStrictEqual(current[f], merged[f]));
+    if (epicOverrides || mayStart) {
+      // The edit is saved, so a failed wake is logged, never thrown to the caller.
+      await this.dispatchNext?.(projectId).catch((err: unknown) =>
+        log("ERROR", "dispatch after an edit failed", {
+          ticket: updated.key,
+          error: String(err),
+        }),
+      );
     }
     return updated;
   }
