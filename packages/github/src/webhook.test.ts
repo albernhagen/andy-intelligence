@@ -323,6 +323,44 @@ describe("toCodeHostEvent", () => {
     expect(elsewhere).toMatchObject({ workflowRun: { onDefaultBranch: false } });
   });
 
+  it("GivenAWorkflowRun_WhenMapped_ThenItKeepsWhoseCodeRanAndTheAttemptsTimes", () => {
+    // AI-1515 (ADR-0763): deploys are recorded from these.
+    const mapped = (over: object) =>
+      toCodeHostEvent(meta("workflow_run"), {
+        action: "completed",
+        repository,
+        workflow_run: {
+          id: 9,
+          name: "Deploy prod",
+          event: "push",
+          status: "completed",
+          conclusion: "success",
+          head_branch: "main",
+          head_sha: "abc123",
+          html_url: "https://github.com/albernhagen/medi/actions/runs/9",
+          created_at: "2026-12-30T09:00:00Z",
+          run_started_at: "2026-12-31T10:00:00Z",
+          updated_at: "2026-12-31T10:06:00Z",
+          head_repository: { full_name: "albernhagen/medi" },
+          ...over,
+        },
+      });
+    expect(mapped({})).toMatchObject({
+      workflowRun: {
+        headRepo: "albernhagen/medi",
+        startedAt: "2026-12-31T10:00:00Z",
+        finishedAt: "2026-12-31T10:06:00Z",
+      },
+    });
+    expect(mapped({ status: "in_progress", conclusion: null })).toMatchObject({
+      workflowRun: { finishedAt: null },
+    });
+    // Values the schema refuses never cost the event itself.
+    expect(
+      mapped({ head_repository: { full_name: "some_corp/x" }, run_started_at: "soon" }),
+    ).toMatchObject({ workflowRun: { id: "9", headRepo: null, startedAt: null } });
+  });
+
   it("GivenAPushToTheDefaultBranch_WhenMapped_ThenItNamesTheBranchAndHead", () => {
     const sha = "a".repeat(40);
     const payload = {

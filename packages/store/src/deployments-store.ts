@@ -57,6 +57,22 @@ export class FirestoreDeploymentStore implements DeploymentStore {
     return parsed;
   }
 
+  async recordRun(deployment: NewDeployment & { runUrl: string }): Promise<Deployment | null> {
+    const parsed = Deployment.parse({ ...deployment, id: deploymentKey(deployment.startedAt) });
+    // Equality filters only, like `latestGood`: no composite index. The transaction locks what the
+    // query read, so of two concurrent deliveries one retries and finds the other's record.
+    const seen = this.of(parsed.projectId, parsed.environment)
+      .where("runUrl", "==", parsed.runUrl)
+      .where("startedAt", "==", parsed.startedAt)
+      .where("status", "==", parsed.status)
+      .limit(1);
+    return this.db.runTransaction(async (tx) => {
+      if (!(await tx.get(seen)).empty) return null;
+      tx.create(this.deployments().doc(parsed.id), parsed);
+      return parsed;
+    });
+  }
+
   async finish(deploymentId: string, finish: DeploymentFinish): Promise<Deployment> {
     DeploymentFinish.parse(finish);
     const ref = this.deployments().doc(deploymentId);
@@ -76,13 +92,17 @@ export class FirestoreDeploymentStore implements DeploymentStore {
     return (await this.deployments().doc(deploymentId).get()).data() ?? null;
   }
 
-  async cacheRelease(deploymentId: string, release: StoredRelease): Promise<Deployment> {
+  async cacheRelease(
+    deploymentId: string,
+    release: StoredRelease,
+    stale: Pick<StoredRelease, "previous"> | null = null,
+  ): Promise<Deployment> {
     const ref = this.deployments().doc(deploymentId);
     return this.db.runTransaction(async (tx) => {
       const current = (await tx.get(ref)).data();
       if (!current) throw new WorkTrackerError("not_found", `deployment ${deploymentId} not found`);
-      if (current.release) return current;
-      const next = withCachedRelease(current, release);
+      const next = withCachedRelease(current, release, stale);
+      if (next === current) return current;
       tx.set(ref, next);
       return next;
     });

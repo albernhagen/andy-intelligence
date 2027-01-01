@@ -71,7 +71,6 @@ export function deliveryHandler(deps: WebhookDeps, now: () => Date): DeliveryHan
       queueAdvanced = true;
     }
     await onCheckFinished(deps, record, project, running, step);
-    await onWorkflowRunFinished(deps, record, project, step);
     if (!low) await step("touches check", () => prs.checkTouches(record, project));
     await prs.recordNote(record, project);
     await checkPushed(deps, record, project);
@@ -87,6 +86,7 @@ export function deliveryHandler(deps: WebhookDeps, now: () => Date): DeliveryHan
     const running = checksRunningFor(deps, record);
     const recorded = result === "recorded";
     const queueAdvanced = recorded ? await firstDelivery(d, running, step) : false;
+    await onWorkflowRunFinished(deps, record, project, step, recorded);
     await recordSystemReview(deps, record, project);
     // Idempotent, so a redelivery retries a refused or failed tag (AI-416).
     const release = await tagRelease(deps, record);

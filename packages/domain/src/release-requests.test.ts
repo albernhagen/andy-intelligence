@@ -24,6 +24,7 @@ const REPO = {
   url: "https://github.com/albernhagen/shop",
 };
 const OWNER = "user:owner";
+const RUN_PAGE = "https://github.com/albernhagen/shop/actions/runs/9";
 const digest = (n: number) => `sha256:${String(n).repeat(64).slice(0, 64)}`;
 const sha = (n: number) => String(n).repeat(40).slice(0, 40);
 
@@ -144,6 +145,16 @@ describe("ReleaseService", () => {
       expect(await requests.list(projectId)).toEqual([]);
     });
 
+    it("GivenTheNewestDevDeploymentHasNoImageDigest_WhenPromoted_ThenRefusedWithAReason", async () => {
+      await deploy({ environment: "dev", imageDigest: digest(1) });
+      await deploy({ environment: "dev", imageDigest: null, gitSha: sha(4), runUrl: RUN_PAGE });
+      await expect(service.promote({ projectId }, OWNER)).rejects.toMatchObject({
+        code: "not_releasable",
+        message: expect.stringContaining("dev deployment of commit 4444444 has no image digest"),
+      });
+      expect(host.workflowRuns.size).toBe(0);
+    });
+
     it("GivenProdAlreadyServesTheDigest_WhenPromoted_ThenRefused", async () => {
       await deploy({ environment: "dev", imageDigest: digest(1) });
       await deploy({ environment: "prod", imageDigest: digest(1), kind: "promote" });
@@ -224,6 +235,31 @@ describe("ReleaseService", () => {
         sourceDeploymentId: older.id,
       });
       expect(summary).toBe("prod will serve revision shop-00001 (commit 1111111) again");
+    });
+
+    it("GivenThePreviousReleaseHasNoImageDigest_WhenRolledBack_ThenRefusedNotSkipped", async () => {
+      // AI-1515 (ADR-0763): recorded from a run of the project's own workflow.
+      await deploy({ imageDigest: null, gitSha: sha(4), runUrl: RUN_PAGE });
+      await deploy({ revision: "shop-00005", imageDigest: digest(5) });
+      await expect(service.rollback({ projectId }, OWNER)).rejects.toMatchObject({
+        code: "not_releasable",
+        message: expect.stringContaining("prod deployment of commit 4444444 has no image digest"),
+      });
+      expect(host.workflowRuns.size).toBe(0);
+      // An earlier one that has a digest can still be named.
+      await service.rollback({ projectId, revision: "shop-00003" }, OWNER);
+      expect(onlyRun().inputs.revision).toBe("shop-00003");
+    });
+
+    it("GivenAnOwnWorkflowProject_WhenRolledBackOrPromoted_ThenRefusedWithAReason", async () => {
+      await configure({ deployKind: "own-workflow" });
+      const refused = {
+        code: "not_releasable",
+        message: expect.stringContaining("deploys with its own workflow"),
+      };
+      await expect(service.rollback({ projectId }, OWNER)).rejects.toMatchObject(refused);
+      await expect(service.promote({ projectId }, OWNER)).rejects.toMatchObject(refused);
+      expect(host.workflowRuns.size).toBe(0);
     });
 
     it("GivenTheServingRevisionNamed_WhenRolledBack_ThenRefused", async () => {

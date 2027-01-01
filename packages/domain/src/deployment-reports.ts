@@ -84,6 +84,11 @@ export function planStart(workflow: ReportingWorkflow, report: DeploymentStartRe
   };
 }
 
+/** A deployment that names its image: every one but those of an `own-workflow` project (ADR-0763). */
+export type WithDigest<D extends Pick<Deployment, "imageDigest">> = D & { imageDigest: string };
+export const hasDigest = <D extends Pick<Deployment, "imageDigest">>(d: D): d is WithDigest<D> =>
+  d.imageDigest !== null;
+
 /**
  * The newest succeeded deployment of `imageDigest` among `deployments` (newest first), or null. A
  * rollback that names its `revision` matches that revision's deployment first (AI-1277): the
@@ -93,8 +98,8 @@ export function releaseSource(
   deployments: readonly Deployment[],
   imageDigest: string,
   revision?: string,
-): Deployment | null {
-  const succeeded = deployments.filter((d) => d.status === "succeeded");
+): WithDigest<Deployment> | null {
+  const succeeded = deployments.filter(hasDigest).filter((d) => d.status === "succeeded");
   const byRevision = revision ? succeeded.find((d) => d.revision === revision) : undefined;
   return byRevision ?? succeeded.find((d) => d.imageDigest === imageDigest) ?? null;
 }

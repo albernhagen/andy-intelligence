@@ -1,6 +1,7 @@
 import type {
   CodeEventLog,
   CodeHost,
+  DeploymentStore,
   Project,
   PullRequest,
   ReleaseNoteStore,
@@ -138,6 +139,11 @@ export interface WebhookDeps extends EvalRunDeps, LeaseDeps, ReviewStartDeps {
    * default branch files its fix ticket, a good one notes it. Never throws. Off when unset.
    */
   deployFixes?: Pick<DeployFixes, "workflowRunCompleted"> | null;
+  /**
+   * AI-1515 (ADR-0763): the deployment store, where a finished run of an `own-workflow` project's
+   * own deploy workflow is recorded. Unset: nothing is recorded.
+   */
+  deployments?: Pick<DeploymentStore, "latestGood" | "recordRun"> | null;
   /**
    * AI-730 (ADR-0253): PRs no ticket owns. Hourly per project like the PR sweep; a closed PR
    * naming no ticket cancels its owner ticket. Never throws. Off when unset.

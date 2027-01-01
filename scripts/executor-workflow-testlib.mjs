@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { gzipSync } from "node:zlib";
 
 /**
  * Test helpers for `.github/workflows/claude-executor.yml`: a step's block and `run:` script as
@@ -41,6 +42,9 @@ export function stepScript(name) {
   const pad = Math.min(...body.filter((l) => l.trim()).map((l) => l.search(/\S/)));
   return body.map((l) => l.slice(pad)).join("\n");
 }
+
+/** Text as the context job hands it to later jobs (AI-1528): gzip, then base64 on one line. */
+export const gz = (text) => gzipSync(text).toString("base64");
 
 // The OIDC call gets a token whose payload is `{}`; the context call gets $CONTEXT_JSON.
 const FAKE_CURL = `#!/usr/bin/env bash
@@ -90,5 +94,5 @@ export function runContext(context, repoVars = {}) {
   });
   const text = readFileSync(output, "utf8");
   const value = (key) => text.match(new RegExp(`^${key}=(.*)$`, "m"))?.[1];
-  return { status: res.status, log: res.stdout + res.stderr, value };
+  return { status: res.status, log: res.stdout + res.stderr, value, text };
 }

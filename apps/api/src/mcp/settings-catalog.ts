@@ -12,7 +12,7 @@ import {
   E2eCommand,
   e2eCommandWarning,
   DEFAULT_CHECK_COMMANDS,
-  DeployKind,
+  DeployKindChoice,
   EnvironmentPolicy,
   LIVE_WEEKLY_REVIEW_TYPES,
   MergeModeChoice,
@@ -296,7 +296,7 @@ export const SETTINGS = {
   ),
   deployKind: field(
     "deployKind",
-    DeployKind.describe("none or cloud-run."),
+    DeployKindChoice.describe("none or cloud-run."),
     "How the project ships; cloud-run turns on Post-deploy check, promote and rollback.",
   ),
   alertIdentity: field(

@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { NO_PROMPT } from "./executor-procedure.mjs";
 import { ROOT, WORKFLOW, stepBlock, stepScript } from "./executor-workflow-testlib.mjs";
 
 /**
@@ -71,6 +72,25 @@ describe("executor report: platform failure (AI-444)", () => {
     const flag = stepBlock(STEP).find((l) => l.trim().startsWith("PLATFORM_FAILURE:"));
     expect(flag).toContain("steps.sandbox_verify.outcome == 'failure'");
     expect(flag).toContain("steps.claude.outcome == 'skipped'");
+  });
+
+  it("GivenAnEmptyPrompt_WhenTheReportIsBuilt_ThenItIsAPlatformFailureThatSaysSo", () => {
+    const { report } = buildReport({
+      OUTCOME: "skipped",
+      REASON: NO_PROMPT,
+      PLATFORM_FAILURE: "true",
+    });
+    expect(report).toMatchObject({ status: "failed", summary: NO_PROMPT, platformFailure: true });
+    // The control plane's `setup_failed` rule reads these words (failure-cause.ts).
+    expect(NO_PROMPT).toContain("agent did not run");
+    // In both jobs with an agent, the procedure step's own reason goes before the general one.
+    const reasons = WORKFLOW.split("\n").filter((l) => l.trim().startsWith("REASON:"));
+    expect(reasons).toHaveLength(2);
+    for (const reason of reasons) {
+      expect(reason).toContain(
+        "steps.claude.outcome == 'skipped' && (steps.procedure.outputs.error || 'Executor setup failed before the agent ran')",
+      );
+    }
   });
 
   it("GivenNoContextOrNoCredential_WhenTheFallbackReportIsBuilt_ThenItIsAPlatformFailure", () => {

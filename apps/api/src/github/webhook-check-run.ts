@@ -1,5 +1,5 @@
 import type { CodeHostEvent, Project } from "@andy/contracts";
-import { type ChecksRunning, requiredChecksRunning } from "@andy/domain";
+import { type ChecksRunning, recordOwnWorkflowDeploy, requiredChecksRunning } from "@andy/domain";
 import type { Step, WebhookDeps } from "./webhook-deps";
 
 // Split from webhooks.ts (AI-1399): check runs and workflow runs finishing.
@@ -30,14 +30,23 @@ export async function onCheckFinished(
   });
 }
 
-/** AI-726: a workflow run finished (first delivery only): a failed deploy files its fix ticket. */
+/**
+ * A workflow run finished. AI-1515: a run of the project's own deploy workflow is recorded as a
+ * deployment, on a redelivery too (idempotent, so it repairs a record that failed). AI-726: a
+ * failed deploy files its fix ticket, first delivery only.
+ */
 export async function onWorkflowRunFinished(
-  deps: Pick<WebhookDeps, "deployFixes">,
+  deps: Pick<WebhookDeps, "deployFixes" | "deployments">,
   record: CodeHostEvent,
   project: Project,
   step: Step,
+  firstDelivery: boolean,
 ): Promise<void> {
   if (record.kind !== "workflow_run" || record.action !== "completed") return;
+  if (deps.deployments) {
+    await recordOwnWorkflowDeploy(deps.deployments, project, record.repo, record.workflowRun);
+  }
+  if (!firstDelivery) return;
   await step("deploy fix", async () =>
     deps.deployFixes?.workflowRunCompleted(project, record.repo, record.workflowRun),
   );
