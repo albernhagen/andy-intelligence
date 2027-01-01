@@ -59,9 +59,10 @@ function updateFlagOf(ticket: Ticket, ticketRuns: readonly Run[]): UpdateFlag | 
  * AI-658: Andy's "Start an update from main": one more update from main on a flagged ticket's PR.
  * On a `sync_cap` flag it is outside the daily cap and the 24-hour reset (ADR-0191: only automatic
  * spend is capped). AI-1529 (ADR-0765): on a `sync_stopped` flag, or that of a fix task failing
- * tests stopped, it is inside the daily cap, and it is the head's one retry: none follows on its
- * own. Refused for any other flag, when a task is already running on the ticket, or when it has no
- * open PR. Pause and the quota reserve don't stop it; builds off or the global cap do
+ * tests stopped or its second try on a stronger model (AI-1547, ADR-0780), it is inside the daily
+ * cap, and it is the head's one retry: none follows on its own. Refused for any other flag, when a
+ * task is already running on the ticket, or when it has no open PR. Pause and the quota reserve
+ * don't stop it; builds off or the global cap do
  * (`RunService.startSync`). The flag clears once the task starts.
  */
 export async function requestUpdateFromMain(
