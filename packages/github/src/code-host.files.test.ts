@@ -54,13 +54,20 @@ describe("GitHubCodeHost", () => {
               commit: { author: { name: "x" }, verification: { verified: false } },
             },
             { sha: "d", author: { login: "x[bot]" }, commit: { author: { name: "x" } } },
+            {
+              sha: "e",
+              author: { login: "x[bot]" },
+              committer: { login: "mallory" },
+              commit: { author: { name: "x" } },
+            },
           ]),
       });
       const { items } = await host(fetch).listPullRequestCommits(
         "albernhagen/andy-intelligence",
         5,
       );
-      expect(items.map((c) => c.verified)).toEqual([true, false, false, false]);
+      expect(items.map((c) => c.verified)).toEqual([true, false, false, false, false]);
+      expect(items.map((c) => c.committer).slice(-2)).toEqual([undefined, "mallory"]);
     });
 
     it("GivenCommitsAcrossPages_WhenListed_ThenEveryPageIsReadAndComplete", async () => {

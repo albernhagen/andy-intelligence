@@ -192,6 +192,15 @@ export const NewAlerts = z.object({
 });
 export type NewAlerts = z.infer<typeof NewAlerts>;
 
+/**
+ * AI-1520: why the control plane's own review check says what it says, when that can change with no
+ * new commit. `draft`: passing because the PR is a draft. `capped`: a limit stopped the review.
+ * `retrying`: the review didn't start and is tried again. `accepted`: passing only by the owner's
+ * label, which can be on another PR with the same commit.
+ */
+export const ReviewCheckReason = z.enum(["draft", "capped", "retrying", "accepted"]);
+export type ReviewCheckReason = z.infer<typeof ReviewCheckReason>;
+
 /** The latest result of one named check on a commit. `sourceId`: the app that reported it. */
 export const HeadCheck = z.object({
   name: z.string().min(1).max(256),
@@ -206,6 +215,8 @@ export const HeadCheck = z.object({
   completedAt: Timestamp.nullable().optional(),
   /** AI-1484: new code scanning alerts it reports, whatever its conclusion; absent when none. */
   newAlerts: NewAlerts.optional(),
+  /** AI-1520: as posted. Any app can write one, so it counts only with the expected `sourceId`. */
+  reason: ReviewCheckReason.optional(),
 });
 export type HeadCheck = z.infer<typeof HeadCheck>;
 
@@ -213,12 +224,21 @@ export type HeadCheck = z.infer<typeof HeadCheck>;
 export const TASK_EVALS_CHECK = "task-evals";
 
 /**
- * AI-1433: the checks of the PR reviews started from the default branch, one per reviewer. Not
- * required, and never the names of the required review checks.
+ * AI-1433: the checks of the PR reviews started from the default branch, one per reviewer, in a repo
+ * whose branch rules take the required review checks from elsewhere. Not required.
  */
 export const REVIEW_MAIN_CHECKS = {
   security: "security-review-main",
   adversarial: "adversarial-review-main",
+} as const;
+
+/**
+ * AI-1520 (ADR-0784): the required review checks, one per reviewer. The control plane posts under
+ * these names only where the branch rules name its own App as the source of both.
+ */
+export const REVIEW_REQUIRED_CHECKS = {
+  security: "security-review",
+  adversarial: "adversarial-review",
 } as const;
 
 /** Every check name the control plane may post. */
@@ -226,7 +246,10 @@ const POSTED_CHECKS = [
   TASK_EVALS_CHECK,
   REVIEW_MAIN_CHECKS.security,
   REVIEW_MAIN_CHECKS.adversarial,
+  REVIEW_REQUIRED_CHECKS.security,
+  REVIEW_REQUIRED_CHECKS.adversarial,
 ] as const;
+const REQUIRED_NAMES: readonly string[] = Object.values(REVIEW_REQUIRED_CHECKS);
 
 /**
  * A check the control plane posts on a commit (`POSTED_CHECKS`). In progress with
@@ -248,9 +271,14 @@ export const CommitCheck = z
     summary: z.string().max(60_000),
     /** The control plane's page for it; https only. */
     detailsUrl: z.url().startsWith("https://").nullable(),
+    /** AI-1520: kept on the check, so it can be read back when the control plane's record is gone. */
+    reason: ReviewCheckReason.optional(),
   })
   .refine((c) => (c.status === "completed") === (c.conclusion !== null), {
     message: "a completed check has a conclusion; one in progress has none",
+  })
+  .refine((c) => c.conclusion !== "neutral" || !REQUIRED_NAMES.includes(c.name), {
+    message: "a required review check is never neutral: the code host counts that as a pass",
   });
 export type CommitCheck = z.infer<typeof CommitCheck>;
 
@@ -299,6 +327,8 @@ export const PullRequestCommit = z.object({
   sha: z.string().min(1),
   author: z.string().nullable(),
   verified: z.boolean().optional(),
+  /** AI-1520: the committer's account, which the signature is checked against; absent: unknown. */
+  committer: z.string().optional(),
 });
 export type PullRequestCommit = z.infer<typeof PullRequestCommit>;
 

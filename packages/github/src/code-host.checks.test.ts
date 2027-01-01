@@ -425,6 +425,31 @@ describe("GitHubCodeHost", () => {
       });
     });
 
+    it("GivenACheckWithAReason_WhenPostedAndRead_ThenItIsTheRunsExternalId", async () => {
+      const bodies: { external_id?: string }[] = [];
+      const sha = "a".repeat(40);
+      const run = (id: number, external_id: string | null) => ({
+        ...{ id, external_id, name: `c${id}`, status: "completed", conclusion: "failure" },
+        ...{ app: { id: 1 }, html_url: "https://github.com/x", completed_at: null },
+      });
+      const fetch = fakeGitHub({
+        ...installed,
+        [`POST ${R}/check-runs`]: (init) => {
+          bodies.push(JSON.parse(init?.body as string) as { external_id?: string });
+          return json(201, { id: 1 });
+        },
+        [`GET ${R}/commits/${sha}/check-runs`]: () =>
+          json(200, { total_count: 3, check_runs: [run(1, "capped"), run(2, "8c1f"), run(3, "")] }),
+      });
+      await host(fetch).postCheck("albernhagen/andy-intelligence", sha, {
+        ...{ name: "security-review", status: "completed", conclusion: "failure" },
+        ...{ title: "Not reviewed", summary: "", detailsUrl: null, reason: "capped" },
+      });
+      expect(bodies[0]?.external_id).toBe("capped");
+      const read = await host(fetch).listHeadChecks("albernhagen/andy-intelligence", sha);
+      expect(read.items.map((c) => c.reason)).toEqual(["capped", undefined, undefined]);
+    });
+
     it("GivenABadSha_WhenACheckIsPosted_ThenItThrowsBeforeAnyRequest", async () => {
       const fetch = fakeGitHub({ ...installed });
       const check = {

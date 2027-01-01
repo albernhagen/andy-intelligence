@@ -407,7 +407,7 @@ export class PullRequestGate {
       {
         gateClean,
         files: head.files,
-        ...prFacts(pr),
+        ...prFacts(pr, head),
         upToDate: await upToDateFor(this.host, repo, pr, baseSha, "gate"),
         // AI-982 (ADR-0481): findings the platform moved to follow-up tickets on this head.
         openFindings: await this.openFindings(

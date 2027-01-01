@@ -16,7 +16,7 @@ import type {
   Ticket,
 } from "@andy/contracts";
 import { judgedScans } from "./code-scanning";
-import { afterDeferral, REVIEW_CHECKS, type HeadDeferral } from "./gate";
+import { afterDeferral, ciSource, REVIEW_CHECKS, reviewSource, type HeadDeferral } from "./gate";
 import { openFindingsOn } from "./merge-verdict";
 
 /**
@@ -68,7 +68,9 @@ async function attempt<T>(what: string, pr: string, read: () => Promise<T>): Pro
 /** One check's state from every run of that name: any failure fails, any unfinished runs. */
 export function stateOf(found: readonly HeadCheck[], review: boolean): EvidenceState {
   if (found.length === 0) return "missing";
-  if (found.some((c) => c.status !== "completed")) return "running";
+  // AI-1520: a review check that passed because the PR was a draft waits for the review.
+  const waits = (c: HeadCheck) => c.status !== "completed" || (review && c.reason === "draft");
+  if (found.some(waits)) return "running";
   // A review agent that errored reports `neutral` for Andy to decide (ADR-0025): not a pass.
   const ok = review ? ["success"] : ["success", "neutral", "skipped"];
   return found.every((c) => ok.includes(c.conclusion ?? "")) ? "passed" : "failed";
@@ -105,7 +107,6 @@ export function checkEvidence(
   checksUrl: string,
   move?: { deferral: HeadDeferral | null; headSha: string; refusal?: ScanRefusal | null },
 ): { checks: EvidenceCheck[]; reviews: Omit<EvidenceReview, "openFindings">[] } {
-  const reporter = required.find((r) => r.sourceId !== null)?.sourceId ?? null;
   // AI-1124: a code scanning tool is listed once its check run is on the head, as the gate does.
   const judged = judgedScans(required, head.items, move);
   const pick = (name: string, sourceId: string | null, review: boolean) => {
@@ -131,9 +132,7 @@ export function checkEvidence(
       .filter((r) => !REVIEW_CHECKS.includes(r.name))
       .slice(0, 100)
       .map((r) => pick(r.name, r.sourceId, false)),
-    reviews: REVIEW_CHECKS.map((name) =>
-      pick(name, required.find((r) => r.name === name)?.sourceId ?? reporter, true),
-    ),
+    reviews: REVIEW_CHECKS.map((name) => pick(name, reviewSource(required, name), true)),
   };
 }
 
@@ -302,13 +301,7 @@ export class MergeEvidenceReader {
       risk,
       coverage:
         head && required
-          ? await coverageOf(
-              this.host,
-              pr.repo,
-              head,
-              required.find((r) => r.sourceId !== null)?.sourceId ?? null,
-              pr.url,
-            )
+          ? await coverageOf(this.host, pr.repo, head, ciSource(required), pr.url)
           : null,
       missing,
     };

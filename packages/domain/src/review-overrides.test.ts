@@ -11,11 +11,8 @@ import {
   type ReviewDispatchVerdict,
   type ReviewerRole,
 } from "@andy/contracts";
-import {
-  REVIEW_LOST_AFTER_MS,
-  REVIEW_STARTS_PER_PULL_HOUR,
-  ReviewDispatches,
-} from "./review-dispatch";
+import { REVIEW_STARTS_PER_PULL_HOUR } from "./review-caps";
+import { REVIEW_LOST_AFTER_MS, ReviewDispatches } from "./review-dispatch";
 
 // AI-1519 (ADR-0759): what changes the result of a review from the default branch after it ran.
 
@@ -363,7 +360,8 @@ describe("moved findings", () => {
       return post(...args);
     };
     await report("failed", ["blocker"]);
-    expect(tries).toEqual([false, false, false]);
+    // Each review's text is kept twice, by PR and by commit, then the check is posted.
+    expect(tries).toEqual([false, false, false, false, false]);
     expect(check()).toBe(FAILED);
   });
 

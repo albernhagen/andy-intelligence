@@ -21,6 +21,7 @@ const clean = (over: Partial<MergeFacts> = {}): MergeFacts => ({
   gateClean: true,
   files: { items: [file("apps/web/src/pages/BoardPage.tsx")], complete: true },
   labels: [],
+  acceptedHead: false,
   upToDate: true,
   conflicts: false,
   openFindings: 0,
@@ -382,6 +383,12 @@ describe("mergeVerdict", () => {
       "conflicts_with_default_branch",
       "open_review_findings",
     ]);
+  });
+
+  it("GivenAHeadAcceptedOnAnotherPr_WhenJudged_ThenItWaitsForAndyAsWithTheLabel (AI-1520)", () => {
+    const pr = clean({ acceptedHead: true });
+    expect(mergeVerdict(pr, "all-clean").reasons).toEqual(["accepted_label"]);
+    expect(mergeVerdict(pr, "all-clean", { ownerApproval: true }).verdict).toBe("merge");
   });
 
   it("GivenTheRatchetAcceptedLabel_WhenJudged_ThenItWaitsForAndy (AI-823)", () => {

@@ -1,5 +1,5 @@
 import { PullReviews, ReviewDispatchState } from "../entities/review-dispatch";
-import type { ReviewDispatchLedger } from "../ports/review-dispatch";
+import type { ReviewDispatchLedger, ReviewTextsOf } from "../ports/review-dispatch";
 
 /** In-memory ReviewDispatchLedger: one state per project, updated synchronously (atomically). */
 export class InMemoryReviewDispatchLedger implements ReviewDispatchLedger {
@@ -21,21 +21,21 @@ export class InMemoryReviewDispatchLedger implements ReviewDispatchLedger {
     return result;
   }
 
-  async getReviews(projectId: string, repo: string, pullNumber: number): Promise<PullReviews> {
-    return structuredClone(this.reviews.get(key(projectId, repo, pullNumber)) ?? []);
+  async getReviews(projectId: string, repo: string, of: ReviewTextsOf): Promise<PullReviews> {
+    return structuredClone(this.reviews.get(key(projectId, repo, of)) ?? []);
   }
 
   async putReviews(
     projectId: string,
     repo: string,
-    pullNumber: number,
+    of: ReviewTextsOf,
     reviews: PullReviews,
   ): Promise<void> {
     const parsed = PullReviews.parse(reviews);
-    if (parsed.length === 0) this.reviews.delete(key(projectId, repo, pullNumber));
-    else this.reviews.set(key(projectId, repo, pullNumber), parsed);
+    if (parsed.length === 0) this.reviews.delete(key(projectId, repo, of));
+    else this.reviews.set(key(projectId, repo, of), parsed);
   }
 }
 
-const key = (projectId: string, repo: string, pullNumber: number) =>
-  `${projectId}|${repo.toLowerCase()}|${pullNumber}`;
+const key = (projectId: string, repo: string, of: ReviewTextsOf) =>
+  `${projectId}|${repo.toLowerCase()}|${of}`;

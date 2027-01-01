@@ -189,7 +189,7 @@ function andysBranch(headRef: string): string | null {
 }
 
 /** Why the PR's commits can't be taken as `author`'s own, each signed by GitHub; else null. */
-function foreignCommits(commits: Listing<PullRequestCommit>, author: string): string | null {
+export function foreignCommits(commits: Listing<PullRequestCommit>, author: string): string | null {
   if (!commits.complete || commits.items.length === 0) return "its commits couldn't all be read";
   return commits.items.some((c) => c.author !== author || c.verified !== true)
     ? "a commit on it isn't its author's own"

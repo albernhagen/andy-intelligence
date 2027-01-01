@@ -184,6 +184,10 @@ export function evalsAndVerification(c: TicketContext) {
           ledger: deps.reviewDispatches,
           codeHost: host,
           recordFindings: (review) => recordMainReview(need(late.services, "the services"), review),
+          // AI-1520: the App a repo's branch rules may name as the source of the review checks.
+          appId: async () =>
+            (await need(late.services, "the services").connection?.get())?.appId ?? null,
+          platformRepo: PLATFORM_REPO,
           now,
         })
       : null;

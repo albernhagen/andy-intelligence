@@ -81,6 +81,20 @@ describe("requiredChecksRunning", () => {
     expect(await requiredChecksRunning(h, REPO, { id: "1", headSha: HEAD }, noSleep)()).toBe(false);
   });
 
+  it("GivenReviewsFromTheAppAndCiFromActions_ThenOnlyEachOnesOwnSourceIsRunning", async () => {
+    const rules = [
+      { name: "test", sourceId: "15368" },
+      { name: "security-review", sourceId: "42" },
+    ];
+    const running = (sourceId: string) => {
+      const review = { ...check("security-review", "in_progress", 2), sourceId };
+      const h = host({ items: [check("test", "completed", 1), review], complete: true }, rules);
+      return requiredChecksRunning(h, REPO, { id: "1", headSha: HEAD }, noSleep)();
+    };
+    expect(await running("42")).toBe(true);
+    expect(await running("15368")).toBe(false);
+  });
+
   it("GivenAnIncompleteListingOrNoRules_ThenFalseSoCallersJudgeAsBefore", async () => {
     const partial = host({ items: [check("lint", "in_progress", 2)], complete: false });
     expect(await requiredChecksRunning(partial, REPO, { id: "1", headSha: HEAD }, noSleep)()).toBe(

@@ -1,6 +1,6 @@
 ---
 title: Managed repos get reviews started from their main, through the platform's shared workflow
-status: proposed (accepted when Andy merges its PR)
+status: proposed (accepted when Andy merges its PR), amended by 0784 (this repo's daily cap, and branch rules that make these reviews the required checks)
 date: 2027-01-01
 amends: 0715 (this repo only, and its own workflow held the jobs), 0745 (managed repos' workflow edits all waited), 0759 and 0762 (managed repos had no reviews from main, so their rules covered this repo only)
 ---

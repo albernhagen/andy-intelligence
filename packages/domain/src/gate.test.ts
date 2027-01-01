@@ -766,6 +766,49 @@ describe("decideGate", () => {
     expect(decideGate(facts({ required: rules, checks })).reasons).toEqual(["checks_pending"]);
   });
 
+  describe("reviews and CI from different sources (AI-1520)", () => {
+    const APP = "42";
+    const rules = required.map((r) => (r.name === "check" ? r : { ...r, sourceId: APP }));
+    const fromApp = (name: string, over: Partial<HeadCheck> = {}): HeadCheck => ({
+      ...check(name),
+      sourceId: APP,
+      ...over,
+    });
+    const judge = (items: HeadCheck[], listed = rules) =>
+      decideGate(facts({ required: listed, checks: { items, complete: true } }));
+    const reviews = [fromApp("adversarial-review"), fromApp("security-review")];
+
+    it("GivenEachCheckFromItsOwnSource_WhenDecided_ThenClean", () => {
+      for (const listed of [rules, [...rules].reverse()]) {
+        expect(judge([check("check"), ...reviews], listed).reasons).toEqual([]);
+      }
+    });
+
+    it("GivenTheRightNamesFromTheOtherSource_WhenDecided_ThenTheyDontCount", () => {
+      const own = [check("adversarial-review"), check("security-review")];
+      expect(judge([check("check"), ...own]).reasons).toEqual(["checks_pending"]);
+      expect(judge([fromApp("check"), ...reviews]).reasons).toEqual(["checks_pending"]);
+      // The other source's failure is no finding either.
+      const failed = check("security-review", "failure");
+      expect(judge([check("check"), ...reviews, failed]).failedReviews).toEqual([]);
+    });
+
+    it("GivenRulesThatOmitOneReview_WhenDecided_ThenItMustComeFromCisSource", () => {
+      const listed = rules.filter((r) => r.name !== "security-review").reverse();
+      const adversarial = fromApp("adversarial-review");
+      const judged = (security: HeadCheck) =>
+        judge([check("check"), adversarial, security], listed).reasons;
+      expect(judged(check("security-review"))).toEqual([]);
+      expect(judged(fromApp("security-review"))).toEqual(["checks_pending"]);
+    });
+
+    it("GivenAPassForBeingADraft_WhenThePrIsReady_ThenTheReviewIsPending", () => {
+      const draft = fromApp("security-review", { reason: "draft" });
+      const items = [check("check"), fromApp("adversarial-review"), draft];
+      expect(judge(items).reasons).toEqual(["checks_pending"]);
+    });
+  });
+
   it("GivenNoReporterInTheRules_WhenDecided_ThenAReviewCheckCannotPass", () => {
     const rules = [{ name: "check", sourceId: null }];
     expect(decideGate(facts({ required: rules })).reasons).toEqual(["checks_pending"]);

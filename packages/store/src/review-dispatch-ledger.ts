@@ -1,13 +1,18 @@
 import type { Firestore } from "@google-cloud/firestore";
-import { PullReviews, ReviewDispatchState, type ReviewDispatchLedger } from "@andy/contracts";
+import {
+  PullReviews,
+  ReviewDispatchState,
+  type ReviewDispatchLedger,
+  type ReviewTextsOf,
+} from "@andy/contracts";
 
 const REVIEW_DISPATCHES_COLLECTION = "reviewDispatches";
 
 /**
  * ReviewDispatchLedger on Firestore (AI-1433): `reviewDispatches/{projectId}` holds the project's
  * records, updated in a transaction so two instances can't start the same review twice or pass a
- * cap; `reviewDispatches/{projectId}|{repo}|{pull}` holds one PR's newest reviews. Server-only
- * (the rules deny every client access).
+ * cap; `reviewDispatches/{projectId}|{repo}|{pull or sha}` holds one PR's or one commit's
+ * newest reviews. Server-only (the rules deny every client access).
  */
 export class FirestoreReviewDispatchLedger implements ReviewDispatchLedger {
   constructor(
@@ -21,9 +26,9 @@ export class FirestoreReviewDispatchLedger implements ReviewDispatchLedger {
   }
 
   /** A repo name's `/` can't be in a document id. */
-  private reviewsDoc(projectId: string, repo: string, pullNumber: number) {
+  private reviewsDoc(projectId: string, repo: string, of: ReviewTextsOf) {
     const name = repo.toLowerCase().replace("/", ":");
-    return this.db.collection(this.collection).doc(`${projectId}|${name}|${pullNumber}`);
+    return this.db.collection(this.collection).doc(`${projectId}|${name}|${of}`);
   }
 
   async get(projectId: string): Promise<ReviewDispatchState | null> {
@@ -44,18 +49,18 @@ export class FirestoreReviewDispatchLedger implements ReviewDispatchLedger {
     });
   }
 
-  async getReviews(projectId: string, repo: string, pullNumber: number): Promise<PullReviews> {
-    const data = (await this.reviewsDoc(projectId, repo, pullNumber).get()).data();
+  async getReviews(projectId: string, repo: string, of: ReviewTextsOf): Promise<PullReviews> {
+    const data = (await this.reviewsDoc(projectId, repo, of).get()).data();
     return PullReviews.parse(data?.reviews ?? []);
   }
 
   async putReviews(
     projectId: string,
     repo: string,
-    pullNumber: number,
+    of: ReviewTextsOf,
     reviews: PullReviews,
   ): Promise<void> {
-    const doc = this.reviewsDoc(projectId, repo, pullNumber);
+    const doc = this.reviewsDoc(projectId, repo, of);
     const parsed = PullReviews.parse(reviews);
     if (parsed.length === 0) await doc.delete();
     else await doc.set({ reviews: parsed });

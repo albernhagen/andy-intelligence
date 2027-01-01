@@ -1,6 +1,6 @@
 import type { HeadCheck, Listing, RequiredCheck } from "@andy/contracts";
 import { judgedScans, type HeadRefusal } from "./code-scanning";
-import { REVIEW_CHECKS } from "./gate";
+import { REVIEW_CHECKS, reviewSource } from "./gate";
 import { missingRequiredChecks } from "./missing-checks";
 
 /** Conclusions a fix can do something about; a cancelled or stale check is rerun, not fixed. */
@@ -27,7 +27,6 @@ export function failedRequiredChecks(
   const missing = missingRequiredChecks(wanted, checks, now);
   const none = { settled: false, failed: [], reviewFailed: [], missing };
   if (!checks.complete || wanted.length === 0) return none;
-  const reporter = required.find((r) => r.sourceId !== null)?.sourceId ?? null;
   const from = (want: RequiredCheck) =>
     judged.checks.filter(
       (c) => c.name === want.name && (want.sourceId === null || c.sourceId === want.sourceId),
@@ -41,8 +40,7 @@ export function failedRequiredChecks(
   }
   const reviewFailed: HeadCheck[] = [];
   for (const name of REVIEW_CHECKS) {
-    const sourceId = required.find((r) => r.name === name)?.sourceId ?? reporter;
-    const found = from({ name, sourceId });
+    const found = from({ name, sourceId: reviewSource(required, name) });
     if (found.some((c) => c.status !== "completed")) return none;
     const bad = found.find((c) => FAILED.has(c.conclusion ?? ""));
     if (bad) reviewFailed.push(bad);

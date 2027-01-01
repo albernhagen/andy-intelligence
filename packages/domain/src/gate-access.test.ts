@@ -135,6 +135,7 @@ describe("what an access change does to a merge (AI-1506, ADR-0748)", () => {
     gateClean: true,
     files,
     labels: [],
+    acceptedHead: false,
     upToDate: true,
     conflicts: false,
     openFindings: 0,

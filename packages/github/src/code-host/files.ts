@@ -108,6 +108,7 @@ export class FilesHost extends PullsHost {
             // AI-978: GitHub checked the signature (the App's API commits and its update-branch
             // merges are signed by GitHub) and the author is a linked account, not a typed name.
             verified: c.commit.verification?.verified === true && Boolean(c.author?.login),
+            ...(c.committer?.login ? { committer: c.committer.login } : {}),
           }),
         ),
       );
