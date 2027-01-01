@@ -52,9 +52,20 @@ export const ReviewDispatch = z.object({
 });
 export type ReviewDispatch = z.infer<typeof ReviewDispatch>;
 
+/** PRs a project keeps marked as reviewed from the default branch; the oldest drop out. */
+export const PULLS_FROM_MAIN_MAX = 1000;
+
 export const ReviewDispatchState = z.object({
   /** Oldest first. */
   dispatches: z.array(ReviewDispatch).max(REVIEW_DISPATCHES_MAX),
+  /**
+   * AI-1518 (ADR-0762): PRs seen changing a file the review jobs run, oldest first, also when no
+   * review was started (a draft, or over a cap). Absent in records written before it.
+   */
+  pullsFromMain: z
+    .array(z.object({ repo: RepoName, pullNumber: PullNumber }))
+    .max(PULLS_FROM_MAIN_MAX)
+    .optional(),
 });
 export type ReviewDispatchState = z.infer<typeof ReviewDispatchState>;
 

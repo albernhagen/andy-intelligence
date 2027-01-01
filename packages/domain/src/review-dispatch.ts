@@ -23,7 +23,8 @@ import {
   reviewRunning,
   reviewStopped,
 } from "./review-dispatch-checks";
-import { REVIEW_DISPATCH_WORKFLOW, runGateProtected } from "./run-gate";
+import { changesReviewFile, markPull, pullFromMain, samePull } from "./review-pull-marks";
+import { REVIEW_DISPATCH_WORKFLOW } from "./run-gate";
 import { prEvalRefusal } from "./task-eval-runs";
 
 /**
@@ -153,10 +154,13 @@ export class ReviewDispatches {
     const pr = await this.deps.codeHost.getPullRequest(repo, number);
     if (!pr) return "skipped: the PR couldn't be read";
     const refusal = reviewRefusal(pr);
+    // A fork's workflows can't write here, and a closed PR gets its next event when reopened.
+    if (refusal && (pr.fromFork || pr.state !== "open")) return `skipped: ${refusal}`;
+    const fromMain = await this.needsReviewFromMain(repo, number);
+    // Before any refusal or cap: the PR's own workflow runs on a draft too (ADR-0762).
+    if (fromMain) await this.mark(project.id, repo, number);
     if (refusal) return `skipped: ${refusal}`;
-    if (!(await this.needsReviewFromMain(repo, number))) {
-      return "skipped: the PR's own review workflows review it";
-    }
+    if (!fromMain) return "skipped: the PR's own review workflows review it";
     return this.start(project.id, repo, pr);
   }
 
@@ -170,11 +174,15 @@ export class ReviewDispatches {
     number: number,
     read?: Listing<ChangedFile>,
   ): Promise<boolean> {
-    const files = read ?? (await this.deps.codeHost.listChangedFiles(repo, number));
-    const paths = files.items.flatMap((f) =>
-      f.previousPath ? [f.path, f.previousPath] : [f.path],
-    );
-    return !files.complete || runGateProtected(paths).length > 0;
+    return changesReviewFile(read ?? (await this.deps.codeHost.listChangedFiles(repo, number)));
+  }
+
+  /** Keeps that the PR is reviewed from the default branch; written once per PR. */
+  private async mark(projectId: string, repo: string, pullNumber: number): Promise<void> {
+    const pull = { repo, pullNumber };
+    const marked = (await this.deps.ledger.get(projectId))?.pullsFromMain ?? [];
+    if (marked.some((p) => samePull(p, pull))) return;
+    await this.deps.ledger.update(projectId, (s) => ({ state: markPull(s, pull), result: null }));
   }
 
   /**
@@ -198,9 +206,9 @@ export class ReviewDispatches {
 
   /**
    * AI-1518 (ADR-0762): whether the PR is reviewed from the default branch, so nothing its own
-   * workflows write counts as a review of it: it changes a file the review jobs run, or a review
-   * of it was started here before. The second holds after the PR drops that change, since a run
-   * of its earlier commit can still write a comment. Reads the record first, then the files.
+   * workflows write counts as a review of it: it changes a file the review jobs run, or was seen
+   * doing so before. The second holds after the PR drops that change, since a run of its
+   * earlier commit can still write a comment. Reads the record first, then the files.
    */
   async reviewedFromMain({
     projectId,
@@ -211,7 +219,8 @@ export class ReviewDispatches {
     pr: Pick<PullRequest, "number">;
   }): Promise<boolean> {
     if (this.deps.repo !== undefined && !sameRepo(this.deps.repo, repo)) return false;
-    if (await this.newestOf(projectId, repo, pr.number)) return true;
+    const state = await this.deps.ledger.get(projectId);
+    if (pullFromMain(state, { repo, pullNumber: pr.number })) return true;
     return this.needsReviewFromMain(repo, pr.number, files);
   }
 
@@ -231,11 +240,13 @@ export class ReviewDispatches {
     return { status, endedAt, results: newest.results.map((r) => ({ ...r, text: text(r.role) })) };
   }
 
-  /** The repo's PRs with a review started here, and whether a reviewer completed one of them. */
+  /** The repo's PRs reviewed from the default branch, and whether a reviewer completed one of them. */
   async pullsReviewed(projectId: string, repo: string): Promise<PullsReviewed> {
-    const own = (await this.dispatches(projectId)).filter((d) => sameRepo(d.repo, repo));
+    const state = await this.deps.ledger.get(projectId);
+    const own = (state?.dispatches ?? []).filter((d) => sameRepo(d.repo, repo));
+    const marked = (state?.pullsFromMain ?? []).filter((p) => sameRepo(p.repo, repo));
     return {
-      pulls: new Set(own.map((d) => d.pullNumber)),
+      pulls: new Set([...own, ...marked].map((d) => d.pullNumber)),
       completed: own.some((d) => d.results.some((r) => completed(r.verdict))),
     };
   }
@@ -292,7 +303,7 @@ export class ReviewDispatches {
           d.headSha === report.headSha &&
           sameRepo(d.repo, repo),
       );
-      if (!found) return { state: { dispatches: all }, result: null };
+      if (!found) return { state: { ...state, dispatches: all }, result: null };
       const settled: ReviewDispatch = {
         ...found,
         status: "done",
@@ -300,7 +311,7 @@ export class ReviewDispatches {
         results: report.results.map(({ role, verdict }) => ({ role, verdict })),
       };
       return {
-        state: { dispatches: all.map((d) => (d.id === id ? settled : d)) },
+        state: { ...state, dispatches: all.map((d) => (d.id === id ? settled : d)) },
         result: settled,
       };
     });
@@ -361,6 +372,7 @@ export class ReviewDispatches {
       const all = state?.dispatches ?? [];
       return {
         state: {
+          ...state,
           dispatches: all.map((d, i) => (stale(d, i, all) ? ended(d, "not_started", now) : d)),
         },
         result: all.filter(stale),
@@ -429,7 +441,7 @@ export class ReviewDispatches {
       dropped = update.state.dispatches.slice(0, -REVIEW_DISPATCHES_MAX);
       const pulls = new Set(kept.map(pullKey));
       dropped = dropped.filter((d) => !pulls.has(pullKey(d)));
-      return { state: { dispatches: kept }, result: update.result };
+      return { state: { ...state, dispatches: kept }, result: update.result };
     });
     if (decision.kind === "known")
       return "skipped: this commit's reviews already started, or used all their attempts";
@@ -513,7 +525,10 @@ export class ReviewDispatches {
   ): Promise<ReviewDispatch | null> {
     return this.deps.ledger.update<ReviewDispatch | null>(projectId, (state) => {
       const dispatches = (state?.dispatches ?? []).map((d) => (d.id === id ? to(d) : d));
-      return { state: { dispatches }, result: dispatches.find((d) => d.id === id) ?? null };
+      return {
+        state: { ...state, dispatches },
+        result: dispatches.find((d) => d.id === id) ?? null,
+      };
     });
   }
 

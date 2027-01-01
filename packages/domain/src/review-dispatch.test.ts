@@ -364,6 +364,73 @@ describe("ReviewDispatches", () => {
     });
   });
 
+  it.each<[string, () => void]>([
+    ["a draft", () => setPr(7, { draft: true })],
+    ["into another branch", () => setPr(7, { intoDefaultBranch: false })],
+  ])(
+    "GivenAPrSeenWithAReviewFileButNotReviewed_WhenItDropsTheFile_ThenItStaysFromMain (%s)",
+    async (_, before) => {
+      before();
+      expect(await reviews.pullRequestUpdated(P, REPO, 7)).toContain("skipped");
+      expect(await records()).toEqual([]);
+      setPr(7, { headSha: H2 }, ["a.ts"]);
+      const head = { projectId: P.id, repo: REPO, pr: { number: 7, headSha: H2 } };
+      expect(await reviews.reviewedFromMain(head)).toBe(true);
+      expect(await securityFromMain(reviews, head)).toEqual({ passed: false, text: null });
+      expect((await reviews.pullsReviewed(P.id, REPO)).pulls).toEqual(new Set([7]));
+      // Its own failed review, or a comment in its name, is nothing to fix.
+      const failed = [{ name: "adversarial-review" } as HeadCheck];
+      expect(await headReviewsOf(host, reviews, head, failed)).toMatchObject({
+        fromMain: true,
+        failed: [],
+      });
+    },
+  );
+
+  it("GivenTheDaysCapUsed_WhenAReviewFileIsDropped_ThenThePrStaysFromMainAfterLaterStarts", async () => {
+    for (let n = 100; n < 100 + REVIEW_STARTS_PER_DAY; n++) {
+      setPr(n);
+      await reviews.pullRequestUpdated(P, REPO, n);
+    }
+    expect(await reviews.pullRequestUpdated(P, REPO, 7)).toBe("skipped: over a cap");
+    setPr(7, { headSha: H2 }, ["a.ts"]);
+    // Every later write to the record keeps the mark.
+    const d = await last();
+    await reviews.report(P.id, REPO, d.id, d.runId!, report(H1));
+    later(REVIEW_LOST_AFTER_MS);
+    await reviews.sweep(P.id);
+    expect(await reviews.reviewedFromMain({ projectId: P.id, repo: REPO, pr: { number: 7 } })).toBe(
+      true,
+    );
+  });
+
+  it("GivenAPrWithNoReviewFileOrAFork_WhenUpdated_ThenItIsNotMarked", async () => {
+    setPr(7, { draft: true }, ["a.ts"]);
+    await reviews.pullRequestUpdated(P, REPO, 7);
+    setPr(8, { fromFork: true });
+    await reviews.pullRequestUpdated(P, REPO, 8);
+    expect(await ledger.get(P.id)).toBeNull();
+  });
+
+  it("GivenFindingsAndyAcceptedByLabel_WhenAFixTaskLooks_ThenThatReviewNeedsNoFix", async () => {
+    await reviews.pullRequestUpdated(P, REPO, 7);
+    const failed = report(H1, "failed");
+    failed.results[1]!.verdict = "failed";
+    await reviews.report(P.id, REPO, (await last()).id, "1", failed);
+    const look = async (labels: string[] | null) =>
+      (await headReviewsOf(
+        host,
+        reviews,
+        { projectId: P.id, repo: REPO, pr: { number: 7, headSha: H1, labels } },
+        [],
+      ))!.failed.map((c) => c.name);
+    expect(await look(null)).toEqual(["security-review", "adversarial-review"]);
+    expect(await look(["review-accepted"])).toEqual(["security-review"]);
+    expect(await look(["security-accepted"])).toEqual(["adversarial-review"]);
+    expect(await look(["review-accepted", "security-accepted"])).toEqual([]);
+    expect(await reviews.passedOn(P.id, REPO, { number: 7, headSha: H1 })).toBe(false);
+  });
+
   it("GivenFailedReviews_WhenAFixTaskLooks_ThenItGetsTheKeptOnesNeverTheComment", async () => {
     const own = [{ name: "adversarial-review" } as HeadCheck];
     const look = (headSha = H1, failed = own) =>

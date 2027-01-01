@@ -1,4 +1,4 @@
-import type { CodeHost, HeadCheck, ReviewerRole } from "@andy/contracts";
+import type { CodeHost, HeadCheck, PullRequest, ReviewerRole } from "@andy/contracts";
 import { REVIEW_MARKERS } from "./review-comments";
 import type { ReviewDispatches, ReviewedHead } from "./review-dispatch";
 
@@ -13,6 +13,12 @@ export type ReviewsFromMain = Pick<ReviewDispatches, "reviewedFromMain" | "revie
 const CHECKS: Record<ReviewerRole, string> = {
   security: "security-review",
   adversarial: "adversarial-review",
+};
+
+/** Andy's label that accepts a reviewer's findings (ADR-0026), by reviewer. */
+const ACCEPTED: Record<ReviewerRole, string> = {
+  security: "security-accepted",
+  adversarial: "review-accepted",
 };
 
 /** The kept security review of a commit; `text` is null when it has none. */
@@ -44,11 +50,13 @@ export interface HeadReviews {
  * The reviews a fix task answers on this head; null while a review from the default branch still
  * runs, so one fix sees every finding. `ownFailed`: the failed checks of the PR's own review
  * workflows, which count only when those review it. The PR's files are read only when one failed.
+ * A review from the default branch whose findings Andy accepted by label needs no fix; the label
+ * doesn't change the verdict the merge check reads.
  */
 export async function headReviewsOf(
   host: Pick<CodeHost, "reviewComment">,
   reviews: ReviewsFromMain | null,
-  head: ReviewedHead,
+  head: ReviewedHead & { pr: Pick<PullRequest, "labels"> },
   ownFailed: HeadCheck[],
 ): Promise<HeadReviews | null> {
   const kept = (await reviews?.reviewsOn(head)) ?? null;
@@ -65,7 +73,7 @@ export async function headReviewsOf(
   }
   const results = kept?.results ?? [];
   const failed = results
-    .filter((r) => r.verdict === "failed")
+    .filter((r) => r.verdict === "failed" && !head.pr.labels?.includes(ACCEPTED[r.role]))
     .map(({ role }): HeadCheck => ({
       name: CHECKS[role],
       status: "completed",
