@@ -167,7 +167,7 @@ jobs:
         id: review
         continue-on-error: true # no answer: `report` says "not reviewed"
         timeout-minutes: 15
-        uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         env:
           CLAUDE_CODE_MAX_OUTPUT_TOKENS: "128000" # 32,000 for a model Claude Code doesn't know yet (ADR-0692)
         with:
