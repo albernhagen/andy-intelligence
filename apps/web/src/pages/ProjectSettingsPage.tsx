@@ -575,12 +575,14 @@ function MilestonesInOrderSwitch({ project }: { project: Project }) {
 /** How the project ships (ADR-0114, AI-387: M6.21): Verifying, verify runs and releases read it. */
 function DeployKindPicker({ project }: { project: Project }) {
   const update = useUpdateProject(project.id);
+  // Own workflow can't be picked yet (AI-1515), so it has no card: a project on it shows none picked.
+  const { "own-workflow": _notYet, ...choices } = DEPLOY_KIND_OPTIONS;
   return (
     <PickerRow
       label={SETTING_LABELS.deployKind}
       description="How this project ships. Cloud Run turns on the Post-deploy check step and promote or rollback."
-      value={project.deployKind}
-      options={DEPLOY_KIND_OPTIONS}
+      value={project.deployKind === "own-workflow" ? undefined : project.deployKind}
+      options={choices}
       disabled={update.isPending}
       onValueChange={(deployKind) => update.mutate({ deployKind })}
       state={update}

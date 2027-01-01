@@ -5,7 +5,8 @@ import { StoredRelease } from "./release-entry";
 /**
  * A deployment of a project to one environment (M6: Dev → prod releases, AI-161: M6.3). Every
  * later M6 slice reads these records: release notes, verification, promote and rollback, DORA.
- * Written by the control plane only, from deploy workflows (M6.4).
+ * Written by the control plane only, from deploy workflows (M6.4), or from the runs of a project's
+ * own deploy workflow (AI-1515, ADR-0763).
  */
 
 /** Caps (ADR-0028): a listing never returns more than `maxPage` deployments. */
@@ -91,8 +92,14 @@ export const Deployment = z
     id: z.string().regex(/^[A-Za-z0-9-]{1,80}$/),
     projectId: Id,
     environment: DeploymentEnvironment,
-    /** The container image deployed, by content digest. */
-    imageDigest: z.string().regex(/^sha256:[0-9a-f]{64}$/),
+    /**
+     * The container image deployed, by content digest. Null only when it was recorded from a run of
+     * the project's own deploy workflow (ADR-0763), which names no image.
+     */
+    imageDigest: z
+      .string()
+      .regex(/^sha256:[0-9a-f]{64}$/)
+      .nullable(),
     /** The commit the image was built from. */
     gitSha: z.string().regex(/^[0-9a-f]{40}$/),
     /** The runtime's name for what is now serving (a revision); null until it is known. */
@@ -115,7 +122,7 @@ export const Deployment = z
      * the report's verified token, never from the report body; null when the token named none.
      */
     runUrl: DeploymentUrl.nullable().default(null),
-    /** Its release, once computed (AI-183: M6.9): written at most once, by `cacheRelease`. */
+    /** Its release, once computed (AI-183: M6.9): written by `cacheRelease`, replaced only when stale. */
     release: StoredRelease.nullable().default(null),
     /** What the verification run did with it (AI-188: M6.7); null when it hasn't looked. */
     verification: DeploymentVerification.nullable().default(null),
@@ -127,6 +134,10 @@ export const Deployment = z
   .refine((d) => d.finishedAt === null || Date.parse(d.finishedAt) >= Date.parse(d.startedAt), {
     message: "finishedAt is before startedAt",
     path: ["finishedAt"],
+  })
+  .refine((d) => d.imageDigest !== null || (d.kind === "deploy" && d.runUrl !== null), {
+    message: "only a deploy recorded from a workflow run may have no image digest",
+    path: ["imageDigest"],
   });
 export type Deployment = z.infer<typeof Deployment>;
 
@@ -185,10 +196,18 @@ export function finishedDeployment(current: Deployment, finish: DeploymentFinish
 
 /**
  * The deployment with its release cached (shared by every DeploymentStore): unchanged when one is
- * already cached, so a release is kept at most once.
+ * already cached, unless that one names the same previous deployment as `stale`, the release the
+ * caller found out of date (AI-1515).
  */
-export function withCachedRelease(current: Deployment, release: StoredRelease): Deployment {
-  if (current.release) return current;
+export function withCachedRelease(
+  current: Deployment,
+  release: StoredRelease,
+  stale: Pick<StoredRelease, "previous"> | null = null,
+): Deployment {
+  const kept = current.release;
+  if (kept && !(stale && kept.previous?.deploymentId === stale.previous?.deploymentId)) {
+    return current;
+  }
   return Deployment.parse({ ...current, release: StoredRelease.parse(release) });
 }
 

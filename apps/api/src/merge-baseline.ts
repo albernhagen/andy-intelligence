@@ -29,6 +29,7 @@ import {
 import { RECORD_PATH } from "../../../platform/baseline/plan.mjs";
 import { BaselineRenderer, planUpdate } from "./github/baseline-render";
 import { parseRecord, updateFiles } from "./github/baseline-update";
+import { platformFilesSettings } from "./github/platform-files-settings";
 import { BASELINE_REF, BASELINE_SOURCE } from "./github/registration";
 import { bounded } from "./github/webhook-bounded";
 import { autoMerges } from "./merge-unowned";
@@ -374,7 +375,7 @@ export class ReleaseMatcher {
       sha: version,
       ref: BASELINE_REF,
       date,
-      deployKind: project.deployKind,
+      deployKind: platformFilesSettings(project).deployKind,
       overrides,
     })
       // A file the base already has byte for byte is in no diff.

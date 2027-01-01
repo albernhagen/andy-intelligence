@@ -12,6 +12,7 @@ import {
   type BaselinePlan,
 } from "../../../../platform/baseline/plan.mjs";
 import type { RenderedAt } from "./baseline-update";
+import { platformFilesSettings } from "./platform-files-settings";
 import { BASELINE_REF, BASELINE_SOURCE, MAX_SOURCE_READS, MAX_TARGET_READS } from "./registration";
 
 /**
@@ -62,8 +63,7 @@ export class BaselineRenderer {
     const rendered = renderFiles(manifest, text, {
       sha,
       ref: BASELINE_REF,
-      deployKind: project.deployKind,
-      environments: project.environments,
+      ...platformFilesSettings(project),
     });
     const at: RenderedAt = { rendered, manifest, texts: byFrom as Map<string, string> };
     this.rendered.set(key, at);
@@ -110,8 +110,7 @@ export async function planUpdate(
     sha: to.sha,
     ref: BASELINE_REF,
     date: to.date,
-    deployKind: to.project.deployKind,
-    environments: to.project.environments,
+    ...platformFilesSettings(to.project),
     // ADR-0202: the update PR writes workflows and agent settings too.
     holdWorkflows: false,
     // AI-585: off and keep-local paths are the project's: never written, never drift.

@@ -7,6 +7,7 @@ import { projectCheckCommandFields } from "./check-commands";
 import { projectAutoPlanFields } from "./auto-plan";
 import { projectNotifyFields } from "./notify-email";
 import { projectOnboardingFields } from "./onboarding";
+import { projectOwnWorkflowFields } from "./own-workflow";
 import { projectSectionFields } from "./sections";
 import { projectSectionChatFields } from "./section-chat";
 import { projectPlanChangeFields } from "./plan-change";
@@ -34,12 +35,18 @@ export const EnvironmentPolicy = z.enum(["prod-only", "dev-and-prod"]);
 export type EnvironmentPolicy = z.infer<typeof EnvironmentPolicy>;
 
 /**
- * How a project ships (ADR-0114, AI-387: M6.21): `none` (the default; it does not deploy) or
- * `cloud-run`. `environments` is read only when it is `cloud-run`. Not a Deployment record's
- * `kind` (deploy, promote or rollback). Not `none` turns on Verifying (ADR-0114) and releases.
+ * How a project ships (ADR-0114, AI-387: M6.21): `none` (the default; it does not deploy),
+ * `cloud-run`, or `own-workflow` (AI-1515, ADR-0763: a workflow of its own, whose runs are recorded
+ * as prod deployments; no promote or rollback). `environments` is read only when it is
+ * `cloud-run`. Not a Deployment record's `kind` (deploy, promote or rollback). Not `none` turns on
+ * Verifying (ADR-0114) and releases.
  */
-export const DeployKind = z.enum(["none", "cloud-run"]);
+export const DeployKind = z.enum(["none", "cloud-run", "own-workflow"]);
 export type DeployKind = z.infer<typeof DeployKind>;
+
+/** The kinds a caller may pick: `own-workflow` can't be picked yet (AI-1515 only records it). */
+export const DeployKindChoice = DeployKind.exclude(["own-workflow"]);
+export type DeployKindChoice = z.infer<typeof DeployKindChoice>;
 
 export const Project = z.object({
   id: Id,
@@ -125,6 +132,8 @@ export const Project = z.object({
   ...projectDispatchFields,
   ...projectNotifyFields,
   ...projectOnboardingFields,
+  /** The workflow and live URL of an `own-workflow` project (AI-1515, ADR-0763). */
+  ...projectOwnWorkflowFields,
   /** The plan change drafted from pending section edits (AI-774, ADR-0311). */
   ...projectPlanChangeFields,
   ...projectRefineChatFields,

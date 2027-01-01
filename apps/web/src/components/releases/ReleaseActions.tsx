@@ -66,6 +66,13 @@ export function ReleaseActions({
       </p>
     );
   }
+  if (deployKind === "own-workflow") {
+    return (
+      <p className="text-sm text-muted-foreground">
+        This project deploys with its own workflow, so it has no promote or rollback here.
+      </p>
+    );
+  }
   return <Actions projectId={projectId} withDev={environments === "dev-and-prod"} />;
 }
 

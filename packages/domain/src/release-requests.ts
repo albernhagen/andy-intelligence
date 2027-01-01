@@ -18,7 +18,7 @@ import {
   type WatchdogQueue,
   type WorkTracker,
 } from "@andy/contracts";
-import { REPORTING_WORKFLOWS } from "./deployment-reports";
+import { REPORTING_WORKFLOWS, hasDigest, type WithDigest } from "./deployment-reports";
 import { DomainError } from "./errors";
 import { requireCan } from "./permissions";
 
@@ -86,6 +86,9 @@ export function releaseRefusal(
   if (project.deployKind === "none") {
     return `project ${project.key} does not deploy (deploy kind none): set its deploy kind first`;
   }
+  if (project.deployKind === "own-workflow") {
+    return `project ${project.key} deploys with its own workflow, which records no image digest: promote and rollback need one, so do it in the project's repo`;
+  }
   if (project.repos.length === 0) return `project ${project.key} has no repo`;
   if (project.environments === "prod-only") {
     if (action === "promote") {
@@ -99,41 +102,53 @@ export function releaseRefusal(
 /** The fields the target rules read; the web's listing rows have them too. */
 export type ReleaseCandidate = Pick<Deployment, "status" | "imageDigest" | "revision" | "gitSha">;
 
+/** Why a deployment recorded from a project's own workflow can't be shipped again (ADR-0763). */
+const noDigest = (d: ReleaseCandidate, environment: ReportedEnvironment, action: string) =>
+  `the ${environment} deployment of commit ${d.gitSha.slice(0, 7)} has no image digest, so ${action}`;
+
 /** The deployment a promote ships: the named digest's, or the newest succeeded dev one. */
 export function promoteSource<D extends ReleaseCandidate>(
   dev: readonly D[],
   digest: string | undefined,
-): D | string {
+): WithDigest<D> | string {
   const good = dev.filter((d) => d.status === "succeeded");
-  if (digest === undefined) return good[0] ?? "nothing has succeeded in dev to promote";
+  if (digest === undefined) {
+    const newest = good[0];
+    if (!newest) return "nothing has succeeded in dev to promote";
+    return hasDigest(newest) ? newest : noDigest(newest, "dev", "it can't be promoted");
+  }
   return (
-    good.find((d) => d.imageDigest === digest) ??
+    good.filter(hasDigest).find((d) => d.imageDigest === digest) ??
     `no succeeded dev deployment has image digest ${digest}`
   );
 }
 
 /**
  * The deployment a rollback returns to (newest first input): the named revision's, or the newest
- * succeeded one whose revision differs from what serves now (the newest succeeded deployment).
+ * succeeded one whose revision differs from what serves now (the newest succeeded deployment). One
+ * with no image digest (ADR-0763) is refused, never skipped for an older one.
  */
 export function rollbackTarget<D extends ReleaseCandidate>(
   deployments: readonly D[],
   environment: ReportedEnvironment,
   revision: string | undefined,
-): D | string {
-  const good = deployments.filter((d) => d.status === "succeeded" && d.revision !== null);
+): WithDigest<D> | string {
+  const good = deployments.filter(
+    (d) => d.status === "succeeded" && (d.revision !== null || !hasDigest(d)),
+  );
   const serving = good[0];
   if (!serving) return `nothing has succeeded in ${environment} with a known revision`;
   if (revision !== undefined) {
     const named = good.find((d) => d.revision === revision);
     if (!named) return `no succeeded ${environment} deployment has revision ${revision}`;
     if (named.revision === serving.revision) return `${environment} already serves ${revision}`;
-    return named;
+    return hasDigest(named) ? named : noDigest(named, environment, "it can't be rolled back to");
   }
-  return (
-    good.find((d) => d.revision !== serving.revision) ??
-    `no earlier succeeded revision in ${environment} to roll back to`
-  );
+  const target = good.slice(1).find((d) => !hasDigest(d) || d.revision !== serving.revision);
+  if (!target) return `no earlier succeeded revision in ${environment} to roll back to`;
+  return hasDigest(target)
+    ? target
+    : noDigest(target, environment, "it can't be rolled back to; name an earlier revision");
 }
 
 /**

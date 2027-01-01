@@ -22,6 +22,7 @@ import {
   type BaselinePlan,
 } from "../../../../platform/baseline/plan.mjs";
 import { systemReasonOf } from "@andy/domain";
+import { platformFilesSettings } from "./platform-files-settings";
 
 function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: object = {}) {
   console.log(JSON.stringify({ severity, message, component: "baseline-pr", ...fields }));
@@ -122,7 +123,7 @@ export class BaselineProposer {
         `The App didn't finish the platform files PR in ${repo} within ${this.deadlineMs / 1000} s. Look for a \`baseline/\` branch or PR there; if there is none:`,
         "",
         "```bash",
-        `${BASELINE_CLI} onboard ${repo}${deployFlags(project)}`,
+        `${BASELINE_CLI} onboard ${repo}${deployFlags(platformFilesSettings(project))}`,
         "```",
       ].join("\n"),
     );
@@ -148,7 +149,7 @@ export class BaselineProposer {
         repo,
         error,
       });
-      const command = `${BASELINE_CLI} onboard ${repo} --ref ${sha ?? BASELINE_REF}${deployFlags(project)}`;
+      const command = `${BASELINE_CLI} onboard ${repo} --ref ${sha ?? BASELINE_REF}${deployFlags(platformFilesSettings(project))}`;
       const ticket = await this.needsYou(
         project,
         empty
@@ -193,7 +194,7 @@ export class BaselineProposer {
     all.forEach((from, i) => texts.set(from, read[i]!));
     // Deploy files only for the project's deploy kind (ADR-0114; `none` gets none), and the
     // template Terraform root for its environment policy (AI-109: M6.22).
-    const { deployKind, environments } = project;
+    const { deployKind, environments } = platformFilesSettings(project);
     const rendered = renderFiles(manifest, (from) => texts.get(from)!, {
       sha,
       ref: BASELINE_REF,
