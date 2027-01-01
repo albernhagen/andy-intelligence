@@ -750,7 +750,7 @@ jobs:
         if: steps.mode.outputs.sandboxed == 'true' && steps.scripted_model.outcome == 'success'
         continue-on-error: true # the next step fails the job with the reason
         timeout-minutes: 5
-        uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         env:
           CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
           TMPDIR: /agent
@@ -824,7 +824,7 @@ jobs:
           dest: ${{ runner.tool_cache }}/setup-pnpm
       - name: Set up Node (build)
         if: steps.mode.outputs.sandboxed == 'true' && hashFiles('.nvmrc') != ''
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
 
@@ -1013,7 +1013,7 @@ jobs:
         if: steps.mode.outputs.skip_agent != 'true'
         continue-on-error: true # a failed agent is reported as a failed run, not a crashed job
         timeout-minutes: ${{ needs.context.outputs.step == 'build' && 55 || ((needs.context.outputs.step == 'sync' || needs.context.outputs.step == 'fix' || needs.context.outputs.step == 'improve') && 40) || (needs.context.outputs.step == 'verify' && 20) || (needs.context.outputs.step == 'integrate' && 30) || 25 }}
-        uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         env:
           # Build, sync, fix and integrate: strip credentials from every subprocess and give Bash its own PID
           # namespace, so `cat /proc/<pid>/environ` can't reach the model credential (ADR-0063).
@@ -1338,7 +1338,7 @@ jobs:
         if: steps.checks_prepare.outcome == 'success'
         continue-on-error: true # the verify step judges it
         timeout-minutes: 30
-        uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         env:
           CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
           TMPDIR: /agent
@@ -1493,7 +1493,7 @@ jobs:
         if: always() && steps.judge_prepare.outputs.ready == 'true' && inputs.credential == 'subscription'
         continue-on-error: true # the grade step reads its marks, or says the judge gave none
         timeout-minutes: 5
-        uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         env:
           CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
         with:
@@ -1592,7 +1592,7 @@ jobs:
         if: always() && steps.scorers_prepare.outputs.code_quality == 'true'
         continue-on-error: true # the grades step reads its grade, or records that none was given
         timeout-minutes: 3
-        uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         env:
           CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
         with:
@@ -1620,7 +1620,7 @@ jobs:
         if: always() && steps.scorers_prepare.outputs.efficiency == 'true'
         continue-on-error: true # the grades step reads its grade, or records that none was given
         timeout-minutes: 3
-        uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         env:
           CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
         with:
@@ -1648,7 +1648,7 @@ jobs:
         if: always() && steps.scorers_prepare.outputs.procedure_compliance == 'true'
         continue-on-error: true # the grades step reads its grade, or records that none was given
         timeout-minutes: 3
-        uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         env:
           CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
         with:
@@ -1830,7 +1830,7 @@ jobs:
       # exported variables; the runner reads it from a file the Read tool is denied.
       - name: Get the preview's ID token
         id: auth
-        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
         with:
           workload_identity_provider: ${{ needs.context.outputs.preview_wif_provider }}
           service_account: ${{ needs.context.outputs.preview_check_sa }}
@@ -1852,7 +1852,7 @@ jobs:
         id: claude
         continue-on-error: true # a failed agent is reported as a failed run, not a crashed job
         timeout-minutes: 10 # PREVIEW_CHECK_CAP_MINUTES
-        uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         env:
           CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
           TMPDIR: /tmp/preview-check/tmp
@@ -1983,7 +1983,7 @@ jobs:
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - name: Set up Node (packages)
         if: hashFiles('.nvmrc') != ''
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
       # The same Go a build gets, so a module that needs a newer one is refused here.
