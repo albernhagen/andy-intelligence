@@ -40,6 +40,7 @@ import { branchFor } from "../builds";
 import { detectChecks } from "../check-detection";
 import { RefineGate } from "../refine-gate";
 import { DomainError, GitHubLimited } from "../errors";
+import type { CiReader } from "./ci-coverage";
 import type { EpicBreakdownService } from "../epic-breakdown";
 import type { WeeklyReviewService } from "../weekly-reviews";
 import type { ImproveService } from "../improve-weekly";
@@ -139,6 +140,14 @@ export abstract class RunServiceBase {
   /** Wired after construction: the fixer starts its fix builds through this service. */
   setPlatformFixer(fixer: PlatformFixer | null): void {
     this.platformFixer = fixer;
+  }
+
+  /** AI-1557: reads the project's CI for the checks a build couldn't run; null: not read. */
+  protected ciReader: CiReader | null = null;
+
+  /** Wired after construction: the API brings the YAML parser. */
+  setCiReader(reader: CiReader | null): void {
+    this.ciReader = reader;
   }
 
   /** AI-1435 (ADR-0706): opens the PR that adds a stopped build's packages; null: flag as before. */

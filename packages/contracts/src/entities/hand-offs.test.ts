@@ -1,6 +1,12 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { HAND_OFF_LIMITS, handOffsOf } from "./hand-offs";
+import {
+  HAND_OFF_LIMITS,
+  UNRUN_CHECK_LIMITS,
+  UnrunCheckKind,
+  handOffsOf,
+  unrunChecksOf,
+} from "./hand-offs";
 import { DRAFT_QUESTION_LIMITS, QUESTION_FORMAT_LIMITS } from "./question-format";
 import { AskedQuestion } from "../ports/work-tracker";
 import { BuildOutput } from "./index";
@@ -216,5 +222,41 @@ describe("AI-1221: asked questions can't set an effect", () => {
       choices: [{ label: "Yes", consequence: "Sorted.", effect: "close" }],
     });
     expect(asked.choices).toEqual([{ label: "Yes", consequence: "Sorted." }]);
+  });
+});
+
+describe("checks a build couldn't run (AI-1557)", () => {
+  const check = { command: "make staticcheck", kind: "command", reason: "No download" };
+
+  it("GivenTheBuildSchema_WhenComparedWithTheLimits_ThenTheyMatch", () => {
+    const u = schema.properties.unrunChecks;
+    expect(schema.required).toContain("unrunChecks");
+    expect(u.maxItems).toBe(UNRUN_CHECK_LIMITS.max);
+    expect(u.items.required).toEqual(["command", "kind", "reason"]);
+    expect(u.items.properties.command.maxLength).toBe(UNRUN_CHECK_LIMITS.command);
+    expect(u.items.properties.reason.maxLength).toBe(UNRUN_CHECK_LIMITS.reason);
+    expect(u.items.properties.kind.enum).toEqual(UnrunCheckKind.options);
+  });
+
+  it("GivenMessyEntries_WhenRead_ThenCutToOneLineAndUnclearOnesDropped", () => {
+    expect(
+      unrunChecksOf([
+        { ...check, command: " make\n staticcheck " },
+        check,
+        { ...check, kind: "guess" },
+        { kind: "command", reason: "" },
+        { command: "x".repeat(500), kind: "browser", reason: 3 },
+        null,
+      ]),
+    ).toEqual([
+      check,
+      { command: `${"x".repeat(UNRUN_CHECK_LIMITS.command - 1)}…`, kind: "browser", reason: "" },
+    ]);
+    expect(unrunChecksOf("make lint")).toEqual([]);
+  });
+
+  it("GivenTooMany_WhenRead_ThenAtMostTheMax", () => {
+    const many = Array.from({ length: 30 }, (_, i) => ({ ...check, command: `make c${i}` }));
+    expect(unrunChecksOf(many)).toHaveLength(UNRUN_CHECK_LIMITS.max);
   });
 });

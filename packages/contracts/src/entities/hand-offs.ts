@@ -180,3 +180,58 @@ function keysOf(value: unknown): string[] {
  * an empty list and a long step is cut, never a rejected result.
  */
 export const ResultHandOffs = z.unknown().transform(handOffsOf).default([]);
+
+/**
+ * AI-1557: what kind of check a build couldn't run. `command`: a command that failed to start or
+ * finish in the sandbox. The other three need something the sandbox never has, whatever the words
+ * of the check: a browser, a live outside source, a store emulator.
+ */
+export const UnrunCheckKind = z.enum(["command", "browser", "live_source", "emulator"]);
+export type UnrunCheckKind = z.infer<typeof UnrunCheckKind>;
+
+/** Caps (ADR-0028): a command is as long as a check's, a reason one or two lines, 10 per result. */
+export const UNRUN_CHECK_LIMITS = { command: 200, reason: 300, max: 10 } as const;
+
+/**
+ * A check the build couldn't run (AI-1557, ADR-0785): reported apart from `handOffs`, since the
+ * project's CI usually runs it. Untrusted agent text, never run.
+ */
+export const UnrunCheck = z.object({
+  /** The command, or what it would have looked at, on one line. */
+  command: z.string().min(1).max(UNRUN_CHECK_LIMITS.command),
+  kind: UnrunCheckKind,
+  /** Why the sandbox couldn't run it. */
+  reason: z.string().max(UNRUN_CHECK_LIMITS.reason),
+});
+export type UnrunCheck = z.infer<typeof UnrunCheck>;
+
+/**
+ * The checks in a result's `unrunChecks` value, read leniently like `handOffsOf`, so they never
+ * reject a result: text over its cap is cut, an entry without a command or a known kind is
+ * dropped, repeats are kept once, at most `UNRUN_CHECK_LIMITS.max`. Anything but a list, or no
+ * value (a result written before AI-1557), reads as none.
+ */
+export function unrunChecksOf(value: unknown): UnrunCheck[] {
+  if (!Array.isArray(value)) return [];
+  const out = new Map<string, UnrunCheck>();
+  for (const item of value.slice(0, 50)) {
+    if (out.size >= UNRUN_CHECK_LIMITS.max) break;
+    if (typeof item !== "object" || item === null) continue;
+    const { command, kind, reason } = item as Partial<Record<keyof UnrunCheck, unknown>>;
+    const known = UnrunCheckKind.safeParse(kind);
+    if (typeof command !== "string" || !known.success) continue;
+    const line = oneLine(command.slice(0, 1000), UNRUN_CHECK_LIMITS.command);
+    const id = `${known.data} ${line}`;
+    if (line === "" || out.has(id)) continue;
+    const why = typeof reason === "string" ? reason.slice(0, 2000) : "";
+    out.set(id, {
+      command: line,
+      kind: known.data,
+      reason: oneLine(why, UNRUN_CHECK_LIMITS.reason),
+    });
+  }
+  return [...out.values()];
+}
+
+/** The `unrunChecks` field of the build result schema, read with `unrunChecksOf`. */
+export const ResultUnrunChecks = z.unknown().transform(unrunChecksOf).default([]);
