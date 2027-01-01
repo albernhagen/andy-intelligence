@@ -157,6 +157,7 @@ describe("fix publish", () => {
       branch: "agent/AI-3/build1",
       head_sha: result.headSha,
       tooling_files: "[]",
+      agent_file_notes: "[]",
     });
   });
 
@@ -191,10 +192,15 @@ describe("fix publish", () => {
       writeFileSync(file, "/AGENTS.md @andy\n**/.github/** @andy\n/platform/actions/** @andy\n");
       return file;
     };
+    // AI-1575: without a stated reason the AGENTS.md edit would be left out, not judged.
+    const REPORT = JSON.stringify({
+      output: { agentFileEdits: [{ file: "AGENTS.md", changed: "rule", reason: "new rule" }] },
+    });
     const publishChange = (prFiles, files, env = {}) => {
       const { root, head } = repo(prFiles);
       const patch = change(root, files);
-      return harness(root, { PATCH: patch, HEAD_SHA: head, CODEOWNERS: codeowners(), ...env });
+      const given = { PATCH: patch, HEAD_SHA: head, CODEOWNERS: codeowners(), REPORT, ...env };
+      return harness(root, given);
     };
 
     it.each(["platform/actions/e2e/action.yml", ".github/dependabot.yml", "AGENTS.md"])(
@@ -237,7 +243,7 @@ describe("fix publish", () => {
       sh(root, "update-ref", "refs/remotes/origin/main", "main");
       sh(root, "checkout", "-q", head);
       const patch = change(root, { "AGENTS.md": "x\n" });
-      const h = harness(root, { PATCH: patch, HEAD_SHA: head, CODEOWNERS: codeowners() });
+      const h = harness(root, { PATCH: patch, HEAD_SHA: head, CODEOWNERS: codeowners(), REPORT });
       await expect(h.run()).rejects.toThrow(/AGENTS\.md: protected/);
     });
 

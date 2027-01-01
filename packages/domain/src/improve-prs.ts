@@ -8,6 +8,13 @@
  */
 export const IMPROVE_BRANCH_PREFIX = "improve/";
 
+/**
+ * AI-1575 (ADR-0792): whether the branch is a run's catch-up of the agent rules files
+ * (`improve/<runId>/agent-files`). It is no fix, so its merge writes no change record.
+ */
+export const isAgentFilesBranch = (headRef: string) =>
+  isImproveBranch(headRef) && headRef.split("/")[2] === "agent-files";
+
 /** A run id as a change record id can carry it (`improve-<runId>-<fix>`, at most 80 characters). */
 const RUN_ID = /^[A-Za-z0-9-]{1,70}$/;
 const FIX = /^[1-3]$/;

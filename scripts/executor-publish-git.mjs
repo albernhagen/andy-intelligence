@@ -155,6 +155,49 @@ export function pushRef({ env, git, emit, token, source }) {
   );
 }
 
+/**
+ * Posts each of `bodies` as a comment on the run's open PR. Refused unless exactly one open PR has
+ * the run's branch as its head and, with `headSha`, that head is still the one the fix started from.
+ */
+export async function commentOnPr({ env, fetchImpl, token, headSha = null, bodies }) {
+  const headers = {
+    authorization: `Bearer ${token}`,
+    accept: "application/vnd.github+json",
+    "content-type": "application/json",
+  };
+  const repo = `https://api.github.com/repos/${env.REPO}`;
+  const head = encodeURIComponent(`${env.REPO.split("/")[0]}:${env.BRANCH}`);
+  const prs = await json(
+    await fetchImpl(`${repo}/pulls?state=open&head=${head}`, { headers }),
+    "finding the pull request",
+  );
+  const open = Array.isArray(prs) ? prs : [];
+  if (open.length === 0) {
+    throw new PublishRefused(["the PR was closed or merged while the fix ran"]);
+  }
+  if (open.length > 1) {
+    throw new PublishRefused([
+      "more than one open PR has this branch as its head; close the extra PRs",
+    ]);
+  }
+  if (!Number.isInteger(open[0]?.number)) {
+    throw new PublishRefused(["the pull request lookup returned no usable PR number"]);
+  }
+  if (headSha !== null && open[0]?.head?.sha !== headSha) {
+    throw new PublishRefused(["the PR was pushed to while the fix ran"]);
+  }
+  for (const body of bodies) {
+    await json(
+      await fetchImpl(`${repo}/issues/${open[0].number}/comments`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ body }),
+      }),
+      "posting the comment",
+    );
+  }
+}
+
 /** Lines git writes around a conflict; a resolved file has none left at the start of a line. */
 const CONFLICT_MARKER = /^(<{7}|>{7})( |$)/m;
 

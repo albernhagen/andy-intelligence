@@ -37,7 +37,11 @@
             "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
             "description": "The key of the problem, as given in the input."
           },
-          "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
           "evidence": {
             "type": "string",
             "minLength": 1,
@@ -66,7 +70,11 @@
             "minItems": 1,
             "maxItems": 30,
             "description": "The repo-relative paths the fix changes, in the repo its scope names: exactly the files edited for it, each in one fix only (a path ending in / covers the files under it).",
-            "items": { "type": "string", "minLength": 1, "maxLength": 300 }
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300
+            }
           },
           "catchUp": {
             "type": "string",
@@ -74,6 +82,41 @@
             "maxLength": 200,
             "description": "Only when the fix changes template/AGENTS.md.template: the platform/baseline/catch-up.json id existing managed projects need, or none: and a short reason they do not need one (e.g. none: wording only)."
           }
+        }
+      }
+    },
+    "agentFiles": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["notes", "paths", "summary"],
+      "description": "Only when the input has agentFileNotes: the catch-up of the CLAUDE.md and AGENTS.md files (procedure improve.md). It is no fix and does not count against the 3.",
+      "properties": {
+        "notes": {
+          "type": "array",
+          "maxItems": 30,
+          "description": "The ids of the notes you dealt with: written into a file, moved to a doc, or no longer true. A note you leave out waits for next week.",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "paths": {
+          "type": "array",
+          "maxItems": 30,
+          "description": "The Markdown files you changed for it, each in the paths of no fix; empty when no note needed a change.",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300,
+            "pattern": "\\.md$"
+          }
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000,
+          "description": "What you changed in each file, in plain words, for the pull request."
         }
       }
     }

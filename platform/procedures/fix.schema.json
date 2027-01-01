@@ -101,7 +101,44 @@
         },
         "required": ["kind", "detail"]
       }
+    },
+    "agentFileEdits": {
+      "type": "array",
+      "maxItems": 10,
+      "description": "Edits you keep to a CLAUDE.md or AGENTS.md file (adding, moving or deleting one too), one entry per file, only when a rule agents must follow changed or a command the file names would be wrong. The publish step drops an edit to such a file that has no entry here and keeps it as a note. Empty otherwise.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "file": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300,
+            "description": "The file you edited, repo-relative."
+          },
+          "changed": {
+            "type": "string",
+            "enum": ["rule", "command"],
+            "description": "rule: a rule agents must follow changed. command: a command the file tells them to run would be wrong."
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300,
+            "description": "Which rule or command changed, in one line. The pull request shows it."
+          }
+        },
+        "required": ["file", "changed", "reason"]
+      }
     }
   },
-  "required": ["outcome", "summary", "reason", "verification", "replies", "blockers"]
+  "required": [
+    "outcome",
+    "summary",
+    "reason",
+    "verification",
+    "replies",
+    "blockers",
+    "agentFileEdits"
+  ]
 }

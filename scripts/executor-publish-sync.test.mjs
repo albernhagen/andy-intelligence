@@ -177,6 +177,7 @@ describe("sync publish", () => {
       branch: "agent/AI-3/build1",
       head_sha: result.headSha,
       tooling_files: "[]",
+      agent_file_notes: "[]",
     });
   });
 

@@ -311,6 +311,16 @@ function heldNotice(held) {
   ];
 }
 
+/** The warning that a build changes tooling or dependency files; none: no lines. */
+function toolingNotice(tooling) {
+  if (tooling.length === 0) return [];
+  const names = tooling.slice(0, 10).map((f) => `\`${neutralize(f).replace(/`/g, "'")}\``);
+  return [
+    `> **Changes tooling or dependency files: review before running this branch locally.** ${names.join(", ")}${tooling.length > 10 ? ", …" : ""}`,
+    "",
+  ];
+}
+
 /**
  * The PR title and description: the ticket link first, any tooling warning, the release-note
  * block, then the structured summary (§4.1).
@@ -326,6 +336,7 @@ export function pullRequest({
   tooling = [],
   kept = [],
   held = { files: [], acceptUrl: null },
+  agentFiles = [],
 }) {
   const title = `${ticketKey}: ${ticketTitle}`.replace(/[\r\n]+/g, " ").slice(0, 250);
   const output = hasBuildShape(report?.output) ? report.output : null;
@@ -335,15 +346,9 @@ export function pullRequest({
     "",
     ...heldNotice(held),
     ...keptNotice(kept),
-    ...(tooling.length > 0
-      ? [
-          `> **Changes tooling or dependency files: review before running this branch locally.** ${tooling
-            .slice(0, 10)
-            .map((f) => `\`${neutralize(f).replace(/`/g, "'")}\``)
-            .join(", ")}${tooling.length > 10 ? ", …" : ""}`,
-          "",
-        ]
-      : []),
+    // AI-1575: why agent rules files change, and the edits left out (`agentFilesNotice`).
+    ...agentFiles,
+    ...toolingNotice(tooling),
     // AI-663: the block the managed repo's required release-note check reads (ADR-0121), after the
     // tooling warning.
     ...releaseNoteBlock({

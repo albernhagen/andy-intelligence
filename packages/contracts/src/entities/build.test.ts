@@ -126,6 +126,7 @@ describe("BuildOutput", () => {
       ...validBuildOutput,
       handOffs: [],
       unrunChecks: [],
+      agentFileEdits: [],
     });
   });
 

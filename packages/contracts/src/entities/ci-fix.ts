@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AgentFileEdits } from "./agent-files";
 import { ResultBlockers } from "./blockers";
 import { Timestamp } from "./common";
 import { stoppedChecksFields } from "./sync";
@@ -105,6 +106,8 @@ export const FixOutput = z.strictObject({
   replies: z.array(FixReply).max(FIX_LIMITS.replies).default([]),
   /** AI-669 (ADR-0241): what in its environment stopped it; optional, read leniently. */
   blockers: ResultBlockers,
+  /** AI-1575 (ADR-0792): the edits it keeps to agent rules files, each with the rule or command that changed. */
+  agentFileEdits: AgentFileEdits,
 });
 export type FixOutput = z.infer<typeof FixOutput>;
 

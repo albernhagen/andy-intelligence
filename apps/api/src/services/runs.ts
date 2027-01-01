@@ -1,5 +1,6 @@
 import { ClaudeCodeActionsExecutor, PLATFORM_REPO } from "@andy/github";
 import {
+  AgentFileNotes,
   BuildDispatcher,
   CiFixRuns,
   EslintLayersService,
@@ -70,6 +71,10 @@ export type ResultsContext = SpendContext & ReturnType<typeof taskResults>;
 /** The weekly Improve task and the weekly system reviews; both start through the run service. */
 export function weeklyTasks({ deps, late, now, host, queue, milestones, appUrl }: ResultsContext) {
   const runs = () => need(late.runs, "the run service");
+  // AI-1575: edits to agent rules files left out of pull requests, for the weekly catch-up.
+  const agentFileNotes = deps.configChanges
+    ? new AgentFileNotes({ changes: deps.configChanges, tracker: deps.tracker, now })
+    : null;
   // AI-1117: the weekly Improve task; it starts through `runs`, which hands its result back.
   const improve: ImproveService | null = deps.improveRuns
     ? new ImproveService({
@@ -86,6 +91,7 @@ export function weeklyTasks({ deps, late, now, host, queue, milestones, appUrl }
                 need(late.configProposals, "config proposals").takeForImprove(projectId, runId),
             }
           : null,
+        agentFileNotes,
         start: (projectId, prompt) => runs().requestImprove(projectId, prompt),
         now,
         platformRepo: PLATFORM_REPO,
@@ -163,7 +169,7 @@ export function weeklyTasks({ deps, late, now, host, queue, milestones, appUrl }
         },
       })
     : null;
-  return { improve, improveRunsPage, weeklyReviews };
+  return { improve, agentFileNotes, improveRunsPage, weeklyReviews };
 }
 
 export type WeeklyContext = ResultsContext & ReturnType<typeof weeklyTasks>;
@@ -196,6 +202,7 @@ export function runServices(c: WeeklyContext) {
   // AI-1557: whether a project's CI runs a check its build couldn't.
   runs.setCiReader({ parseYaml: parseWorkflowYaml, platformRepo: PLATFORM_REPO });
   runs.setImprove(c.improve); // AI-1117: the Improve task's results
+  runs.setAgentFileNotes(c.agentFileNotes); // AI-1575
   // AI-1468: a live check's evidence, and the ticket moves its result makes (the ticket service is
   // built later). Without GitHub they don't start.
   runs.setLiveChecks(

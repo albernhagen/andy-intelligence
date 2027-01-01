@@ -26,7 +26,7 @@ import { RULES_BRANCH_PREFIX } from "./config-proposals-pr";
 import { isAgentTask, scorerOfCause, taskCauses } from "./config-proposals-tasks";
 import { isPlatformFix, projectLine, signatureLine } from "./platform-fixes";
 import { platformSignature } from "./platform-signature";
-import { improveBranchOf, isImproveBranch } from "./improve-prs";
+import { improveBranchOf, isAgentFilesBranch, isImproveBranch } from "./improve-prs";
 import { improveRecordOf } from "./improve-weekly";
 import { systemReasonOf } from "./needs-you-reason";
 
@@ -150,6 +150,7 @@ export class ChangeRecords {
     mergedAt: string,
   ): Promise<ChangeRecord[]> {
     if (pr.state !== "merged" || pr.fromFork || !pr.intoDefaultBranch) return [];
+    if (isAgentFilesBranch(pr.headRef)) return [];
     const improve = isImproveBranch(pr.headRef);
     try {
       const base = { pullRequest: { repo, number: pr.number }, mergedAt };

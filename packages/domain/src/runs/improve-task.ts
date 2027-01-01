@@ -3,10 +3,20 @@ import { notFound, type Run } from "@andy/contracts";
 import { DomainError } from "../errors";
 import { IMPROVE_RUN } from "../improve-weekly";
 import { PROVIDER_BILLING } from "../provider-billing";
-import { countsForDial } from "./shared";
+import { countsForDial, type RunResult } from "./shared";
 import { RunAgentTasks } from "./tasks";
 
 export abstract class RunImproveTasks extends RunAgentTasks {
+  /** Hands a finished Improve task's result and the PRs the executor opened to `ImproveService`. */
+  protected async applyImproveResult(
+    run: Run,
+    result: RunResult,
+  ): Promise<{ summary: string } | { error: string }> {
+    if (!this.improve) return { error: "Improve tasks aren't wired on this instance" };
+    const { output, improvePullRequests = [], agentFilesPullRequest = null } = result;
+    return this.improve.applyRun(run, output, improvePullRequests, agentFilesPullRequest);
+  }
+
   /**
    * The weekly Improve task (AI-1117, ADR-0520), started only by `ImproveService`'s pass, which
    * claims the week first: no ticket, read-only on the project's first repo, its Weekly reviews

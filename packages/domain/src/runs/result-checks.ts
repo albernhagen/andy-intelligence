@@ -12,6 +12,7 @@ import {
   type UnrunCheck,
 } from "@andy/contracts";
 import type { RunResult } from "./shared";
+import { prNumberOf } from "../agent-pr-runs";
 import { mergedPrSentence } from "../conflict-source";
 import { CHECKS_FAILED, NOT_PUSHED, TEXT_ONLY_PREFIX } from "../fix-no-push";
 import { testFilesIn } from "../main-fixed-checks";
@@ -143,6 +144,15 @@ export function checkFix(
     };
   }
   return { record: { ...record, pushedSha: pushed }, summary: out.summary, error: null };
+}
+
+/** AI-1575: the number of the PR a build opened, or a sync or fix pushed to; null when none did. */
+export function publishedPr(
+  built: Pick<BuildRecord, "pullRequest"> | null,
+  ...pushes: (Pick<FixRunRecord | SyncRunRecord, "number" | "pushedSha"> | null)[]
+): number | null {
+  if (built?.pullRequest) return prNumberOf({ links: { pullRequest: built.pullRequest } });
+  return pushes.find((p) => p?.pushedSha)?.number ?? null;
 }
 
 /** AI-1529: when one more fix task may still come, for a comment that says none will. */

@@ -13,10 +13,10 @@ import {
   type Run,
   type RunStore,
 } from "@andy/contracts";
+import { improvePrompt } from "./improve-prompt";
 import {
   IMPROVE_STARTS_PER_PASS,
   ImproveService,
-  improvePrompt,
   improveProblems,
   repeatedProblemInputs,
   shareImproveFixes,

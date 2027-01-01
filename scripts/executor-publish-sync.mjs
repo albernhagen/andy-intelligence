@@ -4,6 +4,12 @@ import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  agentFileNotes,
+  agentFilesComment,
+  restoreAgentFiles,
+  splitAgentFiles,
+} from "./executor-publish-agent-files.mjs";
+import {
   GitError,
   PublishRefused,
   REPO,
@@ -11,6 +17,7 @@ import {
   SHA,
   SYNC_BRANCH,
   applyChange,
+  commentOnPr,
   pushRef,
   pushToken,
   unresolvedFiles,
@@ -51,6 +58,20 @@ function checkSyncInputs({ env, git }) {
   } catch (err) {
     if (!(err instanceof GitError)) throw err;
     throw new PublishRefused(["the commit to merge isn't on the default branch"]);
+  }
+}
+
+/**
+ * AI-1575: says on the PR which edits to agent rules files were left out. After the push, which
+ * stands whatever happens here: a failed comment is a warning, and the note is stored either way.
+ */
+async function sayLeftOut({ env, fetchImpl, emit, token, notes }) {
+  const comment = agentFilesComment({ notes, runId: env.RUN_ID });
+  if (comment === null) return;
+  try {
+    await commentOnPr({ env, fetchImpl, token, bodies: [comment] });
+  } catch {
+    emit("::warning title=claude-executor::Couldn't comment on the PR about its left-out edits.");
   }
 }
 
@@ -103,9 +124,15 @@ export async function publishSync({ env, git, fetch: fetchImpl = globalThis.fetc
   };
   git(["read-tree", base], scratch);
   applyChange({ env, git, index: false, gitEnv: scratch });
-  const entries = parseRaw(
+  const changed = parseRaw(
     git(["diff-index", "--cached", "--raw", "-z", "--no-renames", base], scratch),
   );
+  // AI-1575 (ADR-0792): an update from main states no reason for an agent rules file, so its own
+  // edit to one that merged cleanly leaves the change, as a note. One in conflict is never
+  // dropped: the path checks below judge it, and it stops for Andy.
+  const inConflict = (path) => conflicted.includes(path);
+  const { dropped, rest: entries } = splitAgentFiles(changed, null, inConflict);
+  const notes = agentFileNotes({ git, gitEnv: scratch, base, dropped });
   const profile = JSON.parse(readFileSync(env.PROFILE, "utf8"));
   let owners;
   try {
@@ -131,6 +158,7 @@ export async function publishSync({ env, git, fetch: fetchImpl = globalThis.fetc
   // Allowed but flagged, as for a build (ADR-0063): the run records them and the gate vetoes them.
   const tooling = toolingFiles(entries);
   applyChange({ env, git, index: true });
+  restoreAgentFiles({ git, base, dropped });
 
   const tree = git(["write-tree"]).trim();
   const commit = git([
@@ -161,6 +189,8 @@ export async function publishSync({ env, git, fetch: fetchImpl = globalThis.fetc
   output("branch", env.BRANCH);
   output("head_sha", commit);
   output("tooling_files", JSON.stringify(tooling));
+  output("agent_file_notes", JSON.stringify(notes));
+  await sayLeftOut({ env, fetchImpl, emit, token, notes });
   emit(
     `Pushed the merge to ${env.BRANCH}${conflicted.length ? ` (${conflicted.length} conflicted file(s) resolved)` : ""}.`,
   );

@@ -27,9 +27,17 @@
 //   TICKET_KEY, TICKET_TITLE, MODEL, REPORT (the agent's report JSON), CONTROL_PLANE_URL,
 //   ACTIONS_ID_TOKEN_REQUEST_URL, ACTIONS_ID_TOKEN_REQUEST_TOKEN, GITHUB_OUTPUT, and PREVIEWS
 //   ("true": the PR opens as draft unless the change gets no preview; AI-881, AI-1171).
-//   Writes outputs `branch`, `tooling_files` (JSON array) and, when a PR opened, `pull_request`.
+//   Writes outputs `branch`, `tooling_files` (JSON array), `agent_file_notes` (JSON array, AI-1575;
+//   sync and fix too) and, when a PR opened, `pull_request`.
 import { appendFileSync, readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import {
+  ONLY_AGENT_FILES,
+  agentFileNotes,
+  agentFilesNotice,
+  restoreAgentFiles,
+  splitAgentFiles,
+} from "./executor-publish-agent-files.mjs";
 import { pullRequest } from "./executor-publish-body.mjs";
 import { publishFix } from "./executor-publish-fix.mjs";
 import { publishImprove } from "./executor-publish-improve.mjs";
@@ -183,7 +191,12 @@ export async function publish({ env, git, fetch: fetchImpl = globalThis.fetch, e
   git(["config", "user.name", "andy-intelligence-control[bot]"]);
   git(["config", "user.email", "andy-intelligence-control[bot]@users.noreply.github.com"]);
   applyChange({ env, git, index: true });
-  const entries = parseRaw(git(["diff", "--cached", "--raw", "-z", "--no-renames"]));
+  const changed = parseRaw(git(["diff", "--cached", "--raw", "-z", "--no-renames"]));
+  // AI-1575 (ADR-0792): edits to agent rules files with no stated reason leave the change, as notes.
+  const { stated, dropped, rest: entries } = splitAgentFiles(changed, report?.output);
+  if (dropped.length > 0 && entries.length === 0) throw new PublishRefused([ONLY_AGENT_FILES]);
+  const notes = agentFileNotes({ git, base: "HEAD", dropped });
+  restoreAgentFiles({ git, base: "HEAD", dropped });
   const profile = JSON.parse(readFileSync(env.PROFILE, "utf8"));
   let owners;
   try {
@@ -224,6 +237,7 @@ export async function publish({ env, git, fetch: fetchImpl = globalThis.fetch, e
   pushRef({ env, git, emit, token: grant.token, source: "HEAD" });
   output("branch", env.BRANCH);
   output("tooling_files", JSON.stringify(tooling));
+  output("agent_file_notes", JSON.stringify(notes));
   emit(`Pushed ${env.BRANCH}.`);
 
   if (report?.status !== "succeeded") {
@@ -241,6 +255,7 @@ export async function publish({ env, git, fetch: fetchImpl = globalThis.fetch, e
     tooling,
     kept,
     held: { files: held, acceptUrl: grant.acceptUrl },
+    agentFiles: agentFilesNotice({ stated, notes }),
   });
   const opened = await json(
     await fetchImpl(`https://api.github.com/repos/${env.REPO}/pulls`, {

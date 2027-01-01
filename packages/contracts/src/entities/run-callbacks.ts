@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { FETCH_HOSTS_MAX, FetchHost } from "./fetch-host";
+import { agentFileNotesOf } from "./agent-files";
 import { Effort, RunStep } from "./common";
 import { CheckCommand, CheckCommands } from "./check-commands";
 import { JUDGE_MODEL_ID, TaskEvalReviewAgent } from "./task-evals";
@@ -153,6 +154,13 @@ export const RunReportRequest = z.object({
     )
     .max(3)
     .optional(),
+  /**
+   * AI-1575 (ADR-0792): build, fix and sync: the edits to agent rules files the publish step left
+   * out of the pull request. Read leniently (`agentFileNotesOf`), like `deniedEdits`.
+   */
+  agentFileNotes: z.unknown().transform(agentFileNotesOf).optional(),
+  /** AI-1575: an Improve task's pull request that brings the agent rules files up to date. */
+  agentFilesPullRequest: z.number().int().positive().optional().catch(undefined),
   /** Sync: the PR already contained the default branch, so the agent didn't run (AI-72). */
   alreadyCurrent: z.boolean().optional(),
   /**

@@ -7,6 +7,8 @@ import { configChangeProposalFields } from "./config-proposals";
  * `routed` (AI-567, ADR-0214): filed as a platform-feedback ticket instead (`platformTicket`).
  * `for_improve` (AI-1118, ADR-0514): a repeated problem waiting for the project's next Improve
  * run; `given_to_improve`: a run took it (`decidedBy` names the run).
+ * `agent_file_note` (AI-1575, ADR-0792): an edit to an agent rules file left out of a pull request,
+ * waiting for the project's weekly catch-up; dealt with, it is `given_to_improve` too.
  */
 export const ConfigChangeStatus = z.enum([
   "pending",
@@ -17,6 +19,7 @@ export const ConfigChangeStatus = z.enum([
   "routed",
   "for_improve",
   "given_to_improve",
+  "agent_file_note",
 ]);
 export type ConfigChangeStatus = z.infer<typeof ConfigChangeStatus>;
 

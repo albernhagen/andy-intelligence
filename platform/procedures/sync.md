@@ -10,6 +10,7 @@ Procedure for the sync step (AI-72, ADR-0083; ADR-0047 "Open PRs fall behind `ma
 - **Sandbox.** Bash runs in a sandbox: no credentials, no network except the package registry, writes only inside the checkout and `$TMPDIR`. Dependencies are installed from the merged lockfile. Don't run git commands that change history or the index state of the merge (`commit`, `merge`, `rebase`, `reset`, `checkout`, `stash`); read-only ones (`status`, `diff`, `log`, `show`, `grep`) are fine.
 - **Protected paths** (`.github/`, `CODEOWNERS` and every path it lists (the kept paths, ADR-0124), `.claude/`, `platform/executor/`, `platform/actions/`, `infra/`, `.terraform-version`, `.mcp.json`) can't be edited. A conflict in one of them: stop with `conflict_unresolved`.
 - **Smallest change.** Resolve conflicts and fix what the merge broke. Don't refactor, don't add features, don't "improve" either side.
+- **`CLAUDE.md` and `AGENTS.md` files** hold rules for agents; Andy merges each change. Don't edit one that merged cleanly, whatever the repo's docs rules say: the edit is dropped and kept as a note for the project's weekly catch-up (ADR-0792). One in conflict stops for Andy, as above.
 
 ## Steps
 
