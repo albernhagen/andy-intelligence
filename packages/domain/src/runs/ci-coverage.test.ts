@@ -291,7 +291,7 @@ describe("AI-1557: what CI runs on a pull request", () => {
     workflow("ci.yml", steps({ run }));
     expect(await ask("shellcheck scripts/a.sh")).toEqual([answer]);
     workflow("ci.yml", steps({ run: "make ci" }));
-    host.files.set("Makefile", `ci:\n\t${run.replace("$", "$$$$")}\nvet:\n`);
+    host.files.set("Makefile", `ci:\n\t${run.replaceAll("$", "$$$$")}\nvet:\n`);
     expect(await ask("shellcheck scripts/a.sh")).toEqual([answer]);
   });
 
