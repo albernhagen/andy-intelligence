@@ -29,7 +29,7 @@ import { AUTOPILOT_ACTOR } from "./permissions";
  *    when main's tip passes every check that failed on the PR and the PR lacks that tip.
  * 2. `fix`: a fix task on the agent PR (`CiFixRuns.fixStalled`, under the fix caps, ADR-0178).
  * 3. `fresh_build`: the PR closes and one build starts from main (AI-866's fresh build, once per
- *    ticket; only a PR whose required checks failed, with no commits besides the App's).
+ *    ticket; only a PR whose required checks failed, with no one's work but the App's).
  * 4. `release_lease`: its file lease is dropped, so the tickets held behind it can build.
  *
  * The stall is AI-987's stall record: one detector. The ladder takes only stalls with an open PR

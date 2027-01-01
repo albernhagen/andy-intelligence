@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import {
   BaselineConfig,
+  fakeCleanMerges,
   InMemoryBaselineConfigStore,
   InMemoryCodeHost,
   InMemoryWorkTracker,
@@ -420,6 +421,19 @@ describe("BaselineDriftService.autoUpdate (ADR-0202)", () => {
     expect(await service.autoUpdate()).toEqual([
       expect.objectContaining({ repo: TARGET, result: "opened" }),
     ]);
+  });
+
+  it("GivenAnUpdatePrAPersonOnlyUpdatedFromMain_WhenTheSourceMovesAgain_ThenANewPrReplacesIt", async () => {
+    await tracker.createProject({ name: "Web", key: "WEB", repos: [TARGET] });
+    await service.autoUpdate();
+    const merge = "a".repeat(40);
+    host.pushedCommits.set(3000, [{ sha: merge, author: "albernhagen", verified: true }]);
+    fakeCleanMerges(host).add(merge);
+    host.branches.set(`${BASELINE_SOURCE.toLowerCase()}#main`, "f".repeat(40));
+    expect(await service.autoUpdate()).toEqual([
+      expect.objectContaining({ repo: TARGET, result: "opened", number: 3001 }),
+    ]);
+    expect(host.closedWithComment.map((c) => c.number)).toEqual([3000]);
   });
 
   it("GivenClosingTheStalePrFails_WhenTheSourceMovesAgain_ThenTheNewPrStillOpens", async () => {

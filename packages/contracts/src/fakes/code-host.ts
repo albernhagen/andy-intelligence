@@ -462,6 +462,9 @@ export class InMemoryCodeHost implements CodeHost {
   readonly closedWithComment: { fullName: string; number: number; comment: string }[] = [];
   failClose: Error | null = null;
 
+  appOnlyHead = (f: string, n: number) =>
+    prClose.fakeAppOnlyHead(this, InMemoryCodeHost.APP_LOGIN, f, n);
+
   closeProposal = (f: string, n: number, head: string, msg: string) =>
     prClose.closeFakeProposal(this, InMemoryCodeHost.APP_LOGIN, f, n, head, msg);
 

@@ -10,6 +10,7 @@ import {
 } from "@andy/contracts";
 import { PER_PAGE, FULL_SHA, hostLog, TtlCache, type RepoClient } from "./base";
 import { ChecksHost } from "./checks";
+import { isCleanMerge } from "./clean-merge";
 
 /**
  * AI-607 (ADR-0222): GitHub's `mergeable_state` as a conflict fact. `dirty` is a merge conflict;
@@ -25,6 +26,9 @@ export function conflictsOf(state: string | null | undefined): boolean | null {
  * right after main moves isn't missed; each re-read waits `mergeableRetryMs` (ADR-0028, ADR-0191).
  */
 export const MAX_MERGEABLE_READS = 3;
+
+/** AI-1571: merge commits by others `appOnlyHead` checks on one PR at most; more is a refusal. */
+const MAX_UPDATE_MERGES = 5;
 
 /** AI-574: how long a compare of two commits is kept (commits never change). */
 const COMPARE_CACHE_MS = 10 * 60_000;
@@ -401,6 +405,59 @@ export class PullsHost extends ChecksHost {
     return { items, complete: data.length < 100 };
   }
 
+  async appOnlyHead(fullName: string, number: number): Promise<string | null> {
+    const client = await this.repoClient(fullName);
+    if (!client) return null;
+    const res = await this.notFoundAsNull(() =>
+      client.octokit.request("GET /repos/{owner}/{repo}/pulls/{pull_number}/commits", {
+        ...client.repo,
+        pull_number: number,
+        per_page: PER_PAGE,
+      }),
+    );
+    const commits = res?.data ?? [];
+    if (commits.length >= PER_PAGE) return null;
+    // Only the App's own linked login counts: a commit's free-text author name could claim it.
+    const app = `${this.credentials.slug}[bot]`;
+    const others = commits.filter((c) => c.author?.login !== app);
+    if (others.length > MAX_UPDATE_MERGES) return null;
+    const own = new Set(commits.map((c) => c.sha));
+    try {
+      for (const c of others) {
+        const parents = c.parents.map((p) => p.sha);
+        if (!(await this.onlyBringsInDefault(client, fullName, c.sha, parents, own))) return null;
+      }
+    } catch (err) {
+      // Can't tell: it counts as someone's work.
+      hostLog("WARNING", "merge commit not checked", {
+        repo: fullName,
+        pr: number,
+        error: (err instanceof Error ? err.message : String(err)).slice(0, 300),
+      });
+      return null;
+    }
+    return commits.at(-1)?.sha ?? null;
+  }
+
+  /**
+   * AI-1571: whether `merge` is a clean merge of the default branch into the PR whose commits are
+   * `own`, as GitHub's "Update branch" button makes: no one's work, whoever pressed it.
+   */
+  private async onlyBringsInDefault(
+    client: RepoClient,
+    fullName: string,
+    merge: string,
+    parents: string[],
+    own: ReadonlySet<string>,
+  ): Promise<boolean> {
+    const [ours, ...alsoOurs] = parents.filter((p) => own.has(p));
+    const [theirs, ...alsoTheirs] = parents.filter((p) => !own.has(p));
+    if (!ours || !theirs || alsoOurs.length || alsoTheirs.length) return false;
+    const repo = await this.getRepo(fullName);
+    if (!repo || !(await this.headContains(fullName, repo.defaultBranch, theirs))) return false;
+    return isCleanMerge(client, { merge, ours, theirs });
+  }
+
   async closeProposal(
     fullName: string,
     number: number,
@@ -409,6 +466,9 @@ export class PullsHost extends ChecksHost {
   ): Promise<boolean> {
     const client = await this.repoClient(fullName);
     if (!client) return false;
+    // Only the App's own work: a fix someone pushed is never closed or deleted. Checked first, so
+    // the PR is read right before the close, however long this took.
+    if ((await this.appOnlyHead(fullName, number)) !== expectedHeadSha) return false;
     const pr = await this.notFoundAsNull(() =>
       client.octokit.request("GET /repos/{owner}/{repo}/pulls/{pull_number}", {
         ...client.repo,
@@ -419,15 +479,6 @@ export class PullsHost extends ChecksHost {
     if (!pr || pr.data.state !== "open") return false;
     if (pr.data.head.label !== `${client.repo.owner}:${pr.data.head.ref}`) return false;
     if (pr.data.head.sha !== expectedHeadSha) return false;
-    // Only the App's own commits: a fix someone pushed is never closed or deleted.
-    // Only the App's own linked login counts: a commit's free-text author name could claim it.
-    const { data: commits } = await client.octokit.request(
-      "GET /repos/{owner}/{repo}/pulls/{pull_number}/commits",
-      { ...client.repo, pull_number: number, per_page: PER_PAGE },
-    );
-    const app = `${this.credentials.slug}[bot]`;
-    if (commits.length === 0 || commits.length >= PER_PAGE) return false;
-    if (commits.some((c) => c.author?.login !== app)) return false;
     await client.octokit.request("POST /repos/{owner}/{repo}/issues/{issue_number}/comments", {
       ...client.repo,
       issue_number: number,
