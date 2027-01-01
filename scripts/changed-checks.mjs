@@ -429,6 +429,33 @@ function openWithoutWaiting(p) {
 /** Words of a failed step's output tried as paths (ADR-0191: a cap on reads). */
 export const BLOCKED_READ_TRIES = 5000;
 
+/** The line of this script's summary that names the failing test files (AI-1529). */
+export const FAILED_FILES_LINE = "=== failed test files: ";
+/** Failing test files named at most, for the same line. */
+const FAILED_FILES_MAX = 20;
+/** A line a test runner marks as failed, after pnpm's `<package> <script>: ` prefix if any. */
+const FAILED_LINE = /^(?:\S+ \S+: )?\s*(?:FAIL|FAILED|❯|×|✗|✘|✖)\s/;
+/** A failed Go test's own line (`    plan_test.go:12: ...`) and a failed Terraform test file's. */
+const FAILED_PLACE = /^\s*(\S+_test\.go):\d+:|^\s*(\S+\.tftest\.hcl)\.\.\. fail/;
+const TEST_PATH =
+  /(?:^|[\s(|])((?:[\w@.+-]*\/)*(?:[\w@+.-]+\.(?:test|spec)\.[cm]?[jt]sx?|[\w.-]+_test\.(?:go|py)|test_[\w.-]+\.py))(?=$|[\s:,)>])/g;
+
+/**
+ * AI-1529: the test files a check's output marks as failed, each once. The middle of a long output
+ * is cut before the control plane reads it, so the summary names them (`FAILED_FILES_LINE`).
+ */
+export function failedTestFiles(output) {
+  const found = new Set();
+  for (const line of String(output ?? "")
+    .replace(ANSI, "")
+    .split("\n")) {
+    const place = FAILED_PLACE.exec(line);
+    if (place) found.add(place[1] ?? place[2]);
+    else if (FAILED_LINE.test(line)) for (const m of line.matchAll(TEST_PATH)) found.add(m[1]);
+  }
+  return [...found].map((f) => f.replace(/^\.\//, "")).slice(0, FAILED_FILES_MAX);
+}
+
 function report(result) {
   const verdict = result.code === 0 ? "PASS" : "FAIL";
   process.stdout.write(
@@ -500,6 +527,8 @@ export async function main(root, argv) {
   process.stdout.write(`\n=== changed-checks: ${results.length} run, ${failed.length} failed\n`);
   for (const r of results)
     process.stdout.write(`${r.code === 0 ? "PASS" : "FAIL"} ${r.step.label}\n`);
+  const files = failedTestFiles(failed.map((r) => r.output).join("\n"));
+  if (files.length > 0) process.stdout.write(`${FAILED_FILES_LINE}${files.join(", ")}\n`);
   // AI-1418: last, so the executor sees it even when the middle of the output is cut.
   for (const r of failed) {
     const blocked = blockedRead(r.output, root);

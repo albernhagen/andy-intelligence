@@ -33,11 +33,12 @@ import { urgentFirst } from "./urgent";
 import { previewFailureLine, previewFailureOn } from "./preview-gate";
 import { failedCheckOf } from "./code-scanning";
 import { failedRequiredChecks } from "./failed-required-checks";
-import { mainRetryDue, mainRetryOf, mergeFixedMain } from "./main-fixed-checks";
+import { mainRetryDue, mainRetryOf, mergeFixedMain, noteMergedHead } from "./main-fixed-checks";
 import { settleMissing } from "./missing-check-flag";
 import { deferLeftovers, type DeferralLook as Look } from "./review-deferral-filer";
-import { REVIEW_MARKERS, findingsLine, reviewHasFindings } from "./review-comments";
+import { findingsLine, reviewHasFindings } from "./review-comments";
 import type { FailedCheck, ReviewFindings } from "./review-comments";
+import { headReviewsOf, type HeadReviews, type ReviewsFromMain } from "./review-source";
 
 /**
  * Fix runs (AI-443, ADR-0178). When every required CI check of an open agent PR has finished on
@@ -75,6 +76,11 @@ import type { FailedCheck, ReviewFindings } from "./review-comments";
  * AI-1529 (ADR-0765): a fix its failing tests stopped gets main merged into its PR once a later
  * merge to main changes such a test file (`main-fixed-checks.ts`); if the new head's checks still
  * fail, one more fix starts there. The stopped fix then isn't counted in the cap.
+ *
+ * AI-1518 (ADR-0762): on a PR reviewed from the default branch, the failed reviews and their text
+ * come from the control plane's record, never from a check or comment its own workflow can write.
+ * Those reviews can't run again on the same head, so findings a run only answered go to Andy, and
+ * their leftovers never move to follow-up tickets.
  *
  * AI-1226 (ADR-0560): the sweep also looks at a ticket's linked session PR (`linkedSessionPrs`)
  * and starts a fix there once its checks have stayed red on one head for `SESSION_FIX_AFTER_MS`.
@@ -131,6 +137,9 @@ type Host = Pick<
   | "updateBranch"
 >;
 
+/** A failed head and where its reviews are read. */
+type HeadLook = Look & { source: HeadReviews };
+
 export class CiFixRuns {
   /**
    * AI-866: told when a ticket is flagged `fix_cap` with its fresh build still unspent, so
@@ -144,6 +153,8 @@ export class CiFixRuns {
     create: (projectId: string, input: NewTicket) => Promise<Ticket>;
     origin: string | null; // the web app's, for ticket links in the PR comment
   } | null = null;
+  /** AI-1518: the kept reviews of PRs reviewed from the default branch; null: no PR is. */
+  reviewsFromMain: ReviewsFromMain | null = null;
   private readonly lastSweep = new Map<string, number>();
   private readonly sweepCursor = new Map<string, number>();
   /** AI-1226: per project, where the next sweep's session PR reads start (key order). */
@@ -412,7 +423,7 @@ export class CiFixRuns {
       headSha: pr.headSha,
       refusal: state.scanRefusal,
     });
-    const { settled, failed, reviewFailed } = looked;
+    const { settled, failed } = looked;
     // AI-994: a fix task can't make an unrun check report; Andy is told once per head.
     if (!quiet && run) {
       await settleMissing(this.tracker, ticket, pr, looked.missing, {
@@ -421,13 +432,18 @@ export class CiFixRuns {
       });
     }
     if (!settled) return null;
+    const head = { projectId: project.id, repo, pr };
+    const source = await headReviewsOf(host, this.reviewsFromMain, head, looked.reviewFailed);
+    if (!source) return null;
+    const reviewFailed = source.failed;
     const now = this.now();
     const ticketRuns = await this.runStore.listForTicket(project.id, ticket.id);
     const preview = previewFailureOn(ticketRuns, ticket.id, pr.headSha); // AI-881: as CI
+    const allFixes = fixRunsOf(ticketRuns, run?.id ?? null, run ? null : pr.url);
+    const fixes = await noteMergedHead(this.runStore, allFixes, pr.headSha);
     if (failed.length === 0 && reviewFailed.length === 0 && !preview) return clear();
     // AI-1226: a session's thread gets the first SESSION_FIX_AFTER_MS of a red head to itself.
     if (!run && !redSince([...failed, ...reviewFailed], now)) return null;
-    const fixes = fixRunsOf(ticketRuns, run?.id ?? null, run ? null : pr.url);
     // One fix run per head: a head already tried is Andy's (its run's report flagged the ticket),
     // except one whose run only answered review findings (AI-831): its reviews run again first.
     const onHead = fixes.find((f) => f.fixRun?.headSha === pr.headSha);
@@ -455,7 +471,7 @@ export class CiFixRuns {
     if (onHead && !retry) {
       if (!run) return null;
       if (onHead.fixRun?.outcome === "answered" && reviewFailed.length > 0) {
-        await this.afterAnswers(repo, pr, run, ticket, state, onHead, reviewFailed);
+        await this.afterAnswers({ repo, pr, run, ticket, reviewFailed, source }, state, onHead);
         return null;
       }
       // Answered, and the reviews pass now (or Andy accepted them): nothing to re-run.
@@ -464,10 +480,10 @@ export class CiFixRuns {
       }
       return clear();
     }
-    // Review findings a run can act on: this head's failed verdict, read from the PR.
+    // Review findings a run can act on: this head's failed verdict.
     const reviews: ReviewFindings[] = [];
     for (const check of reviewFailed) {
-      const comment = await this.readReview(repo, pr.number, check.name);
+      const comment = await this.readReview(source, check.name);
       if (comment && reviewHasFindings(comment, pr.headSha)) {
         reviews.push({ name: check.name, comment });
       }
@@ -488,7 +504,7 @@ export class CiFixRuns {
       }
       // AI-982: review findings alone may become follow-up tickets instead of a stop for Andy.
       const deferred =
-        reviewOnly && run ? await this.defer({ repo, pr, run, ticket, reviewFailed }) : "";
+        reviewOnly && run ? await this.defer({ repo, pr, run, ticket, reviewFailed, source }) : "";
       if (deferred === true) return null;
       const findings = previewFailureLine(preview) + findingsLine(reviews) + deferred;
       await this.flagCap(run, ticket, state, pr, {
@@ -604,15 +620,8 @@ export class CiFixRuns {
    * review checks once so they read the answers. A review that finished after the answers and
    * still fails goes to Andy with its open findings, once per head.
    */
-  private async afterAnswers(
-    repo: string,
-    pr: PullRequest,
-    run: Run,
-    ticket: Ticket,
-    state: PrFixState,
-    answered: Run,
-    reviewFailed: readonly HeadCheck[],
-  ): Promise<void> {
+  private async afterAnswers(look: HeadLook, state: PrFixState, answered: Run): Promise<void> {
+    const { repo, pr, run, ticket, reviewFailed } = look;
     if (state.capFlaggedHeadSha === pr.headSha) return;
     const answeredAt = Date.parse(answered.endedAt ?? "");
     const fresh = reviewFailed.filter((c) => Date.parse(c.completedAt ?? "") > answeredAt);
@@ -635,17 +644,17 @@ export class CiFixRuns {
     }
     // Every failed review must have run after the answers; an older verdict waits for its re-run.
     if (!refused && fresh.length < reviewFailed.length) return;
-    await this.flagAnswered({ repo, pr, run, ticket, reviewFailed }, refused);
+    await this.flagAnswered(look, refused);
   }
 
   /** The answered head's reviews still fail: deferred (AI-982) or Andy's, once per head. */
-  private async flagAnswered(look: Look, refused: boolean): Promise<void> {
-    const { repo, pr, run, ticket, reviewFailed } = look;
+  private async flagAnswered(look: HeadLook, refused: boolean): Promise<void> {
+    const { pr, run, ticket, reviewFailed, source } = look;
     const deferred = refused ? "" : await this.defer(look, true);
     if (deferred === true) return;
     const reviews: ReviewFindings[] = [];
     for (const check of reviewFailed) {
-      const comment = await this.readReview(repo, pr.number, check.name);
+      const comment = await this.readReview(source, check.name);
       if (comment) reviews.push({ name: check.name, comment });
     }
     await this.setState(run, { wantedHeadSha: null, waiting: null, capFlaggedHeadSha: pr.headSha });
@@ -663,11 +672,12 @@ export class CiFixRuns {
 
   /**
    * AI-982: `deferLeftovers` once the review fix tasks are spent (`answered`: count them first).
-   * True when moved or under way; else why not, for Andy's note ("" when off).
+   * True when moved or under way; else why not, for Andy's note ("" when off, and for a review
+   * from the default branch: no label passes it).
    */
-  private async defer(look: Look, answered = false): Promise<true | string> {
-    const { repo, pr, run, ticket } = look;
-    if (!this.deferrals || !this.host) return "";
+  private async defer({ source, ...look }: HeadLook, answered = false): Promise<true | string> {
+    const { run, ticket } = look;
+    if (!this.deferrals || !this.host || source.fromMain) return "";
     if (answered) {
       const fixes = fixRunsOf(
         await this.runStore.listForTicket(ticket.projectId, ticket.id),
@@ -682,22 +692,18 @@ export class CiFixRuns {
       tracker: this.tracker,
       now: this.now,
       state: run.prFix ?? PR_FIX_EMPTY,
-      readReview: (check) => this.readReview(repo, pr.number, check),
+      readReview: (check) => this.readReview(source, check),
       stored: async () => (await this.runStore.get(run.id))?.prFix ?? null,
       setState: (patch) => this.setState(run, patch),
     });
   }
 
-  /** The review's comment on the PR, or null when it can't be read (logged). */
-  private async readReview(repo: string, number: number, check: string): Promise<string | null> {
-    const marker = REVIEW_MARKERS[check];
-    if (!marker || !this.host) return null;
-    return this.host
-      .reviewComment(repo, number, marker, FIX_LIMITS.reviewChars)
-      .catch((err: unknown) => {
-        log("WARNING", "review comment not read", { check, error: String(err) });
-        return null;
-      });
+  /** The review's text, or null when it can't be read (logged). */
+  private async readReview(source: HeadReviews, check: string): Promise<string | null> {
+    return source.read(check, FIX_LIMITS.reviewChars).catch((err: unknown) => {
+      log("WARNING", "review comment not read", { check, error: String(err) });
+      return null;
+    });
   }
 
   /** The build run that owns this PR and its ticket, or null (human PRs, forks, look-alikes). */

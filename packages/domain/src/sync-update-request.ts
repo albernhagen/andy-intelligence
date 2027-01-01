@@ -11,7 +11,8 @@ import {
 } from "@andy/contracts";
 import { latestMergedPr } from "./conflict-source";
 import { isInFlight } from "./dispatch-caps";
-import { spendMainRetry, stoppedFixOf } from "./main-fixed-checks";
+import { mainRetryOf, spendMainRetry, stoppedFixOf } from "./main-fixed-checks";
+import { fixRunsOf } from "./fix-cap-note";
 import { requireCan } from "./permissions";
 import { repoOfPullRequestUrl } from "./pull-request-sweep";
 import type { RunService } from "./runs";
@@ -33,7 +34,7 @@ export interface UpdateRequestDeps {
   >;
   runStore: Pick<RunStore, "listForTicket" | "update">;
   runs: Pick<RunService, "startSync">;
-  host: Pick<CodeHost, "getPullRequest" | "listCommitsBetween"> | null;
+  host: Pick<CodeHost, "getPullRequest" | "headContains" | "listCommitsBetween"> | null;
   now: () => Date;
   flags: Pick<SyncFlags, "clear">;
   /** The build run's PR when it is still open and ours (`SyncRuns.openPr`). */
@@ -94,6 +95,7 @@ export async function requestUpdateFromMain(
     throw new DomainError("not_acceptable", `${ticket.key} has no open PR to update from main`);
   }
   const { pr, buildRunId } = found;
+  await refuseIfUpToDate(d.host, repo, pr, flag);
   const today = buildRunId
     ? syncsInLastDay(ticketRuns, buildRunId, now)
     : syncsOfPrInLastDay(ticketRuns, pr.url, now);
@@ -124,7 +126,8 @@ export async function requestUpdateFromMain(
   // The task is running: a tracker error here must not report a failed start. The tick's later
   // push or reset path clears a stale flag.
   try {
-    await settleFlag(d, ticket, pr.number, flag);
+    const fixes = fixRunsOf(ticketRuns, buildRunId, buildRunId ? null : pr.url);
+    await settleFlag(d, ticket, pr, flag, fixes);
   } catch (err) {
     console.log(
       JSON.stringify({
@@ -139,18 +142,38 @@ export async function requestUpdateFromMain(
   return started;
 }
 
-/** The started task replaces the flag; a stopped fix it retries is marked so (`mainRetryAt`). */
+/** A stopped fix's PR that already has main: nothing would merge, and its flag would clear. */
+async function refuseIfUpToDate(
+  host: Pick<CodeHost, "headContains">,
+  repo: string,
+  pr: PullRequest,
+  flag: UpdateFlag,
+): Promise<void> {
+  if (flag.cause !== "fix_stopped") return;
+  if ((await host.headContains(repo, pr.headSha, pr.baseRef)) !== true) return;
+  throw new DomainError(
+    "not_acceptable",
+    `PR #${pr.number} already has the latest ${pr.baseRef}, so an update would change nothing; the failing tests are still to be fixed`,
+  );
+}
+
+/**
+ * The started task replaces the flag. A stopped fix it retries is marked so (`mainRetryAt`) only
+ * when it may have that retry (`mainRetryOf`); else it still counts against the PR's fix tasks.
+ */
 async function settleFlag(
   d: UpdateRequestDeps,
   ticket: Ticket,
-  number: number,
+  { number, headSha }: Pick<PullRequest, "number" | "headSha">,
   flag: UpdateFlag,
+  fixes: readonly Run[],
 ): Promise<void> {
   if (flag.cause === "sync_cap") {
     await d.flags.clear(ticket, number, true);
     return;
   }
-  if (flag.cause === "fix_stopped") await spendMainRetry(d.runStore, flag.fix, d.now());
+  if (flag.cause === "fix_stopped" && mainRetryOf(fixes, headSha)?.id === flag.fix.id)
+    await spendMainRetry(d.runStore, flag.fix, d.now());
   const said = `An update from main for PR #${number} was started by hand, so its flag is cleared. If it stops too, the ticket comes back here.`;
   await dropFlag(d.tracker, ticket, d.now(), said);
 }

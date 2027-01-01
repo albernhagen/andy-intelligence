@@ -426,6 +426,28 @@ describe("PullRequestMerger: a packages PR (AI-1435, ADR-0706)", () => {
     expect(t.host.merges).toEqual([]);
   });
 
+  it.each([
+    ["looked it up", { passed: true, text: "kept" }, true],
+    ["failed", { passed: false, text: "kept" }, false],
+    ["isn't there yet", { passed: false, text: null }, false],
+  ])(
+    "GivenAPrReviewedFromMainWhoseReview %s_WhenOffered_ThenItsCommentNeverCounts",
+    async (_, kept, ok) => {
+      // AI-1518 (ADR-0762): the comment by the review bot is the PR's own workflow's.
+      const t = await packagesPr("all-clean", ["scans"]);
+      const real = t.host.prComments.get(7)![0]!.body;
+      const read = vi.spyOn(t.host, "reviewComment");
+      t.merger.workflowChecks = {
+        parseYaml: () => null,
+        reviewed: async () => false,
+        securityReview: async () => ({ ...kept, text: kept.text && real }),
+      };
+      await t.offer();
+      expect(t.host.merges).toHaveLength(ok ? 1 : 0);
+      expect(read).not.toHaveBeenCalled();
+    },
+  );
+
   it.each(["all-clean", "low-risk"] as const)(
     "GivenDependencyAndSecurityReviewPassed_WhenOfferedUnder %s_ThenItMerges",
     async (mode) => {

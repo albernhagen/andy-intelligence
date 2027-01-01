@@ -623,16 +623,18 @@ export class PullRequestGate {
       this.host.listHeadChecks(repo, pr.headSha),
       this.runs.listActive(run.projectId),
     ]);
-    const head = { repo, pr, files: files.items, required, checks: checks.items };
+    // AI-1518 (ADR-0762): a PR reviewed from the default branch is judged by the kept review.
+    const reviewed = { projectId: project.id, repo, pr, files };
+    const securityFromMain = async () =>
+      (await this.workflowChecks?.securityReview(reviewed)) ?? null;
+    const own = { repo, pr, files: files.items };
+    const head = { ...own, required, checks: checks.items, securityFromMain };
     // AI-1434 (ADR-0745): off Autopilot every workflow change holds, so nothing is read.
     const workflows = project.autopilot
       ? await judgeWorkflows(this.host, this.workflowChecks, { ...head, projectId: project.id })
       : undefined;
     // AI-1506 (ADR-0748): in every mode, since these files hold no PR the review cleared.
-    const access = await judgeAccess(this.host, this.workflowChecks?.securityReview ?? null, {
-      ...head,
-      projectId: project.id,
-    });
+    const access = await judgeAccess(this.host, securityFromMain, own);
     const decision = decideGate({
       workflows,
       access,

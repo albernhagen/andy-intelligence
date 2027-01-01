@@ -2,6 +2,7 @@ import type { ChangedFile, CodeHost, PullRequest } from "@andy/contracts";
 import { globToRegExp } from "./gate-glob";
 import { ACCESS_PATHS } from "./merge-paths";
 import { REVIEW_MARKERS } from "./review-comments";
+import type { KeptReview } from "./review-source";
 import { runGateProtected } from "./run-gate";
 
 /**
@@ -76,36 +77,31 @@ export function reviewedAccess(
 }
 
 /**
- * The security review started from the default branch, from the control plane's own record
- * (`ReviewDispatches.reviewOn`); null when this commit has none.
+ * The control plane's own record of the head's security review; null when the PR's own workflows
+ * review it (`securityFromMain`).
  */
-export type SecurityReviewFromMain = (
-  projectId: string,
-  repo: string,
-  pr: Pick<PullRequest, "number" | "headSha">,
-) => Promise<string | null>;
+export type SecurityFromMain = () => Promise<KeptReview | null>;
 
 /** Judges the PR's access files. Reads nothing when it changes none. */
 export async function judgeAccess(
   host: Pick<CodeHost, "reviewComment">,
-  fromMain: SecurityReviewFromMain | null,
+  fromMain: SecurityFromMain | null,
   head: {
-    projectId: string;
     repo: string;
     pr: Pick<PullRequest, "number" | "headSha">;
     files: readonly ChangedFile[];
   },
 ): Promise<AccessVerdict> {
-  const { projectId, repo, pr, files } = head;
+  const { repo, pr, files } = head;
   if (accessFiles(files).length === 0) return CLEARED;
   let review: string | null;
   try {
     // A PR that changes the review code or a workflow could write its own comment: only the
-    // record of the review started from the default branch counts for it (ADR-0715).
-    review =
-      runGateProtected(pathsOf(files)).length > 0
-        ? ((await fromMain?.(projectId, repo, pr)) ?? null)
-        : await host.reviewComment(repo, pr.number, SECURITY_MARKER, COMMENT_MAX);
+    // record of the review started from the default branch counts for it (ADR-0715, ADR-0762).
+    const kept = (await fromMain?.()) ?? null;
+    if (kept) review = kept.text;
+    else if (runGateProtected(pathsOf(files)).length > 0) review = null;
+    else review = await host.reviewComment(repo, pr.number, SECURITY_MARKER, COMMENT_MAX);
   } catch {
     review = null;
   }

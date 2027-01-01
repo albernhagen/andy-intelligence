@@ -168,6 +168,8 @@ export const FixRunRecord = z.object({
    * this run. The run then uses none of the PR's fix runs, and the next fix run is its one retry.
    */
   mainRetryAt: Timestamp.nullable().optional(),
+  /** AI-1529: the head that merge made, once its checks finished; no fix there gets that retry. */
+  mainRetryHeadSha: Sha.nullable().optional(),
 });
 export type FixRunRecord = z.infer<typeof FixRunRecord>;
 

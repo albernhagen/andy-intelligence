@@ -28,6 +28,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { FAILED_FILES_LINE, failedTestFiles } from "./changed-checks.mjs";
 import { PROBLEM_FILE, readMessages } from "./executor-report.mjs";
 
 /** Content blocks of the SDK messages with the given role (`assistant` or `user`). */
@@ -73,7 +74,7 @@ export function checkRunProblem(messages, command) {
     const blocked = sandboxBlocked(text);
     if (blocked) return `the sandbox blocked a file the checks read (${blocked}): ${detail}`;
     if (/^=== (changed-checks:|FAIL )/m.test(text) && !SANDBOX_READ_DENIED.test(text))
-      return `the checks didn't all pass: ${detail}`;
+      return `the checks didn't all pass: ${withFailedFiles(text, result.content)}`;
     return detail
       ? `the Bash call failed in the sandbox: ${detail}`
       : "the Bash call failed in the sandbox";
@@ -149,9 +150,43 @@ function toolText(content) {
  * a sandbox error comes first but a failing check, and the `=== changed-checks` summary that
  * names it, come last.
  */
-function errorText(content) {
+function errorText(content, max = 400) {
   const line = toolText(content).replace(/\s+/g, " ").trim();
-  return line.length > 400 ? `${line.slice(0, 100)} … ${line.slice(-297)}` : line;
+  return line.length > max ? `${line.slice(0, 100)} … ${line.slice(103 - max)}` : line;
+}
+
+/** Characters of the failed checks' detail: the workflow keeps 600 of the whole problem. */
+const DETAIL_MAX = 560;
+/** Characters of it the failing test files may take. */
+const FAILED_FILES_CHARS = 300;
+
+/**
+ * AI-1529: the failed checks' output shortened, after the test files it names as failed. The
+ * control plane matches those with what main changes later (ADR-0765), and shortening cuts them.
+ * They come from the changed-checks summary, or from the output when a project has its own checks.
+ */
+function withFailedFiles(text, content) {
+  const at = text.lastIndexOf(`\n${FAILED_FILES_LINE}`);
+  const named =
+    at < 0
+      ? failedTestFiles(text)
+      : text
+          .slice(at + 1 + FAILED_FILES_LINE.length)
+          .split("\n", 1)[0]
+          .split(", ");
+  let files = "";
+  for (const file of named) {
+    const next = files ? `${files}, ${file}` : file;
+    if (next.length <= FAILED_FILES_CHARS) files = next;
+  }
+  if (!files) return errorText(content);
+  const lead = `failed test files: ${files}. Output: `;
+  // The summary's own list would take the end of the output, where the failing check is named.
+  const output = text
+    .split("\n")
+    .filter((line) => !line.startsWith(FAILED_FILES_LINE))
+    .join("\n");
+  return lead + errorText(output, Math.min(400, DETAIL_MAX - lead.length));
 }
 
 /** Variables that must not reach a sandboxed command (the profile's credential denies). */

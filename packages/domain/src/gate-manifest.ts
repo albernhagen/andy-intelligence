@@ -1,4 +1,5 @@
 import type { ChangedFile, CodeHost, HeadCheck, PullRequest, RequiredCheck } from "@andy/contracts";
+import type { SecurityFromMain } from "./gate-access";
 import { REVIEW_MARKERS } from "./review-comments";
 
 /**
@@ -8,7 +9,8 @@ import { REVIEW_MARKERS } from "./review-comments";
  * changed value is a registry version (or `workspace:`) and every package the file gains was
  * checked: dependency review passed on this head, and this head's security review looked the
  * package up (AI-1440). That review names what it looked up in its PR comment, so a review from a
- * managed repo's older platform files, which looks nothing up, never counts.
+ * managed repo's older platform files, which looks nothing up, never counts. For a PR reviewed from
+ * the default branch the control plane's own copy is read instead (AI-1518).
  *
  * Fail closed: anything unread, or not in the expected shape, holds the PR.
  */
@@ -180,25 +182,37 @@ export interface HeadToJudge {
   files: readonly ChangedFile[];
   required: RequiredCheck[];
   checks: readonly HeadCheck[];
+  /** AI-1518: the kept security review of a PR reviewed from the default branch; absent: none is. */
+  securityFromMain?: SecurityFromMain | undefined;
+}
+
+/** This head's passed security review: the kept one, else its workflow's comment; null: none. */
+async function passedReview(
+  host: Pick<CodeHost, "reviewComment">,
+  { repo, pr, required, checks, securityFromMain }: HeadToJudge,
+): Promise<string | null> {
+  const kept = await securityFromMain?.();
+  if (kept) return kept.passed ? kept.text : null;
+  return succeeded("security-review", required, checks)
+    ? host.reviewComment(repo, pr.number, SECURITY_MARKER, COMMENT_MAX)
+    : null;
 }
 
 /**
  * Why the packages a PR gains weren't all checked on this head; null when they were. `looked` reads
- * which ones the security review's comment says it looked up.
+ * which ones the security review says it looked up.
  */
 export async function uncheckedWhy(
   host: Pick<CodeHost, "reviewComment">,
-  { repo, pr, required, checks }: HeadToJudge,
+  head: HeadToJudge,
   added: string[],
   looked: (comment: string, headSha: string) => ReadonlySet<string> | null = reviewedPackages,
 ): Promise<string | null> {
-  if (!succeeded(DEPENDENCY_REVIEW_CHECK, required, checks)) {
+  if (!succeeded(DEPENDENCY_REVIEW_CHECK, head.required, head.checks)) {
     return `it adds ${listed(added)}, and dependency review hasn't passed on this commit`;
   }
-  const comment = succeeded("security-review", required, checks)
-    ? await host.reviewComment(repo, pr.number, SECURITY_MARKER, COMMENT_MAX)
-    : null;
-  const seen = comment === null ? null : looked(comment, pr.headSha);
+  const review = await passedReview(host, head);
+  const seen = review === null ? null : looked(review, head.pr.headSha);
   const missing = added.filter((name) => !seen?.has(name));
   return missing.length > 0
     ? `it adds ${listed(missing)}, which this commit's security review didn't look up`

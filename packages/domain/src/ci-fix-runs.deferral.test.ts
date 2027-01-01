@@ -1,6 +1,7 @@
 import {
   InMemoryCodeHost,
   InMemoryQuotaStore,
+  InMemoryReviewDispatchLedger,
   InMemoryRunStore,
   InMemoryWorkTracker,
   MAX_REVIEW_FIX_RUNS_PER_PR,
@@ -12,6 +13,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CiFixRuns } from "./ci-fix-runs";
 import { DEFERRAL_WAIT_MS } from "./review-deferral-filer";
 import { DEFERRED_FINDING_PREFIX } from "./review-deferrals";
+import { ReviewDispatches } from "./review-dispatch";
 import { RunService, type RunResult } from "./runs";
 import { WorkflowExecutor, buildOutput } from "./test-executor";
 
@@ -244,6 +246,50 @@ describe("CiFixRuns review deferral", () => {
     const notes = (await comments(pr.ticket.id)).filter((c) => c.includes("didn't run again"));
     expect(notes).toHaveLength(1);
     expect(host.deferredPrs).toEqual([40]);
+  });
+
+  it("GivenAPrReviewedFromMain_WhenItsReviewFails_ThenAFixGetsTheKeptFindingsAndAnswersGoToAndy", async () => {
+    // AI-1518 (ADR-0762): the review bot's comment is the PR's own workflow's.
+    const pr = await agentPr(40, sha("a"));
+    const ledger = new InMemoryReviewDispatchLedger();
+    const main = new ReviewDispatches({ ledger, codeHost: host, now: clock });
+    fixer.reviewsFromMain = main;
+    host.pullRequests.get(40)!.files.items = [
+      { path: ".github/workflows/ci.yml", previousPath: null },
+    ];
+    head(40, sha("a"), [...green, check("adversarial-review", "failure", 9)]);
+    reviews(40, verdict(sha("a"), ["blocker"]));
+    await completed(40, sha("a")); // no review of it yet
+    await main.pullRequestUpdated({ id: projectId }, REPO.fullName, 40);
+    await completed(40, sha("a")); // still running
+    expect(await fixRunsOf(pr.ticket.id)).toEqual([]);
+
+    const record = (await ledger.get(projectId))!.dispatches[0]!;
+    await main.report(projectId, REPO.fullName, record.id, record.runId!, {
+      headSha: sha("a"),
+      results: [
+        { role: "security", verdict: "passed", body: security() },
+        { role: "adversarial", verdict: "failed", body: verdict(sha("a"), ["should-fix"]) },
+      ],
+    });
+    await completed(40, sha("a"));
+    const [run] = await fixRunsOf(pr.ticket.id);
+    expect(run!.fixRun).toMatchObject({ checks: ["adversarial-review"], headSha: sha("a") });
+    const { prompt } = await runs.context(run!.id, run!.executor!);
+    expect(prompt).toContain("| should-fix |");
+    expect(prompt).not.toContain("| blocker |");
+
+    // That review can't run again on this commit, and its leftovers don't become tickets.
+    const replies = [
+      { finding: "Finding 0", answer: "not_a_problem" as const, evidence: "a.ts line 9" },
+    ];
+    const { output } = fixed("", "");
+    await reportFix(run!, { output: { ...output, outcome: "answered", replies } });
+    await fixer.next(projectId);
+    expect(host.reruns).toEqual([]);
+    expect(created).toEqual([]);
+    expect(await flagged(pr.ticket.id)).toBe(true);
+    expect((await comments(pr.ticket.id)).at(-1)).toContain("Open findings: Finding 0.");
   });
 
   it("GivenTheLabelledRunStillFailed_WhenSeen_ThenAndyIsToldWithTheTickets", async () => {

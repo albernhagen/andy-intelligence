@@ -370,12 +370,57 @@ describe("a stopped fix or update from main, after main changes the test that st
 
     it("GivenATicketFlaggedByTheStoppedFix_WhenAndyStartsAnUpdate_ThenItRunsAndTheFixIsntCounted", async () => {
       const fix = await stop();
+      host.behindDefault.add(sha("a"));
 
       const started = await sync.requestStart(projectId, ticketId, "andy");
 
       expect(started).toMatchObject({ step: "sync", syncRun: { headSha: sha("a") } });
       expect((await ticket()).needsAttention).toBe(false);
       expect((await store.get(fix.id))!.fixRun?.mainRetryAt).toBeTruthy();
+    });
+
+    it("GivenThePrAlreadyHasMain_WhenAndyStartsAnUpdate_ThenItIsRefusedAndTheFlagStays", async () => {
+      const fix = await stop();
+      await expect(sync.requestStart(projectId, ticketId, "andy")).rejects.toThrow(
+        /already has the latest main/,
+      );
+      expect(await runsOf("sync")).toHaveLength(0);
+      expect((await ticket()).needsAttention).toBe(true);
+      expect((await store.get(fix.id))!.fixRun?.mainRetryAt ?? null).toBeNull();
+    });
+
+    it("GivenTheRetryItselfStopped_WhenAndyStartsAnUpdate_ThenItRunsButTheFixStillCounts", async () => {
+      await stop();
+      mainChanged(BROKEN_TEST);
+      await fixer.mainMoved(projectId);
+      mergedHead(sha("b"));
+      await checksDone();
+      const [retry] = await runsOf("fix");
+      await report(retry!, stoppedFix());
+      host.behindDefault.add(sha("b"));
+
+      await sync.requestStart(projectId, ticketId, "andy");
+
+      expect(await runsOf("sync")).toHaveLength(1);
+      expect((await store.get(retry!.id))!.fixRun?.mainRetryAt ?? null).toBeNull();
+    });
+
+    it("GivenTheMergedHeadPassed_WhenALaterHeadsFixStopsOnMainsTests_ThenItGetsItsOwnRetry", async () => {
+      await stop();
+      mainChanged(BROKEN_TEST);
+      await fixer.mainMoved(projectId);
+      mergedHead(sha("b"));
+      pr().checks = { items: [ci("success")], complete: true };
+      await checksDone();
+      expect(await runsOf("fix")).toHaveLength(1);
+
+      mergedHead(sha("c"));
+      await checksDone();
+      const [later] = await runsOf("fix");
+      expect(later!.fixRun?.headSha).toBe(sha("c"));
+      await report(later!, stoppedFix());
+      await fixer.mainMoved(projectId);
+      expect(host.branchUpdates.map((u) => u.sha)).toEqual([sha("a"), sha("c")]);
     });
 
     it("GivenATicketFlaggedByAFixThatGaveUp_WhenAndyStartsAnUpdate_ThenItIsRefused", async () => {

@@ -31,8 +31,11 @@ const TEST_NAME = /(^|[._-])(tf)?(tests?|specs?)[._-]/i;
 const TEST_CLASS = /[a-z0-9](Tests?|Spec)\.[a-z]+$/;
 const TEST_FOLDER = /(^|\/)(tests?|__tests__|specs?)\//;
 const EXTENSION = /[^/]\.[a-z][a-z0-9]{0,9}$/i;
-/** What test runners print before a file that passed. */
-const PASSED = new Set(["✓", "✔", "√", "PASS", "ok"]);
+/** What test runners print before a file that passed or was skipped, and before one that failed. */
+const PASSED = new Set(["✓", "✔", "√", "↓", "PASS", "ok"]);
+const FAILED = new Set(["FAIL", "FAILED", "failed", "not", "❯", "×", "✗", "✘", "✖"]);
+/** ANSI colour codes, which runners wrap those marks in. */
+const ANSI = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "g");
 
 function isTestFile(path: string): boolean {
   if (!EXTENSION.test(path) || path.startsWith("//") || path.includes("node_modules/"))
@@ -41,17 +44,20 @@ function isTestFile(path: string): boolean {
   return TEST_NAME.test(name) || TEST_CLASS.test(name) || TEST_FOLDER.test(path);
 }
 
-/** The test files `texts` (reasons, check output) name, but for those marked passed; capped. */
+/**
+ * The test files `texts` (reasons, check output) name, capped. Those after a passed or skipped mark
+ * are left out, up to a failed mark or the line's end: a task's reason has the lines joined, and
+ * Vitest prints the project between the mark and the file.
+ */
 export function testFilesIn(texts: readonly (string | null)[]): string[] {
   const found = new Set<string>();
-  for (const text of texts) {
-    let before = "";
-    for (const word of (text ?? "").split(/[\s"'`()<>[\]{},;:|=*]+/)) {
+  for (const line of texts.flatMap((text) => (text ?? "").replace(ANSI, "").split("\n"))) {
+    let passed = false;
+    for (const word of line.split(/[\s"'`()<>[\]{},;:|=*]+/)) {
+      if (PASSED.has(word)) passed = true;
+      else if (FAILED.has(word)) passed = false;
       const path = word.replace(/^(\.\/)+/, "").replace(/\.+$/, "");
-      if (!PASSED.has(before) && path.length <= SYNC_LIMITS.path && isTestFile(path)) {
-        found.add(path);
-      }
-      before = word;
+      if (!passed && path.length <= SYNC_LIMITS.path && isTestFile(path)) found.add(path);
     }
   }
   return [...found].slice(0, SYNC_LIMITS.failedFiles);
@@ -127,19 +133,42 @@ export function isTestStop(fix: Run): boolean {
 /**
  * The stopped fix task on `headSha` that may get its one retry with main merged in (`fixes`: the
  * PR's, newest first): the only fix task on that head, and not itself such a retry, whose head is
- * the merge. A fix after a stopped update from main is left to that update's own retry.
+ * the merge (`mainRetryHeadSha`; until that is known, any head counts as it). A fix after a stopped
+ * update from main is left to that update's own retry.
  */
 export function mainRetryOf(fixes: readonly Run[], headSha: string): Run | null {
   const onHead = fixes.filter((f) => f.fixRun?.headSha === headSha);
   const [newest, previous] = fixes;
   if (!newest || onHead.length !== 1 || onHead[0] !== newest || !isTestStop(newest)) return null;
   if (newest.fixRun?.afterSync || newest.fixRun?.mainRetryAt) return null;
-  return previous?.fixRun?.mainRetryAt ? null : newest;
+  const before = previous?.fixRun;
+  return before?.mainRetryAt && (before.mainRetryHeadSha ?? headSha) === headSha ? null : newest;
+}
+
+/**
+ * Records `headSha`, whose checks have finished, as the head made by merging main in for the PR's
+ * newest fix task, when that isn't known yet: GitHub makes the merge after it answers. A fix on a
+ * later head may then get a retry of its own. Returns `fixes` with the record in it.
+ */
+export async function noteMergedHead(
+  runStore: Pick<RunStore, "update">,
+  fixes: readonly Run[],
+  headSha: string,
+): Promise<readonly Run[]> {
+  const [newest, ...older] = fixes;
+  const record = newest?.fixRun;
+  if (!newest || !record?.mainRetryAt || record.mainRetryHeadSha || record.headSha === headSha) {
+    return fixes;
+  }
+  const fixRun = { ...record, mainRetryHeadSha: headSha };
+  await runStore.update(newest.id, { fixRun }, [newest.status]);
+  return [{ ...newest, fixRun }, ...older];
 }
 
 /**
  * The fix task on the PR's head whose retry is due (`mainRetryOf`), and the test files main changed
- * since it started that its checks failed in and the PR doesn't change. Null when there is none.
+ * since it started that its checks failed in and the PR doesn't change. Null when there is none, or
+ * GitHub didn't list all of the PR's files.
  */
 export async function mainRetryDue(
   host: Host & Pick<CodeHost, "listChangedFiles">,
@@ -151,7 +180,8 @@ export async function mainRetryDue(
   if (!stop?.fixRun) return null;
   const fixed = await fixedOnMain(host, repo, stop.fixRun, pr.baseRef);
   if (fixed.length === 0) return null;
-  const { items } = await host.listChangedFiles(repo, pr.number);
+  const { items, complete } = await host.listChangedFiles(repo, pr.number);
+  if (!complete) return null;
   const own = new Set(items.flatMap((f) => [f.path, f.previousPath ?? f.path]));
   const files = fixed.filter((path) => !own.has(path));
   return files.length > 0 ? { stop, files } : null;

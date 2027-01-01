@@ -21,6 +21,7 @@ import {
   verifyChecks,
   runnerActionsDir,
 } from "./executor-sandbox.mjs";
+import { testFilesIn } from "../packages/domain/src/main-fixed-checks.ts";
 import { platformProblemOf } from "../packages/domain/src/platform-stops.ts";
 
 // The task's reason as the executor's settle step writes it (ADR-0674 reads it).
@@ -155,11 +156,58 @@ describe("failed checks reason (AI-1404)", () => {
       "FAIL pnpm --filter @andy/api test",
     ].join("\n");
     const reason = checkRunProblem([use("Bash", { command: COMMAND }), failedWith(text)], COMMAND);
-    expect(reason).toMatch(/^the checks didn't all pass: Exit code 1 changed-checks: selected/);
+    expect(reason).toMatch(
+      /^the checks didn't all pass: failed test files: src\/parity\.test\.ts\. Output: Exit code 1 changed-checks: selected/,
+    );
     expect(reason).toContain(" … ");
     expect(reason).toContain("FAIL src/parity.test.ts > every route has an entry");
     expect(reason).toMatch(/FAIL pnpm --filter @andy\/api test$/);
-    expect(reason.length).toBeLessThanOrEqual("the checks didn't all pass: ".length + 400);
+    expect(reason.length).toBeLessThanOrEqual(600);
+  });
+
+  const noise = Array.from({ length: 200 }, (_, i) => `AssertionError: expected ${i} to be 0`);
+  it.each([
+    [
+      "the summary names them, the output's middle being cut",
+      [
+        ...noise,
+        "=== changed-checks: 2 run, 1 failed",
+        "FAIL pnpm exec vitest related --run --passWithNoTests (16 files)",
+        "=== failed test files: infra/scripts/plan.test.ts, infra/scripts/apply.test.ts",
+      ],
+      ["infra/scripts/plan.test.ts", "infra/scripts/apply.test.ts"],
+    ],
+    [
+      "the output alone marks them",
+      [
+        "=== FAIL pnpm run test (9s)",
+        " ✓ |@andy/domain| src/ok.test.ts (3 tests)",
+        " FAIL  |@andy/domain| src/plan.test.ts > writes",
+        ...noise,
+      ],
+      ["src/plan.test.ts"],
+    ],
+  ])("GivenLongOutput_%s_WhenChecked_ThenTheControlPlaneReadsThem (AI-1529)", (_, lines, files) => {
+    const text = ["Exit code 1", ...lines].join("\n");
+    const problem = checkRunProblem([use("Bash", { command: COMMAND }), failedWith(text)], COMMAND);
+    expect(problem.length).toBeLessThanOrEqual(600);
+    expect(testFilesIn([problem])).toEqual(files);
+  });
+
+  it("GivenManyFailedFiles_WhenChecked_ThenTheReasonStaysWithinTheWorkflowsCut (AI-1529)", () => {
+    const many = Array.from(
+      { length: 20 },
+      (_, i) => `packages/domain/src/a-long-name-${i}.test.ts`,
+    );
+    const text = [
+      ...noise,
+      "=== changed-checks: 1 run, 1 failed",
+      `=== failed test files: ${many.join(", ")}`,
+    ].join("\n");
+    const problem = checkRunProblem([use("Bash", { command: COMMAND }), failedWith(text)], COMMAND);
+    expect(problem.length).toBeLessThanOrEqual(600);
+    expect(testFilesIn([problem]).length).toBeGreaterThan(5);
+    expect(problem).toContain("=== changed-checks: 1 run, 1 failed");
   });
 
   it("GivenTheChecksRanAndAFileWasUnreadable_WhenChecked_ThenItStaysAPlatformStop (AI-1406)", () => {

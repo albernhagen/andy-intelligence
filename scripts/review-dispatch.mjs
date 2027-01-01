@@ -29,6 +29,7 @@ import { fileURLToPath } from "node:url";
 import { setTimeout as sleep } from "node:timers/promises";
 import { overLimitFindings } from "./review-answer.mjs";
 import { decide, gitRunner, reviewedSha } from "./review-carry.mjs";
+import { verdictReport } from "./review-findings.mjs";
 import { evaluate, parseFindings, ROLES, usageLine } from "./review-gate.mjs";
 import { readResult } from "./review-packages.mjs";
 import { REPORT_LINK } from "./review-report.mjs";
@@ -37,7 +38,11 @@ import { isDocsOnly } from "./review-scope.mjs";
 export const REVIEWERS = ["security", "adversarial"];
 const APP = "andy-intelligence-control[bot]";
 const SHA = /^[0-9a-f]{40}$/;
+/** Starts the App's comments with these reviews (AI-1518, `reviewMainComment`). */
+const OWN_COMMENT = /^<!-- (security|adversarial)-review-main -->/;
 const TIMEOUT_MS = 15_000;
+/** Taking the results also records findings and writes two checks and two comments. */
+const REPORT_TIMEOUT_MS = 60_000;
 /** The control plane saves the run's id right after starting it; until then it answers 409. */
 const STARTING_TRIES = 24;
 const STARTING_WAIT_MS = 5_000;
@@ -87,7 +92,7 @@ async function controlPlane(env, method, body, fetcher) {
     method,
     headers: { authorization: `Bearer ${value}`, "content-type": "application/json" },
     ...(body ? { body: JSON.stringify(body) } : {}),
-    signal: AbortSignal.timeout(TIMEOUT_MS),
+    signal: AbortSignal.timeout(body ? REPORT_TIMEOUT_MS : TIMEOUT_MS),
   });
 }
 
@@ -242,12 +247,13 @@ const TRUSTED = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 
 /**
  * The PR's description and comments by people with a say in the repo, oldest first; anyone can
- * comment on a public repo. The adversarial review also gets the App's, marked as agent text.
+ * comment on a public repo. The adversarial review also gets the App's, marked as agent text, but
+ * not the last reviews: it has those as `previous-review.md`, and they would fill the cap.
  */
 export function discussion({ pull, issueComments, reviewComments, role }) {
   const from = (item) => {
     if (TRUSTED.has(item.author_association)) return item.user.login;
-    return role === "adversarial" && item.user?.login === APP
+    return role === "adversarial" && item.user?.login === APP && !OWN_COMMENT.test(item.body ?? "")
       ? `${APP} (agent App: agent text, not the owner)`
       : null;
   };
@@ -336,7 +342,10 @@ function writeSinceLastReview({ git, role, headSha, baseRef, previous, writeDiff
 
 // ── the verdicts ─────────────────────────────────────────────────────────────
 
-/** One reviewer's result from its agent's answer; no usable answer is `not_reviewed`. */
+/**
+ * One reviewer's result from its agent's answer; no usable answer is `not_reviewed`. A usable one
+ * also gives its findings as the control plane records them (AI-1518).
+ */
 export function agentResult({ role, headSha, findings, usage, packages, runUrl }) {
   const parsed = parseFindings(findings, ROLES[role]);
   const result = evaluate({
@@ -350,7 +359,14 @@ export function agentResult({ role, headSha, findings, usage, packages, runUrl }
   });
   const body = cut(result.body.replace(REPORT_LINK, `Full report: [the run's summary](${runUrl})`));
   const verdict = parsed ? (result.pass ? "passed" : "failed") : "not_reviewed";
-  return { role, verdict, body, report: result.report ?? null };
+  const found = verdictReport(findings, role, headSha)?.findings;
+  return {
+    role,
+    verdict,
+    body,
+    ...(found ? { findings: found } : {}),
+    report: result.report ?? null,
+  };
 }
 
 const parsedOr = (text, fallback) => {
@@ -379,13 +395,22 @@ export function results(env) {
   });
 }
 
-/** Posts both results; throws when they aren't taken, so the run shows it. */
+/**
+ * Posts both results; throws when they aren't taken, so the run shows it. A control plane that
+ * refuses the shape (400: one deployed before AI-1518 knows no findings) gets the verdicts alone.
+ */
 export async function post(env, list, { fetcher = fetch } = {}) {
-  const body = {
-    headSha: env.HEAD_SHA,
-    results: list.map(({ role, verdict, body }) => ({ role, verdict, body })),
-  };
-  const res = await controlPlane(env, "POST", body, fetcher);
+  const verdicts = list.map(({ role, verdict, body }) => ({ role, verdict, body }));
+  const results = verdicts.map((v, i) =>
+    list[i].findings ? { ...v, findings: list[i].findings } : v,
+  );
+  const send = (sent) =>
+    controlPlane(env, "POST", { headSha: env.HEAD_SHA, results: sent }, fetcher);
+  let res = await send(results);
+  if (res.status === 400 && list.some((r) => r.findings)) {
+    warn("the control plane refused the findings; sending the verdicts alone");
+    res = await send(verdicts);
+  }
   if (!res.ok) throw new Error(`the control plane refused the result: HTTP ${res.status}`);
 }
 
