@@ -20,6 +20,7 @@ import { PullRequestMerger } from "../merge";
 import { ReleaseMatcher } from "../merge-baseline";
 import { refusedOverAlerts } from "../merge-deferral";
 import { measureReads } from "../read-meter";
+import { parseWorkflowYaml } from "../workflow-checks";
 import { PLATFORM_PROJECT_ID } from "./types";
 import type { WeeklyContext, runServices } from "./runs";
 
@@ -199,9 +200,11 @@ export function dispatchServices({
     (projectId, ticketId) => runs.activeForTicket(projectId, ticketId),
   );
   // AI-1516: an own-workflow project's merge that started no deploy goes to Done.
-  if (c.host) {
+  // It needs the recorded deploys (AI-1563): without them every ticket waits for the 2-hour check.
+  if (c.host && deps.deployments) {
+    const other = { deployments: deps.deployments, parseYaml: parseWorkflowYaml };
     verifying.checkDeployStartsWith(
-      new DeployStartCheck(deps.tracker, c.host, () => late.service, now),
+      new DeployStartCheck(deps.tracker, c.host, () => late.service, now, other),
     );
   }
   return { dispatchNext, wakeSoon, autopilotPass, verifying };

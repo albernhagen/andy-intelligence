@@ -55,6 +55,12 @@ function runsOnPush(on: unknown, branch: string): boolean {
   return !(tagsOnly && anyBranch) && coversBranch(push, branch);
 }
 
+/** Whether workflow file `text` starts on a push to `branch`. Throws when it isn't YAML. */
+export function startsOnPush(parseYaml: ParseYaml, text: string, branch: string): boolean {
+  const root = parseYaml(text);
+  return isMap(root) && runsOnPush(root.on, branch);
+}
+
 /** A step's action, or a job's reusable workflow, without its owner and version. */
 const actionOf = (step: Data) => (str(step.uses).split("@")[0] ?? "").replace(/^[^/]*\//, "");
 /** A step's script without its comment lines. */
