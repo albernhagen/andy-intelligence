@@ -28,7 +28,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FAILED_FILES_LINE, failedTestFiles } from "./changed-checks.mjs";
+import { FAILED_FILES_LINE, failedTestFiles } from "./executor-failed-files.mjs";
 import { PROBLEM_FILE, readMessages } from "./executor-report.mjs";
 
 /** Content blocks of the SDK messages with the given role (`assistant` or `user`). */
@@ -173,7 +173,9 @@ function withFailedFiles(text, content) {
       : text
           .slice(at + 1 + FAILED_FILES_LINE.length)
           .split("\n", 1)[0]
-          .split(", ");
+          .split(", ")
+          // A PR's own checks can print that line, so only test file names are kept of it.
+          .flatMap((file) => failedTestFiles(`FAIL ${file}`));
   let files = "";
   for (const file of named) {
     const next = files ? `${files}, ${file}` : file;

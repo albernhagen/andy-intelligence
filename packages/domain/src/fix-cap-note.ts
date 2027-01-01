@@ -61,10 +61,20 @@ export function isReviewFix(run: Run): boolean {
   return names.length > 0 && names.every((n) => REVIEW_CHECKS.includes(n));
 }
 
+/** AI-1529: fix tasks of a PR that a retry after main fixed their tests leaves uncounted. */
+export const MAX_UNCOUNTED_MAIN_RETRIES = 2;
+
+/** Whether `fix` is one of those: the PR's oldest in `fixes` (newest first). */
+export function freeMainRetry(fix: Run, fixes: readonly Run[]): boolean {
+  const retried = fixes.filter((f) => f.fixRun?.mainRetryAt);
+  return retried.slice(-MAX_UNCOUNTED_MAIN_RETRIES).some((f) => f.id === fix.id);
+}
+
 /**
  * How many of the PR's fix tasks (`fixes`, newest first) count against its cap, and the cap: CI
  * fixes and review-only fixes have their own. A head's first platform stop did no work on the PR,
- * so it uses none (AI-1394); nor does one retried after main fixed its tests (AI-1529).
+ * so it uses none (AI-1394); nor does one retried after main fixed its tests (AI-1529), for the
+ * PR's first `MAX_UNCOUNTED_MAIN_RETRIES`.
  */
 export function fixCapUse(
   fixes: readonly Run[],
@@ -72,7 +82,8 @@ export function fixCapUse(
 ): { used: number; cap: number } {
   return {
     used: fixes.filter(
-      (f) => !freePlatformStop(f, fixes) && !f.fixRun?.mainRetryAt && isReviewFix(f) === reviewOnly,
+      (f) =>
+        !freePlatformStop(f, fixes) && !freeMainRetry(f, fixes) && isReviewFix(f) === reviewOnly,
     ).length,
     cap: reviewOnly ? MAX_REVIEW_FIX_RUNS_PER_PR : MAX_FIX_RUNS_PER_PR,
   };

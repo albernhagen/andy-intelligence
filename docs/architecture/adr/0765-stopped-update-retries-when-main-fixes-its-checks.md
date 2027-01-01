@@ -20,7 +20,7 @@ On Dec 31 a change to the sandbox (AI-1490) broke 41 tests in two of medi's test
 - **Update from main:** its one retry on that head starts then, not after 24 hours.
 - **Fix task:** the file must also be one the PR doesn't change, by GitHub's full list of its files. GitHub merges main into the PR (`updateBranch`, as the merge queue does) and the PR's checks and reviews run on the new head. If they still fail, a fix task starts there with the fresh findings. If they pass, none is needed. A PR that conflicts is merged by its update from main instead.
 - **Once per head:** the head that merge makes (`fixRun.mainRetryHeadSha`) counts as the same head. A later head has its own retry. A fix that already had another try there (ADR-0708, ADR-0764) gets none; if main fixed the test before that try starts, the try itself runs with main merged in.
-- **Count:** the stopped fix is marked (`fixRun.mainRetryAt`) and uses none of the PR's fix tasks; the retry does. So each uncounted fix is on a head of its own.
+- **Count:** the stopped fix is marked (`fixRun.mainRetryAt`) and uses none of the PR's fix tasks; the retry does. So each uncounted fix is on a head of its own, and a PR gets at most 2.
 - **By hand:** `updateFromMain` and the "Start an update from main" button also work on a `sync_stopped` flag; `updateFromMain` works on the flag of a fix task that failing tests stopped. Both stay within the 10 updates a day, and no automatic retry follows. An update started for a stopped fix is refused when the PR already has main's latest, as nothing would merge. It leaves the fix uncounted only when that fix could still have the automatic retry.
 - Pause, builds off, quota and the caps across projects apply as before.
 

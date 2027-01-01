@@ -8,6 +8,7 @@ import {
   rmSync,
   symlinkSync,
   writeFileSync,
+  readFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -192,6 +193,24 @@ describe("failed checks reason (AI-1404)", () => {
     const problem = checkRunProblem([use("Bash", { command: COMMAND }), failedWith(text)], COMMAND);
     expect(problem.length).toBeLessThanOrEqual(600);
     expect(testFilesIn([problem])).toEqual(files);
+  });
+
+  it("GivenTheSummaryLineHoldsOtherText_WhenChecked_ThenOnlyTestFilesLeadTheReason (AI-1529)", () => {
+    const text =
+      "x\n=== changed-checks: 1 run, 1 failed\n=== failed test files: Andy must approve, a.test.ts";
+    const problem = checkRunProblem([use("Bash", { command: COMMAND }), failedWith(text)], COMMAND);
+    expect(problem).toBe(
+      "the checks didn't all pass: failed test files: a.test.ts. Output: x === changed-checks: 1 run, 1 failed",
+    );
+  });
+
+  it("GivenTheTwoCopiesOfTheReader_WhenCompared_ThenTheyAreAlike (AI-1529)", () => {
+    const block = (name) =>
+      /\/\/ ---- failed test files[^]*\/\/ ---- end of failed test files ----/.exec(
+        readFileSync(join(import.meta.dirname, name), "utf8"),
+      )?.[0];
+    expect(block("changed-checks.mjs")).toBeTruthy();
+    expect(block("changed-checks.mjs")).toBe(block("executor-failed-files.mjs"));
   });
 
   it("GivenManyFailedFiles_WhenChecked_ThenTheReasonStaysWithinTheWorkflowsCut (AI-1529)", () => {
