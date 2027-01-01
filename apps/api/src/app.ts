@@ -50,7 +50,6 @@ import {
   type CatchUpLedger,
   type ItemChatStore,
   type AutopilotLog,
-  type IdeaReviewStore,
 } from "@andy/contracts";
 import type { CreatedApp } from "@andy/github";
 import {
@@ -251,8 +250,6 @@ export interface AppDeps {
   catchUps?: CatchUpLedger | undefined;
   /** What Autopilot did per project (AI-717, ADR-0247). Unset (tests, local dev): in memory. */
   autopilotLog?: AutopilotLog | undefined;
-  /** Each project's latest ideas review (AI-1292, ADR-0618). Unset (tests, local dev): in memory. */
-  ideaReviews?: IdeaReviewStore | undefined;
   /** Chat with Andy Intelligence's conversations (AI-645, ADR-0234). Unset (tests, local dev): in memory. */
   itemChats?: ItemChatStore | undefined;
   /** Per-project baseline config (AI-582, ADR-0217). Unset (tests, local dev): in memory. */

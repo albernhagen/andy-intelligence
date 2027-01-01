@@ -229,7 +229,6 @@ describe("MCP OAuth flow (MCP SDK client)", () => {
       "reorder_ticket",
       "reserve_adr_number",
       "revert_spend_cap_change",
-      "review_ideas",
       "roadmap",
       "run_log",
       "seed_architecture",
