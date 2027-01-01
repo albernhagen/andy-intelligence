@@ -1,6 +1,6 @@
 ---
 title: A check a build couldn't run is settled against the project's CI, with one ticket per project for a real gap
-status: proposed (AI-1557; accepted when its PR merges); amended by 0796 (a target or script names a ticket only when it reads as a check; so may the project's own check commands)
+status: proposed (AI-1557; accepted when its PR merges); amended by 0796 (a target or script names a ticket only when it reads as a check; so may the project's own check commands); amended by 0798 (a live source files no ticket)
 date: 2027-01-01
 amends: 0452 (unrun checks are no longer hand-off steps; a repeated platform step joins its open ticket)
 ---

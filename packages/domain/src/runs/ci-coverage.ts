@@ -23,10 +23,13 @@ export interface CiReader {
   platformRepo: string;
 }
 
-/** `runs`: CI proves it. `never`: no CI job does. `unknown`: some of CI couldn't be read. */
-export type CiAnswer = "runs" | "never" | "unknown";
+/**
+ * `runs`: CI proves it. `never`: no CI job does. `unknown`: some of CI couldn't be read. `outside`:
+ * it needs an outside service, so no CI job is asked to prove it (AI-1582).
+ */
+export type CiAnswer = "runs" | "never" | "unknown" | "outside";
 
-/** One check as tickets name it: the normalised command, or the kind for the other three. */
+/** One check: the normalised command, or the kind for the other three. */
 export interface CheckAnswer {
   name: string;
   answer: CiAnswer;
@@ -42,10 +45,9 @@ const KIND_NAMES = {
   live_source: "live source",
   emulator: "emulator",
 } as const;
-/** How a CI command or action shows it covers a kind; nothing in CI proves a live source. */
+/** How a CI command or action shows it covers a kind. */
 const KIND_IN_CI = {
   browser: /playwright|cypress|e2e|screenshot/i,
-  live_source: null,
   emulator: /emulator/i,
 } as const;
 
@@ -470,14 +472,15 @@ function commandAnswers(ci: CiRead, check: UnrunCheck): CheckAnswer[] {
 
 function answersOf(ci: CiRead, check: UnrunCheck): CheckAnswer[] {
   if (check.kind === "command") return commandAnswers(ci, check);
+  if (check.kind === "live_source") return [{ name: KIND_NAMES.live_source, answer: "outside" }];
   const commands = normalCommands(check.command);
   const sign = KIND_IN_CI[check.kind];
   const seen = [...ci.commands];
-  const shown = sign !== null && seen.some((c) => sign.test(c));
+  const shown = seen.some((c) => sign.test(c));
   const runs = shown || (commands.length > 0 && commands.every((c) => ci.runs(c)));
   const unsure =
     !ci.complete ||
-    (sign !== null && seen.some((c) => HIDDEN_RUN.test(c))) ||
+    seen.some((c) => HIDDEN_RUN.test(c)) ||
     (commands.length > 0 && commands.every((c) => ci.mayRun(c)));
   return [{ name: KIND_NAMES[check.kind], answer: runs ? "runs" : unsure ? "unknown" : "never" }];
 }

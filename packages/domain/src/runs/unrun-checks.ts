@@ -21,8 +21,10 @@ import { log } from "./shared";
  * it is settled and never filed again, so a check Andy doesn't want, or one CI runs in a way the
  * platform can't see, doesn't come back with every build.
  *
+ * A check against an outside service files nothing (AI-1582): no CI job is asked to prove it.
+ *
  * The ticket goes to Up next, so it holds no free agent text: only the check's name, one the
- * platform recognises as a check (`check-names.ts`) or one of three fixed names. Its words and
+ * platform recognises as a check (`check-names.ts`) or one of two fixed names. Its words and
  * reason stay in the PR. Refine and builds follow, so filing is capped: `UNRUN_TICKETS_OPEN_MAX`
  * open per project, `UNRUN_TICKETS_WEEK_MAX` new a week, and none from the build of a standing
  * ticket.
@@ -202,6 +204,10 @@ export async function settleUnrunChecks(
   const lines: string[] = [];
   let tickets: Ticket[] | null = null;
   for (const a of answers.filter((x) => x.answer !== "runs")) {
+    if (a.answer === "outside") {
+      lines.push(`- ${a.name}: it needs an outside service, so no CI ticket is filed.`);
+      continue;
+    }
     if (a.answer === "unknown") {
       lines.push(
         `- ${a.name}: the platform couldn't tell whether CI runs it, or doesn't know it as a check, so nothing was filed.`,

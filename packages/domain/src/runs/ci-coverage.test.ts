@@ -1,4 +1,4 @@
-import { InMemoryCodeHost, UNRUN_CHECK_LIMITS } from "@andy/contracts";
+import { InMemoryCodeHost, UNRUN_CHECK_LIMITS, type UnrunCheckKind } from "@andy/contracts";
 import { beforeEach, describe, expect, it } from "vitest";
 import { ciAnswers, normalCommands } from "./ci-coverage";
 
@@ -42,9 +42,9 @@ describe("AI-1557: what CI runs on a pull request", () => {
     on: { pull_request: null },
     jobs: { check: { steps: list } },
   });
-  const answers = (command: string, kind: "command" | "browser" | "emulator", own: string[] = []) =>
+  const answers = (command: string, kind: UnrunCheckKind, own: string[] = []) =>
     ciAnswers(host, reader, { repo: REPO, ref: "b" }, [{ command, kind, reason: "" }], own);
-  const ask = async (command: string, kind: "command" | "browser" | "emulator" = "command") =>
+  const ask = async (command: string, kind: UnrunCheckKind = "command") =>
     (await answers(command, kind)).map((a) => a.answer);
 
   beforeEach(() => {
@@ -137,6 +137,13 @@ describe("AI-1557: what CI runs on a pull request", () => {
     expect(await ask("Run the store tests", "emulator")).toEqual(["never"]);
     workflow("ci.yml", steps({ run: "firebase emulators:exec 'go test ./...'" }));
     expect(await ask("Run the store tests", "emulator")).toEqual(["runs"]);
+  });
+
+  it("GivenALiveSource_WhenAsked_ThenNoCiJobIsAskedForIt", async () => {
+    workflow("ci.yml", steps({ run: "go test ./..." }));
+    expect(await answers("Read the real billing export", "live_source")).toEqual([
+      { name: "live source", answer: "outside" },
+    ]);
   });
 
   it("GivenProseAsACommand_WhenAsked_ThenNoTicketCanComeOfIt", async () => {

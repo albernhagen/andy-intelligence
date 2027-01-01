@@ -151,6 +151,14 @@ describe("AI-1557: checks a build couldn't run", () => {
     expect((await filed()).map((t) => t.title)).toEqual(["CI never runs: browser look"]);
   });
 
+  it("GivenALiveSourceNoCiJobRuns_WhenTheBuildReports_ThenOnlyTheCommentNamesIt", async () => {
+    ciRuns("go test ./...");
+    const live = { command: "Read the real billing export", kind: "live_source", reason: "" };
+    const { comment } = await build("Board", { unrunChecks: [live, staticcheck] }, 1);
+    expect((await filed()).map((t) => t.title)).toEqual(["CI never runs: make staticcheck"]);
+    expect(comment).toContain("- live source: it needs an outside service");
+  });
+
   it("GivenTwoReportsAtTheSameMoment_WhenBothFile_ThenOneTicketStaysAndListsBothPrs", async () => {
     ciRuns("go test ./...");
     // Each create waits for the other, so neither build sees the other's ticket before filing.
