@@ -122,7 +122,11 @@ describe("BuildOutput", () => {
   });
 
   it("GivenAValidResult_WhenParsed_ThenItIsAccepted", () => {
-    expect(BuildOutput.parse(validBuildOutput)).toEqual({ ...validBuildOutput, handOffs: [] });
+    expect(BuildOutput.parse(validBuildOutput)).toEqual({
+      ...validBuildOutput,
+      handOffs: [],
+      unrunChecks: [],
+    });
   });
 
   it("GivenNoVerification_WhenParsed_ThenItIsRejected", () => {

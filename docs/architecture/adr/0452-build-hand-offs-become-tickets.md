@@ -1,6 +1,6 @@
 ---
 title: A build's leftover steps become tickets, Andy's as their own flagged ticket
-status: proposed (accepted when merged)
+status: proposed (accepted when merged); amended by 0785 (a check the build couldn't run is no hand-off; a repeated step joins its open ticket)
 date: 2026-12-22
 ---
 

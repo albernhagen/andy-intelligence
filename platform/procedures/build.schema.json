@@ -294,7 +294,7 @@
     "handOffs": {
       "type": "array",
       "maxItems": 10,
-      "description": "Steps left over that your run could not do, one entry each: a check you could not run, a file you could not edit, a setting or credential to add. The platform files a ticket for each; it never runs them. Empty when nothing is left over. Never list merging this PR: the platform asks for that.",
+      "description": "Work left over that your run could not do, one entry each: a file you could not edit, a setting or credential to add. A check you could not run is never one: it goes in unrunChecks. The platform files a ticket for each; it never runs them. Empty when nothing is left over. Never list merging this PR: the platform asks for that.",
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -319,7 +319,10 @@
             "type": "array",
             "maxItems": 3,
             "description": "Only when onlyAndy is true and decision is null: keys of tickets in this project that must be Done before Andy can do the step (e.g. the ticket that first deploys the app). The platform holds the step out of his inbox until they are Done. Empty for every other step.",
-            "items": { "type": "string", "pattern": "^[A-Z][A-Z0-9]{0,9}-[0-9]+$" }
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Z][A-Z0-9]{0,9}-[0-9]+$"
+            }
           },
           "check": {
             "type": "boolean",
@@ -397,6 +400,35 @@
         },
         "required": ["step", "onlyAndy", "why", "decision", "waitsOn", "check"]
       }
+    },
+    "unrunChecks": {
+      "type": "array",
+      "maxItems": 10,
+      "description": "Checks your sandbox could not run, one entry each. The PR description lists them. The platform files nothing for one the CI of the project runs, and keeps one ticket per project for one it never runs. Empty when you ran them all.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "command": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "The command alone, exactly as the project runs it, e.g. make staticcheck. With no command: what you would have looked at, e.g. the board page at 360 px."
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["command", "browser", "live_source", "emulator"],
+            "description": "browser: needs a page opened in a browser; live_source: needs an outside service; emulator: needs a database or service emulator; command: any other command."
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 300,
+            "description": "Why it could not run here, in one line."
+          }
+        },
+        "required": ["command", "kind", "reason"]
+      }
     }
   },
   "required": [
@@ -411,6 +443,7 @@
     "releaseNote",
     "selfReview",
     "blockers",
-    "handOffs"
+    "handOffs",
+    "unrunChecks"
   ]
 }

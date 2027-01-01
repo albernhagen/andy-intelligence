@@ -245,6 +245,30 @@ function selfReviewLines(output) {
   ];
 }
 
+/** Checks named as not run, at most (`UNRUN_CHECK_LIMITS.max` in packages/contracts). */
+const MAX_UNRUN = 10;
+
+/**
+ * AI-1557 (ADR-0785): the checks the build's sandbox couldn't run, each on one line, under How
+ * verified; none: no lines. Read leniently: an entry without a command is left out.
+ */
+function unrunLines(output) {
+  const checks = (Array.isArray(output?.unrunChecks) ? output.unrunChecks : [])
+    .filter((c) => typeof c?.command === "string" && c.command.trim() !== "")
+    .slice(0, MAX_UNRUN);
+  if (checks.length === 0) return [];
+  const line = (text, max) => neutralize(text).replace(/\s+/g, " ").trim().slice(0, max);
+  return [
+    "",
+    "### Not run in the build",
+    "",
+    ...checks.map((c) => {
+      const why = typeof c.reason === "string" ? line(c.reason, 300) : "";
+      return `- \`${line(c.command, 200).replace(/`/g, "'")}\`${why ? `: ${why}` : ""}`;
+    }),
+  ];
+}
+
 /**
  * AI-873 (ADR-0413): the notice that a build's PR changes kept paths and only Andy merges it, each
  * kept file on its own line (path text neutralized, kept on one line), capped; none: no lines.
@@ -366,6 +390,7 @@ export function pullRequest({
     "",
     ...selfReviewLines(output),
     ...verification,
+    ...unrunLines(output),
   ];
   if (output) {
     const p = output.plan;

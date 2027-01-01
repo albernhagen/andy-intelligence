@@ -16,6 +16,7 @@ import {
   type SyncRunRecord,
 } from "@andy/contracts";
 import { fileHandOffs } from "./hand-offs";
+import { settleUnrunChecks } from "./unrun-checks";
 import { stopCancelledTask } from "./hand-cancel";
 import { needsYouReasonOf } from "../needs-you-reason";
 import { classifyFailure } from "../failure-cause";
@@ -549,13 +550,21 @@ export abstract class RunReports extends RunRunnerWaits {
     );
   }
 
-  /** AI-989: files the build's hand-off steps; logs and returns "" when that fails. */
+  /**
+   * AI-989, AI-1557: files the build's hand-off steps and settles the checks it couldn't run;
+   * logs and returns "" when that fails.
+   */
   private async fileBuildHandOffs(run: Run, built: BuildRecord): Promise<string> {
-    if (!run.ticketId || built.handOffs.length === 0) return "";
+    if (!run.ticketId || built.handOffs.length + built.unrunChecks.length === 0) return "";
     try {
       const source = await this.tracker.getTicket(run.projectId, run.ticketId);
       if (!source) return "";
-      return await fileHandOffs(this.tracker, source, run.id, built.handOffs, this.now());
+      const { pullRequest, branch } = built;
+      const build = { source, runId: run.id, pullRequest };
+      const ci = { host: this.codeHost, reader: this.ciReader, repo: run.executor?.repo, branch };
+      const at = this.now();
+      const steps = await fileHandOffs(this.tracker, build, built.handOffs, at);
+      return steps + (await settleUnrunChecks(this.tracker, build, built.unrunChecks, ci, at));
     } catch (err) {
       log("ERROR", "hand-off tickets not filed", { runId: run.id, error: String(err) });
       return "";
@@ -616,6 +625,7 @@ export abstract class RunReports extends RunRunnerWaits {
       neededPackages,
       neededGoModules,
       handOffs: parsed.success ? parsed.data.handOffs : [],
+      unrunChecks: parsed.success ? parsed.data.unrunChecks : [],
     };
   }
 

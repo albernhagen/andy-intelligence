@@ -21,6 +21,7 @@ import {
 } from "@andy/domain";
 import type { Ticket } from "@andy/contracts";
 import { liveCheckReader } from "../live-check-evidence";
+import { parseWorkflowYaml } from "../workflow-checks";
 import type { BaseContext, spendServices } from "./spend";
 import { PLATFORM_PROJECT_ID, need } from "./types";
 
@@ -192,6 +193,8 @@ export function runServices(c: WeeklyContext) {
   );
   late.runs = runs;
   late.epicMergedStart = (epic) => runs.integrateEpic(epic.projectId, epic.id);
+  // AI-1557: whether a project's CI runs a check its build couldn't.
+  runs.setCiReader({ parseYaml: parseWorkflowYaml, platformRepo: PLATFORM_REPO });
   runs.setImprove(c.improve); // AI-1117: the Improve task's results
   // AI-1468: a live check's evidence, and the ticket moves its result makes (the ticket service is
   // built later). Without GitHub they don't start.

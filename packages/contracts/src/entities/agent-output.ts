@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { Size, TicketType, Urgency } from "./common";
 import { ResultBlockers } from "./blockers";
-import { ResultHandOffs } from "./hand-offs";
+import { ResultHandOffs, ResultUnrunChecks } from "./hand-offs";
 import { PACKAGE_LIMITS, PackageName, PlanPackages } from "./packages";
 import { GoModuleNeeds } from "./packages-go";
 import { TouchesOutput } from "./touches";
@@ -240,5 +240,7 @@ export const BuildOutput = z.strictObject({
    * leniently, absent (results written before it) reads as none.
    */
   handOffs: ResultHandOffs,
+  /** AI-1557: checks its sandbox couldn't run; read leniently, absent reads as none. */
+  unrunChecks: ResultUnrunChecks,
 });
 export type BuildOutput = z.infer<typeof BuildOutput>;

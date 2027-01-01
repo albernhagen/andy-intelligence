@@ -9,6 +9,7 @@ import {
   type Run,
   type RunHandle,
   type SyncRunRecord,
+  type UnrunCheck,
 } from "@andy/contracts";
 import type { RunResult } from "./shared";
 import { mergedPrSentence } from "../conflict-source";
@@ -227,6 +228,8 @@ export interface BuildRecord {
   neededGoModules: GoModuleNeed[];
   /** AI-989: steps left over for a later task or Andy; filed as tickets when the build stands. */
   handOffs: HandOff[];
+  /** AI-1557: checks its sandbox couldn't run; settled against the project's CI. */
+  unrunChecks: UnrunCheck[];
 }
 
 /** The executor handle a dispatched run was recorded with; null if it never got one. */
