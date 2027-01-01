@@ -125,6 +125,16 @@ describe("platform manual updates (AI-522)", () => {
     expect(await catchUps(app, "ai")).toEqual([]);
   });
 
+  it("GivenNoProject_WhenBaselineStatusIsCalled_ThenItIsRefusedSayingAProjectIsNeeded", async () => {
+    const { app, grants, tracker } = await setup();
+    const call = await mcpCaller(app, grants, `${PUBLIC_URL}/mcp`);
+    const res = await call("baseline_status", {});
+    expect(res.isError).toBe(true);
+    expect(res.text).toContain("a project is needed");
+    // Nothing was read, so no due manual update ticket opened.
+    expect(await tracker.listTickets("medi")).toEqual([]);
+  });
+
   it("GivenAutoCatchUpTurnedOffOverMcp_WhenStartIsClicked_ThenOneTicketOpensByHand", async () => {
     const { app, grants, tracker } = await setup();
     const call = await mcpCaller(app, grants, `${PUBLIC_URL}/mcp`);

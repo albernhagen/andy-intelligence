@@ -163,7 +163,7 @@ function registerUpdateRetry(
     const projectId = RunId.safeParse(c.req.param("projectId"));
     if (!projectId.success) return c.json({ error: "not found" }, 404);
     if (!limiter.tryTake()) return c.json({ error: "rate limited" }, 429);
-    // Never throws; a repo that fails again shows it in its rollout row and queues no retry.
+    // Never throws; a repo that fails again shows it on the project's read and queues no retry.
     const outcomes = await updateRetry.retryUpdate(projectId.data);
     const results = outcomes.map((o) => ({ repo: o.repo, result: o.result }));
     log("INFO", "update retry done", { projectId: projectId.data, results });
