@@ -4,7 +4,10 @@ import type {
   BaselineSettingsResult,
   CatchUpView,
   SettingsTicketView,
+  UpdateFailure,
+  UpdateFailureCause,
 } from "@andy/contracts";
+import { UPDATE_RETRY_RULES } from "@andy/domain";
 import { Link } from "@tanstack/react-router";
 import { Badge } from "@/components/ui/badge";
 import { ActionButton } from "@/components/ui/action-button";
@@ -150,6 +153,9 @@ function RepoBaseline({
           Merging an update PR changes this repo's files to match the platform's. It doesn't change
           GitHub settings.
         </p>
+        {status.updateFailure && !update.data && (
+          <UpdateFailureNote repo={status.repo} failure={status.updateFailure} />
+        )}
         {drift.length > 0 && (
           <ul
             aria-label={`${status.repo} out-of-date platform files`}
@@ -189,7 +195,7 @@ function RepoBaseline({
             ))}
           </ul>
         )}
-        {openPr && !update.data && (
+        {openPr && (
           <p className="text-sm">
             <a className="font-medium underline" href={openPr.url} target="_blank" rel="noreferrer">
               Review and merge PR #{openPr.number}
@@ -276,6 +282,36 @@ function RepoBaseline({
           </p>
         )}
       </section>
+    </div>
+  );
+}
+
+const FAILURE_CAUSE_TEXT: Record<UpdateFailureCause, string> = {
+  rate_limit: "GitHub's API limit for the App",
+  red_main: "the default branch is red",
+  other: "another error",
+};
+
+function retryText({ cause, retryAt, retried }: UpdateFailure): string {
+  if (retried) return "The one retry failed too. The App won't retry it again.";
+  if (retryAt) return `The App tries again ${dateTime(retryAt)}.`;
+  if (!UPDATE_RETRY_RULES[cause].retry) return "The App doesn't retry this kind of error.";
+  return "A retry couldn't be queued, so the App won't retry it.";
+}
+
+/** AI-1561: why the automatic update PR couldn't open. `error` is GitHub's text: plain text only. */
+function UpdateFailureNote({ repo, failure }: { repo: string; failure: UpdateFailure }) {
+  return (
+    <div
+      role="group"
+      aria-label={`${repo} update PR failure`}
+      className="space-y-1 rounded-md border border-attention/60 bg-attention/10 px-3 py-2 text-xs"
+    >
+      <p className="font-medium">
+        The automatic update PR couldn't open: {FAILURE_CAUSE_TEXT[failure.cause]}.
+      </p>
+      <p className="break-words text-muted-foreground">{failure.error}</p>
+      <p>{retryText(failure)}</p>
     </div>
   );
 }
