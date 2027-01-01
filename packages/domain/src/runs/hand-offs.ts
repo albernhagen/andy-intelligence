@@ -6,6 +6,7 @@ import type {
   Ticket,
   WorkTracker,
 } from "@andy/contracts";
+import { CHECK_LINE } from "../hand-checks";
 import { HELD_LINE, heldPlan, releaseIfSettled, type HeldPlan } from "../held-hand-offs";
 import { questionsReason, systemReasonOf } from "../needs-you-reason";
 import { runHref, ticketHref } from "../workflow";
@@ -26,6 +27,8 @@ import { log } from "./shared";
  *   falls back to "A step for you".
  * - a step only Andy can do that waits for open tickets (AI-1286, `held-hand-offs.ts`) is filed
  *   blocked by them and unflagged, under their epic; it is flagged once they are all closed.
+ * - a step only Andy can do that only tries what already works (AI-1511, `check`) says so in its
+ *   body (`CHECK_LINE`), so the inbox folds it with the project's others (`hand-checks.ts`).
  * The step text is the agent's, untrusted: stored as ticket text only, never run.
  */
 
@@ -94,6 +97,8 @@ export function handOffTicket(
     `**Step:** ${handOff.step}`,
     ...(handOff.why ? [`**Why it was left over:** ${handOff.why}`] : []),
     ...(held ? [HELD_LINE] : []),
+    // AI-1511: the inbox lists it with the project's other hand checks, in one row.
+    ...(handOff.onlyAndy && handOff.check && !handOff.decision ? [CHECK_LINE] : []),
     "The build agent wrote this text; nothing runs it. Check it before acting on it.",
   ].join("\n\n");
   const base: NewTicket = {

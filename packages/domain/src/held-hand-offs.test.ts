@@ -7,6 +7,7 @@ import {
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { branchFor } from "./builds";
+import { isHandCheck } from "./hand-checks";
 import { releaseHeldHandOffs } from "./held-hand-offs";
 import { RunService, type RunResult } from "./runs";
 import { WorkflowExecutor, buildOutput } from "./test-executor";
@@ -155,6 +156,16 @@ describe("AI-1286: a hand-off step held until what it waits for is Done", () => 
     expect(made.needsYouReason).toMatchObject({
       note: expect.stringContaining("Put the Claude API key in Secret Manager and Cloud Run"),
     });
+  });
+
+  // AI-1511: a check waiting for a deploy is a hand check once the deploy is Done, not before.
+  it("GivenAHeldHandCheck_WhenItsBlockerIsDone_ThenItIsAHandCheckToTry", async () => {
+    const { ticket, run } = await started();
+    const check = { ...secretStep([deploy.key]), check: true as const };
+    await report(run, ticket, { output: { ...buildOutput, handOffs: [check] } });
+    expect(isHandCheck(await handOff(ticket))).toBe(false);
+    await done(deploy);
+    expect(isHandCheck(await handOff(ticket))).toBe(true);
   });
 
   it("GivenOneStepsWriteFails_WhenItsBlockerCloses_ThenTheOthersAreFlaggedAndTheReleaseThrowsForARetry", async () => {

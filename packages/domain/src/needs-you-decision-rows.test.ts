@@ -8,6 +8,7 @@ import type {
   Ticket,
   WaitingMerge,
 } from "@andy/contracts";
+import { CHECK_LINE } from "./hand-checks";
 import { waitingCounts } from "./inbox-order";
 import { MAIN_FIX_PREFIX } from "./main-fixes";
 import { inboxDecisionRows, inboxDecisions } from "./needs-you-decision-rows";
@@ -209,6 +210,24 @@ describe("inboxDecisions", () => {
     });
     expect(rows).toHaveLength(1);
     expect(rows[0]!.cluster).toBeNull();
+  });
+
+  it("GivenAProjectsHandChecks_WhenRowsAreBuilt_ThenOneRowIsNamedForTheProjectAndAsOldAsItsOldest", () => {
+    const check = (id: string, at: string) =>
+      flagged(id, { key: `AI-${id}`, body: CHECK_LINE, needsYouReason: system("todo", at) });
+    const rows = inboxDecisionRows({
+      ...empty,
+      inbox: { questions: [], tickets: [check("1", "2026-12-20"), check("2", "2026-12-10")] },
+      reviews: [],
+    });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      id: "1",
+      label: "AI",
+      title: "2 things to try",
+      cluster: null,
+      since: "2026-12-10",
+    });
   });
 
   // AI-1331: every kind the Needs-you total counts has a decision, linked to where it's decided.

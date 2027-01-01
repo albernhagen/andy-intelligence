@@ -12,6 +12,7 @@ import type {
   WaitingMerge,
 } from "@andy/contracts";
 import {
+  CHECK_LINE,
   inboxCards,
   inboxDecisionRows,
   MAIN_FIX_PREFIX,
@@ -216,6 +217,22 @@ describe("inbox rows: page and server (AI-1052)", () => {
     const ids = (rows: DecisionRow[]) =>
       needsYouDecisions(rows).shown.map((d) => [d.id, d.rows.map((r) => r.id)]);
     expect(ids(server)).toEqual(ids(pageRows));
+  });
+
+  it("GivenAProjectsHandChecks_WhenListed_ThenOneRowIsNamedForTheProject", () => {
+    const tickets = [flagged("a1", { body: CHECK_LINE }), flagged("a2", { body: CHECK_LINE })];
+    const entries = inboxEntries({
+      blockers: [],
+      merges: [],
+      breakdowns: [],
+      security: { alerts: [], groups: [], problems: [] },
+      reviews: [],
+      cards: inboxCards({ questions: [], tickets }),
+      projects: [{ id: "ai", name: "Andy Intelligence" }] as Project[],
+    });
+    expect(entries.map((e) => [e.id, entryKey(e), entryTitle(e)])).toEqual([
+      ["a1", "Andy Intelligence", "2 things to try"],
+    ]);
   });
 
   it("GivenOneRolloutInTwoProjects_WhenListed_ThenOneRowNamesBothAndNeedsJudgement", () => {
