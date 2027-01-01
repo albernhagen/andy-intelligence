@@ -383,6 +383,8 @@ describe("AI-1557: what CI runs on a pull request", () => {
     "lint-changed",
     "staticcheck",
     "test.unit",
+    "test-relationships",
+    "test-applicationForm",
     "typecheck",
     "vet",
   ];
@@ -397,6 +399,16 @@ describe("AI-1557: what CI runs on a pull request", () => {
     "check:release",
     "test+deploy",
     "lint_then_push",
+    "test:deployStaging",
+    "test-deployStaging",
+    "e2e:publishes",
+    "e2e_publishes",
+    "test-redeploy",
+    "check-releasing",
+    "check-rollBack",
+    "lint-roll-back",
+    "check-applies",
+    "test-andShipIt",
     "build",
   ];
 
@@ -429,5 +441,33 @@ describe("AI-1557: what CI runs on a pull request", () => {
     workflow("ci.yml", steps({ run: "go build ./..." }));
     expect((await answers(command, "command", [own])).map((a) => a.answer)).toEqual(["never"]);
     expect(await ask(command)).toEqual(["unknown"]);
+  });
+
+  it.each([
+    ["node ./scripts/verify.mjs", "node scripts/verify.mjs", "node ./scripts/deploy.mjs"],
+    ["python3 -I scripts/check.py", "python3 -I scripts/check.py", "python3 -I scripts/ship.py"],
+    ["bash -eo pipefail ./ci/e2e_test.sh", "bash -eo pipefail ci/e2e_test.sh", "bash ./ci/x.sh"],
+    [
+      "node --import tsx ./ci/check.mts",
+      "node --import tsx ci/check.mts",
+      "node --import tsx x.mts",
+    ],
+    ["uv run python scripts/check.py", "uv run python scripts/check.py", "uv run python x.py"],
+  ])(
+    "GivenAnOwnCommandThatRunsAScript_WhenNoJobRunsIt_ThenOnlyThatScriptCanName: %s",
+    async (own, name, other) => {
+      workflow("ci.yml", steps({ run: "go build ./..." }));
+      expect(await answers(own, "command", [own])).toEqual([{ name, answer: "never" }]);
+      expect((await answers(other, "command", [own])).map((a) => a.answer)).toEqual(["unknown"]);
+    },
+  );
+
+  it("GivenCiRunsAScript_WhenAnotherUnderTheSameInterpreterIsAsked_ThenOnlyTheSameOneRuns", async () => {
+    workflow("ci.yml", steps({ run: "node ./scripts/a.mjs\npython3 -m pytest\nnode --test" }));
+    expect(await ask("node scripts/a.mjs")).toEqual(["runs"]);
+    expect(await ask("node ./scripts/b.mjs")).not.toEqual(["runs"]);
+    // After `-m` or `--test` a path picks what is checked, not what runs.
+    expect(await ask("python3 -m pytest tests/unit")).toEqual(["runs"]);
+    expect(await ask("node --test ./test/a.test.mjs")).toEqual(["runs"]);
   });
 });

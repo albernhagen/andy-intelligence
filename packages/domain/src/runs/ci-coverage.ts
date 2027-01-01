@@ -51,7 +51,7 @@ const KIND_IN_CI = {
 
 /** Programs whose `run` adds nothing to what they check. */
 const DROPS_RUN = new Set([...MANAGERS, "golangci-lint", "vitest"]);
-/** Programs whose first argument is the script they run, not a file they check. */
+/** Programs that run a script: its path says what runs, not what is checked. */
 const INTERPRETERS = new Set(["node", "bash", "sh", "python", "python3", "tsx"]);
 /** What the parts of the shared check action run (platform/actions/ci-check/check.sh). */
 const SHARED_CHECK: Record<string, string[]> = {
@@ -78,17 +78,40 @@ const ONE_WORKSPACE = /\s(--filter|--workspace|-F)(=|\s+)\S+/g;
 /** Arguments that pick files or output, not what is checked. */
 const NOISE =
   /^(--?|\.|\.\/.*|-v|--verbose|-s|--silent|--if-present|-count(=.*)?|\S*(_test|\.test|\.spec)\.\w+)$/;
+/** Flags after which an interpreter runs no script file: a later path picks what is checked. */
+const NO_SCRIPT = new Set(["-c", "-m", "--test"]);
+/** Flags whose value is a file loaded before the script. */
+const PRELOADS = new Set(["-r", "--require", "--import", "--loader"]);
+/** A word that reads as a script file. */
+const SCRIPT_FILE = /\/|\.(sh|py|[cm]?[jt]sx?)$/;
 /** Flags whose next word picks single tests. */
 const PICKS_TESTS = new Set(["-run", "-t", "-k", "--grep"]);
 
+/**
+ * Where the script an interpreter runs stands, `python3 -I scripts/check.py`, also when a runner
+ * starts the interpreter (`uv run python x.py`); -1 when there is none.
+ */
+function scriptAt(words: string[]): number {
+  const from = words.findIndex((w) => INTERPRETERS.has(w));
+  if (from < 0 || (from > 0 && !/^(run|exec)$/.test(words[from - 1] ?? ""))) return -1;
+  const at = words.findIndex((w, i) => {
+    if (i <= from) return false;
+    const isFile = !w.startsWith("-") && SCRIPT_FILE.test(w) && !PRELOADS.has(words[i - 1] ?? "");
+    return isFile || NO_SCRIPT.has(w);
+  });
+  return NO_SCRIPT.has(words[at] ?? "") ? -1 : at;
+}
+
 /** The words that say what a command checks: paths, single-test picks and quiet flags dropped. */
 function essential(words: string[]): string[] {
-  return words.filter((word, i) => {
-    if (i === 0) return true;
-    if (PICKS_TESTS.has(word) || PICKS_TESTS.has(words[i - 1] ?? "")) return false;
-    const script = i === 1 && INTERPRETERS.has(words[0] ?? "");
-    const isPath = !script && word.includes("/") && !/^-|@/.test(word);
-    return !isPath && !NOISE.test(word);
+  const script = scriptAt(words);
+  return words.flatMap((word, i) => {
+    if (i === 0) return [word];
+    // `./scripts/a.mjs` is `scripts/a.mjs`; without it one script would read as any other.
+    if (i === script) return [word.replace(/^(\.\/)+/, "")];
+    if (PICKS_TESTS.has(word) || PICKS_TESTS.has(words[i - 1] ?? "")) return [];
+    const isPath = word.includes("/") && !/^-|@/.test(word);
+    return isPath || NOISE.test(word) ? [] : [word];
   });
 }
 

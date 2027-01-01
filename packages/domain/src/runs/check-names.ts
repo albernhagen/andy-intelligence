@@ -51,13 +51,20 @@ const CHECK_WORDS: ReadonlySet<string> = new Set([
   "typecheck",
   "vet",
 ]);
-/** And no word of it says it acts on something: `test-and-deploy` is no check. */
-const ACTS = /^(apply|deploy|destroy|migrate|promote|publish|push|release|rollback|ship)$/i;
+/**
+ * And nothing in it says it acts on something: `test-and-deploy` is no check. Found anywhere in the
+ * name, so `deployStaging`, `redeploy` and `publishes` count.
+ */
+const ACTS = /deploy|destroy|migrat|promot|publish|push|releas|roll[^a-z0-9]?back/i;
+/** These two only where a word starts: `relationships` and `application` act on nothing. */
+const ACTS_AT_START = /^(re)?(appl(y|ie)|ship)/i;
 
 /** `test`, `lint:changed`, `check-fonts`: a name's words are its runs of letters and digits. */
 function readsAsCheck(name: string): boolean {
-  const words = name.split(/[^A-Za-z0-9]+/);
-  return CHECK_WORDS.has(words[0] ?? "") && !words.some((w) => ACTS.test(w));
+  const [first = ""] = name.split(/[^A-Za-z0-9]+/);
+  // `andShip` is two words here.
+  const words = name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").split(/[^A-Za-z0-9]+/);
+  return CHECK_WORDS.has(first) && !ACTS.test(name) && !words.some((w) => ACTS_AT_START.test(w));
 }
 
 /** The make targets and package scripts of the default branch: text that has been merged. */
