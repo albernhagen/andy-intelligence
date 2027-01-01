@@ -54,16 +54,18 @@ describe("judgeAccess (AI-1506, ADR-0748)", () => {
   const judge = async (
     files: ChangedFile[],
     text: string | null | Error,
-    fromMain: string | null = null,
+    /** The kept review's text; undefined: the PR's own workflows review it. */
+    fromMain?: string | null,
   ) => {
     const reviewComment = vi.fn(async () => {
       if (text instanceof Error) throw text;
       return text;
     });
-    const ledger = vi.fn(async () => fromMain);
+    const ledger = vi.fn(async () =>
+      fromMain === undefined ? null : { passed: true, text: fromMain },
+    );
     const pr = { number: 7, headSha: SHA };
     const verdict = await judgeAccess({ reviewComment }, ledger, {
-      projectId: "ai",
       repo: "acme/app",
       pr,
       files,
@@ -107,9 +109,16 @@ describe("judgeAccess (AI-1506, ADR-0748)", () => {
 
   it("GivenAPrThatCouldWriteItsOwnComment_WhenJudged_ThenOnlyTheReviewStartedFromMainCounts", async () => {
     const files = [file(TOKEN), file(".github/workflows/ci.yml")];
-    const own = await judge(files, SAME, null);
-    expect(own.verdict).toEqual(ACCESS_UNKNOWN);
-    expect(own.reviewComment).not.toHaveBeenCalled();
+    // With no kept review, and in a repo whose PRs are never reviewed from main.
+    for (const kept of [null, undefined]) {
+      const own = await judge(files, SAME, kept);
+      expect(own.verdict).toEqual(ACCESS_UNKNOWN);
+      expect(own.reviewComment).not.toHaveBeenCalled();
+    }
+    // AI-1518: a PR that dropped its workflow change is still reviewed from main.
+    const dropped = await judge([file(TOKEN)], SAME, null);
+    expect(dropped.verdict).toEqual(ACCESS_UNKNOWN);
+    expect(dropped.reviewComment).not.toHaveBeenCalled();
     expect((await judge(files, null, SAME)).verdict.cleared).toBe(true);
     expect((await judge(files, SAME, WIDER)).verdict.cleared).toBe(false);
   });

@@ -182,6 +182,13 @@ describe("deployment reports (AI-180: M6.4)", () => {
   it("GivenABadOrOversizedBody_WhenReporting_ThenRefusedBeforeAnythingIsStored", async () => {
     const { deployments, start, finish } = setup();
     expect((await start(undefined, { imageDigest: "latest" })).status).toBe(400);
+    // AI-1515: a report without a digest is still refused, from either workflow.
+    for (const imageDigest of [undefined, null]) {
+      expect((await start(undefined, { imageDigest, environment: "prod" })).status).toBe(400);
+      expect(
+        (await start(release(), { imageDigest, environment: "prod", kind: "rollback" })).status,
+      ).toBe(400);
+    }
     // Body fields can't set what the token proves.
     expect((await start(undefined, { imageDigest: DIGEST, gitSha: "c".repeat(40) })).status).toBe(
       400,

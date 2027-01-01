@@ -1,6 +1,6 @@
 ---
 title: On Autopilot, a package.json change that only touches dependencies merges without Andy
-status: proposed (Andy agreed on 2026-12-30; accepted when he merges its PR)
+status: proposed (Andy agreed on 2026-12-30; accepted when he merges its PR); amended by 0762 (a PR reviewed from main: packages from the record)
 date: 2026-12-30
 amends: 0329 (every package.json was on the gate's core list)
 ---

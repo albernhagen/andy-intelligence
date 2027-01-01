@@ -1031,7 +1031,7 @@
       "count": 1
     },
     "max-params": {
-      "count": 3
+      "count": 2
     }
   },
   "packages/domain/src/config-proposals-impact.ts": {
@@ -1809,24 +1809,6 @@
   "scripts/cloud-run-release.mjs": {
     "complexity": {
       "count": 1
-    }
-  },
-  "scripts/coordinator/fake-gh.mjs": {
-    "complexity": {
-      "count": 1
-    }
-  },
-  "scripts/coordinator/resync.mjs": {
-    "complexity": {
-      "count": 2
-    },
-    "max-lines-per-function": {
-      "count": 1
-    }
-  },
-  "scripts/coordinator/survey.mjs": {
-    "complexity": {
-      "count": 2
     }
   },
   "scripts/e2e-stress-summary.mjs": {

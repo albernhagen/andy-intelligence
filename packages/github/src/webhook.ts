@@ -3,6 +3,8 @@ import {
   CodeHostEvent,
   type CheckStatus,
   type CodeHostEvent as CodeHostEventType,
+  RepoName,
+  Timestamp,
   descriptionFirstLine,
 } from "@andy/contracts";
 import { verify } from "@octokit/webhooks-methods";
@@ -110,6 +112,9 @@ const WorkflowRunPayload = z.object({
     head_sha: z.string(),
     html_url: z.string(),
     path: z.string().nullish(),
+    head_repository: z.object({ full_name: z.string() }).nullish(),
+    run_started_at: z.string().nullish(),
+    updated_at: z.string().nullish(),
   }),
   repository: z.object({ default_branch: z.string().nullish() }).nullish(),
 });
@@ -156,6 +161,11 @@ export function toCodeHostEvent(meta: DeliveryMeta, payload: unknown): CodeHostE
   const result = CodeHostEvent.safeParse(build(meta.event, base, payload));
   if (!result.success) throw new WebhookPayloadError(`unexpected ${meta.event} payload`);
   return result.data;
+}
+
+/** A value nothing else depends on: one the schema refuses reads as null, not as a refused event. */
+function orNull<T>(schema: z.ZodType<T>, value: unknown): T | null {
+  return schema.safeParse(value).data ?? null;
 }
 
 function build(event: RecordedEvent, base: { repo: string }, payload: unknown): unknown {
@@ -227,6 +237,11 @@ function build(event: RecordedEvent, base: { repo: string }, payload: unknown): 
           // AI-726: which workflow, and whether it ran on the default branch (deploy fixes).
           ...(run.path ? { path: cap(run.path, 300) } : {}),
           onDefaultBranch: branch !== null && branch === repository?.default_branch,
+          // AI-1515: whose code it ran and when, for deploys recorded from the event.
+          headRepo: orNull(RepoName, run.head_repository?.full_name),
+          startedAt: orNull(Timestamp, run.run_started_at),
+          // The run's last change; on a completed run that is when it finished.
+          finishedAt: run.status === "completed" ? orNull(Timestamp, run.updated_at) : null,
         },
       };
     }
