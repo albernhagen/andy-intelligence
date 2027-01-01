@@ -1,12 +1,14 @@
-import { CHECK_COMMAND_PATTERN, type CodeHost, type UnrunCheck } from "@andy/contracts";
+import { UNRUN_CHECK_LIMITS, type CodeHost, type UnrunCheck } from "@andy/contracts";
 import type { ParseYaml } from "../gate-workflow";
+import { MANAGERS, isCheckName, type MergedNames } from "./check-names";
 import { log } from "./shared";
 
 /**
  * Whether a project's CI runs a check its build couldn't (AI-1557, ADR-0785). Read from the
  * workflows on the PR's branch that start on a pull request: their `run:` lines, the local actions
- * and workflows they use, the platform's shared check action, and the `package.json` scripts and
- * `Makefile` targets those commands call.
+ * and workflows they use, job services, the platform's shared check action, and the
+ * `package.json` scripts and `Makefile` targets those commands call. A variable in a CI command
+ * reads as "could be the check", so the answer is `unknown`, never `never`.
  *
  * It compares commands, it never runs one, and job conditions and path filters are not evaluated.
  * All of it is text a PR's author can write: it only decides whether a ticket is filed.
@@ -31,9 +33,6 @@ export interface CheckAnswer {
 const MAX_FILES = 80;
 /** Commands followed into scripts and targets. */
 const MAX_COMMANDS = 1000;
-/** A command name past this length is prose, or too long for a ticket title. */
-const MAX_NAME = 80;
-
 const WORKFLOWS = ".github/workflows";
 const KIND_NAMES = {
   browser: "browser look",
@@ -47,7 +46,6 @@ const KIND_IN_CI = {
   emulator: /emulator/i,
 } as const;
 
-const MANAGERS = new Set(["npm", "pnpm", "yarn", "bun"]);
 /** Programs whose `run` adds nothing to what they check. */
 const DROPS_RUN = new Set([...MANAGERS, "golangci-lint", "vitest"]);
 /** Programs whose first argument is the script they run, not a file they check. */
@@ -65,9 +63,13 @@ const SHARED_CHECK: Record<string, string[]> = {
 const PREFIX = /^([A-Za-z_]\w*=.*|sudo|time|env|exec|then|do|if|!|run|re-?run)$/i;
 /** Shell words that check nothing. */
 const NOT_A_CHECK = new Set(["cd", "echo", "export", "set", "true", "exit", "mkdir", "sleep"]);
+/** A shell, Make or workflow variable: what it stands for isn't known, so it reads as `$`. */
+const VARIABLE = /\$+(\{\{.*?\}\}|\{[^}]*\}|\([A-Za-z_]\w*\)|[A-Za-z_]\w*|[@<^*?#0-9])/g;
+/** A package manager's pick of one workspace: the check without it is the wider one. */
+const ONE_WORKSPACE = /\s(--filter|--workspace|-F)(=|\s+)\S+/g;
 /** Arguments that pick files or output, not what is checked. */
 const NOISE =
-  /^(\.|\.\/.*|-v|--verbose|-s|--silent|--if-present|-count(=.*)?|\S*(_test|\.test|\.spec)\.\w+)$/;
+  /^(--|\.|\.\/.*|-v|--verbose|-s|--silent|--if-present|-count(=.*)?|\S*(_test|\.test|\.spec)\.\w+)$/;
 /** Flags whose next word picks single tests. */
 const PICKS_TESTS = new Set(["-run", "-t", "-k", "--grep"]);
 
@@ -100,7 +102,9 @@ function normal(text: string): string[] {
     .split(/\s+/)
     .filter(Boolean);
   const start = words.findIndex((w) => !PREFIX.test(w));
-  const [first, second, ...rest] = essential(unwrapped(start < 0 ? [] : words.slice(start)));
+  const [program, second, ...rest] = essential(unwrapped(start < 0 ? [] : words.slice(start)));
+  // `$RUNNER_TEMP/actionlint` is `actionlint`, wherever it was put.
+  const first = program?.replace(/^.*\$.*\/(?=.)/, "");
   if (first === undefined || NOT_A_CHECK.has(first)) return [];
   if (second === undefined) return [first];
   // `pnpm run lint` is `pnpm lint`.
@@ -119,12 +123,28 @@ export function normalCommands(script: string): string[] {
   return (
     script
       .replace(/\\\r?\n/g, " ")
+      // Before the split: an expression may hold `||` or spaces.
+      .replace(/\$[({]MAKE[)}]/g, "make")
+      .replace(VARIABLE, "$$")
       .split("\n")
       .filter((line) => !line.trim().startsWith("#"))
       .flatMap((line) => line.split(/&&|\|\||;/))
       // What a pipe feeds (tail, grep) only shows the output.
       .flatMap((command) => normal(command.replace(/\|.*$/, "")))
   );
+}
+
+/** True when no word says what the command runs: `"${args[@]}"`, `$file.md`. */
+const onlyVariables = (command: string) =>
+  command.split(" ").every((w) => w.includes("$") || w.startsWith("-"));
+
+/**
+ * A step's commands. A command of variables only stands for a check when it is the whole step
+ * (`run: ${{ matrix.command }}`); inside a longer script it is the script's own plumbing.
+ */
+function stepCommands(script: string): string[] {
+  const all = normalCommands(script);
+  return all.length > 1 ? all.filter((c) => !onlyVariables(c)) : all;
 }
 
 /** CI's command covers the check's: every word of it, and nothing more than flags on top. */
@@ -136,6 +156,17 @@ function covers(ci: string, check: string): boolean {
     wants.every((w) => has.includes(w)) &&
     has.every((w) => w.startsWith("-") || wants.includes(w))
   );
+}
+
+/** A variable stands where a word of the CI command says what it checks: it could be `check`. */
+function mayCover(ci: string, check: string): boolean {
+  const words = ci.split(" ").filter((w) => !w.startsWith("-"));
+  if (!words.some((w) => w.includes("$"))) return false;
+  const wants = check.split(" ");
+  const known = words.filter((w) => !w.includes("$"));
+  const [first = ""] = words;
+  const program = first === wants[0] || first.includes("$");
+  return program && known.every((w) => wants.includes(w));
 }
 
 type Json = Record<string, unknown>;
@@ -166,7 +197,15 @@ function makeTargets(text: string): Map<string, string[]> {
   return targets;
 }
 
-type Host = Pick<CodeHost, "listFiles" | "readFile">;
+/** The scripts of a `package.json`'s text, by name, in their shared form. */
+function packageScripts(text: string | null): Map<string, string[]> {
+  const scripts = mapOf(mapOf(text === null ? null : JSON.parse(text)).scripts);
+  return new Map(
+    Object.entries(scripts).map(([k, v]) => [k, typeof v === "string" ? normalCommands(v) : []]),
+  );
+}
+
+type Host = Pick<CodeHost, "getRepo" | "listFiles" | "readFile">;
 type Ref = { repo: string; ref: string };
 
 /** What one branch's CI runs on a pull request, collected file by file. */
@@ -175,6 +214,8 @@ class CiRead {
   readonly commands = new Set<string>();
   /** False when a part of CI couldn't be read, so "CI never runs it" can't be said. */
   complete = true;
+  /** What the default branch names: a PR's own branch can't add a name a ticket may carry. */
+  merged: MergedNames = { targets: new Set(), scripts: new Set() };
   private scripts = new Map<string, string[]>();
   private targets = new Map<string, string[]>();
   private readonly seen = new Set<string>();
@@ -192,16 +233,8 @@ class CiRead {
       if (!names) this.complete = false;
       const files = (names ?? []).filter((name) => /\.ya?ml$/.test(name));
       await Promise.all(files.map((name) => this.workflow(`${WORKFLOWS}/${name}`, false)));
-      const pkg = await this.host.readFile(this.at.repo, "package.json", this.at.ref);
-      const scripts = mapOf(mapOf(pkg === null ? null : JSON.parse(pkg)).scripts);
-      this.scripts = new Map(
-        Object.entries(scripts).map(([k, v]) => [
-          k,
-          typeof v === "string" ? normalCommands(v) : [],
-        ]),
-      );
-      const makefile = await this.host.readFile(this.at.repo, "Makefile", this.at.ref);
-      this.targets = makeTargets(makefile ?? "");
+      ({ scripts: this.scripts, targets: this.targets } = await this.build(this.at.ref));
+      await this.readMerged();
       // A Set walk also visits what is added on the way.
       for (const command of this.commands) {
         if (this.commands.size > MAX_COMMANDS) break;
@@ -214,15 +247,37 @@ class CiRead {
   }
 
   /** Whether CI runs `command`, or everything the script or target it names runs. */
-  runs(command: string): boolean {
-    const direct = (c: string) => [...this.commands].some((ci) => covers(ci, c));
+  runs(command: string, match: (ci: string, check: string) => boolean = covers): boolean {
+    const direct = (c: string) => [...this.commands].some((ci) => match(ci, c));
     const inner = this.inside(command);
     return direct(command) || (inner.length > 0 && inner.every(direct));
+  }
+
+  /** Whether a variable in one of CI's commands could stand for `command`. */
+  mayRun(command: string): boolean {
+    return this.runs(command, (ci, c) => covers(ci, c) || mayCover(ci, c));
+  }
+
+  private async build(ref: string) {
+    const read = (path: string) => this.host.readFile(this.at.repo, path, ref);
+    const scripts = packageScripts(await read("package.json"));
+    return { scripts, targets: makeTargets((await read("Makefile")) ?? "") };
+  }
+
+  private async readMerged(): Promise<void> {
+    const base = (await this.host.getRepo(this.at.repo))?.defaultBranch;
+    if (!base) {
+      this.complete = false;
+      return;
+    }
+    const { scripts, targets } = await this.build(base);
+    this.merged = { scripts: new Set(scripts.keys()), targets: new Set(targets.keys()) };
   }
 
   /** The commands of the package script or make target `command` runs. */
   private inside(command: string): string[] {
     const [tool = "", name = ""] = command.split(" ");
+    if (name.includes("$")) return [];
     if (tool === "make") return this.targets.get(name) ?? [];
     if (!MANAGERS.has(tool)) return [];
     // Not a script: a tool the package manager starts (`pnpm prettier --check .`).
@@ -251,6 +306,10 @@ class CiRead {
     if (!root || (!called && !startsOnPullRequest(root.on))) return;
     for (const job of Object.values(mapOf(root.jobs)).map(mapOf)) {
       if (typeof job.uses === "string") await this.reusable(job.uses);
+      // An emulator may be a service of the job, with no command that starts it.
+      for (const [name, service] of Object.entries(mapOf(job.services))) {
+        this.commands.add(`${name} ${String(mapOf(service).image)}`);
+      }
       await this.steps(job.steps);
     }
   }
@@ -264,7 +323,7 @@ class CiRead {
   private async steps(steps: unknown): Promise<void> {
     for (const step of listOf(steps).map(mapOf)) {
       if (typeof step.run === "string") {
-        for (const c of normalCommands(step.run)) this.commands.add(c);
+        for (const c of stepCommands(step.run)) this.commands.add(c);
       }
       if (typeof step.uses === "string") await this.action(step.uses, mapOf(step.with).part);
     }
@@ -285,29 +344,37 @@ class CiRead {
   }
 }
 
-/** A command fit to name a ticket: plain characters, a program's name first, never a sentence. */
-const isCommand = (name: string) =>
-  name.length <= MAX_NAME && /^[a-z0-9]/.test(name) && CHECK_COMMAND_PATTERN.test(name);
+/** A runner whose target or script is a variable: it could run any kind of check. */
+const HIDDEN_RUN = /^(\$$|(make|npm|pnpm|yarn|bun) .*\$)/;
+
+function commandAnswers(ci: CiRead, check: UnrunCheck): CheckAnswer[] {
+  const asked = normalCommands(check.command);
+  // Named without its workspace: a CI job that runs the whole of it covers the part.
+  const wide = normalCommands(check.command.replace(ONE_WORKSPACE, ""));
+  return wide.map((name, i) => {
+    const forms = [name, asked[i] ?? name];
+    if (forms.some((c) => ci.runs(c))) return { name, answer: "runs" };
+    const unsure = !ci.complete || forms.some((c) => ci.mayRun(c));
+    return { name, answer: unsure || !isCheckName(name, ci.merged) ? "unknown" : "never" };
+  });
+}
 
 function answersOf(ci: CiRead, check: UnrunCheck): CheckAnswer[] {
+  if (check.kind === "command") return commandAnswers(ci, check);
   const commands = normalCommands(check.command);
-  const not = ci.complete ? "never" : "unknown";
-  if (check.kind === "command") {
-    return commands.map((name) => ({
-      name,
-      answer: ci.runs(name) ? "runs" : isCommand(name) ? not : "unknown",
-    }));
-  }
   const sign = KIND_IN_CI[check.kind];
-  const shown = sign !== null && [...ci.commands].some((c) => sign.test(c));
+  const seen = [...ci.commands];
+  const shown = sign !== null && seen.some((c) => sign.test(c));
   const runs = shown || (commands.length > 0 && commands.every((c) => ci.runs(c)));
-  return [{ name: KIND_NAMES[check.kind], answer: runs ? "runs" : not }];
+  const unsure = !ci.complete || (sign !== null && seen.some((c) => HIDDEN_RUN.test(c)));
+  return [{ name: KIND_NAMES[check.kind], answer: runs ? "runs" : unsure ? "unknown" : "never" }];
 }
 
 /**
  * What the CI of `at`'s branch says of each check, one entry per name: several commands in one
- * check are asked one by one, and the same name is asked once. Never throws: what can't be read
- * makes the answer `unknown`.
+ * check are asked one by one, the same name is asked once, and at most as many names come back as
+ * a result may list checks (one check can name many). Never throws: what can't be read makes the
+ * answer `unknown`.
  */
 export async function ciAnswers(
   host: Host,
@@ -321,5 +388,5 @@ export async function ciAnswers(
   for (const a of checks.flatMap((c) => answersOf(ci, c))) {
     if (!byName.has(a.name)) byName.set(a.name, a);
   }
-  return [...byName.values()];
+  return [...byName.values()].slice(0, UNRUN_CHECK_LIMITS.max);
 }

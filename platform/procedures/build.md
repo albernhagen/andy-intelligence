@@ -17,10 +17,10 @@ Procedure for the build step (ADR-0050, ADR-0063: Build run protocol), run headl
 
 ## Steps
 
-1. **Plan, read-only.** Before your first edit, read `AGENTS.md`, the ticket, and only the code you need. Write the plan: the files you will change (at most 200, the publish cap; more goes in `blockers`), the order of work, the tests you will add, the riskiest step, and rejected alternatives and why. Record changes in `deviations`.
+1. **Plan, read-only.** Read `AGENTS.md`, the ticket, and only the code you need. Write the plan: the files you will change (at most 200, the publish cap; more goes in `blockers`), the order of work, the tests you will add, the riskiest step, and rejected alternatives and why. Record changes in `deviations`.
 2. **Bug tickets: a failing test first.** Write a test that shows the bug and see it fail before the fix. List its files in `failingTestFiles`: the executor commits them first.
 3. **Implement** in small steps, testing as you go, with the docs the repo's rules ask for. A feature change updates its Product section; a component change, its Architecture section (AI-784).
-4. **Verify.** Don't run an installer. Run the project's checks: the commands the prompt lists, in order, plus any AGENTS.md names for the files you changed. If `$TMPDIR/changed-checks.mjs` exists, run `node $TMPDIR/changed-checks.mjs` instead of the default checks. Fix failures. Changed a screen with browser tests: run them, open a screenshot with Read (from a git-ignored folder), and list the tests in `verification`; no browser (`$PLAYWRIGHT_BROWSERS_PATH` empty) is a blocker. Record each check's last run after your final edit in `verification`: command, result, last output lines; couldn't run one: `unrunChecks`.
+4. **Verify.** Don't run an installer. Run the project's checks: the commands the prompt lists, in order, plus any AGENTS.md names for the files you changed. If `$TMPDIR/changed-checks.mjs` exists, run `node $TMPDIR/changed-checks.mjs` instead of the default checks. Fix failures. Changed a screen with browser tests: run them, open a screenshot with Read (from a git-ignored folder), and list the tests in `verification`; no browser (`$PLAYWRIGHT_BROWSERS_PATH` empty) is a blocker. Record each check's last run after your final edit in `verification`: command, result, last output lines; never one you didn't run; couldn't run one: `unrunChecks`.
 5. **Review your diff** (AI-724; full text: `pre-push-review.md`, in `platform/procedures/` or `docs/`). Read `git diff HEAD` and untracked files as a stranger would, against the adversarial review (bugs, trust boundaries, each criterion tested, docs made wrong, simplicity) and security review. Fix each blocker, should-fix and high or critical finding, then re-run step 4's checks (selector: `--since-last-pass`) and record them. One round, plus a re-read of your fixes.
 6. **Stop** when the checks pass, or can't within the run: say what is left in `summary` (pushed to a branch, no PR).
 
@@ -37,7 +37,7 @@ End with the structured output (`build.schema.json`, next to this file):
 - `releaseNote` (opens the PR): `whatChanged` (≤ 25 words), `howItWorks` (≤ 45: the mechanism); plain words, no code names.
 - `selfReview`: step 5's `findings` and `fixed` counts, and each `open` finding with its reason.
 - `blockers`: environment blocks only; never secrets or file contents.
-- `unrunChecks`: checks the sandbox can't run: the `command` alone, `kind`, `reason`. Never hand-offs: CI runs them, or the platform files the gap once.
+- `unrunChecks`: checks the sandbox can't run: the `command` alone, `kind`, `reason`. Never hand-offs.
 - `handOffs`: other work left over: `step`, `onlyAndy`, `why`. `onlyAndy` only for a secret, an external account, a cloud or billing change, something only he can try (`check` true if nothing needs it), or Andy's decision (fills `decision`, else null); never file edits. `waitsOn`: this project's tickets an Andy-only step needs Done first, else empty. Each becomes a ticket, never run. Not merging this PR.
 
 A schema-breaking result, or a run with no PR, fails.

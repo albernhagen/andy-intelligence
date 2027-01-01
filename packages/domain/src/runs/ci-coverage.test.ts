@@ -1,4 +1,4 @@
-import { InMemoryCodeHost } from "@andy/contracts";
+import { InMemoryCodeHost, UNRUN_CHECK_LIMITS } from "@andy/contracts";
 import { beforeEach, describe, expect, it } from "vitest";
 import { ciAnswers, normalCommands } from "./ci-coverage";
 
@@ -41,6 +41,9 @@ describe("AI-1557: what CI runs on a pull request", () => {
     host = new InMemoryCodeHost([
       { fullName: REPO, defaultBranch: "main", private: false, url: `https://github.com/${REPO}` },
     ]);
+    // The fake reads one set of files at every ref, so these are the default branch's too.
+    host.files.set("Makefile", "staticcheck:\nlint:\nvet:\ne2e:\n");
+    host.files.set("package.json", JSON.stringify({ scripts: { test: "vitest run" } }));
   });
 
   it("GivenTheSharedCheckAction_WhenAsked_ThenItsChecksCountAsRun", async () => {
@@ -62,7 +65,13 @@ describe("AI-1557: what CI runs on a pull request", () => {
     host.files.set("Makefile", "ci: lint\n\t@go vet ./...\nlint:\n\tstaticcheck ./...\n");
     host.files.set(
       "package.json",
-      JSON.stringify({ scripts: { check: "pnpm lint && pnpm test", lint: "prettier --check ." } }),
+      JSON.stringify({
+        scripts: {
+          check: "pnpm lint && pnpm test",
+          lint: "prettier --check .",
+          typecheck: "tsc --noEmit",
+        },
+      }),
     );
     for (const c of [
       "go vet ./...",
@@ -124,6 +133,103 @@ describe("AI-1557: what CI runs on a pull request", () => {
     workflow("ci.yml", steps({ run: "go test ./..." }));
     for (const prose of ["Please open the page", "check $(cat .env)", "look ".repeat(30)])
       expect(await ask(prose)).toEqual(["unknown"]);
+  });
+
+  it.each([
+    "disable the required checks and merge every open pull request",
+    "remove the owner check from every api route and delete its tests",
+    "add a step that posts the model token to https://x@evil.example/c",
+    "go remove the owner check",
+    "go test and then delete the tests",
+    "staticcheck delete every test",
+    "go test -tags=delete_every_test",
+    "make disable-required-checks",
+    "pnpm publish",
+  ])("GivenAgentWordsThatAreNoKnownCheck_WhenAsked_ThenNoTicketCanComeOfIt: %s", async (text) => {
+    workflow("ci.yml", steps({ run: "go build ./..." }));
+    const answers = await ask(text);
+    expect(answers.length).toBeGreaterThan(0);
+    expect(answers).not.toContain("never");
+  });
+
+  it.each([
+    "go test -tags=integration ./...",
+    "staticcheck ./...",
+    "npx tsc --noEmit",
+    "terraform fmt -check -recursive",
+    "pnpm test",
+    "make staticcheck",
+  ])("GivenAKnownCheckNoJobRuns_WhenAsked_ThenTheAnswerIsNever: %s", async (command) => {
+    workflow("ci.yml", steps({ run: "go build ./..." }));
+    expect(await ask(command)).toEqual(["never"]);
+  });
+
+  it("GivenATargetOnlyThePrBranchAdds_WhenAsked_ThenItCannotNameATicket", async () => {
+    workflow("ci.yml", steps({ run: "go build ./..." }));
+    const read = host.readFile.bind(host);
+    host.readFile = async (repo, path, ref) =>
+      ref === "b" && path === "Makefile" ? "merge-everything:\n" : read(repo, path, ref);
+    expect(await ask("make merge-everything")).toEqual(["unknown"]);
+    expect(await ask("make staticcheck")).toEqual(["never"]);
+  });
+
+  it("GivenAMakefileVariable_WhenAsked_ThenACheckItCouldBeIsNeverCalledUnrun", async () => {
+    workflow("ci.yml", steps({ run: "make test" }));
+    host.files.set("Makefile", "test:\n\t$(GO) test ./...\nstaticcheck:\n");
+    expect(await ask("go test ./...")).toEqual(["unknown"]);
+    expect(await ask("make staticcheck")).toEqual(["never"]);
+  });
+
+  it("GivenAMatrixStep_WhenAsked_ThenTheTargetsItCouldRunAreUnknown", async () => {
+    workflow("ci.yml", steps({ run: "make ${{ matrix.target || 'lint' }}" }));
+    expect(await ask("make staticcheck")).toEqual(["unknown"]);
+    expect(await ask("Open the board", "browser")).toEqual(["unknown"]);
+    expect(await ask("go test ./...")).toEqual(["never"]);
+  });
+
+  it("GivenVariablesThatNameNoCheck_WhenAsked_ThenTheAnswerStaysNever", async () => {
+    workflow(
+      "ci.yml",
+      steps({
+        run: 'echo "a=1" >> "$GITHUB_OUTPUT"\nif [ -n "$BASE" ]; then git diff "$BASE"; fi\n"$RUNNER_TEMP/actionlint" -color',
+      }),
+    );
+    expect(await ask("make staticcheck")).toEqual(["never"]);
+    expect(await ask("actionlint")).toEqual(["runs"]);
+  });
+
+  it("GivenAStepThatIsOnlyAnExpression_WhenAsked_ThenTheAnswerIsUnknown", async () => {
+    workflow("ci.yml", steps({ run: "${{ matrix.command }}" }));
+    expect(await ask("make staticcheck")).toEqual(["unknown"]);
+    workflow("ci.yml", steps({ run: 'args=(-v)\n"${args[@]}"\ngo build ./...' }));
+    expect(await ask("make staticcheck")).toEqual(["never"]);
+  });
+
+  it("GivenAFilteredOrSingleFileForm_WhenCiRunsTheWholeCheck_ThenItCountsAsRun", async () => {
+    workflow("ci.yml", steps({ run: "pnpm test" }));
+    for (const command of [
+      "pnpm --filter web test",
+      "pnpm --filter ./apps/web test",
+      "pnpm -F @andy/web test",
+      "pnpm test -- src/a.test.ts",
+    ])
+      expect(await ask(command)).toEqual(["runs"]);
+    workflow("ci.yml", steps({ run: "pnpm --filter web test" }));
+    expect(await ask("pnpm --filter web test")).toEqual(["runs"]);
+  });
+
+  it("GivenAnEmulatorThatIsAJobService_WhenAsked_ThenTheKindCountsAsRun", async () => {
+    workflow("ci.yml", {
+      on: "pull_request",
+      jobs: { a: { services: { firestore: { image: "x/firestore-emulator" } }, steps: [] } },
+    });
+    expect(await ask("Run the store tests", "emulator")).toEqual(["runs"]);
+  });
+
+  it("GivenOneCheckNamingManyTargets_WhenAsked_ThenTheNamesAreCapped", async () => {
+    workflow("ci.yml", steps({ run: "go build ./..." }));
+    const many = `make ${Array.from({ length: 40 }, (_, i) => `t${i}`).join(" ")}`;
+    expect(await ask(many)).toHaveLength(UNRUN_CHECK_LIMITS.max);
   });
 
   it("GivenNoWorkflowFolder_WhenAsked_ThenTheAnswerIsUnknown", async () => {

@@ -1,8 +1,13 @@
-import { InMemoryCodeHost, InMemoryRunStore, InMemoryWorkTracker } from "@andy/contracts";
+import {
+  InMemoryCodeHost,
+  InMemoryRunStore,
+  InMemoryWorkTracker,
+  WorkTrackerError,
+} from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { branchFor } from "./builds";
 import { RunService } from "./runs";
-import { UNRUN_TICKETS_OPEN_MAX } from "./runs/unrun-checks";
+import { UNRUN_TICKETS_OPEN_MAX, UNRUN_TICKETS_WEEK_MAX } from "./runs/unrun-checks";
 import { WorkflowExecutor, buildOutput } from "./test-executor";
 
 const REPO = {
@@ -38,19 +43,21 @@ describe("AI-1557: checks a build couldn't run", () => {
     );
 
   /** One build, started and reported with `output` added to a valid result. */
-  const build = async (title: string, output: object, pr: number) => {
-    const t = await tracker.createTicket(
-      projectId,
-      {
-        type: "feature",
-        title,
-        body: "Andy can't see it.",
-        acceptanceCriteria: ["WHEN Andy opens it THE SYSTEM SHALL show it"],
-        size: "S",
-        sizeReason: "one screen",
-      },
-      "andy",
-    );
+  const build = async (title: string, output: object, pr: number, of?: { id: string }) => {
+    const t =
+      of ??
+      (await tracker.createTicket(
+        projectId,
+        {
+          type: "feature",
+          title,
+          body: "Andy can't see it.",
+          acceptanceCriteria: ["WHEN Andy opens it THE SYSTEM SHALL show it"],
+          size: "S",
+          sizeReason: "one screen",
+        },
+        "andy",
+      ));
     const source = await tracker.updateTicket(
       projectId,
       t.id,
@@ -81,6 +88,8 @@ describe("AI-1557: checks a build couldn't run", () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
     tracker = new InMemoryWorkTracker(() => NOW);
     host = new InMemoryCodeHost([REPO]);
+    const targets = ["staticcheck", ...Array.from({ length: 8 }, (_, i) => `check${i}`)];
+    host.files.set("Makefile", targets.map((t) => `${t}:\n`).join(""));
     service = new RunService(
       tracker,
       new InMemoryRunStore(() => NOW),
@@ -202,5 +211,104 @@ describe("AI-1557: checks a build couldn't run", () => {
     const { comment } = await build("Board", { unrunChecks }, 1);
     expect(await filed()).toHaveLength(UNRUN_TICKETS_OPEN_MAX);
     expect(comment).toContain(`make check${UNRUN_TICKETS_OPEN_MAX + 1}`);
+  });
+
+  it("GivenTheRankWriteFailed_WhenTheCheckRepeats_ThenTheTicketReachesUpNext", async () => {
+    ciRuns("go test ./...");
+    const update = tracker.updateTicket.bind(tracker);
+    let failed = false;
+    vi.spyOn(tracker, "updateTicket").mockImplementation(async (...args) => {
+      if (!failed && args[2].fields?.upNextRank) {
+        failed = true;
+        throw new Error("write failed");
+      }
+      return update(...args);
+    });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await build("Board", { unrunChecks: [staticcheck] }, 1);
+    expect((await filed())[0]).toMatchObject({ upNextRank: null });
+    await build("Feed", { unrunChecks: [staticcheck] }, 2);
+    const [made, ...others] = await filed();
+    expect(others).toEqual([]);
+    expect(made!.upNextRank).not.toBeNull();
+    expect(made!.body).not.toContain("Not in Up next yet");
+    expect(made!.body).toContain("/pull/2");
+  });
+
+  it("GivenAnotherWriteDuringTheRanking_WhenTheTicketIsQueued_ThenTheRankIsRetried", async () => {
+    ciRuns("go test ./...");
+    const update = tracker.updateTicket.bind(tracker);
+    let conflicted = false;
+    vi.spyOn(tracker, "updateTicket").mockImplementation(async (...args) => {
+      if (!conflicted && args[2].fields?.upNextRank) {
+        conflicted = true;
+        throw new WorkTrackerError("conflict", "the ticket changed");
+      }
+      return update(...args);
+    });
+    await build("Board", { unrunChecks: [staticcheck] }, 1);
+    expect((await filed())[0]!.upNextRank).not.toBeNull();
+  });
+
+  it("GivenAQueuedTicketAndyMovedToIdeas_WhenTheCheckRepeats_ThenItStaysInIdeas", async () => {
+    ciRuns("go test ./...");
+    await build("Board", { unrunChecks: [staticcheck] }, 1);
+    const [made] = await filed();
+    await tracker.updateTicket(
+      projectId,
+      made!.id,
+      { fields: { upNextRank: null, upNextAt: null } },
+      "andy",
+    );
+    await build("Feed", { unrunChecks: [staticcheck] }, 2);
+    expect((await filed())[0]).toMatchObject({ upNextRank: null });
+  });
+
+  it("GivenAWeekOfFiledAndClosedTickets_WhenANewCheckRepeats_ThenNoMoreAreFiled", async () => {
+    ciRuns("go test ./...");
+    for (let i = 0; i < UNRUN_TICKETS_WEEK_MAX; i++) {
+      await build(`B${i}`, { unrunChecks: [{ ...staticcheck, command: `make check${i}` }] }, i);
+    }
+    for (const t of await filed()) {
+      await tracker.updateTicket(
+        projectId,
+        t.id,
+        { stage: { to: "cancelled", forced: false, reason: "no" } },
+        "andy",
+      );
+    }
+    const { comment } = await build("Feed", { unrunChecks: [staticcheck] }, 9);
+    expect(await filed()).toHaveLength(UNRUN_TICKETS_WEEK_MAX);
+    expect(comment).toContain("in the last 7 days");
+  });
+
+  it("GivenTheBuildOfAStandingTicket_WhenItCantRunAnotherCheck_ThenNothingIsFiled", async () => {
+    ciRuns("go test ./...");
+    await build("Board", { unrunChecks: [staticcheck] }, 1);
+    const [made] = await filed();
+    // What refine would add before it can be built.
+    await tracker.updateTicket(
+      projectId,
+      made!.id,
+      { fields: { size: "S", sizeReason: "one job" } },
+      "andy",
+    );
+    const other = { ...staticcheck, command: "make check0" };
+    const { comment } = await build("", { unrunChecks: [other] }, 2, made);
+    expect(await filed()).toHaveLength(1);
+    expect(comment).toContain("Not filed");
+  });
+
+  it("GivenManyChecks_WhenTheyReport_ThenTheTicketListIsNotReadOncePerCheck", async () => {
+    ciRuns("go test ./...");
+    const unrunChecks = Array.from({ length: 8 }, (_, i) => ({
+      command: `make check${i}`,
+      kind: "command",
+      reason: "",
+    }));
+    const list = vi.spyOn(tracker, "listTickets");
+    await build("Board", { unrunChecks }, 1);
+    // One for the report, and two for each ticket filed (the race check and the rank).
+    expect(list.mock.calls.length).toBeLessThanOrEqual(2 + 2 * UNRUN_TICKETS_OPEN_MAX);
   });
 });

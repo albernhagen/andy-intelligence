@@ -1,4 +1,5 @@
 import {
+  WorkTrackerError,
   compareRanks,
   type CodeHost,
   type NewTicket,
@@ -19,13 +20,20 @@ import { log } from "./shared";
  * it is settled and never filed again, so a check Andy doesn't want, or one CI runs in a way the
  * platform can't see, doesn't come back with every build.
  *
- * The ticket goes to Up next, so it holds no free agent text: only the check's name, a plain
- * command or one of three fixed names (`ciAnswers`). Its words and reason stay in the PR. At most
- * `UNRUN_TICKETS_OPEN_MAX` tickets are open per project.
+ * The ticket goes to Up next, so it holds no free agent text: only the check's name, one the
+ * platform can verify (`check-names.ts`) or one of three fixed names. Its words and reason stay in
+ * the PR. Refine and builds follow, so filing is capped: `UNRUN_TICKETS_OPEN_MAX` open per
+ * project, `UNRUN_TICKETS_WEEK_MAX` new a week, and none from the build of a standing ticket.
  */
 
 /** Standing tickets open at once in a project (ADR-0191: refine and builds follow from them). */
 export const UNRUN_TICKETS_OPEN_MAX = 5;
+/** Standing tickets filed in a project in 7 days, closed ones counted (ADR-0191). */
+export const UNRUN_TICKETS_WEEK_MAX = 5;
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** On a ticket until it reaches Up next, so a failed rank write is retried by the next build. */
+const NOT_QUEUED = "**Not in Up next yet:** the next build that reports this check moves it there.";
 
 const nameLine = (name: string) => `**CI never runs:** ${name}`;
 
@@ -38,6 +46,7 @@ function standingTicket(a: CheckAnswer, build: LeftBy): NewTicket {
       nameLine(a.name),
       "Make a job that starts on pull requests run it. If one already does in a way the platform can't see, or the check isn't worth running, cancel this ticket: the platform files it once per project and not again after it is closed.",
       "The name is from a build agent's result; the platform never runs it. Each pull request below says why its build couldn't.",
+      NOT_QUEUED,
       "**Builds that couldn't run it:**",
       buildLine(build),
     ].join("\n\n"),
@@ -54,6 +63,39 @@ const isOpen = (t: Ticket) => !t.archived && !CLOSED.has(t.stage);
 /** The project's tickets for the check `name`. */
 const standingFor = (tickets: readonly Ticket[], name: string) =>
   tickets.filter((t) => t.body.split("\n").includes(nameLine(name)));
+
+/**
+ * Moves a standing ticket to the end of Up next, and drops the line saying it isn't there. Read
+ * fresh again when another build wrote to the ticket in between.
+ */
+async function queue(tracker: Tracker, { projectId, id }: Ticket, at: Date): Promise<Ticket> {
+  for (let tries = 1; ; tries++) {
+    const all = await tracker.listTickets(projectId);
+    const last = all
+      .filter((t) => t.stage === "backlog")
+      .flatMap((t) => t.upNextRank ?? [])
+      .sort(compareRanks)
+      .at(-1);
+    const now = await tracker.getTicket(projectId, id);
+    if (!now) throw new Error(`standing ticket ${id} not found`);
+    const fields = {
+      body: now.body.replace(`\n\n${NOT_QUEUED}`, ""),
+      upNextRank: rankBetween(last ?? null, null),
+      upNextAt: at.toISOString(),
+    };
+    try {
+      return await tracker.updateTicket(
+        projectId,
+        id,
+        { fields, ifUpdatedAt: now.updatedAt },
+        "system",
+      );
+    } catch (err) {
+      const moved = err instanceof WorkTrackerError && err.code === "conflict";
+      if (!moved || tries === 3) throw err;
+    }
+  }
+}
 
 /**
  * Files the standing ticket at the end of Up next. When another build filed the same one at the
@@ -80,42 +122,57 @@ async function fileStanding(
     await addBuild(tracker, first, build);
     return first;
   }
-  const last = now
-    .filter((t) => t.stage === "backlog")
-    .flatMap((t) => t.upNextRank ?? [])
-    .sort(compareRanks)
-    .at(-1);
-  return tracker.updateTicket(
-    projectId,
-    made.id,
-    { fields: { upNextRank: rankBetween(last ?? null, null), upNextAt: at.toISOString() } },
-    "system",
-  );
+  return queue(tracker, made, at);
 }
 
-/** Settles one check no CI job runs; returns its line for the report comment. */
-async function settle(tracker: Tracker, a: CheckAnswer, build: LeftBy, at: Date): Promise<string> {
-  const all = await tracker.listTickets(build.source.projectId);
+/** Why no new standing ticket may be filed from this build now; null when one may. */
+function capReached(all: readonly Ticket[], build: LeftBy, at: Date): string | null {
+  const standing = all.filter((t) => !t.archived && t.body.includes(`\n${nameLine("")}`));
+  if (standing.some((t) => t.key === build.source.key)) {
+    return "this build's ticket is itself for a check CI never runs";
+  }
+  if (standing.filter(isOpen).length >= UNRUN_TICKETS_OPEN_MAX) {
+    return `this project has ${UNRUN_TICKETS_OPEN_MAX} such tickets open`;
+  }
+  const since = at.getTime() - WEEK_MS;
+  if (standing.filter((t) => Date.parse(t.createdAt) > since).length >= UNRUN_TICKETS_WEEK_MAX) {
+    return `this project filed ${UNRUN_TICKETS_WEEK_MAX} such tickets in the last 7 days`;
+  }
+  return null;
+}
+
+/**
+ * Settles one check no CI job runs; returns its line for the report comment. `all` is the
+ * project's tickets, read once per report; a ticket filed here is added to it.
+ */
+async function settle(
+  tracker: Tracker,
+  all: Ticket[],
+  a: CheckAnswer,
+  build: LeftBy,
+  at: Date,
+): Promise<string> {
   const mine = standingFor(all, a.name);
   const open = oldest(mine.filter(isOpen));
   if (open) {
+    const waiting = open.stage === "backlog" && !open.upNextRank && open.body.includes(NOT_QUEUED);
+    if (waiting) await queue(tracker, open, at);
     await addBuild(tracker, open, build);
     return `- ${a.name}: no CI job runs it. Added to ${open.key}.`;
   }
   const closed = oldest(mine);
   if (closed)
     return `- ${a.name}: no CI job seems to run it. ${closed.key} is closed, so nothing was filed.`;
-  const standing = all.filter((t) => isOpen(t) && t.body.includes(`\n${nameLine("")}`));
-  if (standing.length >= UNRUN_TICKETS_OPEN_MAX) {
-    return `- ${a.name}: no CI job runs it. Not filed: this project has ${UNRUN_TICKETS_OPEN_MAX} such tickets open.`;
-  }
+  const capped = capReached(all, build, at);
+  if (capped) return `- ${a.name}: no CI job runs it. Not filed: ${capped}.`;
   const made = await fileStanding(tracker, a, build, at);
+  all.push(made);
   return `- ${a.name}: no CI job runs it. ${made.key} in Up next asks for one.`;
 }
 
 /** Where the project's CI is read: the PR's branch. */
 export interface CiSource {
-  host: Pick<CodeHost, "listFiles" | "readFile"> | null;
+  host: Pick<CodeHost, "getRepo" | "listFiles" | "readFile"> | null;
   reader: CiReader | null;
   repo: string | undefined;
   branch: string | null;
@@ -135,15 +192,17 @@ export async function settleUnrunChecks(
   if (checks.length === 0 || !host || !reader || !repo || !branch) return "";
   const answers = await ciAnswers(host, reader, { repo, ref: branch }, checks);
   const lines: string[] = [];
+  let tickets: Ticket[] | null = null;
   for (const a of answers.filter((x) => x.answer !== "runs")) {
     if (a.answer === "unknown") {
       lines.push(
-        `- ${a.name}: the platform couldn't tell whether CI runs it, so nothing was filed.`,
+        `- ${a.name}: the platform couldn't tell whether CI runs it, or doesn't know it as a check, so nothing was filed.`,
       );
       continue;
     }
     try {
-      lines.push(await settle(tracker, a, build, at));
+      tickets ??= await tracker.listTickets(build.source.projectId);
+      lines.push(await settle(tracker, tickets, a, build, at));
     } catch (err) {
       log("ERROR", "unrun check not filed", { runId: build.runId, error: String(err) });
       lines.push(`- ${a.name}: no CI job runs it, and its ticket couldn't be filed.`);
