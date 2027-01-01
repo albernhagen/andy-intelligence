@@ -35,7 +35,7 @@ export type PendingNotice = z.infer<typeof PendingNotice>;
 /** AI-558: the daily digest's hour of day, local to `DIGEST_TIME_ZONE`, when unset. */
 export const DIGEST_DEFAULT_HOUR = 7;
 /**
- * AI-558: the digest's clock: Andy's zone, as the daily summary's day (ADR-0137).
+ * AI-558: the digest's clock: Andy's zone.
  * @public Used by @andy/api, @andy/domain through `exports.gen.ts`, which knip doesn't follow.
  */
 export const DIGEST_TIME_ZONE = "America/Denver";

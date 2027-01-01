@@ -45,7 +45,6 @@ export function fullAppDeps(
     releaseNotes: new contracts.InMemoryReleaseNoteStore(),
     deployments: new contracts.InMemoryDeploymentStore(),
     releaseRequests: new contracts.InMemoryReleaseRequestStore(),
-    digestSummaries: new contracts.InMemoryDigestSummaryStore(),
     projectVersions: new contracts.InMemoryProjectVersions(),
     projectLogos: new contracts.InMemoryProjectLogoStore(),
     dependencyBumps: new contracts.InMemoryDependencyBumpLedger(),

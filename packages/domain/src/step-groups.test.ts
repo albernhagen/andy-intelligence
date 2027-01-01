@@ -15,6 +15,9 @@ describe("step groups (AI-777)", () => {
     // AI-1536: the weekly summary is gone; its step stays readable on old runs and configs.
     expect(LIVE_STEPS).not.toContain("summary-chat");
     expect(RunStep.parse("summary-chat")).toBe("summary-chat");
+    // AI-1535: so is the project digest's summary.
+    expect(LIVE_STEPS).not.toContain("summarize");
+    expect(RunStep.parse("summarize")).toBe("summarize");
   });
 
   it("GivenTheFiveGroups_WhenListed_ThenChatPlanningBuildingReviewingWeeklyReviews", () => {

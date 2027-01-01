@@ -65,7 +65,6 @@ jobs:
       effort: ${{ steps.context.outputs.effort }}
       read_only: ${{ steps.context.outputs.read_only }}
       e2e_command: ${{ steps.context.outputs.e2e_command }}
-      no_tools: ${{ steps.context.outputs.no_tools }}
       prompt_gz: ${{ steps.context.outputs.prompt_gz }}
       ticket_key: ${{ steps.context.outputs.ticket_key }}
       ticket_title_gz: ${{ steps.context.outputs.ticket_title_gz }}
@@ -105,7 +104,6 @@ jobs:
           CREDENTIAL: ${{ inputs.credential }}
           MAX_TURNS_CAP: 200 # spend cap per run (ADR-0028), whatever the control plane asks
           MAX_BUDGET_USD_CAP: 50 # USD per pay_per_use run (AI-260), whatever the control plane asks
-          SUMMARIZE_MAX_TURNS: 3 # the digest summary is one answer, no tools (AI-323, ADR-0137)
           VERIFY_MAX_TURNS: 30 # a verify task reads pages of one deployment (AI-188, ADR-0159)
           PREVIEW_CHECK_MAX_TURNS: 40 # a preview check (AI-879: PREVIEW_CHECK_RUN.maxTurns)
           # AI-1144: the calling repo's own variables (not secret). A preview check is pinned to
@@ -143,7 +141,7 @@ jobs:
             fail "GET /runs/$RUN_ID/context returned HTTP $code: $(head -c 300 "$body" 2>/dev/null | tr -d '\r\n')"
           fi
           jq -e --arg id "$RUN_ID" --argjson cap "$MAX_TURNS_CAP" --argjson max "$MAX_PROMPT_CHARS" \
-            --argjson summarize_turns "$SUMMARIZE_MAX_TURNS" --argjson verify_turns "$VERIFY_MAX_TURNS" \
+            --argjson verify_turns "$VERIFY_MAX_TURNS" \
             --argjson preview_turns "$PREVIEW_CHECK_MAX_TURNS" \
             --argjson budgetcap "$MAX_BUDGET_USD_CAP" \
             --argjson max_checks "$MAX_CHECKS" '
@@ -181,8 +179,6 @@ jobs:
                 end)
               and (.sync.pullRequest | type == "number" and . == floor and . >= 1)
               and (.sync.headSha | type == "string" and test("^[0-9a-f]{40}$"))))
-            and (.step != "summarize" or (
-              (.ticket == null) and (.branch == null) and (.maxTurns <= $summarize_turns)))
             and (.step != "verify" or (
               (.ticket == null) and (.branch == null) and (.maxTurns <= $verify_turns)
               and (.verify.gitSha | type == "string" and test("^[0-9a-f]{40}$"))
@@ -256,20 +252,17 @@ jobs:
           # ones, listed by name.
           # Every other step is read-only by default (Read, Glob, Grep; profile.json `unlisted`),
           # so a new read-only procedure needs no edit here. The name was checked above.
-          # summarize (AI-323) is read-only with no tools at all: its input is in the prompt.
           # plan-epic (AI-383) is read-only: it drafts an epic's tickets as a proposal.
           # architecture-review, design-review, product-review (AI-588) are the weekly system
           # reviews: read-only, they return a project's findings.
           # verify (AI-188, ADR-0159) is read-only too, plus WebFetch of the deployed host alone:
           # the host and commit were checked above; no Bash, so it can't write or reach elsewhere.
-          no_tools=false
           e2e_command=""
           verify_host=""
           verify_sha=""
           preview_host="" preview_url="" preview_sha="" preview_pr="" preview_service=""
           preview_service_url="" preview_check_sa="" preview_wif_provider=""
           case "$step" in
-            summarize) read_only=true no_tools=true ;;
             verify)
               read_only=true
               verify_host=$(jq -r '.verify.url | ltrimstr("https://") | split("/") | .[0]' "$body")
@@ -342,7 +335,6 @@ jobs:
             echo "effort=$(jq -r '.effort // ""' "$body")"
             echo "max_budget_usd=$max_budget_usd"
             echo "read_only=$read_only"
-            echo "no_tools=$no_tools"
             echo "verify_host=$verify_host"
             echo "verify_sha=$verify_sha"
             echo "preview_host=$preview_host"
@@ -1014,7 +1006,7 @@ jobs:
         id: claude
         if: steps.mode.outputs.skip_agent != 'true'
         continue-on-error: true # a failed agent is reported as a failed run, not a crashed job
-        timeout-minutes: ${{ needs.context.outputs.step == 'build' && 55 || ((needs.context.outputs.step == 'sync' || needs.context.outputs.step == 'fix' || needs.context.outputs.step == 'improve') && 40) || (needs.context.outputs.step == 'summarize' && 10) || (needs.context.outputs.step == 'verify' && 20) || (needs.context.outputs.step == 'integrate' && 30) || 25 }}
+        timeout-minutes: ${{ needs.context.outputs.step == 'build' && 55 || ((needs.context.outputs.step == 'sync' || needs.context.outputs.step == 'fix' || needs.context.outputs.step == 'improve') && 40) || (needs.context.outputs.step == 'verify' && 20) || (needs.context.outputs.step == 'integrate' && 30) || 25 }}
         uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
         env:
           # Build, sync, fix and integrate: strip credentials from every subprocess and give Bash its own PID
@@ -1055,8 +1047,8 @@ jobs:
           prompt: ${{ steps.procedure.outputs.prompt }}
           # model, max_turns, effort (AI-675) and max_budget_usd (pay_per_use only, AI-260) were validated in `context`. The managed profile already holds
           # the step's allow/deny rules (allowManagedPermissionRulesOnly ignores --allowedTools);
-          # the flags repeat them for read-only steps as a second layer (summarize: no tools at all,
-          # AI-323; verify: WebFetch of the deployed host only, AI-188; integrate: sandboxed Bash and
+          # the flags repeat them for read-only steps as a second layer (verify: WebFetch of the
+          # deployed host only, AI-188; integrate: sandboxed Bash and
           # no edit tool, AI-1307; refine with a web search cap: WebSearch too, AI-1472). With a schema, the run
           # must end in structured output matching it (the report sends it as `output`).
           claude_args: |
@@ -1065,7 +1057,7 @@ jobs:
             ${{ needs.context.outputs.effort != '' && format('--effort {0}', needs.context.outputs.effort) || '' }}
             ${{ needs.context.outputs.max_budget_usd != '' && format('--max-budget-usd {0}', needs.context.outputs.max_budget_usd) || '' }}
             ${{ steps.procedure.outputs.schema_args }}
-            ${{ needs.context.outputs.no_tools == 'true' && '--disallowedTools "Read,Glob,Grep,Bash,Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch,Task"' || (needs.context.outputs.step == 'verify' && format('--allowedTools "Read,Glob,Grep,WebFetch(domain:{0})" --disallowedTools "Bash,Edit,Write,MultiEdit,NotebookEdit,WebSearch,Task"', needs.context.outputs.verify_host) || (needs.context.outputs.step == 'integrate' && '--allowedTools "Read,Glob,Grep,Bash" --disallowedTools "Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch,Task"' || (needs.context.outputs.profile_step == 'refine-search' && '--allowedTools "Read,Glob,Grep,WebSearch" --disallowedTools "Bash,Edit,Write,MultiEdit,NotebookEdit,WebFetch,Task,Agent"') || (needs.context.outputs.read_only == 'true' && '--allowedTools "Read,Glob,Grep" --disallowedTools "Bash,Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch"' || ''))) }}
+            ${{ needs.context.outputs.step == 'verify' && format('--allowedTools "Read,Glob,Grep,WebFetch(domain:{0})" --disallowedTools "Bash,Edit,Write,MultiEdit,NotebookEdit,WebSearch,Task"', needs.context.outputs.verify_host) || (needs.context.outputs.step == 'integrate' && '--allowedTools "Read,Glob,Grep,Bash" --disallowedTools "Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch,Task"' || (needs.context.outputs.profile_step == 'refine-search' && '--allowedTools "Read,Glob,Grep,WebSearch" --disallowedTools "Bash,Edit,Write,MultiEdit,NotebookEdit,WebFetch,Task,Agent"') || (needs.context.outputs.read_only == 'true' && '--allowedTools "Read,Glob,Grep" --disallowedTools "Bash,Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch"' || '')) }}
 
       # AI-655 (ADR-0235): the tracked paths the sandbox kept read-only (IDE folders) that the
       # agent listed in `deletePaths`, deleted here, outside the sandbox, from the platform's

@@ -22,7 +22,6 @@ import {
   QuotaClear,
   QuotaReading,
   Question,
-  DigestSummary,
   Stall,
   EpicBreakdown,
   ItemChatRecord,
@@ -132,11 +131,6 @@ export const collections = {
     path: (projectId: string) => `projects/${projectId}/improveRuns`,
     schema: ImproveRun,
   },
-  /** AI-323: one model-written summary per project per day (ADR-0137). */
-  digestSummaries: {
-    path: (projectId: string) => `projects/${projectId}/digestSummaries`,
-    schema: DigestSummary,
-  },
   /** AI-987: one record per stalled ticket, keyed by the ticket id; server-only. */
   stalls: {
     path: (projectId: string) => `projects/${projectId}/stalls`,
@@ -144,8 +138,6 @@ export const collections = {
   },
   /** AI-393: one sanitized logo per project, keyed by the project id; server-only. */
   projectLogos: { path: () => "projectLogos", schema: ProjectLogo },
-  /** Summary writes started per UTC day across projects (ADR-0137), server-only: `{ count }`. */
-  digestSummaryDays: { path: () => "digestSummaryDays" },
   oauthGrants: { path: () => "oauthGrants", schema: OAuthGrant },
   codeHostEvents: { path: () => "codeHostEvents", schema: CodeHostEvent },
   /** Per-project change counters (AI-222), server-only; read by `FirestoreProjectVersions`. */

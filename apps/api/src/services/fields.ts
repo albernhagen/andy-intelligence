@@ -27,7 +27,6 @@ export function serviceFields(c: MergeReadContext, services: () => Services): Se
     service: c.service,
     runs: c.runs,
     projects: c.projects,
-    digest: c.digest,
     notifyEmail: c.email,
     emailKeyInvalid: deps.emailKeyInvalid ?? false,
     // AI-558: the daily digest reads the inbox's sources through `services`, set below.
@@ -76,7 +75,6 @@ export function serviceFields(c: MergeReadContext, services: () => Services): Se
     // AI-558: the plain read, for the daily digest (a digest never starts bumps).
     dependencyAlertsReadOnly: c.inboxAlerts.readOnly,
     dependencyBumps: c.dependencyBumps,
-    digestSummaries: c.digestSummaries,
     merges: c.merges,
     prWaits: c.prWaits,
     milestones: c.milestones,

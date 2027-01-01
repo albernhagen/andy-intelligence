@@ -1,15 +1,11 @@
 import {
   CLAUDE_SUB_THRESHOLDS,
-  DigestReader,
-  DigestSummaryService,
-  DispatchFactsReader,
   ProjectService,
   QuotaClearer,
   RoutingSettings,
   lowestThresholds,
   stopAllThresholds,
   projectMoved,
-  subscriptionQuotaLevels,
 } from "@andy/domain";
 import { InMemoryAutopilotLog } from "@andy/contracts";
 import { gitHubLimit } from "../github/call-meter";
@@ -19,7 +15,7 @@ import type { TicketContext, evalsAndVerification } from "./tickets";
 
 export type VerifyContext = TicketContext & ReturnType<typeof evalsAndVerification>;
 
-/** Projects and their routing settings, the quota clearer, critical blockers and the digest. */
+/** Projects and their routing settings, the quota clearer, critical blockers and the Autopilot log. */
 export function projectServices(c: VerifyContext) {
   const { deps, late, now, runs, host, wakeSoon, autopilotPass, globalSpendCaps } = c;
   // AI-113: a registered repo gets its baseline PR through the App (none without a code host).
@@ -67,7 +63,7 @@ export function projectServices(c: VerifyContext) {
     },
     async () => lowestThresholds("claude-sub", await projectRoutings(), CLAUDE_SUB_THRESHOLDS),
   );
-  // AI-901: blockers that stop all work, for the inbox, MCP, the digest and the at-once email.
+  // AI-901: blockers that stop all work, for the inbox, MCP and both emails.
   const stalls = deps.stalls ?? null;
   const criticalBlockers = new CriticalBlockersReader(
     deps.tracker,
@@ -86,43 +82,8 @@ export function projectServices(c: VerifyContext) {
         projectMoved({ runs: deps.runs, prs: deps.prOutcomes ?? null }, projectId, now()),
     },
   );
-  return { routing, projects, quota, criticalBlockers, ...digestServices(c) };
-}
-
-/** The daily digest's reader and its summary task (AI-323, ADR-0137). */
-function digestServices({ deps, now, runs, tickets, mergeHolds, quotaStore, ...c }: VerifyContext) {
   // AI-717: one Autopilot log for every slice, so the daily cap and Undo see every action (tests,
-  // local dev: in memory). AI-721: the digest lists its choices.
+  // local dev: in memory). AI-721: the daily email lists its choices.
   const autopilotLog = deps.autopilotLog ?? new InMemoryAutopilotLog();
-  const digest = new DigestReader(
-    deps.tracker,
-    deps.runs,
-    quotaStore,
-    now,
-    tickets,
-    mergeHolds,
-    // AI-385: the handover's next-up dry run asks what the dispatcher asks, and starts nothing.
-    new DispatchFactsReader(runs, deps.runs, quotaStore, now),
-    c.milestones,
-    autopilotLog,
-    deps.stalls ?? null,
-    runs,
-  );
-  // AI-323 (ADR-0137): Andy's first digest read after a day ends starts its summary task.
-  const digestSummaries =
-    deps.digestSummaries && deps.releaseNotes
-      ? new DigestSummaryService({
-          store: deps.digestSummaries,
-          tracker: deps.tracker,
-          releaseNotes: deps.releaseNotes,
-          tickets,
-          milestones: c.milestones,
-          digest,
-          starter: runs,
-          quotaLevels: async (projectId) =>
-            subscriptionQuotaLevels(quotaStore, await runs.routingOf(projectId), now()),
-          now,
-        })
-      : null;
-  return { autopilotLog, digest, digestSummaries };
+  return { routing, projects, quota, criticalBlockers, autopilotLog };
 }

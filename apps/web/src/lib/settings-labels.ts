@@ -304,7 +304,11 @@ export const STEP_LABELS: Record<RoutedStep, RoutingLabel> = {
     description: "Chat turn on a ticket in Up next → proposed ticket changes",
   },
   review: { name: "Review", description: "Open PR → adversarial and security review findings" },
-  summarize: { name: "Summarize", description: "A day's tickets and PRs → the digest's summary" },
+  // Retired (AI-1535): only old agent tasks and routing configs name it.
+  summarize: {
+    name: "Summarize",
+    description: "A day's tickets and PRs → the project digest's summary",
+  },
   // AI-1536: retired (never listed on Models); kept so older tasks still have a name.
   "summary-chat": {
     name: "Weekly summary (retired)",

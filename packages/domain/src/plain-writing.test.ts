@@ -22,14 +22,13 @@ describe("plain writing (AI-686)", () => {
 
   it("GivenEveryAgentStepPrompt_WhenRead_ThenItPutsTheRuleInItsPrompt", () => {
     // Agent steps whose output a person reads: build (PR description), refine, fix, sync,
-    // plan-epic and the daily digest summary.
+    // plan-epic.
     for (const file of [
       "builds.ts",
       "runs/refine-prompt.ts",
       "fix-prompt.ts",
       "sync-runs.ts",
       "epic-breakdown.ts",
-      "digest-summary.ts",
     ]) {
       const src = read(`packages/domain/src/${file}`);
       expect(src, file).toMatch(
@@ -68,7 +67,7 @@ describe("plain writing (AI-686)", () => {
       // AI-1037: a named ticket says what it is.
       expect(system).toContain(TICKET_KEY_RULE);
     }
-    for (const file of ["runs/refine-prompt.ts", "epic-breakdown.ts", "digest-summary.ts"]) {
+    for (const file of ["runs/refine-prompt.ts", "epic-breakdown.ts"]) {
       expect(read(`packages/domain/src/${file}`), file).toMatch(
         /\n\s*PLAIN_WRITING_RULE,\n\s*BIG_PICTURE_RULE,\n\s*TICKET_KEY_RULE,/,
       );

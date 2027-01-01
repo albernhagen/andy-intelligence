@@ -54,11 +54,6 @@ export interface StatusInput {
   syncStopped?: string | null;
   /** Why the PR's wanted sync hasn't started (AI-72); null or absent: none waits. */
   syncWaiting?: string | null;
-  /**
-   * The oldest open question's line (AI-73). Given (the digest gives it), it replaces the count
-   * on the open-question line; absent, the line counts the questions as before.
-   */
-  questionLine?: string | null;
   /** Held gaps (AI-75): how many; null or absent: none. The cap behind them is the Needs-you box's. */
   held?: { count: number } | null | undefined;
   /** Why its milestone holds it in Backlog or Ready (AI-306); null or absent: it doesn't. */
@@ -77,17 +72,6 @@ export interface StatusInput {
   sizeHold?: string | null;
   /** Why auto-build skips it for paths a build can't edit (AI-1253); null or absent: it doesn't. */
   deniedHold?: string | null;
-}
-
-const QUESTION_LINE_MAX = 200;
-
-/** The line while questions wait: the oldest one's line when given (AI-73), else the count. */
-function questionsWaiting(n: number, question?: string | null): string {
-  if (!question) return `Waiting for you: ${n} question${n === 1 ? "" : "s"}`;
-  const q =
-    question.length > QUESTION_LINE_MAX ? `${question.slice(0, QUESTION_LINE_MAX)}…` : question;
-  const more = n > 1 ? ` (and ${n - 1} more question${n === 2 ? "" : "s"})` : "";
-  return `Waiting for you: ${q}${more}`;
 }
 
 /** An epic's line (ADR-0164): its state, which follows its tickets; Done is handled before. */
@@ -119,7 +103,7 @@ function mainStatus(s: StatusInput, now: Date): { text: string; tone: StatusTone
       : { text: join("Done", pr), tone: "success" };
   }
   if (s.openQuestions > 0) {
-    return { text: questionsWaiting(s.openQuestions, s.questionLine), tone: "attention" };
+    return { text: `Waiting for you: ${countOf(s.openQuestions, "question")}`, tone: "attention" };
   }
   if (s.held && s.stage === "backlog") {
     // AI-1008: the count only; the cause and next step are the ticket's Needs-you box.
@@ -350,8 +334,6 @@ export interface TicketFacts {
   worker?: Worker | undefined;
   /** The project's in-flight view (ADR-0080); undefined until it loads. */
   inFlight?: readonly InFlightRun[] | undefined;
-  /** The oldest open question's line (AI-73); only the digest passes it. */
-  questionLine?: string | null;
   /** Why its milestone holds it (`ticketMilestoneHold`, AI-306); only MCP `status` passes it. */
   milestoneHold?: string | null;
   /** What its open PR waits on (AI-549); the ticket page and MCP `status` pass it. */
@@ -425,7 +407,6 @@ export function ticketStatusLine(ticket: Ticket, facts: TicketFacts, now: Date) 
       failedTask: failedTaskLine(ticket),
       queued: ticket.queuedStep,
       syncWaiting: syncWaiting(facts.runs),
-      questionLine: facts.questionLine ?? null,
       held: heldLine(ticket),
       milestoneHold: facts.milestoneHold ?? null,
       epic: ticket.type === "epic",

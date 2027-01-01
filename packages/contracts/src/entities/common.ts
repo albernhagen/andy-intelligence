@@ -61,7 +61,8 @@ export type HarnessKey = z.infer<typeof HarnessKey>;
 
 /**
  * Agent-task steps. `plan-project` (AI-134) was project-level, with no ticket; retired (AI-961). The executor runs only the read-only steps it lists, build and sync, and refuses others.
- * `summarize` (AI-323, ADR-0137) writes the digest summary; its runs have no ticket either.
+ * `summarize` (AI-323) wrote the project digest's summary until AI-1535 (ADR-0781); retired, as
+ * `summary-chat` below.
  * `plan-epic` (AI-383, ADR-0155) drafts an epic's child tickets; its runs are on the epic.
  * `draft-brief` (AI-412, ADR-0167) drafted the brief from Andy's notes and `brief-chat` (AI-423,
  * ADR-0171) was one chat turn on the brief step; both are retired (AI-960): the Product page

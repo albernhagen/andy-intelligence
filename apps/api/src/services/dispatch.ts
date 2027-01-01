@@ -88,7 +88,7 @@ export function mergeServices(c: RunsContext) {
   if (host) merges.releases = new ReleaseMatcher(host, deps.baselineConfigs ?? null, now);
   // AI-992 (ADR-0485): the unowned PR sweep offers clean unowned PRs to the merge queue.
   unownedPrs?.offerWith((project, repo, n) => merges.offer(project, repo, n));
-  // AI-382: repos held while their default branch is red, for the digest and MCP `status`.
+  // AI-382: repos held while their default branch is red, for MCP `status`.
   const mergeHolds = new MergeHoldReader(mergeQueues);
   return { mergeQueues, mergeQueue, deployFixes, unownedPrs, merges, mergeHolds };
 }
