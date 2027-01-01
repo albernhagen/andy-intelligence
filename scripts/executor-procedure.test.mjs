@@ -5,12 +5,16 @@ import { join } from "node:path";
 import { URL } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
+  NO_PROMPT,
   buildPrompt,
+  decodeRunPrompt,
   loadStep,
+  main,
   outputs,
   schemaArgs,
   withConflicts,
 } from "./executor-procedure.mjs";
+import { gz } from "./executor-workflow-testlib.mjs";
 
 const PROCEDURES = new URL("../platform/procedures/", import.meta.url).pathname;
 
@@ -84,13 +88,84 @@ describe("executor-procedure", () => {
     const out = join(mkdtempSync(join(tmpdir(), "proc-")), "out");
     writeFileSync(out, "");
     const result = spawnSync(process.execPath, ["scripts/executor-procedure.mjs"], {
-      env: { STEP: "refine", RUN_PROMPT: "ticket", PROCEDURES_DIR: PROCEDURES, GITHUB_OUTPUT: out },
+      env: {
+        STEP: "refine",
+        RUN_PROMPT_GZ: gz("ticket"),
+        PROCEDURES_DIR: PROCEDURES,
+        GITHUB_OUTPUT: out,
+      },
       encoding: "utf8",
     });
     expect(result.status).toBe(0);
     const written = readFileSync(out, "utf8");
     expect(written).toMatch(/^prompt<<PROMPT_[0-9a-f]{32}\n# \/refine/);
     expect(written).toMatch(/\n---\n\nticket\nPROMPT_[0-9a-f]{32}\nschema_args=--json-schema '/);
+  });
+
+  it.each([
+    ["Missing", undefined],
+    ["Empty", ""],
+    ["Blank", gz(" \n")],
+    ["CutShort", gz("ticket text").slice(0, 20)],
+    ["NotGzip", "dGlja2V0"],
+  ])("GivenA%sPrompt_WhenRun_ThenItFailsWithTheReasonAndWritesNoPrompt", (_, encoded) => {
+    const out = join(mkdtempSync(join(tmpdir(), "proc-")), "out");
+    writeFileSync(out, "");
+    const result = spawnSync(process.execPath, ["scripts/executor-procedure.mjs"], {
+      env: {
+        STEP: "refine",
+        PROCEDURES_DIR: PROCEDURES,
+        GITHUB_OUTPUT: out,
+        ...(encoded === undefined ? {} : { RUN_PROMPT_GZ: encoded }),
+      },
+      encoding: "utf8",
+    });
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain(`::error title=claude-executor::${NO_PROMPT}`);
+    expect(readFileSync(out, "utf8")).toBe(`error=${NO_PROMPT}\n`);
+  });
+
+  // In this process too: coverage doesn't see the spawned runs.
+  const runMain = (env) => {
+    const dir = mkdtempSync(join(tmpdir(), "proc-"));
+    const out = join(dir, "out");
+    const conflicts = join(dir, "conflicts");
+    writeFileSync(out, "");
+    writeFileSync(conflicts, "a.ts\0");
+    let log = "";
+    const status = main(
+      { PROCEDURES_DIR: PROCEDURES, GITHUB_OUTPUT: out, SYNC_CONFLICTS_FILE: conflicts, ...env },
+      (text) => (log += text),
+    );
+    return { status, log, written: readFileSync(out, "utf8") };
+  };
+
+  it("GivenAnUnreadablePrompt_WhenTheStepRuns_ThenItWritesOnlyTheReason", () => {
+    const result = runMain({ STEP: "refine", RUN_PROMPT_GZ: "dGlja2V0" });
+    expect(result.status).toBe(1);
+    expect(result.log).toBe(`::error title=claude-executor::${NO_PROMPT}\n`);
+    expect(result.written).toBe(`error=${NO_PROMPT}\n`);
+  });
+
+  it("GivenASyncRun_WhenTheStepRuns_ThenThePromptListsTheConflicts", () => {
+    const result = runMain({ STEP: "sync", RUN_PROMPT_GZ: gz("ticket") });
+    expect(result.status).toBe(0);
+    expect(result.log).toMatch(/^Step sync: procedure yes, /);
+    expect(result.written).toContain(
+      "ticket\n\nFiles with conflict markers after the merge:\n- a.ts",
+    );
+  });
+
+  it("GivenAnInvalidStep_WhenTheStepRuns_ThenItFailsAndWritesNothing", () => {
+    const result = runMain({ STEP: "../secrets", RUN_PROMPT_GZ: gz("ticket") });
+    expect(result.status).toBe(1);
+    expect(result.log).toContain('invalid step "../secrets"');
+    expect(result.written).toBe("");
+  });
+
+  it("GivenAnEncodedPrompt_WhenDecoded_ThenEveryCharacterIsKept", () => {
+    const text = "Ticket: é, 日本, 🙂\n\nAuthorization: Bearer abc.def\n";
+    expect(decodeRunPrompt(gz(text))).toBe(text);
   });
 
   it("GivenConflictedPaths_WhenTheSyncPromptIsBuilt_ThenTheyAreListedOnePerLineWithoutControlCharacters", () => {

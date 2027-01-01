@@ -10,7 +10,6 @@ import type {
   VerifyingChecks,
   WeeklyReviewService,
   ImproveService,
-  SystemReviewSummaryService,
   OpenPrPass,
   RepairPass,
   ToleranceGuard,
@@ -149,8 +148,6 @@ export interface RunWatchdogDeps extends FollowUpDeps {
    * absent: none.
    */
   toleranceGuard?: Pick<ToleranceGuard, "pass"> | null;
-  /** Weekly summaries (AI-593), written after each weekly review pass; absent: none. */
-  summaries?: Pick<SystemReviewSummaryService, "pass">;
   now?: () => Date;
 }
 
@@ -364,20 +361,17 @@ export function registerRunWatchdog(app: Hono<AuthEnv>, deps: RunWatchdogDeps): 
       // Queued first, so a pass that dies midway still has a next one.
       const next = await weekly.scheduleNext();
       const results = await weekly.pass();
-      // AI-593: then each project whose week of reviews landed gets its summary (capped per pass).
-      const summaries = deps.summaries ? await deps.summaries.pass() : [];
-      // AI-1117: and each project's weekly Improve task (one a week; never throws).
+      // AI-1117: then each project's weekly Improve task (one a week; never throws).
       const improve = deps.improve ? await deps.improve.pass() : [];
       // AI-1069: and each project's weekly outcome check (one drop a week at most; never throws).
       const tolerance = deps.toleranceGuard ? await deps.toleranceGuard.pass() : [];
       log("INFO", "weekly review pass delivered", {
         next,
         started: results.filter((r) => r.outcome === "started").length,
-        summaries: summaries.filter((r) => r.outcome === "written").length,
         improveStarted: improve.filter((r) => r.outcome === "started").length,
         toleranceLowered: tolerance.filter((r) => r.outcome === "lowered").length,
       });
-      return c.json({ next, results, summaries, improve, tolerance }, 200);
+      return c.json({ next, results, improve, tolerance }, 200);
     });
   }
 
@@ -590,7 +584,6 @@ export const publicRoutes: RouteModule = (app, s) => {
     settingsRetry: s.baselineSettings,
     updateRetry: s.baselineDrift,
     sourceRuleset: s.sourceRuleset,
-    ...(s.systemReviewSummaries ? { summaries: s.systemReviewSummaries } : {}),
     dispatch: (projectId) => s.dispatchNext(projectId),
     // AI-917: one project's failure doesn't stop the others; dispatch never throws by design.
     dispatchAll: async () => {

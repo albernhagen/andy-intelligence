@@ -1,4 +1,4 @@
-# Threat model: Claude chat steps (refine, epic draft, weekly summary, new work sort)
+# Threat model: Claude chat steps (refine, epic draft, new work sort)
 
 The chat steps (the brief chat was removed by AI-960, the plan chat by AI-961). The gateway, the key, outbound requests, spend, request time and late writes (`rev`): [`chat.md`](chat.md). PRs that change one of these steps update this file.
 
@@ -42,14 +42,9 @@ As the shared rules, except:
 - **Output tool:** `propose_tickets`: checked with `EpicBreakdownProposal` and stored as the waiting draft as Andy; question ids from the chat run. A failing or cut-off draft stores nothing.
 - **Not a conversation:** nothing is stored but the draft. The run carries the epic; one draft per epic in flight.
 
-## Weekly summary (AI-593, ADR-0230, R-AI-593)
+## Weekly summary (AI-593): removed
 
-As the shared rules, except:
-
-- **Entry points:** none of its own: the weekly review pass (`POST /system-reviews/weekly-pass`, the watchdog queue's OIDC token) runs it. Read through `GET /api/projects/:id/system-reviews`, `GET /api/system-reviews` and MCP `system_reviews`.
-- **Sent:** the project's stored review runs (verdicts, summaries cut at 1,200 characters, open findings ≤ 30 with evidence cut at 300), trends, last week's summary and (AI-1361) the week's release notes, newest 60, each cut to 240 characters: escaped, untrusted. No repo access, no fetch.
-- **Output tool:** `write_summary`: checked with `SystemReviewSummaryOutput`; risks are refs resolved to stored findings and linked by the system; product and architecture lines are `N…` refs resolved to the week's PRs (`https://` only), URLs in text removed. A failing or cut-off answer stores `failed` with why.
-- **Automatic spend:** one per project a week, 2 tries, 1 per pass, $0.50 and 3,000 output tokens per turn, under the spend caps.
+Removed by AI-1536 (ADR-0772): no model turn, output tool or read remains. Stored summaries stay in the database, server-only; no code reads them.
 
 ## New work draft (AI-916, R-AI-916)
 

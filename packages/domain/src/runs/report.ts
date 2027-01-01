@@ -633,8 +633,8 @@ export abstract class RunReports extends RunRunnerWaits {
 
   /**
    * A sync that stopped (conflict_unresolved, checks_failed): no sync starts on the PR head it
-   * began from (`prSync.stoppedHeadSha` on the PR's build run) but one more after 24 hours if it
-   * still conflicts (ADR-0280; `syncsStoppedOn`), and the ticket is flagged; the
+   * began from (`prSync.stoppedHeadSha` on the PR's build run) but one more after 24 hours, or once
+   * main fixes its failed checks (ADR-0765), if it still conflicts (ADR-0280), and the ticket is flagged; the
    * comment with the reason and files is the run's report comment. Logs, never throws.
    */
   protected async stopSyncs(
@@ -670,8 +670,8 @@ export abstract class RunReports extends RunRunnerWaits {
   }
 
   /**
-   * AI-715: a stopped update from main flags its ticket with `sync_stopped`, whose action opens
-   * the PR (the conflict is settled on its branch), naming what stopped it and the files.
+   * AI-715: a stopped update from main flags its ticket with `sync_stopped`, naming what stopped
+   * it and the files.
    */
   protected async flagSyncStop(run: Run, synced: SyncRunRecord, also = ""): Promise<void> {
     if (!run.ticketId) return;

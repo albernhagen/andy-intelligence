@@ -56,8 +56,10 @@ export function ReleasesPage() {
       </section>
     );
 
+  // The environments setting is read only for Cloud Run; an own workflow's runs are all prod.
+  const ownWorkflow = project.deployKind === "own-workflow";
   const environments: ("dev" | "prod")[] =
-    project.environments === "dev-and-prod" ? ["dev", "prod"] : ["prod"];
+    project.environments === "dev-and-prod" && !ownWorkflow ? ["dev", "prod"] : ["prod"];
   const repo = project.repos[0] ?? null;
   const line = rollbackLine(rollback);
   return (
@@ -92,6 +94,7 @@ export function ReleasesPage() {
                 environment={e}
                 repo={repo}
                 rollback={rollback}
+                canRollback={!ownWorkflow}
               />
             </div>
           ))}

@@ -84,6 +84,49 @@ describe("toCodeHostEvent", () => {
     });
   });
 
+  // AI-1519: a label or an edit only counts by who sent it.
+  it.each([
+    ["the owner", { login: "AlbernHagen", type: "User" }, "owner"],
+    ["another person", { login: "someone", type: "User" }, "person"],
+    ["a workflow", { login: "github-actions[bot]", type: "Bot" }, "bot"],
+    ["an organization", { login: "albernhagen", type: "Organization" }, "bot"],
+    ["a sender of no known kind", { login: "albernhagen" }, "bot"],
+    ["nobody", null, "bot"],
+  ])("GivenALabelAddedBy %s_WhenMapped_ThenTheChangeSaysSo", (_, sender, by) => {
+    const event = toCodeHostEvent(meta("pull_request"), {
+      ...pullRequest({
+        updated_at: "2026-12-31T10:00:00Z",
+        labels: [{ name: "review-accepted" }, { name: "x" }],
+      }),
+      action: "labeled",
+      sender,
+      label: { name: "review-accepted" },
+    });
+    expect(event.kind === "pull_request" && event.change).toEqual({
+      by,
+      at: "2026-12-31T10:00:00.000Z",
+      label: "review-accepted",
+      description: false,
+      labels: ["review-accepted", "x"],
+    });
+  });
+
+  it("GivenAnEdit_WhenMapped_ThenOnlyAChangedBodyIsADescriptionChange", () => {
+    const edited = (changes: object) => {
+      const event = toCodeHostEvent(meta("pull_request"), {
+        ...pullRequest(),
+        action: "edited",
+        changes,
+      });
+      return event.kind === "pull_request" && event.change;
+    };
+    expect(edited({ body: { from: "old" } })).toMatchObject({
+      description: true,
+      at: "2026-11-02T12:00:00.000Z", // no time from GitHub: when it was received
+    });
+    expect(edited({ title: { from: "old" } })).toMatchObject({ description: false });
+  });
+
   it("GivenAClosedAndMergedPullRequest_WhenMapped_ThenStateIsMerged", () => {
     const payload = { ...pullRequest({ state: "closed", merged: true }), action: "closed" };
     const event = toCodeHostEvent(meta("pull_request"), payload);
@@ -278,6 +321,44 @@ describe("toCodeHostEvent", () => {
       workflow_run: run,
     });
     expect(elsewhere).toMatchObject({ workflowRun: { onDefaultBranch: false } });
+  });
+
+  it("GivenAWorkflowRun_WhenMapped_ThenItKeepsWhoseCodeRanAndTheAttemptsTimes", () => {
+    // AI-1515 (ADR-0763): deploys are recorded from these.
+    const mapped = (over: object) =>
+      toCodeHostEvent(meta("workflow_run"), {
+        action: "completed",
+        repository,
+        workflow_run: {
+          id: 9,
+          name: "Deploy prod",
+          event: "push",
+          status: "completed",
+          conclusion: "success",
+          head_branch: "main",
+          head_sha: "abc123",
+          html_url: "https://github.com/albernhagen/medi/actions/runs/9",
+          created_at: "2026-12-30T09:00:00Z",
+          run_started_at: "2026-12-31T10:00:00Z",
+          updated_at: "2026-12-31T10:06:00Z",
+          head_repository: { full_name: "albernhagen/medi" },
+          ...over,
+        },
+      });
+    expect(mapped({})).toMatchObject({
+      workflowRun: {
+        headRepo: "albernhagen/medi",
+        startedAt: "2026-12-31T10:00:00Z",
+        finishedAt: "2026-12-31T10:06:00Z",
+      },
+    });
+    expect(mapped({ status: "in_progress", conclusion: null })).toMatchObject({
+      workflowRun: { finishedAt: null },
+    });
+    // Values the schema refuses never cost the event itself.
+    expect(
+      mapped({ head_repository: { full_name: "some_corp/x" }, run_started_at: "soon" }),
+    ).toMatchObject({ workflowRun: { id: "9", headRepo: null, startedAt: null } });
   });
 
   it("GivenAPushToTheDefaultBranch_WhenMapped_ThenItNamesTheBranchAndHead", () => {

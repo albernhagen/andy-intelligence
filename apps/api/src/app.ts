@@ -25,7 +25,6 @@ import {
   type MilestoneStore,
   type EpicBreakdownStore,
   type SystemReviewStore,
-  type SystemReviewSummaryStore,
   type TaskEvalStore,
   type ChangeRecordStore,
   type ImproveRunStore,
@@ -153,11 +152,6 @@ export interface AppDeps {
    * security reviews aren't recorded there.
    */
   systemReviews?: SystemReviewStore | undefined;
-  /**
-   * Weekly "state of the system" summaries (AI-593, ADR-0230). Needs `systemReviews` and chat;
-   * absent, none are written or shown.
-   */
-  systemReviewSummaries?: SystemReviewSummaryStore | undefined;
   /**
    * Task eval runs (AI-700, ADR-0245). Absent: no task eval routes or tools, and none can start.
    */

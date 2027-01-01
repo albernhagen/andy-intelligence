@@ -52,7 +52,6 @@ export type DigestItemKind =
   | "ticket"
   | "breakdown"
   | "system-review"
-  | "summary"
   | "autopilot"
   /** A project's weekly Needs-you report (AI-864): on the report day only. */
   | "needs-you-week"
@@ -74,8 +73,6 @@ export interface DigestItem {
   line: string;
   /** Where Andy settles it; must be on the app's origin, else the inbox stands in. */
   link: string;
-  /** A weekly summary's line (AI-593): marked named once the digest is sent. */
-  summary?: { projectId: string; week: string };
   /**
    * A ticket's kind of ask (AI-683, `needsYouGroupOf`); missing: a question to answer. Any other
    * item's group overrides its kind's: a merge that fixes a red main is `critical` (AI-901).
@@ -83,7 +80,7 @@ export interface DigestItem {
   group?: NeedsYouGroup;
   /** An Autopilot choice's Undo (AI-721): Settings → Automation. */
   undo?: string;
-  /** A weekly summary's week of product and tech changes (AI-784), one plain line each. */
+  /** A project's product and tech changes (AI-794), one plain line each. */
   extra?: readonly string[];
   /** Further lines under the item (AI-864: the weekly report's counts per cause). */
   details?: readonly string[];
@@ -103,10 +100,9 @@ const KIND_GROUP: Record<Exclude<DigestItemKind, NewsKind | "ticket">, NeedsYouG
   blocker: "critical",
 };
 
-/** Items that are news, not asks: never counted as waiting (AI-593, AI-721, AI-864). */
-type NewsKind = "summary" | "autopilot" | "needs-you-week" | "changes";
+/** Items that are news, not asks: never counted as waiting (AI-721, AI-794, AI-864). */
+type NewsKind = "autopilot" | "needs-you-week" | "changes";
 const NEWS_KINDS: ReadonlySet<DigestItemKind> = new Set<NewsKind>([
-  "summary",
   "autopilot",
   "needs-you-week",
   "changes",
@@ -114,13 +110,12 @@ const NEWS_KINDS: ReadonlySet<DigestItemKind> = new Set<NewsKind>([
 const isNews = (i: DigestItem) => NEWS_KINDS.has(i.kind);
 
 /**
- * An item's section: its ask's group, as the inbox groups it; a weekly summary, Autopilot's
- * choices and the weekly Needs-you report are news.
+ * An item's section: its ask's group, as the inbox groups it; Autopilot's choices, the weekly
+ * Needs-you report and What changed are news.
  */
 function sectionOf(i: DigestItem): NeedsYouGroup | NewsKind {
   const kind = i.kind;
-  if (kind === "summary" || kind === "autopilot" || kind === "needs-you-week" || kind === "changes")
-    return kind;
+  if (kind === "autopilot" || kind === "needs-you-week" || kind === "changes") return kind;
   return kind === "ticket" ? (i.group ?? "decide") : (i.group ?? KIND_GROUP[kind]);
 }
 
@@ -132,8 +127,6 @@ const SECTIONS: readonly { id: NeedsYouGroup | NewsKind; title: string }[] = [
   ...NEEDS_YOU_GROUPS.map((g) => ({ id: g.id, title: g.title })),
   // AI-721: what Autopilot chose for Andy in the last 24 hours, each with its Undo.
   { id: "autopilot", title: "Autopilot's choices in the last 24 hours" },
-  // AI-593: news, not an ask: named once, the day after it is written.
-  { id: "summary", title: "Weekly state of the system" },
   // AI-864: Needs-you rows of the last 7 days per project, by cause and by who settles them.
   { id: "needs-you-week", title: "Needs-you this week" },
   // AI-794: merged release notes of the last 24 hours per project, Product and Tech.
@@ -410,10 +403,8 @@ export function composeDigest(
   if (items.length === 0) return null;
   const inbox = `${appUrl}/all/inbox`;
   const safeLink = (link: string) => (link.startsWith(`${appUrl}/`) ? link : inbox);
-  // Weekly summaries (AI-593) and Autopilot's choices (AI-721) are news, not asks: they never
-  // count as things waiting.
+  // News (Autopilot's choices, AI-721) is not an ask: it never counts as a thing waiting.
   const asks = items.filter((i) => !isNews(i));
-  const summaries = items.some((i) => i.kind === "summary");
   const week = items.some((i) => i.kind === "needs-you-week");
   const autopilot = items.some((i) => i.kind === "autopilot");
   const changes = items.some((i) => i.kind === "changes");
@@ -425,15 +416,13 @@ export function composeDigest(
           "",
         ]
       : [
-          summaries
-            ? "Nothing waits on you. This week's state of the system is written."
-            : autopilot
-              ? "Nothing waits on you. Autopilot made choices for you."
-              : week
-                ? "Nothing waits on you. This week's Needs-you report is below."
-                : changes
-                  ? "Nothing waits on you. What changed in the last 24 hours is below."
-                  : "Nothing waits on you.",
+          autopilot
+            ? "Nothing waits on you. Autopilot made choices for you."
+            : week
+              ? "Nothing waits on you. This week's Needs-you report is below."
+              : changes
+                ? "Nothing waits on you. What changed in the last 24 hours is below."
+                : "Nothing waits on you.",
           "",
         ];
   // AI-1379: an item Decide first already lists, with its ask, is not listed again below.
@@ -466,13 +455,11 @@ export function composeDigest(
     title:
       asks.length > 0
         ? `andy-intelligence: ${count(asks.length, "thing")} need${asks.length === 1 ? "s" : ""} you today`
-        : summaries
-          ? "andy-intelligence: this week's state of the system"
-          : autopilot
-            ? "andy-intelligence: Autopilot's choices today"
-            : week
-              ? "andy-intelligence: this week's Needs-you report"
-              : "andy-intelligence: nothing waits, here is what changed",
+        : autopilot
+          ? "andy-intelligence: Autopilot's choices today"
+          : week
+            ? "andy-intelligence: this week's Needs-you report"
+            : "andy-intelligence: nothing waits, here is what changed",
     body: lines.join("\n"),
     urgency: "low",
     link: inbox,
@@ -509,8 +496,6 @@ export interface DailyDigestDeps {
   read: () => Promise<DigestItem[]>;
   /** The inbox's ranked decisions the email leads with (AI-1052); absent: none. */
   decisions?: () => Promise<NeedsYouDecisions>;
-  /** After a digest is sent, with its items (AI-593: weekly summaries named once). Never fails it. */
-  sent?: (items: readonly DigestItem[]) => Promise<void>;
   /** The app's public origin, for links. */
   appUrl: string;
   now?: () => Date;
@@ -599,7 +584,6 @@ export class DailyDigest {
       if (!state.settled) onTimedOutSend();
       throw err;
     }
-    await this.afterSent(items);
     return "sent";
   }
 
@@ -637,7 +621,6 @@ export class DailyDigest {
     if (!allowed) return { sent: false, reason: capReached };
     // A refused send keeps its slot, so repeated tries against a failing provider stay capped.
     await this.deps.notifier.notify(notice);
-    await this.afterSent(items);
     return { sent: true, items: items.length };
   }
 
@@ -652,15 +635,6 @@ export class DailyDigest {
     } catch (err) {
       log("WARNING", "digest decisions left out", { error: String(err) });
       return null;
-    }
-  }
-
-  /** The `sent` hook; a failure is logged, never the send's (the email went). */
-  private async afterSent(items: readonly DigestItem[]): Promise<void> {
-    try {
-      await this.deps.sent?.(items);
-    } catch (err) {
-      log("WARNING", "digest sent hook failed", { error: String(err) });
     }
   }
 

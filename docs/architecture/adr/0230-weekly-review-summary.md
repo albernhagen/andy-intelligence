@@ -1,6 +1,6 @@
 ---
 title: "Weekly state-of-the-system summary: one capped chat turn per project and week, stored per week"
-status: proposed, amended by 0754
+status: superseded by 0772 (weekly summary removed, AI-1536); was proposed, amended by 0754
 date: 2026-12-07
 ---
 
