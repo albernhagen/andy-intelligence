@@ -73,6 +73,8 @@ describe("stand-ins through the sandbox check (AI-1417)", () => {
     });
     expect(drop.status, drop.stderr).toBe(0);
     expect(drop.stdout).not.toContain("CODEOWNERS");
+    // AI-1558: and .terraform-version, on the same list of placeholder names.
+    expect(readFileSync(join(root, ".terraform-version"), "utf8")).toBe("");
     expect(readFileSync(join(root, "CODEOWNERS"), "utf8")).toBe("");
     expect(readFileSync(join(root, "CLAUDE.md"), "utf8")).toBe("");
     // Still never collected: git shows only what the repo itself added.

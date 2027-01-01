@@ -8,8 +8,8 @@
 // golangci-lint: $GOLANGCI_LINT when set, else built once with `go install` at VERSION, by the
 // newer of the repo's Go toolchain (golangci-lint refuses code newer than the Go that built it)
 // and MIN_GO (the oldest Go that builds VERSION); the build is capped at BUILD_TIMEOUT_MS. The Go
-// checksum database verifies the download. Where Go is offline by design (GOPROXY=off, the agent
-// sandbox) and the binary isn't there, it warns and skips: CI's `check` runs it.
+// checksum database verifies the download. Where Go is offline by design (GOPROXY=off or a local
+// folder, the agent sandbox) and the binary isn't there, it warns and skips: CI's `check` runs it.
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import os from "node:os";
@@ -87,20 +87,27 @@ function readBase(run) {
   return pickBase({ parents, fork });
 }
 
+/** True when GOPROXY names no host: `off`, or a local module cache (`file:`) and then `off`. */
+const isOffline = (goproxy) =>
+  Boolean(goproxy) && goproxy.split(/[,|]/).every((p) => p === "off" || p.startsWith("file:"));
+
 /** The golangci-lint binary to run; `{ skip }` when it can't be had offline, `{ error }` else. */
 function linter({ env, home, run, exists }) {
   if (env.GOLANGCI_LINT) return { bin: env.GOLANGCI_LINT };
-  const offline = `Go is offline here (GOPROXY=off), so golangci-lint ${VERSION} can't be built`;
+  const offline = (goproxy) => ({
+    skip: `Go is offline here (GOPROXY=${goproxy}), so golangci-lint ${VERSION} can't be built`,
+  });
   const goVersion = out(run("go", ["env", "GOVERSION"]));
   // Offline, `go env` itself fails when go.mod asks for a toolchain this machine lacks.
   if (goVersion === null) {
-    return env.GOPROXY === "off"
-      ? { skip: offline }
+    return isOffline(env.GOPROXY)
+      ? offline(env.GOPROXY)
       : { error: "go is not installed or fails in this repo" };
   }
   const plan = installPlan({ env, home, goVersion: buildToolchain(toolchain(goVersion)) });
   if (exists(plan.bin)) return { bin: plan.bin };
-  if (out(run("go", ["env", "GOPROXY"])) === "off") return { skip: offline };
+  const goproxy = out(run("go", ["env", "GOPROXY"]));
+  if (isOffline(goproxy)) return offline(goproxy);
   const built = run("go", plan.args, {
     env: plan.env,
     stdio: "inherit",

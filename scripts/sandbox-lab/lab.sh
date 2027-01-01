@@ -27,6 +27,13 @@ own() { [ -n "${LAB_ON_RUNNER:-}" ] || chown -R runner:runner "$@"; }
 echo "== Checkout (the working tree as one commit; origin as on the runner)"
 mkdir -p "$WS"
 tar -xf "$IN/src.tar" -C "$WS"
+# A Makefile target that runs a pinned Go tool, as MEDI's staticcheck (AI-1558).
+mkdir "$WS/sandbox-lab-go"
+cat > "$WS/sandbox-lab-go/Makefile" <<'MAKEFILE'
+GOIMPORTS_VERSION := v0.30.0
+tool:
+	printf 'package lab\n' | go run golang.org/x/tools/cmd/goimports@$(GOIMPORTS_VERSION)
+MAKEFILE
 own /home/runner/work
 as_runner git -C "$WS" init -q -b main
 as_runner git -C "$WS" -c user.name=lab -c user.email=lab@localhost add -A
@@ -62,15 +69,22 @@ as_runner bash -c "
   [ -e .git/config.worktree ] || : > .git/config.worktree
   [ -e .git/packed-refs ] || : > .git/packed-refs
   node '$WS/scripts/executor-profile.mjs' --make-dirs \
-    --settings /etc/claude-code/managed-settings.json --root '$WS'
+    --settings /etc/claude-code/managed-settings.json --root '$WS' --stand-ins '$TEMP/stand-ins'
   git status --porcelain > /dev/null
   cp -a .git '$TEMP/pristine.git'
-  git ls-files -z --cached --others --exclude-standard > '$TEMP/workspace-before.manifest'
+  { git ls-files -z --cached --others --exclude-standard; cat '$TEMP/stand-ins'; } > '$TEMP/workspace-before.manifest'
 "
 
 echo "== Install dependencies (build)"
 as_runner bash -c "cd '$WS' && pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile \
   --store-dir '$TEMP/pnpm-store' --reporter=silent"
+
+echo "== Find and download Go modules and tools (build)"
+as_runner env GIT_DIR="$TEMP/pristine.git" CHECKS='["make -C sandbox-lab-go tool"]' \
+  GITHUB_OUTPUT="$TEMP/go-output" node "$WS/scripts/executor-go.mjs" dirs
+go_output() { sed -n "s/^$1=//p" "$TEMP/go-output"; }
+as_runner env WORKSPACE="$WS" GOMODCACHE=/tmp/go-mod DIRS="$(go_output dirs)" TOOLS="$(go_output tools)" \
+  node "$WS/scripts/executor-go.mjs" download
 
 echo "== Install the browser (build)"
 as_runner env WORKSPACE="$WS" RUNNER_TEMP="$TEMP" GITHUB_OUTPUT="$TEMP/browser-output" node "$WS/scripts/executor-browser.mjs"
@@ -122,6 +136,8 @@ $1"
     ACTIONS_ID_TOKEN_REQUEST_TOKEN=lab-fake CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1 TMPDIR=/agent \
     npm_config_store_dir=/agent/pnpm-store npm_config_cache_dir=/agent/pnpm-cache \
     npm_config_state_dir=/agent/pnpm-state \
+    GOPROXY=file:///tmp/go-mod/tool-proxy,off GOSUMDB=off GOFLAGS=-mod=mod GOMODCACHE=/tmp/go-mod \
+    GOCACHE=/agent/go-build GOPATH=/agent/go GOTOOLCHAIN=local GOENV=off GOTELEMETRY=off \
     PLAYWRIGHT_BROWSERS_PATH=/tmp/agent-browser/browsers \
     FONTCONFIG_FILE=/tmp/agent-browser/fonts/fonts.conf LAB_CHECKS="${LAB_CHECKS:-all}" \
     bash -c "cd '$WS' && claude -p \"\$1\" --model haiku --max-turns 3 --verbose --output-format stream-json" _ "$prompt" \
@@ -174,7 +190,7 @@ collected=$(pristine_git diff --cached --name-status --no-renames --no-ext-diff 
 
 echo "== Runbook §9 expectations"
 # A failed check's log tail here, so a red run needs no artifact download.
-for name in pnpm.lint pnpm.typecheck pnpm.test pnpm.build browser.localhost browser.e2e; do
+for name in prettier.stand-ins go.tool pnpm.lint pnpm.typecheck pnpm.test pnpm.build browser.localhost browser.e2e; do
   code=$(sed -n "s/^$name=//p" "$OUT/report/report.txt" 2>/dev/null)
   if [ -n "$code" ] && [ "$code" != 0 ]; then
     echo "-- $name exited $code; its FAIL lines, then the last 40 lines of its log:"

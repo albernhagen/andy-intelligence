@@ -39,6 +39,12 @@ runs:
       uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
       with:
         node-version-file: .nvmrc
+    # As claude-executor.yml's "Set up Go (build)": the test bed runs a pinned Go tool (AI-1558).
+    - if: steps.paths.outputs.run == 'true'
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version: stable
+        cache: false
 
     # A copy of claude-executor.yml's bubblewrap setup, and Claude Code at the test bed's pinned
     # version, outside /home like on the executor's runner.

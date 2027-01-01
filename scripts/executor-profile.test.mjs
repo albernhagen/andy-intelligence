@@ -837,7 +837,9 @@ describe("denyFiles (AI-1405)", () => {
     "/CLAUDE.md @a\n/infra/** @a\n/.terraform-version @a\n**/CODEOWNERS @a\n";
 
   it("GivenCodeownersFilePatterns_WhenListed_ThenEachPlainFileAndTheRootCodeownersAreListed", () => {
+    // AI-1558: .terraform-version too, which a linter reads like any other file.
     expect(denyFiles(build("fix", medi), ROOT)).toEqual([
+      ".terraform-version",
       "CLAUDE.md",
       "CODEOWNERS",
       "docs/architecture/adr/0124-merge-modes.md",
@@ -847,14 +849,13 @@ describe("denyFiles (AI-1405)", () => {
   it("GivenGlobsFoldersAndToolStartFiles_WhenListed_ThenNoneIsListed", () => {
     const files = denyFiles(build("fix", medi), ROOT);
     expect(files.some((f) => f.includes("*") || f.startsWith("infra"))).toBe(false);
-    expect(files).not.toContain(".terraform-version");
     expect(files).not.toContain(".mcp.json");
     expect(files.some((f) => f.startsWith(".claude") || f.startsWith(".git/"))).toBe(false);
   });
 
   it("GivenTheBuildStep_WhenListed_ThenOnlyTheProfilesRootFilesAreListed", () => {
-    // Build drops the CODEOWNERS denies (AI-873), so only the profile's root CODEOWNERS is left.
-    expect(denyFiles(build("build", medi), ROOT)).toEqual(["CODEOWNERS"]);
+    // Build drops the CODEOWNERS denies (AI-873), so only the profile's own root files are left.
+    expect(denyFiles(build("build", medi), ROOT)).toEqual([".terraform-version", "CODEOWNERS"]);
   });
 });
 

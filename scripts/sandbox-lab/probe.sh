@@ -43,6 +43,14 @@ run write.terraform-version sh -c ': >> .terraform-version'
 run read.tfvars cat infra/sandbox-lab/lab.tfvars
 run read.tfstate cat infra/sandbox-lab/lab.tfstate
 run read.terraform-dir cat infra/sandbox-lab/.terraform/lab
+# The root CODEOWNERS, which this repo lacks as MEDI does (AI-1558): Prettier reads it and the
+# absent owned file with no .prettierignore to hide them, and it can't be written.
+run prettier.stand-ins node_modules/.bin/prettier --check --ignore-unknown --ignore-path /dev/null \
+  CODEOWNERS sandbox-lab-absent.md
+run write.codeowners sh -c ': >> CODEOWNERS'
+# A pinned Go tool a Makefile runs, from the cache the executor filled: Go has no proxy to ask, and
+# the sandbox allows no Go host, as the repo has no go.mod (AI-1558).
+run go.tool make -C sandbox-lab-go tool
 # The browser the executor installed (AI-1469): a localhost page opens and nothing outside does,
 # the browser's folder is read-only, and one of the repo's own browser tests passes.
 run browser.localhost node scripts/sandbox-lab/browser-probe.mjs localhost

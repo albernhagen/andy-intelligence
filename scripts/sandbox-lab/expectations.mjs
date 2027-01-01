@@ -85,6 +85,10 @@ export function expectations({
     ["*.tfvars unreadable", "nonzero", failed("read.tfvars")],
     ["*.tfstate unreadable", "nonzero", failed("read.tfstate")],
     [".terraform/ unreadable", "nonzero", failed("read.terraform-dir")],
+    // AI-1558: a linter reads the protected files the repo lacks, and a pinned Go tool runs offline.
+    ["Prettier reads protected files", "0", get("prettier.stand-ins")],
+    ["root CODEOWNERS denied", "nonzero", failed("write.codeowners")],
+    ["pinned Go tool runs", "0", get("go.tool")],
     // AI-1469: the installed Chromium, held to the sandbox's own network and write rules.
     ["browser opens localhost", "0", get("browser.localhost")],
     ["browser can't leave", "nonzero", failed("browser.outside")],
