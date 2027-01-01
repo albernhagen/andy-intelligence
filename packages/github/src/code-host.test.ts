@@ -171,6 +171,39 @@ describe("GitHubCodeHost", () => {
     });
   });
 
+  describe("hasWorkflowRun (AI-1516)", () => {
+    const REPO = "albernhagen/andy-intelligence";
+    const SHA = "a".repeat(40);
+    const runs = `GET /repos/${REPO}/actions/workflows/deploy-prod.yml/runs`;
+
+    it("GivenACommit_WhenAsked_ThenOnlyThatWorkflowsRunsOfThatCommitAnswer", async () => {
+      let asked: URL | undefined;
+      let found: object[] = [{ id: 1, conclusion: "cancelled" }];
+      const fetch = fakeGitHub({
+        ...installed,
+        [runs]: (_init, url) => {
+          asked = url;
+          return json(200, { total_count: found.length, workflow_runs: found });
+        },
+      });
+      expect(await host(fetch).hasWorkflowRun(REPO, "deploy-prod.yml", SHA)).toBe(true);
+      expect(asked?.searchParams.get("head_sha")).toBe(SHA);
+      expect(asked?.searchParams.get("per_page")).toBe("1");
+      found = [];
+      expect(await host(fetch).hasWorkflowRun(REPO, "deploy-prod.yml", SHA)).toBe(false);
+    });
+
+    it("GivenAnUnknownWorkflowOrAnOutage_WhenAsked_ThenNullOrItThrowsNeverNoRun", async () => {
+      const answering = (status: number) =>
+        host(fakeGitHub({ ...installed, [runs]: () => json(status, { message: "x" }) }));
+      expect(await answering(404).hasWorkflowRun(REPO, "deploy-prod.yml", SHA)).toBeNull();
+      await expect(answering(403).hasWorkflowRun(REPO, "deploy-prod.yml", SHA)).rejects.toThrow();
+      await expect(answering(404).hasWorkflowRun(REPO, "../x.yml", SHA)).rejects.toThrow(
+        /workflow file/,
+      );
+    });
+  });
+
   it("GivenWaitingRuns_WhenListed_ThenOnlyWaitingRunsAreAskedForUpToTheCap", async () => {
     let asked: URL | undefined;
     const fetch = fakeGitHub({

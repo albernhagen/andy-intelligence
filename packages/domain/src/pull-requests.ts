@@ -268,6 +268,9 @@ export class PullRequestTickets {
     project: Project,
   ): Promise<"verifying" | "done"> {
     if (!verifiesMerges(this.verifying, project)) return "done";
+    // AI-1516: its workflow has its own path filters, so GitHub says later whether it ran
+    // (`VerifyingChecks`), not these files.
+    if (project.deployKind === "own-workflow") return "verifying";
     try {
       const files = await this.options.files?.listChangedFiles(repo, number);
       return files && skipsVerifying(files) ? "done" : "verifying";

@@ -206,6 +206,21 @@ export class ReposHost extends CodeHostBase {
     });
   }
 
+  async hasWorkflowRun(fullName: string, workflow: string, sha: string): Promise<boolean | null> {
+    if (!WORKFLOW_FILE.test(workflow)) throw new Error(`not a workflow file name: ${workflow}`);
+    const client = await this.repoClient(fullName);
+    if (!client) return null;
+    const res = await this.notFoundAsNull(() =>
+      client.octokit.request("GET /repos/{owner}/{repo}/actions/workflows/{workflow_id}/runs", {
+        ...client.repo,
+        workflow_id: workflow,
+        head_sha: sha,
+        per_page: 1,
+      }),
+    );
+    return res ? res.data.workflow_runs.length > 0 : null;
+  }
+
   async answerRunGate(
     fullName: string,
     runId: string,

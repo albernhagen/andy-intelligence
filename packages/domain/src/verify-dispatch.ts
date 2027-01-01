@@ -32,7 +32,14 @@ import {
   verifyStartsSinceEntry,
 } from "./verify-history";
 import { deployRunComment } from "./deploy-failure-context";
-import { healthProblem, moveUnchecked, verdictComment, withChecked } from "./verify-skip";
+import { deployWorkflowPath } from "./deploy-fixes";
+import {
+  healthProblem,
+  moveUnchecked,
+  skipReason,
+  verdictComment,
+  withChecked,
+} from "./verify-skip";
 import { reclaimDeployFailed } from "./verify-reclaim";
 
 /**
@@ -41,8 +48,9 @@ import { reclaimDeployFailed } from "./verify-reclaim";
  * finds the Verifying tickets the deployed commit contains and starts one `verify` agent task for
  * them (procedure `platform/procedures/verify.md`, AI-182: M6.6); `VerifyResults` applies its
  * verdict. Pass → Done; fail → In progress, Needs-you and the evidence as a comment. A failed
- * health check sends its tickets back the same way; a failed deploy run of a `cloud-run` project
- * is left to its one Fix deploy ticket (AI-659). The task's caps live here and in `RunService`.
+ * health check sends its tickets back the same way; a failed deploy run of a project whose deploy
+ * workflow the platform follows is left to its one Fix deploy ticket (AI-659). The task's caps live
+ * here and in `RunService`.
  *
  * ADR-0270: first the control plane makes one health check of the deployed app, with no agent; a
  * failed one is a failed deploy. Then only tickets with a criterion marked as checkable without
@@ -80,6 +88,8 @@ export function firstEnvironment(
   project: Pick<Project, "deployKind" | "environments">,
 ): ReportedEnvironment | null {
   if (project.deployKind === "none") return null;
+  // ADR-0763: its runs are recorded as prod deployments, whatever the environments setting says.
+  if (project.deployKind === "own-workflow") return "prod";
   return project.environments === "dev-and-prod" ? "dev" : "prod";
 }
 
@@ -206,9 +216,9 @@ export interface VerificationDeps {
   tickets: VerifyTickets;
   quotaLevels: (projectId: string) => Promise<Partial<Record<string, QuotaLevel>>>;
   /**
-   * The repo's open Fix deploy ticket (AI-659: `DeployFixes.openFix`). Present: a `cloud-run`
-   * project's failed deploy is left to its Fix deploy ticket and flags no ticket; absent (tests,
-   * local dev): every failed deploy sends its tickets back.
+   * The repo's open Fix deploy ticket (AI-659: `DeployFixes.openFix`). Present: a project's
+   * failed deploy is left to its Fix deploy ticket and flags no ticket; absent (tests, local dev):
+   * every failed deploy sends its tickets back.
    */
   openDeployFix?: (repo: string, ownRunId: string | null) => Promise<string | null>;
   now?: () => Date;
@@ -311,7 +321,7 @@ export class VerificationService {
         ? "no_tickets"
         : "taken";
     }
-    if (!deployment.url) {
+    if (!deployment.url && project.deployKind !== "own-workflow") {
       // Nothing to check against: leave them for Andy (the 2-hour check flags them).
       log("WARNING", "verification has no deployed URL", { deploymentId: deployment.id });
       const all = capped.map((t) => t.key);
@@ -321,7 +331,10 @@ export class VerificationService {
     // ADR-0270: a task only for tickets with a criterion it can see without signing in.
     const unchecked = capped.filter((t) => postDeployCriteriaOf(t).length === 0);
     const checkable = capped.filter((t) => postDeployCriteriaOf(t).length > 0);
-    if (checkable.length === 0) return await this.skip(deployment, project, from, unchecked);
+    // AI-1516: an own workflow's live URL is a setting; with none set, no later check could look.
+    if (!deployment.url || checkable.length === 0) {
+      return await this.skip(deployment, project, from, capped);
+    }
     const { prompt, kept } = verifyPrompt(
       {
         project: project.key,
@@ -373,7 +386,10 @@ export class VerificationService {
     return "started";
   }
 
-  /** ADR-0270: no ticket has a criterion to check; each goes to Done as deployed, not verified. */
+  /**
+   * ADR-0270: no ticket has a criterion to check, or (AI-1516) the project has no live URL to check
+   * it on; each goes to Done as deployed, not verified.
+   */
   private async skip(
     deployment: Deployment,
     project: Project,
@@ -381,7 +397,7 @@ export class VerificationService {
     tickets: Ticket[],
   ): Promise<VerificationOutcome> {
     const keys = tickets.map((t) => t.key);
-    const why = "No ticket has a criterion that can be seen on the live app without signing in.";
+    const why = skipReason(deployment);
     if (!(await this.record(deployment, from, "skipped", null, keys, why))) return "taken";
     await moveUnchecked(this.deps, project.id, tickets, deployment);
     log("INFO", "verification skipped", { deploymentId: deployment.id, tickets: keys });
@@ -389,15 +405,13 @@ export class VerificationService {
   }
 
   /**
-   * Whether a failed deploy run of this project files its Fix deploy ticket (AI-726): a
-   * `cloud-run` project with a repo, and the fix path wired (`openDeployFix`).
+   * Whether a failed deploy run of this project files its Fix deploy ticket (AI-726): a project
+   * whose deploy workflow the platform follows (`deployWorkflowPath`) with a repo, and the fix
+   * path wired (`openDeployFix`).
    */
   private filesDeployFix(project: Project): boolean {
-    return (
-      project.deployKind === "cloud-run" &&
-      project.repos[0] !== undefined &&
-      this.deps.openDeployFix !== undefined
-    );
+    if (!this.deps.openDeployFix) return false;
+    return deployWorkflowPath(project) !== null && project.repos[0] !== undefined;
   }
 
   /**

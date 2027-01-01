@@ -96,6 +96,12 @@ export interface CodeHost {
   /** Null when the run or the repo isn't known. */
   getWorkflowRun(fullName: string, runId: string): Promise<WorkflowRun | null>;
   /**
+   * AI-1516: whether `workflow` (a file name in the repo's workflow directory) has any run for the
+   * commit `sha`, whatever its state or result: a cancelled one counts. Null when the workflow, the
+   * repo or the install isn't known; a failed read throws.
+   */
+  hasWorkflowRun(fullName: string, workflow: string, sha: string): Promise<boolean | null>;
+  /**
    * AI-1495: the run's latest jobs (one page, at most 100). Empty while the run itself waits for
    * another run. Null when the run or the repo isn't known; a failed read throws.
    */

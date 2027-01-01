@@ -4,12 +4,13 @@ The `verify` agent task (AI-188: M6.7: Verification run, ADR-0159). Index: [thre
 
 ## Entry points
 
-| Entry point                                | Who                                                 | What it does                                                                                                                                                                                              |
-| ------------------------------------------ | --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST /deployments/{id}/finish` (existing) | The project's own `deploy.yml` on `main` (ADR-0019) | Now also starts the verify task, or sends the tickets back when the deploy failed. Runs once per deployment (a second finish is `409`). ADR-0270: first makes one health check of the reported URL's host |
-| `GET /runs/{id}/context` of a `verify` run | Its own executor run only                           | Adds `verify`: the deployment's URL and commit, read from the run's own project's deployment                                                                                                              |
-| `POST /runs/{id}/report` of a `verify` run | Its own executor run only                           | Moves only the tickets the run was given and that are still in Verifying                                                                                                                                  |
-| `pull_request` webhook (existing)          | GitHub, signed                                      | Now keeps a merged PR's `merge_commit_sha` on the ticket's PR link; only for merged PRs and only a 40-hex value                                                                                           |
+| Entry point                                                 | Who                                                 | What it does                                                                                                                                                                                                                       |
+| ----------------------------------------------------------- | --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /deployments/{id}/finish` (existing)                  | The project's own `deploy.yml` on `main` (ADR-0019) | Now also starts the verify task, or sends the tickets back when the deploy failed. Runs once per deployment (a second finish is `409`). ADR-0270: first makes one health check of the reported URL's host                          |
+| `POST /webhooks/github`, `workflow_run` completed (AI-1516) | GitHub, signed                                      | A run of an `own-workflow` project's own deploy workflow, once recorded as a deployment (`deployments.md`), starts the same health check and verify task, on the live URL in the project's settings. Once per recorded run attempt |
+| `GET /runs/{id}/context` of a `verify` run                  | Its own executor run only                           | Adds `verify`: the deployment's URL and commit, read from the run's own project's deployment                                                                                                                                       |
+| `POST /runs/{id}/report` of a `verify` run                  | Its own executor run only                           | Moves only the tickets the run was given and that are still in Verifying                                                                                                                                                           |
+| `pull_request` webhook (existing)                           | GitHub, signed                                      | Now keeps a merged PR's `merge_commit_sha` on the ticket's PR link; only for merged PRs and only a 40-hex value                                                                                                                    |
 
 ## Trust boundaries
 
@@ -22,6 +23,8 @@ The `verify` agent task (AI-188: M6.7: Verification run, ADR-0159). Index: [thre
 - **The outcome comes from the criteria** (ADR-0239), never the agent's word. A verdict that checked nothing moves its ticket to Done as "deployed, not verified". ADR-0239's skip after 3 empty verdicts is gone (ADR-0270, which closes R-AI-668).
 - **Refine decides which tickets get a task** (ADR-0270; risk [R-AI-768](risks/R-AI-768.md)). `postDeployCriteria` is model-written at refine (Andy can change it). A ticket with no marked criterion gets no task and reads "deployed, not verified", never verified; the task's prompt carries only marked criteria, still capped.
 - **The control plane calls the deployed URL** (ADR-0270; risk [R-AI-768](risks/R-AI-768.md)). After a good first-environment deploy, `HttpHealthProbe` sends one `GET /health` to the host the deploy workflow reported: `https` only, the same host rule as the task's context (`FetchHost`: a public DNS name, no IP literal, port, single label or internal suffix), no credentials or cookies, redirects not followed, body never read, 2 tries of 4 seconds. Only the status code is kept, in the deployment's reason and logs. A 401, 403, 404, redirect or no answer counts as not checked; a 5xx sends the tickets back like a failed deploy.
+- **An `own-workflow` project's URL is its setting, not a report** (AI-1516). It goes through the same host rules, in the probe and in the task's context. With none set, nothing is called and its tickets read "deployed, not verified".
+- **"No run" comes from GitHub's answer alone** (AI-1516). Only an empty list of the named workflow's runs for the merge commit moves a ticket to Done as not deployed. A failed read, or a workflow GitHub doesn't know, never does.
 - **A failed verdict's evidence reaches the build agent** (AI-458, ADR-0184; risk [R-AI-458](risks/R-AI-458.md)). A build of a ticket whose latest verdict failed gets that stored comment last in its prompt, inside `<verify-findings>`, `<` escaped and named untrusted data. The build agent has no credentials and can't push; its change is a PR through the same checks, review agents and merge gate.
 
 ## Caps (ADR-0028)
@@ -33,6 +36,7 @@ The `verify` agent task (AI-188: M6.7: Verification run, ADR-0159). Index: [thre
 | Tickets     | 50 per task, fewer if the prompt is full; 3 verify tasks per ticket per entry into Verifying (a task without a verdict is retried), then Needs-you                                                                     |
 | Fix builds  | 2 queued per ticket after failed verdicts, then Needs-you; only with builds and auto-build on and no pause; started by the build dispatcher under its caps; 4 build tasks per ticket                                   |
 | Reads       | Per failed ticket: one project read and one event list. Per build start: one event list. Per deploy: one Verifying ticket list, and per ticket (at most 50) one PR link read, one event list and one code-host compare |
+| Run lookups | `own-workflow` only: one delayed check per entry into Verifying, one GitHub read per merge commit of the ticket (AI-1516)                                                                                              |
 | Retries     | On each agent task's end: one project list and one deployment read per deploying project                                                                                                                               |
 
 ## Credentials
@@ -42,7 +46,7 @@ None new. Compares use the connected GitHub App; the agent gets the model creden
 ## Residual risks (R-AI-188)
 
 - **Fetch back to the deployed host.** A page could steer the agent into a `GET` to the same host with repo text in the URL. The host is the project's own deployment, the checkout holds no secrets (credential files are Read-denied), and the agent has no other channel.
-- **The URL is the deploy workflow's report.** It isn't matched against a per-project host pattern; it comes only from the project's own `deploy.yml` on `main` (OIDC, ADR-0019), must be `https` with a public-style DNS name, and the runner is GitHub-hosted.
+- **The URL is the deploy workflow's report** (or an `own-workflow` project's setting). It isn't matched against a per-project host pattern; a report comes only from the project's own `deploy.yml` on `main` (OIDC, ADR-0019), must be `https` with a public-style DNS name, and the runner is GitHub-hosted.
 
 ## Preview check (AI-878, ADR-0424; risk [R-AI-878](risks/R-AI-878.md))
 

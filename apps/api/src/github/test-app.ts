@@ -61,6 +61,7 @@ export function githubApp(
     | "systemReviews"
     | "systemReviewSummaries"
     | "deployments"
+    | "healthProbe"
     | "releaseRequests"
     | "spendLedger"
     | "chatModel"

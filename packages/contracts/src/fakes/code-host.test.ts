@@ -391,6 +391,20 @@ describe("InMemoryCodeHost waiting runs (AI-1276)", () => {
   });
 });
 
+describe("InMemoryCodeHost.hasWorkflowRun (AI-1516)", () => {
+  it("GivenOneRun_WhenAsked_ThenTrueOnlyForItsRepoFileAndCommit", async () => {
+    const h = new InMemoryCodeHost([
+      { fullName: REPO, defaultBranch: "main", private: false, url: `https://github.com/${REPO}` },
+    ]);
+    const { id } = (await h.dispatchWorkflow(REPO, "deploy.yml", {}))!;
+    h.workflowRuns.get(id)!.run.headSha = A;
+    expect(await h.hasWorkflowRun(REPO, "deploy.yml", A)).toBe(true);
+    expect(await h.hasWorkflowRun(REPO, "ci.yml", A)).toBe(false);
+    expect(await h.hasWorkflowRun(REPO, "deploy.yml", "f".repeat(40))).toBe(false);
+    expect(await h.hasWorkflowRun("someone/else", "deploy.yml", A)).toBeNull();
+  });
+});
+
 describe("InMemoryCodeHost.retitlePullRequest (AI-1310)", () => {
   it("GivenListedPrs_WhenRetitled_ThenOnlyTheAppsChanges", async () => {
     const h = new InMemoryCodeHost([
