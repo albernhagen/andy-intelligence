@@ -67,12 +67,20 @@ describe("reviewOnPrUpdate", () => {
     const fail = vi.fn(async () => Promise.reject(new Error("store down")));
     await reviewOverrideOnPr(fail, event({ action: "unlabeled" }), project, step);
     await reviewOnPrEdit(fail, event({ action: "edited" }), project, step);
-    expect(fail).toHaveBeenCalledTimes(2);
+    expect(fail).toHaveBeenCalledTimes(3); // the label twice
     expect(lines.mock.calls.filter(([l]) => String(l).includes("store down"))).toHaveLength(2);
     // Another repo's, or another action's, never gets there.
     await reviewOverrideOnPr(fail, event({ repo: "acme/managed" }), project, step);
     await reviewOnPrEdit(fail, event({ action: "labeled" }), project, step);
-    expect(fail).toHaveBeenCalledTimes(2);
+    expect(fail).toHaveBeenCalledTimes(3);
+  });
+
+  it("GivenALabelChangeFailsOnce_WhenDelivered_ThenItIsTriedAgain", async () => {
+    const once = vi.fn(async () => "withdrawn").mockRejectedValueOnce(new Error("store down"));
+    const lines = vi.spyOn(console, "log").mockImplementation(() => {});
+    await reviewOverrideOnPr(once, event({ action: "unlabeled" }), { id: "ai" } as Project, step);
+    expect(once).toHaveBeenCalledTimes(2);
+    expect(lines.mock.calls.some(([l]) => String(l).includes("withdrawn"))).toBe(true);
   });
 
   it("GivenNoReviewService_WhenWired_ThenNoRunIsAnOpenReview", () => {

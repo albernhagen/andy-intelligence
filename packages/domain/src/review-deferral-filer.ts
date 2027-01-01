@@ -59,8 +59,11 @@ export interface DeferralInput {
   /** The build run's PR fix state as stored now (the claim's read-back). */
   stored: () => Promise<PrFixState | null>;
   setState: (patch: Partial<PrFixState>) => Promise<void>;
-  /** AI-1519: records the move for a review from the default branch, once every ticket is filed. */
-  moved?: (tickets: string[]) => Promise<unknown>;
+  /**
+   * AI-1519: records the move for a review from the default branch, once every ticket is filed.
+   * False: the stored reviews no longer allow it (a second review started meanwhile).
+   */
+  moved?: (tickets: string[]) => Promise<boolean>;
 }
 
 /** AI-1519: a commit's reviews from the default branch, and the record of a move. */
@@ -199,9 +202,14 @@ async function file(input: DeferralInput, rows: readonly ReviewRow[]): Promise<t
     const some = keys.length > 0 ? `filed ${keys.join(", ")} but ` : "";
     return not(`${some}couldn't file a ticket for every finding`);
   }
-  await input.moved?.(keys).catch((err: unknown) => {
+  // Only that record passes a check from the default branch, so nothing says it passes without it.
+  const recorded = await (input.moved?.(keys) ?? Promise.resolve(true)).catch((err: unknown) => {
     log("ERROR", "moved findings not recorded", { pr: pr.number, error: String(err) });
+    return false;
   });
+  if (!recorded) {
+    return not(`filed ${keys.join(", ")} but couldn't record the move, so the check still fails`);
+  }
   const comment = deferralComment(pr.headSha, ticket.projectId, named, input.origin);
   const labelled = await input.host.markReviewDeferred(repo, pr.number, comment).catch((err) => {
     log("ERROR", "review-deferred label not added", { pr: pr.number, error: String(err) });

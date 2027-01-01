@@ -84,7 +84,8 @@ export async function reviewOnPrUpdate(
 
 /**
  * AI-1519: a first delivery of a label or a push. Runs before the gate and the merge queue see the
- * same event and is waited on to the end, so a check the label passed is back first. Never throws.
+ * same event and is waited on to the end, so a check the label passed is back first. A failed one is
+ * tried once more, since a lost removal would leave the acceptance on. Never throws.
  */
 export async function reviewOverrideOnPr(
   onChange: OnPrChange | undefined,
@@ -95,7 +96,9 @@ export async function reviewOverrideOnPr(
   const event = platformPr(record);
   if (!onChange || !event) return;
   try {
-    logOutcome("review labels", event, await step("review labels", () => onChange(project, event)));
+    const change = () => onChange(project, event);
+    const outcome = await step("review labels", () => change().catch(change));
+    logOutcome("review labels", event, outcome);
   } catch (err) {
     log("ERROR", "review labels failed", { deliveryId: event.deliveryId, error: errorText(err) });
   }
