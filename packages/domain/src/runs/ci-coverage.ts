@@ -1,6 +1,7 @@
 import { UNRUN_CHECK_LIMITS, type CodeHost, type UnrunCheck } from "@andy/contracts";
 import type { ParseYaml } from "../gate-workflow";
 import { MANAGERS, isCheckName, type MergedNames } from "./check-names";
+import { isOutputFilter, stagesOf } from "./pipes";
 import { log } from "./shared";
 import { readSubstitutions } from "./substitutions";
 
@@ -76,7 +77,7 @@ const ARRAY_USE = /\$\{([A-Za-z_]\w*)\[[@*]\]\}/g;
 const ONE_WORKSPACE = /\s(--filter|--workspace|-F)(=|\s+)\S+/g;
 /** Arguments that pick files or output, not what is checked. */
 const NOISE =
-  /^(--|\.|\.\/.*|-v|--verbose|-s|--silent|--if-present|-count(=.*)?|\S*(_test|\.test|\.spec)\.\w+)$/;
+  /^(--?|\.|\.\/.*|-v|--verbose|-s|--silent|--if-present|-count(=.*)?|\S*(_test|\.test|\.spec)\.\w+)$/;
 /** Flags whose next word picks single tests. */
 const PICKS_TESTS = new Set(["-run", "-t", "-k", "--grep"]);
 
@@ -156,9 +157,19 @@ function withArrays(text: string): string {
   });
 }
 
-/** The commands in `script`, each in its shared form; `$` where a word isn't known. */
-function parsed(script: string, withInner: boolean): string[] {
-  const code = script
+/** One command line's commands: those of a pipe in one list, without its output filters. */
+function pipeline(line: string): string[][] {
+  const [first = [], ...later] = stagesOf(line).map(normal);
+  const fed = later.flat().filter((command) => !isOutputFilter(command));
+  return fed.length === 0 ? first.map((command) => [command]) : [[...first, ...fed]];
+}
+
+/**
+ * The commands in `script`, each in its shared form, in one list per pipe; `$` where a word isn't
+ * known. `withInner` adds what command substitutions run; without it backticks are code marks.
+ */
+function pipelines(script: string, withInner: boolean): string[][] {
+  const code = (withInner ? script : script.replace(/`/g, " "))
     .split("\n")
     .filter((line) => !line.trim().startsWith("#"))
     .join("\n")
@@ -167,22 +178,18 @@ function parsed(script: string, withInner: boolean): string[] {
     .replace(EXPRESSION, "$$")
     .replace(/\$[({]MAKE[)}]/g, "make");
   const { text, inner } = readSubstitutions(code);
-  return (
-    withArrays(withInner ? [text, ...inner].join("\n") : text)
-      .replace(VARIABLE, "$$")
-      .split("\n")
-      .flatMap((line) => line.split(/&&|\|\||;/))
-      // What a pipe feeds (tail, grep) only shows the output, unless `xargs` starts a command.
-      .flatMap((command) => normal(command.replace(/\|(?!\s*xargs\s).*$/, "")))
-  );
+  return withArrays(withInner ? [text, ...inner].join("\n") : text)
+    .replace(VARIABLE, "$$")
+    .split("\n")
+    .flatMap((line) => line.split(/&&|\|\||;/))
+    .flatMap(pipeline);
 }
 
-/** The commands a check or a script names, in order. Backticks are a build's code marks here. */
-export const normalCommands = (script: string): string[] =>
-  parsed(script.replace(/`/g, " "), false);
+/** The commands a check names, in order. */
+export const normalCommands = (script: string): string[] => pipelines(script, false).flat();
 
 /** The commands CI runs for a script: also those in its substitutions, `test -z "$(gofmt -l .)"`. */
-const ciCommands = (script: string): string[] => parsed(script, true);
+const ciCommands = (script: string): string[] => pipelines(script, true).flat();
 
 /** CI's command covers the check's: every word of it, and nothing more than flags on top. */
 function covers(ci: string, check: string): boolean {
@@ -283,7 +290,7 @@ class CiRead {
           this.complete = false;
           break;
         }
-        for (const inner of this.inside(command, ciCommands)) this.commands.add(inner);
+        for (const inner of this.inside(command, true).flat()) this.commands.add(inner);
       }
     } catch (err) {
       this.complete = false;
@@ -292,16 +299,20 @@ class CiRead {
   }
 
   /** Whether CI runs `command`, or everything the script or target it names runs. */
-  runs(command: string, match: (ci: string, check: string) => boolean = covers): boolean {
-    const direct = (c: string) => [...this.commands].some((ci) => match(ci, c));
-    const inner = this.inside(command);
+  runs(command: string): boolean {
+    const direct = (c: string) => [...this.commands].some((ci) => covers(ci, c));
+    const inner = this.inside(command).flat();
     return direct(command) || (inner.length > 0 && inner.every(direct));
   }
 
   /** Whether one of CI's commands could be `command`, so that "never" can't be said. */
   mayRun(command: string): boolean {
     // Both ways round: the script the check names may hold the variable (`$(GO) test ./...`).
-    return this.runs(command, (ci, c) => mayCover(ci, c) || (c.includes("$") && mayCover(c, ci)));
+    const fits = (ci: string, c: string) => mayCover(ci, c) || (c.includes("$") && mayCover(c, ci));
+    const direct = (c: string) => [...this.commands].some((ci) => fits(ci, c));
+    const inner = this.inside(command);
+    // One stage of a pipe is enough: which of them is the check isn't known.
+    return direct(command) || (inner.length > 0 && inner.every((pipe) => pipe.some(direct)));
   }
 
   private async build(ref: string) {
@@ -320,18 +331,18 @@ class CiRead {
     this.merged = { scripts: new Set(scripts.keys()), targets: new Set(targets.keys()) };
   }
 
-  /** The commands of the package script or make targets `command` runs, as `read` reads them. */
-  private inside(command: string, read = normalCommands): string[] {
+  /** What the package script or make targets `command` names run, in one list per pipe. */
+  private inside(command: string, withInner = false): string[][] {
     const [tool = "", ...words] = command.split(" ");
     const [name = ""] = words;
-    const linesOf = (lines: string[] = []) => lines.flatMap((line) => read(line));
+    const linesOf = (lines: string[] = []) => lines.flatMap((line) => pipelines(line, withInner));
     // Every word, as a target may follow flags: `make -j 4 ci`.
     if (tool === "make") return words.flatMap((w) => linesOf(this.targets.get(w)));
     if (!MANAGERS.has(tool) || name.includes("$")) return [];
     // Not a script: a tool the package manager starts (`pnpm prettier --check .`).
     return this.scripts.has(name)
       ? linesOf(this.scripts.get(name))
-      : normalCommands(command.slice(tool.length));
+      : pipelines(command.slice(tool.length), false);
   }
 
   /** A YAML file as data, once per `as`; null when read before or unreadable (not complete then). */

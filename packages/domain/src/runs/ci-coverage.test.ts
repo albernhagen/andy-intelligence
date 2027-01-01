@@ -22,6 +22,13 @@ describe("AI-1557: normalCommands", () => {
     ["$(go env GOPATH)/bin/staticcheck ./...", ["staticcheck"]],
     ['"$(go env GOPATH)"/bin/golangci-lint run', ["golangci-lint"]],
     ["./bin/staticcheck ./...", ["staticcheck"]],
+    ["cat run.sh | shellcheck - | tee out.txt", ["cat run.sh", "shellcheck"]],
+    ["make lint 2>&1 | grep -vE 'x|staticcheck' | sudo tee out", ["make lint"]],
+    ['make lint | grep "a \\" | staticcheck"', ["make lint"]],
+    ["git ls-files | xargs", ["git ls-files"]],
+    ["ls | xargs -0 -n 1 -P4 shellcheck 2>/dev/null", ["ls", "shellcheck $"]],
+    ["ls | xargs -I % make %", ["ls", "make $"]],
+    ["ls |& xargs --max-args 1 go vet", ["ls", "go vet $"]],
   ])("GivenText_WhenNormalised_ThenTheSameCheckReadsTheSame: %s", (text, commands) => {
     expect(normalCommands(text)).toEqual(commands);
   });
@@ -270,6 +277,36 @@ describe("AI-1557: what CI runs on a pull request", () => {
     expect(await ask(check)).toEqual(["unknown"]);
     expect(await ask(check, "emulator")).toEqual(["unknown"]);
     expect(await ask("make vet")).toEqual(["never"]);
+  });
+
+  it.each([
+    ["git ls-files '*.sh' | grep -v vendor | xargs shellcheck", "unknown"],
+    ["find . -name '*.sh' | sort | xargs -n 1 shellcheck", "unknown"],
+    ["printf 'a' | sort | xargs $TOOL", "unknown"],
+    ["cat run.sh | shellcheck -", "runs"],
+    ["cat run.sh | sort | shellcheck - | tee out.txt", "runs"],
+    ["make lint | grep -vE 'x|shellcheck'", "never"],
+    ["git ls-files | xargs", "never"],
+  ])("GivenACheckLaterInAPipe_WhenAsked_ThenItIsNotCalledUnrun: %s", async (run, answer) => {
+    workflow("ci.yml", steps({ run }));
+    expect(await ask("shellcheck scripts/a.sh")).toEqual([answer]);
+    workflow("ci.yml", steps({ run: "make ci" }));
+    host.files.set("Makefile", `ci:\n\t${run.replace("$", "$$$$")}\nvet:\n`);
+    expect(await ask("shellcheck scripts/a.sh")).toEqual([answer]);
+  });
+
+  it("GivenATargetWhoseRecipeIsAPipe_WhenCiRunsOneStage_ThenTheAnswerIsUnknown", async () => {
+    host.files.set(
+      "Makefile",
+      "shell:\n\tfind . | sort | xargs shellcheck\ntest:\n\tgo test ./... | gotestfmt\nvet:\n\tgo vet ./... | tee out\n",
+    );
+    workflow("ci.yml", steps({ run: "shellcheck a.sh\ngo test ./..." }));
+    expect(await ask("make shell")).toEqual(["unknown"]);
+    expect(await ask("make test")).toEqual(["unknown"]);
+    expect(await ask("make vet")).toEqual(["never"]);
+    workflow("ci.yml", steps({ run: "go vet ./..." }));
+    expect(await ask("make shell")).toEqual(["never"]);
+    expect(await ask("make vet")).toEqual(["runs"]);
   });
 
   it("GivenMakeWithFlagsBeforeItsTarget_WhenAsked_ThenTheTargetIsFollowed", async () => {
