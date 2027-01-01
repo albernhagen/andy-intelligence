@@ -61,10 +61,6 @@ export const autopilotDraftUrl = (publicUrl: string, projectId: string, epicId: 
 export const autopilotRetryUrl = (publicUrl: string, projectId: string) =>
   `${publicUrl}/projects/${encodeURIComponent(projectId)}/autopilot-retry`;
 
-/** Autopilot's ideas review of one project (apps/api `IDEA_REVIEW_PATH`, AI-1292). */
-export const ideaReviewUrl = (publicUrl: string, projectId: string) =>
-  `${publicUrl}/projects/${encodeURIComponent(projectId)}/idea-review`;
-
 /** An approved epic breakdown's tickets, created in the background (apps/api `BREAKDOWN_APPROVE_PATH`, AI-894). */
 export const breakdownApproveUrl = (publicUrl: string, projectId: string, epicId: string) =>
   `${publicUrl}/projects/${encodeURIComponent(projectId)}/epics/${encodeURIComponent(epicId)}/approve-finish`;
@@ -139,7 +135,6 @@ const CHECK_URLS: {
   // AI-1083: a pass after a settings save runs the same route: one Autopilot pass.
   autopilot_pass: (base, c) => autopilotRetryUrl(base, c.projectId),
   dispatch: (base, c) => dispatchCheckUrl(base, c.projectId),
-  idea_review: (base, c) => ideaReviewUrl(base, c.projectId),
   baseline: (base, c) => baselineUrl(base, c.projectId),
   held_accept: (base, c) => heldAcceptUrl(base, c.projectId, c.ticketId),
   ticket_closed: (base, c) => ticketClosedUrl(base, c.projectId, c.ticketId, c.wakeOwn),

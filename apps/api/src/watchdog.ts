@@ -135,8 +135,6 @@ export interface RunWatchdogDeps extends FollowUpDeps {
    * reserve or another run starts within the hour once it may. Never throws.
    */
   weeklyEval?: (() => Promise<unknown>) | null;
-  /** AI-1292: queues Autopilot's due ideas reviews, asked by the hourly repair pass. */
-  ideaReviews?: (() => Promise<unknown>) | null;
   /** AI-966: a project's settings apply after GitHub's limit resets; its route is absent when unset. */
   settingsRetry?: Pick<BaselineSettingsService, "retry">;
   /** AI-1059: a project's one automatic update retry; its route is absent when unset. */
@@ -214,7 +212,7 @@ function registerSourceRuleset(
  */
 function registerRepairs(
   app: Hono<AuthEnv>,
-  deps: Pick<RunWatchdogDeps, "repairs" | "weeklyEval" | "ideaReviews">,
+  deps: Pick<RunWatchdogDeps, "repairs" | "weeklyEval">,
   verified: (authorization: string | undefined, subject: string) => Promise<boolean>,
   limiter: FixedWindowLimiter,
 ): void {
@@ -230,8 +228,6 @@ function registerRepairs(
     const projects = await repairs.pass();
     // The pass answers even if the weekly ask fails; the next pass asks again.
     await deps.weeklyEval?.().catch(() => undefined);
-    // AI-1292: and queues the due ideas reviews (quick: each runs as its own queued check).
-    await deps.ideaReviews?.().catch(() => undefined);
     log("INFO", "repair pass delivered", { next, projects });
     return c.json({ next, projects }, 200);
   });
@@ -562,8 +558,6 @@ export const publicRoutes: RouteModule = (app, s) => {
     ...(openPrs ? { openPrs } : {}),
     repairs,
     weeklyEval: weeklyEvalOf(s.taskEvals),
-    ideaReviews: () => s.ideaReviews.autoPass(),
-    ideaReview: (projectId) => s.ideaReviews.autoReview(projectId),
     runs: s.runs,
     projects: s.projects,
     tickets: s.service,

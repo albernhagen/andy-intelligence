@@ -15,12 +15,7 @@ export const HELD_ACCEPT_PATH = "/projects/:projectId/tickets/:ticketId/held-acc
 /** A closed ticket's follow-ups; `own` wakes its own project too, `others` only the rest. */
 export const TICKET_CLOSED_PATH = "/projects/:projectId/tickets/:ticketId/closed/:wake";
 
-/** Autopilot's ideas review of one project, queued by the hourly repair pass (AI-1292). */
-export const IDEA_REVIEW_PATH = "/projects/:projectId/idea-review";
-
 export interface FollowUpDeps {
-  /** AI-1292: one queued ideas review; its route is absent when unset. */
-  ideaReview?: ((projectId: string) => Promise<{ status: string } | null>) | null;
   /** The baseline PRs of a created project; its route is absent when unset. */
   projects?: Pick<ProjectService, "finishRegistered">;
   /** A held accept's repair refine and a closed ticket's follow-ups; absent when unset. */
@@ -41,7 +36,6 @@ function log(message: string, fields: Record<string, unknown>) {
 }
 
 export function registerFollowUps(app: Hono<AuthEnv>, deps: FollowUpDeps, gate: WatchdogGate) {
-  registerIdeaReviewCheck(app, deps, gate);
   const projects = deps.projects;
   if (projects) {
     app.post(BASELINE_PATH, async (c) => {
@@ -83,22 +77,5 @@ export function registerFollowUps(app: Hono<AuthEnv>, deps: FollowUpDeps, gate: 
       outcome,
     });
     return c.json({ outcome }, 200);
-  });
-}
-
-/** AI-1292: one Autopilot ideas review, queued by the hourly repair pass. */
-function registerIdeaReviewCheck(app: Hono<AuthEnv>, deps: FollowUpDeps, gate: WatchdogGate) {
-  const ideaReview = deps.ideaReview;
-  if (!ideaReview) return;
-  app.post(IDEA_REVIEW_PATH, async (c) => {
-    const pass = await gate(c.req.header("authorization"), "idea-review");
-    if (pass !== "ok") return c.json({ error: pass.replace("_", " ") }, REFUSED[pass]);
-    const projectId = Id.safeParse(c.req.param("projectId"));
-    if (!projectId.success) return c.json({ error: "not found" }, 404);
-    // Re-checks Autopilot and the daily wait, so a late or repeated delivery spends nothing.
-    const review = await ideaReview(projectId.data);
-    const status = review?.status ?? "skipped";
-    log("queued idea review done", { projectId: projectId.data, status });
-    return c.json({ status }, 200);
   });
 }
