@@ -36,7 +36,9 @@ export function webhookDeps(
       // when no one has the inbox open. After the sync, bounded, and never throws.
       // AI-522: and platform manual updates: the source's main moving sweeps every managed project.
       // AI-718: and Autopilot's restarts. All run side by side, each waited on for at most 3 s.
+      // AI-1529: a fix task that main's broken tests stopped, once this merge fixed them.
       await Promise.all([
+        bounded("stopped fix check", s.fixer.mainMoved(projectId), projectId),
         s.dependencyBumps ? bumpCheck(s.dependencyBumps, projectId) : null,
         s.catchUps ? bounded("manual update check", s.catchUps.moved(projectId), projectId) : null,
         // AI-718: a commit on main may be what a failed task needed; Autopilot restarts it.

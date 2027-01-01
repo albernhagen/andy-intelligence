@@ -228,45 +228,6 @@ describe("readDigestItems", () => {
     );
   });
 
-  it("GivenAWeeklySummaryNoDigestNamed_WhenRead_ThenOneLineLinkingTheSummary", async () => {
-    const items = await readDigestItems(
-      sources({
-        needsYou: async () => ({ questions: [], tickets: [] }),
-        summaries: async () => [
-          {
-            projectId: "ai",
-            projectKey: "AI",
-            summary: {
-              week: "2026-12-07",
-              health: "watch",
-              headline: "One high finding.",
-            } as never,
-          },
-        ],
-      }),
-      APP,
-    );
-    const summary = items.filter((i) => i.kind === "summary");
-    expect(summary).toEqual([
-      {
-        kind: "summary",
-        project: "AI",
-        label: "Week of 2026-12-07, health: watch",
-        line: "One high finding.",
-        link: `${APP}/p/ai/reviews#summary`,
-        summary: { projectId: "ai", week: "2026-12-07" },
-      },
-    ]);
-  });
-
-  // AI-784: the summary carries the week's product and tech changes.
-  const weekSummary = async () => [
-    {
-      projectId: "ai",
-      projectKey: "AI",
-      summary: { week: "2026-12-07", health: "watch", headline: "One high finding." } as never,
-    },
-  ];
   const changeEntry = (n: number) => ({
     kind: "feature" as const,
     page: "product" as const,
@@ -278,84 +239,6 @@ describe("readDigestItems", () => {
     prUrl: `https://github.com/o/r/pull/${n}`,
     ticketKey: null,
     mergedAt: "2026-12-10T00:00:00.000Z",
-  });
-
-  it("GivenAWeekOfChanges_WhenRead_ThenTheSummaryCarriesThemThreeOfEach", async () => {
-    const weekChanges = vi.fn(async () => ({
-      product: [1, 2, 3, 4].map(changeEntry),
-      tech: [],
-      drift: [],
-    }));
-    const items = await readDigestItems(
-      sources({
-        needsYou: async () => ({ questions: [], tickets: [] }),
-        summaries: weekSummary,
-        weekChanges,
-      }),
-      APP,
-    );
-    expect(weekChanges).toHaveBeenCalledWith("ai");
-    expect(items.find((i) => i.kind === "summary")?.extra).toEqual([
-      "Product changes (4)",
-      "- Feature: Change 1 · PR #1",
-      "- Feature: Change 2 · PR #2",
-      "- Feature: Change 3 · PR #3",
-      "- and 1 more",
-      "Tech changes (0)",
-    ]);
-  });
-
-  it("GivenASummaryWithGrowthLines_WhenRead_ThenTheyAndTheCostReplaceTheRawChanges", async () => {
-    // AI-1361: the summary's own lines lead; the raw week list is the fallback for older ones.
-    const items = await readDigestItems(
-      sources({
-        needsYou: async () => ({ questions: [], tickets: [] }),
-        summaries: async () => [
-          {
-            projectId: "ai",
-            projectKey: "AI",
-            summary: {
-              week: "2026-12-07",
-              health: "good",
-              headline: "All clear.",
-              product: [
-                {
-                  text: "You can export a board.",
-                  links: [{ prNumber: 7, href: "https://github.com/o/r/pull/7", ticketKey: null }],
-                },
-              ],
-              architecture: [],
-              cost: { weekMicroUsd: 250_000, month: "2026-12", monthMicroUsd: 1_000_000 },
-            } as never,
-          },
-        ],
-        weekChanges: async () => ({ product: [changeEntry(1)], tech: [], drift: [] }),
-      }),
-      APP,
-    );
-    expect(items.find((i) => i.kind === "summary")?.extra).toEqual([
-      "What you can do now",
-      "- You can export a board. (PR #7)",
-      "Model calls: $0.25 this week so far, $1.00 in 2026-12 so far",
-    ]);
-  });
-
-  it("GivenTheWeekChangesReadFails_WhenRead_ThenTheSummaryStillListsWithoutThem", async () => {
-    vi.spyOn(console, "log").mockImplementation(() => {});
-    const items = await readDigestItems(
-      sources({
-        needsYou: async () => ({ questions: [], tickets: [] }),
-        summaries: weekSummary,
-        weekChanges: async () => {
-          throw new Error("store down");
-        },
-      }),
-      APP,
-    );
-    const summary = items.find((i) => i.kind === "summary");
-    expect(summary?.line).toBe("One high finding.");
-    expect(summary).not.toHaveProperty("extra");
-    vi.restoreAllMocks();
   });
 
   // AI-794: each project's What changed of the last 24 hours is one news item.

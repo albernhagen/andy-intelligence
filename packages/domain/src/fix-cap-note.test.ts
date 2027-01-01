@@ -1,7 +1,7 @@
 import { NEEDS_YOU_NOTE_MAX, type FixOutcome, type Run, type RunBlocker } from "@andy/contracts";
 import { describe, expect, it } from "vitest";
 import { FRESH_BUILD_SPENT } from "./fresh-build-marks";
-import { fixCapCourse, fixCapNote, type FixCapNoteInput } from "./fix-cap-note";
+import { fixCapCourse, fixCapNote, fixCapUse, type FixCapNoteInput } from "./fix-cap-note";
 
 /** A fix task with the fields the note reads; `at` orders it (minutes past noon). */
 function fix(
@@ -143,5 +143,15 @@ describe("fixCapNote (AI-996)", () => {
 
   it("GivenShortSummaries_WhenTheNoteFits_ThenNothingIsCut", () => {
     expect(note([fix(1, "Fixed it. ")])).not.toContain("…");
+  });
+});
+
+describe("fixCapUse", () => {
+  it("GivenThreeFixesRetriedAfterMainFixedTheirTests_WhenCounted_ThenOnlyThePrsFirstTwoAreFree", () => {
+    const retried = (id: string) =>
+      ({ id, step: "fix", fixRun: { checks: ["ci"], mainRetryAt: "x" } }) as unknown as Run;
+    const fixes = [retried("f3"), retried("f2"), retried("f1")];
+    expect(fixCapUse(fixes.slice(1), false).used).toBe(0);
+    expect(fixCapUse(fixes, false).used).toBe(1);
   });
 });

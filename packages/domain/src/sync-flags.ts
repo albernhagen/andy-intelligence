@@ -57,6 +57,24 @@ export async function clearSyncFlag(
   if (!syncFlagFor(ticket, number)) return false;
   const reason = ticket.needsYouReason;
   if (capReset && (reason?.kind !== "system" || reason.cause !== "sync_cap")) return false;
+  await dropFlag(
+    tracker,
+    ticket,
+    now,
+    capReset
+      ? `The 24-hour cap on updates from main reset, so the update from main for PR #${number} started again and its flag is cleared.`
+      : `PR #${number} no longer conflicts with main, so its "update from main stopped" flag is cleared.`,
+  );
+  return true;
+}
+
+/** Drops the ticket's Needs-you flag and says why; open questions stay as the reason. */
+export async function dropFlag(
+  tracker: Pick<WorkTracker, "updateTicket" | "addComment" | "listQuestions">,
+  ticket: Ticket,
+  now: Date,
+  said: string,
+): Promise<void> {
   const open = (await tracker.listQuestions({ ticketId: ticket.id, status: "open" })).length;
   await tracker.updateTicket(
     ticket.projectId,
@@ -70,16 +88,6 @@ export async function clearSyncFlag(
     },
     "system",
   );
-  // The flag is already cleared: a failed note doesn't undo that, so it reports true.
-  await tracker
-    .addComment(
-      ticket.projectId,
-      ticket.id,
-      capReset
-        ? `The 24-hour cap on updates from main reset, so the update from main for PR #${number} started again and its flag is cleared.`
-        : `PR #${number} no longer conflicts with main, so its "update from main stopped" flag is cleared.`,
-      "system",
-    )
-    .catch(() => undefined);
-  return true;
+  // The flag is already cleared: a failed note doesn't undo that.
+  await tracker.addComment(ticket.projectId, ticket.id, said, "system").catch(() => undefined);
 }

@@ -7,8 +7,8 @@ import { systemReasonOf } from "./flags";
 import { AT, reason } from "./testlib";
 
 describe("needsYouAdvice on the PR", () => {
-  it("GivenAStoppedUpdateFromMain_WhenAdvised_ThenItsActionOpensThePr", () => {
-    // AI-715: the conflict is settled on the PR's branch; a restart can't help.
+  it("GivenAStoppedUpdateFromMain_WhenAdvised_ThenItsActionStartsAnotherAndThePrStaysLinked", () => {
+    // AI-1529: main may have fixed what stopped it; else the PR's branch is where it is settled.
     const advice = needsYouAdvice({
       needsAttention: true,
       needsYouReason: systemReasonOf(
@@ -20,11 +20,12 @@ describe("needsYouAdvice on the PR", () => {
     })!;
     expect(advice).toMatchObject({ cause: "sync_stopped", move: null, runId: "r1" });
     expect(advice.nextStep).toMatch(/merge main into its branch/);
-    expect(needsYouAction(advice, { number: 9, url: "https://github.com/a/b/pull/9" })).toEqual({
-      kind: "link",
-      label: "Open PR #9",
-      url: "https://github.com/a/b/pull/9",
+    const pr = { number: 9, url: "https://github.com/a/b/pull/9" };
+    expect(needsYouAction(advice, pr)).toEqual({
+      kind: "update_start",
+      label: "Start an update from main",
     });
+    expect(needsYouLinks(advice, pr)).toEqual([{ label: "Open PR #9", url: pr.url }]);
   });
 });
 
