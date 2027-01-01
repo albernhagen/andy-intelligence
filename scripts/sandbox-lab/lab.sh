@@ -136,7 +136,7 @@ $1"
     ACTIONS_ID_TOKEN_REQUEST_TOKEN=lab-fake CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1 TMPDIR=/agent \
     npm_config_store_dir=/agent/pnpm-store npm_config_cache_dir=/agent/pnpm-cache \
     npm_config_state_dir=/agent/pnpm-state \
-    GOPROXY=file:///tmp/go-mod/cache/download,off GOSUMDB=off GOFLAGS=-mod=mod GOMODCACHE=/tmp/go-mod \
+    GOPROXY=file:///tmp/go-mod/tool-proxy,off GOSUMDB=off GOFLAGS=-mod=mod GOMODCACHE=/tmp/go-mod \
     GOCACHE=/agent/go-build GOPATH=/agent/go GOTOOLCHAIN=local GOENV=off GOTELEMETRY=off \
     PLAYWRIGHT_BROWSERS_PATH=/tmp/agent-browser/browsers \
     FONTCONFIG_FILE=/tmp/agent-browser/fonts/fonts.conf LAB_CHECKS="${LAB_CHECKS:-all}" \

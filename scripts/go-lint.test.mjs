@@ -210,7 +210,7 @@ describe("main", () => {
 
   it("GivenGoReadsOnlyTheLocalModuleCache_WhenNoBinary_ThenWarnsAndPasses", () => {
     // AI-1558: the agent sandbox's setting for a project with pinned Go tools.
-    const GOPROXY = "file:///tmp/go-mod/cache/download,off";
+    const GOPROXY = "file:///tmp/go-mod/tool-proxy,off";
     const { code, logs, calls } = setup({
       answers: { "go env GOVERSION": ok("go1.24.1"), "go env GOPROXY": ok(`${GOPROXY}\n`) },
     });

@@ -1030,10 +1030,11 @@ jobs:
           # AI-655 (ADR-0235): Go offline from the module cache downloaded above (read-only here);
           # its build cache and GOPATH in the writable /agent; no go env file or telemetry
           # (both under ~/.config, which the sandbox hides).
-          # AI-1558 (ADR-0788): with pinned Go tools, the cache itself is the proxy (`go run` looks
-          # up the tool's newest version, which plain `off` refuses), and the checksum database,
-          # which needs the network, is off: the download above checked every module against it.
-          GOPROXY: ${{ steps.go.outputs.found == 'true' && (steps.go.outputs.tools != '[]' && 'file:///tmp/go-mod/cache/download,off' || 'off') || '' }}
+          # AI-1558 (ADR-0788): with pinned Go tools, a folder in the cache listing only their
+          # modules is the proxy (`go run` looks up a tool's newest version, which plain `off`
+          # refuses), and the checksum database, which needs the network, is off: the download above
+          # checked every module against it.
+          GOPROXY: ${{ steps.go.outputs.found == 'true' && (steps.go.outputs.tools != '[]' && 'file:///tmp/go-mod/tool-proxy,off' || 'off') || '' }}
           GOSUMDB: ${{ steps.go.outputs.found == 'true' && steps.go.outputs.tools != '[]' && 'off' || '' }}
           GOFLAGS: ${{ steps.go.outputs.found == 'true' && '-mod=mod' || '' }}
           GOMODCACHE: ${{ steps.go.outputs.found == 'true' && '/tmp/go-mod' || '' }}
@@ -1345,7 +1346,7 @@ jobs:
           npm_config_cache_dir: /agent/pnpm-cache
           npm_config_state_dir: /agent/pnpm-state
           # AI-670: Go checks run offline from the module cache, as the agent's do (AI-655).
-          GOPROXY: ${{ steps.go.outputs.found == 'true' && (steps.go.outputs.tools != '[]' && 'file:///tmp/go-mod/cache/download,off' || 'off') || '' }}
+          GOPROXY: ${{ steps.go.outputs.found == 'true' && (steps.go.outputs.tools != '[]' && 'file:///tmp/go-mod/tool-proxy,off' || 'off') || '' }}
           GOSUMDB: ${{ steps.go.outputs.found == 'true' && steps.go.outputs.tools != '[]' && 'off' || '' }}
           GOFLAGS: ${{ steps.go.outputs.found == 'true' && '-mod=mod' || '' }}
           GOMODCACHE: ${{ steps.go.outputs.found == 'true' && '/tmp/go-mod' || '' }}

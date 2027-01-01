@@ -6,8 +6,8 @@
 // `go mod download` fetches module files only: no module or project code runs. GOTOOLCHAIN=local
 // keeps go from fetching and running another toolchain.
 // AI-1558 (ADR-0788): also the tools the checks and Makefiles run with `go run <package>@<version>`
-// (executor-go-tools.mjs). With any, GOPROXY inside is the cache's own folder, then off: `go run`
-// looks up the tool's newest version for a deprecation notice, which plain `off` refuses.
+// (executor-go-tools.mjs). With any, GOPROXY inside is a folder in the cache listing only the
+// tools' modules, then off: `go run` looks up a tool's newest version, which plain `off` refuses.
 //
 // Usage: executor-go.mjs dirs | download
 //   dirs: env GIT_DIR (the pre-agent copy of .git), CHECKS (JSON array of the project's check
@@ -158,7 +158,7 @@ function findTools(env, paths) {
   return goTools({ checks: JSON.parse(env.CHECKS || "[]"), makefiles });
 }
 
-function dirsCommand(env) {
+export function dirsCommand(env) {
   const listed = git(env, ["ls-tree", "-r", "-z", "--name-only", "--full-tree", "HEAD"]).split(
     "\0",
   );
@@ -176,7 +176,7 @@ function dirsCommand(env) {
   process.stdout.write(`Go tools: ${tools.length === 0 ? "none" : tools.join(", ")}\n`);
 }
 
-function downloadCommand(env) {
+export function downloadCommand(env) {
   const until = Date.now() + TOOLS_DEADLINE_MS;
   const dirs = JSON.parse(env.DIRS ?? "[]");
   if (!Array.isArray(dirs) || !dirs.every((d) => typeof d === "string" && SAFE_DIR.test(d))) {

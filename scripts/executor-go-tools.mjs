@@ -5,7 +5,15 @@
 // Both inputs are untrusted (an earlier agent may have written the Makefile): only a public package
 // path at an exact version is taken from them, and nothing of the tool runs here.
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdtempSync } from "node:fs";
+import {
+  appendFileSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -72,22 +80,44 @@ export function goTools({ checks, makefiles }) {
 const cached = (name) => name.replace(/[A-Z]/g, (c) => `!${c.toLowerCase()}`);
 
 /**
- * The cache keeps a release tag such as 2025.1.1 only as the Go version it stands for. Saves the
- * tag's own record beside it, as the public proxy serves it, so `@2025.1.1` resolves offline too.
+ * The folder in the module cache that is Go's only proxy in the sandbox. It lists the tools'
+ * modules and no other, so no command finds a tool's dependency there and adds it to go.mod.
  */
-function recordTag(tool, go, cache) {
+const TOOL_PROXY = "tool-proxy";
+
+/** The module that holds `tool`'s package, and the Go version that the tool's version stands for. */
+function toolModule(tool, go) {
   const [pkg, tag] = tool.split("@");
-  for (let path = pkg; path.includes("/"); path = dirname(path)) {
-    let version;
+  for (let path = pkg; path !== "."; path = dirname(path)) {
     try {
-      version = go(["list", "-m", "-f", "{{.Version}}", `${path}@${tag}`]).trim();
+      const version = go(["list", "-m", "-f", "{{.Version}}", `${path}@${tag}`]).trim();
+      return { path, tag, version };
     } catch {
-      continue; // not a module: try the folder above
+      // not a module: try the folder above
     }
-    const dir = join(cache, "cache/download", cached(path), "@v");
-    copyFileSync(join(dir, `${cached(version)}.info`), join(dir, `${tag}.info`));
-    return;
   }
+  throw new Error(`no module holds ${tool}`);
+}
+
+/**
+ * Lists the tool's module in the tool proxy: `go run` asks a proxy for its newest version
+ * (`@latest` when the only one pinned is a commit's). A release tag such as 2025.1.1 is not a Go
+ * version, so `go run` asks the proxy which one it stands for.
+ */
+function listTool({ path, tag, version }, cache) {
+  const dir = join(cache, TOOL_PROXY, cached(path));
+  mkdirSync(join(dir, "@v"), { recursive: true });
+  appendFileSync(join(dir, "@v/list"), `${version}\n`);
+  const info = join(cache, "cache/download", cached(path), "@v", `${cached(version)}.info`);
+  copyFileSync(info, join(dir, "@latest"));
+  if (tag !== version) copyFileSync(info, join(dir, "@v", `${tag}.info`));
+}
+
+/** The version records (`.info`) in the module cache, relative to its download folder. */
+function records(cache) {
+  const root = join(cache, "cache/download");
+  if (!existsSync(root)) return [];
+  return readdirSync(root, { recursive: true }).filter((f) => f.endsWith(".info"));
 }
 
 /**
@@ -95,6 +125,9 @@ function recordTag(tool, go, cache) {
  * tool as `go run` does, then prints the build instead of doing it: no tool, module or project code
  * runs. It works in an empty folder, so no go.mod of the project plays a part. A failure, or no
  * time left at `until`, only warns: the agent's check then fails and it reports why.
+ *
+ * Afterwards it removes the version records the downloads added for modules other than the tools':
+ * building a tool doesn't read them, and without one `go get <module>@<version>` fails too.
  */
 export function downloadTools({ tools, env, until, log }) {
   const cwd = mkdtempSync(join(tmpdir(), "go-tools-"));
@@ -110,10 +143,16 @@ export function downloadTools({ tools, env, until, log }) {
       stdio: ["ignore", "pipe", "pipe"],
     });
   };
+  const cache = env.GOMODCACHE;
+  const had = new Set(records(cache));
+  const kept = new Set();
+  mkdirSync(join(cache, TOOL_PROXY), { recursive: true });
   for (const tool of tools) {
     try {
       go(["install", "-n", tool]);
-      if (!tool.includes("@v")) recordTag(tool, go, env.GOMODCACHE);
+      const found = toolModule(tool, go);
+      listTool(found, cache);
+      kept.add(join(cached(found.path), "@v"));
       log(`go install -n ${tool} (downloads only)`);
     } catch (err) {
       // Go's reason is its last line; a stopped download's last line is only a build command.
@@ -123,5 +162,8 @@ export function downloadTools({ tools, env, until, log }) {
         `::warning title=claude-executor::Couldn't download ${tool}; a check that runs it may fail: ${why.slice(0, 300)}`,
       );
     }
+  }
+  for (const file of records(cache)) {
+    if (!had.has(file) && !kept.has(dirname(file))) rmSync(join(cache, "cache/download", file));
   }
 }

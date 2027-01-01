@@ -1,10 +1,10 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
-import { downloadEnv } from "./executor-go.mjs";
-import { publish, writeAll } from "./executor-go-testlib.mjs";
+import { dirsCommand, downloadCommand, downloadEnv } from "./executor-go.mjs";
+import { COMMIT, publish, writeAll } from "./executor-go-testlib.mjs";
 import { MAX_TOOLS, downloadTools, goTools } from "./executor-go-tools.mjs";
 import { ROOT, stepBlock } from "./executor-workflow-testlib.mjs";
 import { cleanGitEnv } from "./git-env.mjs";
@@ -126,7 +126,7 @@ describe.skipIf(!hasGo)("downloading them with Go", () => {
     publish(proxy, "dep", "v1.0.0");
     const main =
       'package main\n\nimport (\n\t"fmt"\n\n\t"example.com/dep"\n)\n\nfunc main() { fmt.Println("linted", dep.F()) }\n';
-    for (const v of ["v1.2.3", "v1.3.0"]) {
+    for (const v of ["v1.2.3", "v1.3.0", COMMIT]) {
       publish(proxy, "tool", v, {
         requires: ["dep v1.0.0"],
         files: { "cmd/lint/main.go": main },
@@ -141,7 +141,7 @@ describe.skipIf(!hasGo)("downloading them with Go", () => {
     writeAll(project, { "go.mod": "module example.com/app\n\nrequire example.com/gone v1.0.0\n" });
   });
 
-  it.each(["v1.2.3", "2025.1.1"])(
+  it.each(["v1.2.3", "2025.1.1", COMMIT])(
     "GivenATool at %s_WhenDownloaded_ThenTheSandboxRunsItWithNoNetworkFromAReadOnlyCache",
     (version) => {
       const cache = join(dir, `cache-${version}`);
@@ -163,6 +163,44 @@ describe.skipIf(!hasGo)("downloading them with Go", () => {
       expect(spawnSync("ls", [join(dir, "go/bin")]).status).not.toBe(0);
     },
   );
+
+  const quietly = (tools, env) =>
+    downloadTools({ tools, env, until: Date.now() + 60_000, log: () => {} });
+
+  it("GivenAToolsDependency_WhenProjectCodeImportsIt_ThenNoGoCommandAddsItToGoMod", () => {
+    const cache = join(dir, "cache-own");
+    const app = join(dir, "app");
+    const goMod = "module example.com/app\n\ngo 1.21\n";
+    const main = 'package main\n\nimport "example.com/dep"\n\nfunc main() { dep.F() }\n';
+    writeAll(app, { "go.mod": goMod, "main.go": main });
+    const tool = "example.com/tool/cmd/lint@v1.2.3";
+    quietly([tool], settings(cache));
+    const go = (...args) =>
+      spawnSync("go", args, { cwd: app, env: agentEnv(cache), encoding: "utf8" });
+    for (const args of [
+      ["build", "./..."],
+      ["mod", "tidy"],
+      ["get", "example.com/dep"],
+      ["get", "example.com/dep@v1.0.0"],
+    ]) {
+      const run = go(...args);
+      expect(run.status, `go ${args.join(" ")}`).not.toBe(0);
+      expect(run.stderr).toContain("module lookup disabled");
+    }
+    expect(readFileSync(join(app, "go.mod"), "utf8")).toBe(goMod);
+    expect(go("run", tool).stdout).toBe("linted 1\n");
+  });
+
+  it("GivenAModuleTheProjectHas_WhenAToolNeedsItToo_ThenItsRecordStays", () => {
+    const cache = join(dir, "cache-shared");
+    const env = settings(cache);
+    const app = join(dir, "app-shared");
+    const goMod = "module example.com/app\n\ngo 1.21\n\nrequire example.com/dep v1.0.0\n";
+    writeAll(app, { "go.mod": goMod });
+    execFileSync("go", ["mod", "download", "all"], { cwd: app, env });
+    quietly(["example.com/tool/cmd/lint@v1.2.3"], env);
+    readFileSync(join(cache, "cache/download/example.com/dep/@v/v1.0.0.info"));
+  });
 
   it("GivenAToolThatCantBeFetched_WhenDownloaded_ThenItWarnsOnOneLineAndTheNextIsFetched", () => {
     const cache = join(dir, "cache-warn");
@@ -204,16 +242,12 @@ describe("the executor's find step", () => {
     git("add", "-A");
     git("commit", "-qm", "x");
     const out = join(mkdtempSync(join(tmpdir(), "go-find-out-")), "out");
-    const run = spawnSync("node", [join(ROOT, "scripts/executor-go.mjs"), "dirs"], {
-      env: {
-        ...env,
-        GIT_DIR: join(root, ".git"),
-        GITHUB_OUTPUT: out,
-        CHECKS: JSON.stringify(checks),
-      },
-      encoding: "utf8",
+    dirsCommand({
+      ...env,
+      GIT_DIR: join(root, ".git"),
+      GITHUB_OUTPUT: out,
+      CHECKS: JSON.stringify(checks),
     });
-    expect(run.status, run.stderr).toBe(0);
     return Object.fromEntries(
       readFileSync(out, "utf8")
         .trim()
@@ -253,6 +287,23 @@ describe("the executor's find step", () => {
     const current = readFileSync(join(ROOT, "scripts/go-lint.mjs"), "utf8");
     expect(find({ ...files, "scripts/go-lint.mjs": old }).tools).toBe("[]");
     expect(find({ ...files, "scripts/go-lint.mjs": current }).tools).toBe(found);
+  });
+});
+
+describe("the executor's download step", () => {
+  const run = (env) => () => downloadCommand({ PATH: process.env.PATH, ...env });
+
+  it("GivenNothingToDownload_WhenRun_ThenTheToolProxyIsEmpty", () => {
+    const cache = mkdtempSync(join(tmpdir(), "go-none-"));
+    run({ DIRS: "[]", TOOLS: "[]", GOMODCACHE: cache })();
+    expect(readdirSync(join(cache, "tool-proxy"))).toEqual([]);
+  });
+
+  it.each([
+    ["a folder outside the checkout", { DIRS: '[".."]' }, /list of module directories/],
+    ["a tool at no exact version", { TOOLS: '["example.com/x@latest"]' }, /list of tools/],
+  ])("GivenAList_With_%s_WhenRun_ThenItIsRefused", (_what, env, why) => {
+    expect(run(env)).toThrow(why);
   });
 });
 
