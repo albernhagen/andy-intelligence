@@ -212,6 +212,11 @@ describe("own-workflow verification flow (AI-1516)", () => {
       },
     );
     await t.connections.save({ ...createdApp, connectedAt: "2026-11-03T00:00:00Z" });
+    // Real YAML: the 5-minute check reads the workflow's triggers (AI-1563).
+    t.host.files.set(
+      `.github/workflows/${FILE}`,
+      "name: Deploy prod\non:\n  push:\n    branches: [main]\n    paths: ['src/**']\n",
+    );
     const { id } = await t.tracker.createProject({ name: "AI", key: "AI", repos: [REPO] });
     await t.tracker.updateProject(id, {
       deployKind: "own-workflow",
@@ -343,6 +348,14 @@ describe("own-workflow verification flow (AI-1516)", () => {
     expect((await s.comments()).at(-1)).toContain("This merge started no deploy");
     expect(await s.checksAt(VERIFYING_NEEDS_YOU_MS)).toEqual([[200, "left"]]);
     expect(await s.reload()).toMatchObject({ stage: "done", needsAttention: false });
+  });
+
+  it("GivenAWorkflowStartedByHandOnly_WhenTheCheckIsDelivered_ThenTheTicketWaits", async () => {
+    const s = await setupOwn();
+    s.t.host.files.set(`.github/workflows/${FILE}`, "on: workflow_dispatch\n");
+    await s.merge(sha("1"));
+    expect(await s.checksAt(DEPLOY_START_MS)).toEqual([[200, "deploy_unknown"]]);
+    expect(await s.reload()).toMatchObject({ stage: "verifying", needsAttention: false });
   });
 
   it("GivenNoLiveUrl_WhenADeployFailsThenSucceeds_ThenOneFixIsFiledAndToldAndTheTicketIsDone", async () => {
