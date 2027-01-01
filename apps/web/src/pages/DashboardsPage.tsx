@@ -38,7 +38,6 @@ import { RunTickets } from "@/components/RunTickets";
 import { unknownCostText } from "@/lib/dashboard-text";
 import { ProjectActivity } from "@/components/ProjectActivity";
 import { OutcomeLines } from "@/components/OutcomeLines";
-import { ToleranceReview } from "@/components/ToleranceReview";
 import { ScorerPassRates } from "@/components/ScorerPassRates";
 import { durationText } from "@andy/domain";
 
@@ -136,8 +135,6 @@ export function DashboardsPage() {
           <UsagePanel data={dashboard.data} />
         </>
       )}
-      {/* AI-1250: the limits cover every project, so the review shows on All projects only. */}
-      {!projectId && <ToleranceReview />}
       {projectId && <DoraPanel projectId={projectId} />}
       <SpendPanel projectId={projectId} />
     </section>

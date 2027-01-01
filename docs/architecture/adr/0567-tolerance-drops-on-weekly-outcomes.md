@@ -1,6 +1,6 @@
 ---
 title: The Tolerance drops one level when a weekly outcome number crosses its line
-status: proposed
+status: superseded by 0778 (Tolerance guard and its review removed, AI-1543); was proposed
 date: 2026-12-24
 amends: 0428 (the Tolerance can now be lowered by the system, never raised)
 ---

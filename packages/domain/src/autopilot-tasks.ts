@@ -28,7 +28,7 @@ import {
   withAction,
 } from "./autopilot";
 import { evalFixedTickets } from "./autopilot-eval-fix";
-import { clearedForOpenPr, keptReasonOf, moveChoice, moveFlag } from "./autopilot-moves";
+import { clearedForOpenPr, moveChoice, moveFlag } from "./autopilot-moves";
 import { alreadyPresentReason } from "./already-present";
 import type { CatchUps } from "./catch-ups";
 import { DomainError } from "./errors";
@@ -271,7 +271,6 @@ export class AutopilotTasks {
       if (pr !== "none")
         return { outcome: "skipped", why: pr === "open" ? "has_open_pr" : "next_pass" };
     }
-    const kept = await keptReasonOf(this.tracker, projectId, ticket.id, flag);
     const flaggedAt = Date.parse(flag.at);
     const at = this.now();
     const id = this.newId();
@@ -304,13 +303,13 @@ export class AutopilotTasks {
             id: ticket.id,
             title: `${ticket.key}: ${ticket.title}`.slice(0, 200),
           },
-          reason: kept ?? choice.reason,
+          reason: choice.reason,
           at: at.toISOString(),
           pullRequest: null,
           undoneAt: null,
           undoneBy: null,
           restore: {
-            // Where the flag was settled from: Verifying, Ready for review, or Backlog (AI-1412).
+            // Where the flag was settled from: Verifying or Ready for review.
             stage: openStage(ticket.stage),
             needsYouReason: flag,
             sentBackReason: ticket.sentBackReason,
@@ -325,10 +324,8 @@ export class AutopilotTasks {
     );
     if (typeof reserved === "string") return { outcome: "skipped", why: reserved };
     try {
-      // Never forced, but a lowered-Tolerance row's from Backlog (AI-1412: `move` checks the
-      // force_move grant); never a Restore, so the lower Tolerance stays.
+      // Never forced.
       await this.tickets.move(projectId, ticket.id, "done", AUTOPILOT_ACTOR, {
-        force: flag.cause === "tolerance_lowered",
         reason: reserved.reason,
       });
     } catch (err) {

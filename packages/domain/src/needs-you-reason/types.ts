@@ -81,8 +81,7 @@ export interface NeedsYouLink {
  * `accept_assumption`). `fresh_build`: close a `fix_cap` ticket's PR and start one fresh build from
  * main with the failed checks' log ends (AI-866, MCP `build` with `fresh`). `update_start`: start one
  * more update-from-main task on a `sync_cap` ticket's PR, past the daily cap (AI-658, MCP `build`
- * with `updateFromMain`). `restore_tolerance`: set back a `tolerance_lowered` row's Tolerance and
- * move its ticket to Done (AI-1069; MCP: `set_setting` the Tolerance, then `move_ticket`).
+ * with `updateFromMain`).
  */
 export type NeedsYouAction =
   | { kind: "start"; step: "refine" | "build"; label: string }
@@ -96,8 +95,7 @@ export type NeedsYouAction =
   | { kind: "recompute_epic"; label: string }
   | { kind: "platform_fix"; label: string }
   | { kind: "fresh_build"; label: string }
-  | { kind: "update_start"; label: string }
-  | { kind: "restore_tolerance"; label: string };
+  | { kind: "update_start"; label: string };
 
 /**
  * Whether starting the same agent task again can settle a cause (AI-656):
@@ -124,8 +122,6 @@ export interface CauseRule {
     | { kind: "recompute_epic"; label: string }
     | { kind: "fresh_build"; label: string }
     | { kind: "update_start"; label: string }
-    // AI-1069: set back the project's Tolerance from before the row and clear it.
-    | { kind: "restore_tolerance"; label: string }
     // AI-994: the ticket's PR's repository branch rules, once its PR is known.
     | { kind: "branch_rules"; label: string };
   restart: RestartHelps;

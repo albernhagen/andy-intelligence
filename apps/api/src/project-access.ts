@@ -48,10 +48,6 @@ export const CROSS_PROJECT_ROUTES: Readonly<Record<string, string>> = {
     "The inbox's Now strip over every project's board (AI-545; a `project` query is checked), as GET /api/work. Not filtered yet.",
   "GET /api/projects": "Every project. Not filtered yet.",
   "GET /api/roadmap": "Every project's roadmap: readable projects only (canRead, enforced).",
-  "GET /api/tolerance-review":
-    "Tolerance limits review (AI-1250) over every project's weekly outcomes: readable projects only (canRead, enforced).",
-  "POST /api/tolerance-review/accept":
-    "Accept a tolerance limit (AI-1250) on the readable projects: change_project_settings on each, checked before any write.",
   "GET /api/routing": "Every project's routing (a `projectId` query is checked). Not filtered yet.",
   "GET /api/routing/changes":
     "Global routing's change log (AI-275): owner only (`change_routing`, enforced).",
@@ -118,8 +114,6 @@ export const CROSS_PROJECT_ROUTES: Readonly<Record<string, string>> = {
  */
 export const CROSS_PROJECT_TOOLS: Readonly<Record<string, string>> = {
   accept_config_change: "One change: owner only (`decide_config_change`, enforced).",
-  accept_tolerance_limit:
-    "Tolerance limits review (AI-1250): the readable projects, change_project_settings on each, checked before any write.",
   act_on_group:
     "Do all (AI-925): with `project` checked; without, every project's group, owner only per project and per row (`requireCan`, enforced).",
   answer_question: "One question: owner only (`answer_question`, enforced).",
@@ -129,8 +123,6 @@ export const CROSS_PROJECT_TOOLS: Readonly<Record<string, string>> = {
   create_project: "Creates a project: owner only (`register_project`, enforced); no project yet.",
   dashboard:
     "Without `project`, every project's figures: readable projects only (canRead, enforced).",
-  tolerance_review:
-    "Tolerance limits review (AI-1250) over every project's weekly outcomes: readable projects only (canRead, enforced).",
   get_quota: "Subscription quota: owner only.",
   get_routing: "Without `project`, the global routing: nothing to filter.",
   list_config_changes:

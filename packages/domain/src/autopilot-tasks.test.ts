@@ -5,7 +5,6 @@ import {
   type Run,
   type RunNeedsYouReason,
   type Ticket,
-  type WeekOutcomes,
 } from "@andy/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AUTOPILOT_ASK_TEXT, AUTOPILOT_LIMITS, Autopilot } from "./autopilot";
@@ -17,10 +16,7 @@ import {
   type TaskContext,
 } from "./autopilot-task-choice";
 import { MOVE_REASON, moveChoice } from "./autopilot-moves";
-import { autopilotDigest, autopilotDigestLine } from "./autopilot-digest";
-import { whyContext, whyYouReason } from "./autopilot-why";
-import { CAUSE_RULES, systemReasonOf } from "./needs-you-reason";
-import { ToleranceGuard } from "./tolerance-guard";
+import { systemReasonOf } from "./needs-you-reason";
 import { LEGACY_PLAN_TEXT } from "./legacy-plan-flags";
 import { NO_PULL_REQUEST_ERROR } from "./runs";
 import { MAX_RUN_ATTEMPTS } from "./watchdog";
@@ -266,6 +262,14 @@ describe("moveChoice", () => {
   it.each([
     ["a failed task", flagged()],
     ["a verifying flag that left Verifying", stuck({ stage: "in_progress" })],
+    ["a Done ticket", stuck({ stage: "done" })],
+    ["an archived ticket", stuck({ archived: true })],
+    ["a ticket no longer flagged", stuck({ needsAttention: false })],
+    // AI-1543: Andy closes what the removed Tolerance guard left.
+    [
+      "a leftover Tolerance flag",
+      stuck({ stage: "backlog", needsYouReason: systemReasonOf("tolerance_lowered", "x", NOW) }),
+    ],
     [
       "a flag whose action isn't a move",
       stuck({ needsYouReason: systemReasonOf("verify_failed", "x", NOW) }),
@@ -822,89 +826,6 @@ describe("AutopilotTasks", () => {
         why: "has_open_pr",
       });
       expect(await current()).toMatchObject({ stage: "ready_for_review" });
-    });
-  });
-
-  describe("a lowered-Tolerance row (AI-1412)", () => {
-    const n = (value: number) => ({ value, gap: null });
-    const crossed: WeekOutcomes = {
-      cleanMergeShare: n(0.9),
-      fixTasksPerPr: n(2.5),
-      postDeployFailures: n(0),
-      bugsFromMerged: { value: null, gap: "no_source" },
-      reverts: n(0),
-      readyToMergedHours: n(10),
-      costPerMerged: n(3),
-    };
-    let guard: ToleranceGuard;
-    let row: Ticket;
-    const size = async () => (await tracker.getProject("ai"))!.autoBuildMaxSize;
-    const theRow = async () => (await tracker.getTicket("ai", row.id))!;
-
-    beforeEach(async () => {
-      // Only the row waits: the shared ticket's failed task is cleared.
-      await tracker.updateTicket(
-        "ai",
-        ticket.id,
-        { fields: { needsAttention: false, needsYouReason: null } },
-        "system",
-      );
-      await tracker.updateProject("ai", { autoBuildMaxSize: "M" });
-      guard = new ToleranceGuard({
-        tracker,
-        outcomes: async () => ({ start: "2026-12-07T00:00:00.000Z", outcomes: crossed }),
-        now,
-      });
-      await guard.pass();
-      const rows = (await tracker.listTickets("ai", { needsAttention: true })).filter(
-        (t) =>
-          t.needsYouReason?.kind === "system" && t.needsYouReason.cause === "tolerance_lowered",
-      );
-      expect(rows).toHaveLength(1);
-      row = rows[0]!;
-      expect(await size()).toBe("S");
-    });
-
-    it("GivenAutopilotOn_WhenPassed_ThenTheRowMovesToDoneKeepingTheLowerToleranceAndTheDigestNamesIt", async () => {
-      const why = whyContext(true, await store.get("ai"), now());
-      expect(whyYouReason({ type: "ticket", ticket: row, openQuestions: 0 }, why)).toBe(
-        "next_pass",
-      );
-      const [action, ...more] = await tasks.pass("ai", null);
-      expect(more).toEqual([]);
-      expect(action).toMatchObject({ kind: "move_to_done", subject: { id: row.id } });
-      expect(await theRow()).toMatchObject({ stage: "done", needsAttention: false });
-      // Never restored: the lower Tolerance stays.
-      expect(await size()).toBe("S");
-      const [news] = autopilotDigest("ai", (await store.get("ai"))!.actions, {
-        from: new Date(clock - 60_000),
-        to: new Date(clock + 60_000),
-      });
-      expect(autopilotDigestLine(news!)).toContain("from Size up to M to Size up to S");
-    });
-
-    it("GivenAndyUndoesTheMove_WhenUndone_ThenTheRowWaitsAgainWithItsRestoreButtonAndIsNotMovedAgain", async () => {
-      const [action] = await tasks.pass("ai", null);
-      await autopilot.undo("ai", action!.id, OWNER);
-      const back = await theRow();
-      expect(back).toMatchObject({
-        stage: "backlog",
-        needsAttention: true,
-        needsYouReason: { kind: "system", cause: "tolerance_lowered" },
-      });
-      expect(CAUSE_RULES.tolerance_lowered.action.kind).toBe("restore_tolerance");
-      const why = whyContext(true, await store.get("ai"), now());
-      expect(whyYouReason({ type: "ticket", ticket: back, openQuestions: 0 }, why)).toBe("undone");
-      expect(await tasks.pass("ai", null)).toEqual([]);
-      // Restore still works on the row after the Undo.
-      await guard.restore("ai", row.id, OWNER);
-      expect(await size()).toBe("M");
-    });
-
-    it("GivenAutopilotOff_WhenPassed_ThenTheRowWaits", async () => {
-      await tracker.updateProject("ai", { autopilot: false });
-      expect(await tasks.pass("ai", null)).toEqual([]);
-      expect(await theRow()).toMatchObject({ stage: "backlog", needsAttention: true });
     });
   });
 

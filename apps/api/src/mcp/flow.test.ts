@@ -167,7 +167,6 @@ describe("MCP OAuth flow (MCP SDK client)", () => {
     expect(result.structuredContent).toMatchObject({ signedInAs: "andy@example.com" });
     expect((await client.listTools()).tools.map((t) => t.name).sort()).toEqual([
       "accept_assumption",
-      "accept_tolerance_limit",
       "answer_question",
       "apply_baseline_settings",
       "architecture_status",
@@ -243,7 +242,6 @@ describe("MCP OAuth flow (MCP SDK client)", () => {
       "status",
       "test_email",
       "ticket_history",
-      "tolerance_review",
     ]);
   });
 
