@@ -286,7 +286,8 @@ describe("a failed automatic update on the repo card", () => {
   const FAILED: UpdateFailure = {
     cause: "rate_limit",
     error: "API rate limit exceeded",
-    retryAt: "2026-12-04T00:31:00.000Z",
+    // Still to come, whenever the test runs.
+    retryAt: "2999-12-04T00:31:00.000Z",
     retried: false,
   };
   const PR = { number: 7, url: `https://github.com/${TARGET}/pull/7` };
@@ -375,6 +376,15 @@ describe("a failed automatic update on the repo card", () => {
     const failure = await note();
     expect(failure.getByText(`The App tries again ${dateTime(FAILED.retryAt!)}.`)).toBeTruthy();
     expect(screen.queryByText(new RegExp(FAILED.retryAt!))).toBeNull();
+  });
+
+  it("GivenTheRetryTimeHasPassed_WhenShown_ThenNoRetryIsPromised", async () => {
+    const past = "2020-12-04T00:31:00.000Z";
+    show(status({ ...FAILED, retryAt: past }));
+    const failure = await note();
+    const text = `A retry was due ${dateTime(past)}. This update PR still hasn't opened.`;
+    expect(failure.getByText(text)).toBeTruthy();
+    expect(failure.queryByText(/tries again/)).toBeNull();
   });
 
   it.each([

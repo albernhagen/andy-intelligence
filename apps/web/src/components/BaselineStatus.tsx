@@ -294,7 +294,12 @@ const FAILURE_CAUSE_TEXT: Record<UpdateFailureCause, string> = {
 
 function retryText({ cause, retryAt, retried }: UpdateFailure): string {
   if (retried) return "The one retry failed too. The App won't retry it again.";
-  if (retryAt) return `The App tries again ${dateTime(retryAt)}.`;
+  if (retryAt) {
+    // A retry that ended paused or ran on the other API instance leaves this time behind.
+    return Date.parse(retryAt) > Date.now()
+      ? `The App tries again ${dateTime(retryAt)}.`
+      : `A retry was due ${dateTime(retryAt)}. This update PR still hasn't opened.`;
+  }
   if (!UPDATE_RETRY_RULES[cause].retry) return "The App doesn't retry this kind of error.";
   return "A retry couldn't be queued, so the App won't retry it.";
 }
