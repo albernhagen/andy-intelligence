@@ -6,7 +6,7 @@ import { verifyStartsSinceEntry } from "./verify-history";
  * Merges that start no deploy in an `own-workflow` project (AI-1516). Its workflow has its own path
  * filters, so the platform can't tell from the changed files which merges deploy. Each merged
  * ticket enters Verifying, and a few minutes later GitHub is asked once whether the named workflow
- * has a run for the merge commit. None: the ticket goes to Done, as a docs-only merge does in a
+ * has a run for the merge commit (one that concluded `skipped` isn't one). None: the ticket goes to Done, as a docs-only merge does in a
  * `cloud-run` project. `VerifyingChecks` queues this check and runs it on delivery.
  */
 
@@ -50,9 +50,9 @@ export class DeployStartCheck {
   ) {}
 
   /**
-   * Whether the merge that put the ticket in Verifying (the event at `at`) started a run. Any run
-   * counts, a cancelled one too: the next deploy that contains the commit settles it. Null: this
-   * check isn't for this ticket or this entry.
+   * Whether the merge that put the ticket in Verifying (the event at `at`) started a run. A
+   * cancelled run counts: the next deploy that contains the commit settles it. A skipped one
+   * doesn't. Null: this check isn't for this ticket or this entry.
    */
   async check(
     ticket: Pick<Ticket, "projectId" | "id">,
@@ -88,7 +88,7 @@ export class DeployStartCheck {
     // Thrown, so the queue delivers the check again.
     if (!tickets) throw new Error("the ticket service isn't built yet");
     const commits = merges.map((sha) => sha.slice(0, 7)).join(", ");
-    const reason = `This merge started no deploy: \`${workflow}\` has no run for ${commits}`;
+    const reason = `This merge started no deploy: \`${workflow}\` has no run for ${commits}, or only skipped ones`;
     await tickets.move(ticket.projectId, ticket.id, "done", "system", { reason });
     await this.tracker.addComment(
       ticket.projectId,

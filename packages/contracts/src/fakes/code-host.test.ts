@@ -403,6 +403,16 @@ describe("InMemoryCodeHost.hasWorkflowRun (AI-1516)", () => {
     expect(await h.hasWorkflowRun(REPO, "deploy.yml", "f".repeat(40))).toBe(false);
     expect(await h.hasWorkflowRun("someone/else", "deploy.yml", A)).toBeNull();
   });
+
+  it("GivenOnlyASkippedRun_WhenAsked_ThenFalse", async () => {
+    const h = new InMemoryCodeHost([
+      { fullName: REPO, defaultBranch: "main", private: false, url: `https://github.com/${REPO}` },
+    ]);
+    const { id } = (await h.dispatchWorkflow(REPO, "deploy.yml", {}))!;
+    const seeded = h.workflowRuns.get(id)!;
+    seeded.run = { ...seeded.run, headSha: A, status: "completed", conclusion: "skipped" };
+    expect(await h.hasWorkflowRun(REPO, "deploy.yml", A)).toBe(false);
+  });
 });
 
 describe("InMemoryCodeHost.retitlePullRequest (AI-1310)", () => {

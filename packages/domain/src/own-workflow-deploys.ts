@@ -5,7 +5,7 @@ import {
   type Project,
   type WorkflowRun,
 } from "@andy/contracts";
-import { deployOutcome, runUrl } from "./deploy-fixes";
+import { deployOutcome, offBranchWhy, runUrl } from "./deploy-fixes";
 
 /**
  * Deployments of an `own-workflow` project (AI-1515, ADR-0763). Its own workflow reports nothing,
@@ -27,20 +27,6 @@ type OwnWorkflowProject = Pick<
 >;
 
 type BranchReads = Pick<CodeHost, "branchSha" | "headContains">;
-
-/**
- * Why the run isn't recorded: the default branch (the branch itself, never a tag of that name)
- * doesn't hold commit `sha`, or the code host can't say. Null when it does. The tip is read first:
- * a compare by name could resolve to the tag.
- */
-async function offBranchWhy(codeHost: BranchReads, repo: string, branch: string, sha: string) {
-  const tip = await codeHost.branchSha(repo, branch);
-  const onDefault = tip === null ? null : await codeHost.headContains(repo, tip, sha);
-  if (onDefault === true) return null;
-  return onDefault === false
-    ? "its commit isn't on the default branch"
-    : "the code host couldn't say whether its commit is on the default branch: redeliver the event to retry";
-}
 
 /**
  * Records a finished run when it is one of the project's deploys. Safe to repeat: each
@@ -70,7 +56,7 @@ export async function recordOwnWorkflowDeploy(
   try {
     const why = await offBranchWhy(codeHost, repo, headBranch, run.headSha);
     if (why !== null) {
-      log("WARNING", `deploy run not recorded: ${why}`, fields);
+      log("WARNING", `deploy run not recorded: ${why} (redeliver the event to retry)`, fields);
       return null;
     }
     const previous = await deployments.latestGood(project.id, "prod");

@@ -215,10 +215,10 @@ export class ReposHost extends CodeHostBase {
         ...client.repo,
         workflow_id: workflow,
         head_sha: sha,
-        per_page: 1,
+        per_page: 100,
       }),
     );
-    return res ? res.data.workflow_runs.length > 0 : null;
+    return res ? res.data.workflow_runs.some((r) => r.conclusion !== "skipped") : null;
   }
 
   async answerRunGate(

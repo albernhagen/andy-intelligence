@@ -208,7 +208,11 @@ export class InMemoryCodeHost implements CodeHost {
     const repo = await this.getRepo(fullName);
     if (!repo) return null;
     return [...this.workflowRuns.values()].some(
-      (r) => r.repo === repo.fullName && r.workflow === workflow && r.run.headSha === sha,
+      (r) =>
+        r.repo === repo.fullName &&
+        r.workflow === workflow &&
+        r.run.headSha === sha &&
+        r.run.conclusion !== "skipped",
     );
   }
 

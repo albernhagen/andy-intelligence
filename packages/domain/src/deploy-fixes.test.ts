@@ -393,6 +393,28 @@ describe("DeployFixes", () => {
       expect(start).toHaveBeenCalledTimes(1);
     });
 
+    it.each([
+      ["a tag named like main on an unmerged commit", () => Promise.resolve(false)],
+      ["a commit GitHub can't place", () => Promise.resolve(null)],
+      ["a compare that fails", () => Promise.reject(new Error("rate limit"))],
+    ])("GivenARunOf%s_WhenItFails_ThenNothingIsFiled", async (_name, answer) => {
+      vi.spyOn(host, "headContains").mockImplementation(answer);
+      await fixes.workflowRunCompleted(project, REPO, ownRun());
+      expect(await fixTickets()).toEqual([]);
+      expect(start).not.toHaveBeenCalled();
+    });
+
+    it("GivenAnIdleFix_WhenARunOffTheBranchSucceeds_ThenTheFixStays", async () => {
+      await fixes.workflowRunCompleted(project, REPO, ownRun());
+      vi.spyOn(host, "headContains").mockResolvedValue(false);
+      await fixes.workflowRunCompleted(
+        project,
+        REPO,
+        ownRun({ id: "4243", headSha: NEXT, conclusion: "success" }),
+      );
+      expect((await fixTickets())[0]).toMatchObject({ stage: "ready" });
+    });
+
     it("GivenTheDailyCapIsUsed_WhenItsWorkflowFails_ThenTheTicketIsFlaggedAndNoBuildStarts", async () => {
       for (let i = 0; i < MAIN_FIX_DAILY_CAP; i++) {
         const t = await tracker.createTicket(project.id, mainFixTicket(REPO, TIP, []), "system");

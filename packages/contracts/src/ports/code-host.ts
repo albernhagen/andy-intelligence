@@ -109,8 +109,9 @@ export interface CodeHost {
   getWorkflowRun(fullName: string, runId: string): Promise<WorkflowRun | null>;
   /**
    * AI-1516: whether `workflow` (a file name in the repo's workflow directory) has any run for the
-   * commit `sha`, whatever its state or result: a cancelled one counts. Null when the workflow, the
-   * repo or the install isn't known; a failed read throws.
+   * commit `sha`, in any state: a cancelled one counts, one that concluded `skipped` (every job
+   * skipped, so nothing ran) doesn't. Null when the workflow, the repo or the install isn't known; a
+   * failed read throws.
    */
   hasWorkflowRun(fullName: string, workflow: string, sha: string): Promise<boolean | null>;
   /**

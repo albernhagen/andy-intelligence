@@ -37,7 +37,9 @@ import type { TicketService } from "./tickets";
  *
  * The signal is the code host's `workflow_run` event, not the deploy's own report: a deploy that
  * stops before its deploy job (the image scan) never reports. Only `push` and
- * `workflow_dispatch` runs count; neither can come from a fork.
+ * `workflow_dispatch` runs count; neither can come from a fork. An `own-workflow` project's file
+ * has its own triggers, so a tag named like the default branch can run it: its run also has to be
+ * of a commit that branch holds (`offBranchWhy`).
  *
  * One fix per failure streak: while the repo's fix ticket is open, a further failure comments on
  * it. The ticket is kept on the repo's merge queue record (`deployFix`), so a successful deploy
@@ -111,6 +113,25 @@ export function deployOutcome(
   }
   if (run.conclusion === "success") return "succeeded";
   return run.conclusion && FAILED.has(run.conclusion) ? "failed" : null;
+}
+
+/**
+ * Why the run doesn't count: the default branch (the branch itself, never a tag of that name)
+ * doesn't hold commit `sha`, or the code host can't say. Null when it does. The tip is read first:
+ * a compare by name could resolve to the tag.
+ */
+export async function offBranchWhy(
+  host: Pick<CodeHost, "branchSha" | "headContains">,
+  repo: string,
+  branch: string,
+  sha: string,
+): Promise<string | null> {
+  const tip = await host.branchSha(repo, branch);
+  const onDefault = tip === null ? null : await host.headContains(repo, tip, sha);
+  if (onDefault === true) return null;
+  return onDefault === false
+    ? "its commit isn't on the default branch"
+    : "the code host couldn't say whether its commit is on the default branch";
 }
 
 /** The run's own page: built from the repo and id, never taken from the event. */
@@ -218,7 +239,7 @@ export function deployFixTicket(
 
 export class DeployFixes {
   constructor(
-    private readonly host: Pick<CodeHost, "listHeadChecks">,
+    private readonly host: Pick<CodeHost, "listHeadChecks" | "branchSha" | "headContains">,
     private readonly tracker: Pick<
       WorkTracker,
       "listTickets" | "getTicket" | "getProject" | "addComment" | "updateTicket"
@@ -255,6 +276,14 @@ export class DeployFixes {
     const outcome = deployOutcome(repo, project, run);
     if (!outcome) return;
     try {
+      if (project.deployKind === "own-workflow") {
+        // `headBranch` is set whenever there is an outcome: it is the default branch's name.
+        const why = await offBranchWhy(this.host, repo, run.headBranch ?? "", run.headSha);
+        if (why !== null) {
+          log("WARNING", `deploy ${outcome} not acted on: ${why}`, { repo, runId: run.id });
+          return;
+        }
+      }
       if (outcome === "failed") await this.failed(project, repo, run);
       else await this.succeeded(repo, run);
     } catch (err) {

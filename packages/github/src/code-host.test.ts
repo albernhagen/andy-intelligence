@@ -188,7 +188,14 @@ describe("GitHubCodeHost", () => {
       });
       expect(await host(fetch).hasWorkflowRun(REPO, "deploy-prod.yml", SHA)).toBe(true);
       expect(asked?.searchParams.get("head_sha")).toBe(SHA);
-      expect(asked?.searchParams.get("per_page")).toBe("1");
+      expect(asked?.searchParams.get("per_page")).toBe("100");
+      found = [{ id: 2, conclusion: "skipped" }];
+      expect(await host(fetch).hasWorkflowRun(REPO, "deploy-prod.yml", SHA)).toBe(false);
+      found = [
+        { id: 2, conclusion: "skipped" },
+        { id: 3, conclusion: null },
+      ];
+      expect(await host(fetch).hasWorkflowRun(REPO, "deploy-prod.yml", SHA)).toBe(true);
       found = [];
       expect(await host(fetch).hasWorkflowRun(REPO, "deploy-prod.yml", SHA)).toBe(false);
     });
