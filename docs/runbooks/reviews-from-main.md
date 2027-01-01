@@ -14,7 +14,7 @@ The rules come from one file, `platform/baseline/github/ruleset-main.json`, and 
 
 ## Switch
 
-1. In one PR, set `integration_id` of `security-review` and `adversarial-review` in `ruleset-main.json` to the App's id (`release_tag_app_id` in `source-only.json`). Merge it.
+1. In one PR, set `integration_id` of `security-review` and `adversarial-review` in `ruleset-main.json` to the App's id (`release_tag_app_id` in `source-only.json`), and pin a newer baseline CLI tag, as `scripts/cli-pin.test.mjs` asks. Merge it.
 2. Apply the ruleset to this repo: [`onboard-a-repo.md`](onboard-a-repo.md) §1a. Managed projects get it with their platform files PR.
 3. Check the live source of both, in each repo. Both lines must show the App's id:
 
@@ -37,7 +37,7 @@ Open PRs get their reviews within 30 minutes, 10 per sweep.
 Reverse order, so a PR always has someone posting its checks:
 
 1. Enable the workflows: the loop above with `enable`.
-2. Put `15368` (GitHub Actions) back for both checks in `ruleset-main.json`, merge, apply, and check as in step 3.
+2. Put `15368` (GitHub Actions) back for both checks in `ruleset-main.json`, pin a newer CLI tag again, merge, apply, and check as in step 3.
 3. Push to each open PR: the old workflows review only new commits. A PR the App already reviewed can still wait for your merge.
 
 ## When every PR waits

@@ -74,19 +74,20 @@ export const acceptedOn = (
   ) ?? false;
 
 /**
- * The kept texts of the commit's reviews, newest first for each reviewer: the commit's own, which
- * stay when the reviewed PR moves on (AI-1520), then the PR's, for reviews kept before those.
+ * The kept texts of the commit's reviews, the one to show first for each reviewer: the PR's own,
+ * as another PR on the commit can have its own review, then the commit's, which stay when the
+ * reviewed PR moves on (AI-1520).
  */
 export async function textsOn(
   ledger: Pick<ReviewDispatchLedger, "getReviews">,
   projectId: string,
   { repo, pullNumber, headSha }: ReviewedCommit,
 ): Promise<PullReviews> {
-  const [commits, pulls] = await Promise.all([
-    ledger.getReviews(projectId, repo, headSha),
+  const [pulls, commits] = await Promise.all([
     ledger.getReviews(projectId, repo, pullNumber),
+    ledger.getReviews(projectId, repo, headSha),
   ]);
-  return [...commits, ...pulls.filter((r) => r.headSha === headSha)];
+  return [...pulls.filter((r) => r.headSha === headSha), ...commits];
 }
 
 /** Whose review texts go with the `dropped` records: PRs and commits no kept record is of. */

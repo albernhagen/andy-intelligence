@@ -96,13 +96,13 @@ const sweep = async () => {
   return reviews.catchUp(P.id, REPO);
 };
 const records = async () => (await ledger.get(P.id))?.dispatches ?? [];
-const report = async (security: ReviewDispatchVerdict, adversarial = security) => {
+const report = async (security: ReviewDispatchVerdict, adversarial = security, text = "text") => {
   const d = (await records()).at(-1)!;
   return reviews.report(P.id, REPO, d.id, d.runId!, {
     headSha: d.headSha,
     results: [
-      { role: "security", verdict: security, body: "security text" },
-      { role: "adversarial", verdict: adversarial, body: "adversarial text" },
+      { role: "security", verdict: security, body: `security ${text}` },
+      { role: "adversarial", verdict: adversarial, body: `adversarial ${text}` },
     ],
   });
 };
@@ -194,6 +194,19 @@ describe("branch rules name the App for both reviews", () => {
       "security-review-main": "neutral: Not reviewed",
       "adversarial-review-main": "neutral: Skipped by design",
     });
+  });
+
+  it("GivenRulesNamingActions_WhenTwoPrsShareACommit_ThenEachReadsItsOwnReview", async () => {
+    host.requiredChecks = rules(ACTIONS, ACTIONS);
+    const files = [".github/workflows/ci.yml"];
+    setPr(7, {}, { files });
+    setPr(8, { headRef: "claude/y" }, { files });
+    await update(7);
+    await report("failed", "failed", "of 7");
+    await update(8);
+    await report("failed", "failed", "of 8");
+    expect(await reviewsOf(7)).toEqual(["failed: security of 7", "failed: adversarial of 7"]);
+    expect(await reviewsOf(8)).toEqual(["failed: security of 8", "failed: adversarial of 8"]);
   });
 
   it("GivenRulesThatCantBeRead_WhenUpdated_ThenNothingHasARequiredNameAndTheNextSweepLooksAgain", async () => {

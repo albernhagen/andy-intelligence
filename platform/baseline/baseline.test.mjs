@@ -542,7 +542,9 @@ describe("baseline consistency", () => {
         )
         .map((c) => c.context),
     );
-    expect([...byApp]).toEqual(["task-evals"]);
+    // AI-1520: both review checks move to the App together (docs/runbooks/reviews-from-main.md).
+    const reviews = ["adversarial-review", "security-review"];
+    expect([["task-evals"], [...reviews, "task-evals"]]).toContainEqual([...byApp].sort());
     for (const check of config.sourceOnlyChecks) {
       expect(requiredChecks(config), check).toContain(check);
       expect(jobs.has(check) || byApp.has(check), check).toBe(true);
