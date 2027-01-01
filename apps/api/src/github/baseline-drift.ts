@@ -353,7 +353,7 @@ export class BaselineDriftService {
   /**
    * An open `baseline/*` PR in `repo` that holds it (the registration PR, or an update PR someone
    * else pushed to), or a failed list; null when free. AI-633: an update PR holding only the App's
-   * own commit doesn't hold the repo: the next update replaces it (`propose` closes it), unless it
+   * own work doesn't hold the repo: the next update replaces it (`propose` closes it), unless it
    * is already at source commit `sha` (a redelivered webhook): that one still holds.
    */
   private async heldByOpenPr(repo: string, sha: string): Promise<AutoUpdateOutcome | null> {
@@ -372,18 +372,14 @@ export class BaselineDriftService {
   }
 
   /**
-   * AI-633: an open update PR (`baseline/update-*`) whose commits are all by one bot, the App that
-   * opened it, so a newer update loses nothing by replacing it: its head commit; null keeps it (a
-   * registration PR, a listing cut short, or any other author's commit, such as a pushed fix).
+   * AI-633: an open update PR (`baseline/update-*`) that holds no one's work but the App's, so a
+   * newer update loses nothing by replacing it: its head commit; null keeps it (a registration
+   * PR, a listing cut short, or someone's commit, such as a pushed fix).
    */
   private async replaceable(repo: string, pr: ProposedPullRequest): Promise<string | null> {
     if (baselineBranch(pr.branch)?.kind !== "update") return null;
-    const commits = await this.host().listPullRequestCommits(repo, pr.number);
-    const first = commits.items[0]?.author;
-    if (!commits.complete || !first?.endsWith("[bot]")) return null;
-    if (!commits.items.every((c) => c.author === first)) return null;
-    // Its head: closing is refused if the branch moved since (the code host re-checks the App).
-    return commits.items.at(-1)?.sha ?? null;
+    // The close's own rule (AI-1571); closing is refused if the branch moved since.
+    return this.host().appOnlyHead(repo, pr.number);
   }
 
   /** The open update PRs in `repo` a new update replaces (AI-633); a failed read replaces none. */

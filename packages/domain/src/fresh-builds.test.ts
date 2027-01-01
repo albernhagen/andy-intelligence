@@ -1,5 +1,7 @@
 import {
+  fakeCleanMerges,
   InMemoryAutopilotLog,
+  InMemoryCodeHost,
   InMemoryWorkTracker,
   type PullRequest,
   type Run,
@@ -210,6 +212,31 @@ describe("FreshBuilds (AI-866)", () => {
     ).rejects.toThrow(/commits besides the App's/);
     expect(runs.requestOrQueue).not.toHaveBeenCalled();
     expect(freshBuildUsed(await tracker.listEvents(projectId, ticket.id))).toBe(false);
+  });
+
+  it("GivenAPersonUpdatedThePrFromMain_WhenBuiltFresh_ThenOnlyACleanMergeLetsItClose", async () => {
+    const code = new InMemoryCodeHost([
+      { fullName: REPO, defaultBranch: "main", private: false, url: `https://github.com/${REPO}` },
+    ]);
+    const app = { sha: "b".repeat(40), author: InMemoryCodeHost.APP_LOGIN, verified: true };
+    const update = { sha: HEAD, author: "albernhagen", verified: true };
+    code.pullRequests.set(7, {
+      pullRequest: openPr,
+      files: { items: [], complete: true },
+      checks: { items: [], complete: true },
+      commits: { items: [app, update], complete: true },
+    });
+    const runs = { requestOrQueue: vi.fn(async () => started) };
+    const fresh = new FreshBuilds(tracker, runs, {
+      ...host(),
+      closeProposal: vi.fn(code.closeProposal),
+    });
+    // The merge holds edits of its own: refused, and the button still works.
+    await expect(fresh.request(projectId, ticket.id, "andy")).rejects.toThrow(/besides the App's/);
+    fakeCleanMerges(code).add(HEAD);
+    expect(await fresh.request(projectId, ticket.id, "andy")).toBe(started);
+    expect(code.closedWithComment.map((c) => c.number)).toEqual([7]);
+    expect(runs.requestOrQueue).toHaveBeenCalledOnce();
   });
 
   it("GivenTheCloseWebhookRunsDuringTheClose_WhenItReadsTheMark_ThenTheCloseIsNotRework", async () => {

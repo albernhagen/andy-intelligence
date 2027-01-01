@@ -74,7 +74,30 @@ export async function closeFakePullRequest(
   return true;
 }
 
-/** The in-memory `CodeHost.closeProposal` (AI-633): only a PR of `appLogin`'s commits at `head`. */
+const cleanMerges = new WeakMap<object, Set<string>>();
+
+/** Test seam (AI-1571): the commits that are clean merges of the default branch, by sha. */
+export function fakeCleanMerges(host: object): Set<string> {
+  let s = cleanMerges.get(host);
+  if (!s) cleanMerges.set(host, (s = new Set()));
+  return s;
+}
+
+/** The in-memory `CodeHost.appOnlyHead`: `appLogin`'s commits and `fakeCleanMerges` only. */
+export async function fakeAppOnlyHead(
+  host: Pick<FakeHost, "getRepo" | "listPullRequestCommits">,
+  appLogin: string,
+  fullName: string,
+  n: number,
+): Promise<string | null> {
+  if (!(await host.getRepo(fullName))) return null;
+  const { items, complete } = await host.listPullRequestCommits(fullName, n);
+  const clean = fakeCleanMerges(host);
+  if (!complete || items.some((c) => c.author !== appLogin && !clean.has(c.sha))) return null;
+  return items.at(-1)?.sha ?? null;
+}
+
+/** The in-memory `CodeHost.closeProposal` (AI-633): only a PR whose `appOnlyHead` is `head`. */
 export async function closeFakeProposal(
   host: FakeHost,
   appLogin: string,
@@ -86,9 +109,8 @@ export async function closeFakeProposal(
   const repo = await host.getRepo(fullName);
   if (!repo) return false;
   if (host.failClose) throw host.failClose;
-  const { items } = await host.listPullRequestCommits(fullName, n);
-  const notApp = items.some((c) => c.author !== appLogin);
-  if (items.at(-1)?.sha !== head || notApp || host.closedProposals.has(n)) return false;
+  if ((await fakeAppOnlyHead(host, appLogin, fullName, n)) !== head) return false;
+  if (host.closedProposals.has(n)) return false;
   host.closedProposals.add(n);
   host.closedWithComment.push({ fullName: repo.fullName, number: n, comment });
   return true;

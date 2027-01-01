@@ -370,11 +370,18 @@ export interface CodeHost {
    */
   listOpenPullRequestSummaries(fullName: string): Promise<Listing<OpenPullRequest> | null>;
   /**
+   * The head commit of a pull request that holds no one's work but the App's, the one rule for
+   * every `closeProposal` (AI-1571): each commit is the App's own, or a merge that only brings in
+   * the default branch, whoever made it, and whose content is exactly the clean merge. Null when
+   * any other commit is on it, when the host can't tell, or when the PR or repo isn't known.
+   */
+  appOnlyHead(fullName: string, number: number): Promise<string | null>;
+  /**
    * Comments `comment` on an open pull request the App proposed, closes it, then deletes its head
    * branch (AI-633: a newer baseline update replaces a stale one). Refused (false), with nothing
    * written, unless the PR is open, its head is a branch in this repo still at `expectedHeadSha`,
-   * and every commit on it is the App's own. False too when the repo isn't known. Deleting the
-   * branch is best effort.
+   * and that is its `appOnlyHead`. False too when the repo isn't known. Deleting the branch is
+   * best effort.
    */
   closeProposal(
     fullName: string,

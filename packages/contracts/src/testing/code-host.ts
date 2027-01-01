@@ -104,6 +104,7 @@ export function codeHostContract(
         const { host, knownRepo } = await make();
         const pr = await host.proposeFile(knownRepo, { ...proposal, branch: "brief/close-test" });
         const head = (await host.listPullRequestCommits(knownRepo, pr!.number)).items.at(-1)!.sha;
+        expect(await host.appOnlyHead(knownRepo, pr!.number)).toBe(head);
         expect(await host.closeProposal(knownRepo, pr!.number, "f".repeat(40), "moved")).toBe(
           false,
         );
@@ -117,11 +118,13 @@ export function codeHostContract(
     it("GivenARepoWithoutTheApp_WhenAProposalIsClosed_ThenFalse", async () => {
       const { host, unknownRepo } = await make();
       expect(await host.closeProposal(unknownRepo, 1, "a".repeat(40), "x")).toBe(false);
+      expect(await host.appOnlyHead(unknownRepo, 1)).toBeNull();
     });
 
     it("GivenAPrTheAppDidNotPropose_WhenClosed_ThenFalse", async () => {
       const { host, knownRepo } = await make();
       expect(await host.closeProposal(knownRepo, 987_654, "a".repeat(40), "x")).toBe(false);
+      expect(await host.appOnlyHead(knownRepo, 987_654)).toBeNull();
     });
 
     it("GivenARepoWithoutTheApp_WhenOpenPrsAreListed_ThenNull", async () => {

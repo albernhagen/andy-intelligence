@@ -86,7 +86,8 @@ export class FreshBuilds {
    * closes the ticket's open PR, moves the ticket back to In progress out of Needs-you, and
    * starts (or queues) one build. Refused, with nothing changed, when the ticket isn't flagged
    * `fix_cap`, already had its fresh build, has no open PR, or the PR has commits besides the
-   * App's (`closeProposal` never closes someone's own work).
+   * App's (`closeProposal` never closes someone's own work; a clean merge of main is no one's,
+   * AI-1571).
    *
    * The mark comment is written before the close, so the close's webhook sees it and doesn't
    * treat the close as rework. A close that is refused or fails takes the mark back. A press
