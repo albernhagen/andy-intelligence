@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { Id, Size, Timestamp } from "./common";
+import { Size, Timestamp } from "./common";
 import { SCORER_SAMPLE_RATE_DEFAULT, ScorerSampleRate } from "./scorers";
 
 /** Project dispatch settings and the dispatcher's last decision (ADR-0079). */
@@ -66,75 +66,6 @@ export const LastDispatch = z.object({
 });
 export type LastDispatch = z.infer<typeof LastDispatch>;
 
-/**
- * A Tolerance as a drop stores it (AI-1015): its size, the only part since AI-1369 (ADR-0669).
- * A stored drop that still holds the old risk and confidence parts parses; they are dropped.
- */
-export const ToleranceLevel = z.object({
-  size: Size.nullable(),
-});
-export type ToleranceLevel = z.infer<typeof ToleranceLevel>;
-
-/**
- * The weekly outcome guard's last drop (AI-1069): written only by the domain. `week` (the outcome
- * week's Monday) makes the check run at most once per project and week. `previous` is the
- * Tolerance before the open row's first drop, which its Restore button sets back; null once
- * restored or when no row is open. `lowered` is the Tolerance the drops left: Restore sets
- * `previous` back only while the project still has it, so it never overwrites a later hand
- * change. `ticketId` is the open row's ticket.
- */
-export const ToleranceDrop = z.object({
-  week: Timestamp,
-  at: Timestamp,
-  previous: ToleranceLevel.nullable(),
-  lowered: ToleranceLevel.nullable(),
-  ticketId: Id.nullable(),
-});
-export type ToleranceDrop = z.infer<typeof ToleranceDrop>;
-
-/**
- * The weekly outcome numbers the guard has a limit for (AI-1069): the ones that say agent work
- * didn't hold up.
- */
-export const GuardedOutcome = z.enum([
-  "cleanMergeShare",
-  "fixTasksPerPr",
-  "postDeployFailures",
-  "reverts",
-]);
-export type GuardedOutcome = z.infer<typeof GuardedOutcome>;
-
-/**
- * A project's changed outcome limits (AI-1250): written only by an accepted limits review
- * recommendation. A number left out keeps the code's starting limit (ADR-0567).
- */
-export const OutcomeLimits = z
-  .object({
-    cleanMergeShare: z.number().min(0).max(1),
-    fixTasksPerPr: z.number().nonnegative().max(100),
-    postDeployFailures: z.number().nonnegative().max(100),
-    reverts: z.number().nonnegative().max(100),
-  })
-  .partial();
-export type OutcomeLimits = z.infer<typeof OutcomeLimits>;
-
-/** Drops one project's log keeps, newest last (ADR-0028); 26 covers half a year of weeks. */
-export const TOLERANCE_DROP_LOG_MAX = 26;
-
-/**
- * One Tolerance drop the weekly guard made (AI-1250), for the limits review: its outcome week,
- * the numbers whose limit it crossed, and whether Andy's Restore set it back afterwards. Only
- * drops that lowered the Tolerance are logged; a project already at its lowest has none.
- */
-export const ToleranceDropRecord = z.object({
-  week: Timestamp,
-  outcomes: z.array(GuardedOutcome).max(GuardedOutcome.options.length),
-  restored: z.boolean(),
-  /** The drop opened a new Needs-you row; a Restore marks this one and the later ones restored. */
-  first: z.boolean(),
-});
-export type ToleranceDropRecord = z.infer<typeof ToleranceDropRecord>;
-
 /** Spread into `Project`; the defaults cover documents older than the fields. */
 export const projectDispatchFields = {
   /** Runs in flight the project may have, of any step (Andy's dial, ADR-0079). */
@@ -166,12 +97,8 @@ export const projectDispatchFields = {
   autoBuildMaxSize: Size.nullable().default(null),
   // AI-1369 (ADR-0669): `toleranceRisk` and `toleranceConfidence` are gone; a stored project that
   // still holds them parses, and they are dropped. The Tolerance is `autoBuildMaxSize` alone.
-  /** AI-1069: the weekly outcome guard's last drop; null until its first. Never a setting. */
-  toleranceDrop: ToleranceDrop.nullable().default(null),
-  /** AI-1250: the guard's drops, oldest first, for the limits review. Never a setting. */
-  toleranceDropLog: z.array(ToleranceDropRecord).max(TOLERANCE_DROP_LOG_MAX).default([]),
-  /** AI-1250: outcome limits changed from the code's starting ones by an accepted review. */
-  outcomeLimits: OutcomeLimits.default({}),
+  // AI-1543 (ADR-0778): so are the removed weekly guard's `toleranceDrop`, `toleranceDropLog` and
+  // `outcomeLimits`.
   /**
    * AI-1256 (ADR-0606): percent of the project's agent tasks sampled for scorer grades. The
    * default covers projects with no setting, so managed projects get scorers with no setup.
@@ -194,9 +121,6 @@ export const projectDispatchPatch = {
   paused: z.boolean().optional(),
   milestonesInOrder: z.boolean().optional(),
   autoBuildMaxSize: Size.nullable().optional(),
-  toleranceDrop: ToleranceDrop.nullable().optional(),
-  toleranceDropLog: z.array(ToleranceDropRecord).max(TOLERANCE_DROP_LOG_MAX).optional(),
-  outcomeLimits: OutcomeLimits.optional(),
   scorerSampleRate: ScorerSampleRate.optional(),
   lastDispatch: LastDispatch.nullable().optional(),
 };

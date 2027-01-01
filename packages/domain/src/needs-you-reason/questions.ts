@@ -1,5 +1,5 @@
 // Questions and plans (AI-1398): open questions, a ticket refine can't make Ready, a blocker
-// cycle, a lowered Tolerance, and the flags of the removed plan approval.
+// cycle, and the flags of the removed plan approval and Tolerance guard.
 import type { NeedsYouCause, SystemNeedsYouReason } from "@andy/contracts";
 import { heldAction } from "../needs-you-held";
 import { systemReasonOf } from "./flags";
@@ -78,11 +78,6 @@ export const QUESTION_RULES = {
     restart: "repeats",
     group: "decide",
   },
-  // AI-1069: a weekly outcome number crossed its line and the Tolerance dropped; Restore sets it
-  // back. Only Andy's press loosens a Tolerance: Autopilot never presses it.
-  tolerance_lowered: {
-    action: { kind: "restore_tolerance", label: "Restore tolerance" },
-    restart: "none",
-    group: "decide",
-  },
+  // History only (AI-1543): a flag the removed weekly guard left is closed by a move to Done.
+  tolerance_lowered: { action: { kind: "move" }, restart: "none", group: "act" },
 } satisfies CauseRules;

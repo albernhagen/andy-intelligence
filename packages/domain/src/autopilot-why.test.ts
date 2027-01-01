@@ -184,26 +184,6 @@ describe("whyYouReason", () => {
       ),
       ctx,
     ],
-    // AI-1412: a lowered-Tolerance row is moved to Done (the lower Tolerance kept), or says why not.
-    ...(
-      [
-        ["next_pass", ctx],
-        ["undone", { ...ctx, undone: new Set(["t1"]) }],
-        ["daily_cap", { ...ctx, lastDay: AUTOPILOT_LIMITS.perDay }],
-      ] as const
-    ).map(
-      ([why, c]) =>
-        [
-          why,
-          card(
-            ticket({
-              stage: "backlog",
-              needsYouReason: systemReasonOf("tolerance_lowered", "Lowered.", NOW),
-            }),
-          ),
-          c,
-        ] as const,
-    ),
     ["hand_step", card(ticket({ needsYouReason: systemReasonOf("todo", "Grant it.", NOW) })), ctx],
     [
       "next_pass",
@@ -256,6 +236,17 @@ describe("whyYouReason", () => {
     ["fix_pushed_nothing", card(ticket({ needsYouReason: failed({ step: "fix" }) })), ctx],
     ["no_rule", card(ticket({ needsYouReason: failed({ kind: "task_lost" }) })), ctx],
     ["no_rule", card(ticket({ needsYouReason: null })), ctx],
+    // AI-1543: a flag the removed Tolerance guard left is Andy's to close.
+    [
+      "no_rule",
+      card(
+        ticket({
+          stage: "backlog",
+          needsYouReason: systemReasonOf("tolerance_lowered", "Lowered.", NOW),
+        }),
+      ),
+      ctx,
+    ],
     // AI-901: a halting blocker is never Autopilot's, even a failed task it would restart.
     ["halts_all_work", card(ticket({ title: "Fix main: ci is red" })), ctx],
     [

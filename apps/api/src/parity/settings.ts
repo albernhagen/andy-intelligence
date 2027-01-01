@@ -1,9 +1,9 @@
 import type { ParityEntry } from "./types";
-import { P, T } from "./paths";
+import { P } from "./paths";
 
 /**
- * Settings history, config proposals, Needs-you email and the Tolerance guard. Part of the parity
- * registry (`../parity.ts`, AI-300).
+ * Settings history, config proposals and Needs-you email. Part of the parity registry
+ * (`../parity.ts`, AI-300).
  */
 
 export const SETTINGS_PARITY: readonly ParityEntry[] = [
@@ -44,17 +44,5 @@ export const SETTINGS_PARITY: readonly ParityEntry[] = [
     tools: ["set_setting", "send_digest_now"],
     settings: ["dailyDigest"],
     note: "The web reads the settings from GET /api/notify/email (`digest`); set_setting `dailyDigest` with no value reads them.",
-  },
-  {
-    action:
-      "Restore a lowered Tolerance (AI-1069): MCP sets the Tolerance back and moves the row's ticket to Done",
-    routes: [`POST ${T}/restore-tolerance`],
-    tools: ["set_setting", "move_ticket"],
-    settings: ["autoBuildMaxSize"],
-  },
-  {
-    action: "Review the Tolerance guard's outcome limits and accept a recommendation (AI-1250)",
-    routes: ["GET /api/tolerance-review", "POST /api/tolerance-review/accept"],
-    tools: ["tolerance_review", "accept_tolerance_limit"],
   },
 ];
