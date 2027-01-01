@@ -845,9 +845,13 @@ jobs:
       # /tmp/go-mod: readable inside, not writable (only /agent is). `go mod download` fetches
       # files only, from proxy.golang.org checked against sum.golang.org; GOTOOLCHAIN=local keeps
       # go from fetching another toolchain, so no module or project code runs in this job.
+      # AI-1558 (ADR-0788): so are the tools the project's checks and Makefiles run with
+      # `go run <package>@<version>` (`tools`), resolved by `go install -n`, which builds nothing.
       - name: Find Go modules (build)
         id: go
         if: steps.mode.outputs.sandboxed == 'true'
+        env:
+          CHECKS: ${{ needs.context.outputs.checks }}
         run: GIT_DIR="$RUNNER_TEMP/pristine.git" node "$RUNNER_TEMP/platform/scripts/executor-go.mjs" dirs
       - name: Set up Go (build)
         if: steps.go.outputs.found == 'true'
@@ -860,6 +864,7 @@ jobs:
         timeout-minutes: 10
         env:
           DIRS: ${{ steps.go.outputs.dirs }}
+          TOOLS: ${{ steps.go.outputs.tools }}
           GOMODCACHE: /tmp/go-mod
         run: WORKSPACE="$GITHUB_WORKSPACE" node "$RUNNER_TEMP/platform/scripts/executor-go.mjs" download
 
@@ -1025,7 +1030,11 @@ jobs:
           # AI-655 (ADR-0235): Go offline from the module cache downloaded above (read-only here);
           # its build cache and GOPATH in the writable /agent; no go env file or telemetry
           # (both under ~/.config, which the sandbox hides).
-          GOPROXY: ${{ steps.go.outputs.found == 'true' && 'off' || '' }}
+          # AI-1558 (ADR-0788): with pinned Go tools, the cache itself is the proxy (`go run` looks
+          # up the tool's newest version, which plain `off` refuses), and the checksum database,
+          # which needs the network, is off: the download above checked every module against it.
+          GOPROXY: ${{ steps.go.outputs.found == 'true' && (steps.go.outputs.tools != '[]' && 'file:///tmp/go-mod/cache/download,off' || 'off') || '' }}
+          GOSUMDB: ${{ steps.go.outputs.found == 'true' && steps.go.outputs.tools != '[]' && 'off' || '' }}
           GOFLAGS: ${{ steps.go.outputs.found == 'true' && '-mod=mod' || '' }}
           GOMODCACHE: ${{ steps.go.outputs.found == 'true' && '/tmp/go-mod' || '' }}
           GOCACHE: ${{ steps.go.outputs.found == 'true' && '/agent/go-build' || '' }}
@@ -1336,7 +1345,8 @@ jobs:
           npm_config_cache_dir: /agent/pnpm-cache
           npm_config_state_dir: /agent/pnpm-state
           # AI-670: Go checks run offline from the module cache, as the agent's do (AI-655).
-          GOPROXY: ${{ steps.go.outputs.found == 'true' && 'off' || '' }}
+          GOPROXY: ${{ steps.go.outputs.found == 'true' && (steps.go.outputs.tools != '[]' && 'file:///tmp/go-mod/cache/download,off' || 'off') || '' }}
+          GOSUMDB: ${{ steps.go.outputs.found == 'true' && steps.go.outputs.tools != '[]' && 'off' || '' }}
           GOFLAGS: ${{ steps.go.outputs.found == 'true' && '-mod=mod' || '' }}
           GOMODCACHE: ${{ steps.go.outputs.found == 'true' && '/tmp/go-mod' || '' }}
           GOCACHE: ${{ steps.go.outputs.found == 'true' && '/agent/go-build' || '' }}

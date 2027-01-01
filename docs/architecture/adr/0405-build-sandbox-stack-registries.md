@@ -1,6 +1,6 @@
 ---
 title: Build sandbox reaches the public registries a repo's stack needs
-status: proposed
+status: proposed, amended by 0788 (a Go fetch turns the checksum database on, AI-1558)
 date: 2026-12-21
 amends: 0235 (Go modules from outside; no Go host on the allowlist)
 ---

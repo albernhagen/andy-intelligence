@@ -1,11 +1,10 @@
-import { Buffer } from "node:buffer";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { crc32 } from "node:zlib";
+import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { downloadEnv } from "./executor-go.mjs";
+import { COMMIT, publish, writeAll } from "./executor-go-testlib.mjs";
 import { add, neededGoModules, parseGoModules } from "./executor-go-modules.mjs";
 import { ROOT, WORKFLOW, stepBlock, stepScript } from "./executor-workflow-testlib.mjs";
 
@@ -17,63 +16,6 @@ const json = JSON.stringify;
 const need = (module, dir = ".") => ({ module: `example.com/${module}`, dir });
 const HOUR = 3_600_000;
 const NOW = Date.parse("2026-12-31T00:00:00Z");
-const OLD = "2024-01-01T00:00:00Z";
-const COMMIT = "v0.0.0-20230101000000-abcdefabcdef";
-
-function writeAll(root, files) {
-  for (const [path, content] of Object.entries(files)) {
-    mkdirSync(dirname(join(root, path)), { recursive: true });
-    writeFileSync(join(root, path), content);
-  }
-}
-
-/** A zip with its files stored as they are: what the module proxy serves. */
-function zip(files) {
-  const parts = [];
-  const directory = [];
-  let offset = 0;
-  for (const [name, text] of Object.entries(files)) {
-    const data = Buffer.from(text);
-    const common = Buffer.alloc(26);
-    common.writeUInt16LE(20, 0);
-    common.writeUInt32LE(crc32(data), 10);
-    common.writeUInt32LE(data.length, 14);
-    common.writeUInt32LE(data.length, 18);
-    common.writeUInt16LE(name.length, 22);
-    const local = Buffer.concat([Buffer.from("PK\x03\x04"), common, Buffer.from(name), data]);
-    const tail = Buffer.alloc(14);
-    tail.writeUInt32LE(offset, 10);
-    directory.push(
-      Buffer.concat([Buffer.from("PK\x01\x02\x14\x00"), common, tail, Buffer.from(name)]),
-    );
-    parts.push(local);
-    offset += local.length;
-  }
-  const central = Buffer.concat(directory);
-  const end = Buffer.alloc(22);
-  end.write("PK\x05\x06");
-  end.writeUInt16LE(directory.length, 8);
-  end.writeUInt16LE(directory.length, 10);
-  end.writeUInt32LE(central.length, 12);
-  end.writeUInt32LE(offset, 16);
-  return Buffer.concat([...parts, central, end]);
-}
-
-/** Serves one version of `example.com/<name>` from the folder `proxy`. */
-function publish(proxy, name, version, { requires = [], go = "1.20", time = OLD, files } = {}) {
-  const path = `example.com/${name}`;
-  const dir = join(proxy, path, "@v");
-  const mod = `module ${path}\n\ngo ${go}\n${requires.map((r) => `\nrequire example.com/${r}\n`).join("")}`;
-  const all = { "go.mod": mod, "x.go": `package ${name}\n\nfunc F() int { return 1 }\n`, ...files };
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, `${version}.mod`), mod);
-  writeFileSync(join(dir, `${version}.info`), json({ Version: version, Time: time }));
-  writeFileSync(
-    join(dir, `${version}.zip`),
-    zip(Object.fromEntries(Object.entries(all).map(([f, c]) => [`${path}@${version}/${f}`, c]))),
-  );
-  writeFileSync(join(dir, "list"), version === COMMIT ? "" : `${version}\n`, { flag: "a" });
-}
 
 const GO_MOD = "module example.com/app\n\ngo 1.21\n\nrequire example.com/dep v1.0.0\n";
 const MAIN = 'package main\n\nimport "example.com/dep"\n\nfunc main() { dep.F() }\n';

@@ -12,9 +12,10 @@ ARG PNPM_VERSION=10.28.0
 # fails when they differ (AI-437).
 ARG CLAUDE_CODE_VERSION=2.1.332
 
+# Ubuntu's Go, older than the executor's (setup-go `stable`): enough for the lab's pinned tool.
 RUN apt-get update -qq \
   && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
-    bubblewrap socat git curl ca-certificates sudo xz-utils util-linux jq gawk openssl \
+    bubblewrap socat git curl ca-certificates sudo xz-utils util-linux jq gawk openssl make golang-go \
   && rm -rf /var/lib/apt/lists/*
 
 RUN set -eu; \

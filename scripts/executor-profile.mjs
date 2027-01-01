@@ -634,12 +634,13 @@ export function makeDenyDirs(root, dirs) {
 }
 
 /**
- * AI-1405: root-anchored file denies kept as sandbox placeholders, not made empty: tools read these
- * at start, and an empty one changes what they do (an empty `.mcp.json` is bad JSON, an empty
- * `.terraform-version` names no version). Their placeholders are listed in SANDBOX_PLACEHOLDERS
- * (executor-publish-paths.mjs) and the managed `.prettierignore`. `.claude/` is skipped as a whole.
+ * AI-1405: root-anchored file denies kept as sandbox placeholders, not made empty: Claude Code reads
+ * `.mcp.json` at start, and an empty one is bad JSON. Its placeholder is listed in
+ * SANDBOX_PLACEHOLDERS (executor-publish-paths.mjs) and the managed `.prettierignore`. `.claude/` is
+ * skipped as a whole. `.terraform-version` is made (AI-1558): only Terraform tools read it, which
+ * can't use the unreadable placeholder either, and a linter that walks the repo fails on that.
  */
-export const KEEP_PLACEHOLDER_FILES = new Set([".mcp.json", ".terraform-version"]);
+export const KEEP_PLACEHOLDER_FILES = new Set([".mcp.json"]);
 
 /**
  * AI-1405: the files, relative to `root`, that the settings' Edit denies name one by one, with no
