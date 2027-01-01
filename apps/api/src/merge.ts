@@ -450,11 +450,13 @@ export class PullRequestMerger {
     const { owner, hold } =
       ticket || baseline
         ? { owner: null, hold: null }
-        : await unownedSubject({ host, tracker: this.tracker }, project, repo, pr, {
-            checks,
-            changed: files,
-            closed: named,
-          });
+        : await unownedSubject(
+            { host, tracker: this.tracker, checks: this.workflowChecks },
+            project,
+            repo,
+            pr,
+            { checks, changed: files, closed: named },
+          );
     if (hold?.checks && !gateReasons.includes(hold.checks)) gateReasons.push(hold.checks);
     const subject = ticket ?? owner ?? named; // AI-1266: a closed one, with no follow-up yet
     const mode = await modeOf(this.tracker, project, subject);

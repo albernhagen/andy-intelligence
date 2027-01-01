@@ -81,22 +81,26 @@ export const ReviewVerdict = z.object({
 });
 export type ReviewVerdict = z.infer<typeof ReviewVerdict>;
 
+/** One verdict's findings as a review run sends them: checked and capped, text untrusted. */
+export const ReportedFindings = z
+  .array(
+    z.strictObject({
+      severity: FindingSeverity,
+      kind: FindingKind,
+      title: z.string().max(REVIEW_FINDING_LIMITS.title),
+      file: z.string().max(REVIEW_FINDING_LIMITS.file).nullable(),
+    }),
+  )
+  .max(REVIEW_VERDICT_LIMITS.findings);
+export type ReportedFindings = z.infer<typeof ReportedFindings>;
+
 /**
  * What the review workflow posts for one verdict (`POST /review/findings`). The repo, PR and
  * reviewer come from the caller's Actions OIDC token, never from this body.
  */
 export const ReviewVerdictReport = z.strictObject({
   headSha: z.string().regex(/^[0-9a-f]{40}$/),
-  findings: z
-    .array(
-      z.strictObject({
-        severity: FindingSeverity,
-        kind: FindingKind,
-        title: z.string().max(REVIEW_FINDING_LIMITS.title),
-        file: z.string().max(REVIEW_FINDING_LIMITS.file).nullable(),
-      }),
-    )
-    .max(REVIEW_VERDICT_LIMITS.findings),
+  findings: ReportedFindings,
 });
 export type ReviewVerdictReport = z.infer<typeof ReviewVerdictReport>;
 

@@ -1,6 +1,6 @@
 ---
 title: "Fix runs also take review findings: fix each with a test, or answer it with evidence"
-status: proposed (accepted when Andy merges AI-831's PR); amended by 0481 (a spent review cap may defer should-fix findings); amended by 0708 (a refused text answer gets one retry)
+status: proposed (accepted when Andy merges AI-831's PR); amended by 0481 (a spent review cap may defer should-fix findings); amended by 0708 (a refused text answer gets one retry); amended by 0762 (a PR reviewed from main: findings from the record)
 date: 2026-12-11
 amends: 0026 (the implementer that answers findings can be a fix task), 0178 (review checks start fix runs too; a third outcome)
 ---

@@ -212,6 +212,11 @@ export class ConnectedCodeHost implements CodeHost {
     );
   }
 
+  async putAppComment(fullName: string, number: number, marker: string, body: string) {
+    const host = await this.connection.codeHost();
+    return (await host?.putAppComment(fullName, number, marker, body)) ?? false;
+  }
+
   async rerunCheck(fullName: string, checkId: number) {
     return (await this.connection.codeHost())?.rerunCheck(fullName, checkId) ?? false;
   }

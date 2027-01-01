@@ -1,12 +1,13 @@
 import { z } from "zod";
 import { RepoName } from "./code-host";
 import { Timestamp } from "./common";
-import { ReviewerRole } from "./config-proposals";
+import { ReportedFindings, ReviewerRole } from "./config-proposals";
 
 /**
  * PR reviews started from the default branch's own workflow (AI-1433, ADR-0715). The control
  * plane keeps one record per start and is the only source of the commit under review, the verdict
  * and the earlier review: nothing is read back from a PR comment, which a PR's own run can edit.
+ * The App's comment with each review (AI-1518) is a copy for people.
  */
 
 /** Records one project keeps; the oldest drop first. */
@@ -51,9 +52,20 @@ export const ReviewDispatch = z.object({
 });
 export type ReviewDispatch = z.infer<typeof ReviewDispatch>;
 
+/** PRs a project keeps marked as reviewed from the default branch; the oldest drop out. */
+export const PULLS_FROM_MAIN_MAX = 1000;
+
 export const ReviewDispatchState = z.object({
   /** Oldest first. */
   dispatches: z.array(ReviewDispatch).max(REVIEW_DISPATCHES_MAX),
+  /**
+   * AI-1518 (ADR-0762): PRs seen changing a file the review jobs run, oldest first, also when no
+   * review was started (a draft, or over a cap). Absent in records written before it.
+   */
+  pullsFromMain: z
+    .array(z.object({ repo: RepoName, pullNumber: PullNumber }))
+    .max(PULLS_FROM_MAIN_MAX)
+    .optional(),
 });
 export type ReviewDispatchState = z.infer<typeof ReviewDispatchState>;
 
@@ -88,6 +100,8 @@ export const ReviewDispatchReport = z.strictObject({
         role: ReviewerRole,
         verdict: ReviewDispatchVerdict,
         body: z.string().min(1).max(REVIEW_BODY_MAX),
+        /** AI-1518: a completed review's findings; absent: the recorded ones stay as they are. */
+        findings: ReportedFindings.optional(),
       }),
     )
     .length(2)

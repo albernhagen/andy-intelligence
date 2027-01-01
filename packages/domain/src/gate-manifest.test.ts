@@ -4,6 +4,7 @@ import { protectedFiles } from "./gate";
 import {
   isRegistryRange,
   judgeManifests,
+  type HeadToJudge,
   manifestChange,
   MAX_MANIFESTS,
   reviewedPackages,
@@ -195,6 +196,7 @@ describe("judgeManifests", () => {
     required?: RequiredCheck[];
     checks?: HeadCheck[];
     comment?: string | null;
+    securityFromMain?: HeadToJudge["securityFromMain"];
   }) => {
     const host = {
       readFile: vi.fn(async (_repo: string, _path: string, ref?: string) =>
@@ -210,6 +212,7 @@ describe("judgeManifests", () => {
       files: over.paths ?? [{ path: PATH, previousPath: null }],
       required: over.required ?? required,
       checks: over.checks ?? names.map((n) => run(n)),
+      securityFromMain: over.securityFromMain,
     });
     return { host, verdict };
   };
@@ -249,6 +252,21 @@ describe("judgeManifests", () => {
     expect(cleared).toEqual([]);
     expect(notes).toEqual([expect.stringContaining("it adds `maplibre`")]);
   });
+
+  it.each([
+    ["one that looked it up", { passed: true, text: comment(HEAD, "maplibre") }, true],
+    ["one that didn't", { passed: true, text: comment(HEAD, null) }, false],
+    ["a failed one", { passed: false, text: comment(HEAD, "maplibre") }, false],
+    ["none yet", { passed: false, text: null }, false],
+  ])(
+    "GivenAPrReviewedFromMainWith_%s_WhenJudged_ThenOnlyTheKeptReviewCounts",
+    async (_, kept, ok) => {
+      // AI-1518: the comment by the review bot names the package each time.
+      const { host, verdict } = judge({ securityFromMain: async () => kept });
+      expect((await verdict).cleared).toEqual(ok ? [PATH] : []);
+      expect(host.reviewComment).not.toHaveBeenCalled();
+    },
+  );
 
   it("GivenAFailedRead_WhenJudged_ThenItHolds", async () => {
     const { host } = judge({});

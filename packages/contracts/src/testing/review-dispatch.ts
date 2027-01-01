@@ -35,7 +35,10 @@ export function reviewDispatchLedgerContract(
 
     it("GivenAnUpdate_WhenRead_ThenOnlyThatProjectHasIt", async () => {
       const ledger = await make();
-      const state = { dispatches: [dispatch(1)] };
+      const state = {
+        dispatches: [dispatch(1)],
+        pullsFromMain: [{ repo: "andy/repo", pullNumber: 2 }],
+      };
       expect(await ledger.update("p", () => ({ state, result: "ok" }))).toBe("ok");
       expect(await ledger.get("p")).toEqual(state);
       expect(await ledger.get("q")).toBeNull();
