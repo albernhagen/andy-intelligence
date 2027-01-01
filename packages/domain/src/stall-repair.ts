@@ -18,6 +18,7 @@ import { linkedPullRequest } from "./linked-pull-request";
 import { ladderHolds } from "./stall-ladder";
 import { flagForAndy, flagStartFailed } from "./needs-you-reason";
 import { isNonSessionOwnerTicket, isOwnerTicket } from "./pr-owner-tickets";
+import type { MainRedHold } from "./main-red-hold";
 import type { PlatformFixes } from "./platform-fixes";
 import { isPlatformUpdateBug } from "./platform-update-prs";
 import type { RunService } from "./runs";
@@ -38,6 +39,9 @@ import { isSessionHeld } from "./worker";
  * - AI-1323: an owner ticket of a bot's or the App's PR gets no update from main (the unowned PR
  *   sweep works that PR), so it is flagged on its PR; one blocked by a platform bug its red
  *   update PR filed records that it waits on it and stays out of Needs-you.
+ *
+ * - AI-1566: a PR that fails only what the default branch fails too waits for main's own fix:
+ *   nothing starts and nothing is flagged.
  *
  * At the daily start cap a stall just waits for the next check, with a WARN log (AI-1333); a cut
  * acted-stalls read can't be counted, so it files or flags. When no step fits or
@@ -105,6 +109,11 @@ export interface StallRepairDeps {
    * starts: the stall check waits only from the project's own pause level, which can be higher.
    */
   buildsHeld?: (projectId: string) => Promise<boolean>;
+  /**
+   * AI-1566: whether the ticket's open PR fails only what the default branch fails too
+   * (`MainRedHold`): main's own fix moves it, so nothing starts and Andy isn't asked. Absent: never.
+   */
+  waitsOnMain?: MainRedHold["waitsOnMain"];
   now: () => Date;
 }
 
@@ -233,9 +242,7 @@ export class StallRepair {
       at: at.toISOString(),
     });
     const ticket = await this.deps.tracker.getTicket(project.id, recorded.ticketId);
-    if (!ticket || ticket.archived || ticket.stage === "done" || ticket.stage === "cancelled") {
-      return null;
-    }
+    if (!ticket || ticket.archived || CLOSED.has(ticket.stage)) return null;
     if (ticket.needsAttention) {
       return action("flagged", null, "Already waits in Needs-you, so nothing starts on its own.");
     }
@@ -248,6 +255,7 @@ export class StallRepair {
       return { ...action("filed", null, note), fixKey: waitsOn };
     }
     const stall = await this.withLinkedPr(project, ticket, recorded);
+    if (await this.waitsOnMain(project, ticket, stall.prNumber)) return null;
     const runs = await this.deps.runStore.listForTicket(project.id, ticket.id);
     const step = stallStep(stall, runs);
     let why: string;
@@ -296,6 +304,17 @@ export class StallRepair {
     }
     if (step !== "build" || !(await this.deps.buildsHeld?.(project.id))) return false;
     log("INFO", "stall start waits: quota stops new builds", fields);
+    return true;
+  }
+
+  /** AI-1566: the PR waits for main's own fix; nothing is recorded, the next check looks again. */
+  private async waitsOnMain(project: Project, ticket: Ticket, pr: number | null) {
+    if (pr === null || !(await this.deps.waitsOnMain?.(project, ticket, pr))) return false;
+    log("INFO", "stalled PR waits for main's fix", {
+      projectId: project.id,
+      ticket: ticket.key,
+      pr,
+    });
     return true;
   }
 

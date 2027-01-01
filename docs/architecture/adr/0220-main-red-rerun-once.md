@@ -1,6 +1,6 @@
 ---
 title: The merge queue re-runs a red default branch's failed checks once before holding
-status: proposed
+status: proposed; amended by 0793 (with no PR queued too)
 date: 2026-12-06
 amends: 0154 (re-run once before the hold)
 ---

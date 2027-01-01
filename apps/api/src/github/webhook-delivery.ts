@@ -4,6 +4,7 @@ import { asCaller } from "../read-meter";
 import { bounded, hourlySweeps, writeCard } from "./webhook-bounded";
 import { checksRunningFor, onCheckFinished, onWorkflowRunFinished } from "./webhook-check-run";
 import { log, type Step, type WebhookDeps } from "./webhook-deps";
+import { onMainChecked } from "./webhook-main-checks";
 import { advancesQueueAgain, mergeQueueSteps } from "./webhook-merge-queue";
 import {
   afterMerge,
@@ -94,6 +95,8 @@ export function deliveryHandler(deps: WebhookDeps, now: () => Date): DeliveryHan
     if (advancesQueueAgain(result, queueAdvanced, movesDefaultBranch(record))) {
       await step("merge queue", () => queue.advanceQueue(record, running));
     }
+    // AI-1566: after the queue, which settles the same round itself while a PR waits in it.
+    if (recorded) await step("main checks", () => onMainChecked(deps, record, project, running));
     await rollOut(deps, release, record.deliveryId);
     await setUpNewRepo(deps, record, project);
     // First delivery only: a redelivery re-runs nothing here; the next merge catches up.

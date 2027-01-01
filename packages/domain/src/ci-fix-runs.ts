@@ -16,7 +16,14 @@ import {
   type Ticket,
   type WorkTracker,
 } from "@andy/contracts";
-import { agentPrRuns, prNumberOf, rotate } from "./agent-pr-runs";
+import {
+  agentPrRuns,
+  dueFixes,
+  prNumberOf,
+  rotate,
+  waitingFixes,
+  waitsForMain,
+} from "./agent-pr-runs";
 import { AGENT_BRANCH, mayBeAgentBranch, type ChecksRunning } from "./check-delivery";
 import { isInFlight } from "./dispatch-caps";
 import { mayFix } from "./fix-may-start";
@@ -33,6 +40,7 @@ import { previewFailureLine, previewFailureOn } from "./preview-gate";
 import { failedCheckOf } from "./code-scanning";
 import { failedRequiredChecks, redSince } from "./failed-required-checks";
 import { mainRetryDue, mayRetryOnMain, mergeFixedMain, noteMergedHead } from "./main-fixed-checks";
+import type { MainRedHold } from "./main-red-hold";
 import { settleMissing } from "./missing-check-flag";
 import {
   deferFromMain,
@@ -87,6 +95,10 @@ import { headReviewsOf, type HeadReviews, type ReviewsFromMain } from "./review-
  * come from the control plane's record, never from a check or comment its own workflow can write.
  * Those reviews can't run again on the same head, so findings a run only answered go to Andy.
  * AI-1519 (ADR-0759): once the review fixes are spent, their leftovers move to follow-up tickets.
+ *
+ * AI-1566: a PR that fails only what main fails too, for the same reason, waits for main's own fix
+ * (`main_red`, `main-red-hold.ts`); once main is green it is merged in and the new head's checks
+ * decide.
  *
  * AI-1226 (ADR-0560): the sweep also looks at a ticket's linked session PR (`linkedSessionPrs`)
  * and starts a fix there once its checks have stayed red on one head for `SESSION_FIX_AFTER_MS`.
@@ -146,6 +158,8 @@ export class CiFixRuns {
    * `overrides` records that their leftover findings moved to tickets; absent: none move.
    */
   reviewsFromMain: (ReviewsFromMain & { overrides?: StoredReviews }) | null = null;
+  /** AI-1566: holds the fix of a PR that fails only what main fails too; null: none is held. */
+  mainRed: Pick<MainRedHold, "holds"> | null = null;
   private readonly lastSweep = new Map<string, number>();
   private readonly sweepCursor = new Map<string, number>();
   /** AI-1226: per project, where the next sweep's session PR reads start (key order). */
@@ -204,17 +218,26 @@ export class CiFixRuns {
 
   /** A dispatch tick after any run ends or a setting changes: PRs whose fix waits. Never throws. */
   async next(projectId: string): Promise<Run | null> {
+    return this.tick(projectId, () => true);
+  }
+
+  /**
+   * AI-1566: main's checks finished without a failure. Looks at the agent PRs whose fix waits for
+   * main, at most `MAX_FIX_PRS_PER_TICK`; later ticks and the hourly sweep take the rest. Never throws.
+   */
+  async mainChecked(projectId: string): Promise<Run | null> {
+    return this.tick(projectId, waitsForMain);
+  }
+
+  private async tick(projectId: string, wanted: (run: Run) => boolean): Promise<Run | null> {
     try {
       const project = await this.tracker.getProject(projectId);
       const repo = project?.repos[0];
       if (!this.host || !project || !repo) return null;
       let first: Run | null = null;
-      // AI-1151: urgent tickets' PRs first, so their fix takes a free slot before the others'.
-      const due = urgentFirst(await this.waiting(project), (w) => w.ticket).slice(
-        0,
-        MAX_FIX_PRS_PER_TICK,
-      );
-      for (const { run, ticket, headSha } of due) {
+      const waiting = await waitingFixes(this.tracker, this.runStore, project, PR_STAGES);
+      const due = waiting.filter((w) => wanted(w.run));
+      for (const { run, ticket, headSha } of dueFixes(due, MAX_FIX_PRS_PER_TICK)) {
         const number = prNumberOf(run);
         const pr = number ? await this.host.getPullRequest(repo, number) : null;
         if (!pr || pr.headSha !== headSha) {
@@ -275,7 +298,8 @@ export class CiFixRuns {
    * Looks at up to `MAX_FIX_SWEEP_PRS` open agent PRs, rotating through them by ticket key, with
    * the same look a finished check gets: a settled red head with no fix on it starts one (within
    * the caps), or records why it waits; a used-up cap flags Andy once per head. PRs already
-   * waiting are the dispatch tick's (`next`). One PR's failed read is logged; the rest go on.
+   * waiting are the dispatch tick's (`next`), but for those waiting for main (AI-1566), which no
+   * task's end moves. One PR's failed read is logged; the rest go on.
    * Then the session PRs linked to tickets (AI-1226, `sweepSessionPrs`).
    */
   async sweep(project: Project): Promise<Run | null> {
@@ -285,7 +309,7 @@ export class CiFixRuns {
     try {
       const agent = await agentPrRuns(this.tracker, this.runStore, project, PR_STAGES);
       const candidates = agent
-        .filter(({ run }) => !run.prFix?.wantedHeadSha)
+        .filter(({ run }) => !run.prFix?.wantedHeadSha || waitsForMain(run))
         .sort((a, b) => a.ticket.key.localeCompare(b.ticket.key));
       const start = (this.sweepCursor.get(project.id) ?? 0) % Math.max(1, candidates.length);
       const count = Math.min(MAX_FIX_SWEEP_PRS, candidates.length);
@@ -467,6 +491,12 @@ export class CiFixRuns {
         await this.setState(run, { reviewRerunHeadSha: pr.headSha });
       }
       return clear();
+    }
+    // AI-1566: main fails the same checks for the same reason, so its own fix comes first.
+    if (this.mainRed && reviewFailed.length === 0 && !preview) {
+      const wait = () => this.wait(run, ticket, state, pr.headSha, "main_red");
+      const look = { project, repo, pr, run, ticket, required, failed, state, wait, clear };
+      if (await this.mainRed.holds(look)) return null;
     }
     // Review findings a run can act on: this head's failed verdict.
     const reviews: ReviewFindings[] = [];
@@ -731,37 +761,6 @@ export class CiFixRuns {
     }
     const ticket = await this.tracker.getTicket(run.projectId, run.ticketId);
     return ticket && ticket.key === m[1] ? { run, ticket } : null;
-  }
-
-  /**
-   * Build runs whose PR has a fix waiting, per ticket in a PR stage, and the head it waits on.
-   * AI-831: also a PR whose newest fix run answered review findings on a head whose reviews
-   * haven't been re-run yet.
-   */
-  private async waiting(
-    project: Project,
-  ): Promise<{ run: Run; ticket: Ticket; headSha: string }[]> {
-    const out: { run: Run; ticket: Ticket; headSha: string }[] = [];
-    for (const { run, ticket, runs } of await agentPrRuns(
-      this.tracker,
-      this.runStore,
-      project,
-      PR_STAGES,
-    )) {
-      if (run.prFix?.wantedHeadSha) {
-        out.push({ run, ticket, headSha: run.prFix.wantedHeadSha });
-        continue;
-      }
-      const newest = fixRunsOf(runs, run.id)[0];
-      const answered =
-        newest?.status === "succeeded" && newest.fixRun?.outcome === "answered"
-          ? newest.fixRun.headSha
-          : null;
-      if (answered && run.prFix?.reviewRerunHeadSha !== answered) {
-        out.push({ run, ticket, headSha: answered });
-      }
-    }
-    return out;
   }
 
   private async setState(run: Run | null, patch: Partial<PrFixState>): Promise<void> {

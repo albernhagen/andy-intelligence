@@ -1,6 +1,6 @@
 ---
 title: "Fix runs: a failed required check on an agent PR starts a fix task, at most twice"
-status: proposed; amended by 0293 (review findings start fix runs too); amended by 0664 (a fix task after an update from main's failing checks); amended by 0674 (one more fix on a head the platform stopped); amended by 0708 (one more fix on a head whose fix pushed nothing); amended by 0731 (a fix may edit an owner-merge file its PR already changes); amended by 0765 (one more fix, uncounted, once main fixes the tests that stopped one)
+status: proposed; amended by 0293 (review findings start fix runs too); amended by 0664 (a fix task after an update from main's failing checks); amended by 0674 (one more fix on a head the platform stopped); amended by 0708 (one more fix on a head whose fix pushed nothing); amended by 0731 (a fix may edit an owner-merge file its PR already changes); amended by 0765 (one more fix, uncounted, once main fixes the tests that stopped one); amended by 0793 (waits while main fails the same)
 date: 2026-12-01
 amends: 0063 (a third step pushes), 0079 (what counts against the dial), 0083 (the report gets a sync's branch)
 ---

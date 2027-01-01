@@ -103,7 +103,7 @@ export function mainFixTicket(
     type: "bug",
     title: mainFixTitle(names),
     body: [
-      `Main is red on ${repo}: the required check(s) ${names.map((n) => `\`${n}\``).join(", ")} failed on [${short}](${commit}) and failed again when the merge queue re-ran them once (AI-595). Every merge onto main waits until it is green.`,
+      `Main is red on ${repo}: the required check(s) ${names.map((n) => `\`${n}\``).join(", ")} failed on [${short}](${commit}) and failed again when they were re-run once (AI-595). Every merge onto main waits until it is green.`,
       repoLine(repo),
       `Red commit: ${sha}`,
       ["Failing checks:", ...(links.length > 0 ? links : [`- ${commit}/checks`])].join("\n"),

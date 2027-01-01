@@ -5,6 +5,7 @@ import {
   type Project,
   type PullRequest,
   type QueuedCheck,
+  type Repo,
   type RequiredCheck,
   type Run,
 } from "@andy/contracts";
@@ -156,6 +157,7 @@ describe("OpenPrPass", () => {
       tracker,
       host: {
         getPullRequest: vi.fn(async (_r: string, n: number) => github.get(n) ?? null),
+        getRepo: vi.fn(async () => ({ fullName: REPO, defaultBranch: "main" }) as Repo),
         branchSha: vi.fn(async () => "mainsha"),
         listRequiredChecks: vi.fn(async () => required),
         listHeadChecks: vi.fn(async () => ({ items: mainChecks, complete: true })),
@@ -266,6 +268,20 @@ describe("OpenPrPass", () => {
     expect(deps.syncer.next).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["red", "failure", "main_red"],
+    ["green, its re-run's result never recorded", "success", null],
+  ])(
+    "GivenMainIs_%s_WhenPassedWithNoPrOpen_ThenItsRoundIsLookedAt",
+    async (_, conclusion, skipped) => {
+      const look = vi.fn(async () => ({ state: null, released: false }));
+      deps.queue = { rounds: { look }, advance: vi.fn() };
+      mainChecks = [{ name: "ci", status: "completed", conclusion } as HeadCheck];
+      expect(await pass.hourlyPass(project.id)).toMatchObject({ skipped, prs: [] });
+      expect(look).toHaveBeenCalledExactlyOnceWith(REPO, project.id, "mainsha", true);
+    },
+  );
+
   it("GivenTheGitHubLimitGuard_WhenPassed_ThenNothingIsReadOrStarted", async () => {
     limited = true;
     await linked(905, (k) => `agent/${k}/abc`);
@@ -317,8 +333,7 @@ describe("OpenPrPass", () => {
     await linked(908, () => "dependabot/npm/x");
     const result = await pass.hourlyPass(project.id);
     expect(result!.prs).toEqual([]);
-    // No open PR to act on: main's checks aren't read either.
-    expect(deps.host.branchSha).not.toHaveBeenCalled();
+    expect(deps.fixer.sweep).not.toHaveBeenCalled();
   });
 
   it("GivenAnUnownedPrsOwnerTicketInReview_WhenPassed_ThenItsPrIsNotRead", async () => {

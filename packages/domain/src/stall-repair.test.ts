@@ -34,6 +34,7 @@ describe("stall repair", () => {
   let getPr: ReturnType<typeof vi.fn<(repo: string, n: number) => Promise<unknown>>>;
   let repair: StallRepair;
   let buildsHeld: boolean;
+  let waitsOnMain: ReturnType<typeof vi.fn<(...args: unknown[]) => Promise<boolean>>>;
 
   beforeEach(async () => {
     clock = Date.parse("2026-12-22T08:00:00.000Z");
@@ -61,9 +62,11 @@ describe("stall repair", () => {
       syncs: { updateOwnedPr: updatePr } as never,
       fixer: { stalled: fileFix },
       buildsHeld: async () => buildsHeld,
+      waitsOnMain: (...args) => waitsOnMain(...args),
       now,
     });
     buildsHeld = false;
+    waitsOnMain = vi.fn(async () => false);
     await tracker.createProject({ name: "Medi", key: "MEDI", repos: ["albernhagen/medi"] });
     await tracker.updateProject("medi", { buildEnabled: true });
     vi.spyOn(console, "log").mockImplementation(() => {});
@@ -125,6 +128,23 @@ describe("stall repair", () => {
     expect(updatePr).toHaveBeenCalledTimes(1);
     expect(updatePr.mock.calls[0]![2]).toMatchObject({ number: 12 });
     expect(await actionOf(t)).toMatchObject({ kind: "started", step: "sync" });
+  });
+
+  it("GivenAPrThatWaitsForMainsFix_WhenRepaired_ThenNothingStartsAndItsTicketIsNotFlagged", async () => {
+    const t = await ticket("ready_for_review");
+    await linkPr(t, 12);
+    await stalled([found(t, 12)]);
+    waitsOnMain.mockResolvedValue(true);
+    await repair.project(await project());
+    expect(waitsOnMain).toHaveBeenCalledWith(await project(), expect.anything(), 12);
+    expect(updatePr).not.toHaveBeenCalled();
+    expect(fileFix).not.toHaveBeenCalled();
+    expect((await tracker.getTicket("medi", t.id))?.needsAttention).toBe(false);
+    // Nothing is recorded, so the next check after main's fix acts on it at once.
+    expect(await actionOf(t)).toBeNull();
+    waitsOnMain.mockResolvedValue(false);
+    await repair.project(await project());
+    expect(updatePr).toHaveBeenCalledTimes(1);
   });
 
   it("GivenNoStepFits_WhenRepaired_ThenTheTicketIsFlaggedAtOnceAndNoFixIsFiled", async () => {

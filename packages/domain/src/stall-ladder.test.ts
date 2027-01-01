@@ -48,6 +48,7 @@ describe("stall ladder", () => {
   let release: ReturnType<typeof vi.fn<() => Promise<boolean>>>;
   let ladder: StallLadder;
   let buildsHeld: boolean;
+  let onMain: boolean;
 
   beforeEach(async () => {
     clock = Date.parse("2026-12-22T08:00:00.000Z");
@@ -59,6 +60,7 @@ describe("stall ladder", () => {
     headChecks = { head: [check("ci", "failure")], tip: [check("ci", "success")] };
     contains = false;
     buildsHeld = false;
+    onMain = false;
     updateBranch = vi.fn(async () => "updated");
     fixStalled = vi.fn(async () => ({ id: "fix-1" }));
     fresh = vi.fn(async () => ({ run: { id: "build-2" }, queued: null }));
@@ -81,6 +83,7 @@ describe("stall ladder", () => {
       freshBuilds: { request: fresh as never },
       leases: { release },
       buildsHeld: async () => buildsHeld,
+      waitsOnMain: async () => onMain,
       now,
     };
     ladder = new StallLadder(deps);
@@ -129,6 +132,16 @@ describe("stall ladder", () => {
 
   const steps = async (t: Ticket) =>
     ladderOfStall((await stalls.listOpen("medi")).find((s) => s.ticketId === t.id))?.rungs ?? [];
+
+  it("GivenARedPrThatWaitsForMainsFix_WhenPassed_ThenNoStepRunsAndItIsNotRebuilt", async () => {
+    const t = await ticket();
+    await record([found(t, 7)]);
+    onMain = true;
+    expect(await run([[t.key, 7]])).toEqual([]);
+    expect(await steps(t)).toEqual([]);
+    onMain = false;
+    expect(await run([[t.key, 7]])).not.toEqual([]);
+  });
 
   it("GivenAStalledPr_WhenPassesRunHourly_ThenEachStepRunsOnceInOrderThenNothingMore", async () => {
     const t = await ticket();
