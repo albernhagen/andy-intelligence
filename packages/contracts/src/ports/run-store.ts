@@ -80,6 +80,7 @@ export const RunPatch = Run.pick({
   syncRun: true,
   prSync: true,
   updatingSince: true,
+  updatingHeadSha: true,
   queueUpdates: true,
   fixRun: true,
   prFix: true,

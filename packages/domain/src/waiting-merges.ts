@@ -1,6 +1,7 @@
 import {
   WAITING_MERGES_MAX,
   type CodeHost,
+  type Project,
   type Run,
   type RunStore,
   type Ticket,
@@ -161,7 +162,13 @@ export class WaitingMergesReader {
     const { inReview, checked } = toMergeCandidates(lists.flat());
     // One queue read per repo per call, however many of its PRs are listed.
     const queues = new Map<string, Promise<MergeQueueState | null>>();
-    const found = await Promise.all(checked.map((t) => this.waitingFor(t, queues)));
+    const byId = new Map(projects.map((p) => [p.id, p]));
+    const found = await Promise.all(
+      checked.map(async (t) => {
+        const project = byId.get(t.projectId);
+        return project ? this.waitingFor(project, t, queues) : null;
+      }),
+    );
     return {
       merges: found.filter((m): m is WaitingMerge => m !== null),
       truncated: inReview.length > WAITING_MERGES_MAX,
@@ -169,6 +176,7 @@ export class WaitingMergesReader {
   }
 
   private async waitingFor(
+    project: Project,
     ticket: Ticket,
     queues: Map<string, Promise<MergeQueueState | null>>,
   ): Promise<WaitingMerge | null> {
@@ -183,7 +191,7 @@ export class WaitingMergesReader {
     const evidence = await this.evidenceFor(ticket, url, ref, run.prFix);
     // AI-1578: the host's own answer counts too, for a conflict no update tick has recorded yet.
     const updating = !!run.updatingSince || evidence?.conflicts === true;
-    const stopped = updating ? await this.stoppedWhy(ticket, run, evidence) : null;
+    const stopped = updating ? await this.stoppedWhy(project, ticket, run, evidence) : null;
     return {
       projectId: ticket.projectId,
       ticketKey: ticket.key,
@@ -204,10 +212,11 @@ export class WaitingMergesReader {
 
   /**
    * AI-1578: why the update of a PR being updated doesn't go on, else null: its update from main
-   * stopped on this head and no task works on the ticket, it reached the daily cap, or the ticket
-   * already asks Andy (its fixes ran out, say).
+   * stopped on this head and no task works on the ticket, it reached the daily cap, the ticket
+   * already asks Andy (its fixes ran out, say), or the project starts no update.
    */
   private async stoppedWhy(
+    project: Project,
     ticket: Ticket,
     run: PrRun,
     evidence: MergeEvidence | null,
@@ -215,14 +224,34 @@ export class WaitingMergesReader {
     const sync = run.prSync;
     const head = evidence?.headSha ?? null;
     if (sync?.stoppedHeadSha && (head === null || head === sync.stoppedHeadSha)) {
-      const all = await this.runs.listForTicket(ticket.projectId, ticket.id);
-      if (!all.some((r) => isInFlight(r, this.now())))
+      if (!(await this.atWork(ticket)))
         return `The update from main stopped: ${sync.stoppedReason ?? ""}`;
     }
     if (sync?.waiting === "daily_cap") {
       return `The update from main waits: ${SYNC_WAIT_WORDS.daily_cap}`;
     }
-    return flagNote(ticket, run);
+    return flagNote(ticket, run) ?? (await this.projectHold(project, ticket, evidence));
+  }
+
+  /**
+   * AI-1578: builds off or a paused project starts no update, so a head that may still conflict
+   * waits for one unless a task already works on the ticket. Read from the project: `prSync` may
+   * not say so. A head without a conflict only waits for its checks and reviews.
+   */
+  private async projectHold(
+    project: Project,
+    ticket: Ticket,
+    evidence: MergeEvidence | null,
+  ): Promise<string | null> {
+    const why = !project.buildEnabled ? "builds_off" : project.paused ? "paused" : null;
+    if (!why || evidence?.conflicts === false || (await this.atWork(ticket))) return null;
+    return `The update from main waits: ${SYNC_WAIT_WORDS[why]}`;
+  }
+
+  /** Whether any agent task of the ticket is in flight. */
+  private async atWork(ticket: Ticket): Promise<boolean> {
+    const all = await this.runs.listForTicket(ticket.projectId, ticket.id);
+    return all.some((r) => isInFlight(r, this.now()));
   }
 
   /**

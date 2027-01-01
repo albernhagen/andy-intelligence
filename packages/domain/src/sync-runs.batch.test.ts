@@ -296,6 +296,22 @@ describe("SyncRuns with batches of merges (AI-1578)", () => {
     expect((await pr.build()).updatingSince).toBeNull();
   });
 
+  it("GivenAnUpdatesNewHeadTheGateHasntJudged_WhenATickRuns_ThenItIsStillUpdating", async () => {
+    const pr = await openPr(40, sha("a"));
+    host.conflictsWithDefault.add(sha("a"));
+    await sync.defaultBranchMoved(projectId, REPO.fullName);
+    const since = now.toISOString();
+    pass(MERGE_BATCH_QUIET_MS);
+    await sync.mergeBatchEnded(projectId);
+    expect(await pr.syncs()).toHaveLength(1);
+
+    // The task pushed and reported before `synchronize` arrived: the stored verdict is the old one.
+    host.pullRequests.get(40)!.pullRequest.headSha = sha("d");
+    await sync.next(projectId);
+
+    expect(await pr.build()).toMatchObject({ mergeVerdict: "wait", updatingSince: since });
+  });
+
   it("GivenAConflictTheHostHasntWorkedOut_WhenTheBatchIsOpen_ThenThePrIsntCalledConflicting", async () => {
     const pr = await openPr(40, sha("a"));
     host.conflictsUnknown.add(sha("a"));

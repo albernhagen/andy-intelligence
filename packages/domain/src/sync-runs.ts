@@ -450,7 +450,8 @@ export class SyncRuns {
    * AI-786: a PR that no longer conflicts drops its stale "update from main stopped" flag.
    * AI-1578: a PR that waited for Andy's merge and now conflicts is being updated (`updatingSince`).
    * The gate ends that once it is ready on its new head; here it ends only when the conflict went
-   * away with the gate's last verdict still standing (main changed back).
+   * away on the head that had it (main changed back). A newer head may not be judged yet, with the
+   * old verdict still stored, so it is left to the gate.
    */
   private async noteConflict(
     run: Run,
@@ -463,10 +464,12 @@ export class SyncRuns {
     if (clean) await this.flags.clear(ticket, pr.number);
     if (!andysMergeReasons(run)) return;
     if (conflicts && !run.updatingSince) {
-      await this.runStore.update(run.id, { updatingSince: this.now().toISOString() }, [
-        "succeeded",
-      ]);
-    } else if (clean && run.updatingSince) {
+      await this.runStore.update(
+        run.id,
+        { updatingSince: this.now().toISOString(), updatingHeadSha: pr.headSha },
+        ["succeeded"],
+      );
+    } else if (clean && run.updatingSince && run.updatingHeadSha === pr.headSha) {
       await this.runStore.update(run.id, { updatingSince: null }, ["succeeded"]);
     }
   }

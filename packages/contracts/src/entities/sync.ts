@@ -171,6 +171,11 @@ export const runSyncFields = {
    */
   updatingSince: Timestamp.nullable().optional(),
   /**
+   * AI-1578: the PR head an update tick found conflicting when it set `updatingSince`. Only on
+   * that head may a tick clear it; a newer head is the merge check's to judge.
+   */
+  updatingHeadSha: Sha.nullable().optional(),
+  /**
    * AI-852: how many times the merge queue asked for its PR to be updated from the default
    * branch (the queue entry's `syncs`); 0 until the first one.
    */

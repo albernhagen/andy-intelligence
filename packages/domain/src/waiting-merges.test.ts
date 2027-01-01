@@ -234,6 +234,39 @@ describe("waiting merges", () => {
         read: async () => evidence as MergeEvidence,
       });
 
+    beforeEach(async () => {
+      await tracker.updateProject("ai", { buildEnabled: true });
+    });
+
+    it.each([
+      [{ paused: true }, "auto-build is paused"],
+      [{ buildEnabled: false }, "builds are off, so no update-from-main tasks"],
+    ])("GivenAProjectWith%o_WhenRead_ThenTheRowSaysWhyNoUpdateStarts", async (patch, words) => {
+      const t = await inReview("Held", ["kept_path"], { updatingSince: since });
+      await tracker.updateProject("ai", patch);
+      const why = `The update from main waits: ${words}`;
+      expect(await states()).toEqual([["Held", "updating", why]]);
+      expect(await states(seeing({ headSha: head, conflicts: true }))).toEqual([
+        ["Held", "updating", why],
+      ]);
+      // No conflict on the head: it only waits for its checks.
+      expect(await states(seeing({ headSha: head, conflicts: false }))).toEqual([
+        ["Held", "updating", undefined],
+      ]);
+      // A task already at work finishes all the same.
+      await runs.create({
+        projectId: "ai",
+        ticketId: t.id,
+        step: "sync",
+        route: { harness: "claude-code", provider: "claude-sub", model: "opus" },
+        tier: null,
+        deadline: null,
+        prompt: null,
+        maxTurns: null,
+      });
+      expect(await states()).toEqual([["Held", "updating", undefined]]);
+    });
+
     it("GivenAConflictTheGateJudged_WhenRead_ThenItIsUpdatingWithOnlyAndysReasons", async () => {
       await inReview(
         "Conflicts",
