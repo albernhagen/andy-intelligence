@@ -19,7 +19,6 @@ import { RunReviewNow } from "@/components/inbox/ReviewAlerts";
 import { PageHeader } from "@/components/PageHeader";
 import { ViewTabs } from "@/components/ViewTabs";
 import { WhatChangedPanel } from "@/components/WhatChangedPanel";
-import { OpenSparkline, ReviewTrendPanel, openTotal } from "@/components/ReviewTrends";
 import { ListSkeleton } from "@/components/PageSkeleton";
 import { RejectControls } from "@/components/RejectControls";
 import { QueryError } from "@/components/Status";
@@ -37,9 +36,8 @@ import { showsError, useLivePoll } from "@/lib/live";
  * type's latest run from the system review record (ADR-0218). Per project, one card per type
  * (verdict, age with a stale badge, open findings by severity, its source, how a review starts)
  * with its findings, each turned into a ticket or dismissed with a reason. Across projects, a grid
- * of projects × types linking to each card. Trends (AI-592, `ReviewTrends.tsx`): charts per type on
- * the card, a sparkline per grid cell. Review text is agent or repo output: rendered through
- * the shared safe markdown renderer. Milestone-end
+ * of projects × types linking to each card. Review text is agent or repo output: rendered
+ * through the shared safe markdown renderer. Milestone-end
  * reviews stored before AI-770 (ADR-0271) list under "Earlier milestone-end reviews", folded,
  * still decidable; the weekly reviews now cover a finished milestone.
  */
@@ -74,6 +72,8 @@ const SEVERITY: Record<ReviewFindingSeverity, "default" | "attention" | "danger"
 const SEVERITIES: ReviewFindingSeverity[] = ["critical", "high", "medium", "low"];
 
 const typeAnchor = (type: SystemReviewType) => `review-${type}`;
+
+const openTotal = (c: SeverityCounts) => c.critical + c.high + c.medium + c.low;
 
 export function ReviewsPage() {
   const { projectId }: { projectId?: string } = useParams({ strict: false });
@@ -170,8 +170,7 @@ function TypeCard({ projectId, state }: { projectId: string; state: SystemReview
       </div>
       {!latest ? (
         <p className="text-sm">
-          No recurring review yet. <span className="text-muted-foreground">{state.note}</span>{" "}
-          <span className="text-xs text-muted-foreground">Trends start after the second run.</span>
+          No recurring review yet. <span className="text-muted-foreground">{state.note}</span>
         </p>
       ) : (
         <>
@@ -182,7 +181,6 @@ function TypeCard({ projectId, state }: { projectId: string; state: SystemReview
           )}
           <Markdown className="text-sm text-muted-foreground">{latest.summary}</Markdown>
           <p className="text-xs text-muted-foreground">{state.note}</p>
-          <ReviewTrendPanel title={TYPE_TITLE[state.type]} trend={state.trend} />
           {latest.findings.length === 0 ? (
             <p className="text-sm">No findings.</p>
           ) : (
@@ -550,7 +548,6 @@ function GridRow({ project }: { project: ProjectSystemReviews }) {
                 {openTotal(t.openCounts) > 0 && (
                   <span className="text-xs tabular-nums">{openTotal(t.openCounts)} open</span>
                 )}
-                {t.trend && <OpenSparkline trend={t.trend} />}
               </>
             ) : (
               <span className="text-xs text-muted-foreground">No recurring review yet</span>
@@ -571,15 +568,7 @@ function cellText(t: SystemReviewTypeState): string {
     t.stale ? "stale" : null,
     t.skipped ? `skipped, week of ${t.skipped.week}` : null,
     open > 0 ? `${open} open` : null,
-    trendText(t),
   ]
     .filter(Boolean)
     .join(", ");
-}
-
-/** The sparkline in words, for the cell's label (AI-592): first and last week with a run. */
-function trendText(t: SystemReviewTypeState): string | null {
-  const open = t.trend?.weeks.flatMap((w) => (w.open ? [openTotal(w.open)] : [])) ?? [];
-  if (open.length === 0) return null;
-  return `open findings ${open[0]} to ${open[open.length - 1]} over 12 weeks`;
 }

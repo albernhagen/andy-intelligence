@@ -377,8 +377,7 @@ async function seedSystemReviews() {
     sourceVersion: minutesAgo(60 * 24 * 20),
     recordedAt: minutesAgo(60 * 24 * 20),
   };
-  // AI-592: the review before, 10 days ago: the same high risk plus a medium one since fixed,
-  // so security has a trend; architecture's one run says trends start after the second.
+  // The review before, 10 days ago: the same high risk plus a medium one since fixed.
   const securityBefore: SystemReviewRun = {
     ...security,
     id: "security-ops-infra-11",
