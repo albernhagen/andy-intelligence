@@ -23,7 +23,7 @@ Every PR linked to a ticket, in this repo and every managed repo, gets one summa
 
 **Eval row:** one read of the recent task eval runs per card write, for PRs of the platform repo only (`PrCardDeps.evals`); the newest run whose PR number matches. A run that finishes after the card was written shows on the next write (open, reopen, ready, merge); no event is added for it. A failed read leaves the row out. See [task evals](task-evals.md).
 
-**Public:** on a public repo (every managed repo is, runbook `managed-project.md`) anyone can read the card.
+**Public:** on a public repo (every managed repo is, runbook `managed-project.md`) anyone can read the card. Text shaped like a known key or token (in a title, criterion or reason) shows as `[redacted]` (AI-1555); the ticket keeps it.
 
 **Not shown:** PRs from forks, PRs with no ticket key in the branch or first line, descriptions of 60,000 characters or more.
 
