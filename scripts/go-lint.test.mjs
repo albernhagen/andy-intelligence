@@ -208,6 +208,17 @@ describe("main", () => {
     expect(calls.some((c) => c.line.startsWith("go install"))).toBe(false);
   });
 
+  it("GivenGoReadsOnlyTheLocalModuleCache_WhenNoBinary_ThenWarnsAndPasses", () => {
+    // AI-1558: the agent sandbox's setting for a project with pinned Go tools.
+    const GOPROXY = "file:///tmp/go-mod/cache/download,off";
+    const { code, logs, calls } = setup({
+      answers: { "go env GOVERSION": ok("go1.24.1"), "go env GOPROXY": ok(`${GOPROXY}\n`) },
+    });
+    expect(code).toBe(0);
+    expect(logs[0]).toContain(`offline here (GOPROXY=${GOPROXY})`);
+    expect(calls.some((c) => c.line.startsWith("go install"))).toBe(false);
+  });
+
   it("GivenOfflineGoMissingTheRepoToolchain_WhenRun_ThenWarnsAndPasses", () => {
     const { code, logs } = setup({ env: { GOPROXY: "off" } });
     expect(code).toBe(0);
