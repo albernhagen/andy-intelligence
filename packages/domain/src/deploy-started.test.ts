@@ -129,7 +129,7 @@ describe("a merge that started no deploy (AI-1516)", () => {
     return t;
   }
   const reload = async (t: Ticket) => (await tracker.getTicket(project.id, t.id))!;
-  /** Records a finished deploy of `gitSha`, started `ms` after the merge. */
+  /** Records a finished deploy of `gitSha`, started `ms` after the merge was linked. */
   async function deployed(gitSha: string, status: "succeeded" | "failed", ms: number) {
     const at = new Date(Date.parse("2026-12-31T12:00:00.000Z") + ms).toISOString();
     await deployments.recordRun({
@@ -256,6 +256,14 @@ describe("a merge that started no deploy (AI-1516)", () => {
       expect(await reload(t)).toMatchObject({ stage: "verifying", needsAttention: false });
     },
   );
+
+  it("GivenTheMergeWasLinkedHoursLate_WhenADeployBeforeThatContainsIt_ThenItStays", async () => {
+    const t = await mergedTicket();
+    await deployed(sha("9"), "succeeded", -2 * 60 * 60 * 1000);
+    contains.set(sha("9"), [sha("1")]);
+    expect(await deliver(DEPLOY_START_MS)).toEqual(["deploying"]);
+    expect((await reload(t)).stage).toBe("verifying");
+  });
 
   it("GivenARecordedDeployWithoutTheCommit_WhenChecked_ThenDone", async () => {
     const t = await mergedTicket();
