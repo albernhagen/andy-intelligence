@@ -221,7 +221,7 @@ export function useRestoreTolerance(path: TicketPath) {
   );
 }
 
-/** A `sync_cap` flag's button (AI-658): one more update from main on the PR, past the daily cap. */
+/** A `sync_cap` or `sync_stopped` flag's button (AI-658, AI-1529): one more update from main on the PR. */
 export function useUpdateStart(path: TicketPath) {
   const api = useApi();
   return useWrite(async () =>

@@ -13,12 +13,8 @@ import {
   type Run,
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  CiFixRuns,
-  FIX_SWEEP_INTERVAL_MS,
-  MAX_FIX_SWEEP_PRS,
-  failedRequiredChecks,
-} from "./ci-fix-runs";
+import { CiFixRuns, FIX_SWEEP_INTERVAL_MS, MAX_FIX_SWEEP_PRS } from "./ci-fix-runs";
+import { failedRequiredChecks } from "./failed-required-checks";
 import { fixPrompt } from "./fix-prompt";
 import { mayFix } from "./fix-may-start";
 import { mayAnswer, openFindingTitles, reviewHasFindings } from "./review-comments";

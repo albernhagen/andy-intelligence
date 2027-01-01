@@ -7,6 +7,7 @@ import {
   BLOCKED_READ_TRIES,
   blockedRead,
   execute,
+  failedTestFiles,
   fullPlan,
   kindOf,
   parseNameStatus,
@@ -404,5 +405,19 @@ describe("blockedRead (AI-1418)", () => {
       tries += 1;
     });
     expect(tries).toBe(BLOCKED_READ_TRIES);
+  });
+});
+
+describe("failedTestFiles (AI-1529)", () => {
+  it.each([
+    [" FAIL  |@andy/domain| src/a.test.ts > works", ["src/a.test.ts"]],
+    ["\u001b[31m❯\u001b[39m |web| ./src/b.spec.tsx (3 tests | 1 failed)", ["src/b.spec.tsx"]],
+    ["packages/api test:  FAIL  src/c.test.ts > works", ["src/c.test.ts"]],
+    ["--- FAIL: TestPlan\n    plan_test.go:12: got 1", ["plan_test.go"]],
+    ["FAILED tests/test_api.py::test_x - OSError", ["tests/test_api.py"]],
+    ["infra/main.tftest.hcl... fail", ["infra/main.tftest.hcl"]],
+    [" ✓ |web| src/ok.test.ts (3 tests)\nFAIL pnpm run test\nsee src/d.test.ts", []],
+  ])("GivenOutput_%j_WhenRead_ThenItsFailedFiles", (output, files) => {
+    expect(failedTestFiles(output)).toEqual(files);
   });
 });

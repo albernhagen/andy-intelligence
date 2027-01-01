@@ -6,7 +6,7 @@ import {
   type RunApproval,
   type WorkflowRun,
 } from "@andy/contracts";
-import { failedRequiredChecks } from "./ci-fix-runs";
+import { failedRequiredChecks } from "./failed-required-checks";
 import { decideRunGate, judgeRunGate, runGateProtected, type RunGateFacts } from "./run-gate";
 import { checksState } from "./unowned-pr-checks";
 
