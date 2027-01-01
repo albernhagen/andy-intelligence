@@ -8,7 +8,7 @@ The rules come from one file, `platform/baseline/github/ruleset-main.json`, and 
 
 - The files that decide a pass are on the paths only you merge (AI-1564: add the review files to them; ADR-0784 lists the files).
 - A failed review from `main` starts a fix task (AI-1531: let the fix loop act on those reviews). Without it you handle each one by hand.
-- The open security findings on PR #1399 are fixed: an exemption read from a newer state of the PR than the commit it is posted on, and a draft's pass that GitHub accepts until the ready delivery is handled.
+- AI-1581 (close the security gaps in reviews from `main`) is done: it covers every medium and low finding of PR #1399's security review, such as a draft's pass that GitHub still accepts just after "Ready for review", and code the reviewers can't see.
 - Every repo that follows the file is public and has `.github/workflows/review-dispatch.yml` on `main`. In any other, both checks fail on every PR.
 - The App posted a check in that repo in the last week (`task-evals` or a `-main` review): GitHub accepts an app as a source only then.
 
