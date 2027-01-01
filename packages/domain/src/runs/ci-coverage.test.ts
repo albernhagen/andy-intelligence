@@ -19,6 +19,9 @@ describe("AI-1557: normalCommands", () => {
     ["echo start; make lint || exit 1", ["make lint"]],
     ["make lint staticcheck", ["make lint", "make staticcheck"]],
     ["# only a comment", []],
+    ["$(go env GOPATH)/bin/staticcheck ./...", ["staticcheck"]],
+    ['"$(go env GOPATH)"/bin/golangci-lint run', ["golangci-lint"]],
+    ["./bin/staticcheck ./...", ["staticcheck"]],
   ])("GivenText_WhenNormalised_ThenTheSameCheckReadsTheSame: %s", (text, commands) => {
     expect(normalCommands(text)).toEqual(commands);
   });
@@ -203,6 +206,98 @@ describe("AI-1557: what CI runs on a pull request", () => {
     expect(await ask("make staticcheck")).toEqual(["unknown"]);
     workflow("ci.yml", steps({ run: 'args=(-v)\n"${args[@]}"\ngo build ./...' }));
     expect(await ask("make staticcheck")).toEqual(["never"]);
+  });
+
+  it.each([
+    "$(go env GOPATH)/bin/staticcheck ./...",
+    '"$(go env GOPATH)"/bin/staticcheck ./...',
+    "`go env GOPATH`/bin/staticcheck ./...",
+    '$(dirname "$(command -v go)")/staticcheck ./...',
+    '$(echo ")" | tr -d x)/bin/staticcheck ./...',
+    'out=$(staticcheck ./...)\necho "$out"',
+    'test -z "$(staticcheck ./...)"',
+  ])("GivenACommandSubstitution_WhenAsked_ThenTheToolCountsAsRun: %s", async (run) => {
+    workflow("ci.yml", steps({ run: `go mod download\n${run}` }));
+    expect(await ask("staticcheck ./...")).toEqual(["runs"]);
+    expect(await ask("make vet")).toEqual(["never"]);
+  });
+
+  it("GivenASubstitutionInAMakefileRecipe_WhenAsked_ThenTheToolCountsAsRun", async () => {
+    workflow("ci.yml", steps({ run: "make ci" }));
+    for (const bin of ["$(shell go env GOPATH)/bin", "$$(go env GOPATH)/bin", "$(GOBIN)"]) {
+      host.files.set("Makefile", `ci:\n\t@${bin}/staticcheck ./...\nvet:\n`);
+      expect(await ask("staticcheck ./...")).toEqual(["runs"]);
+      expect(await ask("make vet")).toEqual(["never"]);
+    }
+  });
+
+  it("GivenATargetWhoseRecipeUsesASubstitution_WhenCiRunsTheTool_ThenTheTargetCountsAsRun", async () => {
+    workflow("ci.yml", steps({ run: "staticcheck ./...\ngo test ./..." }));
+    host.files.set(
+      "Makefile",
+      "staticcheck:\n\t$(shell go env GOPATH)/bin/staticcheck ./...\ntest:\n\t$(GO) test ./...\n",
+    );
+    expect(await ask("make staticcheck")).toEqual(["runs"]);
+    expect(await ask("make test")).toEqual(["unknown"]);
+  });
+
+  it("GivenASubstitutionThatNeverCloses_WhenAsked_ThenTheAnswerIsUnknown", async () => {
+    workflow("ci.yml", steps({ run: "go mod download\n$(go env 'GOPATH)/bin/staticcheck ./..." }));
+    expect(await ask("make vet")).toEqual(["unknown"]);
+  });
+
+  it("GivenAMakeVariableThatStandsForTheTool_WhenAsked_ThenTheAnswerIsUnknown", async () => {
+    workflow("ci.yml", steps({ run: "make ci" }));
+    host.files.set(
+      "Makefile",
+      "ci:\n\t$(LINT) run --timeout 5m\n\t$(GO) run honnef.co/go/tools/cmd/staticcheck@v1 ./...\n",
+    );
+    expect(await ask("golangci-lint run ./...")).toEqual(["unknown"]);
+    expect(await ask("staticcheck ./...")).toEqual(["runs"]);
+  });
+
+  it.each([
+    ["golangci-lint run --timeout 5m", "golangci-lint run ./..."],
+    ["go test -coverprofile coverage.out ./...", "go test ./..."],
+    ["go test -timeout 5m ./...", "go test ./..."],
+    ["go test -tags=integration -timeout 5m ./...", "go test -tags integration ./..."],
+    ["go test -tags=${{ matrix.tags }} ./...", "go test -tags integration ./..."],
+    ["eslint . --max-warnings 0", "npx eslint ."],
+    ["docker run --rm tools make staticcheck", "make staticcheck"],
+    ["git ls-files '*.sh' | xargs shellcheck", "shellcheck ./a.sh"],
+  ])("GivenMoreAroundTheCheckInCi_WhenAsked_ThenItIsNeverCalledUnrun: %s", async (run, check) => {
+    workflow("ci.yml", steps({ run }));
+    expect(await ask(check)).toEqual(["unknown"]);
+    expect(await ask(check, "emulator")).toEqual(["unknown"]);
+    expect(await ask("make vet")).toEqual(["never"]);
+  });
+
+  it("GivenMakeWithFlagsBeforeItsTarget_WhenAsked_ThenTheTargetIsFollowed", async () => {
+    workflow("ci.yml", steps({ run: "make -j 4 ci" }));
+    host.files.set("Makefile", "ci: staticcheck\nstaticcheck:\nvet:\n");
+    expect(await ask("make staticcheck")).toEqual(["runs"]);
+    expect(await ask("make vet")).toEqual(["never"]);
+  });
+
+  it.each(["${{ matrix.command }}", "${{ matrix.command }} --verbose", "$CHECK_COMMAND"])(
+    "GivenAVariableCommandAfterAnInstallLine_WhenAsked_ThenTheAnswerIsUnknown: %s",
+    async (line) => {
+      workflow("ci.yml", steps({ run: `pnpm install\n${line}` }));
+      expect(await ask("make staticcheck")).toEqual(["unknown"]);
+      expect(await ask("Open the board", "browser")).toEqual(["unknown"]);
+    },
+  );
+
+  it.each([
+    ['cmd=("$CHECK")\n"${cmd[@]}"', "unknown"],
+    ['cmd=(make)\ncmd+=(staticcheck)\n"${cmd[@]}"', "unknown"],
+    ['mapfile -t cmd < list\n"${cmd[@]}"', "unknown"],
+    ['cmd=(\n  make\n  staticcheck\n)\n"${cmd[@]}"', "runs"],
+    ['cmd=(make lint)\ncmd+=(-k)\n"${cmd[@]}"', "never"],
+    ['files=(":(glob)**/$f")\nout="$1"\ngo vet "${files[@]}"', "never"],
+  ])("GivenAShellArray_WhenAsked_ThenItCountsAsWhatFillsIt: %s", async (run, answer) => {
+    workflow("ci.yml", steps({ run }));
+    expect(await ask("make staticcheck")).toEqual([answer]);
   });
 
   it("GivenAFilteredOrSingleFileForm_WhenCiRunsTheWholeCheck_ThenItCountsAsRun", async () => {

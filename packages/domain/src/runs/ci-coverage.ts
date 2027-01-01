@@ -2,13 +2,15 @@ import { UNRUN_CHECK_LIMITS, type CodeHost, type UnrunCheck } from "@andy/contra
 import type { ParseYaml } from "../gate-workflow";
 import { MANAGERS, isCheckName, type MergedNames } from "./check-names";
 import { log } from "./shared";
+import { readSubstitutions } from "./substitutions";
 
 /**
  * Whether a project's CI runs a check its build couldn't (AI-1557, ADR-0785). Read from the
  * workflows on the PR's branch that start on a pull request: their `run:` lines, the local actions
  * and workflows they use, job services, the platform's shared check action, and the
- * `package.json` scripts and `Makefile` targets those commands call. A variable in a CI command
- * reads as "could be the check", so the answer is `unknown`, never `never`.
+ * `package.json` scripts and `Makefile` targets those commands call. `never` files a ticket, so it
+ * is said only when no CI command could be the check: a variable or a command substitution that
+ * could stand for it, or the check's words with more around them, make the answer `unknown`.
  *
  * It compares commands, it never runs one, and job conditions and path filters are not evaluated.
  * All of it is text a PR's author can write: it only decides whether a ticket is filed.
@@ -31,7 +33,7 @@ export interface CheckAnswer {
 
 /** Files read per answer (ADR-0191); past it the rest of CI counts as unread. */
 const MAX_FILES = 80;
-/** Commands followed into scripts and targets. */
+/** Commands followed into scripts and targets; past it the rest counts as unread too. */
 const MAX_COMMANDS = 1000;
 const WORKFLOWS = ".github/workflows";
 const KIND_NAMES = {
@@ -60,11 +62,16 @@ const SHARED_CHECK: Record<string, string[]> = {
   terraform: ["terraform fmt -check -recursive", "terraform validate", "terraform test"],
 };
 /** Words before a command that don't change what it checks. */
-const PREFIX = /^([A-Za-z_]\w*=.*|sudo|time|env|exec|then|do|if|!|run|re-?run)$/i;
+const PREFIX = /^([A-Za-z_]\w*=.*|sudo|time|env|exec|shell|then|do|if|!|run|re-?run)$/i;
 /** Shell words that check nothing. */
 const NOT_A_CHECK = new Set(["cd", "echo", "export", "set", "true", "exit", "mkdir", "sleep"]);
-/** A shell, Make or workflow variable: what it stands for isn't known, so it reads as `$`. */
-const VARIABLE = /\$+(\{\{.*?\}\}|\{[^}]*\}|\([A-Za-z_]\w*\)|[A-Za-z_]\w*|[@<^*?#0-9])/g;
+/** A workflow expression. The lengths here and below only keep a hostile file from being slow. */
+const EXPRESSION = /\$\{\{.{0,2000}?\}\}/g;
+/** A shell or Make variable: what it stands for isn't known, so it reads as `$`. */
+const VARIABLE = /\$+(\{[^}]{0,500}\}|[A-Za-z_]\w*|[@<^*?#0-9])/g;
+/** A shell array being filled, `args=(…)`, and a whole one being used, `"${args[@]}"`. */
+const ARRAY_FILL = /\b([A-Za-z_]\w*)(\+?)=\(((?:"[^"]{0,500}"|'[^']{0,500}'|[^)"']){0,2000})\)/g;
+const ARRAY_USE = /\$\{([A-Za-z_]\w*)\[[@*]\]\}/g;
 /** A package manager's pick of one workspace: the check without it is the wider one. */
 const ONE_WORKSPACE = /\s(--filter|--workspace|-F)(=|\s+)\S+/g;
 /** Arguments that pick files or output, not what is checked. */
@@ -84,18 +91,29 @@ function essential(words: string[]): string[] {
   });
 }
 
-/** The program a runner starts: `npx <tool>`, `pnpm exec <tool>`, `go run <path>/<tool>`. */
+/**
+ * The program a runner starts: `npx <tool>`, `pnpm exec <tool>`, `go run <path>/<tool>`. A runner
+ * that is a variable (`$(GO) run <path>/<tool>`) is read the same way.
+ */
 function unwrapped(words: string[]): string[] {
   const [first = "", second = "", third = ""] = words;
   if (first === "npx") return words.slice(second.startsWith("-") ? 2 : 1);
-  if (MANAGERS.has(first) && second === "exec") return words.slice(2);
-  if (first !== "go" || second !== "run" || third === "") return words;
+  const hidden = first.endsWith("$");
+  if ((MANAGERS.has(first) || hidden) && second === "exec") return words.slice(2);
+  const runsGo = first === "go" || (hidden && third.includes("/"));
+  if (!runsGo || second !== "run" || third === "") return words;
   return [third.replace(/@.*$/, "").replace(/^.*\//, ""), ...words.slice(3)];
 }
+
+/** A program without the folder it was put in: `$RUNNER_TEMP/actionlint`, `./bin/staticcheck`. */
+const withoutFolder = (program: string) =>
+  program.includes("$") || /\bbin\//.test(program) ? program.replace(/^.*\/(?=.)/, "") : program;
 
 /** One command in a form two ways of writing it share; several for a `make` with many targets. */
 function normal(text: string): string[] {
   const words = text
+    // `"$GOBIN"/staticcheck` and `out="$1"` are one word each.
+    .replace(/(["'])([^"'\s]*)\1/g, "$2")
     .replace(/["'`()]/g, " ")
     .replace(/\s\d?[<>].*$/, "")
     .replace(/(\s-tags) +(?=\S)/, "$1=")
@@ -103,12 +121,12 @@ function normal(text: string): string[] {
     .filter(Boolean);
   const start = words.findIndex((w) => !PREFIX.test(w));
   const [program, second, ...rest] = essential(unwrapped(start < 0 ? [] : words.slice(start)));
-  // `$RUNNER_TEMP/actionlint` is `actionlint`, wherever it was put.
-  const first = program?.replace(/^.*\$.*\/(?=.)/, "");
-  if (first === undefined || NOT_A_CHECK.has(first)) return [];
+  if (program === undefined) return [];
+  const first = withoutFolder(program);
+  if (NOT_A_CHECK.has(first)) return [];
   if (second === undefined) return [first];
   // `pnpm run lint` is `pnpm lint`.
-  if (second === "run" && DROPS_RUN.has(first)) {
+  if (second === "run" && (DROPS_RUN.has(first) || first.includes("$"))) {
     return [[first, ...rest].join(" ")];
   }
   const targets = [second, ...rest];
@@ -118,34 +136,53 @@ function normal(text: string): string[] {
   return [[first, ...targets].join(" ")];
 }
 
-/** The commands in a script, in order, each in its shared form. */
-export function normalCommands(script: string): string[] {
+/**
+ * A script with its arrays read: words that fill one are a command on a line of their own, as the
+ * array may be run (`cmd=(make lint)`, `"${cmd[@]}"`). One filled with such words only is then
+ * nothing unknown, so its use reads as no word at the start of a command; any other stays a `$`.
+ */
+function withArrays(text: string): string {
+  const known = new Map<string, boolean>();
+  const filled = text.replace(ARRAY_FILL, (_, name: string, adds: string, words: string) => {
+    const first = words.replace(/^[\s"']+/, "").charAt(0);
+    // A word added later (`cmd+=(lint)`) belongs to a command read without it.
+    const isKnown = first !== "$" && (adds === "" || first === "-");
+    known.set(name, isKnown && known.get(name) !== false);
+    return first === "$" || first === "-" ? "" : `\n${words.replace(/\s+/g, " ")}\n`;
+  });
+  return filled.replace(ARRAY_USE, (_, name: string, at: number) => {
+    const starts = /(^|[\n;&|])[ \t"]*$/.test(filled.slice(Math.max(0, at - 50), at));
+    return starts && known.get(name) ? "" : "$";
+  });
+}
+
+/** The commands in `script`, each in its shared form; `$` where a word isn't known. */
+function parsed(script: string, withInner: boolean): string[] {
+  const code = script
+    .split("\n")
+    .filter((line) => !line.trim().startsWith("#"))
+    .join("\n")
+    .replace(/\\\r?\n/g, " ")
+    // Before the split: an expression may hold `||`, brackets or spaces.
+    .replace(EXPRESSION, "$$")
+    .replace(/\$[({]MAKE[)}]/g, "make");
+  const { text, inner } = readSubstitutions(code);
   return (
-    script
-      .replace(/\\\r?\n/g, " ")
-      // Before the split: an expression may hold `||` or spaces.
-      .replace(/\$[({]MAKE[)}]/g, "make")
+    withArrays(withInner ? [text, ...inner].join("\n") : text)
       .replace(VARIABLE, "$$")
       .split("\n")
-      .filter((line) => !line.trim().startsWith("#"))
       .flatMap((line) => line.split(/&&|\|\||;/))
-      // What a pipe feeds (tail, grep) only shows the output.
-      .flatMap((command) => normal(command.replace(/\|.*$/, "")))
+      // What a pipe feeds (tail, grep) only shows the output, unless `xargs` starts a command.
+      .flatMap((command) => normal(command.replace(/\|(?!\s*xargs\s).*$/, "")))
   );
 }
 
-/** True when no word says what the command runs: `"${args[@]}"`, `$file.md`. */
-const onlyVariables = (command: string) =>
-  command.split(" ").every((w) => w.includes("$") || w.startsWith("-"));
+/** The commands a check or a script names, in order. Backticks are a build's code marks here. */
+export const normalCommands = (script: string): string[] =>
+  parsed(script.replace(/`/g, " "), false);
 
-/**
- * A step's commands. A command of variables only stands for a check when it is the whole step
- * (`run: ${{ matrix.command }}`); inside a longer script it is the script's own plumbing.
- */
-function stepCommands(script: string): string[] {
-  const all = normalCommands(script);
-  return all.length > 1 ? all.filter((c) => !onlyVariables(c)) : all;
-}
+/** The commands CI runs for a script: also those in its substitutions, `test -z "$(gofmt -l .)"`. */
+const ciCommands = (script: string): string[] => parsed(script, true);
 
 /** CI's command covers the check's: every word of it, and nothing more than flags on top. */
 function covers(ci: string, check: string): boolean {
@@ -158,13 +195,20 @@ function covers(ci: string, check: string): boolean {
   );
 }
 
-/** A variable stands where a word of the CI command says what it checks: it could be `check`. */
+/**
+ * CI's command could be the check, so "never" can't be said. Either it holds every word of the
+ * check with more around them (a flag's value, `golangci-lint run --timeout 5m`), or a variable
+ * stands in it and the words that are known fit.
+ */
 function mayCover(ci: string, check: string): boolean {
-  const words = ci.split(" ").filter((w) => !w.startsWith("-"));
-  if (!words.some((w) => w.includes("$"))) return false;
+  const has = ci.split(" ");
   const wants = check.split(" ");
-  const known = words.filter((w) => !w.includes("$"));
-  const [first = ""] = words;
+  if (wants.every((w) => has.includes(w))) return true;
+  if (!ci.includes("$")) return false;
+  const [first = ""] = has;
+  // A word straight after a flag may be that flag's value, which says nothing of the check.
+  const isValue = (i: number) => /^-[^=]*$/.test(has[i - 1] ?? "");
+  const known = has.filter((w, i) => !w.includes("$") && !w.startsWith("-") && !isValue(i));
   const program = first === wants[0] || first.includes("$");
   return program && known.every((w) => wants.includes(w));
 }
@@ -179,30 +223,28 @@ function startsOnPullRequest(on: unknown): boolean {
   return events.includes("pull_request") || events.includes("pull_request_target");
 }
 
-/** The commands a Makefile's targets run, by target: what it depends on, then its own lines. */
+/** What a Makefile's targets run, by target: what it depends on, then its own lines. */
 function makeTargets(text: string): Map<string, string[]> {
   const targets = new Map<string, string[]>();
   let open: string[] = [];
   for (const line of text.replace(/\\\r?\n/g, " ").split("\n")) {
     if (line.startsWith("\t")) {
-      open.push(...normalCommands(line.replace(/^\t\s*[@-]*/, "")));
+      open.push(line.replace(/^\t\s*[@-]*/, ""));
       continue;
     }
     const at = line.indexOf(":");
     if (at <= 0 || line[at + 1] === "=" || /^[\s#]/.test(line)) continue;
     const needs = line.slice(at + 1).replace(/#.*$/, "");
-    open = normalCommands(needs.trim() ? `make ${needs}` : "");
+    open = needs.trim() ? [`make ${needs}`] : [];
     for (const name of line.slice(0, at).trim().split(/\s+/)) targets.set(name, open);
   }
   return targets;
 }
 
-/** The scripts of a `package.json`'s text, by name, in their shared form. */
+/** The scripts of a `package.json`'s text, by name. */
 function packageScripts(text: string | null): Map<string, string[]> {
   const scripts = mapOf(mapOf(text === null ? null : JSON.parse(text)).scripts);
-  return new Map(
-    Object.entries(scripts).map(([k, v]) => [k, typeof v === "string" ? normalCommands(v) : []]),
-  );
+  return new Map(Object.entries(scripts).map(([k, v]) => [k, typeof v === "string" ? [v] : []]));
 }
 
 type Host = Pick<CodeHost, "getRepo" | "listFiles" | "readFile">;
@@ -237,8 +279,11 @@ class CiRead {
       await this.readMerged();
       // A Set walk also visits what is added on the way.
       for (const command of this.commands) {
-        if (this.commands.size > MAX_COMMANDS) break;
-        for (const inner of this.inside(command)) this.commands.add(inner);
+        if (this.commands.size > MAX_COMMANDS) {
+          this.complete = false;
+          break;
+        }
+        for (const inner of this.inside(command, ciCommands)) this.commands.add(inner);
       }
     } catch (err) {
       this.complete = false;
@@ -253,9 +298,10 @@ class CiRead {
     return direct(command) || (inner.length > 0 && inner.every(direct));
   }
 
-  /** Whether a variable in one of CI's commands could stand for `command`. */
+  /** Whether one of CI's commands could be `command`, so that "never" can't be said. */
   mayRun(command: string): boolean {
-    return this.runs(command, (ci, c) => covers(ci, c) || mayCover(ci, c));
+    // Both ways round: the script the check names may hold the variable (`$(GO) test ./...`).
+    return this.runs(command, (ci, c) => mayCover(ci, c) || (c.includes("$") && mayCover(c, ci)));
   }
 
   private async build(ref: string) {
@@ -274,14 +320,18 @@ class CiRead {
     this.merged = { scripts: new Set(scripts.keys()), targets: new Set(targets.keys()) };
   }
 
-  /** The commands of the package script or make target `command` runs. */
-  private inside(command: string): string[] {
-    const [tool = "", name = ""] = command.split(" ");
-    if (name.includes("$")) return [];
-    if (tool === "make") return this.targets.get(name) ?? [];
-    if (!MANAGERS.has(tool)) return [];
+  /** The commands of the package script or make targets `command` runs, as `read` reads them. */
+  private inside(command: string, read = normalCommands): string[] {
+    const [tool = "", ...words] = command.split(" ");
+    const [name = ""] = words;
+    const linesOf = (lines: string[] = []) => lines.flatMap((line) => read(line));
+    // Every word, as a target may follow flags: `make -j 4 ci`.
+    if (tool === "make") return words.flatMap((w) => linesOf(this.targets.get(w)));
+    if (!MANAGERS.has(tool) || name.includes("$")) return [];
     // Not a script: a tool the package manager starts (`pnpm prettier --check .`).
-    return this.scripts.get(name) ?? normalCommands(command.slice(tool.length));
+    return this.scripts.has(name)
+      ? linesOf(this.scripts.get(name))
+      : normalCommands(command.slice(tool.length));
   }
 
   /** A YAML file as data, once per `as`; null when read before or unreadable (not complete then). */
@@ -323,7 +373,7 @@ class CiRead {
   private async steps(steps: unknown): Promise<void> {
     for (const step of listOf(steps).map(mapOf)) {
       if (typeof step.run === "string") {
-        for (const c of stepCommands(step.run)) this.commands.add(c);
+        for (const c of ciCommands(step.run)) this.commands.add(c);
       }
       if (typeof step.uses === "string") await this.action(step.uses, mapOf(step.with).part);
     }
@@ -345,7 +395,7 @@ class CiRead {
 }
 
 /** A runner whose target or script is a variable: it could run any kind of check. */
-const HIDDEN_RUN = /^(\$$|(make|npm|pnpm|yarn|bun) .*\$)/;
+const HIDDEN_RUN = /^(\$( -|$)|(make|npm|pnpm|yarn|bun) .*\$)/;
 
 function commandAnswers(ci: CiRead, check: UnrunCheck): CheckAnswer[] {
   const asked = normalCommands(check.command);
@@ -366,7 +416,10 @@ function answersOf(ci: CiRead, check: UnrunCheck): CheckAnswer[] {
   const seen = [...ci.commands];
   const shown = sign !== null && seen.some((c) => sign.test(c));
   const runs = shown || (commands.length > 0 && commands.every((c) => ci.runs(c)));
-  const unsure = !ci.complete || (sign !== null && seen.some((c) => HIDDEN_RUN.test(c)));
+  const unsure =
+    !ci.complete ||
+    (sign !== null && seen.some((c) => HIDDEN_RUN.test(c))) ||
+    (commands.length > 0 && commands.every((c) => ci.mayRun(c)));
   return [{ name: KIND_NAMES[check.kind], answer: runs ? "runs" : unsure ? "unknown" : "never" }];
 }
 
