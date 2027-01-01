@@ -1,6 +1,6 @@
 ---
 title: Autopilot files weekly review findings and next tickets in Ideas
-status: accepted
+status: accepted, amended by 0772 (no summary tickets any more)
 date: 2026-12-22
 ---
 

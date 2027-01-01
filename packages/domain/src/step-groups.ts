@@ -19,6 +19,7 @@ export const RETIRED_STEPS: readonly RunStep[] = [
   "brief-chat",
   "plan-project",
   "plan-chat",
+  "summary-chat",
 ];
 
 /** The steps that can run, in `RunStep`'s order: what settings and routing screens list (AI-770). */

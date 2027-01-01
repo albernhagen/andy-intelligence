@@ -107,8 +107,8 @@ const Tiers = z.preprocess(
  * Step groups (AI-777, ADR-0289): Models sets one tier per group, and every step in a group runs
  * on it. `chat` is the chat box and refining a new ticket; `planning` drafts plans, briefs, epics
  * and tickets; `building` changes code; `reviewing` reads PRs and releases; `weekly-reviews`
- * (AI-1046) is the weekly architecture, design, product and system security reviews and their
- * summary, on frontier by default.
+ * (AI-1046) is the weekly architecture, design, product and system security reviews,
+ * on frontier by default.
  */
 export const StepGroup = z.enum(["chat", "planning", "building", "reviewing", "weekly-reviews"]);
 export type StepGroup = z.infer<typeof StepGroup>;

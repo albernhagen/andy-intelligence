@@ -8,7 +8,6 @@ import {
   type SystemReviewFinding,
   type SystemReviewRun,
   type SystemReviewStore,
-  type SystemReviewSummary,
   type Ticket,
   type WorkTracker,
 } from "@andy/contracts";
@@ -21,23 +20,22 @@ import type { TicketService } from "./tickets";
 import { weekOf } from "./weekly-reviews";
 
 /**
- * Autopilot files weekly review findings and the weekly summary's recommended next tickets (AI-943,
- * ADR-0463, epic AI-938). While a project's Autopilot is on, a weekly review that stores a high or
+ * Autopilot files weekly review findings (AI-943, ADR-0463, epic AI-938). While a project's Autopilot is on, a weekly review that stores a high or
  * critical open finding gets it filed as an Ideas ticket (the finding marked ticketed, as Andy's
- * Create ticket does), and a weekly summary that lands gets its next tickets filed the same way.
+ * Create ticket does).
  * A candidate whose subject matches an open ticket's is skipped (AI-1414), and at most
  * `REVIEW_FILINGS_PER_WEEK` are filed per project per week. Each filing is logged with Undo, which cancels the ticket and
  * opens the finding again; Autopilot never files that finding a second time. Medium and low
  * findings, and dismissals, stay Andy's.
  */
 
-/** Tickets filed per project per week (ADR-0028), findings and summary tickets together. */
+/** Tickets filed per project per week (ADR-0028). */
 export const REVIEW_FILINGS_PER_WEEK = 5;
 
 /** The severities Autopilot files; the rest stay Andy's. Critical first. */
 const FILED_SEVERITIES = ["critical", "high"] as const;
 
-/** Findings and summary tickets one call reads at most (ADR-0191). */
+/** Findings one call reads at most (ADR-0191). */
 const CANDIDATES_MAX = 20;
 
 /** Filings logged in `at`'s week, undone ones too (the slot was spent). */
@@ -74,12 +72,12 @@ function log(severity: "INFO" | "ERROR", message: string, fields: Record<string,
   );
 }
 
-/** What one filing makes: its Ideas ticket, and the finding it settles, if any. */
+/** What one filing makes: its Ideas ticket, and the finding it settles. */
 interface Candidate {
   /** The ticket's title; its subject is what an open ticket may already carry. */
   title: string;
   reason: string;
-  finding: { runId: string; findingId: string } | null;
+  finding: { runId: string; findingId: string };
   make: () => Promise<Ticket>;
 }
 
@@ -88,7 +86,7 @@ export interface ReviewFilingDeps {
   store: AutopilotLog;
   reviews: Pick<SystemReviewStore, "update">;
   page: Pick<SystemReviewsPage, "decide">;
-  tickets: Pick<TicketService, "create" | "cancel">;
+  tickets: Pick<TicketService, "cancel">;
   now?: () => Date;
   newId?: () => string;
 }
@@ -128,45 +126,6 @@ export class AutopilotReviewFiling {
       log("ERROR", "autopilot review filing failed", {
         projectId: run.projectId,
         runId: run.id,
-        error: String(err),
-      });
-      return [];
-    }
-  }
-
-  /** A weekly summary was written: files its recommended next tickets. Never throws. */
-  async onSummary(summary: SystemReviewSummary): Promise<AutopilotAction[]> {
-    try {
-      if (summary.status !== "done" || summary.nextTickets.length === 0) return [];
-      const project = await this.activeProject(summary.projectId);
-      if (!project) return [];
-      return await this.fileAll(
-        project,
-        summary.nextTickets.slice(0, CANDIDATES_MAX).map((t) => ({
-          title: t.title,
-          reason: `Filed the weekly summary's recommended next ticket in Ideas: ${t.why}`.slice(
-            0,
-            500,
-          ),
-          finding: null,
-          make: () =>
-            this.tickets.create(
-              summary.projectId,
-              {
-                title: t.title.slice(0, 200),
-                body: `From the weekly summary of the week of ${summary.week} (recommended next ticket).\n\nWhy: ${t.why}`.slice(
-                  0,
-                  20_000,
-                ),
-              },
-              AUTOPILOT_ACTOR,
-            ),
-        })),
-      );
-    } catch (err) {
-      log("ERROR", "autopilot summary filing failed", {
-        projectId: summary.projectId,
-        week: summary.week,
         error: String(err),
       });
       return [];
@@ -237,7 +196,7 @@ export class AutopilotReviewFiling {
     const id = this.newId();
     const slot = await this.store.update<AutopilotAction | "cap" | "filed">(projectId, (state) => {
       const current = state ?? { actions: [] };
-      if (c.finding && filedFindings(current).has(`${c.finding.runId}/${c.finding.findingId}`)) {
+      if (filedFindings(current).has(`${c.finding.runId}/${c.finding.findingId}`)) {
         return { state: current, result: "filed" as const };
       }
       if (filingsThisWeek(current, at) >= REVIEW_FILINGS_PER_WEEK) {
@@ -257,7 +216,7 @@ export class AutopilotReviewFiling {
         restore: {
           needsYouReason: null,
           sentBackReason: null,
-          ...(c.finding ? { finding: c.finding } : {}),
+          finding: c.finding,
         },
       });
       return { state: { actions: withAction(current.actions, action) }, result: action };
@@ -318,6 +277,7 @@ export class AutopilotReviewFiling {
       await this.tickets.cancel(projectId, ticket.id, actor, "Autopilot's filing was undone.");
     }
     const finding = action.restore?.finding;
+    // A weekly summary's next ticket, filed until AI-1536, had no finding.
     if (!finding) return;
     await this.reviews.update(projectId, finding.runId, (run) => {
       const f = run?.findings.find((x) => x.id === finding.findingId);

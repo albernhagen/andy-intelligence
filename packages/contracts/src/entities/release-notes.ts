@@ -93,8 +93,8 @@ export const ReleaseNote = z.object({
   links: z.array(ReleaseNoteLink).max(RELEASE_NOTE_LIMITS.links),
   /**
    * AI-784: the PR changed code (not docs, tests or config) but no Product or Architecture section
-   * file, so its pages may now be out of date. The weekly summary lists it as drift. False for
-   * notes recorded before AI-784.
+   * file, so its pages may now be out of date. The weekly product review reports it as
+   * drift. False for notes recorded before AI-784.
    */
   drift: z.boolean().default(false),
   /**

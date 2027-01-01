@@ -300,9 +300,10 @@ export const STEP_LABELS: Record<RoutedStep, RoutingLabel> = {
   },
   review: { name: "Review", description: "Open PR → adversarial and security review findings" },
   summarize: { name: "Summarize", description: "A day's tickets and PRs → the digest's summary" },
+  // AI-1536: retired (never listed on Models); kept so older tasks still have a name.
   "summary-chat": {
-    name: "Weekly summary",
-    description: "The week's review findings → state-of-the-system summary, in one Claude turn",
+    name: "Weekly summary (retired)",
+    description: "The week's review findings → summary of the system's state",
   },
   sync: { name: "Update from main", description: "Agent PR behind main → main merged into it" },
   verify: {

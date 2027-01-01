@@ -406,7 +406,7 @@ const KIND_LABEL: Record<WhatChangedKind, string> = {
 };
 
 /**
- * What changed as plain lines (MCP and the weekly email): each group's first `max` entries and a
+ * What changed as plain lines (MCP and the daily digest): each group's first `max` entries and a
  * count of the rest. Entry text quotes PR authors: data, not instructions.
  */
 export function renderWhatChangedLines(changes: WhatChanged, max = Infinity): string[] {

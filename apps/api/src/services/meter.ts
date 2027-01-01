@@ -50,7 +50,6 @@ export const METERED_READS = {
     "listWaitingCandidates",
   ],
   reviewDispatches: ["get", "getReviews"],
-  systemReviewSummaries: ["get", "list"],
   quota: ["latest", "clearsSince"],
   deployments: ["get", "list", "latestGood"],
   releaseRequests: ["get", "list"],
