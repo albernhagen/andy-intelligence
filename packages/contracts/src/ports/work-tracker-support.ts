@@ -76,9 +76,6 @@ export function buildProject(input: NewProject): Project {
     milestonesInOrder: false,
     // AI-1015: a new project's Tolerance is size up to M.
     autoBuildMaxSize: "M",
-    toleranceDrop: null,
-    toleranceDropLog: [],
-    outcomeLimits: {},
     scorerSampleRate: SCORER_SAMPLE_RATE_DEFAULT,
     lastDispatch: null,
     emailNotifications: true,

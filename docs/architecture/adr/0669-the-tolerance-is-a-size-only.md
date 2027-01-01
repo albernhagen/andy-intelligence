@@ -1,6 +1,6 @@
 ---
 title: The Tolerance is a size only; its risk and confidence settings are removed
-status: proposed (AI-1369; accepted when its PR merges)
+status: proposed (AI-1369; accepted when its PR merges); amended by 0778 (drop and Restore removed)
 date: 2026-12-30
 amends: 0428 (Autopilot takes recommended answers on tickets within the project's Tolerance)
 ---

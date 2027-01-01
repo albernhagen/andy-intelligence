@@ -1,6 +1,6 @@
 ---
 title: The tolerance limits review recommends limit changes; a limit changes only on Andy's accept
-status: proposed
+status: superseded by 0778 (Tolerance guard and its review removed, AI-1543); was proposed
 date: 2026-12-25
 amends: 0567 (its lines become starting limits a project can change)
 ---

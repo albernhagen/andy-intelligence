@@ -84,6 +84,8 @@ describe("Reviews page over MCP and REST (AI-584)", () => {
     expect(viaMcp.data).toEqual(viaRest.json);
     const security = viaRest.json.types.find((t: { type: string }) => t.type === "security");
     expect(security.latest.id).toBe("security-o-r-7");
+    // AI-1537: MCP `system_reviews` returns no trends.
+    expect(security).not.toHaveProperty("trend");
     expect(security.start.href).toContain(`${REPO}/actions/workflows/system-security-review.yml`);
 
     const all = await rest("/api/system-reviews");

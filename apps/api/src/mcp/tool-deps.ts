@@ -61,7 +61,6 @@ import type {
   CostEstimates,
   MergeHoldReader,
   NewWorkSortService,
-  IdeaReviewService,
   TicketCosts,
 } from "@andy/domain";
 import type { SetupChecklistReader } from "../setup";
@@ -121,8 +120,6 @@ export interface ToolDeps {
   firstFill?: FirstFillService | null;
   /** The New dialog's sort (AI-916); the app always passes it, unit tests may not. */
   newWork?: NewWorkSortService;
-  /** Ideas review (AI-1292); the app always passes it, unit tests may not. */
-  ideaReviews?: IdeaReviewService;
   /** The refine chat (AI-436). */
   refineChat?: RefineChatService;
   /** Epic breakdowns (AI-383); absent or null: no breakdown tools, none in `list_needs_me`. */

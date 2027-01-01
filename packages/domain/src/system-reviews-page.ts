@@ -20,7 +20,6 @@ import {
 import { DomainError } from "./errors";
 import { requireCan } from "./permissions";
 import { carryDecisions } from "./system-review-decisions";
-import { reviewTrend } from "./system-review-trends";
 import type { TicketService } from "./tickets";
 import { projectSkipReason, weekOf } from "./weekly-reviews";
 
@@ -142,7 +141,7 @@ export function projectSystemReviews(
   nowMs: number,
 ): ProjectSystemReviews {
   // Milestone-end reviews stopped with AI-770 (ADR-0271): their stored runs list apart, so a
-  // type's latest run, age and trend come from the reviews that still recur.
+  // type's latest run and age come from the reviews that still recur.
   const recurring = runs.filter((r) => r.source.kind !== "milestone_review");
   const types: SystemReviewTypeState[] = SystemReviewType.options.map((type) => {
     const recorded = recurring
@@ -153,8 +152,8 @@ export function projectSystemReviews(
     const ofType = recorded.filter((r) => r.verdict !== "skipped");
     // A decision made on the previous run of the same repo while this one was being recorded
     // (outside its write) still shows: re-carried on every read, not only at record time.
-    const carried = ofType.map((r) => carryDecisions(r, previousOfSource(r, ofType)));
-    const latest = carried[0] ?? null;
+    const newest = ofType[0];
+    const latest = newest ? carryDecisions(newest, previousOfSource(newest, ofType)) : null;
     const daysSince = (run: SystemReviewRun | null | undefined) =>
       run ? Math.max(0, Math.floor((nowMs - Date.parse(run.ranAt)) / DAY_MS)) : null;
     const recordedDays = daysSince(recorded[0]);
@@ -169,11 +168,6 @@ export function projectSystemReviews(
       runNow: canRunNow(project, type, latest, nowMs),
       note: NOTE[type],
       runCount: ofType.length,
-      trend: reviewTrend(
-        carried,
-        nowMs,
-        recorded.filter((r) => r.verdict === "skipped"),
-      ),
     };
   });
   return {

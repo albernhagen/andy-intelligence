@@ -152,10 +152,11 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
     headline: "A step for you",
     nextStep: "Follow the steps in the ticket's description, then move it to Done.",
   },
+  // History only (AI-1543).
   tolerance_lowered: {
-    headline: "A weekly outcome number crossed its line, so the Tolerance was lowered",
+    headline: "Left over from the weekly Tolerance check, which was removed",
     nextStep:
-      "Read which number crossed its line. Restore sets the Tolerance back to what it was before; move the ticket to Done to keep the lower one. It is never loosened on its own. While Autopilot is on, it moves the row to Done itself, keeping the lower one; its Undo brings the row back.",
+      "The Tolerance stays as it is now and the Restore button is gone. To change the Tolerance, use the project's Settings → Automation. Then move the ticket to Done.",
   },
   verify_cap: {
     headline: "Post-deploy checks ended without a verdict",

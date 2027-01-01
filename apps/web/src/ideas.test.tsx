@@ -35,6 +35,21 @@ describe("Board → Ideas (AI-1081)", () => {
     expect(within(list).getAllByRole("listitem")).toHaveLength(2);
   });
 
+  it("GivenIdeas_WhenIdeasOpens_ThenNoRecommendationsShow", async () => {
+    await ideasView(["One"]);
+    expect(screen.queryByRole("region", { name: "Ideas review" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Review ideas|recommendation/ })).toBeNull();
+    expect(screen.queryByText(/Recommended:/)).toBeNull();
+  });
+
+  it("GivenAFocusedIdea_WhenUIsPressed_ThenItMovesToUpNext", async () => {
+    const { harness, ideas } = await ideasView(["One"]);
+    row(ideas[0]!.key).focus();
+    await harness.user.keyboard("u");
+    await screen.findByText("Moved 1 idea to Up next");
+    expect((await ticketIn(harness, ideas[0]!.key)).upNextRank).not.toBeNull();
+  });
+
   it("GivenAnIdea_WhenUpNextIsPressed_ThenItMovesToUpNextAndLeavesTheList", async () => {
     const { harness, ideas } = await ideasView(["One", "Two"]);
     await harness.user.click(within(row(ideas[0]!.key)).getByRole("button", { name: /Up next/ }));
