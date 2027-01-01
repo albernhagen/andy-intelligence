@@ -14,9 +14,20 @@ const REPO = "acme/app";
 const HEAD = "a".repeat(40);
 const ID = "11111111-1111-4111-8111-111111111111";
 const project = { id: "ai", enabled: true, repos: [REPO] } as unknown as Project;
+const RUN_REF =
+  "albernhagen/andy-intelligence/.github/workflows/review-dispatch-run.yml@refs/heads/main";
+/** Jobs whose steps the platform didn't write: the repo's own file, a copy, another ref. */
+const OTHER_JOBS = [
+  undefined,
+  `${REPO}/.github/workflows/review-dispatch.yml@refs/heads/main`,
+  `${REPO}/.github/workflows/review-dispatch-run.yml@refs/heads/main`,
+  RUN_REF.replace("refs/heads/main", "refs/heads/claude/x"),
+  RUN_REF.replace("review-dispatch-run", "claude-executor"),
+];
 const claims = (over: Partial<ActionsClaims> = {}): ActionsClaims => ({
   repository: REPO,
   workflow_ref: `${REPO}/.github/workflows/review-dispatch.yml@refs/heads/main`,
+  job_workflow_ref: RUN_REF,
   event_name: "workflow_dispatch",
   run_id: "42",
   ...over,
@@ -36,7 +47,7 @@ const report = {
   ],
 };
 
-function setup(over: { project?: Project | null } = {}) {
+function setup(over: { project?: Project | null; other?: Project } = {}) {
   vi.spyOn(console, "log").mockImplementation(() => {});
   const app = new Hono<AuthEnv>();
   const read = vi.fn(async (): Promise<ReviewDispatchView | "starting" | null> => view);
@@ -47,7 +58,8 @@ function setup(over: { project?: Project | null } = {}) {
       if (!jwt.startsWith("{")) throw new Error("bad signature");
       return JSON.parse(jwt) as ActionsClaims;
     },
-    registeredProject: async () => (over.project === undefined ? project : over.project),
+    registeredProject: async (repo) =>
+      repo !== REPO ? (over.other ?? null) : over.project === undefined ? project : over.project,
     reviews: { read, report: take },
     now: () => new Date("2026-12-31T12:00:00.000Z"),
   });
@@ -85,6 +97,10 @@ describe("reviewDispatchRun", () => {
   ])("GivenClaims %j_ThenTheRunIs %j", (over, run) => {
     expect(reviewDispatchRun(claims(over))).toEqual(run);
   });
+
+  it.each(OTHER_JOBS)("GivenAJobThatRuns %s_ThenItIsNoReviewRun", (job_workflow_ref) => {
+    expect(reviewDispatchRun(claims({ job_workflow_ref }))).toBeNull();
+  });
 });
 
 describe("/review/dispatch/:id", () => {
@@ -109,6 +125,9 @@ describe("/review/dispatch/:id", () => {
       expect((await call(method, null)).status).toBe(401);
       expect((await call(method, "forged")).status).toBe(401);
       expect((await call(method, claims({ event_name: "pull_request" }))).status).toBe(403);
+      for (const ref of OTHER_JOBS) {
+        expect((await call(method, claims({ job_workflow_ref: ref }))).status).toBe(403);
+      }
       expect((await call(method, claims(), report, "not-a-record")).status).toBe(403);
       expect((await setup({ project: null }).call(method)).status).toBe(403);
       const paused = { ...project, enabled: false } as Project;
@@ -142,10 +161,13 @@ describe("/review/dispatch/:id", () => {
     expect(take).not.toHaveBeenCalled();
   });
 
-  it("GivenAFlood_WhenOverTheCap_Then429", async () => {
-    const { call } = setup();
+  it("GivenAFlood_WhenOverTheCap_Then429ForThatProjectOnly", async () => {
+    const { call } = setup({ other: { ...project, id: "other" } });
     for (let i = 0; i < REVIEW_DISPATCH_RATE_LIMIT; i++) await call("GET");
     expect((await call("GET")).status).toBe(429);
+    const workflow_ref = claims().workflow_ref.replace(REPO, "acme/other");
+    const other = claims({ repository: "acme/other", workflow_ref });
+    expect((await call("GET", other)).status).toBe(200);
   });
 });
 

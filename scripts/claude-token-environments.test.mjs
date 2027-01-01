@@ -64,7 +64,11 @@ describe("Claude token environments", () => {
       return m?.[1] ? [m[1]] : [];
     });
     expect(called).toEqual(
-      expect.arrayContaining(["claude-executor.yml", "system-security-review-run.yml"]),
+      expect.arrayContaining([
+        "claude-executor.yml",
+        "system-security-review-run.yml",
+        "review-dispatch-run.yml",
+      ]),
     );
     for (const f of called) {
       expect(unguardedJobs(readFileSync(join(DIR, f), "utf8")), f).toEqual([]);

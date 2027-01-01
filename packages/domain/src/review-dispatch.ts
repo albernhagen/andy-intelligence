@@ -37,13 +37,21 @@ export const REVIEW_LOST_AFTER_MS = 45 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
 /** How long the sweep keeps a review whose PR can't be read, before it gives up. */
 const REVIEW_RETRY_FOR_MS = 24 * HOUR_MS;
+/** The branch whose review workflow the control plane starts and answers. */
+const REVIEW_BRANCH = "main";
 const OVER_A_CAP = "skipped: over a cap";
 
 export interface ReviewDispatchDeps {
   ledger: ReviewDispatchLedger;
   codeHost: Pick<
     CodeHost,
-    "getPullRequest" | "listChangedFiles" | "dispatchWorkflow" | "postCheck" | "cancelWorkflowRun"
+    | "getPullRequest"
+    | "listChangedFiles"
+    | "getRepo"
+    | "readFile"
+    | "dispatchWorkflow"
+    | "postCheck"
+    | "cancelWorkflowRun"
   >;
   now?: (() => Date) | undefined;
 }
@@ -103,6 +111,9 @@ export class ReviewDispatches {
     if (!(await this.needsReviewFromMain(repo, number))) {
       return "skipped: the PR's own review workflows review it";
     }
+    if (!(await this.startsReviews(repo))) {
+      return "skipped: the repo is private, or its main has no review workflow";
+    }
     return this.start(project.id, repo, pr);
   }
 
@@ -117,6 +128,19 @@ export class ReviewDispatches {
       f.previousPath ? [f.path, f.previousPath] : [f.path],
     );
     return !files.complete || runGateProtected(paths).length > 0;
+  }
+
+  /**
+   * AI-1521 (ADR-0773): whether the repo's reviews can start: it is public, and its `main` has the
+   * review workflow. `main` by name, since the run's token is checked against that branch.
+   */
+  private async startsReviews(name: string): Promise<boolean> {
+    const path = `.github/workflows/${REVIEW_DISPATCH_WORKFLOW}`;
+    const [repo, workflow] = await Promise.all([
+      this.deps.codeHost.getRepo(name),
+      this.deps.codeHost.readFile(name, path, REVIEW_BRANCH),
+    ]);
+    return repo?.private === false && repo.defaultBranch === REVIEW_BRANCH && workflow !== null;
   }
 
   /**
@@ -265,12 +289,16 @@ export class ReviewDispatches {
     if (lost.attempt >= REVIEW_ATTEMPTS_PER_COMMIT) {
       return stop(`${lost.attempt} runs on this commit ended with no result.`);
     }
-    const pr = await this.deps.codeHost
-      .getPullRequest(lost.repo, lost.pullNumber)
-      .catch((err: unknown) => (log("lost review's PR not read", lost, err), null));
+    const [pr, starts] = await Promise.all([
+      this.deps.codeHost.getPullRequest(lost.repo, lost.pullNumber),
+      this.startsReviews(lost.repo),
+    ]).catch((err: unknown) => {
+      log("lost review's PR not read", lost, err);
+      return [null, false] as const;
+    });
     const age = this.now().getTime() - Date.parse(lost.createdAt);
     if (!pr && age < REVIEW_RETRY_FOR_MS) return false;
-    if (pr && !reviewRefusal(pr) && pr.headSha === lost.headSha) {
+    if (pr && starts && !reviewRefusal(pr) && pr.headSha === lost.headSha) {
       const outcome = await this.start(projectId, lost.repo, pr);
       // Its check already says which cap and when a push starts one.
       if (outcome === OVER_A_CAP) await giveUp();

@@ -1,23 +1,27 @@
 #!/usr/bin/env node
 /* global fetch, AbortSignal, Buffer, URL */
-// PR reviews started from main (AI-1433, ADR-0715): the steps of `review-dispatch.yml`. Every line
-// that runs is main's. The PR arrives only as git objects and as files under `.review/`; it is
-// never checked out, so nothing in it can be run or read as this repo's rules.
+// PR reviews started from main (AI-1433, ADR-0715): the steps of `review-dispatch-run.yml`. Every
+// line that runs is the platform's main. The PR arrives only as git objects and as files under
+// `.review/`; it is never checked out, so nothing in it can be run or read as its repo's rules.
+// The working directory is main of the repo under review, a managed one too (AI-1521, ADR-0773).
+// The procedures, their schemas and the baseline manifest come from the platform, next to this file.
 //
 // Usage: node scripts/review-dispatch.mjs <step>
 //   record   asks the control plane which commit to review and what the last review said, fetches
 //            that commit, and settles what needs no agent (docs only, a clean merge of the base).
-//            Env: DISPATCH_ID, PR_NUMBER, CONTROL_PLANE_URL and the Actions OIDC variables.
+//            Names the platform-managed files the PR changed (ADR-0562). Env: DISPATCH_ID,
+//            PR_NUMBER, CONTROL_PLANE_URL and the Actions OIDC variables.
 //   prepare  writes one reviewer's inputs to .review/. Env: ROLE, PR_NUMBER, HEAD_SHA, BASE_REF,
 //            PREVIOUS (its last review, a JSON string), GH_TOKEN (read only).
 //   collect  passes the agent's answer on as this job's outputs, also one that finished past its
 //            turn limit (AI-1447). Env: ROLE, FINDINGS, EXECUTION_FILE, OUTCOME, MAX_TURNS.
 //   report   turns both answers into verdicts and posts them. Env: DISPATCH_ID, HEAD_SHA,
-//            CONTROL_PLANE_URL, the OIDC variables, and per reviewer SETTLED_*, FINDINGS_*,
-//            USAGE_*, PACKAGES_*.
+//            CHANGED_MANAGED, CONTROL_PLANE_URL, the OIDC variables, and per reviewer SETTLED_*,
+//            FINDINGS_*, USAGE_*, PACKAGES_*.
 import { execFileSync } from "node:child_process";
 import {
   appendFileSync,
+  existsSync,
   mkdirSync,
   readFileSync,
   readdirSync,
@@ -31,10 +35,13 @@ import { overLimitFindings } from "./review-answer.mjs";
 import { decide, gitRunner, reviewedSha } from "./review-carry.mjs";
 import { evaluate, parseFindings, ROLES, usageLine } from "./review-gate.mjs";
 import { readResult } from "./review-packages.mjs";
+import { platformPaths } from "./review-platform.mjs";
 import { REPORT_LINK } from "./review-report.mjs";
 import { isDocsOnly } from "./review-scope.mjs";
 
 export const REVIEWERS = ["security", "adversarial"];
+/** The platform's files, at the commit this script runs from; never the reviewed repo's. */
+const PLATFORM = fileURLToPath(new URL("..", import.meta.url));
 const APP = "andy-intelligence-control[bot]";
 const SHA = /^[0-9a-f]{40}$/;
 const TIMEOUT_MS = 15_000;
@@ -272,7 +279,11 @@ function ghJson(path) {
   return JSON.parse(out).flat();
 }
 
-/** Writes one reviewer's `.review/` folder in `cwd`, whose files are main's. */
+/**
+ * Writes one reviewer's `.review/` folder in `cwd`, whose files are the reviewed repo's main. The
+ * procedure is the platform's. A repo has a threat model, or this fails; its area and risk files
+ * may not exist yet.
+ */
 export function writeInputs({ cwd, git, role, base, headSha, baseRef, previous, talk }) {
   const dir = join(cwd, ".review");
   rmSync(dir, { recursive: true, force: true });
@@ -291,9 +302,9 @@ export function writeInputs({ cwd, git, role, base, headSha, baseRef, previous, 
   for (const { name, text } of files) write(join("head", name), text);
   write("head-files.txt", `${index.join("\n")}\n`);
 
-  // Rules and context are main's: they come from the checkout.
+  write("procedure.md", readFileSync(join(PLATFORM, ROLES[role].procedure), "utf8"));
+  // Context is main's: it comes from the checkout.
   const copy = (from, to) => write(to, readFileSync(join(cwd, from), "utf8"));
-  copy(ROLES[role].procedure, "procedure.md");
   if (role === "security") {
     copy("docs/security/threat-model.md", "threat-model.md");
     for (const [from, to] of [
@@ -301,6 +312,7 @@ export function writeInputs({ cwd, git, role, base, headSha, baseRef, previous, 
       ["docs/security/risks", "risks"],
     ]) {
       mkdirSync(join(dir, to));
+      if (!existsSync(join(cwd, from))) continue;
       for (const f of readdirSync(join(cwd, from), { withFileTypes: true })) {
         if (f.isFile()) copy(join(from, f.name), join(to, basename(f.name)));
       }
@@ -334,10 +346,37 @@ function writeSinceLastReview({ git, role, headSha, baseRef, previous, writeDiff
   writeDiff("new-commits.diff", orderedDiff(git, from, headSha));
 }
 
+// ── findings on platform files (ADR-0562) ────────────────────────────────────
+
+/** The files the baseline manages in `repo`; none in the platform's own. */
+const managedFiles = (repo) =>
+  platformPaths(
+    JSON.parse(readFileSync(join(PLATFORM, "platform/baseline/manifest.json"), "utf8")),
+    repo,
+  );
+
+/** The platform-managed files the PR changes. */
+export function changedManaged(git, { repo, base, headSha }) {
+  const managed = managedFiles(repo);
+  return names(git, ["--no-renames", base, headSha]).filter((path) => managed.has(path));
+}
+
+/**
+ * For the gate, so a managed repo's findings on platform files the PR didn't change are listed
+ * apart, as in its own reviews. Null, and every finding counts: the platform's own repo, or the
+ * changed files weren't passed on.
+ */
+function platformContext(env) {
+  const changed = parsedOr(env.CHANGED_MANAGED, null);
+  const platform = managedFiles(env.GITHUB_REPOSITORY);
+  if (!Array.isArray(changed) || platform.size === 0) return null;
+  return { platform, changed: new Set(changed) };
+}
+
 // ── the verdicts ─────────────────────────────────────────────────────────────
 
 /** One reviewer's result from its agent's answer; no usable answer is `not_reviewed`. */
-export function agentResult({ role, headSha, findings, usage, packages, runUrl }) {
+export function agentResult({ role, headSha, findings, usage, packages, platform, runUrl }) {
   const parsed = parseFindings(findings, ROLES[role]);
   const result = evaluate({
     role,
@@ -347,6 +386,7 @@ export function agentResult({ role, headSha, findings, usage, packages, runUrl }
     sha: headSha,
     usage,
     packages,
+    platform,
   });
   const body = cut(result.body.replace(REPORT_LINK, `Full report: [the run's summary](${runUrl})`));
   const verdict = parsed ? (result.pass ? "passed" : "failed") : "not_reviewed";
@@ -364,6 +404,7 @@ const parsedOr = (text, fallback) => {
 /** Both reviewers' results from the job's environment. */
 export function results(env) {
   const runUrl = `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/actions/runs/${env.GITHUB_RUN_ID}`;
+  const platform = platformContext(env);
   return REVIEWERS.map((role) => {
     const of = (name) => env[`${name}_${role.toUpperCase()}`] ?? "";
     const settled = parsedOr(of("SETTLED"), null);
@@ -374,6 +415,7 @@ export function results(env) {
       findings: of("FINDINGS"),
       usage: of("USAGE"),
       packages: parsedOr(of("PACKAGES"), null),
+      platform,
       runUrl,
     });
   });
@@ -414,6 +456,8 @@ const STEPS = {
     output(env, "head", headSha);
     output(env, "base-ref", baseRef);
     output(env, "roles", JSON.stringify(roles));
+    const managed = changedManaged(git, { repo: env.GITHUB_REPOSITORY, base, headSha });
+    output(env, "changed-managed", JSON.stringify(managed));
     process.stdout.write(`Commit ${headSha}; agents: ${roles.join(", ") || "none"}\n`);
   },
 
@@ -430,8 +474,8 @@ const STEPS = {
     });
     const previous = parsedOr(env.PREVIOUS, "");
     writeInputs({ cwd, git, role, base, headSha, baseRef, previous, talk });
-    const schema = readFileSync(join(cwd, ROLES[role].procedure.replace(/\.md$/, ".schema.json")));
-    const compact = JSON.stringify(JSON.parse(schema));
+    const schema = ROLES[role].procedure.replace(/\.md$/, ".schema.json");
+    const compact = JSON.stringify(JSON.parse(readFileSync(join(PLATFORM, schema), "utf8")));
     // It is passed inside single quotes.
     if (compact.includes("'")) throw new Error("the result schema has a single quote");
     output(env, "schema", compact);

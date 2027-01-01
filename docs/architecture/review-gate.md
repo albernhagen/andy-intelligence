@@ -40,7 +40,7 @@ What any reviewer, ours or a hosted one, must post for `mergeVerdict` to count i
 
 **Modes** (ADR-0140): skipped by design (docs-only, draft, Dependabot) passes; should have run and didn't fails unless labelled; forks pass only with the label.
 
-**Reviews started from main** (AI-1433, ADR-0715): a PR that changes a `SECRETS_CHECK_PATHS` file is reviewed from `main`'s `review-dispatch.yml`, which posts `security-review-main` and `adversarial-review-main` as App checks. Not required. AI-1434 (ADR-0745): on Autopilot, `judgeWorkflows` takes a workflow edit that adds no access off the protected and kept lists once `ReviewDispatches.passedOn` says both passed on that commit. Commit, verdict and earlier review live in `ReviewDispatchLedger`, never read from a check or comment.
+**Reviews started from main** (AI-1433, ADR-0715), here and in managed repos (AI-1521, ADR-0773): a PR that changes a `SECRETS_CHECK_PATHS` file is reviewed from its repo's `main` by `review-dispatch.yml`, which calls the platform's `review-dispatch-run.yml`; the control plane posts `security-review-main` and `adversarial-review-main` as App checks. Not required. AI-1434 (ADR-0745): on Autopilot, `judgeWorkflows` takes a workflow edit that adds no access off the protected and kept lists once `ReviewDispatches.passedOn` says both passed on that commit. Commit, verdict and earlier review live in `ReviewDispatchLedger`, never read from a check or comment. A private repo, or one without the file on `main`, gets none: its PR waits for Andy.
 
 **A hosted reviewer** must report both check names from the trusted reporter, `success` only with no blocking word open on that head, and honour the labels. Using the findings store needs a new caller in `reviewCaller`.
 

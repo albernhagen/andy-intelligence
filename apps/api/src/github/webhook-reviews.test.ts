@@ -13,7 +13,7 @@ import { sign } from "@octokit/webhooks-methods";
 import { describe, expect, it, vi } from "vitest";
 import { createApp } from "../app";
 import { ownerOnlyAccess } from "../project-access";
-import { openReviewRun, reviewOnPrUpdate, reviewsOnPrs } from "./webhook-reviews";
+import { openReviewRun, reviewOnPrUpdate, reviewsOnPrs, sweepReviews } from "./webhook-reviews";
 import { WEBHOOK_PATH } from "./webhooks";
 
 // AI-1433 (ADR-0715): a PR's new commit starts the reviews, and only their run gets the token.
@@ -33,22 +33,38 @@ const event = (over: object = {}) =>
   }) as unknown as CodeHostEvent;
 
 describe("reviewOnPrUpdate", () => {
-  it("GivenAPrEvent_WhenItBringsACommitToThisRepo_ThenTheReviewsStart", async () => {
+  it("GivenAPrEvent_WhenItBringsACommitToAnEnabledProjectsRepo_ThenTheReviewsStart", async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
-    const project = { id: "ai" } as Project;
+    const project = { id: "ai", enabled: true } as Project;
     const start = vi.fn(async () => "started: run 1");
     await reviewOnPrUpdate(start, event(), project, step);
     expect(start).toHaveBeenCalledWith(project, REPO, 12);
-    for (const over of [
-      { action: "closed" },
-      { action: "labeled" },
-      { kind: "check_run" },
-      { repo: "acme/managed" }, // AI-1434 turns managed repos on
-    ]) {
+    await reviewOnPrUpdate(start, event({ repo: "acme/managed" }), project, step);
+    expect(start).toHaveBeenLastCalledWith(project, "acme/managed", 12);
+    for (const over of [{ action: "closed" }, { action: "labeled" }, { kind: "check_run" }]) {
       await reviewOnPrUpdate(start, event(over), project, step);
     }
+    await reviewOnPrUpdate(start, event(), { ...project, enabled: false }, step);
     await reviewOnPrUpdate(undefined, event(), project, step);
-    expect(start).toHaveBeenCalledTimes(1);
+    expect(start).toHaveBeenCalledTimes(2);
+  });
+
+  it("GivenOneProjectsSweepFails_WhenSwept_ThenEveryOtherEnabledProjectStillGetsIts", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const listProjects = async () =>
+      [
+        { id: "ai", enabled: true },
+        { id: "broken", enabled: true },
+        { id: "paused", enabled: false },
+        { id: "app", enabled: true },
+      ] as Project[];
+    const sweep = vi.fn(async (id: string) => {
+      if (id === "broken") throw new Error("store down");
+      return { lost: 0, restarted: 0 };
+    });
+    await sweepReviews({ sweep }, { listProjects });
+    expect(sweep.mock.calls).toEqual([["ai"], ["broken"], ["app"]]);
+    expect(log.mock.calls.flat().join()).toContain('"projectId":"broken","error":"store down"');
   });
 
   it("GivenNoReviewService_WhenWired_ThenNoRunIsAnOpenReview", () => {
@@ -58,7 +74,10 @@ describe("reviewOnPrUpdate", () => {
   });
 });
 
-describe("reviews from main, webhook to secrets check", () => {
+describe.each([
+  ["this repo", "albernhagen/andy-intelligence"],
+  ["a managed repo", "acme/managed"],
+])("reviews from main, webhook to secrets check, in %s", (_, REPO) => {
   async function setup() {
     vi.spyOn(console, "log").mockImplementation(() => {});
     const tracker = new InMemoryWorkTracker();
@@ -70,6 +89,7 @@ describe("reviews from main, webhook to secrets check", () => {
     const host = new InMemoryCodeHost([
       { fullName: REPO, defaultBranch: "main", private: false, url: `https://github.com/${REPO}` },
     ]);
+    host.files.set(".github/workflows/review-dispatch.yml", "name: Review from main\n");
     host.pullRequests.set(12, {
       pullRequest: {
         number: 12,
