@@ -14,6 +14,8 @@ A lease holds a ticket back only when both name known paths (AI-1002, ADR-0335).
 
 **A freed lease starts the waiting build** (AI-1232): when the merge gate releases a lease this way, or an open PR's lease narrows to its changed files, the project's build queue is woken a second or two later, so a Ready ticket that waited on those files starts then instead of at the next unrelated event. Only a release or narrow that changed the lease wakes it, so repeat checks of the same PR add nothing. A failed wake is logged and the lease stays released; the next dispatch starts the ticket.
 
+**An edit can start a waiting build** (AI-1572): changing a Ready ticket's touches, blockers, size or overrides wakes the project's build queue, on the background queue. Other edits, such as the title, wake nothing. A failed wake is logged and the edit stays saved.
+
 **The Needs-you row names who waits** (AI-1391): when a PR's fix tasks run out, or its last fix task pushed nothing, the row says how many Ready tickets wait on its files and names the first 5 ("7 tickets wait on its files: MEDI-298, … and 2 more."). Where the lease is released at the same time, it says "waited … (released now)".
 
 **How it works:** the build dispatcher in the control plane takes the leases when it starts a build, with one compare-and-set on the project's stored record, so two schedulers can't both take overlapping leases. PR merge and close events and build ends release them.
