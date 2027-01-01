@@ -373,6 +373,7 @@ export class StallRepair {
     const blocked = updateBlock(pr);
     if (blocked) return refused(blocked, true);
     const run = await this.deps.syncs.updateOwnedPr(project, ticket, pr);
+    // AI-1578: one held by an open batch of merges (`merge_batch`) starts when the batch ends.
     return run
       ? null
       : refused("only an open session PR gets an update from main, within its daily cap");
@@ -476,7 +477,7 @@ function repoOfLink(project: Project, url: string): string | undefined {
 
 /**
  * Why `SyncRuns.updateOwnedPr` will never take this PR, in words, else null (AI-1329). Mirrors
- * `isSessionPr` (`sync-runs.ts`) with a reason per condition. A paused project or one with builds
+ * `isSessionPr` (`session-prs.ts`) with a reason per condition. A paused project or one with builds
  * off never reaches here: `project()` returns first, so those need no reason.
  */
 function updateBlock(pr: PullRequest): string | null {

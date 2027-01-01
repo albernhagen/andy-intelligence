@@ -1,7 +1,8 @@
+import { InMemoryWatchdogQueue } from "@andy/contracts";
 import { MAX_SYNC_RUNS_PER_PR_PER_DAY } from "@andy/domain";
 import { CLAUDE_EXECUTOR_REF } from "@andy/github";
 import { sign } from "@octokit/webhooks-methods";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { REPO, createdApp, githubApp } from "./github/test-app";
 import { TOKEN_PATH, type ActionsClaims } from "./github/token";
 import { WEBHOOK_PATH } from "./github/webhooks";
@@ -61,8 +62,8 @@ describe("sync run flow", () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
   });
 
-  async function world(autoMerge = "none") {
-    const t = githubApp({ verifyActionsToken: verify });
+  async function world(autoMerge = "none", extra: Parameters<typeof githubApp>[1] = {}) {
+    const t = githubApp({ verifyActionsToken: verify }, extra);
     await t.connections.save({ ...createdApp, connectedAt: "2026-11-03T00:00:00Z" });
     const json = async <T>(res: Response | Promise<Response>) => (await (await res).json()) as T;
     const send = (path: string, method: string, body: unknown) =>
@@ -393,5 +394,124 @@ describe("sync run flow", () => {
     });
     expect(await other.json()).toEqual({ result: "ignored", reason: "branch" });
     expect(await pr.syncs()).toEqual([]);
+  });
+
+  describe("with a watchdog queue: batches of merges (AI-1578)", () => {
+    const MINUTE = 60_000;
+    const start = Date.parse("2027-01-01T12:00:00.000Z");
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"], now: start });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    async function batchWorld(autoMerge?: string) {
+      const queue = new InMemoryWatchdogQueue();
+      const w = await world(autoMerge, {
+        watchdog: {
+          queue,
+          publicUrl: "https://app.example.com",
+          invokerEmail: "invoker@example.com",
+          verifyInvokerToken: async (jwt) => {
+            if (jwt !== "invoker") throw new Error("bad token");
+          },
+        },
+      });
+      const batchEnds = (token: string | null = "invoker", id = "ai") =>
+        w.t.call(`/projects/${id}/merge-batch`, { method: "POST" }, token);
+      const listed = async () => {
+        const body = await w.json<{
+          waitingMerges: { merges: { prNumber: number; state: string }[] };
+        }>(w.t.call("/api/needs-you"));
+        return body.waitingMerges.merges.map((m) => [m.prNumber, m.state]);
+      };
+      return { ...w, queue, batchEnds, listed };
+    }
+
+    it("GivenAPrWaitingForAndy_WhenTwoMergesMakeItConflict_ThenItIsUpdatedOnceAndReadyOnlyWhenClean", async () => {
+      const w = await batchWorld();
+      const pr = await w.agentPr(40, sha("a"));
+      // Only Andy merges a PR with a finding he accepted.
+      w.t.host.pullRequests.get(40)!.pullRequest.labels = ["review-accepted"];
+      await pr.prHook("opened");
+      expect(await w.listed()).toEqual([[40, "ready"]]);
+
+      w.t.host.conflictsWithDefault.add(sha("a"));
+      await w.pushMain(sha("1"));
+      expect(await w.listed()).toEqual([[40, "updating"]]);
+      vi.setSystemTime(start + 3 * MINUTE);
+      await w.pushMain(sha("2"));
+      // The gate judges the conflict too: the PR stays listed.
+      await pr.prHook("synchronize");
+      expect(await w.listed()).toEqual([[40, "updating"]]);
+
+      vi.setSystemTime(start + 5 * MINUTE);
+      expect(await (await w.batchEnds()).json()).toEqual({ outcome: "waiting" });
+      expect(await pr.syncs()).toEqual([]);
+      vi.setSystemTime(start + 8 * MINUTE);
+      expect(await (await w.batchEnds()).json()).toEqual({ outcome: "checked" });
+      const [run, ...more] = await pr.syncs();
+      expect(more).toEqual([]);
+
+      // The update is pushed; its checks run on the new commit, then pass.
+      const open = w.t.host.pullRequests.get(40)!;
+      open.pullRequest.headSha = sha("c");
+      open.checks = {
+        items: passed.map((c) => ({ ...c, status: "in_progress" as const, conclusion: null })),
+        complete: true,
+      };
+      await w.reportSync(run!.id, {
+        output: syncOutput("synced"),
+        branch: pr.branch,
+        headSha: sha("c"),
+      });
+      await pr.prHook("synchronize");
+      expect(await w.listed()).toEqual([[40, "updating"]]);
+      open.checks = { items: passed, complete: true };
+      await pr.prHook("synchronize");
+      expect(await w.listed()).toEqual([[40, "ready"]]);
+      expect(await pr.syncs()).toHaveLength(1);
+    });
+
+    it("GivenAQueuedPrThatConflicts_WhenTheMergeQueueAsksForItsUpdate_ThenItWaitsAndTheBatchKeepsItsEnd", async () => {
+      const w = await batchWorld("all");
+      const pr = await w.agentPr(50, sha("a"));
+      w.t.host.pullRequests.get(50)!.pullRequest.labels = [];
+      await w.pushMain(sha("1"));
+      const checks = () => [...w.queue.queued.keys()].filter((k) => k.startsWith("merge-batch-"));
+      const before = checks();
+      expect(before).toHaveLength(1);
+
+      vi.setSystemTime(start + 2 * MINUTE);
+      w.t.host.conflictsWithDefault.add(sha("a"));
+      await pr.prHook("opened");
+      await pr.prHook("synchronize");
+
+      // No merge happened, so the request neither starts an update nor moves the batch's end.
+      expect(await pr.syncs()).toEqual([]);
+      expect(checks()).toEqual(before);
+      expect((await pr.build()).prSync).toMatchObject({ waiting: "merge_batch" });
+      vi.setSystemTime(start + 5 * MINUTE);
+      await w.batchEnds();
+      expect(await pr.syncs()).toHaveLength(1);
+    });
+
+    it("GivenNoTokenOrABadProject_WhenTheCheckIsCalled_ThenNothingRuns", async () => {
+      const w = await batchWorld();
+      expect((await w.batchEnds(null)).status).toBe(401);
+      expect((await w.batchEnds("someone-else")).status).toBe(401);
+      expect((await w.batchEnds("invoker", "a.b")).status).toBe(404);
+    });
+
+    it("GivenTheTickFails_WhenTheCheckIsDelivered_ThenTheQueueHearsItAndTriesAgain", async () => {
+      const w = await batchWorld();
+      await w.agentPr(40, sha("a"));
+      vi.spyOn(w.t.host, "getPullRequest").mockRejectedValue(new Error("GitHub down"));
+      const res = await w.batchEnds();
+      expect(res.status).toBe(500);
+      expect(await res.json()).toEqual({ outcome: "failed" });
+    });
   });
 });

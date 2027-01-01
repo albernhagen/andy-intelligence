@@ -2,9 +2,11 @@
 
 When `main` moves, open agent PRs lacking it merge `main` (conflicts keep both sides), rerun checks, push (no rebase or force); one per PR at a time, 10 a day (ADR-0747); global cap, not the dial; pause and quota apply. Conflicts or failing checks: Needs you, with files and the latest PR merged into main that the branch lacked (AI-853; one compare read when the task starts); no auto-merge while pending. The flag clears once GitHub reports the PR no longer conflicts (a push, a tick or the merge) (AI-786). Setup: runbook `agent-runs.md` §10
 
-**How it works:** the API starts a sync agent task for each open agent PR behind `main`, on the dispatch tick and the hourly open PR pass. It checks the caps and quota first, and flags the ticket Needs-you on conflicts or failing checks.
+**How it works:** the API starts a sync agent task for each open agent PR that conflicts with `main`, once the batch of merges ends, on the dispatch tick and the hourly open PR pass. It checks the caps and quota first, and flags the ticket Needs-you on conflicts or failing checks.
 
 **How to use:** Automatic once Builds are on
+
+**One update per batch of merges (AI-1578, ADR-0795):** merges less than 5 minutes apart are one batch. Automatic updates start 5 minutes after its last merge, or 20 minutes after its first if merges keep coming, so a burst costs each PR one update. Until then the ticket says the update waits because more PRs may still merge. **Start an update from main** doesn't wait.
 
 **Second route (AI-1365):** before Andy is flagged, failing checks after the merge start one fix task with their output (no fix for dependency or toolchain changes), and a push refused because the branch moved runs the update once more on the new head. Caps still apply; if that fails too, the flag says what each try did.
 

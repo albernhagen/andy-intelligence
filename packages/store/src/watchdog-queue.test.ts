@@ -140,6 +140,19 @@ describe("CloudTasksWatchdogQueue", () => {
     ]);
   });
 
+  // AI-1578: one per project and second, so each merge of a batch queues its own.
+  it("GivenAMergeBatchCheck_WhenScheduled_ThenANamedTaskPostsToTheProjectsCheck", async () => {
+    const client = new FakeCloudTasks();
+    const at = "2027-01-01T12:05:00.000Z";
+    await make(client).scheduleCheck({ kind: "merge_batch", projectId: "ai", at });
+    expect(client.tasks.map((t) => [t.task.name, t.task.httpRequest.url])).toEqual([
+      [
+        `${QUEUE}/tasks/merge-batch-ai-${Date.parse(at) / 1000}`,
+        `${PUBLIC_URL}/projects/ai/merge-batch`,
+      ],
+    ]);
+  });
+
   it("GivenAnAutopilotDraftCheck_WhenScheduled_ThenANamedTaskPostsToTheEpicsCheck", async () => {
     const client = new FakeCloudTasks();
     await make(client).scheduleCheck({

@@ -79,6 +79,8 @@ export const RunPatch = Run.pick({
   metrics: true,
   syncRun: true,
   prSync: true,
+  updatingSince: true,
+  updatingHeadSha: true,
   queueUpdates: true,
   fixRun: true,
   prFix: true,

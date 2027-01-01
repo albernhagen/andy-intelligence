@@ -1,5 +1,5 @@
 import { Fragment } from "react";
-import { protectedFileList } from "@andy/domain";
+import { isReadyMerge, protectedFileList } from "@andy/domain";
 import { TicketKey } from "@/components/TicketKey";
 import type { MergeWaitReason, WaitingMerge } from "@andy/contracts";
 import { Badge } from "@/components/ui/badge";
@@ -22,6 +22,13 @@ export const MERGE_REASON_TEXT: Partial<Record<MergeWaitReason, string>> = {
 /** "touches a owner-merge file, manual mode": every reason the PR is Andy's. */
 export const mergeWhy = (m: WaitingMerge) =>
   m.reasons.map((r) => MERGE_REASON_TEXT[r] ?? r).join(", ");
+
+/**
+ * A PR being updated from main (AI-1578): that it is, or why the update doesn't go on; null when it
+ * is ready for Andy's merge.
+ */
+export const updatingText = (m: WaitingMerge) =>
+  isReadyMerge(m) ? null : (m.updateStopped ?? "Being updated from main");
 
 /** Why a PR with protected files waits (AI-733, ADR-0388): one line on the card. */
 export const PROTECTED_WAIT_TEXT =
@@ -65,13 +72,15 @@ function ProtectedFiles({ files, kept }: { files: string[]; kept: boolean }) {
  * the PR, why it is his, the evidence (AI-548: checks, reviews, diff, risk, coverage) and its
  * release note (the PR author's text, shown as text). Merging or closing the PR drops it from the
  * inbox. Its one action opens the PR on GitHub, where Andy merges it (AI-1284); it sticks to the
- * bottom of the view, so it stays in reach however long the card is.
+ * bottom of the view, so it stays in reach however long the card is. One being updated from main
+ * (AI-1578) says so in its place: there is nothing for him to merge yet.
  */
 export function MergeDetail({ merge: m }: { merge: WaitingMerge }) {
+  const updating = updatingText(m);
   return (
     <article aria-label={`${m.ticketKey}: ${m.ticketTitle}`} className="space-y-3 text-sm">
       <header className="flex flex-wrap items-center gap-2 text-muted-foreground">
-        <span>Waiting for your merge</span>
+        <span>{updating ? "Not ready for your merge" : "Waiting for your merge"}</span>
         <TicketKey
           ticketKey={m.ticketKey}
           projectId={m.projectId}
@@ -104,7 +113,15 @@ export function MergeDetail({ merge: m }: { merge: WaitingMerge }) {
         <p className="text-xs text-muted-foreground">No release note read.</p>
       )}
       <div className="sticky bottom-0 z-10 -mx-1 border-t border-border bg-background px-1 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] empty:hidden">
-        <MergeOnGitHub prUrl={m.prUrl} number={m.prNumber} queue={m.queue} />
+        {updating ? (
+          <p role="status">
+            {updating}
+            {!m.updateStopped &&
+              ": it conflicted with main after another merge. It is ready again once its checks and both reviews pass on the new commit."}
+          </p>
+        ) : (
+          <MergeOnGitHub prUrl={m.prUrl} number={m.prNumber} queue={m.queue} />
+        )}
       </div>
     </article>
   );

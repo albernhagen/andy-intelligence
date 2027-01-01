@@ -1,6 +1,7 @@
 import {
   WAITING_MERGES_MAX,
   type CodeHost,
+  type Project,
   type Run,
   type RunStore,
   type Ticket,
@@ -14,11 +15,14 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import type { MergeQueue } from "./merge-queue";
-import { readyForAndysMerge } from "./merge-hold-flags";
-import { ANDYS_MERGE_REASONS } from "./merge-verdict";
+import { FLAGGED_REASONS } from "./gate";
+import { mergeHoldFor, readyForAndysMerge } from "./merge-hold-flags";
+import { ANDYS_MERGE_REASONS, type MergeVerdict } from "./merge-verdict";
 import { protectedFileList } from "./protected-file-list";
 import type { MergeEvidenceReader } from "./pr-evidence";
 import { parseReleaseNote } from "./release-note";
+import { SYNC_WAIT_WORDS } from "./status-line";
+import { isInFlight } from "./dispatch-caps";
 import { ProjectTickets } from "./ticket-snapshots";
 
 /**
@@ -27,6 +31,9 @@ import { ProjectTickets } from "./ticket-snapshots";
  * `verdictReasons`). A PR is listed only when Andy's merge is all that stands in its way: every
  * reason is one below. A merged or closed PR drops out (its agent task gets an outcome, and a
  * merge moves the ticket to Done).
+ *
+ * AI-1578: a listed PR that starts to conflict with main stays listed as being updated
+ * (`updatingSince`) until the gate finds it ready again on a new head.
  */
 
 /** How long a PR's release note is reused before the description is read again. */
@@ -55,6 +62,39 @@ export function andysMergeReasons(
 }
 
 /**
+ * AI-1578: what the gate's new verdict does to the build's `updatingSince`: a PR that waited for
+ * Andy's merge and now conflicts starts being updated; one ready for his merge (no conflict, checks
+ * and both reviews passed) is done. Anything else, such as checks running on the new head, keeps it.
+ */
+export function updatingPatch(
+  run: Pick<Run, "outcome" | "mergeVerdict" | "verdictReasons" | "gateReasons" | "updatingSince">,
+  gateReasons: Run["gateReasons"],
+  verdict: Pick<MergeVerdict, "verdict" | "reasons">,
+  now: Date,
+): { updatingSince?: string | null } {
+  const next = { mergeVerdict: verdict.verdict, verdictReasons: verdict.reasons, gateReasons };
+  if (andysMergeReasons({ outcome: run.outcome, ...next })) {
+    return run.updatingSince ? { updatingSince: null } : {};
+  }
+  const began =
+    !run.updatingSince &&
+    verdict.reasons.includes("conflicts_with_default_branch") &&
+    andysMergeReasons(run) !== null;
+  return began ? { updatingSince: now.toISOString() } : {};
+}
+
+/** Why a PR being updated is still Andy's to merge; null when nothing makes it his any more. */
+function andysReasonsWhileUpdating(
+  run: Pick<Run, "outcome" | "verdictReasons" | "gateReasons" | "updatingSince">,
+): MergeWaitReason[] | null {
+  if (run.outcome !== null || !run.updatingSince) return null;
+  const his = run.verdictReasons.filter((r) => ANDYS_MERGE_REASONS.includes(r));
+  if (his.length > 0) return his;
+  const held = run.gateReasons.some((r) => (FLAGGED_REASONS as readonly string[]).includes(r));
+  return held ? ["gate_not_clean"] : null;
+}
+
+/**
  * The tickets the To merge list reads, in its order: in review, not archived, ranked, and only
  * the first `WAITING_MERGES_MAX` (`checked`). AI-872: the Needs-you inbox hides a `merge_hold`
  * flag only for a ticket in `checked`, so a held PR past the cap stays in Needs-you.
@@ -69,20 +109,30 @@ export function toMergeCandidates<T extends Pick<Ticket, "stage" | "archived" | 
   return { inReview, checked: inReview.slice(0, WAITING_MERGES_MAX) };
 }
 
+type PrRun = Run & { links: { pullRequest: string } };
+
+/** The ticket's latest build run with a PR. Newest first: only the latest PR from a build counts. */
+const latestPrRun = (runs: readonly Run[]) =>
+  (runs.find((r) => r.step === "build" && r.links.pullRequest) as PrRun | undefined) ?? null;
+
 /** The ticket's latest PR from a build, when the gate left it for Andy alone; else null. */
-export function waitingRun(
-  runs: readonly Run[],
-): (Run & { links: { pullRequest: string } }) | null {
-  // Newest first: only the latest PR from a build counts.
-  const latest = runs.find((r) => r.step === "build" && r.links.pullRequest);
-  if (!latest?.links.pullRequest || !andysMergeReasons(latest)) return null;
-  return latest as Run & { links: { pullRequest: string } };
+export function waitingRun(runs: readonly Run[]): PrRun | null {
+  const latest = latestPrRun(runs);
+  return latest && andysMergeReasons(latest) ? latest : null;
 }
 
 /** `owner/repo` and the number from a PR URL (`https://host/owner/repo/pull/<n>`). */
 export function pullRequestRef(url: string): { repo: string; number: number } | null {
   const m = /^https:\/\/[^/]+\/([^/]+\/[^/]+)\/pull\/(\d{1,9})$/.exec(url);
   return m ? { repo: m[1]!, number: Number(m[2]) } : null;
+}
+
+/** The system flag that asks Andy about the ticket, in its own words; a `merge_hold` asks nothing now. */
+function flagNote(ticket: Ticket, run: PrRun): string | null {
+  const why = ticket.needsYouReason;
+  if (!ticket.needsAttention || why?.kind !== "system") return null;
+  const number = pullRequestRef(run.links.pullRequest)?.number ?? 0;
+  return mergeHoldFor(ticket, number) ? null : why.note;
 }
 
 export class WaitingMergesReader {
@@ -112,7 +162,13 @@ export class WaitingMergesReader {
     const { inReview, checked } = toMergeCandidates(lists.flat());
     // One queue read per repo per call, however many of its PRs are listed.
     const queues = new Map<string, Promise<MergeQueueState | null>>();
-    const found = await Promise.all(checked.map((t) => this.waitingFor(t, queues)));
+    const byId = new Map(projects.map((p) => [p.id, p]));
+    const found = await Promise.all(
+      checked.map(async (t) => {
+        const project = byId.get(t.projectId);
+        return project ? this.waitingFor(project, t, queues) : null;
+      }),
+    );
     return {
       merges: found.filter((m): m is WaitingMerge => m !== null),
       truncated: inReview.length > WAITING_MERGES_MAX,
@@ -120,15 +176,22 @@ export class WaitingMergesReader {
   }
 
   private async waitingFor(
+    project: Project,
     ticket: Ticket,
     queues: Map<string, Promise<MergeQueueState | null>>,
   ): Promise<WaitingMerge | null> {
     // AI-957: build runs only; review, verify, sync and fix runs were most of the inbox's reads.
-    const run = waitingRun(await this.runs.listForTicket(ticket.projectId, ticket.id, "build"));
-    if (!run) return null;
+    const run = latestPrRun(await this.runs.listForTicket(ticket.projectId, ticket.id, "build"));
+    const reasons = run && (andysMergeReasons(run) ?? andysReasonsWhileUpdating(run));
+    if (!run || !reasons) return null;
     const url = run.links.pullRequest;
     const ref = pullRequestRef(url);
     if (!ref) return null;
+    // AI-1439, AI-1484: moved findings and a refused merge, from the run already loaded.
+    const evidence = await this.evidenceFor(ticket, url, ref, run.prFix);
+    // AI-1578: the host's own answer counts too, for a conflict no update tick has recorded yet.
+    const updating = !!run.updatingSince || evidence?.conflicts === true;
+    const stopped = updating ? await this.stoppedWhy(project, ticket, run, evidence) : null;
     return {
       projectId: ticket.projectId,
       ticketKey: ticket.key,
@@ -136,14 +199,59 @@ export class WaitingMergesReader {
       prNumber: ref.number,
       prUrl: url,
       mergeMode: run.mergeMode,
-      reasons: run.verdictReasons,
+      state: updating ? "updating" : "ready",
+      ...(stopped ? { updateStopped: stopped.slice(0, 500) } : {}),
+      reasons,
       note: await this.noteFor(url, ref),
       queue: await this.queuedAt(ref, queues),
-      // AI-1439, AI-1484: moved findings and a refused merge, from the run already loaded.
-      evidence: await this.evidenceFor(ticket, url, ref, run.prFix),
+      evidence,
       protectedFiles: run.protectedFiles,
       protectedAsk: protectedFileList(run.protectedFiles),
     };
+  }
+
+  /**
+   * AI-1578: why the update of a PR being updated doesn't go on, else null: its update from main
+   * stopped on this head and no task works on the ticket, it reached the daily cap, the ticket
+   * already asks Andy (its fixes ran out, say), or the project starts no update.
+   */
+  private async stoppedWhy(
+    project: Project,
+    ticket: Ticket,
+    run: PrRun,
+    evidence: MergeEvidence | null,
+  ): Promise<string | null> {
+    const sync = run.prSync;
+    const head = evidence?.headSha ?? null;
+    if (sync?.stoppedHeadSha && (head === null || head === sync.stoppedHeadSha)) {
+      if (!(await this.atWork(ticket)))
+        return `The update from main stopped: ${sync.stoppedReason ?? ""}`;
+    }
+    if (sync?.waiting === "daily_cap") {
+      return `The update from main waits: ${SYNC_WAIT_WORDS.daily_cap}`;
+    }
+    return flagNote(ticket, run) ?? (await this.projectHold(project, ticket, evidence));
+  }
+
+  /**
+   * AI-1578: builds off or a paused project starts no update, so a head that may still conflict
+   * waits for one unless a task already works on the ticket. Read from the project: `prSync` may
+   * not say so. A head without a conflict only waits for its checks and reviews.
+   */
+  private async projectHold(
+    project: Project,
+    ticket: Ticket,
+    evidence: MergeEvidence | null,
+  ): Promise<string | null> {
+    const why = !project.buildEnabled ? "builds_off" : project.paused ? "paused" : null;
+    if (!why || evidence?.conflicts === false || (await this.atWork(ticket))) return null;
+    return `The update from main waits: ${SYNC_WAIT_WORDS[why]}`;
+  }
+
+  /** Whether any agent task of the ticket is in flight. */
+  private async atWork(ticket: Ticket): Promise<boolean> {
+    const all = await this.runs.listForTicket(ticket.projectId, ticket.id);
+    return all.some((r) => isInFlight(r, this.now()));
   }
 
   /**

@@ -90,6 +90,9 @@ export const QueuedCheck = z.discriminatedUnion("kind", [
   // AI-995: the open PR pass alone for one project, queued after its repo's settings were applied (its
   // required checks may have changed). One per project and minute of `at`.
   z.object({ kind: z.literal("open_pr_project"), projectId: CheckSubject, at: Timestamp }),
+  // AI-1578 (ADR-0795): a project's updates from main, once a batch of merges into main ended. One
+  // per project and second of `at`; each merge queues its own, and one delivered too early does nothing.
+  z.object({ kind: z.literal("merge_batch"), projectId: CheckSubject, at: Timestamp }),
   // AI-894 (ADR-0300): an approved epic breakdown's tickets, created after Andy's approval returned.
   z.object({
     kind: z.literal("breakdown_approve"),
@@ -179,6 +182,7 @@ const CHECK_KEYS: CheckKeys = {
   repair_project: (c, _second, minute) =>
     `repair-project-${c.projectId}-${Math.floor(minute / 60) * 3600}`,
   open_pr_project: (c, _second, minute) => `open-pr-project-${c.projectId}-${minute}`,
+  merge_batch: (c, second) => `merge-batch-${c.projectId}-${second}`,
   breakdown_approve: (c, second) => `breakdown-approve-${c.epicId}-${second}`,
   plan_approve: (c, second) => `plan-approve-${c.projectId}-${second}`,
   config_accept: (c, second) => `config-accept-${c.changeId}-${second}`,

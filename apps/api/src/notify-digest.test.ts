@@ -212,6 +212,17 @@ describe("readDigestItems", () => {
         }),
         APP,
       );
+    // AI-1578: PRs being updated from main need nothing from him, so the email leaves them out.
+    const updating = await readDigestItems(
+      sources({
+        needsYou: async () => ({ questions: [], tickets: [] }),
+        merges: async () => ({ merges: [{ ...merge(1), state: "updating" }, merge(2)] }),
+      }),
+      APP,
+    );
+    expect(updating.filter((i) => i.kind === "merge").map((i) => i.label)).toEqual([
+      "AI-2: Merge 2",
+    ]);
     const two = await read(2);
     expect(two[0]).toMatchObject({
       kind: "merge",

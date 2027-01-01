@@ -53,6 +53,7 @@ import type { FileLeases } from "./file-leases";
 import { agentPrWait } from "./pr-wait";
 import { queueTicketFacts } from "./queue-order";
 import type { TicketService } from "./tickets";
+import { updatingPatch } from "./waiting-merges";
 
 /**
  * Applies the gate to agent PRs (AI-34: workflow.md §4.5, ADR-0050, ADR-0040). On each PR or
@@ -220,6 +221,7 @@ export class PullRequestGate {
               mergeMode: judged.mode,
               mergeVerdict: judged.verdict.verdict,
               verdictReasons: judged.verdict.reasons,
+              ...updatingPatch(agent.run, decision.reasons, judged.verdict, this.now()),
             }
           : {}),
       },
@@ -649,7 +651,7 @@ export class PullRequestGate {
       required,
       checks,
       // AI-72 (ADR-0083): never merge a head a queued or running sync run is about to replace.
-      syncPending: syncPendingFor(run, active, this.now()),
+      syncPending: syncPendingFor(run, active, this.now(), pr.conflicts ?? null),
       ticketType: ticket.type,
       // ADR-0296: on Autopilot only the core protected paths hold the PR for Andy.
       autopilot: project.autopilot,

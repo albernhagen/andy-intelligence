@@ -543,7 +543,7 @@ export class UnownedPullRequests {
           !project.paused;
         if (updates) {
           const started = await syncs.updateOwnedPr(project, owner, full);
-          if (started) result.synced.push(pr.number);
+          if (started && started !== "merge_batch") result.synced.push(pr.number);
         }
 
         // Needs-you only for what the platform can't settle: a fix still due or an update from

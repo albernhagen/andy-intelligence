@@ -296,6 +296,7 @@ export class MergeEvidenceReader {
       })) ?? null;
     return {
       headSha: found.headSha.slice(0, 64),
+      ...(found.conflicts == null ? {} : { conflicts: found.conflicts }),
       checks: states?.checks ?? null,
       reviews,
       diff,

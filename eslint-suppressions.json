@@ -1184,7 +1184,7 @@
   },
   "packages/domain/src/merge-queue.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 3
+      "count": 2
     },
     "complexity": {
       "count": 3

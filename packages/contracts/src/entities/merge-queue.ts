@@ -156,6 +156,16 @@ export const DeployFix = z.object({
 });
 export type DeployFix = z.infer<typeof DeployFix>;
 
+/**
+ * AI-1578 (ADR-0795): the merges into the default branch that count as one batch, each soon after
+ * the one before. Updates from main wait for the batch to end (the domain's `merge-batch.ts`).
+ */
+export const MergeBatch = z.object({
+  firstMergeAt: Timestamp,
+  lastMergeAt: Timestamp,
+});
+export type MergeBatch = z.infer<typeof MergeBatch>;
+
 export const MergeQueueState = z.object({
   /** `owner/name`, lower-cased. */
   repo: z.string().min(3).max(200),
@@ -168,6 +178,8 @@ export const MergeQueueState = z.object({
   mainRerun: MainRerun.nullable().default(null),
   /** The latest failed deploy's fix ticket (AI-726); null or absent: none. */
   deployFix: DeployFix.nullable().optional(),
+  /** The latest batch of merges into the default branch (AI-1578); absent: none recorded. */
+  mergeBatch: MergeBatch.optional(),
   /** Bumped by every write; 0 for a repo with no stored queue. */
   version: z.number().int().nonnegative(),
 });

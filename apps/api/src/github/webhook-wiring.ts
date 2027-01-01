@@ -30,8 +30,9 @@ export function webhookDeps(
     tickets: s.service,
     codeHost: new ConnectedCodeHost(connection),
     runs: s.deps.runs,
-    onDefaultBranchMoved: async (projectId) => {
-      const synced = await s.syncer.defaultBranchMoved(projectId);
+    onUpdateWanted: (projectId) => s.syncer.next(projectId),
+    onDefaultBranchMoved: async (projectId, repo) => {
+      const synced = await s.syncer.defaultBranchMoved(projectId, repo);
       // AI-518: main moved, so the project's alert groups get their automatic bumps checked even
       // when no one has the inbox open. After the sync, bounded, and never throws.
       // AI-522: and platform manual updates: the source's main moving sweeps every managed project.

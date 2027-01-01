@@ -5,6 +5,7 @@ import {
   adviceLine,
   needsYouAdvice,
   inboxDecisions,
+  isReadyMerge,
   requiredOpenOf,
   TAKE_RECOMMENDED_INBOX_LABEL,
   TAKE_RECOMMENDED_LABEL,
@@ -32,7 +33,7 @@ import { InboxTicketCard } from "@/components/inbox/InboxTicketCard";
 import { WhyYou } from "@/components/inbox/WhyYou";
 import { ReviewAlertDetail } from "@/components/inbox/ReviewAlerts";
 import { NowStrip } from "@/components/inbox/NowStrip";
-import { MergeDetail, mergeWhy } from "@/components/inbox/MergesWaiting";
+import { MergeDetail, mergeWhy, updatingText } from "@/components/inbox/MergesWaiting";
 import { AutoPlanHolds, EpicsToBreakDown, useAutoPlanHolds } from "@/components/setup/FirstStories";
 import { useAutoPlanOnMount } from "@/lib/auto-plan";
 import { Loading, QueryError } from "@/components/Status";
@@ -221,7 +222,11 @@ export function InboxPage() {
       rows: entries.filter((e) => e.group === "stale"),
       n: entries.filter((e) => e.group === "stale").length,
     },
-  ].map((s) => ({ ...s, n: Math.max(s.n, s.rows.length) }));
+    // AI-1578: a PR being updated from main is listed, but its heading doesn't count it.
+  ].map((s) => {
+    const n = Math.max(s.n, s.rows.filter(waitsForAndy).length);
+    return { ...s, n, shown: n > 0 || s.rows.length > 0 };
+  });
   // Plan changes, epics to break down and config proposals are decisions:
   // listed under "Answer and approve" with the breakdown and question rows.
   const decideBlocks = (
@@ -285,25 +290,25 @@ export function InboxPage() {
           {heading}
           {breakdownsFailed}
           {nothing && <p className="text-muted-foreground">Nothing needs you.</p>}
-          {sections.map(({ group, title, note, n, rows }) =>
+          {sections.map(({ group, title, note, n, rows, shown }) =>
             // "Answer and approve" always renders: its plan and proposal blocks keep
             // their own state, so they never remount when its count reaches 0. With nothing
             // counted it has no heading and no name.
-            n === 0 && group !== "decide" ? null : (
+            !shown && group !== "decide" ? null : (
               <section
                 key={group}
                 id={groupSectionId(group)}
-                aria-label={n > 0 ? title : undefined}
+                aria-label={shown ? title : undefined}
                 className="space-y-1"
               >
-                {n > 0 && (
+                {shown && (
                   <div className="flex items-baseline justify-between gap-2 px-2">
                     <h3 className="heading-group">
                       {title} <span className="tabular-nums">{n}</span>
                     </h3>
                     {/* AI-1222: one button per section runs every group's Do all under it,
                         replacing the section's own Merge all. */}
-                    {DoAllSection.safeParse(group).success && (
+                    {n > 0 && DoAllSection.safeParse(group).success && (
                       <Button
                         size="sm"
                         variant="outline"
@@ -316,7 +321,7 @@ export function InboxPage() {
                     )}
                   </div>
                 )}
-                {n > 0 && note && <p className="px-2 text-xs text-muted-foreground">{note}</p>}
+                {shown && note && <p className="px-2 text-xs text-muted-foreground">{note}</p>}
                 {group === "decide" && decideBlocks}
                 {rows.length > 0 && (
                   <ul className="space-y-0.5">
@@ -376,9 +381,13 @@ export function InboxPage() {
 }
 
 /** What a row says under its title: the one question, or how many and what kind. */
+/** False for a PR being updated from main (AI-1578): a row with nothing for Andy to do yet. */
+const waitsForAndy = (e: Entry) => e.kind !== "merge" || isReadyMerge(e.merge);
+
 function summary(entry: Entry): string {
   if (entry.kind === "blocker") return entry.blocker.detail ?? entry.blocker.why;
-  if (entry.kind === "merge") return `PR #${entry.merge.prNumber} · ${mergeWhy(entry.merge)}`;
+  if (entry.kind === "merge")
+    return `PR #${entry.merge.prNumber} · ${updatingText(entry.merge) ?? mergeWhy(entry.merge)}`;
   if (entry.kind === "alert") {
     const g = entry.alerts;
     const bump = bumpLine(g);

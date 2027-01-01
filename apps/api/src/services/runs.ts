@@ -5,6 +5,7 @@ import {
   EslintLayersService,
   ImproveRunsPage,
   ImproveService,
+  MergeBatches,
   ProjectTaskResults,
   RefineDispatcher,
   RunService,
@@ -19,7 +20,7 @@ import {
   type FirstFillService,
   type VerifyTickets,
 } from "@andy/domain";
-import type { Ticket } from "@andy/contracts";
+import { InMemoryMergeQueueStore, type Ticket } from "@andy/contracts";
 import { liveCheckReader } from "../live-check-evidence";
 import { parseWorkflowYaml } from "../workflow-checks";
 import type { BaseContext, spendServices } from "./spend";
@@ -215,8 +216,11 @@ export function runServices(c: WeeklyContext) {
   );
   const refiner = new RefineDispatcher(deps.tracker, deps.runs, runs, now, milestones);
   const builder = new BuildDispatcher(deps.tracker, deps.runs, runs, now, quota, milestones);
-  const syncer = new SyncRuns(deps.tracker, deps.runs, runs, host, now, quota);
+  const mergeQueues = deps.mergeQueues ?? new InMemoryMergeQueueStore();
+  // AI-1578: updates from main wait for a batch of merges to end; with no queue they start at once.
+  const batches = c.queue ? new MergeBatches(mergeQueues, c.queue, now) : null;
+  const syncer = new SyncRuns(deps.tracker, deps.runs, runs, host, now, quota, batches);
   runs.setUpdateStarter(syncer); // AI-658, AI-1529: a `sync_cap` or `sync_stopped` flag's button
   const fixer = new CiFixRuns(deps.tracker, deps.runs, runs, host, now, quota);
-  return { runs, refiner, builder, syncer, fixer };
+  return { runs, refiner, builder, syncer, fixer, mergeQueues };
 }

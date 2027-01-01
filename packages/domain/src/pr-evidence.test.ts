@@ -121,6 +121,17 @@ describe("merge evidence", () => {
     });
   });
 
+  // AI-1578: the To merge list shows a conflict as soon as the host knows it.
+  it("GivenWhetherThePrConflicts_WhenRead_ThenItIsSaidOnlyWhenTheHostKnows", async () => {
+    const read = async (conflicts: boolean | null) => {
+      const h = host({ getPullRequest: vi.fn(async () => ({ ...pr, conflicts })) });
+      return new MergeEvidenceReader(h, null).read(ticket, { repo: REPO, number: 9, url: URL });
+    };
+    expect((await read(true)).conflicts).toBe(true);
+    expect((await read(false)).conflicts).toBe(false);
+    expect(await read(null)).not.toHaveProperty("conflicts");
+  });
+
   it("GivenThePrCannotBeRead_WhenRead_ThenOnlyTheRiskShowsAndThePrIsNamedMissing", async () => {
     const h = host({ getPullRequest: vi.fn(async () => Promise.reject(new Error("502"))) });
     vi.spyOn(console, "error").mockImplementation(() => {});

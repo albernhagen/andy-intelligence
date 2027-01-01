@@ -8,7 +8,7 @@ import type {
   WaitingEpicBreakdown,
   WaitingMerge,
 } from "@andy/contracts";
-import { isHaltingMerge } from "@andy/domain";
+import { isHaltingMerge, isReadyMerge } from "@andy/domain";
 import { blockerLabel } from "@/components/inbox/CriticalBlockers";
 import { groupLabel } from "@/components/inbox/DependencyAlerts";
 import { reviewAlertLabel } from "@/components/inbox/ReviewAlerts";
@@ -111,12 +111,15 @@ export function inboxEntries({
   const rows: Entry[] = [
     ...blockers.map((b): Entry => ({ kind: "blocker", id: b.id, group: "critical", blocker: b })),
     // AI-901: a fix for a red default branch or a failed deploy stops all work until it lands.
-    ...merges.map((m): Entry => ({
-      kind: "merge",
-      id: m.prUrl,
-      group: isHaltingMerge(m) ? "critical" : "merge",
-      merge: m,
-    })),
+    // AI-1578: PRs being updated from main come after the ones Andy can merge.
+    ...[...merges.filter((m) => isReadyMerge(m)), ...merges.filter((m) => !isReadyMerge(m))].map(
+      (m): Entry => ({
+        kind: "merge",
+        id: m.prUrl,
+        group: isHaltingMerge(m) ? "critical" : "merge",
+        merge: m,
+      }),
+    ),
     ...breakdowns.map((w): Entry => ({
       kind: "breakdown",
       // The epic's id, as its ticket row had: a link or selection to the epic lands here.

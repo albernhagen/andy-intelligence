@@ -6,9 +6,11 @@ import {
   type DoAllCluster,
   type DoAllPreview,
   type DoAllResult,
+  type WaitingMerge,
 } from "@andy/contracts";
 import {
   doAllLabel,
+  isReadyMerge,
   NEEDS_YOU_GROUPS,
   TAKE_RECOMMENDED_INBOX_LABEL,
   TAKE_RECOMMENDED_LABEL,
@@ -472,13 +474,15 @@ export function DoAllDialog({
  * list in this dialog, which merges them in order and says which it skipped.
  */
 export function MergeAllButton({
-  merges,
+  merges: listed,
   projectId,
 }: {
-  merges: readonly unknown[];
+  merges: readonly WaitingMerge[];
   projectId?: string | undefined;
 }) {
   const [open, setOpen] = useState(false);
+  // AI-1578: a PR being updated from main is listed, but Merge all leaves it out.
+  const merges = listed.filter(isReadyMerge);
   if (merges.length < 2) return null;
   return (
     <div className="px-2">
