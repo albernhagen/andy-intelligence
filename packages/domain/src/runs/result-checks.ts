@@ -170,7 +170,7 @@ export function fixComment(
 /** AI-1529: when one more fix task may still come, for a comment that says none will. */
 function fixMayFollowMain(fixed: FixRunRecord): string {
   if (!fixed.failedFiles) return "";
-  return ", unless it is the first one there and a later merge to main changes a test file the checks failed in that this PR doesn't change: main is then merged in and one more may run";
+  return ", unless a later merge to main changes a test file the checks failed in that this PR doesn't change, and this task wasn't already the retry after such a merge: main is then merged in and one more may run";
 }
 
 /** The tooling files a run reported, capped and cleaned (the publish job's list). */

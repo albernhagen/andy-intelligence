@@ -9,6 +9,7 @@ import {
   type Ticket,
   type WorkTracker,
 } from "@andy/contracts";
+import { isMergedHead, stepsUp } from "./fix-no-push";
 import { isPlatformStop } from "./platform-stops";
 import { dropFlag } from "./sync-flags";
 
@@ -130,19 +131,34 @@ export function isTestStop(fix: Run): boolean {
   return record?.outcome === "not_fixed" && !!record.failedFiles?.length && !isPlatformStop(fix);
 }
 
+/** The newest fix task on `headSha` that failing tests stopped. */
+const testStopOn = (fixes: readonly Run[], headSha: string) =>
+  fixes.find((f) => f.fixRun?.headSha === headSha && isTestStop(f));
+
 /**
- * The stopped fix task on `headSha` that may get its one retry with main merged in (`fixes`: the
- * PR's, newest first): the only fix task on that head, and not itself such a retry, whose head is
- * the merge (`mainRetryHeadSha`; until that is known, any head counts as it). A fix after a stopped
- * update from main is left to that update's own retry.
+ * Whether `retry` was the retry of `first` on a stronger model (ADR-0764), and pushed nothing. One
+ * cancelled by hand is no reason to start another; one past its deadline also ends `cancelled`.
+ */
+function strongerRetryFailed(retry: Run, first: Run): boolean {
+  const { afterNoPush, noPush } = retry.fixRun ?? {};
+  if (afterNoPush !== first.id || !noPush || !stepsUp(first, retry)) return false;
+  return retry.status !== "cancelled" || retry.failure?.cause === "timeout";
+}
+
+/**
+ * The last fix task on `headSha` when its PR may get a retry with main merged in (`fixes`: the
+ * PR's, newest first): failing tests stopped it, or the fix task it retried on a stronger model
+ * (AI-1547, ADR-0780), and no other fix task ran there. Null when that head is itself such a merge
+ * (`isMergedHead`). A fix after a stopped update from main is left to that update's own retry.
  */
 export function mainRetryOf(fixes: readonly Run[], headSha: string): Run | null {
   const onHead = fixes.filter((f) => f.fixRun?.headSha === headSha);
-  const [newest, previous] = fixes;
-  if (!newest || onHead.length !== 1 || onHead[0] !== newest || !isTestStop(newest)) return null;
-  if (newest.fixRun?.afterSync || newest.fixRun?.mainRetryAt) return null;
-  const before = previous?.fixRun;
-  return before?.mainRetryAt && (before.mainRetryHeadSha ?? headSha) === headSha ? null : newest;
+  const [newest, first] = onHead;
+  if (!newest || newest !== fixes[0] || onHead.length > 2 || !testStopOn(fixes, headSha))
+    return null;
+  if (first && !strongerRetryFailed(newest, first)) return null;
+  if (onHead.some((f) => f.fixRun?.afterSync ?? f.fixRun?.mainRetryAt)) return null;
+  return isMergedHead(fixes, headSha) ? null : newest;
 }
 
 /** Whether the PR's newest fix task may get that retry, on the head it ran on. */
@@ -171,8 +187,8 @@ export async function noteMergedHead(
 
 /**
  * The fix task on the PR's head whose retry is due (`mainRetryOf`), and the test files main changed
- * since it started that its checks failed in and the PR doesn't change. Null when there is none, or
- * GitHub didn't list all of the PR's files.
+ * that the checks failed in and the PR doesn't change, since the newest fix task there that failing
+ * tests stopped started. Null when there is none, or GitHub didn't list all of the PR's files.
  */
 export async function mainRetryDue(
   host: Host & Pick<CodeHost, "listChangedFiles">,
@@ -181,8 +197,9 @@ export async function mainRetryDue(
   fixes: readonly Run[],
 ): Promise<{ stop: Run; files: string[] } | null> {
   const stop = mainRetryOf(fixes, pr.headSha);
-  if (!stop?.fixRun) return null;
-  const fixed = await fixedOnMain(host, repo, stop.fixRun, pr.baseRef);
+  const tests = testStopOn(fixes, pr.headSha)?.fixRun;
+  if (!stop || !tests) return null;
+  const fixed = await fixedOnMain(host, repo, tests, pr.baseRef);
   if (fixed.length === 0) return null;
   const { items, complete } = await host.listChangedFiles(repo, pr.number);
   if (!complete) return null;
@@ -214,7 +231,7 @@ export async function mergeFixedMain(
     log("INFO", "main merged in after it fixed a stopped fix's tests", { ...fields, merged });
     if (merged === "updated") {
       await spendMainRetry(d.runStore, stop, d.now());
-      const said = `A later merge to main changed ${files.slice(0, 5).join(", ")}, where the last fix task's checks failed, so main was merged into PR #${pr.number}. Its checks and reviews run again; if they still fail, one more fix task starts, not counted against the PR's fix tasks.`;
+      const said = `A later merge to main changed ${files.slice(0, 5).join(", ")}, where a fix task's checks failed, so main was merged into PR #${pr.number}. Its checks and reviews run again; if they still fail, one more fix task starts, if the PR has one left.`;
       await dropStoppedFixFlag(d, ticket, stop, said);
     } else if (merged === "conflict" && pr.conflicts === true) {
       await spendMainRetry(d.runStore, stop, d.now());
@@ -224,7 +241,7 @@ export async function mergeFixedMain(
   }
 }
 
-/** Marks `stop` as retried with main merged in: it no longer counts, and gets no other retry. */
+/** Marks `stop` as retried with main merged in: no other such retry, and the PR's first is free. */
 export async function spendMainRetry(
   runStore: Pick<RunStore, "update">,
   stop: Run,
@@ -242,7 +259,8 @@ async function dropStoppedFixFlag(
   stop: Run,
   said: string,
 ): Promise<void> {
-  if (ticket.needsAttention && stoppedFixOf(ticket, [stop])) {
+  const reason = ticket.needsYouReason;
+  if (ticket.needsAttention && reason?.kind === "task_failed" && reason.runId === stop.id) {
     await dropFlag(tracker, ticket, now(), said);
   } else {
     await tracker.addComment(ticket.projectId, ticket.id, said, "system");

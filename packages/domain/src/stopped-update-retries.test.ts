@@ -8,6 +8,7 @@ import {
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CiFixRuns } from "./ci-fix-runs";
+import * as routeFallback from "./route-fallback";
 import { RunService, type RunResult } from "./runs";
 import { MAX_SYNC_RUNS_PER_PR_PER_DAY, SyncRuns } from "./sync-runs";
 import { WorkflowExecutor, buildOutput } from "./test-executor";
@@ -30,6 +31,8 @@ const PR = 40;
 const executorSaid = (detail: string) =>
   `The executor ran the project's checks after the agent and they did not pass (the checks didn't all pass: ${detail}); nothing was pushed.`;
 const MAINS_TEST = executorSaid(`FAIL ${BROKEN_TEST} > writes its plan: EROFS: read-only /tmp`);
+
+const NO_CHANGE = "The agent reported the checks fixed but changed no file";
 
 const verification = [{ command: "pnpm test", passed: true, output: "ok" }];
 const stoppedSync = (reason = MAINS_TEST, outcome = "checks_failed") => ({
@@ -122,7 +125,11 @@ describe("a stopped fix or update from main, after main changes the test that st
     projectId = (await tracker.createProject({ name: "Medi", key: "MEDI", repos: [REPO.fullName] }))
       .id;
     await tracker.updateProject(projectId, { buildEnabled: true, runsAtOnce: 4 });
+    await openPr("S");
+  });
 
+  /** A built ticket of `size` whose PR's checks fail: a small one builds on the fast tier. */
+  async function openPr(size: "S" | "M") {
     const created = await tracker.createTicket(
       projectId,
       {
@@ -130,8 +137,8 @@ describe("a stopped fix or update from main, after main changes the test that st
         title: "Board",
         body: "Andy can't see it.",
         acceptanceCriteria: ["WHEN Andy looks THE SYSTEM SHALL show it"],
-        size: "S",
-        sizeReason: "small",
+        size,
+        sizeReason: "sized",
       },
       "andy",
     );
@@ -160,7 +167,7 @@ describe("a stopped fix or update from main, after main changes the test that st
       checks: { items: [ci("failure")], complete: true },
       commits: { items: [], complete: true },
     });
-  });
+  }
 
   describe("an update from main", () => {
     /** The PR conflicts; its update stopped with `result`, and so did the fix task it started. */
@@ -312,6 +319,22 @@ describe("a stopped fix or update from main, after main changes the test that st
       expect((await ticket()).needsAttention).toBe(true);
     });
 
+    it("GivenTheRetryClaimsAFixItDidntMake_WhenReported_ThenAndyHasTheCauseAndNoneFollows", async () => {
+      await stop();
+      mainChanged(BROKEN_TEST);
+      await fixer.mainMoved(projectId);
+      mergedHead(sha("b"));
+      await checksDone();
+      // The PR has a fix task left, and ADR-0708 would spend it here; ADR-0780 asks Andy instead.
+      await report((await runsOf("fix"))[0]!, { status: "failed", executorError: NO_CHANGE });
+      await fixer.next(projectId);
+      await checksDone();
+
+      expect(await runsOf("fix")).toHaveLength(2);
+      expect((await ticket()).needsAttention).toBe(true);
+      expect(JSON.stringify((await ticket()).needsYouReason)).toContain(NO_CHANGE);
+    });
+
     it("GivenThePrChangesTheFailedTestItself_WhenMainChangesItToo_ThenNothingStarts", async () => {
       await stop();
       pr().files.items = [{ path: BROKEN_TEST, previousPath: null, additions: 1, deletions: 0 }];
@@ -421,6 +444,188 @@ describe("a stopped fix or update from main, after main changes the test that st
       await report(later!, stoppedFix());
       await fixer.mainMoved(projectId);
       expect(host.branchUpdates.map((u) => u.sha)).toEqual([sha("a"), sha("c")]);
+    });
+
+    describe("already retried on a stronger model (AI-1547, ADR-0780)", () => {
+      beforeEach(() => openPr("M"));
+
+      /** Both fix tasks on the PR's first head pushed nothing; `second` is the retry's report. */
+      async function bothStop(second: Partial<RunResult> = stoppedFix()) {
+        const first = await stop();
+        await fixer.next(projectId);
+        const [retry, ...rest] = await runsOf("fix");
+        expect(rest).toHaveLength(1);
+        expect([first.tier, retry!.tier]).toEqual(["fast", "strong"]);
+        expect((await ticket()).needsAttention).toBe(false);
+        await report(retry!, second);
+        return retry!;
+      }
+      /** Main fixed the test, was merged in, and the finding is still open on the new head. */
+      async function thirdFix() {
+        mainChanged(BROKEN_TEST);
+        await fixer.mainMoved(projectId);
+        mergedHead(sha("b"));
+        await checksDone();
+        return (await runsOf("fix"))[0]!;
+      }
+      const waiting = async () => (await runsOf("build"))[0]!.prFix?.waiting ?? null;
+      const pushed = (head: string) => ({
+        output: { outcome: "fixed", summary: "Fixed.", reason: "", verification },
+        branch,
+        headSha: head,
+      });
+
+      it.each([
+        ["stopped on the test too", stoppedFix()],
+        ["gave up", stoppedFix("I could not find the cause.")],
+        ["ran out of turns", { status: "failed", summary: "Agent stopped: error_max_turns" }],
+      ] as const)(
+        "GivenTheRetry_%s_WhenMainFixesTheTest_ThenOneMoreFixRunsAndTheFlagGoes",
+        async (_, second) => {
+          await bothStop(second);
+          expect((await ticket()).needsAttention).toBe(true);
+
+          const third = await thirdFix();
+
+          expect(host.branchUpdates.map((u) => u.sha)).toEqual([sha("a")]);
+          expect((await ticket()).needsAttention).toBe(false);
+          expect(await runsOf("fix")).toHaveLength(3);
+          expect(third).toMatchObject({ tier: "strong", fixRun: { headSha: sha("b") } });
+        },
+      );
+
+      it("GivenTheThirdFixPushed_WhenItsHeadFailsToo_ThenNoFourthStartsAndTheNoteSaysThreeRan", async () => {
+        await bothStop();
+        await report(await thirdFix(), pushed(sha("c")));
+        mergedHead(sha("c"));
+        await checksDone();
+
+        expect(await runsOf("fix")).toHaveLength(3);
+        const reason = (await ticket()).needsYouReason;
+        expect(reason).toMatchObject({ cause: "fix_cap" });
+        expect(JSON.stringify(reason)).toContain("after 3 fix tasks (ci)");
+      });
+
+      it.each([
+        ["stops on failing tests", stoppedFix(), BROKEN_TEST],
+        // ADR-0708 would try this one again on another head.
+        ["claims a fix it didn't make", { status: "failed", executorError: NO_CHANGE }, NO_CHANGE],
+      ] as const)(
+        "GivenTheThirdFix_%s_WhenMainChangesTheTestAgain_ThenAndyHasTheCauseAndNoneFollows",
+        async (_, result, cause) => {
+          await bothStop();
+          await report(await thirdFix(), result);
+
+          expect((await ticket()).needsAttention).toBe(true);
+          expect(JSON.stringify((await ticket()).needsYouReason)).toContain(cause);
+          await fixer.mainMoved(projectId);
+          await checksDone();
+          await fixer.next(projectId);
+          await fixer.sweep((await tracker.getProject(projectId))!);
+          expect(host.branchUpdates).toHaveLength(1);
+          expect(await runsOf("fix")).toHaveLength(3);
+        },
+      );
+
+      it.each([
+        ["the project is paused", "paused", { paused: true }, { paused: false }],
+        ["builds are off", "builds_off", { buildEnabled: false }, { buildEnabled: true }],
+      ])(
+        "GivenThat_%s_WhenMainFixesTheTest_ThenTheRetryWaitsForALaterTick",
+        async (_, why, hold, lift) => {
+          await bothStop();
+          mainChanged(BROKEN_TEST);
+          await tracker.updateProject(projectId, hold);
+          await fixer.mainMoved(projectId);
+          expect(await waiting()).toBe(why);
+          expect(host.branchUpdates).toEqual([]);
+
+          await tracker.updateProject(projectId, lift);
+          await fixer.next(projectId);
+          expect(await waiting()).toBeNull();
+          expect(host.branchUpdates).toHaveLength(1);
+        },
+      );
+
+      it.each([
+        ["quota is held", "quota_reserve"],
+        ["the cap across projects is reached", "global_cap"],
+      ])("GivenThat_%s_WhenMainFixesTheTest_ThenTheRetryWaitsForALaterTick", async (_, why) => {
+        await bothStop();
+        mainChanged(BROKEN_TEST);
+        const held =
+          why === "global_cap"
+            ? vi.spyOn(runs, "activeCounts").mockResolvedValue({ global: 99 } as never)
+            : vi.spyOn(routeFallback, "syncFixQuotaLevel").mockResolvedValue("pause");
+        await fixer.mainMoved(projectId);
+        expect(await waiting()).toBe(why);
+        expect(host.branchUpdates).toEqual([]);
+
+        held.mockRestore();
+        await fixer.next(projectId);
+        expect(host.branchUpdates).toHaveLength(1);
+      });
+
+      it.each([
+        ["got a new commit", { headSha: sha("e") }],
+        ["was closed", { state: "closed" as const }],
+        ["was merged", { state: "merged" as const }],
+      ])(
+        "GivenThePr_%s_WhenMainFixesTheTest_ThenNothingStartsOnTheOldCommit",
+        async (_, change) => {
+          await bothStop();
+          Object.assign(pr().pullRequest, change);
+          pr().checks = { items: [], complete: true };
+          mainChanged(BROKEN_TEST);
+          await fixer.mainMoved(projectId);
+          await fixer.next(projectId);
+
+          expect(host.branchUpdates).toEqual([]);
+          expect(await runsOf("fix")).toHaveLength(2);
+        },
+      );
+
+      it("GivenTwoLooksAtOnce_WhenMainFixedTheTest_ThenOnlyOneFixStarts", async () => {
+        await bothStop();
+        mainChanged(BROKEN_TEST);
+        const other = new CiFixRuns(tracker, store, runs, host, clock, new InMemoryQuotaStore());
+        await Promise.all([fixer.mainMoved(projectId), other.mainMoved(projectId)]);
+        mergedHead(sha("b"));
+        const project = (await tracker.getProject(projectId))!;
+        const head = { headSha: sha("b"), pullRequestNumbers: [PR] };
+        await Promise.all([
+          fixer.checkCompleted(project, head),
+          other.checkCompleted(project, head),
+        ]);
+
+        const started = (await runsOf("fix")).filter((r) => r.status !== "cancelled");
+        expect(started).toHaveLength(3);
+      });
+    });
+
+    it("GivenThePrHadItsUncountedRetry_WhenALaterHeadsFixStopsOnMainsTests_ThenItsOwnRetryCounts", async () => {
+      await stop();
+      mainChanged(BROKEN_TEST);
+      await fixer.mainMoved(projectId);
+      mergedHead(sha("b"));
+      pr().checks = { items: [ci("success")], complete: true };
+      await checksDone();
+      // A later commit's fix stops on main's tests too: main is merged in, and its retry is the 2nd.
+      mergedHead(sha("c"));
+      await checksDone();
+      await report((await runsOf("fix"))[0]!, stoppedFix());
+      await fixer.mainMoved(projectId);
+      mergedHead(sha("d"));
+      await checksDone();
+      expect(await runsOf("fix")).toHaveLength(3);
+
+      // Two counted and one uncounted: no fourth, whatever main does.
+      await report((await runsOf("fix"))[0]!, stoppedFix());
+      mergedHead(sha("e"));
+      await checksDone();
+      await fixer.mainMoved(projectId);
+      expect(await runsOf("fix")).toHaveLength(3);
+      expect((await ticket()).needsYouReason).toMatchObject({ cause: "fix_cap" });
     });
 
     it("GivenATicketFlaggedByAFixThatGaveUp_WhenAndyStartsAnUpdate_ThenItIsRefused", async () => {

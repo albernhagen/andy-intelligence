@@ -7,7 +7,6 @@ import {
   type RoutedStep,
   type StartFailure,
   type Ticket,
-  type TierKey,
 } from "@andy/contracts";
 import { flagStartFailed } from "../needs-you-reason";
 import { highestAdrOnDefaultBranch } from "../adr-numbers";
@@ -15,7 +14,7 @@ import { PROVIDER_BILLING } from "../provider-billing";
 import { asFixTicket, buildCandidates, buildRoute } from "../builds";
 import { DomainError, GitHubLimited, NoRoute, gitHubLimitedUntil } from "../errors";
 import { fixRunsOf } from "../fix-cap-note";
-import { noPushOf, strongerModelMayCure, type FixEnd } from "../fix-no-push";
+import { noPushOf, stepsUp, strongerModelMayCure, type FixEnd } from "../fix-no-push";
 import type { FixTarget } from "../fix-prompt";
 import {
   PIN_SKIP_PREFIX,
@@ -32,8 +31,6 @@ import {
   type RouteFallback,
 } from "./shared";
 import { RunServiceBase } from "./base";
-
-const STRONGER_THAN_FAST: ReadonlySet<TierKey> = new Set(["frontier", "strong"]);
 
 /**
  * Choosing a run's route, and handing it to the cloud executor.
@@ -127,7 +124,7 @@ export abstract class RunDispatch extends RunServiceBase {
     try {
       const ticket = await this.requireTicket(run.projectId, run.ticketId);
       const next = await this.fixRoute(ticket, run.fixRun, { quiet: true });
-      return STRONGER_THAN_FAST.has(next.tier) && next.route.model !== run.route.model;
+      return stepsUp(run, next);
     } catch (err) {
       log("WARNING", "next fix route unknown", { runId: run.id, error: String(err) });
       return false;

@@ -37,7 +37,6 @@ const BLOCKER_DETAIL_MAX = 100;
 
 export interface FixCapNoteInput {
   number: number;
-  cap: number;
   /** Failing check names, CI first, then failed reviews with findings. */
   names: readonly string[];
   /** AI-1391: " 3 tickets wait on its files: …." or empty; never cut. */
@@ -61,20 +60,20 @@ export function isReviewFix(run: Run): boolean {
   return names.length > 0 && names.every((n) => REVIEW_CHECKS.includes(n));
 }
 
-/** AI-1529: fix tasks of a PR that a retry after main fixed their tests leaves uncounted. */
-export const MAX_UNCOUNTED_MAIN_RETRIES = 2;
-
-/** Whether `fix` is one of those: the PR's oldest in `fixes` (newest first). */
+/**
+ * Whether `fix` is the PR's first fix task that was retried after main fixed its tests (`fixes`
+ * newest first). It isn't counted, which leaves room for that retry: one uncounted per PR, so a PR
+ * gets at most `MAX_FIX_RUNS_PER_PR` + 1 CI fix tasks (AI-1547, ADR-0780).
+ */
 export function freeMainRetry(fix: Run, fixes: readonly Run[]): boolean {
-  const retried = fixes.filter((f) => f.fixRun?.mainRetryAt);
-  return retried.slice(-MAX_UNCOUNTED_MAIN_RETRIES).some((f) => f.id === fix.id);
+  return fixes.findLast((f) => f.fixRun?.mainRetryAt)?.id === fix.id;
 }
 
 /**
  * How many of the PR's fix tasks (`fixes`, newest first) count against its cap, and the cap: CI
  * fixes and review-only fixes have their own. A head's first platform stop did no work on the PR,
- * so it uses none (AI-1394); nor does one retried after main fixed its tests (AI-1529), for the
- * PR's first `MAX_UNCOUNTED_MAIN_RETRIES`.
+ * so it uses none (AI-1394); nor does the PR's first one retried after main fixed its tests
+ * (`freeMainRetry`).
  */
 export function fixCapUse(
   fixes: readonly Run[],
@@ -118,12 +117,15 @@ export function fixCapCourse(
   return "andy_step";
 }
 
-/** The note's text (lower case first; `flagFixCap` adds `FRESH_BUILD_SPENT` when spent). */
+/**
+ * The note's text, with how many fix tasks ran, uncounted ones too (lower case first; `flagFixCap`
+ * adds `FRESH_BUILD_SPENT` when spent).
+ */
 export function fixCapNote(input: FixCapNoteInput): string {
-  const { number, cap, names, fixes: all, reviewOnly, spent } = input;
+  const { number, names, fixes: all, reviewOnly, spent } = input;
   const counted = all.filter((f) => isReviewFix(f) === reviewOnly);
   const course = courseWords(fixCapCourse(counted, all, reviewOnly), all, spent);
-  const head = `checks still fail on PR #${number} after ${cap} fix tasks (${names.join(", ")}).${input.behind}`;
+  const head = `checks still fail on PR #${number} after ${counted.length} fix tasks (${names.join(", ")}).${input.behind}`;
   const tail = ` No more fix tasks start for this PR. Proposed course: ${course}`;
   // flagFixCap puts the spent words and a space in front; systemReasonOf cuts past the max.
   const max = NEEDS_YOU_NOTE_MAX - (spent ? FRESH_BUILD_SPENT.length + 1 : 0);
