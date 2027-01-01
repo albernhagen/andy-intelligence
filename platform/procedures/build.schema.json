@@ -307,7 +307,7 @@
           },
           "onlyAndy": {
             "type": "boolean",
-            "description": "true only when no agent task can do it: a credential or account only Andy holds, a decision only he makes. false when a later agent task can do it."
+            "description": "true only when no agent task can do it: a credential or account only Andy holds, a decision only he makes, a check only he can try (his own phone). false when a later agent task can do it."
           },
           "why": {
             "type": "string",
@@ -320,6 +320,10 @@
             "maxItems": 3,
             "description": "Only when onlyAndy is true and decision is null: keys of tickets in this project that must be Done before Andy can do the step (e.g. the ticket that first deploys the app). The platform holds the step out of his inbox until they are Done. Empty for every other step.",
             "items": { "type": "string", "pattern": "^[A-Z][A-Z0-9]{0,9}-[0-9]+$" }
+          },
+          "check": {
+            "type": "boolean",
+            "description": "true only when onlyAndy is true, decision is null and the step only tries or looks at something that already works without it (open the page on a real iPhone), so nothing waits for it. The platform lists all checks of a project in one inbox row. false when anything, such as a deploy, cannot work until it is done (a secret, a grant, an approval, a setting), when unsure, and for every other step."
           },
           "decision": {
             "type": ["object", "null"],
@@ -391,7 +395,7 @@
             "required": ["question", "context", "options", "recommendation"]
           }
         },
-        "required": ["step", "onlyAndy", "why", "decision", "waitsOn"]
+        "required": ["step", "onlyAndy", "why", "decision", "waitsOn", "check"]
       }
     }
   },

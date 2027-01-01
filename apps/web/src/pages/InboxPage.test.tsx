@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
   SectionProposalRow,
   CriticalBlocker,
@@ -9,7 +9,7 @@ import type {
   Ticket,
   WaitingMerge,
 } from "@andy/contracts";
-import { groupDependencyAlerts, inboxCards } from "@andy/domain";
+import { CHECK_LINE, groupDependencyAlerts, inboxCards } from "@andy/domain";
 import { InboxPage } from "./InboxPage";
 
 const base = {
@@ -170,6 +170,15 @@ vi.mock("@/lib/plan-change-queries", () => ({
 vi.mock("@/lib/auto-plan", () => ({ useAutoPlanOnMount: () => {} }));
 vi.mock("@/components/ConfigChanges", () => ({ ConfigChanges: () => null }));
 vi.mock("@/components/inbox/NowStrip", () => ({ NowStrip: () => null }));
+// AI-1511: a hand checks row's Move to Done; the test takes the ticket out of the read itself.
+vi.mock("@/lib/ticket-queries", async (original) => ({
+  ...(await original<object>()),
+  useMoveTicket: () => ({ mutate: vi.fn(), isPending: false, isSuccess: false, error: null }),
+}));
+vi.mock("@/components/TicketKey", async (original) => ({
+  ...(await original<object>()),
+  TicketKey: ({ ticketKey }: { ticketKey: string }) => <span>{ticketKey}</span>,
+}));
 vi.mock("@/components/inbox/InboxTicketCard", () => ({
   InboxTicketCard: ({ card }: { card: { ticket: Ticket } }) => (
     <article aria-label={card.ticket.key} />
@@ -498,5 +507,71 @@ describe("InboxPage", () => {
     );
     // AI-1284: the inbox no longer merges a single PR itself.
     expect(within(detail).queryByRole("button", { name: /^Merge PR/ })).toBeNull();
+  });
+
+  describe("hand checks with other steps of his ranked between them (AI-1511)", () => {
+    const before = data.tickets;
+    afterEach(() => {
+      data.tickets = before;
+    });
+    /** The inbox with these steps, in rank order; `checks` are the hand checks among them. */
+    const open = (keys: string[], checks: string[]) => {
+      const step = (key: string) =>
+        ({
+          ...base,
+          id: key,
+          key,
+          title: `Step ${key}`,
+          stage: "backlog",
+          rank: key,
+          body: checks.includes(key) ? CHECK_LINE : "A secret to add",
+          needsAttention: true,
+          needsYouReason: { kind: "system", cause: "todo", note: "Do it", at: "2026-12-31" },
+        }) as Ticket;
+      data.tickets = [...before, ...keys.map(step)];
+      const view = render(<InboxPage />);
+      fireEvent.click(screen.getByRole("button", { name: `ai: ${checks.length} things to try` }));
+      return {
+        press: (key: string) =>
+          fireEvent.click(screen.getByRole("button", { name: `Move to Done: ${key}` })),
+        /** The next read no longer lists this ticket. */
+        leave: (key: string) => {
+          data.tickets = data.tickets.filter((t) => t.key !== key);
+          view.rerender(<InboxPage />);
+        },
+      };
+    };
+
+    it.each([
+      ["three", ["AI-11", "AI-13", "AI-14"], "ai: 2 things to try"],
+      ["two", ["AI-11", "AI-13"], "AI-13"],
+    ])(
+      "GivenAStepBetween%sHandChecks_WhenTheFirstIsMovedToDone_ThenTheRestStayOpen",
+      (_, checks, after) => {
+        const inbox = open([...new Set([...checks, "AI-12"])], checks);
+        inbox.press("AI-11");
+        inbox.leave("AI-11");
+        expect(screen.getByRole("article", { name: after })).toBeTruthy();
+      },
+    );
+
+    it("GivenThePickFollowedTheLastHandCheck_WhenThatIsSettledToo_ThenTheRowAfterItOpens", () => {
+      const inbox = open(["AI-11", "AI-12", "AI-13", "AI-15"], ["AI-11", "AI-13"]);
+      inbox.press("AI-11");
+      inbox.leave("AI-11");
+      // AI-13 is an ordinary ticket card now: settling it says nothing to the page.
+      inbox.leave("AI-13");
+      expect(screen.getByRole("article", { name: "AI-15" })).toBeTruthy();
+    });
+
+    it("GivenTwoHandChecksPressedAtOnce_WhenTheyLeaveOneByOne_ThenTheThirdStaysOpen", () => {
+      const checks = ["AI-11", "AI-13", "AI-14"];
+      const inbox = open([...checks, "AI-12"], checks);
+      inbox.press("AI-11");
+      inbox.press("AI-13");
+      inbox.leave("AI-11");
+      inbox.leave("AI-13");
+      expect(screen.getByRole("article", { name: "AI-14" })).toBeTruthy();
+    });
   });
 });

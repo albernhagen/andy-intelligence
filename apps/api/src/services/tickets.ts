@@ -183,7 +183,6 @@ export function evalsAndVerification(c: TicketContext) {
       ? new ReviewDispatches({
           ledger: deps.reviewDispatches,
           codeHost: host,
-          repo: PLATFORM_REPO,
           recordFindings: (review) => recordMainReview(need(late.services, "the services"), review),
           now,
         })

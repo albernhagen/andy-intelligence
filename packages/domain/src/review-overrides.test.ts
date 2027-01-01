@@ -142,6 +142,7 @@ beforeEach(() => {
   host = new InMemoryCodeHost([
     { fullName: REPO, defaultBranch: "main", private: false, url: `https://github.com/${REPO}` },
   ]);
+  host.files.set(".github/workflows/review-dispatch.yml", "name: Review from main\n");
   ledger = new InMemoryReviewDispatchLedger();
   at = new Date("2026-12-31T10:00:00.000Z");
   reviews = new ReviewDispatches({ ledger, codeHost: host, now: () => at });
@@ -261,7 +262,9 @@ describe("accepted labels", () => {
     pr().headSha = H2;
     expect(await changed(late)).toContain("newer commit");
     setPr({ labels: [ACCEPT] }, ["apps/web/a.tsx"]);
-    expect(await changed(event("labeled", { label: ACCEPT }))).toContain("own review workflows");
+    expect(await changed(event("labeled", { label: ACCEPT }))).toContain(
+      "isn't reviewed from main",
+    );
     setPr({ labels: [ACCEPT], fromFork: true });
     expect(await changed(event("labeled", { label: ACCEPT }))).toContain("fork");
     setPr({ labels: [] });

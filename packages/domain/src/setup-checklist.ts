@@ -59,6 +59,7 @@ export const BASELINE_FILES = [
   ".github/workflows/e2e-stress.yml",
   ".github/workflows/agent-run.yml",
   ".github/workflows/system-security-review.yml",
+  ".github/workflows/review-dispatch.yml",
   ".github/dependabot.yml",
   ".github/pull_request_template.md",
   ".prettierrc.json",
@@ -101,6 +102,7 @@ export const BASELINE_SOURCE_PATHS: Readonly<Record<string, string>> = {
   ".github/workflows/agent-run.yml": "template/.github/workflows/agent-run.yml",
   ".github/workflows/system-security-review.yml":
     "template/.github/workflows/system-security-review.yml",
+  ".github/workflows/review-dispatch.yml": "template/.github/workflows/review-dispatch.yml",
   ".github/dependabot.yml": "template/.github/dependabot.yml",
   ".github/pull_request_template.md": "template/.github/pull_request_template.md",
   "docs/plain-writing.md": "platform/procedures/plain-writing.md",

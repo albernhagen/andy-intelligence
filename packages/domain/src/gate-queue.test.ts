@@ -21,12 +21,6 @@ import { TicketService } from "./tickets";
  * flags the ticket when checks fail after the sync, and never merges a head it already tried.
  */
 
-const REPO: Repo = {
-  fullName: "albernhagen/andy-intelligence",
-  defaultBranch: "main",
-  private: false,
-  url: "https://github.com/albernhagen/andy-intelligence",
-};
 const REQUIRED = ["check", "adversarial-review", "security-review"];
 const check = (name: string, conclusion: "success" | "failure" = "success"): HeadCheck => ({
   name,
@@ -34,9 +28,14 @@ const check = (name: string, conclusion: "success" | "failure" = "success"): Hea
   conclusion,
   sourceId: "15368",
 });
-const MAIN_KEY = `${REPO.fullName.toLowerCase()}#main`;
+/** This repo and a managed one: the same rules merge in both (AI-1521). */
+const REPOS = ["albernhagen/andy-intelligence", "acme/managed"];
 
-describe("PullRequestGate with the merge queue (AI-110)", () => {
+describe.each(REPOS)("PullRequestGate with the merge queue (AI-110), %s", (fullName) => {
+  const url = `https://github.com/${fullName}`;
+  const REPO: Repo = { fullName, defaultBranch: "main", private: false, url };
+  const MAIN_KEY = `${REPO.fullName.toLowerCase()}#main`;
+
   let tracker: InMemoryWorkTracker;
   let runs: InMemoryRunStore;
   let host: InMemoryCodeHost;

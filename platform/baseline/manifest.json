@@ -77,6 +77,10 @@
       "from": "template/.github/workflows/system-security-review.yml"
     },
     {
+      "path": ".github/workflows/review-dispatch.yml",
+      "from": "template/.github/workflows/review-dispatch.yml"
+    },
+    {
       "path": ".github/workflows/deploy.yml",
       "from": "template/.github/workflows/deploy.yml",
       "pin": true,

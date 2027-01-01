@@ -1,6 +1,10 @@
 import type { CodeHostEvent, Project, PullRequestEvent, WorkTracker } from "@andy/contracts";
-import { projectForRepo, type OpenReviewRun, type WorkflowChecks } from "@andy/domain";
-import { PLATFORM_REPO } from "@andy/github";
+import {
+  projectForRepo,
+  type OpenReviewRun,
+  type ReviewDispatches,
+  type WorkflowChecks,
+} from "@andy/domain";
 import type { Services } from "../services";
 import { workflowChecks } from "../workflow-checks";
 import { bounded } from "./webhook-bounded";
@@ -9,7 +13,7 @@ import { PR_COMMIT_ACTIONS } from "./webhook-task-evals";
 
 // AI-1433 (ADR-0715): a PR's new commit starts both reviews from the default branch's workflow
 // (`ReviewDispatches`) when the PR's own reviews get no token, and the secrets check asks which
-// runs are theirs. Only this repo: managed repos don't have the workflow yet.
+// runs are theirs. Every enabled project's repos (AI-1521, ADR-0773).
 
 type ReviewStart = (project: Project, repo: string, number: number) => Promise<string>;
 type OnPrChange = (project: Project, event: PullRequestEvent) => Promise<string | null>;
@@ -38,6 +42,34 @@ export function openReviewRun(
   };
 }
 
+/**
+ * Ends and restarts lost reviews, each enabled project by itself, so one that fails is logged and
+ * the others still get their pass. Throws only when the projects can't be read.
+ */
+export async function sweepReviews(
+  reviews: Pick<ReviewDispatches, "sweep">,
+  tracker: Pick<WorkTracker, "listProjects">,
+): Promise<void> {
+  const projects = (await tracker.listProjects()).filter((p) => p.enabled);
+  await Promise.all(
+    projects.map(async ({ id: projectId }) => {
+      try {
+        await reviews.sweep(projectId);
+      } catch (err) {
+        console.log(
+          JSON.stringify({
+            severity: "ERROR",
+            message: "lost review sweep failed",
+            component: "review-dispatch",
+            projectId,
+            error: (err instanceof Error ? err.message : String(err)).slice(0, 200),
+          }),
+        );
+      }
+    }),
+  );
+}
+
 /** The webhook deps, when reviews can start; spread into `WebhookDeps`. */
 export function reviewsOnPrs(
   reviews: Services["reviewDispatches"],
@@ -55,11 +87,9 @@ export function reviewsOnPrs(
   };
 }
 
-/** The PR event when it is of this repo, the only one reviewed from the default branch. */
-function platformPr(record: CodeHostEvent): PullRequestEvent | null {
-  if (record.kind !== "pull_request") return null;
-  return record.repo.toLowerCase() === PLATFORM_REPO.toLowerCase() ? record : null;
-}
+/** The PR event of an enabled project; `ReviewDispatches` decides whether its repo has reviews. */
+const prOf = (record: CodeHostEvent, project: Project): PullRequestEvent | null =>
+  record.kind === "pull_request" && project.enabled ? record : null;
 
 function logOutcome(message: string, event: PullRequestEvent, outcome: string | null): void {
   if (outcome === null) return;
@@ -73,7 +103,7 @@ export async function reviewOnPrUpdate(
   project: Project,
   step: Step,
 ): Promise<void> {
-  const event = platformPr(record);
+  const event = prOf(record, project);
   if (!start || !event || !PR_COMMIT_ACTIONS.has(event.action)) return;
   const { number } = event.pullRequest;
   const work = step("reviews from main", () => start(project, event.repo, number)).then((outcome) =>
@@ -93,7 +123,7 @@ export async function reviewOverrideOnPr(
   project: Project,
   step: Step,
 ): Promise<void> {
-  const event = platformPr(record);
+  const event = prOf(record, project);
   if (!onChange || !event) return;
   try {
     const change = () => onChange(project, event);
@@ -111,7 +141,7 @@ export async function reviewOnPrEdit(
   project: Project,
   step: Step,
 ): Promise<void> {
-  const event = platformPr(record);
+  const event = prOf(record, project);
   if (!onEdit || event?.action !== "edited") return;
   const work = step("review after an edit", () => onEdit(project, event)).then((outcome) =>
     logOutcome("review after an edit", event, outcome),

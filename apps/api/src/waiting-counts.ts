@@ -8,6 +8,7 @@ import {
   waitingCounts,
   waitingEpicsToBreakDown,
   withoutCovered,
+  type InboxHandChecks,
   type InboxRollout,
   type RoadmapLike,
 } from "@andy/domain";
@@ -154,6 +155,20 @@ export function rolloutView(rollout: InboxRollout | undefined) {
     cause: p.cause,
   }));
   return { rollout: { kind: rollout.kind, title: rollout.title, projects } };
+}
+
+/**
+ * A card's `handChecks` as MCP `list_needs_me` returns it (AI-1511): each step's ticket, to move
+ * to Done once tried; nothing when the card isn't a project's hand checks.
+ */
+export function handChecksView(handChecks: InboxHandChecks | undefined) {
+  if (!handChecks) return {};
+  const steps = handChecks.tickets.map((t) => ({
+    ticket: t.key,
+    title: t.title,
+    step: t.needsYouReason?.kind === "system" ? t.needsYouReason.note : null,
+  }));
+  return { handChecks: { title: handChecks.title, steps } };
 }
 
 /**

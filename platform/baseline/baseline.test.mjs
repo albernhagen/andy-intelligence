@@ -694,6 +694,42 @@ describe("managed-repo caller", () => {
 });
 
 /**
+ * AI-1521: the managed caller of the reviews started from main (ADR-0773). The control plane starts
+ * `REVIEW_DISPATCH_WORKFLOW` and answers only a job that runs `REVIEW_DISPATCH_RUN_REF`.
+ */
+describe("managed review from main caller", () => {
+  const CALLER = "template/.github/workflows/review-dispatch.yml";
+  const RUN = ".github/workflows/review-dispatch-run.yml";
+  const withoutComments = (text) =>
+    text
+      .split("\n")
+      .filter((l) => !l.trimStart().startsWith("#"))
+      .join("\n")
+      .trim();
+
+  it("GivenTheManifest_WhenRead_ThenTheCallerIsAManagedFileNamedAsTheControlPlaneStartsIt", () => {
+    const gate = read("packages/domain/src/run-gate.ts");
+    const workflow = /REVIEW_DISPATCH_WORKFLOW = "([^"]+)"/.exec(gate)?.[1];
+    expect(manifest.managed).toContainEqual({
+      path: `.github/workflows/${workflow}`,
+      from: CALLER,
+    });
+  });
+
+  it("GivenBothCallers_WhenCompared_ThenTheyCallTheAcceptedRunAndNothingElseDiffers", () => {
+    expect(read("apps/api/src/review-dispatch.ts")).toContain(
+      `export const REVIEW_DISPATCH_RUN_REF = \`\${PLATFORM_REPO}/${RUN}@refs/heads/main\``,
+    );
+    const template = withoutComments(read(CALLER));
+    const called = `uses: albernhagen/andy-intelligence/${RUN}@main`;
+    expect(template.split(called)).toHaveLength(2);
+    expect(template.replace(called, `uses: ./${RUN}`)).toBe(
+      withoutComments(read(".github/workflows/review-dispatch.yml")),
+    );
+  });
+});
+
+/**
  * AI-491: the managed system security review caller (ADR-0197). The control plane gives the run's
  * `publish` job a repo token only when the caller is `SYSTEM_REVIEW_WORKFLOW` on `main` and the
  * job runs `SYSTEM_REVIEW_RUN_REF`, so the caller must call exactly that workflow.

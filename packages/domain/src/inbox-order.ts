@@ -1,7 +1,9 @@
 import { Stage, type Question, type Ticket } from "@andy/contracts";
 import { isHaltingMerge } from "./critical-blockers";
 import { checkDor } from "./dor";
+import { handChecksOf, isHandCheck, type InboxHandChecks } from "./hand-checks";
 import { mergeSiblingQuestions, siblingsOf } from "./merged-questions";
+import type { WaitingBehind } from "./needs-you-decisions-behind";
 import { groupRank, needsYouGroupOf, type NeedsYouGroup } from "./needs-you-group";
 import { rolloutOf, rolloutProject, type InboxRollout } from "./needs-you-rollouts";
 import {
@@ -26,8 +28,14 @@ export function sortQuestions(questions: readonly Question[]): Question[] {
  * The viewer's inbox from `GET /api/needs-you` (or MCP `list_needs_me`; one order everywhere, AI-40): open questions, then flagged tickets that have
  * no open question (a ticket with questions is already shown through them). The API decides which
  * tickets are flagged, so the flag's name stays out of the UI. Counts are per ticket (`waitingCounts`).
+ * `waitingBehind`: the open tickets each flagged one holds up; a hand check with one keeps its own
+ * row (AI-1511).
  */
-export type NeedsYou = { questions: Question[]; tickets: Ticket[] };
+export type NeedsYou = {
+  questions: Question[];
+  tickets: Ticket[];
+  waitingBehind?: WaitingBehind;
+};
 
 /**
  * `questions`: the ones the inbox lists, a merged question once (AI-1055: its siblings are under
@@ -93,7 +101,8 @@ export function waitingCounts(
     merges?: readonly { projectId: string | null; ticketTitle?: string }[];
   } = {},
 ) {
-  // One entry per inbox row: a ticket's card, or a rollout's (AI-1058), as the inbox lists them.
+  // One entry per inbox row: a ticket's card, a rollout's (AI-1058) or a project's hand checks'
+  // (AI-1511), as the inbox lists them.
   const listed = inboxCards(data);
   const cards = new Map<string, InboxCard>();
   for (const c of [...listed.active, ...listed.stale]) cards.set(c.ticketId, c);
@@ -250,6 +259,11 @@ export type InboxCard = {
    * first of them in inbox order): each project, its ticket and why it waits, this one's first.
    */
   rollout?: InboxRollout;
+  /**
+   * AI-1511: two or more hand checks builds left in this project, folded into this card (the first
+   * of them in inbox order): every one's ticket, this one's first.
+   */
+  handChecks?: InboxHandChecks;
 };
 
 /**
@@ -310,8 +324,9 @@ function compareCards(a: InboxCard, b: InboxCard): number {
 
 /**
  * The inbox as ticket cards in priority order, split into active and stale (listed last).
- * AI-1058: active cards of one platform rollout fold into one row (`foldRollouts`); `fold: false`
- * keeps one card per ticket, for readers that need every ticket (the API's question order).
+ * AI-1058: active cards of one platform rollout fold into one row (`foldRollouts`), and AI-1511: a
+ * project's hand checks into another (`foldHandChecks`); `fold: false` keeps one card per ticket,
+ * for readers that need every ticket (the API's question order).
  */
 export function inboxCards(data: NeedsYou, projectId?: string, opts: { fold?: boolean } = {}) {
   const { questions, flagged, alsoAsked } = inboxItems(data, projectId);
@@ -348,7 +363,8 @@ export function inboxCards(data: NeedsYou, projectId?: string, opts: { fold?: bo
   const sorted = [...cards.values()].sort(compareCards);
   const active = sorted.filter((c) => !isStale(c.ticket));
   return {
-    active: opts.fold === false ? active : foldRollouts(active),
+    active:
+      opts.fold === false ? active : foldHandChecks(foldRollouts(active), data.waitingBehind ?? {}),
     stale: sorted.filter((c) => isStale(c.ticket)),
   };
 }
@@ -378,6 +394,35 @@ function foldRollouts(cards: InboxCard[]): InboxCard[] {
     for (const c of rest) folded.add(c);
   }
   return cards.filter((c) => !folded.has(c)).map((c) => leads.get(c) ?? c);
+}
+
+/**
+ * One row per project for the hand checks builds left (AI-1511): the first, in inbox order, keeps
+ * its place and holds every one's ticket; the others leave the list. A project's only hand check
+ * stays a plain card, and so does one that holds up an open ticket (`behind`).
+ */
+function foldHandChecks(cards: InboxCard[], behind: WaitingBehind): InboxCard[] {
+  const byProject = new Map<string, Ticket[]>();
+  for (const { group, rollout, questions, ticket } of cards) {
+    // `act` is a step for him; a halting flag is `critical` and always keeps its own row.
+    if (group !== "act" || rollout || questions.length > 0 || !ticket) continue;
+    if (!isHandCheck(ticket) || (behind[ticket.id] ?? []).length > 0) continue;
+    byProject.set(ticket.projectId, [...(byProject.get(ticket.projectId) ?? []), ticket]);
+  }
+  const leads = new Map<string, InboxHandChecks>();
+  const folded = new Set<string>();
+  for (const tickets of byProject.values()) {
+    const [first, ...rest] = tickets;
+    if (!first || rest.length === 0) continue;
+    leads.set(first.id, handChecksOf(tickets));
+    for (const t of rest) folded.add(t.id);
+  }
+  return cards
+    .filter((c) => !folded.has(c.ticketId))
+    .map((c) => {
+      const handChecks = leads.get(c.ticketId);
+      return handChecks ? { ...c, handChecks } : c;
+    });
 }
 
 /**

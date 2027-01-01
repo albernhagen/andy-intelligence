@@ -1,6 +1,6 @@
 ---
 title: On Autopilot, a workflow edit that adds no access merges once both reviews started from main pass
-status: proposed (Andy chose "Also merge edits that add no access" on 2026-12-31; accepted when he merges its PR)
+status: proposed (Andy chose "Also merge edits that add no access" on 2026-12-31; accepted when he merges its PR), amended by 0773 (managed repos have these reviews too)
 date: 2026-12-31
 amends: 0124, 0659, 0731 (every `.github/` change was Andy's merge), 0608 (Andy alone read such a PR), 0715 (those reviews ran on every PR and decided nothing)
 ---

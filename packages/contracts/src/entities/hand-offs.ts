@@ -81,6 +81,12 @@ export const HandOff = z.object({
    * filed blocked by them and stays out of Needs you until they are Done.
    */
   waitsOn: z.array(TicketKey).max(HAND_OFF_LIMITS.waitsOn).optional(),
+  /**
+   * AI-1511: true when the step only tries or looks at something that already works, so nothing
+   * waits for it; the inbox lists a project's in one row. Only on `onlyAndy` steps that aren't
+   * decisions. Absent: the step may be needed (a secret, a grant), so it keeps its own row.
+   */
+  check: z.literal(true).optional(),
 });
 export type HandOff = z.infer<typeof HandOff>;
 
@@ -99,6 +105,7 @@ function oneLine(text: string, max: number): string {
  * only when it passes `HandOffDecision` whole (AI-1221); otherwise the step reads without one.
  * `waitsOn` (AI-1286) is kept only on an `onlyAndy` step without a decision: well-formed ticket
  * keys, upper-cased, repeats dropped, at most `HAND_OFF_LIMITS.waitsOn`; anything else is ignored.
+ * `check` (AI-1511) is kept on the same steps, and only when it is `true`.
  */
 export function handOffsOf(value: unknown): HandOff[] {
   if (!Array.isArray(value)) return [];
@@ -107,12 +114,13 @@ export function handOffsOf(value: unknown): HandOff[] {
   for (const item of value.slice(0, 50)) {
     if (out.length >= HAND_OFF_LIMITS.max) break;
     if (typeof item !== "object" || item === null) continue;
-    const { step, onlyAndy, why, decision, waitsOn } = item as {
+    const { step, onlyAndy, why, decision, waitsOn, check } = item as {
       step?: unknown;
       onlyAndy?: unknown;
       why?: unknown;
       decision?: unknown;
       waitsOn?: unknown;
+      check?: unknown;
     };
     if (typeof step !== "string" || typeof onlyAndy !== "boolean") continue;
     const line = oneLine(step.slice(0, 4 * HAND_OFF_LIMITS.step), HAND_OFF_LIMITS.step);
@@ -124,25 +132,34 @@ export function handOffsOf(value: unknown): HandOff[] {
       typeof why === "string"
         ? oneLine(why.slice(0, 4 * HAND_OFF_LIMITS.why), HAND_OFF_LIMITS.why)
         : "";
-    out.push({ step: line, onlyAndy, why: reason, ...andyParts(onlyAndy, decision, waitsOn) });
+    out.push({
+      step: line,
+      onlyAndy,
+      why: reason,
+      ...andyParts(onlyAndy, decision, waitsOn, check),
+    });
   }
   return out;
 }
 
 /**
  * The parts only an `onlyAndy` step keeps: a decision that passes whole, else the tickets it
- * waits for (a decision is asked at once, so it never waits).
+ * waits for (a decision is asked at once, so it never waits) and whether it is a hand check.
  */
 function andyParts(
   onlyAndy: boolean,
   decision: unknown,
   waitsOn: unknown,
-): Pick<HandOff, "decision" | "waitsOn"> {
+  check: unknown,
+): Pick<HandOff, "decision" | "waitsOn" | "check"> {
   if (!onlyAndy) return {};
   const asked = HandOffDecision.safeParse(decision);
   if (asked.success) return { decision: asked.data };
   const waits = keysOf(waitsOn);
-  return waits.length > 0 ? { waitsOn: waits } : {};
+  return {
+    ...(waits.length > 0 ? { waitsOn: waits } : {}),
+    ...(check === true ? { check } : {}),
+  };
 }
 
 /** Well-formed ticket keys in a `waitsOn` value, upper-cased, once each, capped. */

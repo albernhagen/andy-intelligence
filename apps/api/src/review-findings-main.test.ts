@@ -6,7 +6,7 @@ import {
 import { openFindingsFor } from "@andy/domain";
 import { describe, expect, it, vi } from "vitest";
 import type { ActionsClaims } from "./github/token";
-import { REPO, createdApp, githubApp } from "./github/test-app";
+import { REPO as PLATFORM, createdApp, githubApp, repo } from "./github/test-app";
 import { REVIEW_FINDINGS_PATH } from "./review-findings";
 
 /** AI-1518 (ADR-0762): what a review from main found, from its report to the findings store. */
@@ -14,10 +14,11 @@ import { REVIEW_FINDINGS_PATH } from "./review-findings";
 const HEAD = "a".repeat(40);
 const ID = "11111111-1111-4111-8111-111111111111";
 const FINDING = { severity: "should-fix", kind: "missing-test", title: "No test", file: "a.ts" };
-const CLAIMS: Record<string, ActionsClaims> = {
+const claimsOf = (REPO: string): Record<string, ActionsClaims> => ({
   main: {
     repository: REPO,
     workflow_ref: `${REPO}/.github/workflows/review-dispatch.yml@refs/heads/main`,
+    job_workflow_ref: `${PLATFORM}/.github/workflows/review-dispatch-run.yml@refs/heads/main`,
     event_name: "workflow_dispatch",
     run_id: "42",
   },
@@ -25,21 +26,23 @@ const CLAIMS: Record<string, ActionsClaims> = {
     repository: REPO,
     workflow_ref: `${REPO}/.github/workflows/adversarial-review.yml@refs/pull/7/merge`,
   },
-};
+});
 
-async function setup(files = [".github/workflows/ci.yml"]) {
+async function setup(REPO: string) {
   vi.spyOn(console, "log").mockImplementation(() => {});
   const findings = new InMemoryReviewFindingSource();
   const ledger = new InMemoryReviewDispatchLedger();
   const t = githubApp(
-    { verifyActionsToken: async (jwt) => CLAIMS[jwt]! },
+    { verifyActionsToken: async (jwt) => claimsOf(REPO)[jwt]! },
     { reviewFindings: findings, reviewDispatches: ledger },
   );
   await t.connections.save({ ...createdApp, connectedAt: "2026-11-03T00:00:00Z" });
+  t.host.install(repo(REPO));
+  t.host.files.set(".github/workflows/review-dispatch.yml", "name: Review from main\n");
   await t.tracker.createProject({ name: "AI", key: "AI", repos: [REPO] });
   t.host.pullRequests.set(7, {
     pullRequest: { number: 7, headSha: HEAD } as never,
-    files: { items: files.map((path) => ({ path }) as ChangedFile), complete: true },
+    files: { items: [{ path: ".github/workflows/ci.yml" } as ChangedFile], complete: true },
     checks: { items: [], complete: true },
     commits: { items: [], complete: true },
   });
@@ -85,9 +88,12 @@ async function setup(files = [".github/workflows/ci.yml"]) {
   return { ...t, findings, ledger, start, report, ownReview, stored };
 }
 
-describe("findings of a review started from main", () => {
+describe.each([
+  ["this repo", PLATFORM],
+  ["a managed repo", "acme/managed"],
+])("findings of a review started from main, in %s", (_, REPO) => {
   it("GivenAReportWithFindings_WhenPosted_ThenTheMergeCheckReadsThemAndTheAppComments", async () => {
-    const t = await setup();
+    const t = await setup(REPO);
     await t.start();
     expect(await t.report([FINDING])).toBe(201);
     expect(await t.stored()).toMatchObject([
@@ -102,7 +108,7 @@ describe("findings of a review started from main", () => {
   });
 
   it("GivenThatPrsOwnWorkflow_WhenItPostsACleanVerdict_Then403AndTheFindingsStay", async () => {
-    const t = await setup();
+    const t = await setup(REPO);
     expect(await t.ownReview([])).toBe(403); // before any review of it started
     await t.start();
     await t.report([FINDING]);
@@ -113,7 +119,7 @@ describe("findings of a review started from main", () => {
   });
 
   it("GivenAReportWithoutFindings_WhenPosted_ThenTheVerdictIsKeptAndTheFindingsStay", async () => {
-    const t = await setup();
+    const t = await setup(REPO);
     await t.start();
     await t.report([FINDING]);
     await t.start();
@@ -126,7 +132,7 @@ describe("findings of a review started from main", () => {
   });
 
   it("GivenASeverityTheReviewerDoesntUse_WhenPosted_Then400AndTheReviewStaysOpen", async () => {
-    const t = await setup();
+    const t = await setup(REPO);
     await t.start();
     expect(await t.report([{ ...FINDING, severity: "high" }])).toBe(400);
     expect((await t.ledger.get("ai"))?.dispatches[0]?.status).toBe("open");
@@ -134,7 +140,13 @@ describe("findings of a review started from main", () => {
   });
 
   it("GivenAPrItsOwnWorkflowsReview_WhenItPosts_ThenRecordedUnlessItsFilesCantBeRead", async () => {
-    const t = await setup(["a.ts"]);
+    const t = await setup(REPO);
+    t.host.pullRequests.get(7)!.files.items = [{ path: "a.ts", previousPath: null }];
+    expect(await t.ownReview([FINDING])).toBe(201);
+    // AI-1521: a workflow PR in a repo with no review from main keeps its own review.
+    const [pr, workflows] = [t.host.pullRequests.get(7)!, t.host.files];
+    pr.files.items = [{ path: ".github/workflows/ci.yml", previousPath: null }];
+    workflows.delete(".github/workflows/review-dispatch.yml");
     expect(await t.ownReview([FINDING])).toBe(201);
     t.host.listChangedFiles = () => Promise.reject(new Error("502"));
     expect(await t.ownReview([])).toBe(503);

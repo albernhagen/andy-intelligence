@@ -22,6 +22,7 @@ import {
 import { InboxAllClear } from "@/components/inbox/AllClear";
 import { BlockerDetail } from "@/components/inbox/CriticalBlockers";
 import { DoAllDialog, MergeAllButton } from "@/components/inbox/DoAllDialog";
+import { HandChecks } from "@/components/inbox/HandChecks";
 import { OpenAtTop } from "@/components/inbox/OpenAtTop";
 import { InboxBreakdown } from "@/components/inbox/InboxBreakdown";
 import { groupSectionId, InboxDecisions } from "@/components/inbox/InboxDecisions";
@@ -48,6 +49,7 @@ import {
   inboxEntries,
   type Entry,
   type Group,
+  pickedIndex,
 } from "@/components/inbox/inbox-entry";
 
 /** The detail pane's id: list rows point `1`–`9`, `a` and Enter at it (shortcuts.ts). */
@@ -81,7 +83,7 @@ export function InboxPage() {
   // The picked row, and where it was: when it leaves (answered), the row now there is picked.
   // A link from a board card (AI-549) opens its row: `?item=<row id>`, e.g. a merge's PR URL.
   const { item }: { item?: string } = useSearch({ strict: false });
-  const [picked, setPicked] = useState<{ id: string; index: number } | null>(
+  const [picked, setPicked] = useState<{ id: string; index: number; steps?: string[] } | null>(
     item ? { id: item, index: 0 } : null,
   );
   // AI-925: the routine group whose Do all dialog is open (AI-1051: Take recommended).
@@ -187,10 +189,21 @@ export function InboxPage() {
   // AI-872: PRs to merge are outside the count, so the inbox isn't empty while one is listed.
   const nothing =
     count === 0 && merges.length === 0 && holds.shown.length === 0 && !breakdownsFailed;
-  const found = entries.findIndex((e) => e.id === picked?.id);
+  const found = pickedIndex(entries, picked);
+  // The pick moved with its row: save where it is now, so settling it picks the row after it. Its
+  // `steps` stay: a second hand check pressed before the first one left still has to be followed.
+  const row = entries[found];
+  if (picked && row && (found !== picked.index || row.id !== picked.id))
+    setPicked({ ...picked, id: row.id, index: found });
   const index = found !== -1 ? found : Math.min(picked?.index ?? 0, entries.length - 1);
   const current = entries[index];
   const pick = (i: number) => setPicked({ id: entries[i]!.id, index: i });
+  // AI-1511: trying a hand check keeps its row's steps, so the pick follows them (`pickedIndex`).
+  const onTry = () => {
+    if (current?.kind !== "ticket" || !current.card.handChecks) return;
+    const steps = current.card.handChecks.tickets.map((t) => t.id);
+    setPicked({ id: current.id, index, steps });
+  };
 
   // AI-683: one section per kind of ask, quick asks first; its number is the count's part.
   const sections = [
@@ -253,6 +266,7 @@ export function InboxPage() {
             index={index}
             count={entries.length}
             onMove={(delta) => pick(index + delta)}
+            onTry={onTry}
           />
         )}
         {decideBlocks}
@@ -345,7 +359,7 @@ export function InboxPage() {
                 <OpenAtTop key={current.id} pane={detailRef} />
                 <QueuePlace index={index} count={entries.length} />
                 {/* Keyed: the next item never inherits the settled one's typed answer. */}
-                <Detail key={current.id} entry={current} />
+                <Detail key={current.id} entry={current} onTry={onTry} />
               </>
             ) : nothing ? (
               <InboxAllClear projectId={projectId} />
@@ -388,6 +402,7 @@ function summary(entry: Entry): string {
       .filter(Boolean)
       .join(" · ");
   }
+  if (entry.card.handChecks) return entry.card.handChecks.line;
   const { questions } = entry.card;
   if (questions.length === 0) {
     // AI-444: a failed task's own reason, the same line the ticket page leads with.
@@ -522,7 +537,8 @@ function whyItem(entry: Entry): { projectId: string; item: WhyYouItem | null } {
 function chatAnchorOfEntry(entry: Entry): { projectId: string; anchor: ChatAnchorRef } | null {
   switch (entry.kind) {
     case "ticket":
-      return entry.card.ticket
+      // AI-1511: a hand checks row is about several tickets, so its chat is the project's.
+      return entry.card.ticket && !entry.card.handChecks
         ? { projectId: entry.card.projectId, anchor: `ticket:${entry.card.ticket.key}` }
         : { projectId: entry.card.projectId, anchor: "project" };
     case "breakdown":
@@ -540,19 +556,20 @@ function chatAnchorOfEntry(entry: Entry): { projectId: string; anchor: ChatAncho
  * The picked row's detail, led by its "Why you" line while Autopilot is on (AI-721), and "Chat
  * about this" on its item (AI-647).
  */
-function Detail({ entry, only }: { entry: Entry; only?: boolean }) {
+function Detail({ entry, only, onTry }: { entry: Entry; only?: boolean; onTry: () => void }) {
   const { projectId, item } = whyItem(entry);
   const chat = chatAnchorOfEntry(entry);
   return (
     <div className="space-y-3">
       <WhyYou projectId={projectId} item={item} />
-      <DetailBody entry={entry} only={only} />
+      <DetailBody entry={entry} only={only} onTry={onTry} />
       {chat && <ChatAboutThis projectId={chat.projectId} anchor={chat.anchor} />}
     </div>
   );
 }
 
-function DetailBody({ entry, only }: { entry: Entry; only?: boolean | undefined }) {
+function DetailBody(props: { entry: Entry; only?: boolean | undefined; onTry: () => void }) {
+  const { entry, only, onTry } = props;
   if (entry.kind === "blocker") return <BlockerDetail blocker={entry.blocker} />;
   if (entry.kind === "merge") return <MergeDetail merge={entry.merge} />;
   if (entry.kind === "alert") return <AlertGroupDetail group={entry.alerts} alerts={entry.list} />;
@@ -561,6 +578,14 @@ function DetailBody({ entry, only }: { entry: Entry; only?: boolean | undefined 
   if (entry.kind === "breakdown")
     return (
       <InboxBreakdown waiting={entry.waiting} card={entry.card} projectName={entry.projectName} />
+    );
+  if (entry.card.handChecks)
+    return (
+      <HandChecks
+        handChecks={entry.card.handChecks}
+        projectName={entry.projectName}
+        onTry={onTry}
+      />
     );
   return (
     <InboxTicketCard
@@ -578,8 +603,9 @@ function PhoneDecision(props: {
   index: number;
   count: number;
   onMove: (delta: 1 | -1) => void;
+  onTry: () => void;
 }) {
-  const { entry, index, count, onMove } = props;
+  const { entry, index, count, onMove, onTry } = props;
   const questions = entry.kind === "ticket" ? entry.card.questions.length : 0;
   return (
     <div className="space-y-3 rounded-lg border border-border bg-raised p-3">
@@ -597,7 +623,7 @@ function PhoneDecision(props: {
           {questions > 1 && ` · question 1 of ${questions}`} <span>in this list</span>
         </p>
       </div>
-      <Detail key={entry.id} entry={entry} only />
+      <Detail key={entry.id} entry={entry} only onTry={onTry} />
       <div className="flex gap-2">
         <Button
           type="button"
