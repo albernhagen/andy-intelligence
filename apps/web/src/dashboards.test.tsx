@@ -113,6 +113,8 @@ describe("dashboards page", () => {
     expect(
       within(await region("CI green on first try")).getByText(/1 of 1 PRs green/),
     ).toBeTruthy();
+    // AI-1542: the factory block is gone.
+    expect(screen.queryByText("Is the factory getting better?")).toBeNull();
   });
 
   it("GivenFinishedAgentTasks_WhenTheProjectDashboardOpens_ThenCostChartsAndTheExpensiveTableShow", async () => {
@@ -149,7 +151,7 @@ describe("dashboards page", () => {
     const outcomes = await region("Weekly outcomes");
     const rows = within(outcomes).getAllByRole("row").slice(1);
     expect(rows.map((r) => within(r).getByRole("link").textContent)).toEqual(["AI", "BB"]);
-    expect(within(rows[1]!).getAllByRole("cell")).toHaveLength(8);
+    expect(within(rows[1]!).getAllByRole("cell")).toHaveLength(9);
     expect(within(rows[1]!).getByRole("link").getAttribute("href")).toBe("/p/bb/insights/metrics");
     // AI-1198: no bug with a source ticket: the row counts 0, not unavailable.
     expect(within(rows[0]!).getAllByRole("cell")[4]!.textContent).toBe("0");

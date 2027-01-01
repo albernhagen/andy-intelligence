@@ -18,6 +18,7 @@ const outcomes: WeekOutcomes = {
   reverts: n(0),
   readyToMergedHours: n(2),
   costPerMerged: n(1),
+  needsYouPerDone: n(0.75),
 };
 
 describe("OutcomeLines", () => {
@@ -27,5 +28,25 @@ describe("OutcomeLines", () => {
     expect(screen.getByText("Unavailable: not read yet")).toBeTruthy();
     expect(screen.getByText(/older saved answer/)).toBeTruthy();
     expect(screen.queryByText(/no link to the ticket it came from/)).toBeNull();
+  });
+
+  it("GivenNeedsYouFlagsAndDoneTickets_WhenRendered_ThenTheLineShowsFlagsPerDoneTicket", () => {
+    const week = { start: "2026-12-28T00:00:00.000Z", outcomes } as unknown as DashboardWeek;
+    render(<OutcomeLines lines={[{ projectId: "ai", key: "AI", weeks: [week] }]} />);
+    const headers = screen.getAllByRole("columnheader").map((h) => h.textContent);
+    const cells = screen.getAllByRole("cell").map((c) => c.textContent);
+    expect(cells[headers.indexOf("Needs-you flags per Done ticket")]).toBe("0.75");
+  });
+
+  it("GivenAnAnswerCachedBeforeTheColumn_WhenRendered_ThenItSaysNotReadInsteadOfFailing", () => {
+    const { needsYouPerDone: _omitted, ...old } = outcomes;
+    void _omitted;
+    const week = {
+      start: "2026-12-28T00:00:00.000Z",
+      outcomes: { ...old, bugsFromMerged: n(0) },
+    } as unknown as DashboardWeek;
+    render(<OutcomeLines lines={[{ projectId: "ai", key: "AI", weeks: [week] }]} />);
+    expect(screen.getByText("Unavailable: not read yet")).toBeTruthy();
+    expect(screen.getByText(/some of the week's records were not rebuilt/)).toBeTruthy();
   });
 });

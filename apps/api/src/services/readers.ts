@@ -244,8 +244,6 @@ export function boardReads(c: MergeReadContext) {
       {
         cache: readCache ?? undefined,
         calls: c.notified.codeHostCallDays ?? null,
-        // AI-942: the factory trend's improvements, from the stored change records.
-        changeRecords: deps.changeRecords ?? null,
         // AI-1258: the scorer pass rates, from the grades on the window's ended agent tasks.
         runs: deps.runs,
         // AI-1064: each project's last merge and idle reason, from runs and stored PR outcomes.

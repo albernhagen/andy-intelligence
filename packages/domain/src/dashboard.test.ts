@@ -442,6 +442,46 @@ describe("dashboardFigures bugs against merged tickets (AI-1198)", () => {
   });
 });
 
+describe("dashboardFigures Needs-you flags per Done ticket (AI-1184, AI-1542)", () => {
+  const edit = (id: string, diff: Record<string, unknown>, at: string): TicketEvent => ({
+    ...move(id, "ready", "done", at),
+    kind: "fields_changed",
+    data: { diff },
+  });
+  const flag = (id: string, at: string, to = true) =>
+    edit(id, { needsAttention: { from: !to, to } }, at);
+
+  it("GivenFlagsAndDoneMoves_WhenComputed_ThenEachWeeksFlagsAreDividedByItsDoneTickets", () => {
+    const figures = dashboardFigures(
+      WINDOW,
+      data({
+        tickets: [ticket(1), ticket(2), ticket(3, { type: "epic" })],
+        ticketEvents: new Map([
+          // Week 1: one flag, nothing done. Clearing it, or another field's change, isn't a flag.
+          [
+            "t1",
+            [
+              flag("t1", WEEK1),
+              flag("t1", WEEK2, false),
+              edit("t1", { title: { from: "a", to: "b" } }, WEEK2),
+              flag("t1", WEEK2),
+              move("t1", "verifying", "done", WEEK2),
+            ],
+          ],
+          ["t2", [move("t2", "verifying", "done", WEEK2)]],
+          // An epic's flag asks Andy too; its move to Done follows its tickets'.
+          ["t3", [flag("t3", WEEK2), flag("t3", WEEK2), move("t3", "in_progress", "done", WEEK2)]],
+        ]),
+      }),
+    );
+
+    expect(figures.weeks.map((w) => w.outcomes!.needsYouPerDone)).toEqual([
+      { value: null, gap: "nothing_merged" },
+      { value: 1.5, gap: null },
+    ]);
+  });
+});
+
 class CappedRunStore extends InMemoryRunStore {
   override async listEndedBetween(projectId: string, from: string, to: string, limit: number) {
     return { ...(await super.listEndedBetween(projectId, from, to, limit)), complete: false };
@@ -533,6 +573,19 @@ describe("DashboardReader (AI-102)", () => {
     now = STAGE_MOVES_MAX_AGE_MS;
     await reader.project("ai", w);
     expect(histories).toHaveBeenCalled();
+  });
+
+  it("GivenATicketUnchangedSinceTheWindow_WhenTheDashboardIsRead_ThenItCountsWithNoHistoryRead", async () => {
+    const tracker = new InMemoryWorkTracker(() => new Date(Date.now() - 60 * 86_400_000));
+    await tracker.createProject({ name: "AI", key: "AI" });
+    await tracker.createTicket("ai", { title: "Old" }, "andy");
+    const histories = vi.spyOn(tracker, "listStageChanges");
+
+    const dash = await newReader(tracker, new InMemoryRunStore()).project("ai", window());
+
+    expect(histories).not.toHaveBeenCalled();
+    expect(dash.weeks.at(-1)!.ticketsByStage.backlog).toBe(1);
+    expect(dash).not.toHaveProperty("factory");
   });
 
   it("GivenAnUnknownProject_WhenItsDashboardIsRead_ThenNotFound", async () => {

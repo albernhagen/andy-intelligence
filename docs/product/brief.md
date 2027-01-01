@@ -21,7 +21,7 @@ In about a year, Andy's side projects run in production with little keyboard tim
 
 Goals, in priority order:
 
-1. Minimal keyboard time: autonomy by default, with limits he can tighten per project. Measure, by the end of March 2027: at most 0.4 Needs-you flags per Done ticket (0.75 in the week of 2026-12-28; Insights → Metrics) and at most 50 PRs Andy merges by hand a week (194 in the 14 days to 2026-12-31; counted from GitHub).
+1. Minimal keyboard time: autonomy by default, with limits he can tighten per project. Measure, by the end of March 2027: at most 0.4 Needs-you flags per Done ticket (0.75 in the week of 2026-12-28; Insights → Metrics, Weekly outcomes) and at most 50 PRs Andy merges by hand a week (194 in the 14 days to 2026-12-31; counted from GitHub).
 2. 10 projects on the platform, only a couple worked hard at once, picked up as inspiration strikes.
 3. Quality a perfectionist staff engineer would ship (bar below). Weekly reviews (architecture, design, product, merged PRs, security) check projects, an Improve run turns repeated problems into PRs, and task evals replay past work to test whether a model or procedure change made agents better or worse.
 4. Spend within the target below, optimized as the market changes. Agent tasks run on Claude Code and chat on the Claude API. Ports for other agent tools and providers stay, with nothing built on them (ADR-0273).

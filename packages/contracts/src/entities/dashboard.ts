@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { ChangeRecord } from "./change-records";
 import { Id, RunStep, Size, Stage, Timestamp } from "./common";
 import { QuotaDelta } from "./cost";
 import { DispatchDecision } from "./dispatch-caps";
@@ -79,7 +78,7 @@ export const OutcomeNumber = z.object({
 export type OutcomeNumber = z.infer<typeof OutcomeNumber>;
 
 /**
- * The seven numbers that say whether agent work holds up, for one week (AI-1067). Computed on
+ * The eight numbers that say whether agent work holds up, for one week (AI-1067). Computed on
  * read from the stored daily agent-task records and ticket stage moves.
  */
 export const WeekOutcomes = z.object({
@@ -100,6 +99,12 @@ export const WeekOutcomes = z.object({
   readyToMergedHours: OutcomeNumber,
   /** Estimated agent-task cost this week ÷ tickets moved to Done this week, in USD. */
   costPerMerged: OutcomeNumber,
+  /**
+   * Times a ticket was flagged Needs-you this week ÷ tickets moved to Done this week (AI-1184):
+   * the first goal in docs/product/brief.md. Epics' flags count, since they ask Andy too; epics
+   * moved to Done don't.
+   */
+  needsYouPerDone: OutcomeNumber,
 });
 export type WeekOutcomes = z.infer<typeof WeekOutcomes>;
 
@@ -177,90 +182,6 @@ export const DashboardUsageDay = z.object({
 });
 export type DashboardUsageDay = z.infer<typeof DashboardUsageDay>;
 
-/** Weeks the factory trend covers, whatever the dashboard's weeks (AI-942). */
-export const FACTORY_TREND_WEEKS = 12;
-/**
- * Days of merged improvements the factory trend lists (AI-942).
- * @public Used by @andy/domain through `exports.gen.ts`, which knip doesn't follow.
- */
-export const FACTORY_IMPROVEMENT_DAYS = 60;
-/** Improvements one factory trend lists at most, newest merge first (ADR-0028). */
-export const FACTORY_IMPROVEMENTS_MAX = 20;
-/**
- * Share a figure must move, late weeks against early weeks, to count as better or worse.
- * @public Used by @andy/domain through `exports.gen.ts`, which knip doesn't follow.
- */
-export const FACTORY_DIRECTION_CHANGE = 0.1;
-
-/** The figures the factory trend follows (AI-942). */
-export const FactoryFigureName = z.enum([
-  /** Share of PRs green on CI at the first try; higher is better. */
-  "ciGreenFirstTry",
-  /** Review checks that failed; lower is better. */
-  "reviewBlockers",
-  /** Moves from Ready for review back to In progress; lower is better. */
-  "reworks",
-  /** Agent tasks that failed; lower is better. */
-  "failedTasks",
-  /** Estimated agent-task cost in USD per ticket moved to Done; lower is better. */
-  "costPerDone",
-  /** AI-1184: Needs-you raises per ticket moved to Done; lower is better. */
-  "needsYouPerTicket",
-]);
-export type FactoryFigureName = z.infer<typeof FactoryFigureName>;
-
-export const FactoryDirection = z.enum(["better", "flat", "worse"]);
-export type FactoryDirection = z.infer<typeof FactoryDirection>;
-
-/**
- * A figure's target (AI-1185) and whether its latest value meets it: the value of the latest week
- * that has one, the week under way included, as the trend shows it.
- */
-export const FactoryTarget = z.object({
-  /** In the figure's unit: a share from 0 to 1 for CI green on first try. */
-  value: z.number().nonnegative(),
-  /** The latest value reaches the target (in the better direction); null with no value yet. */
-  met: z.boolean().nullable(),
-});
-export type FactoryTarget = z.infer<typeof FactoryTarget>;
-
-export const FactoryFigure = z.object({
-  figure: FactoryFigureName,
-  /** Which way is better. */
-  better: z.enum(["higher", "lower"]),
-  /** One value per week, oldest first; null for a week with nothing to measure. */
-  weeks: z.array(z.number().nonnegative().nullable()).max(FACTORY_TREND_WEEKS),
-  /** The last six weeks' mean against the first six's; null when either half has no value. */
-  direction: FactoryDirection.nullable(),
-  /** AI-1185: the figure's target; null for a figure without one (only CI green on first try). */
-  target: FactoryTarget.nullable().default(null),
-});
-export type FactoryFigure = z.infer<typeof FactoryFigure>;
-
-/**
- * Is the factory getting better (AI-942)? The last 12 weeks of a few figures, each with its
- * direction, and the improvements merged in the last 60 days with their verdicts (AI-941).
- * Computed on read like the rest of the dashboard.
- */
-export const FactoryTrend = z.object({
-  /** Monday 00:00 UTC of the first of the 12 weeks. */
-  from: Timestamp,
-  to: Timestamp,
-  /** Week starts, oldest first; each figure's `weeks` lines up with them. */
-  weekStarts: z.array(Timestamp).max(FACTORY_TREND_WEEKS),
-  figures: z.array(FactoryFigure),
-  /** Failed agent tasks over the 12 weeks by failure cause, most first. */
-  failedByCause: z.array(
-    z.object({ cause: z.string().max(40), count: z.number().int().positive() }),
-  ),
-  /**
-   * Change records merged in the last 60 days, newest first: each improvement's source, its PR
-   * and its verdict (null while its after window is open).
-   */
-  improvements: z.array(ChangeRecord).max(FACTORY_IMPROVEMENTS_MAX),
-});
-export type FactoryTrend = z.infer<typeof FactoryTrend>;
-
 /**
  * Ended agent tasks one project's scorer pass rates read at most (AI-1258, ADR-0191); past it
  * the pass rates are partial. The store counts every project's tasks toward it and filters by
@@ -332,8 +253,6 @@ const figures = {
   partial: z.array(DashboardFigure),
   /** AI-1060: the last `DASHBOARD_USAGE_DAYS` UTC days, oldest first, whatever the weeks. */
   usage: z.array(DashboardUsageDay).default([]),
-  /** AI-942: the factory trend; null in answers cached before it. */
-  factory: FactoryTrend.nullable().default(null),
   /** AI-1258: scorer pass rates; null in answers cached before it, or with no run store. */
   scorers: ScorerPassRates.nullable().default(null),
 };

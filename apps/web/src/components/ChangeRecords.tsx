@@ -56,7 +56,7 @@ function signalText(signal: ChangeSignal): string {
 const day = (iso: string) => iso.slice(0, 10);
 
 /** One line: what was measured, before and after, and the verdict or when it is due. */
-export function changeRecordText(record: ChangeRecord): string {
+function changeRecordText(record: ChangeRecord): string {
   const { before, after } = record;
   const what = signalText(record.signal);
   const was = `${before.count} of ${before.total} in the 14 days before the merge`;

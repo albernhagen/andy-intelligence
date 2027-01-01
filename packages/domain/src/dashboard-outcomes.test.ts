@@ -24,11 +24,12 @@ const input = (over: Partial<WeekOutcomeInput> = {}): WeekOutcomeInput => ({
   costUsd: 5,
   readyToDoneMedian: 7.5,
   bugsFromMerged: 2,
+  needsYouRaises: 3,
   ...over,
 });
 
 describe("weekOutcomes (AI-1067)", () => {
-  it("GivenAWeekOfRecordsAndMoves_WhenComputed_ThenTheSevenNumbersMatch", () => {
+  it("GivenAWeekOfRecordsAndMoves_WhenComputed_ThenTheEightNumbersMatch", () => {
     expect(weekOutcomes(input())).toEqual({
       cleanMergeShare: { value: 0.75, gap: null },
       fixTasksPerPr: { value: 0.5, gap: null },
@@ -37,6 +38,7 @@ describe("weekOutcomes (AI-1067)", () => {
       reverts: { value: 1, gap: null },
       readyToMergedHours: { value: 7.5, gap: null },
       costPerMerged: { value: 2.5, gap: null },
+      needsYouPerDone: { value: 1.5, gap: null },
     });
   });
 
@@ -54,6 +56,7 @@ describe("weekOutcomes (AI-1067)", () => {
     expect(out.fixTasksPerPr).toEqual({ value: null, gap: "nothing_merged" });
     expect(out.readyToMergedHours).toEqual({ value: null, gap: "nothing_merged" });
     expect(out.costPerMerged).toEqual({ value: null, gap: "nothing_merged" });
+    expect(out.needsYouPerDone).toEqual({ value: null, gap: "nothing_merged" });
     expect(out.reverts).toEqual({ value: 0, gap: null });
     expect(out.postDeployFailures).toEqual({ value: 0, gap: null });
     expect(out.bugsFromMerged).toEqual({ value: 0, gap: null });
@@ -81,6 +84,7 @@ describe("weekOutcomes (AI-1067)", () => {
     expect(out.postDeployFailures.gap).toBe("not_read");
     expect(out.readyToMergedHours.gap).toBe("not_read");
     expect(out.bugsFromMerged.gap).toBe("not_read");
+    expect(out.needsYouPerDone.gap).toBe("not_read");
     expect(out.cleanMergeShare.value).toBe(0.75);
   });
 });

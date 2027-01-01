@@ -3,7 +3,7 @@ import type { DashboardWeek, OutcomeGap, OutcomeNumber, WeekOutcomes } from "@an
 import { durationText } from "@andy/domain";
 
 /**
- * Weekly outcomes (AI-1067): one line per project with the seven numbers that say whether agent
+ * Weekly outcomes (AI-1067): one line per project with the eight numbers that say whether agent
  * work holds up, for the latest finished UTC week. Replaced the "By project" totals table.
  */
 
@@ -21,6 +21,11 @@ const COLUMNS: { field: keyof WeekOutcomes; label: string; format: (n: number) =
   { field: "reverts", label: "Reverts", format: String },
   { field: "readyToMergedHours", label: "Ready to merged (median)", format: (h) => hours(h) },
   { field: "costPerMerged", label: "Cost per merged ticket", format: (n) => `$${n.toFixed(2)}` },
+  {
+    field: "needsYouPerDone",
+    label: "Needs-you flags per Done ticket",
+    format: (n) => n.toFixed(2),
+  },
 ];
 
 /** Short text in the cell; the full reason sits under the table. */
@@ -56,9 +61,11 @@ export function OutcomeLines({ lines }: { lines: OutcomeLine[] }) {
   const week = outcomeWeek(lines[0]?.weeks ?? []);
   const gaps = new Set<OutcomeGap>();
   for (const line of lines) {
-    const outcomes = outcomeWeek(line.weeks)?.outcomes;
+    // An answer cached before a column was added lacks its number (AI-1542).
+    const outcomes: Partial<WeekOutcomes> | null | undefined = outcomeWeek(line.weeks)?.outcomes;
     for (const c of COLUMNS) {
-      const gap = outcomes ? outcomes[c.field].gap : "not_read";
+      const number = outcomes?.[c.field];
+      const gap = number ? number.gap : "not_read";
       if (gap) gaps.add(gap);
     }
   }

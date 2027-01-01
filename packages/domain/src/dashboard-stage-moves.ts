@@ -44,7 +44,7 @@ const asEvent = (ticketId: string, m: StageMove): TicketEvent => ({
 });
 
 /**
- * A stored Needs-you raise as the factory trend reads it (AI-1184): the `fields_changed` event
+ * A stored Needs-you raise as the weekly outcomes read it (AI-1184): the `fields_changed` event
  * that set the flag, its diff cut to that one field. Every other figure reads only
  * `stage_changed` events, so these pass them by.
  */

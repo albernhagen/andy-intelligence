@@ -152,6 +152,7 @@ describe("dashboards API (AI-102)", () => {
       bugsFromMerged: { value: 0, gap: null },
       reverts: { value: 0, gap: null },
       costPerMerged: { value: null, gap: "nothing_merged" },
+      needsYouPerDone: { value: null, gap: "nothing_merged" },
     });
     expect((await read("/api/projects/bb/dashboard")).status).toBe(404);
   });
