@@ -103,19 +103,19 @@ export function outputs({ procedure, schema }, runPrompt) {
   return `${lines.join("\n")}\n`;
 }
 
-// realpath: under a symlinked folder this must still run, never exit 0 with no prompt.
-if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const step = process.env.STEP ?? "";
-  const outputFile = process.env.GITHUB_OUTPUT ?? "/dev/stdout";
-  const runPrompt = decodeRunPrompt(process.env.RUN_PROMPT_GZ);
+/** The step, run from its environment; returns the exit code. */
+export function main(env, log = (text) => process.stdout.write(text)) {
+  const step = env.STEP ?? "";
+  const outputFile = env.GITHUB_OUTPUT ?? "/dev/stdout";
+  const runPrompt = decodeRunPrompt(env.RUN_PROMPT_GZ);
   if (runPrompt === null) {
     appendFileSync(outputFile, `error=${NO_PROMPT}\n`);
-    process.stdout.write(`::error title=claude-executor::${NO_PROMPT}\n`);
-    process.exit(1);
+    log(`::error title=claude-executor::${NO_PROMPT}\n`);
+    return 1;
   }
   try {
-    const files = loadStep(process.env.PROCEDURES_DIR ?? "", step);
-    const conflictsFile = process.env.SYNC_CONFLICTS_FILE ?? "";
+    const files = loadStep(env.PROCEDURES_DIR ?? "", step);
+    const conflictsFile = env.SYNC_CONFLICTS_FILE ?? "";
     appendFileSync(
       outputFile,
       outputs(
@@ -128,13 +128,17 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
           : runPrompt,
       ),
     );
-    process.stdout.write(
+    log(
       `Step ${step}: procedure ${files.procedure === null ? "no" : "yes"}, schema ${files.schema === null ? "no" : "yes"}.\n`,
     );
+    return 0;
   } catch (err) {
-    process.stdout.write(
-      `::error title=claude-executor::${step}: ${err instanceof Error ? err.message : err}\n`,
-    );
-    process.exit(1);
+    log(`::error title=claude-executor::${step}: ${err instanceof Error ? err.message : err}\n`);
+    return 1;
   }
+}
+
+// realpath: under a symlinked folder this must still run, never exit 0 with no prompt.
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  process.exitCode = main(process.env);
 }

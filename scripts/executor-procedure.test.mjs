@@ -9,6 +9,7 @@ import {
   buildPrompt,
   decodeRunPrompt,
   loadStep,
+  main,
   outputs,
   schemaArgs,
   withConflicts,
@@ -122,6 +123,44 @@ describe("executor-procedure", () => {
     expect(result.status).toBe(1);
     expect(result.stdout).toContain(`::error title=claude-executor::${NO_PROMPT}`);
     expect(readFileSync(out, "utf8")).toBe(`error=${NO_PROMPT}\n`);
+  });
+
+  // In this process too: coverage doesn't see the spawned runs.
+  const runMain = (env) => {
+    const dir = mkdtempSync(join(tmpdir(), "proc-"));
+    const out = join(dir, "out");
+    const conflicts = join(dir, "conflicts");
+    writeFileSync(out, "");
+    writeFileSync(conflicts, "a.ts\0");
+    let log = "";
+    const status = main(
+      { PROCEDURES_DIR: PROCEDURES, GITHUB_OUTPUT: out, SYNC_CONFLICTS_FILE: conflicts, ...env },
+      (text) => (log += text),
+    );
+    return { status, log, written: readFileSync(out, "utf8") };
+  };
+
+  it("GivenAnUnreadablePrompt_WhenTheStepRuns_ThenItWritesOnlyTheReason", () => {
+    const result = runMain({ STEP: "refine", RUN_PROMPT_GZ: "dGlja2V0" });
+    expect(result.status).toBe(1);
+    expect(result.log).toBe(`::error title=claude-executor::${NO_PROMPT}\n`);
+    expect(result.written).toBe(`error=${NO_PROMPT}\n`);
+  });
+
+  it("GivenASyncRun_WhenTheStepRuns_ThenThePromptListsTheConflicts", () => {
+    const result = runMain({ STEP: "sync", RUN_PROMPT_GZ: gz("ticket") });
+    expect(result.status).toBe(0);
+    expect(result.log).toMatch(/^Step sync: procedure yes, /);
+    expect(result.written).toContain(
+      "ticket\n\nFiles with conflict markers after the merge:\n- a.ts",
+    );
+  });
+
+  it("GivenAnInvalidStep_WhenTheStepRuns_ThenItFailsAndWritesNothing", () => {
+    const result = runMain({ STEP: "../secrets", RUN_PROMPT_GZ: gz("ticket") });
+    expect(result.status).toBe(1);
+    expect(result.log).toContain('invalid step "../secrets"');
+    expect(result.written).toBe("");
   });
 
   it("GivenAnEncodedPrompt_WhenDecoded_ThenEveryCharacterIsKept", () => {
