@@ -142,6 +142,9 @@ export class ReviewOverrides {
     // AI-1520: a commit with no review (a draft, a fork's, over a cap) has no result to restore.
     const reviewed = reviewedOn(await this.deps.ledger.get(projectId), commit);
     if (!reviewed && (await this.required.fromApp(event.repo))) {
+      // The pass goes first: `again` posts nothing where another PR on this commit decides.
+      const note = "The owner's acceptance was removed and no review of this commit gave a result.";
+      await this.checks.show(projectId, commit, role, { note, reason: "retrying" });
       await this.required.again(projectId, event.repo, number);
     } else {
       await this.checks.show(projectId, commit, role);
@@ -292,7 +295,8 @@ function standsOn(
 ): boolean {
   if (label === REVIEW_DEFERRED_LABEL) return !!overrideOn(state, commit)?.moved;
   const role = labelledRole(label);
-  return role !== undefined && acceptedOn(state, commit, role);
+  // This PR's own: a push removes its label even where another PR's acceptance covers the commit.
+  return overrideOn(state, commit)?.labels.some((l) => l.role === role && l.accepted) ?? false;
 }
 
 /** A check that passed by an override that is gone now. */

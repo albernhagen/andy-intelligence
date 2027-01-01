@@ -326,6 +326,8 @@ export const PullRequestCommit = z.object({
   sha: z.string().min(1),
   author: z.string().nullable(),
   verified: z.boolean().optional(),
+  /** AI-1520: the committer's account, which the signature is checked against; absent: unknown. */
+  committer: z.string().optional(),
 });
 export type PullRequestCommit = z.infer<typeof PullRequestCommit>;
 

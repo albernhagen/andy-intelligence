@@ -358,19 +358,25 @@ describe("caps", () => {
         result: null,
       }));
       for (let n = 2; n <= cap + 3; n++) {
-        setPr(n);
+        setPr(n, { headSha: n.toString(16).padStart(40, "0") });
         await reviews.pullRequestUpdated(P, repo, n);
       }
       expect(await records()).toHaveLength(REVIEW_DISPATCHES_MAX);
       expect(host.workflowRuns.size).toBe(cap);
-      expect(why()).toContain(`${cap} reviews started today`);
+      const last = (cap + 3).toString(16).padStart(40, "0");
+      expect(why(last)).toContain(`${cap} reviews started today`);
     },
   );
 });
 
 describe("PRs no review looks at", () => {
   const DEPENDABOT = "dependabot[bot]";
-  const signed = (author: string, verified = true) => ({ sha: H1, author, verified });
+  const signed = (author: string, verified = true, committer = "web-flow") => ({
+    sha: H1,
+    author,
+    verified,
+    committer,
+  });
   const bump = { headRef: "dependabot/npm_and_yarn/zod-4" };
 
   it.each([
@@ -392,6 +398,10 @@ describe("PRs no review looks at", () => {
     ["by someone else", { author: "mallory", commits: [signed(DEPENDABOT)] }],
     ["with a foreign commit", { author: DEPENDABOT, commits: [signed(DEPENDABOT), signed("x")] }],
     ["with an unsigned commit", { author: DEPENDABOT, commits: [signed(DEPENDABOT, false)] }],
+    [
+      "with a commit someone else signed as Dependabot",
+      { author: DEPENDABOT, commits: [signed(DEPENDABOT, true, "mallory")] },
+    ],
   ])("GivenADependabotBranch %s_WhenUpdated_ThenReviewedLikeAnyOther", async (_, shape) => {
     setPr(7, bump, shape);
     expect(await update()).toBe("started: run 1");
@@ -559,5 +569,180 @@ describe("the sweep, once the rules start naming the App", () => {
     expect(await sweep()).toBe(1);
     expect(lines.join()).toContain("not caught up");
     expect(checks(H2)).toEqual(both("in_progress: Reviewing this commit"));
+  });
+});
+
+describe("two PRs on one commit", () => {
+  const draft = { draft: true, headRef: "claude/y" };
+  const fork = { fromFork: true, headRef: "patch-1" };
+  const passed = both("success: Passed");
+
+  it("GivenAFailedReview_WhenADraftOpensOnItsCommit_ThenTheFailureStandsWithNoNewRun", async () => {
+    await update();
+    await report("failed");
+    setPr(8, draft);
+    await update(8);
+    await sweep();
+    expect(checks()).toEqual(both("failure: Failed: see the findings"));
+    expect(why()).toContain("adversarial text");
+    expect(host.workflowRuns.size).toBe(1);
+  });
+
+  it("GivenARunningReview_WhenADraftOpensOnItsCommit_ThenTheChecksStayRunning", async () => {
+    await update();
+    setPr(8, draft);
+    await update(8);
+    expect(await sweep()).toBe(0);
+    expect(checks()).toEqual(both("in_progress: Reviewing this commit"));
+  });
+
+  it("GivenAReviewThatCouldntStart_WhenADraftOpensOnItsCommit_ThenNoPass", async () => {
+    host.failDispatch = new Error("502");
+    await update();
+    setPr(8, draft);
+    expect(await update(8)).toContain("another open PR");
+    expect(checks()).toEqual(both("failure: Not reviewed"));
+  });
+
+  it("GivenAListOfOpenPrsCutShort_WhenADraftIsUpdated_ThenNoPass", async () => {
+    setPr(7, { draft: true });
+    fakeOpenPrs(host).get(REPO)!.complete = false;
+    await update();
+    expect(host.postedChecks).toEqual([]);
+  });
+
+  it("GivenAReviewedCommit_WhenAnotherReadyPrHasIt_ThenTheVerdictIsReused", async () => {
+    await update();
+    await report("passed", "failed");
+    setPr(7, { state: "closed" });
+    setPr(8, { headRef: "claude/y" });
+    await update(8);
+    expect(host.workflowRuns.size).toBe(1);
+    expect(checks()["adversarial-review"]).toBe("failure: Failed: see the findings");
+    const head = { projectId: P.id, repo: REPO, pr: { number: 8, headSha: H1 } };
+    const kept = await reviews.reviewsOn(head);
+    expect(kept?.results.map((r) => r.text)).toEqual(["security text", "adversarial text"]);
+  });
+
+  it("GivenAPassedReview_WhenAForkOpensOnItsCommit_ThenTheChecksStillPass", async () => {
+    await update();
+    await report("passed");
+    setPr(8, fork);
+    await update(8);
+    await sweep();
+    expect(checks()).toEqual(passed);
+  });
+
+  it("GivenACappedReview_WhenAForkOpensOnItsCommit_ThenTheSweepStillStartsIt", async () => {
+    for (let i = 0; i <= REVIEW_STARTS_PER_PULL_HOUR; i++) {
+      setPr(7, { headSha: String(i).repeat(40) });
+      await update();
+    }
+    const capped = String(REVIEW_STARTS_PER_PULL_HOUR).repeat(40);
+    setPr(8, { ...fork, headSha: capped });
+    expect(await update(8)).toContain("another open PR");
+    later(61 * 60_000);
+    await sweep();
+    expect(checks(capped)).toEqual(both("in_progress: Reviewing this commit"));
+  });
+
+  it("GivenADraftsPass_WhenAForkOpensOnItsCommit_ThenTheForkFailsIt", async () => {
+    setPr(7, { draft: true });
+    await update();
+    setPr(8, fork);
+    await update(8);
+    expect(checks()).toEqual(both("failure: Not reviewed"));
+    await update(7);
+    expect(checks()).toEqual(both("failure: Not reviewed"));
+  });
+
+  it("GivenARunningReviewAnotherPrShares_WhenItsPrMovesOn_ThenTheSweepReviewsTheCommit", async () => {
+    await update();
+    setPr(8, { headRef: "claude/y" });
+    await update(8);
+    setPr(7, { headSha: H2 });
+    await update();
+    expect(await sweep()).toBe(1);
+    expect(checks()).toEqual(both("in_progress: Reviewing this commit"));
+    expect((await records()).at(-1)).toMatchObject({ pullNumber: 8, status: "open" });
+  });
+
+  it("GivenALostReviewOfAPrThatMovedOn_WhenSwept_ThenTheOtherPrsCommitIsReviewed", async () => {
+    await update();
+    setPr(8, { headRef: "claude/y" });
+    setPr(7, { headSha: H2 });
+    later(REVIEW_LOST_AFTER_MS);
+    await sweep();
+    await sweep();
+    const onH1 = (await records()).filter((d) => d.headSha === H1);
+    expect(onH1.at(-1)).toMatchObject({ pullNumber: 8, status: "open" });
+  });
+
+  it("GivenACapAfterAnEdit_WhenAnotherPrOnTheCommitIsSweptFirst_ThenTheRepeatStillRuns", async () => {
+    for (let i = 0; i < REVIEW_STARTS_PER_PULL_HOUR; i++) {
+      setPr(7, { headSha: String(i).repeat(40) });
+      await update();
+    }
+    await report("passed", "failed");
+    const pullRequest = structuredClone(host.pullRequests.get(7)!.pullRequest);
+    const edited = { repo: REPO, pullRequest, change: { by: "owner", description: true } };
+    await reviews.descriptionEdited(P, edited as unknown as PullRequestEvent);
+    const { headSha } = pullRequest;
+    setPr(8, { headSha, headRef: "claude/y" });
+    setPr(7, { headSha });
+    later(61 * 60_000);
+    await sweep();
+    expect((await records()).at(-1)).toMatchObject({ pullNumber: 7, status: "open" });
+  });
+
+  it("GivenAnAcceptanceRemovedFromAFork_WhenAnotherPrDecides_ThenThePassIsGone", async () => {
+    host.failDispatch = new Error("502");
+    await update();
+    setPr(8, fork);
+    await label("labeled", "review-accepted", "owner", 8);
+    expect(checks()["adversarial-review"]).toBe("success: Accepted with review-accepted");
+    await label("unlabeled", "review-accepted", "owner", 8);
+    expect(checks()["adversarial-review"]).toBe("failure: Not reviewed");
+  });
+
+  it("GivenAnAcceptedReview_WhenAnotherPrOnTheCommitIsUpdated_ThenTheAcceptanceStands", async () => {
+    await update();
+    await report("failed", "passed");
+    await label("labeled", "security-accepted");
+    setPr(8, draft);
+    await update(8);
+    expect(checks()["security-review"]).toBe("success: Accepted with security-accepted");
+  });
+});
+
+describe("the sweep's limits", () => {
+  it("GivenOneFinishedCheckAndNoRecord_WhenSwept_ThenTheMissingOneFailsAndTheOtherStays", async () => {
+    await update();
+    await report("passed");
+    await ledger.update(P.id, () => ({ state: { dispatches: [] }, result: null }));
+    const lost = host.postedChecks.findLastIndex((c) => c.check.name === "adversarial-review");
+    host.postedChecks.splice(0, host.postedChecks.length, host.postedChecks[lost - 1]!);
+    expect(await sweep()).toBe(1);
+    expect(checks()).toEqual({
+      "security-review": "success: Passed",
+      "adversarial-review": "failure: Not reviewed",
+    });
+    expect(why()).toContain("Push to try again");
+    expect(host.workflowRuns.size).toBe(1);
+    expect(await sweep()).toBe(0);
+  });
+
+  it("GivenADraftsPassBehindAFullSweep_WhenSwept_ThenItIsReplacedAllTheSame", async () => {
+    const readied = REVIEW_CATCH_UPS_PER_SWEEP + 1;
+    const sha = "c".repeat(40);
+    setPr(7, { state: "merged" });
+    setPr(readied, { draft: true, headSha: sha });
+    await update(readied);
+    fakeOpenPrs(host).delete(REPO);
+    for (let n = 1; n <= readied; n++) {
+      setPr(n, { headSha: n === readied ? sha : n.toString(16).padStart(40, "0") });
+    }
+    expect(await sweep()).toBe(readied);
+    expect(checks(sha)).toEqual(both("in_progress: Reviewing this commit"));
   });
 });

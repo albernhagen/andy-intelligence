@@ -7,9 +7,10 @@ import {
   type PullRequest,
   type ReviewCheckReason,
   type ReviewDispatchState,
+  type ReviewerRole,
 } from "@andy/contracts";
 import { REVIEWERS } from "./review-dispatch-checks";
-import { sameCommit, verdictOn, type ReviewedCommit } from "./review-standing";
+import { sameHead, verdictOn, type ReviewedCommit } from "./review-standing";
 import { DEPENDABOT_LOGIN, foreignCommits } from "./unowned-merge";
 
 /**
@@ -67,9 +68,13 @@ export function docsOnly(files: Listing<ChangedFile>): boolean {
   );
 }
 
+/** Who commits Dependabot's commits: GitHub itself (`web-flow`), or Dependabot. */
+const DEPENDABOT_COMMITTERS = new Set(["web-flow", DEPENDABOT_LOGIN]);
+
 /**
  * Whether the PR is Dependabot's own: its branch, its author, and every commit signed and linked to
  * its account. Anyone who can push can name a branch `dependabot/…`, so the name alone is nothing.
+ * A signature proves the committer, not the author, which anyone can type: both are checked.
  */
 export async function isDependabots(
   codeHost: Pick<CodeHost, "listOpenPullRequestSummaries" | "listPullRequestCommits">,
@@ -85,20 +90,30 @@ export async function isDependabots(
   return (
     listed?.authorKind === "bot" &&
     listed.author === DEPENDABOT_LOGIN &&
-    foreignCommits(commits, DEPENDABOT_LOGIN) === null
+    foreignCommits(commits, DEPENDABOT_LOGIN) === null &&
+    commits.items.every((c) => DEPENDABOT_COMMITTERS.has(c.committer ?? ""))
   );
 }
 
 /** What the App's own checks on an open PR's head ask of the sweep; null: leave it alone. */
 export type CatchUp =
   | { kind: "capped" }
-  /** `mayStart` false: a finished check stands, so only what is missing beside it is posted. */
-  | { kind: "post"; mayStart: boolean };
+  | {
+      kind: "post";
+      /**
+       * Set when a finished check stands on the commit: only these reviewers, which have none, get
+       * one, and no review starts.
+       */
+      only: ReviewerRole[] | null;
+      /** A draft's pass stands on a ready PR, which could merge unreviewed. */
+      readied?: true;
+    };
 
 /**
- * AI-1520: reads the App's checks of both reviewers on a head. `required`: under the required
- * names, where a missing or unfinished one blocks the PR. A finished check is never reviewed again,
- * also when the record is gone, unless it says a cap stopped the review or its start is retried.
+ * AI-1520: reads the App's checks of both reviewers on a head. `names`: in the order of
+ * `REVIEWERS`. `required`: under the required names, where a missing or unfinished one blocks the
+ * PR. A finished check is never reviewed again, also when the record is gone, unless it says a cap
+ * stopped the review or its start is retried.
  */
 export function catchUpOf(
   checks: readonly HeadCheck[],
@@ -117,17 +132,19 @@ export function catchUpOf(
   const says = (reason: ReviewCheckReason) => finished.some((c) => c?.reason === reason);
   if (says("capped")) return { kind: "capped" };
   if (!required) return null;
-  const records = (state?.dispatches ?? []).filter((d) => sameCommit(d, pr));
-  if (says("draft") && !pr.draft) return { kind: "post", mayStart: true };
-  // While its record is kept, the pass over the records tries it again.
-  if (says("retrying") && records.length === 0) return { kind: "post", mayStart: true };
+  const on = (state?.dispatches ?? []).filter((d) => sameHead(d, pr));
+  if (says("draft") && !pr.draft) return { kind: "post", only: null, readied: true };
+  // While a record is still tried, the pass over the records does it.
+  const tried = on.some((d) => d.status === "open" || d.status === "not_started");
+  if (says("retrying") && !tried) return { kind: "post", only: null };
   if (finished.length === names.length) return null;
-  const running = records.some((d) => d.status === "open");
+  const running = on.some((d) => d.status === "open");
   if (running && newest.every((c) => c !== null)) return null;
-  return { kind: "post", mayStart: finished.length === 0 };
+  const only = REVIEWERS.filter((_, i) => newest[i]?.status !== "completed");
+  return { kind: "post", only: finished.length === 0 ? null : only };
 }
 
-/** Whether the commit's review runs or gave a verdict, by the control plane's record. */
+/** Whether the commit's review, for any PR, runs or gave a verdict, by the record. */
 export const reviewedOn = (state: ReviewDispatchState | null, commit: ReviewedCommit): boolean =>
-  (state?.dispatches.some((d) => sameCommit(d, commit) && d.status === "open") ?? false) ||
+  (state?.dispatches.some((d) => sameHead(d, commit) && d.status === "open") ?? false) ||
   REVIEWERS.some((role) => verdictOn(state, commit, role) !== null);

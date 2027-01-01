@@ -38,10 +38,13 @@ import { RequiredReviews, isDependabots } from "./review-required";
 import {
   ReviewChecks,
   acceptedOn,
+  completed,
   logReview,
+  mayRepeat,
   overrideOn,
+  resultsOf,
   sameCommit,
-  verdictOn,
+  sameHead,
   type ReviewedCommit,
 } from "./review-standing";
 import { REVIEW_DISPATCH_WORKFLOW } from "./run-gate";
@@ -138,8 +141,6 @@ type Decision =
 
 type Update = { state: ReviewDispatchState; result: Decision };
 
-/** The reviewer read the commit and gave an answer. */
-const completed = (verdict: ReviewDispatchVerdict) => verdict === "passed" || verdict === "failed";
 const sameRepo = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 /** The reviewers a record's run runs. */
@@ -288,7 +289,11 @@ export class ReviewDispatches {
   /** The kept reviews of this exact commit, from the record; null: none was started for the PR. */
   async reviewsOn({ projectId, repo, pr }: ReviewedHead): Promise<MainReviews | null> {
     const state = await this.deps.ledger.get(projectId);
-    const commit = { repo, pullNumber: pr.number, headSha: pr.headSha };
+    const commit = await this.reviewedAs(state, {
+      repo,
+      pullNumber: pr.number,
+      headSha: pr.headSha,
+    });
     const own = (state?.dispatches ?? []).filter((d) => samePull(d, commit));
     const newest = own.at(-1);
     if (!newest) return null;
@@ -298,7 +303,7 @@ export class ReviewDispatches {
     // A second review that gave no result leaves the first one standing (AI-1519).
     const done = own.findLast((d) => sameCommit(d, commit) && d.status === "done");
     if (!done) return none;
-    const kept = await this.deps.ledger.getReviews(projectId, repo, pr.number);
+    const kept = await this.deps.ledger.getReviews(projectId, repo, commit.pullNumber);
     const text = (role: ReviewerRole) =>
       kept.find((r) => r.role === role && r.headSha === pr.headSha)?.body ?? null;
     const settled = (role: ReviewerRole) =>
@@ -309,6 +314,22 @@ export class ReviewDispatches {
       endedAt: done.endedAt,
       results: done.results.map((r) => ({ ...r, text: text(r.role), settled: settled(r.role) })),
     };
+  }
+
+  /**
+   * The PR whose records say how a commit was reviewed: itself, or, where every PR's commit is
+   * reviewed once (AI-1520), the one that had it reviewed.
+   */
+  private async reviewedAs(
+    state: ReviewDispatchState | null,
+    commit: ReviewedCommit,
+  ): Promise<ReviewedCommit> {
+    if (state?.dispatches.some((d) => sameCommit(d, commit))) return commit;
+    const other = state?.dispatches.findLast(
+      (d) => sameHead(d, commit) && (d.status === "open" || d.status === "done"),
+    );
+    if (!other || !(await this.required.fromApp(commit.repo))) return commit;
+    return { ...commit, pullNumber: other.pullNumber };
   }
 
   /** The repo's PRs reviewed from the default branch, and whether a reviewer completed one of them. */
@@ -469,8 +490,8 @@ export class ReviewDispatches {
   /** Starts a lost or refused review again, gives it up, or leaves it for the next pass. */
   private async restart(projectId: string, lost: ReviewDispatch): Promise<boolean> {
     const giveUp = () => this.change(projectId, lost.id, (d) => ({ ...d, status: "lost" }));
-    const stop = async (why: string) => {
-      await this.stopped(projectId, lost, `${why} Push to try again.`);
+    const stop = async (why: string, reason?: ReviewCheckReason) => {
+      await this.stopped(projectId, lost, `${why} Push to try again.`, reason);
       await giveUp();
       return false;
     };
@@ -502,6 +523,8 @@ export class ReviewDispatches {
       lost.runId === null
         ? "The review run couldn't be started."
         : "The review run ended with no result.",
+      // The PR moved on: as above, for another PR on the old commit.
+      pr && pr.headSha !== lost.headSha ? "retrying" : undefined,
     );
   }
 
@@ -565,7 +588,8 @@ export class ReviewDispatches {
     }
     for (const d of decision.ended) {
       await this.cancelRun(d);
-      await this.stopped(projectId, d, "The PR has a newer commit.");
+      // `retrying`: another PR on that commit now has no review, and the sweep gets it one.
+      await this.stopped(projectId, d, "The PR has a newer commit.", "retrying");
     }
     return outcome;
   }
@@ -659,38 +683,6 @@ export class ReviewDispatches {
       logReview("review run not cancelled", d, err);
     }
   }
-}
-
-/**
- * The verdicts a run's report leaves on its record. A second review of a commit keeps the first
- * one's verdict for a reviewer it didn't run, and for one that gave no result (AI-1519).
- */
-function resultsOf(
-  state: ReviewDispatchState,
-  found: ReviewDispatch,
-  report: ReviewDispatchReport,
-): ReviewDispatch["results"] {
-  return report.results.map(({ role, verdict }) => {
-    if (!found.reviewers) return { role, verdict };
-    const ran = found.reviewers.includes(role) && completed(verdict);
-    return { role, verdict: ran ? verdict : (verdictOn(state, found, role) ?? "not_reviewed") };
-  });
-}
-
-/**
- * Whether a description edit may start the adversarial review of this commit again: it is the PR's
- * newest, its review finished and failed, and nothing passes that check already.
- */
-function mayRepeat(state: ReviewDispatchState, commit: ReviewedCommit): boolean {
-  const newest = state.dispatches.findLast((d) => samePull(d, commit));
-  return (
-    newest !== undefined &&
-    sameCommit(newest, commit) &&
-    newest.status !== "open" &&
-    verdictOn(state, commit, "adversarial") === "failed" &&
-    !acceptedOn(state, commit, "adversarial") &&
-    !overrideOn(state, commit)?.moved
-  );
 }
 
 const ended = (d: ReviewDispatch, status: ReviewDispatch["status"], now: Date): ReviewDispatch => ({
