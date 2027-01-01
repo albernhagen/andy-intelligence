@@ -9,6 +9,7 @@ import {
   type Ticket,
   type WorkTracker,
 } from "@andy/contracts";
+import { fixRunsOf } from "./fix-cap-note";
 import { isMergedHead, stepsUp } from "./fix-no-push";
 import { isPlatformStop } from "./platform-stops";
 import { dropFlag } from "./sync-flags";
@@ -267,12 +268,21 @@ async function dropStoppedFixFlag(
   }
 }
 
-/** The fix task its failing tests stopped that flagged `ticket`, among `runs`; else null. */
+/**
+ * The fix task among `runs` that flagged `ticket` and an update from main may retry: failing tests
+ * stopped it, or it is the retry `mainRetryOf` allows (AI-1547: one that gave up after a test
+ * stop). Else null.
+ */
 export function stoppedFixOf(
   ticket: Pick<Ticket, "needsYouReason">,
   runs: readonly Run[],
 ): Run | null {
   const reason = ticket.needsYouReason;
   if (reason?.kind !== "task_failed") return null;
-  return runs.find((r) => r.id === reason.runId && isTestStop(r)) ?? null;
+  const flagged = runs.find((r) => r.id === reason.runId);
+  if (!flagged?.fixRun) return null;
+  if (isTestStop(flagged)) return flagged;
+  const { buildRunId, headSha, pullRequest } = flagged.fixRun;
+  const fixes = fixRunsOf(runs, buildRunId, buildRunId ? null : pullRequest);
+  return mainRetryOf(fixes, headSha)?.id === flagged.id ? flagged : null;
 }

@@ -376,7 +376,7 @@ export abstract class RunReports extends RunRunnerWaits {
             : fixed?.noPush && fixAgain
               ? fixAgainComment(fixed, fixed.noPush, summary)
               : fixed
-                ? `${fixComment(done, fixed, status, error, summary)}${fixTooling}`
+                ? `${fixComment(done, fixed, status, { error, summary, mayFollowMain: await this.mayFollowMain(done) })}${fixTooling}`
                 : status === "succeeded"
                   ? `${summary ?? "The agent task finished without a summary."}${asks}${lateRefine}${pr}${tooling}${handOffs}`
                   : `The ${done.step} task failed.${error ? ` ${error}` : ""}${summary ? `\n\n${summary}` : ""}${kept}${needs}`;

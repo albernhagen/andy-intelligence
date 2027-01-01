@@ -16,7 +16,8 @@ A PR's first fix task runs on the fast model. When failing tests stop it, it run
 ## Decision
 
 - **Both retries:** one commit can get the retry on a stronger model (ADR-0708, ADR-0764) and then the retry after `main` is fixed. The second works as ADR-0765 says: `main` is merged into the PR, its checks run on the merged commit, and a fix task starts there if they still fail.
-- **Which tests:** those that stopped the second fix task or, when it ended another way (gave up, ran out of turns or time), those that stopped the first. No retry follows a task cancelled by hand, or a second try on the same model.
+- **Which tests:** those that stopped the second fix task or, when it ended another way, those that stopped the first. Any way of pushing nothing counts: it gave up, ran out of turns or time, hit a usage limit, or had its result or push refused. No retry follows a task cancelled by hand, or a second try on the same model.
+- **By hand:** Andy's update from main is accepted on the flag of a second fix task that may get this retry, whatever ended it.
 - **Count:** a PR gets at most 3 CI fix tasks: 2 counted and 1 uncounted. Only its first retry after `main` was fixed is uncounted (ADR-0765 allowed 2). It is stored on the fix task that was stopped (`fixRun.mainRetryAt`), which then isn't counted. A later commit can still get that retry, but its fix tasks all count. A commit's first platform stop stays uncounted, as ADR-0674 says.
 - **Then Andy:** when the retry after `main` was fixed pushes nothing, the ticket is flagged Needs-you with the cause, and no other fix task starts on that commit. ADR-0708's retry doesn't apply there. The ones after a platform stop (ADR-0674) or a closed platform fix (ADR-0725) still do.
 - **The note:** the Needs-you note for used-up fix tasks states how many ran, the uncounted one too.

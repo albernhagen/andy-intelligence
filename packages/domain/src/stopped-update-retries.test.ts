@@ -33,6 +33,8 @@ const executorSaid = (detail: string) =>
 const MAINS_TEST = executorSaid(`FAIL ${BROKEN_TEST} > writes its plan: EROFS: read-only /tmp`);
 
 const NO_CHANGE = "The agent reported the checks fixed but changed no file";
+/** The words of a stopped fix's comment that say one more may still run. */
+const PROMISE = "main is then merged in and one more may run";
 
 const verification = [{ command: "pnpm test", passed: true, output: "ok" }];
 const stoppedSync = (reason = MAINS_TEST, outcome = "checks_failed") => ({
@@ -275,6 +277,7 @@ describe("a stopped fix or update from main, after main changes the test that st
     it("GivenALaterMergeChangesTheFailedTest_WhenMainMoves_ThenMainIsMergedInAndOneMoreFixRunsUncounted", async () => {
       await stop();
       expect((await ticket()).needsAttention).toBe(true);
+      expect((await comments()).at(-1)).toContain(PROMISE);
       await fixer.mainMoved(projectId);
       expect(host.branchUpdates).toEqual([]);
 
@@ -300,6 +303,22 @@ describe("a stopped fix or update from main, after main changes the test that st
       mergedHead(sha("c"));
       await checksDone();
       expect(await runsOf("fix")).toHaveLength(3);
+    });
+
+    it("GivenASecondTryOnTheSameModelStopsOnMainsTests_WhenReported_ThenNoRetryIsPromisedOrStarts", async () => {
+      // A small ticket builds on the fast tier, so its second try runs on the same model.
+      await checksDone();
+      const [first] = await runsOf("fix");
+      await report(first!, { status: "failed", executorError: NO_CHANGE });
+      await fixer.next(projectId);
+      const [second] = await runsOf("fix");
+      expect(second!.tier).toBe(first!.tier);
+      await report(second!, stoppedFix());
+
+      expect((await comments()).at(-1)).toContain("no fix task runs on this head again.");
+      mainChanged(BROKEN_TEST);
+      await fixer.mainMoved(projectId);
+      expect(host.branchUpdates).toEqual([]);
     });
 
     it("GivenTheRetryStopsOnMainsTestsToo_WhenMainChangesThemAgain_ThenNoFurtherOneStarts", async () => {
@@ -479,6 +498,8 @@ describe("a stopped fix or update from main, after main changes the test that st
         ["stopped on the test too", stoppedFix()],
         ["gave up", stoppedFix("I could not find the cause.")],
         ["ran out of turns", { status: "failed", summary: "Agent stopped: error_max_turns" }],
+        ["hit a usage limit", { status: "failed", summary: "Claude usage limit reached" }],
+        ["had its push refused", { status: "failed", executorError: "The push was refused." }],
       ] as const)(
         "GivenTheRetry_%s_WhenMainFixesTheTest_ThenOneMoreFixRunsAndTheFlagGoes",
         async (_, second) => {
@@ -493,6 +514,21 @@ describe("a stopped fix or update from main, after main changes the test that st
           expect(third).toMatchObject({ tier: "strong", fixRun: { headSha: sha("b") } });
         },
       );
+
+      it("GivenTheRetryGaveUp_WhenReported_ThenItsCommentPromisesTheRetryAfterMain", async () => {
+        await bothStop(stoppedFix("I could not find the cause."));
+        expect((await comments()).at(-1)).toContain(PROMISE);
+      });
+
+      it("GivenTheRetryGaveUp_WhenAndyStartsAnUpdate_ThenItRunsAndTheRetryIsntCounted", async () => {
+        const retry = await bothStop(stoppedFix("I could not find the cause."));
+        host.behindDefault.add(sha("a"));
+
+        await sync.requestStart(projectId, ticketId, "andy");
+
+        expect(await runsOf("sync")).toHaveLength(1);
+        expect((await store.get(retry.id))!.fixRun?.mainRetryAt).toBeTruthy();
+      });
 
       it("GivenTheThirdFixPushed_WhenItsHeadFailsToo_ThenNoFourthStartsAndTheNoteSaysThreeRan", async () => {
         await bothStop();

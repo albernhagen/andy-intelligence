@@ -144,13 +144,21 @@ export function checkFix(
   return { record: { ...record, pushedSha: pushed }, summary: out.summary, error: null };
 }
 
+/** AI-1529: when one more fix task may still come, for a comment that says none will. */
+const FOLLOWS_MAIN =
+  ", unless a later merge to main changes a test file the checks failed in that this PR doesn't change: main is then merged in and one more may run";
+
 /** The ticket comment for a fix run's report: what happened to the PR, in plain words. */
 export function fixComment(
   run: Run,
   fixed: FixRunRecord,
   status: "succeeded" | "failed",
-  error: string | null,
-  summary: string | null,
+  /** `mayFollowMain` (AI-1547): main fixing the tests may still bring one more fix on the head. */
+  {
+    error,
+    summary,
+    mayFollowMain,
+  }: { error: string | null; summary: string | null; mayFollowMain: boolean },
 ): string {
   const pr = `PR #${fixed.number}`;
   const checks = fixed.checks.join(", ");
@@ -162,15 +170,9 @@ export function fixComment(
     return `Answered the review findings on ${pr} in a comment; nothing was pushed. The failed reviews run again on this head to read the answers.${detail}`;
   }
   if (status === "succeeded" && fixed.outcome === "not_fixed") {
-    return `Needs you: the fix task couldn't fix ${checks} on ${pr}.${fixed.reason ? ` ${fixed.reason}` : ""} Nothing was pushed; no fix task runs on this head again${fixMayFollowMain(fixed)}.${detail}`;
+    return `Needs you: the fix task couldn't fix ${checks} on ${pr}.${fixed.reason ? ` ${fixed.reason}` : ""} Nothing was pushed; no fix task runs on this head again${mayFollowMain ? FOLLOWS_MAIN : ""}.${detail}`;
   }
   return `Needs you: the fix task for ${checks} on ${pr} failed.${error ? ` ${error}` : ""} Nothing was pushed (${run.id}).${detail}`;
-}
-
-/** AI-1529: when one more fix task may still come, for a comment that says none will. */
-function fixMayFollowMain(fixed: FixRunRecord): string {
-  if (!fixed.failedFiles) return "";
-  return ", unless a later merge to main changes a test file the checks failed in that this PR doesn't change, and this task wasn't already the retry after such a merge: main is then merged in and one more may run";
 }
 
 /** The tooling files a run reported, capped and cleaned (the publish job's list). */
