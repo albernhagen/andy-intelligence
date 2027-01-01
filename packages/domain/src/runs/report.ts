@@ -34,6 +34,7 @@ import {
   checkSync,
   checkFix,
   fixComment,
+  publishedPr,
   toolingOf,
   syncComment,
   type BuildRecord,
@@ -132,9 +133,7 @@ export abstract class RunReports extends RunRunnerWaits {
     // AI-1117: stored as the week's Improve run and its fixes, or the rejected result fails the
     // run and the week (nothing is opened).
     if (run.step === "improve" && status === "succeeded") {
-      const applied = this.improve
-        ? await this.improve.applyRun(run, result.output, result.improvePullRequests ?? [])
-        : { error: "Improve tasks aren't wired on this instance" };
+      const applied = await this.applyImproveResult(run, result);
       if ("error" in applied) {
         status = "failed";
         error = applied.error;
@@ -252,6 +251,10 @@ export abstract class RunReports extends RunRunnerWaits {
       const noPush = await this.noPushFor(run, end, blockers.length > 0);
       if (noPush) fixed = { ...fixed, noPush };
     }
+    // AI-1575 (ADR-0792): the agent rules file edits left out of the PR this task opened or pushed
+    // to. Before the run is closed: stored once per task, so a replayed report adds nothing.
+    const notesPr = status === "succeeded" ? publishedPr(built, synced, fixed) : null;
+    if (notesPr) await this.agentFileNotes?.record(run, result.agentFileNotes ?? [], notesPr);
     const usage = result.usage ?? null;
     const billing = PROVIDER_BILLING[run.route.provider];
     const rates = costRatesOf(await this.modelCatalog());

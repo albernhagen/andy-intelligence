@@ -343,6 +343,28 @@ export class InMemoryConfigChangeStore implements ConfigChangeStore {
     return taken.map((c) => structuredClone(c));
   }
 
+  async listAgentFileNotes(projectId: string): Promise<ConfigChange[]> {
+    return [...this.changes.values()]
+      .filter((c) => c.status === "agent_file_note" && c.projectId === projectId)
+      .sort((a, b) => newestFirst(b, a))
+      .map((c) => structuredClone(c));
+  }
+
+  async settleAgentFileNotes(
+    projectId: string,
+    ids: readonly string[],
+    by: string,
+    at: string,
+  ): Promise<ConfigChange[]> {
+    const settled = (await this.listAgentFileNotes(projectId))
+      .filter((c) => ids.includes(c.id))
+      .map((c) =>
+        ConfigChange.parse({ ...c, status: "given_to_improve", decidedBy: by, decidedAt: at }),
+      );
+    for (const c of settled) this.changes.set(c.id, c);
+    return settled.map((c) => structuredClone(c));
+  }
+
   private transition(
     id: string,
     from: ConfigChange["status"],

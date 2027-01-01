@@ -226,6 +226,27 @@
           "contains": "only when the overall picture changes, or to fix a row there"
         }
       ]
+    },
+    {
+      "id": "agent-rules-only-rules",
+      "title": "Keep only rules and commands in AGENTS.md and CLAUDE.md files",
+      "source": "AI-1575",
+      "body": "Build and fix tasks no longer edit an AGENTS.md or CLAUDE.md file unless a rule for agents or a command it names changes (AI-1575, ADR-0792): the platform leaves any other edit out of the pull request and keeps it as a note for a weekly catch-up pull request, which also moves long descriptions out to doc files. New projects' AGENTS.md says so. In this repo's root AGENTS.md, next to the rule on keeping the file short or the closest general rule, add: \"Keep only rules and commands in `AGENTS.md` and `CLAUDE.md` files; describe packages and features in their docs.\" If a rule there tells agents to list packages or features in such a file, make it name the doc file instead. Name this rule in the result's agentFileEdits, or the edit is left out. Don't move existing descriptions here: the weekly catch-up does that. Change no rule about protected files, secrets, reviews or merging.",
+      "acceptanceCriteria": [
+        "The repo's AGENTS.md shall tell agents to keep only rules and commands in AGENTS.md and CLAUDE.md files and to describe packages and features in their docs",
+        "No rule about protected files, secrets, reviews or merging shall change"
+      ],
+      "appliesIf": [
+        {
+          "path": "AGENTS.md"
+        }
+      ],
+      "doneIf": [
+        {
+          "path": "AGENTS.md",
+          "contains": "only rules and commands"
+        }
+      ]
     }
   ]
 }

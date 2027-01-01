@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AgentFilesCatchUp } from "./agent-files";
 import { Id, Timestamp } from "./common";
 import { TicketKey } from "./ticket";
 
@@ -148,6 +149,8 @@ export type ImproveFixOutput = z.infer<typeof ImproveFixOutput>;
 
 export const ImproveOutput = z.strictObject({
   fixes: z.array(ImproveFixOutput).max(IMPROVE_RUN_LIMITS.problems),
+  /** AI-1575 (ADR-0792): the catch-up of the agent rules files, only when the input held notes. */
+  agentFiles: AgentFilesCatchUp.optional(),
 });
 export type ImproveOutput = z.infer<typeof ImproveOutput>;
 

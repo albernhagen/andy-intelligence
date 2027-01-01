@@ -450,6 +450,42 @@ export function configChangeStoreContract(
       expect(results.map((r) => r.length).sort()).toEqual([0, 1]);
     });
 
+    // AI-1575: edits to agent rules files left out of pull requests wait for the weekly catch-up.
+    const agentFileNote = (overrides: Partial<ConfigChange> = {}) =>
+      pendingConfigChange({ status: "agent_file_note", ...overrides });
+
+    it("GivenAgentFileNotes_WhenListed_ThenOnlyTheProjectsOldestFirstAndNoOtherListHasThem", async () => {
+      const store = await make();
+      const later = agentFileNote({ createdAt: "2026-11-13T10:00:00.000Z" });
+      const first = agentFileNote({ createdAt: "2026-11-12T10:00:00.000Z" });
+      for (const c of [later, first, agentFileNote({ projectId: "other" })]) await store.append(c);
+      await store.recordForImprove(waitingProblem(), 10);
+
+      expect((await store.listAgentFileNotes("ai")).map((c) => c.id)).toEqual([first.id, later.id]);
+      expect(await store.listForImprove("ai")).toHaveLength(1);
+      expect(await store.listPending("ai")).toEqual([]);
+      expect(await store.takeForImprove("ai", "agent:run-1", at)).toHaveLength(1);
+      expect(await store.listAgentFileNotes("ai")).toHaveLength(2);
+    });
+
+    it("GivenAgentFileNotes_WhenSomeAreSettled_ThenOnlyTheProjectsNamedOnesStopWaiting", async () => {
+      const store = await make();
+      const done = agentFileNote();
+      const left = agentFileNote();
+      const other = agentFileNote({ projectId: "other" });
+      for (const c of [done, left, other]) await store.append(c);
+
+      const ids = [done.id, other.id, "unknown"];
+      const settled = await store.settleAgentFileNotes("ai", ids, "agent:run-1", at);
+
+      expect(settled).toEqual([
+        { ...done, status: "given_to_improve", decidedBy: "agent:run-1", decidedAt: at },
+      ]);
+      expect((await store.listAgentFileNotes("ai")).map((c) => c.id)).toEqual([left.id]);
+      expect(await store.listAgentFileNotes("other")).toHaveLength(1);
+      expect(await store.settleAgentFileNotes("ai", ids, "agent:run-2", at)).toEqual([]);
+    });
+
     it("GivenThreeSlotsTakenToday_WhenAFourthIsTaken_ThenRefusedButTomorrowAndOtherProjectsGetOne", async () => {
       const store = await make();
       const taken = [];

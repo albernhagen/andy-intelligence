@@ -42,6 +42,14 @@ export const PLATFORM_REPO = "albernhagen/andy-intelligence";
 /** The branch one fix goes to; `improveBranchOf` in packages/domain/src/improve-prs.ts reads it. */
 export const improveBranch = (runId, fix) => `improve/${runId}/${fix}`;
 
+/**
+ * AI-1575 (ADR-0792): the run's catch-up of the agent rules files, published on
+ * `improve/<runId>/agent-files` (`isAgentFilesBranch` in improve-prs.ts). It is no fix: it doesn't
+ * count against the 3, and nothing measures it.
+ */
+export const AGENT_FILES_FIX = "agent-files";
+const AGENT_FILES_TITLE = "Bring CLAUDE.md and AGENTS.md up to date";
+
 const text = (v, max) =>
   typeof v === "string"
     ? v
@@ -93,9 +101,14 @@ export function listedBy(path, listed) {
  * scope is `project`, or the run's repo is the platform's. Every changed file must belong to
  * exactly one publishable fix: a file no such fix lists, or one two fixes list, refuses the whole
  * change (the agent broke its procedure; nothing is pushed). A publishable fix that changed
- * nothing opens no PR. Pure.
+ * nothing opens no PR. `agentFiles` (AI-1575), the catch-up of the agent rules files, is one more
+ * change with a PR of its own; it may change Markdown files only. Pure.
  */
-export function splitFixes(entries, fixes, { repo, platformRepo = PLATFORM_REPO }) {
+export function splitFixes(
+  entries,
+  fixes,
+  { repo, platformRepo = PLATFORM_REPO, agentFiles = null },
+) {
   const own = String(repo).toLowerCase() === String(platformRepo).toLowerCase();
   const plan = fixes.map((f, i) => ({
     fix: i + 1,
@@ -107,6 +120,15 @@ export function splitFixes(entries, fixes, { repo, platformRepo = PLATFORM_REPO 
     paths: Array.isArray(f?.paths) ? f.paths.filter((p) => typeof p === "string") : [],
     entries: [],
   }));
+  if (Array.isArray(agentFiles?.paths)) {
+    plan.push({
+      fix: AGENT_FILES_FIX,
+      title: AGENT_FILES_TITLE,
+      publishable: true,
+      paths: agentFiles.paths.filter((p) => typeof p === "string" && p !== ""),
+      entries: [],
+    });
+  }
   const reasons = [];
   for (const e of entries) {
     const owners = plan.filter((p) => p.publishable && p.paths.some((l) => listedBy(e.path, l)));
@@ -114,6 +136,8 @@ export function splitFixes(entries, fixes, { repo, platformRepo = PLATFORM_REPO 
       reasons.push(`${e.path}: changed, but no fix this run can publish lists it`);
     } else if (owners.length > 1) {
       reasons.push(`${e.path}: listed by fixes ${owners.map((o) => o.fix).join(" and ")}`);
+    } else if (owners[0].fix === AGENT_FILES_FIX && !/\.md$/i.test(e.path)) {
+      reasons.push(`${e.path}: the agent rules files catch-up may change only Markdown files`);
     } else {
       owners[0].entries.push(e);
     }
@@ -197,6 +221,64 @@ export function improvePullRequest({
   return { title, body };
 }
 
+/** AI-1575: the title and description of the agent rules files' catch-up PR; agent text is flattened. */
+export function agentFilesPullRequest({
+  controlPlaneUrl,
+  projectId,
+  runId,
+  model,
+  summary,
+  files,
+}) {
+  const code = (f) => `\`${neutralize(f).replace(/`/g, "'").replace(/\s+/g, " ")}\``;
+  const said = defuseNoteLabels(demoteHeadings(neutralize(text(summary, 1000))));
+  const body = [
+    "What changed: The rules files that agents read are up to date again, and long descriptions in them moved to doc files.",
+    "How it works: Tasks leave these files alone unless a rule or command changed; the weekly Improve task gathers the edits that were left out and brings the files up to date in this one pull request.",
+    "Needs you: Merge it if no rule was lost or changed.",
+    "Catch-up: none",
+    "",
+    `**Run:** \`${runId}\` · **Model:** ${text(model, 60)} · **Opened by** the weekly Improve task (ADR-0792); only Andy merges it. Project: ${controlPlaneUrl}/p/${projectId}. Agent text below is untrusted.`,
+    "",
+    "## Summary",
+    "",
+    said || "The run gave no summary: read the diff.",
+    "",
+    "**Files:**",
+    ...files.slice(0, 30).map((f) => `- ${code(f)}`),
+    "",
+    "## Risks",
+    "",
+    "Every agent follows these files. The notes behind this change were written by other agent tasks, so read each changed rule and command before merging. Closing this pull request drops its notes.",
+    "",
+    "## How verified",
+    "",
+    "This repo's checks run on this PR. It may change only Markdown files.",
+    "",
+    `Agent-Run: ${runId}`,
+  ].join("\n");
+  return { title: AGENT_FILES_TITLE, body };
+}
+
+/** The title and description of one planned change: a fix, or the agent rules files' catch-up. */
+function pullRequestFor({ env, p, kept, output }) {
+  const about = {
+    controlPlaneUrl: env.CONTROL_PLANE_URL,
+    projectId: env.PROJECT_ID,
+    runId: env.RUN_ID,
+    model: env.MODEL,
+    files: p.entries.map((e) => e.path),
+  };
+  return p.fix === AGENT_FILES_FIX
+    ? agentFilesPullRequest({ ...about, summary: output.agentFiles.summary })
+    : improvePullRequest({
+        ...about,
+        fix: output.fixes[p.fix - 1],
+        kept,
+        tooling: toolingFiles(p.entries),
+      });
+}
+
 function parseReport(text) {
   try {
     return JSON.parse(text ?? "null");
@@ -205,7 +287,7 @@ function parseReport(text) {
   }
 }
 
-/** The run's checked inputs, or a refusal; null `fixes` when the task failed (nothing to publish). */
+/** The result of a run whose inputs check out, or a refusal; null when the task failed. */
 function readRun(env) {
   const reasons = [];
   if (!RUN_ID.test(env.RUN_ID ?? "")) reasons.push("unexpected run id");
@@ -218,7 +300,7 @@ function readRun(env) {
   if (fixes.length > IMPROVE_FIXES_MAX) {
     throw new PublishRefused([`${fixes.length} fixes; an Improve run publishes at most 3`]);
   }
-  return fixes;
+  return { fixes, output: report.output };
 }
 
 function readOwners(file) {
@@ -264,8 +346,9 @@ async function openPr({ env, fetchImpl, token, branch, title, body }) {
 /**
  * The Improve publish job. Env: PATCH, DELETED, PROFILE, CODEOWNERS (path or empty), RUN_ID,
  * REPO, BASE, DEFAULT_BRANCH, PROJECT_ID, MODEL, REPORT, CONTROL_PLANE_URL, the two
- * ACTIONS_ID_TOKEN_* variables. Output `pull_requests`: JSON `[{fix, number}]`. A fix whose push or
- * PR fails is warned about and left out; the others still open.
+ * ACTIONS_ID_TOKEN_* variables. Outputs `pull_requests`: JSON `[{fix, number}]`, and
+ * `agent_files_pull_request`: the number of the agent rules files' catch-up PR (AI-1575). A fix
+ * whose push or PR fails is warned about and left out; the others still open.
  */
 export async function publishImprove({
   env,
@@ -274,12 +357,13 @@ export async function publishImprove({
   emit,
   output,
 }) {
-  const fixes = readRun(env);
+  const result = readRun(env);
   output("pull_requests", "[]");
-  if (fixes === null) {
+  if (result === null) {
     emit("The Improve task failed: nothing is published.");
     return { pullRequests: [] };
   }
+  const { fixes, output: agentOutput } = result;
   git(["config", "user.name", "andy-intelligence-control[bot]"]);
   git(["config", "user.email", "andy-intelligence-control[bot]@users.noreply.github.com"]);
   applyChange({ env, git, index: true });
@@ -287,7 +371,10 @@ export async function publishImprove({
   const profile = JSON.parse(readFileSync(env.PROFILE, "utf8"));
   const refused = checkChange(entries, improveGlobs(profile));
   if (refused.length > 0) throw new PublishRefused(refused);
-  const { plan, reasons } = splitFixes(entries, fixes, { repo: env.REPO });
+  const { plan, reasons } = splitFixes(entries, fixes, {
+    repo: env.REPO,
+    agentFiles: agentOutput?.agentFiles,
+  });
   if (reasons.length > 0) throw new PublishRefused(reasons);
   const owners = readOwners(env.CODEOWNERS);
 
@@ -305,21 +392,13 @@ export async function publishImprove({
     const branch = improveBranch(env.RUN_ID, p.fix);
     try {
       const kept = keptChanges(p.entries, owners);
-      const { title, body } = improvePullRequest({
-        controlPlaneUrl: env.CONTROL_PLANE_URL,
-        projectId: env.PROJECT_ID,
-        runId: env.RUN_ID,
-        model: env.MODEL,
-        fix: fixes[p.fix - 1],
-        files: p.entries.map((e) => e.path),
-        kept,
-        tooling: toolingFiles(p.entries),
-      });
+      const { title, body } = pullRequestFor({ env, p, kept, output: agentOutput });
       const commit = commitFix({ git, base, full, entries: p.entries, title, runId: env.RUN_ID });
       pushRef({ env: { ...env, BRANCH: branch }, git, emit, token, source: commit });
       const number = await openPr({ env, fetchImpl, token, branch, title, body });
       if (number) {
-        opened.push({ fix: p.fix, number });
+        if (p.fix === AGENT_FILES_FIX) output("agent_files_pull_request", String(number));
+        else opened.push({ fix: p.fix, number });
         emit(`Fix ${p.fix}: opened PR #${number}${kept.length > 0 ? " (Andy merges)" : ""}.`);
       }
     } catch (err) {

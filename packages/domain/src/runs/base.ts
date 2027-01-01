@@ -43,6 +43,7 @@ import { DomainError, GitHubLimited } from "../errors";
 import type { CiReader } from "./ci-coverage";
 import type { EpicBreakdownService } from "../epic-breakdown";
 import type { WeeklyReviewService } from "../weekly-reviews";
+import type { AgentFileNotes } from "../agent-file-notes";
 import type { ImproveService } from "../improve-weekly";
 import {
   effectiveRouting,
@@ -132,6 +133,14 @@ export abstract class RunServiceBase {
   /** Wired after construction: the Improve service starts its tasks through this service. */
   setImprove(improve: RunServiceBase["improve"]): void {
     this.improve = improve;
+  }
+
+  /** AI-1575 (ADR-0792): stores the agent rules file edits a publish left out; null: not stored. */
+  protected agentFileNotes: Pick<AgentFileNotes, "record"> | null = null;
+
+  /** Wired after construction, like the Improve service, which reads the notes. */
+  setAgentFileNotes(notes: RunServiceBase["agentFileNotes"]): void {
+    this.agentFileNotes = notes;
   }
 
   /** AI-654 (ADR-0237): files platform fixes for builds the platform failed; null: flag as before. */

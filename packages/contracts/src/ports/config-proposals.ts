@@ -182,6 +182,22 @@ export interface ConfigChangeStore extends ConfigChangeLog {
    * Two runs can't take the same problem; none waiting: empty.
    */
   takeForImprove(projectId: string, by: string, at: string): Promise<ConfigChange[]>;
+  /**
+   * The project's `agent_file_note` changes (AI-1575), oldest first; stored with `append`, whose
+   * writer caps how many wait.
+   */
+  listAgentFileNotes(projectId: string): Promise<ConfigChange[]>;
+  /**
+   * Marks those of `ids` that are the project's waiting notes as dealt with, atomically: each
+   * moves to `given_to_improve` with `decidedBy: by` and `decidedAt: at` and comes back. An id
+   * that is no waiting note of the project is ignored.
+   */
+  settleAgentFileNotes(
+    projectId: string,
+    ids: readonly string[],
+    by: string,
+    at: string,
+  ): Promise<ConfigChange[]>;
 }
 
 /** A waiting problem updated with a newer recording of it (shared by every adapter). */

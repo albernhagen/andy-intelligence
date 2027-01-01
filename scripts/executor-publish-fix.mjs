@@ -4,6 +4,13 @@
 import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import {
+  ONLY_AGENT_FILES,
+  agentFileNotes,
+  agentFilesComment,
+  restoreAgentFiles,
+  splitAgentFiles,
+} from "./executor-publish-agent-files.mjs";
 import { neutralize } from "./executor-publish-body.mjs";
 import {
   PublishRefused,
@@ -12,7 +19,7 @@ import {
   SHA,
   SYNC_BRANCH,
   applyChange,
-  json,
+  commentOnPr,
   pushRef,
   pushToken,
   repoToken,
@@ -36,14 +43,18 @@ const flat = (text, max) =>
       .trim(),
   ).slice(0, max);
 
+/** The fix agent's result from its report (unchecked JSON); null when it can't be read. */
+function fixOutput(reportText) {
+  try {
+    return JSON.parse(reportText ?? "")?.output ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /** The fix agent's replies from its report, checked and capped; [] when there are none. */
 export function fixReplies(reportText) {
-  let replies;
-  try {
-    replies = JSON.parse(reportText ?? "")?.output?.replies;
-  } catch {
-    return [];
-  }
+  const replies = fixOutput(reportText)?.replies;
   if (!Array.isArray(replies)) return [];
   return replies
     .filter(
@@ -79,61 +90,34 @@ export function answersComment({ replies, runId, commit }) {
 }
 
 /**
- * Posts the answers on the run's open PR, before any push so the review on the new head reads
- * them. Refused unless exactly one open PR has the run's branch as its head, still at `headSha`.
+ * The commit the PR left the default branch at and the files it changes since (AI-1471), read here
+ * from git, never from the agent's job. None when git can't tell, so nothing is lifted.
  */
-async function postAnswers({ env, fetchImpl, token, headSha, body }) {
-  const headers = {
-    authorization: `Bearer ${token}`,
-    accept: "application/vnd.github+json",
-    "content-type": "application/json",
-  };
-  const owner = env.REPO.split("/")[0];
-  const prs = await json(
-    await fetchImpl(
-      `https://api.github.com/repos/${env.REPO}/pulls?state=open&head=${encodeURIComponent(`${owner}:${env.BRANCH}`)}`,
-      { headers },
-    ),
-    "finding the pull request",
-  );
-  const open = Array.isArray(prs) ? prs : [];
-  if (open.length === 0) {
-    throw new PublishRefused(["the PR was closed or merged while the fix ran"]);
-  }
-  if (open.length > 1) {
-    throw new PublishRefused([
-      "more than one open PR has this branch as its head; close the extra PRs",
-    ]);
-  }
-  if (!Number.isInteger(open[0]?.number)) {
-    throw new PublishRefused(["the pull request lookup returned no usable PR number"]);
-  }
-  if (open[0]?.head?.sha !== headSha) {
-    throw new PublishRefused(["the PR was pushed to while the fix ran"]);
-  }
-  await json(
-    await fetchImpl(`https://api.github.com/repos/${env.REPO}/issues/${open[0].number}/comments`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({ body }),
-    }),
-    "posting the answers",
-  );
-}
-
-/**
- * The files the PR changes (AI-1471): its head against the commit it left the default branch at,
- * read here from git, never from the agent's job. None when git can't tell, so nothing is lifted.
- */
-function prFilesOf({ env, git }) {
+function prScope({ env, git }) {
   try {
     const tip = `refs/remotes/origin/${env.DEFAULT_BRANCH}`;
     const base = git(["merge-base", tip, env.HEAD_SHA]).trim();
     const names = git(["diff", "--name-only", "-z", "--no-renames", base, env.HEAD_SHA]);
-    return new Set(names.split("\0").filter((f) => f !== ""));
+    return { base, prFiles: new Set(names.split("\0").filter((f) => f !== "")) };
   } catch {
-    return new Set();
+    return { base: null, prFiles: new Set() };
   }
+}
+
+/**
+ * AI-1575: whether the staged file is exactly what it was where the PR left the default branch (or
+ * absent in both), so the fix takes the PR's edit back out. That needs no stated reason.
+ */
+function undoesPrEdit({ git, gitEnv, base, path }) {
+  if (base === null) return false;
+  const blob = (spec) => {
+    try {
+      return git(["rev-parse", "-q", "--verify", spec], gitEnv).trim();
+    } catch {
+      return null;
+    }
+  };
+  return blob(`:${path}`) === blob(`${base}:${path}`);
 }
 
 /**
@@ -164,7 +148,7 @@ export async function publishFix({ env, git, fetch: fetchImpl = globalThis.fetch
   if (!env.PATCH) {
     const token = await repoToken({ env, fetchImpl, emit });
     const body = answersComment({ replies, runId: env.RUN_ID, commit: null });
-    await postAnswers({ env, fetchImpl, token, headSha: env.HEAD_SHA, body });
+    await commentOnPr({ env, fetchImpl, token, headSha: env.HEAD_SHA, bodies: [body] });
     output("branch", env.BRANCH);
     emit(`Posted ${replies.length} answer(s) on the PR; nothing pushed.`);
     return { branch: env.BRANCH, headSha: null, tooling: [], answered: replies.length };
@@ -177,9 +161,22 @@ export async function publishFix({ env, git, fetch: fetchImpl = globalThis.fetch
   };
   git(["read-tree", env.HEAD_SHA], scratch);
   applyChange({ env, git, index: false, gitEnv: scratch });
-  const entries = parseRaw(
+  const changed = parseRaw(
     git(["diff-index", "--cached", "--raw", "-z", "--no-renames", env.HEAD_SHA], scratch),
   );
+  const { base, prFiles } = prScope({ env, git });
+  // AI-1575 (ADR-0792): edits to agent rules files with no stated reason leave the change, as notes.
+  const {
+    stated,
+    dropped,
+    rest: entries,
+  } = splitAgentFiles(
+    changed,
+    fixOutput(env.REPORT),
+    (path) => prFiles.has(path) && undoesPrEdit({ git, gitEnv: scratch, base, path }),
+  );
+  if (dropped.length > 0 && entries.length === 0) throw new PublishRefused([ONLY_AGENT_FILES]);
+  const notes = agentFileNotes({ git, gitEnv: scratch, base: env.HEAD_SHA, dropped });
   const profile = JSON.parse(readFileSync(env.PROFILE, "utf8"));
   let owners;
   try {
@@ -187,12 +184,12 @@ export async function publishFix({ env, git, fetch: fetchImpl = globalThis.fetch
   } catch {
     owners = "";
   }
-  const prFiles = prFilesOf({ env, git });
   const refused = fixRefusals({ entries, profile, codeowners: owners, prFiles });
   if (refused.length > 0) throw new PublishRefused(refused);
   // Allowed but flagged, as for a build (ADR-0063): the run records them and the gate vetoes them.
   const tooling = toolingFiles(entries);
   applyChange({ env, git, index: true });
+  restoreAgentFiles({ git, base: env.HEAD_SHA, dropped });
 
   git(["config", "user.name", "andy-intelligence-control[bot]"]);
   git(["config", "user.email", "andy-intelligence-control[bot]@users.noreply.github.com"]);
@@ -218,14 +215,18 @@ export async function publishFix({ env, git, fetch: fetchImpl = globalThis.fetch
     refusal: (page) =>
       `the fix changes a workflow file, and the GitHub App hasn't accepted workflows write on this repo: accept it on ${page}, then finish the fix on the PR`,
   });
-  if (replies.length > 0) {
-    const body = answersComment({ replies, runId: env.RUN_ID, commit });
-    await postAnswers({ env, fetchImpl, token, headSha: env.HEAD_SHA, body });
+  const bodies = [
+    ...(replies.length > 0 ? [answersComment({ replies, runId: env.RUN_ID, commit })] : []),
+    agentFilesComment({ stated, notes, runId: env.RUN_ID }),
+  ].filter((b) => b !== null);
+  if (bodies.length > 0) {
+    await commentOnPr({ env, fetchImpl, token, headSha: env.HEAD_SHA, bodies });
   }
   pushRef({ env, git, emit, token, source: commit });
   output("branch", env.BRANCH);
   output("head_sha", commit);
   output("tooling_files", JSON.stringify(tooling));
+  output("agent_file_notes", JSON.stringify(notes));
   emit(`Pushed the fix to ${env.BRANCH}.`);
   return { branch: env.BRANCH, headSha: commit, tooling };
 }

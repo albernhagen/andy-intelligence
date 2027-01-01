@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { Size, TicketType, Urgency } from "./common";
+import { AgentFileEdits } from "./agent-files";
 import { ResultBlockers } from "./blockers";
 import { ResultHandOffs, ResultUnrunChecks } from "./hand-offs";
 import { PACKAGE_LIMITS, PackageName, PlanPackages } from "./packages";
@@ -242,5 +243,7 @@ export const BuildOutput = z.strictObject({
   handOffs: ResultHandOffs,
   /** AI-1557: checks its sandbox couldn't run; read leniently, absent reads as none. */
   unrunChecks: ResultUnrunChecks,
+  /** AI-1575 (ADR-0792): the edits it keeps to agent rules files, each with the rule or command that changed. */
+  agentFileEdits: AgentFileEdits,
 });
 export type BuildOutput = z.infer<typeof BuildOutput>;

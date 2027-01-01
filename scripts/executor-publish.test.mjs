@@ -657,7 +657,9 @@ describe("executor publish job", () => {
 
     it("GivenAKeptPathTheProfileAllows_WhenPublished_ThenItIsPushedAndThePrListsItForAndy", async () => {
       const h = harness(["AGENTS.md", "infra/main.tf", "src/a.ts"]);
-      const result = await h.run({ ...baseEnv, CODEOWNERS: ownersFile() });
+      const agentFileEdits = [{ file: "AGENTS.md", changed: "rule", reason: "a new rule" }];
+      const REPORT = JSON.stringify({ status: "succeeded", output: { ...output, agentFileEdits } });
+      const result = await h.run({ ...baseEnv, CODEOWNERS: ownersFile(), REPORT });
       expect(result.pullRequest).toBe("https://github.com/albernhagen/andy-intelligence/pull/90");
       expect(pushed(h.calls)).toBeDefined();
       const body = JSON.parse(h.requests.at(-1).init.body).body;

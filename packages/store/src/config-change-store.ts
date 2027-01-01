@@ -480,6 +480,39 @@ export class FirestoreConfigChangeStore implements ConfigChangeStore {
       .limit(CONFIG_CHANGE_PENDING_READ_MAX);
   }
 
+  async listAgentFileNotes(projectId: string): Promise<ConfigChange[]> {
+    // bounded-by: `notesQuery` has `.limit`, and the writer caps waiting notes.
+    const snap = await this.notesQuery(projectId).get();
+    return snap.docs.map((d) => d.data()).sort((a, b) => newestFirst(b, a));
+  }
+
+  async settleAgentFileNotes(
+    projectId: string,
+    ids: readonly string[],
+    by: string,
+    at: string,
+  ): Promise<ConfigChange[]> {
+    return this.db.runTransaction(async (tx) => {
+      const waiting = (await tx.get(this.notesQuery(projectId))).docs.map((d) => d.data());
+      const settled = waiting
+        .filter((c) => ids.includes(c.id))
+        .sort((a, b) => newestFirst(b, a))
+        .map((c) =>
+          ConfigChange.parse({ ...c, status: "given_to_improve", decidedBy: by, decidedAt: at }),
+        );
+      for (const c of settled) tx.set(this.changes().doc(c.id), c);
+      return settled;
+    });
+  }
+
+  /** Equality filters only (no composite index). */
+  private notesQuery(projectId: string) {
+    return this.changes()
+      .where("projectId", "==", projectId)
+      .where("status", "==", "agent_file_note")
+      .limit(CONFIG_CHANGE_PENDING_READ_MAX);
+  }
+
   /** One status move in a transaction: `conflict` unless the change is in `from`. */
   private async transition(
     id: string,

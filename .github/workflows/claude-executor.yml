@@ -2050,6 +2050,10 @@ jobs:
       error: ${{ steps.push.outputs.error || steps.sync.outputs.error || steps.fix.outputs.error || steps.improve.outputs.error }}
       # AI-1189: an Improve task's PRs, JSON [{fix, number}].
       improve_pull_requests: ${{ steps.improve.outputs.pull_requests }}
+      # AI-1575 (ADR-0792): the edits to agent rules files it left out, JSON [{file, edit}], and the
+      # PR an Improve task opened to bring those files up to date.
+      agent_file_notes: ${{ steps.push.outputs.agent_file_notes || steps.sync.outputs.agent_file_notes || steps.fix.outputs.agent_file_notes }}
+      agent_files_pull_request: ${{ steps.improve.outputs.agent_files_pull_request }}
     steps:
       - name: Check out the agent's base commit (the PR head with history for sync and fix)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -2298,6 +2302,8 @@ jobs:
           TOOLING_FILES: ${{ needs.publish.outputs.tooling_files }}
           HEAD_SHA: ${{ needs.publish.outputs.head_sha }}
           IMPROVE_PULL_REQUESTS: ${{ needs.publish.outputs.improve_pull_requests }}
+          AGENT_FILE_NOTES: ${{ needs.publish.outputs.agent_file_notes }}
+          AGENT_FILES_PULL_REQUEST: ${{ needs.publish.outputs.agent_files_pull_request }}
         run: |
           if ! [[ "$RUN_ID" =~ ^[A-Za-z0-9-]{1,64}$ ]]; then
             echo "::error title=claude-executor::Invalid run_id; nothing to report to."
@@ -2337,6 +2343,8 @@ jobs:
           if [ -n "$IMPROVE_PULL_REQUESTS" ]; then
             jq -c '. + {improvePullRequests: (env.IMPROVE_PULL_REQUESTS | try fromjson catch [] | if type == "array" then .[:3] else [] end)}' "$body" > "$body.tmp" && mv "$body.tmp" "$body"
           fi
+          # AI-1575: the left-out edits to agent rules files, and the PR that catches those files up.
+          jq -c '. + {agentFileNotes: (env.AGENT_FILE_NOTES | try fromjson catch [] | if type == "array" then .[:10] else [] end)} + ((env.AGENT_FILES_PULL_REQUEST // "") | if test("^[0-9]{1,9}$") then {agentFilesPullRequest: tonumber} else {} end)' "$body" > "$body.tmp" && mv "$body.tmp" "$body"
           echo "Reporting status: $(jq -r .status "$body")"
 
           response="$RUNNER_TEMP/report-response.txt"
