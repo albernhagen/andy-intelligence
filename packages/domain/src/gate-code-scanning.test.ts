@@ -12,7 +12,8 @@ import {
   type RequiredCheck,
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { CiFixRuns, failedRequiredChecks } from "./ci-fix-runs";
+import { CiFixRuns } from "./ci-fix-runs";
+import { failedRequiredChecks } from "./failed-required-checks";
 import { assessChecks } from "./gate";
 import { PullRequestGate } from "./gate-service";
 import { MergeQueue } from "./merge-queue";

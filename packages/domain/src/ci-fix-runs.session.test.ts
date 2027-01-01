@@ -8,7 +8,8 @@ import {
   type Run,
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { CiFixRuns, SESSION_FIX_AFTER_MS } from "./ci-fix-runs";
+import { CiFixRuns } from "./ci-fix-runs";
+import { SESSION_FIX_AFTER_MS } from "./failed-required-checks";
 import { PlatformFixes, isPlatformFix } from "./platform-fixes";
 import { RunService } from "./runs";
 import { TicketService } from "./tickets";

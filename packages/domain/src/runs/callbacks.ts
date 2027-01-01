@@ -20,6 +20,7 @@ import { DomainError } from "../errors";
 import { helperAllowance, type RunContext, EDITING_STEPS, type RunCaller, log } from "./shared";
 import { RunPreviewChecks } from "./preview-checks";
 import { decideScorerSampling, hadScorers, scorerSampleRateOf } from "./scorer-sampling";
+import { redactTokens } from "../private-text";
 
 /**
  * Ended runs one scorer cap read returns, and the reads one start may make (ADR-0191). A cut read
@@ -31,6 +32,16 @@ const DAY_MS = 24 * 3_600_000;
 
 /** The steps whose executor gets one repo token to push (ADR-0063; AI-1189 adds `improve`). */
 const PUSH_STEPS: readonly RunStep[] = ["build", "sync", "fix", "improve"];
+
+/**
+ * The ticket as the run context names it. The executor writes this title into commit messages and
+ * PR titles on a public repo, so tokens are redacted here (AI-1555), where every writer gets it.
+ */
+const publishedTicket = (projectId: string, key: string, title: string) => ({
+  projectId,
+  key,
+  title: redactTokens(title),
+});
 
 /** What a running task asks for: its instructions (context) and its one-time push grant. */
 export abstract class RunCallbacks extends RunPreviewChecks {
@@ -87,7 +98,7 @@ export abstract class RunCallbacks extends RunPreviewChecks {
         run.maxTurns,
         run.step,
       ),
-      ticket: ticket ? { projectId: ticket.projectId, key: ticket.key, title: ticket.title } : null,
+      ticket: ticket ? publishedTicket(ticket.projectId, ticket.key, ticket.title) : null,
       branch:
         ticket && run.step === "build"
           ? branchFor(ticket.key, run.id)
@@ -216,7 +227,7 @@ export abstract class RunCallbacks extends RunPreviewChecks {
       model,
       maxTurns,
       prompt: withTaskLimits(prompt, maxTurns, run.step),
-      ticket: { projectId: run.projectId, key: c.ticketKey, title: c.ticketTitle },
+      ticket: publishedTicket(run.projectId, c.ticketKey, c.ticketTitle),
       // Read-only refine and review (AI-1136) tasks have no branch.
       branch:
         run.step === "refine" || run.step === "review" ? null : branchFor(c.ticketKey, run.id),

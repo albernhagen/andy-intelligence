@@ -20,6 +20,7 @@ import { ticketCost } from "./cost";
 import { attention, attentionBreakdown, attentionLabel, type AttentionTicket } from "./scores";
 import { ticketKeyFor } from "./pull-requests";
 import { isNonTestSource } from "./release-notes";
+import { redactTokens } from "./private-text";
 
 /**
  * The summary card on every pull request linked to a ticket (AI-665, ADR-0238): one renderer,
@@ -166,12 +167,13 @@ function evalText(run: PrCardEvalRun, link: string): string {
 }
 
 /**
- * One line of untrusted text, safe in a table cell or list item: whitespace collapsed, capped,
- * markdown and HTML specials escaped; mentions, issue references and URLs broken with a
- * zero-width space.
+ * One line of untrusted text, safe in a table cell or list item: whitespace collapsed, tokens
+ * redacted, capped, markdown and HTML specials escaped; mentions, issue references and URLs broken
+ * with a zero-width space.
  */
 export function cell(text: string | null | undefined): string {
-  let s = (text ?? "").replace(/\s+/g, " ").trim();
+  // Redacted before the cap, which would otherwise leave the start of a token behind.
+  let s = redactTokens((text ?? "").replace(/\s+/g, " ").trim());
   if (s.length > CELL_MAX) s = `${s.slice(0, CELL_MAX - 1)}…`;
   return (
     s

@@ -1,15 +1,23 @@
 import {
+  DEFAULT_ROUTING,
+  InMemoryChatModel,
   InMemoryMilestoneStore,
   InMemoryOAuthGrantStore,
+  InMemoryRoutingConfigStore,
+  InMemorySpendLedger,
   InMemorySystemReviewStore,
+  InMemoryWatchdogQueue,
+  LIVE_WEEKLY_REVIEW_TYPES,
   type SystemReviewRun,
 } from "@andy/contracts";
 import { systemReviewRun } from "@andy/contracts/testing";
+import { weekOf } from "@andy/domain";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { REPO, createdApp, githubApp } from "./github/test-app";
 import { ClientMetadataResolver } from "./mcp/client-metadata";
-import { mcpCaller } from "./mcp/test-client";
+import { mcpCaller, mcpTools } from "./mcp/test-client";
 import type { ProjectAccess } from "./project-access";
+import { fullApp } from "./registry-snapshot";
 
 /**
  * AI-584: the Reviews page over REST and MCP, in-process (ADR-0148 parity): the same reads and the
@@ -178,5 +186,102 @@ describe("Reviews page over MCP and REST (AI-584)", () => {
       status: "ticketed",
       ticketKey: decided.data.ticket.key,
     });
+  });
+});
+
+describe("weekly summary removed (AI-1536)", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+  });
+
+  it("GivenChatOnAndEveryWeeklyReviewLanded_WhenThePassArrives_ThenNoSummaryStartsOrIsReturned", async () => {
+    const grants = new InMemoryOAuthGrantStore();
+    const routing = new InMemoryRoutingConfigStore();
+    const claudeApi = { ...DEFAULT_ROUTING.providers["claude-api"], enabled: true };
+    await routing.put(
+      {
+        ...DEFAULT_ROUTING,
+        providers: { ...DEFAULT_ROUTING.providers, "claude-api": claudeApi },
+      },
+      null,
+    );
+    const chatModel = new InMemoryChatModel();
+    const systemReviews = new InMemorySystemReviewStore();
+    const t = githubApp(
+      {},
+      {
+        mcp: { publicUrl: PUBLIC_URL, grants, clients: new ClientMetadataResolver() },
+        systemReviews,
+        spendLedger: new InMemorySpendLedger(),
+        chatModel,
+        routing,
+        watchdog: {
+          queue: new InMemoryWatchdogQueue(),
+          publicUrl: PUBLIC_URL,
+          invokerEmail: "tasks-invoker@p.iam.gserviceaccount.com",
+          verifyInvokerToken: async (jwt) => {
+            if (jwt !== "invoker") throw new Error("bad token");
+          },
+        },
+      },
+    );
+    await t.connections.save({ ...createdApp, connectedAt: "2026-11-03T00:00:00Z" });
+    const project = await t.tracker.createProject({ name: "Trail log", key: "TRL", repos: [REPO] });
+    const week = weekOf(new Date());
+    for (const type of LIVE_WEEKLY_REVIEW_TYPES) {
+      await systemReviews.put(
+        systemReviewRun({
+          id: `weekly-${type}-${week}`,
+          projectId: project.id,
+          type,
+          ranAt: new Date().toISOString(),
+          source: { kind: "weekly_review", week, runId: `r-${type}` },
+        }),
+      );
+    }
+
+    const res = await t.call("/system-reviews/weekly-pass", { method: "POST" }, "invoker");
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).not.toHaveProperty("summaries");
+    expect(chatModel.calls).toEqual([]);
+    const mcp = await mcpCaller(t.app, grants, `${PUBLIC_URL}/mcp`);
+    const one = (await mcp("system_reviews", { project: "TRL" })).data;
+    expect(one.types.length).toBeGreaterThan(0);
+    expect(one).not.toHaveProperty("summaries");
+    const all = (await mcp("system_reviews", {})).data;
+    expect(all.projects[0]).not.toHaveProperty("summaries");
+  });
+
+  it("GivenTheRoutingTools_WhenListed_ThenNoneSaysWeeklyReviewsHaveASummary", async () => {
+    const { app, grants } = fullApp();
+
+    const tools = await mcpTools(app, grants, `${PUBLIC_URL}/mcp`);
+
+    for (const name of ["get_routing", "set_setting"]) {
+      const description = tools.find((t) => t.name === name)?.description;
+      expect(description).toContain("weekly-reviews (the weekly architecture");
+      expect(description).not.toMatch(/reviews (and their summary|and summaries)/);
+    }
+  });
+
+  it("GivenAStoredSummaryChatTask_WhenReadOverRest_ThenItStillReads", async () => {
+    const { t, rest, project } = await setup();
+    const run = await t.runs.create({
+      projectId: project.id,
+      ticketId: null,
+      step: "summary-chat",
+      route: { harness: "direct", provider: "claude-api", model: "claude-fable-5-2" },
+      tier: "frontier",
+      deadline: null,
+      prompt: "x",
+      maxTurns: 1,
+    });
+    await t.runs.update(run.id, { status: "succeeded" }, ["queued"]);
+
+    const read = await rest(`/api/projects/${project.id}/runs/${run.id}`);
+
+    expect(read.status).toBe(200);
+    expect(read.json).toMatchObject({ step: "summary-chat", status: "succeeded" });
   });
 });

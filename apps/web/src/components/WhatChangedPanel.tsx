@@ -80,7 +80,7 @@ export function WhatChangedPanel({ projectId }: { projectId: string }) {
             <p className="text-xs text-muted-foreground">
               {read.data.changes.drift.length} merged feature{" "}
               {read.data.changes.drift.length === 1 ? "change" : "changes"} updated no section; the
-              weekly summary lists them.
+              weekly product review names them.
             </p>
           )}
           {read.data.truncated && <p className="text-xs text-muted-foreground">{TRUNCATED}</p>}

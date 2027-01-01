@@ -221,7 +221,7 @@ export function runServices(c: WeeklyContext) {
   const refiner = new RefineDispatcher(deps.tracker, deps.runs, runs, now, milestones);
   const builder = new BuildDispatcher(deps.tracker, deps.runs, runs, now, quota, milestones);
   const syncer = new SyncRuns(deps.tracker, deps.runs, runs, host, now, quota);
-  runs.setUpdateStarter(syncer); // AI-658: a `sync_cap` flag's button
+  runs.setUpdateStarter(syncer); // AI-658, AI-1529: a `sync_cap` or `sync_stopped` flag's button
   const fixer = new CiFixRuns(deps.tracker, deps.runs, runs, host, now, quota);
   return { runs, refiner, builder, syncer, fixer };
 }

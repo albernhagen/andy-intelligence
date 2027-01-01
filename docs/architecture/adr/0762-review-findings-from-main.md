@@ -1,6 +1,6 @@
 ---
 title: For a PR reviewed from main, the control plane's own record is the only source of its review
-status: proposed (AI-1518; accepted when Andy merges its PR)
+status: proposed (AI-1518; accepted when Andy merges its PR); amended by 0759 (leftover findings can move to tickets, only the owner's label settles a fix task)
 date: 2026-12-31
 amends: 0715 (a review from main posted only a check), 0097 (who may post findings), 0293 (where fix tasks read a review), 0481 (whose leftover findings become tickets), 0710 and 0706 (where the packages a review looked up are read)
 ---

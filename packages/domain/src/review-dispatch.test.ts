@@ -6,6 +6,7 @@ import {
   type ChangedFile,
   type HeadCheck,
   type PullRequest,
+  type PullRequestEvent,
   type ReviewDispatch,
   type ReviewDispatchReport,
 } from "@andy/contracts";
@@ -367,6 +368,7 @@ describe("ReviewDispatches", () => {
   it.each<[string, () => void]>([
     ["a draft", () => setPr(7, { draft: true })],
     ["into another branch", () => setPr(7, { intoDefaultBranch: false })],
+    ["closed before its event was handled", () => setPr(7, { state: "closed" })],
   ])(
     "GivenAPrSeenWithAReviewFileButNotReviewed_WhenItDropsTheFile_ThenItStaysFromMain (%s)",
     async (_, before) => {
@@ -412,23 +414,32 @@ describe("ReviewDispatches", () => {
     expect(await ledger.get(P.id)).toBeNull();
   });
 
-  it("GivenFindingsAndyAcceptedByLabel_WhenAFixTaskLooks_ThenThatReviewNeedsNoFix", async () => {
+  it("GivenFindingsTheOwnerAccepted_WhenAFixTaskLooks_ThenThatReviewNeedsNoFix", async () => {
+    setPr(7, { labels: ["review-accepted", "security-accepted"] });
     await reviews.pullRequestUpdated(P, REPO, 7);
     const failed = report(H1, "failed");
     failed.results[1]!.verdict = "failed";
     await reviews.report(P.id, REPO, (await last()).id, "1", failed);
-    const look = async (labels: string[] | null) =>
-      (await headReviewsOf(
-        host,
-        reviews,
-        { projectId: P.id, repo: REPO, pr: { number: 7, headSha: H1, labels } },
-        [],
-      ))!.failed.map((c) => c.name);
-    expect(await look(null)).toEqual(["security-review", "adversarial-review"]);
-    expect(await look(["review-accepted"])).toEqual(["security-review"]);
-    expect(await look(["security-accepted"])).toEqual(["adversarial-review"]);
-    expect(await look(["review-accepted", "security-accepted"])).toEqual([]);
+    const head = { projectId: P.id, repo: REPO, pr: { number: 7, headSha: H1 } };
+    const look = async () =>
+      (await headReviewsOf(host, reviews, head, []))!.failed.map((c) => c.name);
+    const label = (name: string, by: "owner" | "person", action: "labeled" | "unlabeled") => {
+      later(1000);
+      const { pullRequest } = host.pullRequests.get(7)!;
+      const change = { by, label: name, at: at.toISOString(), labels: [], description: false };
+      const event = { kind: "pull_request", repo: REPO, action, pullRequest, change };
+      return reviews.overrides.pullRequestChanged(P, event as unknown as PullRequestEvent);
+    };
+    // The label on the PR alone, or someone else's, settles nothing.
+    await label("review-accepted", "person", "labeled");
+    expect(await look()).toEqual(["security-review", "adversarial-review"]);
+    await label("review-accepted", "owner", "labeled");
+    expect(await look()).toEqual(["security-review"]);
+    await label("security-accepted", "owner", "labeled");
+    expect(await look()).toEqual([]);
     expect(await reviews.passedOn(P.id, REPO, { number: 7, headSha: H1 })).toBe(false);
+    await label("review-accepted", "person", "unlabeled");
+    expect(await look()).toEqual(["adversarial-review"]);
   });
 
   it("GivenFailedReviews_WhenAFixTaskLooks_ThenItGetsTheKeptOnesNeverTheComment", async () => {

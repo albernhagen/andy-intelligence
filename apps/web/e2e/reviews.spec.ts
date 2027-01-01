@@ -44,41 +44,16 @@ test.describe("desktop", () => {
     ).toHaveAttribute("aria-current", "page");
   });
 
-  test("project reviews: the weekly summary leads, risks link to their findings", async ({
+  test("project reviews: What changed and every review card show, with no weekly summary", async ({
     page,
   }) => {
     await page.goto("/p/ops/insights");
-    const summary = page.getByRole("region", { name: "State of the system" });
-    await expect(summary).toContainText("Watch");
-    await expect(summary).toContainText("Week of 2026-11-02");
-    await expect(summary).toContainText("Backups are sound; one high security risk is still open.");
-    await expect(summary.getByText("Security: the snapshot expiry risk closed.")).toBeVisible();
-    // AI-1361: what the product and its architecture gained, linked to their PRs, and the cost.
-    const product = summary.getByRole("list", { name: "What you can do now" });
-    await expect(product).toContainText("restore one table");
-    await expect(product.getByRole("link", { name: "PR #41" })).toHaveAttribute(
-      "href",
-      "https://github.com/acme/ops/pull/41",
-    );
-    await expect(summary.getByRole("list", { name: "How it's built" })).toContainText(
-      "scheduled job",
-    );
-    await expect(summary).toContainText(
-      "Model calls: $0.42 this week so far, $0.42 in 2026-11 so far",
-    );
-    const risk = summary
-      .getByRole("list", { name: "Top risks" })
-      .getByRole("link", { name: "Restore job can read every bucket" });
-    await expect(risk).toHaveAttribute("href", "/p/ops/insights#finding-security-R-OPS-1");
-    await expect(page.locator("#finding-security-R-OPS-1")).toBeVisible();
-    await expect(summary).toContainText("Scope the restore job to its bucket");
-    await summary.getByText("Earlier summaries (1)").click();
-    await expect(summary).toContainText("Two security risks open, one high.");
-
-    await page.goto("/p/ai/insights");
-    await expect(page.getByRole("region", { name: "State of the system" })).toContainText(
-      "No weekly summary yet",
-    );
+    for (const name of ["Architecture", "Security", "Design", "Product", "Merged PR audit"]) {
+      await expect(page.locator("[data-review-type]").getByRole("heading", { name })).toBeVisible();
+    }
+    await expect(page.getByRole("heading", { name: "What changed" })).toBeVisible();
+    // AI-1536: the weekly summary card is gone.
+    await expect(page.getByText("State of the system")).toHaveCount(0);
   });
 
   test("project reviews: an earlier milestone-end review folds apart and its finding is decided", async ({
@@ -165,7 +140,6 @@ test.describe("desktop", () => {
     const grid = page.getByRole("table", { name: "Reviews by project" });
     await expect(grid.getByRole("columnheader")).toHaveText([
       "Project",
-      "This week",
       "Architecture",
       "Security",
       "Design",
@@ -177,11 +151,6 @@ test.describe("desktop", () => {
     await expect(
       grid.getByRole("link", { name: /^AI Design: no recurring review yet$/ }),
     ).toBeVisible();
-    // AI-593: each project's latest weekly summary health links to the summary.
-    const summary = grid.getByRole("link", { name: /^OPS summary, week of 2026-11-02/ });
-    await expect(summary).toContainText("Watch");
-    await expect(summary).toHaveAttribute("href", "/p/ops/insights#summary");
-    await expect(grid.locator('[data-cell="AI-summary"]')).toHaveText("No summary yet");
     await expectShellLoaded(page);
   });
 });
@@ -194,7 +163,6 @@ test.describe("phone", () => {
     await expect(
       page.getByRole("region", { name: "Security" }).getByText("Restore job can read every bucket"),
     ).toBeVisible();
-    await expect(page.getByRole("region", { name: "State of the system" })).toBeVisible();
     await expectPageFits(page);
     await expectTouchTargets(page.getByRole("region", { name: "Security" }));
   });

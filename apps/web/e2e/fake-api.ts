@@ -15,10 +15,9 @@ import {
   InMemorySpendLedger,
   InMemoryRunStore,
   InMemorySystemReviewStore,
-  InMemorySystemReviewSummaryStore,
   InMemoryWorkTracker,
 } from "@andy/contracts";
-import type { NewTicket, Stage, SystemReviewRun, SystemReviewSummary } from "@andy/contracts";
+import type { NewTicket, Stage, SystemReviewRun } from "@andy/contracts";
 import { TicketService, buildReleaseNote, rankBetween, syncEpicStages, weekOf } from "@andy/domain";
 import { createApp, ownerOnlyAccess } from "@andy/api/app";
 import { E2E_TOKEN } from "./token";
@@ -268,7 +267,6 @@ export async function createFakeApp() {
     improveRuns: new InMemoryImproveRunStore(),
     // AI-584: OPS has a security run (open and dismissed risks) and a stale architecture run.
     systemReviews: await seedSystemReviews(),
-    systemReviewSummaries: await seedSystemReviewSummaries(),
     // AI-366: Settings → GitHub, not connected yet, so it offers "Connect GitHub".
     github: {
       publicUrl: "http://127.0.0.1",
@@ -464,79 +462,6 @@ async function seedSystemReviews() {
     sourceVersion: minutesAgo(60),
     recordedAt: minutesAgo(60),
   });
-  return store;
-}
-
-/**
- * AI-593: OPS has this week's summary (watch, the open high risk first) and last week's; AI has
- * none, so its page says none is written yet.
- */
-async function seedSystemReviewSummaries() {
-  const store = new InMemorySystemReviewSummaryStore();
-  const summary = (week: string, over: Partial<SystemReviewSummary>): SystemReviewSummary => ({
-    projectId: "ops",
-    week,
-    status: "done",
-    attempts: 1,
-    startedAt: minutesAgo(60 * 24 * 2),
-    writtenAt: minutesAgo(60 * 24 * 2),
-    health: "watch",
-    headline: "Backups are sound; one high security risk is still open.",
-    overview: "Security found **one high** risk, open 10 days. Architecture is stale.",
-    changed: ["Security: the snapshot expiry risk closed.", "No new findings this week."],
-    risks: [
-      {
-        type: "security",
-        runId: "security-ops-infra-12",
-        findingId: "R-OPS-1",
-        severity: "high",
-        title: "Restore job can read every bucket",
-        why: "Any restore can read customer data.",
-        href: "/p/ops/reviews#finding-security-R-OPS-1",
-      },
-    ],
-    nextTickets: [{ title: "Scope the restore job to its bucket", why: "Closes R-OPS-1." }],
-    product: [],
-    architecture: [],
-    notes: null,
-    cost: null,
-    reviewRunIds: ["security-ops-infra-12"],
-    runId: null,
-    failure: null,
-    ...over,
-  });
-  await store.update("ops", "2026-10-26", () =>
-    summary("2026-10-26", {
-      health: "poor",
-      headline: "Two security risks open, one high.",
-      changed: ["First summary."],
-      writtenAt: minutesAgo(60 * 24 * 9),
-    }),
-  );
-  // AI-1361: this week's summary says what the product and its architecture gained, and the cost.
-  const pr = (n: number, key: string) => ({
-    prNumber: n,
-    href: `https://github.com/acme/ops/pull/${n}`,
-    ticketKey: key,
-  });
-  await store.update("ops", "2026-11-02", () =>
-    summary("2026-11-02", {
-      product: [
-        {
-          text: "You can restore one table from last night's backup without restoring the whole database.",
-          links: [pr(41, "OPS-12"), pr(43, "OPS-14")],
-        },
-      ],
-      architecture: [
-        {
-          text: "Backups moved from a nightly cron on the VM to a scheduled job, so they no longer stop when the VM restarts.",
-          links: [pr(42, "OPS-13")],
-        },
-      ],
-      notes: { read: 6, total: 6, complete: true },
-      cost: { weekMicroUsd: 420_000, month: "2026-11", monthMicroUsd: 420_000 },
-    }),
-  );
   return store;
 }
 

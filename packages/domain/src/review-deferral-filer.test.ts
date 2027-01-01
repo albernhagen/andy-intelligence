@@ -47,10 +47,15 @@ describe("deferLeftovers duplicate subjects (AI-1414)", () => {
   });
 
   /** Runs one PR's deferral on head `c` with `titles` as its should-fix findings. */
-  async function defer(number: number, titles: readonly string[]) {
+  async function defer(
+    number: number,
+    titles: readonly string[],
+    moved?: (tickets: string[]) => Promise<boolean>,
+  ) {
     let state: PrFixState = { ...PR_FIX_EMPTY };
     const headSha = sha(String(number % 10));
     const result = await deferLeftovers({
+      ...(moved ? { moved } : {}),
       create: (pid, input) => tracker.createTicket(pid, input, "system"),
       origin: null,
       host: {
@@ -97,6 +102,24 @@ describe("deferLeftovers duplicate subjects (AI-1414)", () => {
     expect(logs.filter((l) => l.includes("open ticket has its subject"))).toHaveLength(2);
     expect(logs.some((l) => l.includes(`"match":"${key}"`))).toBe(true);
   });
+
+  it.each([
+    ["is refused", async () => false],
+    ["throws", async () => Promise.reject(new Error("store down"))],
+  ])(
+    "GivenRecordingTheMove_%s_WhenDeferred_ThenAndyIsToldAndNothingSaysItPasses",
+    async (_, moved) => {
+      const { result, state } = await defer(40, [SENTENCE], moved);
+      const [made] = await followUps();
+      expect(result).toContain(`filed ${made!.key} but couldn't record the move`);
+      expect(labelled).toEqual([]);
+      expect(state.deferral?.tickets).toEqual([]);
+      const said = (await tracker.listEvents("medi", source.id)).filter(
+        (e) => e.kind === "comment",
+      );
+      expect(said).toEqual([]);
+    },
+  );
 
   it("GivenTwoFindingsWithOneSubject_WhenDeferred_ThenOnlyTheFirstIsFiled", async () => {
     const { result, state } = await defer(40, [SENTENCE, SENTENCE.toLowerCase()]);

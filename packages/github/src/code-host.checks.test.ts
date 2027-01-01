@@ -361,6 +361,26 @@ describe("GitHubCodeHost", () => {
       );
     });
 
+    // AI-1519: a push takes the labels off; one that isn't there is fine, any other is never sent.
+    it("GivenReviewLabels_WhenRemoved_ThenOnlyThoseAreDeletedAndAMissingOneIsFine", async () => {
+      const gone: string[] = [];
+      const remove = (name: string, status: number) => () => {
+        gone.push(name);
+        return json(status, status === 200 ? [] : { message: "x" });
+      };
+      const fetch = fakeGitHub({
+        ...installed,
+        [`DELETE ${R}/issues/12/labels/security-accepted`]: remove("security-accepted", 404),
+        [`DELETE ${R}/issues/12/labels/review-deferred`]: remove("review-deferred", 200),
+        [`DELETE ${R}/issues/13/labels/review-deferred`]: remove("review-deferred", 500),
+      });
+      const repo = "albernhagen/andy-intelligence";
+      const labels = ["security-accepted", "review-deferred", "keep" as "review-deferred"] as const;
+      expect(await host(fetch).removeReviewLabels(repo, 12, labels)).toBe(true);
+      expect(gone).toEqual(["security-accepted", "review-deferred"]);
+      await expect(host(fetch).removeReviewLabels(repo, 13, ["review-deferred"])).rejects.toThrow();
+    });
+
     it("GivenACheck_WhenPosted_ThenACheckRunIsCreatedOnTheCommit", async () => {
       const bodies: unknown[] = [];
       const fetch = fakeGitHub({

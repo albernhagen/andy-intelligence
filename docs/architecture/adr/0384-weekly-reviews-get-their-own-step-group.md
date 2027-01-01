@@ -1,6 +1,6 @@
 ---
 title: The weekly reviews get their own step group, on frontier by default, and the system security review follows it
-status: proposed (accepted when Andy merges AI-1046's PR), amended by 0692 (the answer is a full model id)
+status: proposed (accepted when Andy merges AI-1046's PR), amended by 0692 (the answer is a full model id), 0772 (`summary-chat` retired)
 date: 2026-12-21
 amends: 0289 (step groups), 0221 (weekly review tasks), 0197 (system review caller rule)
 ---
