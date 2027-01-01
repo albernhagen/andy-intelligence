@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { systemReasonOf } from "@andy/domain";
 import { renderApp } from "@/test/harness";
@@ -56,6 +56,9 @@ describe("baseline settings", () => {
     expect(drift.getByText(".github/workflows/ci.yml")).toBeTruthy();
     expect(screen.getByText(/The platform source repo/)).toBeTruthy();
     expect(screen.getByText(/no \.andy\/baseline\.json/)).toBeTruthy();
+    expect(screen.getByText(/Version none.*platform files at main/)).toBeTruthy();
+    // AI-1538: the source repo's card has no cross-project rollouts table.
+    expect(screen.queryByRole("list", { name: "Platform rollouts" })).toBeNull();
     // ADR-0202: the App writes workflows too, so no CLI command is shown.
     expect(screen.queryByText(new RegExp(`files ${TARGET} --ref `))).toBeNull();
     expect(screen.getByText(/opens this PR on its own/)).toBeTruthy();
@@ -67,18 +70,22 @@ describe("baseline settings", () => {
     expect(proposal.files.map((f) => f.path)).toContain(".github/workflows/ci.yml");
   });
 
-  it("GivenThePlatformSourceProject_WhenOpened_ThenEachRolloutListsTheManagedProjectsWithTheirState", async () => {
-    await open();
-    const rollouts = within(
-      await screen.findByRole("list", { name: "Platform rollouts" }, { timeout: 5000 }),
-    );
-    const version = within(
-      await rollouts.findByRole("list", { name: /^Platform files at .+ projects$/ }),
-    );
-    // The target repo differs and no update PR holds this version: failed, with the cause.
-    expect(version.getByText("Failed")).toBeTruthy();
-    expect(version.getByRole("link", { name: "Web" })).toBeTruthy();
-    expect(version.getByText(/no update PR is open for this version/)).toBeTruthy();
+  it("GivenTheRepoChanged_WhenCheckAgainPressed_ThenTheFreshDriftShows", async () => {
+    const h = await open();
+    const name = `${TARGET} out-of-date platform files`;
+    const drift = within(await screen.findByRole("list", { name }, { timeout: 5000 }));
+    expect(drift.queryByText("Differs")).toBeNull();
+    // A new commit on main: the file and the branch tip both move.
+    h.codeHost.repoFiles.get(TARGET)!.set("lefthook.yml", "x\n");
+    h.codeHost.branches.set(`${TARGET}#main`, "b".repeat(40));
+    // The API reads GitHub afresh only once its cached read is 10 s old.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 11_000 });
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+      await waitFor(() => expect(drift.getByText("Differs")).toBeTruthy(), { timeout: 5000 });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("GivenAnOlderUpdatePrOpen_WhenOpened_ThenItIsLinkedAndOpenUpdatePrStaysOffered", async () => {
