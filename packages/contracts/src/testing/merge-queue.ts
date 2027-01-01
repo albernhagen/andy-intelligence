@@ -50,6 +50,16 @@ export function mergeQueueStoreContract(name: string, make: () => Promise<MergeQ
       expect(await store.get("OWNER/repo")).toEqual(saved);
     });
 
+    it("GivenABatchOfMerges_WhenPut_ThenItIsReadBack", async () => {
+      const store = await make();
+      const at = {
+        firstMergeAt: "2027-01-01T12:00:00.000Z",
+        lastMergeAt: "2027-01-01T12:04:00.000Z",
+      };
+      await store.put({ ...state("owner/repo", [], 0), mergeBatch: at }, 0);
+      expect((await store.get("owner/repo")).mergeBatch).toEqual(at);
+    });
+
     it("GivenAStoredQueue_WhenPutWithAStaleVersion_ThenConflictAndNothingWritten", async () => {
       const store = await make();
       const first = await store.put(state("owner/repo", [entry(1)], 0), 0);

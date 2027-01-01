@@ -152,8 +152,12 @@ export function haltingCauseOf(
 export const isHaltingTicket = (ticket: Parameters<typeof haltingCauseOf>[0]) =>
   haltingCauseOf(ticket) !== null;
 
+/** Whether a To merge row is Andy's to merge now, not one being updated from main (AI-1578). */
+export const isReadyMerge = (m: Pick<WaitingMerge, "state">) => m.state !== "updating";
+
 /** Whether a PR waiting for Andy's merge fixes a red default branch, a failed deploy or a wide platform fault. */
-export const isHaltingMerge = (m: Pick<WaitingMerge, "ticketTitle">) => isFixTitle(m.ticketTitle);
+export const isHaltingMerge = (m: Pick<WaitingMerge, "ticketTitle" | "state">) =>
+  isReadyMerge(m) && isFixTitle(m.ticketTitle);
 
 /** `owner/repo` of a PR's URL on the code host; null when it isn't one. */
 export function repoOfPrUrl(url: string): string | null {
@@ -170,7 +174,7 @@ export interface CriticalFacts {
   /** Merge holds per project (`MergeHoldReader.forRepos`); only `raised` ones halt. */
   holds: readonly { projectId: string; hold: MergeHold; checksUrl: string }[];
   /** PRs waiting for Andy's merge: a held repo with a fix PR waiting is that PR's row instead. */
-  merges: readonly Pick<WaitingMerge, "ticketTitle" | "prUrl">[];
+  merges: readonly Pick<WaitingMerge, "ticketTitle" | "prUrl" | "state">[];
   /** The subscription's quota; null when not read. */
   quota: Pick<QuotaStatus, "level" | "pausePct" | "windows"> | null;
   /** AI-917: when GitHub's API limit for the App lets calls resume (ISO); null or absent: not limited. */

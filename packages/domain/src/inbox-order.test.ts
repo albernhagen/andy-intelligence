@@ -127,6 +127,11 @@ describe("needs you", () => {
       { merges: [{ projectId: "ai", ticketTitle: "Lanes" }, { projectId: "ai" }] },
     );
     expect(counts).toMatchObject({ total: 0, merges: 2 });
+    // AI-1578: one being updated from main waits for nothing from Andy, even a fix for a red main.
+    const updating = { projectId: "ai", ticketTitle: "Fix deploy: x", state: "updating" as const };
+    expect(
+      waitingCounts({ questions: [], tickets: [] }, { merges: [updating, { projectId: "ai" }] }),
+    ).toMatchObject({ total: 0, merges: 1, byGroup: { merge: 1, critical: 0 } });
     expect(countIn(counts, "ai")).toBe(0);
     expect(groupCountIn(counts, "merge")).toBe(2);
     expect(groupCountIn(counts, "merge", "ai")).toBe(2);

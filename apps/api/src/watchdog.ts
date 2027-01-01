@@ -12,6 +12,7 @@ import type {
   ImproveService,
   OpenPrPass,
   RepairPass,
+  SyncRuns,
 } from "@andy/domain";
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
 import { z } from "@hono/zod-openapi";
@@ -56,6 +57,8 @@ export const REPAIR_PASS_PATH = "/repairs/hourly-pass";
 export const REPAIR_PROJECT_PATH = "/projects/:projectId/repair";
 /** One project's open PR pass, queued after its repo's settings were applied (AI-995). */
 export const OPEN_PR_PROJECT_PATH = "/projects/:projectId/open-pr-pass";
+/** A project's updates from main, once a batch of merges into main ended (AI-1578, ADR-0795). */
+export const MERGE_BATCH_PATH = "/projects/:projectId/merge-batch";
 /** An approved epic breakdown's tickets, created after Andy's approval returned (AI-894, ADR-0300). */
 export const BREAKDOWN_APPROVE_PATH = "/projects/:projectId/epics/:epicId/approve-finish";
 /** An approved plan change's milestones, epics and first tickets, created after Andy's approval returned (AI-896, ADR-0300). */
@@ -128,6 +131,8 @@ export interface RunWatchdogDeps extends FollowUpDeps {
   configProposals?: Pick<ConfigProposals, "finishAccept">;
   /** One project's open PR pass after a settings apply (AI-995); its route is absent when unset. */
   openPrs?: Pick<OpenPrPass, "projectPass">;
+  /** AI-1578: updates from main after a batch of merges; absent: no route. */
+  syncer?: Pick<SyncRuns, "mergeBatchEnded">;
   /** AI-1512: the hourly repair pass and each project's repair; their routes are absent when unset. */
   repairs?: Pick<RepairPass, "scheduleNext" | "pass" | "project"> | null;
   /**
@@ -386,6 +391,22 @@ export function registerRunWatchdog(app: Hono<AuthEnv>, deps: RunWatchdogDeps): 
     });
   }
 
+  const syncer = deps.syncer;
+  if (syncer) {
+    app.post(MERGE_BATCH_PATH, async (c) => {
+      const projectId = RunId.safeParse(c.req.param("projectId"));
+      if (!projectId.success) return c.json({ error: "not found" }, 404);
+      if (!(await verified(c.req.header("authorization"), projectId.data))) {
+        return c.json({ error: "unauthenticated" }, 401);
+      }
+      if (!limiter.tryTake()) return c.json({ error: "rate limited" }, 429);
+      const outcome = await syncer.mergeBatchEnded(projectId.data);
+      log("INFO", "merge batch check delivered", { projectId: projectId.data, outcome });
+      // The queue delivers a failed one again, within its retry cap.
+      return c.json({ outcome }, outcome === "failed" ? 500 : 200);
+    });
+  }
+
   const dispatchAll = deps.dispatchAll;
   if (dispatchAll) {
     app.post(GITHUB_LIMIT_PATH, async (c) => {
@@ -556,6 +577,7 @@ export const publicRoutes: RouteModule = (app, s) => {
   const repairs = repairPass(s, openPrs);
   registerRunWatchdog(app, {
     ...(openPrs ? { openPrs } : {}),
+    syncer: s.syncer,
     repairs,
     weeklyEval: weeklyEvalOf(s.taskEvals),
     runs: s.runs,

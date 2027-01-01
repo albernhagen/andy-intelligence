@@ -238,6 +238,7 @@ describe("list_needs_me", () => {
           ticketKey: "AI-1",
           ticketTitle: "Lanes",
           prNumber: 9,
+          state: "ready",
           prUrl: "https://github.com/albernhagen/andy-intelligence/pull/9",
           mergeMode: "all-clean",
           reasons: ["kept_path"],

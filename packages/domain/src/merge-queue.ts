@@ -10,6 +10,7 @@ import {
   type MergeWaitReason,
 } from "@andy/contracts";
 import type { MainFixer } from "./main-fixes";
+import { withMerge } from "./merge-batch";
 import { RerunRounds, type MainRerunner } from "./main-reruns";
 import type { MergeVerdict } from "./merge-verdict";
 import { reorderQueue as reorder, waitsOnBlocker, type QueueTicketFacts } from "./queue-order";
@@ -511,12 +512,9 @@ export class MergeQueue {
   /** Applies a step to the entry (if still queued) and releases our lease (if still ours). */
   private async finish(repo: string, holder: string, number: number, step: Step): Promise<void> {
     await this.write(repo, (q) => {
-      const at = q.entries.findIndex((e) => e.number === number);
-      const entries = [...q.entries];
-      if (at >= 0) {
-        if (step.kind === "remove") entries.splice(at, 1);
-        else entries[at] = { ...entries[at]!, ...step.patch };
-      }
+      const entries = q.entries.flatMap((e) =>
+        e.number !== number ? [e] : step.kind === "remove" ? [] : [{ ...e, ...step.patch }],
+      );
       const lease = q.lease?.holder === holder ? null : q.lease;
       // An empty queue holds nothing: a red main no PR waits on is not a hold.
       if (entries.length === 0 && q.mainRed) {
@@ -527,7 +525,11 @@ export class MergeQueue {
         });
       }
       const mainRed = entries.length === 0 ? null : q.mainRed;
-      return { next: { ...q, entries, lease, mainRed }, result: undefined };
+      // AI-1578: our merge joins its batch at once, so no update from main starts before the
+      // webhook about it arrives.
+      const merged = step.outcome.outcome === "merged";
+      const batch = merged ? { mergeBatch: withMerge(q.mergeBatch, this.now()) } : {};
+      return { next: { ...q, entries, lease, mainRed, ...batch }, result: undefined };
     });
   }
 

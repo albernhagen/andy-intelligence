@@ -37,7 +37,7 @@ export function mergeQueueSteps(deps: WebhookDeps, now: () => Date): MergeQueueS
     deps.reviewFindings ?? null,
     deps.mergeQueue ?? null,
     // A behind PR at the head of the merge queue asks for a sync tick (ADR-0083).
-    deps.onDefaultBranchMoved ?? null,
+    deps.onUpdateWanted ?? null,
   );
   const queue = deps.mergeQueue ?? null;
   gate.leases = deps.fileLeases ?? null; // AI-1182: a PR only Andy merges holds no lease.

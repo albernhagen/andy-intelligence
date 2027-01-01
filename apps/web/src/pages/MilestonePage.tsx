@@ -3,7 +3,7 @@ import { TicketKey } from "@/components/TicketKey";
 import { Link, useParams } from "@tanstack/react-router";
 import { ChevronRight, GripVertical } from "lucide-react";
 import type { Ticket } from "@andy/contracts";
-import { inboxCards, milestoneOf, reorderRank } from "@andy/domain";
+import { inboxCards, isReadyMerge, milestoneOf, reorderRank } from "@andy/domain";
 import { DRAG_PREVIEW_CLASS } from "@/components/DragPreview";
 import { draftingRun, EpicBreakdownPanel, useWaitingBreakdowns } from "@/components/EpicBreakdown";
 import { GroupAttentionBadge } from "@/components/AttentionBadge";
@@ -195,7 +195,7 @@ function NeedsYouHere({ projectId, milestone: m }: { projectId: string; mileston
         };
       }),
     ...needsYou.data.waitingMerges.merges
-      .filter((w) => w.projectId === projectId && here(byKey.get(w.ticketKey)))
+      .filter((w) => w.projectId === projectId && isReadyMerge(w) && here(byKey.get(w.ticketKey)))
       .map((w) => ({
         key: w.ticketKey,
         title: w.ticketTitle,

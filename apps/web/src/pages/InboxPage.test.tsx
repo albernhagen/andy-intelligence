@@ -315,6 +315,61 @@ describe("InboxPage", () => {
     }
   });
 
+  // AI-1578: a PR that conflicts with main after another merge is listed, but not as ready.
+  it("GivenAPrBeingUpdatedFromMain_WhenRendered_ThenItSaysSoIsNotCountedAndHasNoMergeLink", () => {
+    const merges = data.waitingMerges.merges;
+    const updating = (key: string, n: number, why?: string): WaitingMerge => ({
+      ...merge("ai", key),
+      prNumber: n,
+      prUrl: `https://github.com/a/b/pull/${n}`,
+      state: "updating",
+      ...(why ? { updateStopped: why } : {}),
+    });
+    const why = "The update from main stopped: both change x.";
+    try {
+      data.waitingMerges.merges = [
+        updating("AI-13", 13),
+        updating("AI-14", 14, why),
+        merge("ai", "AI-9"),
+      ];
+      render(<InboxPage />);
+      const region = screen.getByRole("region", { name: "To merge" });
+      expect(within(region).getByRole("heading").textContent).toBe("To merge 1");
+      const rows = within(region)
+        .getAllByRole("button", { name: /^AI-/ })
+        .map((b) => b.textContent);
+      expect(rows).toEqual([
+        expect.stringContaining("touches an owner-merge file"),
+        expect.stringContaining("Being updated from main"),
+        expect.stringContaining(why),
+      ]);
+
+      fireEvent.click(within(region).getByRole("button", { name: /^AI-13/ }));
+      const card = screen.getByRole("article", { name: /^AI-13/ });
+      expect(card.textContent).toContain("Not ready for your merge");
+      expect(within(card).getByRole("status").textContent).toContain("Being updated from main");
+      expect(within(card).queryByRole("link", { name: /Review and merge/ })).toBeNull();
+      fireEvent.click(within(region).getByRole("button", { name: /^AI-14/ }));
+      const stopped = screen.getByRole("article", { name: /^AI-14/ });
+      expect(within(stopped).getByRole("status").textContent).toBe(why);
+    } finally {
+      data.waitingMerges.merges = merges;
+    }
+  });
+
+  it("GivenOnlyPrsBeingUpdated_WhenRendered_ThenTheyAreListedWithNothingToTake", () => {
+    const merges = data.waitingMerges.merges;
+    try {
+      data.waitingMerges.merges = [{ ...merge("ai", "AI-13"), state: "updating" }];
+      render(<InboxPage />);
+    } finally {
+      data.waitingMerges.merges = merges;
+    }
+    const region = screen.getByRole("region", { name: "To merge" });
+    expect(within(region).getByRole("button", { name: /^AI-13/ })).toBeTruthy();
+    expect(within(region).queryByRole("button", { name: /Take recommended/ })).toBeNull();
+  });
+
   // AI-1223: one button at the top takes every section's recommended actions in one list.
   it("GivenRowsInTheInbox_WhenTheWholeInboxButtonIsPressed_ThenItOpensTheInboxDialog", () => {
     render(<InboxPage />);

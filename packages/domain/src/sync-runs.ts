@@ -14,11 +14,9 @@ import {
   type SyncWaitReason,
   type Ticket,
   type WorkTracker,
-  type Stage,
   type MergedPrRef,
   type EventActor,
 } from "@andy/contracts";
-import { rotate } from "./agent-pr-runs";
 import { latestMergedPr } from "./conflict-source";
 import { atGlobalCap, atWarnCap, isInFlight } from "./dispatch-caps";
 import { syncFixQuotaLevel } from "./route-fallback";
@@ -34,12 +32,14 @@ import {
   syncsInLastDay,
   syncsOfPrInLastDay,
 } from "./sync-cap";
+import { SYNC_PR_STAGES, isSessionPr, linkedSessionPrs } from "./session-prs";
 import { mainFixedSync } from "./main-fixed-checks";
+import type { MergeBatches } from "./merge-batch";
 import { SyncFlags } from "./sync-flag-clearer";
 import { requestUpdateFromMain } from "./sync-update-request";
 import { noLongerConflicts } from "./sync-flags";
 import { firstSyncStopOn, isPlatformStop, syncStopHealed } from "./platform-stops";
-import { isNonSessionOwnerTicket } from "./pr-owner-tickets";
+import { andysMergeReasons } from "./waiting-merges";
 
 /**
  * Sync runs (AI-72, ADR-0083, ADR-0047 "Open PRs fall behind main"). When a project's default
@@ -53,9 +53,18 @@ import { isNonSessionOwnerTicket } from "./pr-owner-tickets";
  * conflict or failing checks records the PR head; that head gets one more sync once 24 hours have
  * passed and it still conflicts, then none again (ADR-0280: a platform fault can cause a stop). It
  * comes sooner once main changes a test file its checks failed in (ADR-0765).
+ *
+ * AI-1578 (ADR-0795): merges close together are one batch, and every automatic start waits for its
+ * end (`merge-batch.ts`), so a burst of merges costs each PR one sync. Andy's button doesn't wait.
  */
 
 export { MAX_SYNC_RUNS_PER_PR_PER_DAY, syncsInLastDay, syncsOfPrInLastDay } from "./sync-cap";
+export {
+  MAX_SESSION_LINK_READS_PER_TICK,
+  isSessionPr,
+  isSyncBranch,
+  linkedSessionPrs,
+} from "./session-prs";
 /** Open agent PRs one tick checks on the host (one PR read each, a compare if unknown, ADR-0028); the rest wait a tick. */
 export const MAX_SYNC_PRS_PER_TICK = 20;
 /**
@@ -75,6 +84,8 @@ export interface SyncCounts {
   syncsToday: number;
   /** Another run of the PR's ticket is in flight. */
   ticketBusy: boolean;
+  /** More merges may still join the latest batch (AI-1578); absent: no. */
+  mergeBatchOpen?: boolean;
 }
 
 /**
@@ -92,6 +103,8 @@ export function maySync(
   if (atWarnCap(counts)) return "quota_warn";
   if (counts.syncsToday >= MAX_SYNC_RUNS_PER_PR_PER_DAY) return "daily_cap";
   if (counts.ticketBusy) return "ticket_busy";
+  // Last: this answer means nothing but the batch holds the start.
+  if (counts.mergeBatchOpen) return "merge_batch";
   return "start";
 }
 
@@ -100,23 +113,6 @@ export function pullRequestNumber(url: string | undefined): number | null {
   const m = /\/pull\/(\d{1,9})$/.exec(url ?? "");
   return m ? Number(m[1]) : null;
 }
-
-/**
- * Head branches a sync run may push to (AI-715): a build's `agent/<KEY>/<run>`, a Claude
- * session's `claude/<name>`, or the agent rules' fallback `<KEY>/<name>`. The executor and its
- * publish script check the same list; anything else (main, a release branch) is
- * never pushed.
- */
-export const SYNC_BRANCH =
-  /^(agent\/[A-Z][A-Z0-9]{0,9}-[0-9]{1,9}\/[A-Za-z0-9-]{1,64}|claude\/[A-Za-z0-9][A-Za-z0-9._-]{0,99}|[A-Z][A-Z0-9]{0,9}-[0-9]{1,9}\/[A-Za-z0-9][A-Za-z0-9._-]{0,63})$/;
-
-/** Whether a sync may push to `branch` (AI-715): on the list, and a name git accepts (no `..`, no `.lock` end). */
-export function isSyncBranch(branch: string): boolean {
-  return SYNC_BRANCH.test(branch) && !branch.includes("..") && !branch.endsWith(".lock");
-}
-
-/** Linked-PR reads (one store query each) one tick spends looking for session PRs (ADR-0191). */
-export const MAX_SESSION_LINK_READS_PER_TICK = 40;
 
 /**
  * Whether syncs stay stopped on `headSha` for the PR whose sync runs `ofPr` picks (ADR-0083,
@@ -160,10 +156,18 @@ export const ofBuildRun =
   (record: SyncRunRecord): boolean =>
     record.buildRunId === buildRunId;
 
-/** Whether a sync is queued or running for the PR its build run opened (the gate's veto). */
-export function syncPendingFor(buildRun: Run, active: readonly Run[], now: Date): boolean {
+/**
+ * Whether a sync is queued or running for the PR its build run opened (the gate's veto). AI-1578: a
+ * queued one holds nothing once the host says the head has no conflict (`conflicts` false).
+ */
+export function syncPendingFor(
+  buildRun: Run,
+  active: readonly Run[],
+  now: Date,
+  conflicts: boolean | null = null,
+): boolean {
   return (
-    buildRun.prSync?.pendingSince != null ||
+    (buildRun.prSync?.pendingSince != null && conflicts !== false) ||
     active.some(
       (r) => r.step === "sync" && r.syncRun?.buildRunId === buildRun.id && isInFlight(r, now),
     )
@@ -219,89 +223,6 @@ function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: ob
   console.log(JSON.stringify({ severity, message, component: "sync-runs", ...fields }));
 }
 
-/** Stages with an open agent PR: in review, or back in progress for rework. */
-const PR_STAGES = new Set<Stage>(["ready_for_review", "in_progress"]);
-
-/**
- * Open, non-draft session PRs (AI-715; AI-1226 for fixes), at most `limit` GitHub reads: per
- * ticket in a PR stage, its latest linked PR when that link is open, in the project's repo, not
- * the PR an agent run already covers, into the default branch, not from a fork, on a session
- * branch (`claude/<name>` or `<KEY>/<name>`). `start` (the fix sweep's cursor): tickets in key
- * order from that index, wrapping, so the read cap can't skip the same ones every time; else
- * recently changed tickets first. `looked`: tickets looked at, to move the cursor on by.
- */
-export async function linkedSessionPrs(
-  tracker: Pick<WorkTracker, "listTickets" | "getLatestPullRequest">,
-  host: Pick<CodeHost, "getPullRequest">,
-  look: {
-    projectId: string;
-    repo: string;
-    /** Open agent PRs and their tickets: these tickets need no link read. */
-    agent: readonly { run: Run; ticket: Ticket }[];
-    limit: number;
-    start?: number;
-  },
-): Promise<{ found: { ticket: Ticket; pr: PullRequest }[]; looked: number }> {
-  const { projectId, repo, agent, limit, start } = look;
-  if (limit === 0) return { found: [], looked: 0 };
-  const covered = new Set(agent.map((a) => a.run.links.pullRequest));
-  const agentTickets = new Set(agent.map((a) => a.ticket.id));
-  const tickets = (
-    await Promise.all([...PR_STAGES].map((stage) => tracker.listTickets(projectId, { stage })))
-  )
-    .flat()
-    // A ticket an agent PR already covers needs no link read; nor does a bot's or the App's
-    // owner ticket (AI-990): its PR is never on a session branch.
-    .filter(
-      (t) =>
-        !t.archived && t.type !== "epic" && !agentTickets.has(t.id) && !isNonSessionOwnerTicket(t),
-    );
-  // ADR-0191: one link read per ticket, capped; recently changed tickets first (a thread's
-  // push or PR event updates its ticket), so a long tail of idle ones can't starve them.
-  // AI-1226: the fix sweep rotates through them by key instead (`start`).
-  if (start === undefined) tickets.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  else tickets.sort((a, b) => a.key.localeCompare(b.key));
-  const ordered = start === undefined ? tickets : rotate(tickets, start, tickets.length);
-  if (tickets.length > MAX_SESSION_LINK_READS_PER_TICK) {
-    log("INFO", "session PR link reads capped", {
-      projectId,
-      tickets: tickets.length,
-      cap: MAX_SESSION_LINK_READS_PER_TICK,
-    });
-  }
-  const out: { ticket: Ticket; pr: PullRequest }[] = [];
-  let reads = 0;
-  let looked = 0;
-  for (const ticket of ordered.slice(0, MAX_SESSION_LINK_READS_PER_TICK)) {
-    if (reads >= limit) {
-      log("INFO", "session PR reads wait for the next tick", { projectId, reason: "pr_cap" });
-      break;
-    }
-    looked++;
-    const link = await tracker.getLatestPullRequest(projectId, ticket.id);
-    if (!link || link.state !== "open" || covered.has(link.url)) continue;
-    if (repoOfPullRequestUrl(link.url)?.toLowerCase() !== repo.toLowerCase()) continue;
-    reads++;
-    const pr = await host.getPullRequest(repo, link.number);
-    if (pr && pr.url === link.url && isSessionPr(pr)) out.push({ ticket, pr });
-  }
-  return { found: out, looked };
-}
-
-/** An open, non-draft PR from this repo into the default branch, on a session branch (AI-715). */
-export function isSessionPr(
-  pr: Pick<PullRequest, "state" | "draft" | "fromFork" | "intoDefaultBranch" | "headRef">,
-): boolean {
-  return (
-    pr.state === "open" &&
-    !pr.draft &&
-    !pr.fromFork &&
-    pr.intoDefaultBranch &&
-    !pr.headRef.startsWith("agent/") &&
-    isSyncBranch(pr.headRef)
-  );
-}
-
 export class SyncRuns {
   constructor(
     private readonly tracker: WorkTracker,
@@ -314,6 +235,8 @@ export class SyncRuns {
     > | null,
     private readonly now: () => Date = () => new Date(),
     private readonly quota: QuotaStore | null = null,
+    /** AI-1578: batches of merges that hold automatic syncs back; null: syncs start at once. */
+    private readonly batches: Pick<MergeBatches, "open" | "merged"> | null = null,
   ) {
     this.flags = new SyncFlags(tracker, host, now);
   }
@@ -321,17 +244,48 @@ export class SyncRuns {
   private readonly flags: SyncFlags;
 
   /**
-   * The default branch moved (a push, or a PR merged into it): one dispatch tick. Returns false
+   * The default branch of `repo` (absent: the project's) moved (a push, or a PR merged into it):
+   * the merge joins its batch (AI-1578), then one dispatch tick marks the PRs that conflict now. Returns false
    * when the tick failed (logged), so the webhook can answer with an error; nothing is lost
    * either way, because every later tick derives again which PRs lack the default branch.
    */
-  async defaultBranchMoved(projectId: string): Promise<boolean> {
+  async defaultBranchMoved(projectId: string, repo?: string): Promise<boolean> {
     try {
+      if (this.batches) await this.recordMerge(this.batches, projectId, repo);
       await this.dispatch(projectId);
       return true;
     } catch (err) {
       log("ERROR", "sync tick after main moved failed", { projectId, error: String(err) });
       return false;
+    }
+  }
+
+  /** Syncs run on the project's first repo only, so only its merges make a batch. */
+  private async recordMerge(
+    batches: Pick<MergeBatches, "merged">,
+    projectId: string,
+    repo: string | undefined,
+  ): Promise<void> {
+    const project = await this.tracker.getProject(projectId);
+    const own = project?.repos[0];
+    if (!project?.buildEnabled || !own) return;
+    if (repo && repo.toLowerCase() !== own.toLowerCase()) return;
+    await batches.merged(projectId, own);
+  }
+
+  /**
+   * AI-1578: the queued check at a batch's end: one tick, which starts the syncs. `waiting`: a later
+   * merge moved the end, and its own check comes then. `failed` (logged): the queue tries again.
+   */
+  async mergeBatchEnded(projectId: string): Promise<"waiting" | "checked" | "failed"> {
+    try {
+      const repo = (await this.tracker.getProject(projectId))?.repos[0];
+      if (repo && (await this.batches?.open(repo))) return "waiting";
+      await this.dispatch(projectId);
+      return "checked";
+    } catch (err) {
+      log("ERROR", "sync tick after a batch of merges failed", { projectId, error: String(err) });
+      return "failed";
     }
   }
 
@@ -385,15 +339,8 @@ export class SyncRuns {
           (a.run.prSync?.checkedAt ?? "").localeCompare(b.run.prSync?.checkedAt ?? ""),
         )
       : all;
-    // Past the cap: not checked this tick, so not known to conflict. Recorded as unchecked
-    // (visible), with no new veto: only a veto from an earlier check that found a conflict stays.
-    for (const { run, ticket } of ordered.slice(MAX_SYNC_PRS_PER_TICK)) {
-      const state = run.prSync ?? PR_SYNC_EMPTY;
-      if (state.waiting !== "pr_cap") {
-        log("INFO", "sync waits", { ticket: ticket.key, reason: "pr_cap" });
-        await this.setState(run, { waiting: "pr_cap" });
-      }
-    }
+    await this.leaveUnchecked(ordered.slice(MAX_SYNC_PRS_PER_TICK));
+    const mergeBatchOpen = (await this.batches?.open(repo)) ?? false;
     let quotaLevel: QuotaLevel | null = null;
     let first: Run | null = null;
     for (const { run, ticket } of ordered.slice(0, MAX_SYNC_PRS_PER_TICK)) {
@@ -407,8 +354,13 @@ export class SyncRuns {
           ? await this.host.headContains(repo, pr.headSha, pr.baseRef)
           : null;
       const conflicts = pr?.conflicts === true || (pr?.conflicts == null && contains === false);
-      // AI-786: a PR that no longer conflicts drops its stale "update from main stopped" flag.
-      if (pr && noLongerConflicts(pr, contains)) await this.flags.clear(ticket, pr.number);
+      // AI-1578: the host often hasn't worked it out right after a merge. Nothing could start in an
+      // open batch anyway, so the PR isn't called conflicting on a guess; the batch's end looks again.
+      if (mergeBatchOpen && conflicts && pr?.conflicts !== true) {
+        if (rotate) await this.setState(run, checked);
+        continue;
+      }
+      if (pr) await this.noteConflict(run, ticket, pr, conflicts, contains);
       const url = run.links.pullRequest ?? "";
       const now = this.now();
       // The ticket's tasks, read only for a PR that conflicts.
@@ -437,6 +389,7 @@ export class SyncRuns {
         quotaLevel,
         syncsToday: syncsInLastDay(ticketRuns, run.id, now),
         ticketBusy: ticketRuns.some((r) => isInFlight(r, now)),
+        mergeBatchOpen,
       });
       if (verdict !== "start") {
         const askAndy =
@@ -475,9 +428,47 @@ export class SyncRuns {
     const session = await this.sessionPrs(projectId, repo, all, left);
     for (const { ticket, pr } of session) {
       quotaLevel ??= await this.quotaLevel(projectId);
-      first ??= await this.startSessionSync(project, ticket, pr, quotaLevel);
+      const started = await this.startSessionSync(project, ticket, pr, quotaLevel, mergeBatchOpen);
+      if (started !== "merge_batch") first ??= started;
     }
     return first;
+  }
+
+  /**
+   * PRs past the cap: not checked this tick, so not known to conflict. Recorded as unchecked
+   * (visible), with no new veto: only a veto from an earlier check that found a conflict stays.
+   */
+  private async leaveUnchecked(prs: readonly { run: Run; ticket: Ticket }[]): Promise<void> {
+    for (const { run, ticket } of prs) {
+      if (run.prSync?.waiting === "pr_cap") continue;
+      log("INFO", "sync waits", { ticket: ticket.key, reason: "pr_cap" });
+      await this.setState(run, { waiting: "pr_cap" });
+    }
+  }
+
+  /**
+   * AI-786: a PR that no longer conflicts drops its stale "update from main stopped" flag.
+   * AI-1578: a PR that waited for Andy's merge and now conflicts is being updated (`updatingSince`).
+   * The gate ends that once it is ready on its new head; here it ends only when the conflict went
+   * away with the gate's last verdict still standing (main changed back).
+   */
+  private async noteConflict(
+    run: Run,
+    ticket: Ticket,
+    pr: PullRequest,
+    conflicts: boolean,
+    headContainsBase: boolean | null,
+  ): Promise<void> {
+    const clean = noLongerConflicts(pr, headContainsBase);
+    if (clean) await this.flags.clear(ticket, pr.number);
+    if (!andysMergeReasons(run)) return;
+    if (conflicts && !run.updatingSince) {
+      await this.runStore.update(run.id, { updatingSince: this.now().toISOString() }, [
+        "succeeded",
+      ]);
+    } else if (clean && run.updatingSince) {
+      await this.runStore.update(run.id, { updatingSince: null }, ["succeeded"]);
+    }
   }
 
   /**
@@ -486,13 +477,15 @@ export class SyncRuns {
    * has no build run, so nothing waits on a stored state: a tick that can't start it logs why, and
    * the next tick (any run ending, main moving again) checks again. Stopped heads come from its
    * own sync runs (one more sync after 24 hours, ADR-0280). Drafts are skipped: a thread keeps unfinished work in draft (ADR-0223).
+   * `merge_batch`: only the open batch of merges holds it, and the batch's end starts it (AI-1578).
    */
   private async startSessionSync(
     project: Project,
     ticket: Ticket,
     pr: PullRequest,
     quotaLevel: QuotaLevel,
-  ): Promise<Run | null> {
+    mergeBatchOpen: boolean,
+  ): Promise<Run | "merge_batch" | null> {
     // AI-853: the task runs on the project's first repo only (`RunService.startSync`); a PR in
     // another repo gets none, so the merged-PR lookup below always reads the PR's own repo.
     const repo = project.repos[0] ?? "";
@@ -511,13 +504,14 @@ export class SyncRuns {
       quotaLevel,
       syncsToday: syncsOfPrInLastDay(ticketRuns, pr.url, now),
       ticketBusy: ticketRuns.some((r) => isInFlight(r, now)),
+      mergeBatchOpen,
     });
     if (verdict !== "start") {
       log("INFO", "session PR sync waits", { ticket: ticket.key, pr: pr.number, reason: verdict });
       if (verdict === "daily_cap" && capNeedsAndy(ticketRuns, ofSessionPr(pr.url), now)) {
         await this.sessionCapFlag(ticket, pr);
       }
-      return null;
+      return verdict === "merge_batch" ? verdict : null;
     }
     try {
       const started = await this.runs.startSync(project.id, ticket.id, {
@@ -547,18 +541,26 @@ export class SyncRuns {
    * AI-730: a session PR no ticket named gets a ticket that owns it (`unowned-prs.ts`); its
    * conflict then gets the same update from main as a linked session PR, under the same caps and
    * stopped-head rule. Only a session branch, never a draft, a fork or a bot's branch.
+   * `merge_batch` (AI-1578): it starts once the open batch of merges ends.
    */
-  async updateOwnedPr(project: Project, ticket: Ticket, pr: PullRequest): Promise<Run | null> {
+  async updateOwnedPr(
+    project: Project,
+    ticket: Ticket,
+    pr: PullRequest,
+  ): Promise<Run | "merge_batch" | null> {
     if (!isSessionPr(pr)) return null;
     if (!project.buildEnabled || project.paused) return null;
-    return this.startSessionSync(project, ticket, pr, await this.quotaLevel(project.id));
+    const repo = project.repos[0];
+    const mergeBatchOpen = repo ? ((await this.batches?.open(repo)) ?? false) : false;
+    const quota = await this.quotaLevel(project.id);
+    return this.startSessionSync(project, ticket, pr, quota, mergeBatchOpen);
   }
 
   /**
    * AI-853: the merge queue found a conflict on a session PR that GitHub's own update can't merge.
    * True when an update-from-main task (an agent task that resolves it on the PR's branch) is
-   * running for this PR or starts now, so the queue keeps the PR and merges the resolved head once
-   * its checks pass. False (the queue hands it to Andy) when none can run: not a session branch,
+   * running for this PR, starts now, or starts once the open batch of merges ends (AI-1578), so the
+   * queue keeps the PR and merges the resolved head once its checks pass. False (the queue hands it to Andy) when none can run: not a session branch,
    * builds off or paused, the caps, a head whose task already stopped (ADR-0280), or a task for
    * this PR that already ran since `since` (the PR joined the queue): one try, then Andy. Never
    * throws.
@@ -736,7 +738,7 @@ export class SyncRuns {
     // AI-315: only the PR stages, by stage, not the whole project.
     const tickets = (
       await Promise.all(
-        [...PR_STAGES].map((stage) => this.tracker.listTickets(project.id, { stage })),
+        [...SYNC_PR_STAGES].map((stage) => this.tracker.listTickets(project.id, { stage })),
       )
     ).flat();
     const out: { run: Run; ticket: Ticket }[] = [];

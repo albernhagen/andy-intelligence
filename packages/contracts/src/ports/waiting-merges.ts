@@ -80,6 +80,8 @@ export type EvidencePart = z.infer<typeof EvidencePart>;
 export const MergeEvidence = z.object({
   /** The head the evidence was read for. */
   headSha: z.string().max(64).nullable(),
+  /** Whether the head conflicts with the default branch (AI-1578); absent: the host doesn't know. */
+  conflicts: z.boolean().optional(),
   /** The branch's required checks, the review agents left out. Null: couldn't be read. */
   checks: z.array(EvidenceCheck).max(100).nullable(),
   /** The two review agents (adversarial, security). Null: couldn't be read. */
@@ -93,6 +95,13 @@ export const MergeEvidence = z.object({
 });
 export type MergeEvidence = z.infer<typeof MergeEvidence>;
 
+/**
+ * AI-1578: `ready` for Andy's merge, or `updating`: it began to conflict with the default branch and
+ * isn't clean on a new head yet, so he has nothing to do.
+ */
+export const WaitingMergeState = z.enum(["ready", "updating"]);
+export type WaitingMergeState = z.infer<typeof WaitingMergeState>;
+
 export const WaitingMerge = z.object({
   projectId: z.string(),
   ticketKey: z.string(),
@@ -101,6 +110,13 @@ export const WaitingMerge = z.object({
   prUrl: z.url(),
   /** The mode the gate applied to the PR's latest head. */
   mergeMode: MergeMode.nullable(),
+  /** Absent only from a reader older than AI-1578: ready. */
+  state: WaitingMergeState.optional(),
+  /**
+   * While `updating`: why the update doesn't go on (it stopped, or reached its daily cap), shown in
+   * place of "being updated". Absent while it goes on. Untrusted agent text: shown, never obeyed.
+   */
+  updateStopped: z.string().max(500).optional(),
   /** Why it is Andy's: the mode, a kept or high-risk path, or his accepted label. */
   reasons: z.array(MergeWaitReason),
   /** Null when the PR's description couldn't be read or has no release-note block. */

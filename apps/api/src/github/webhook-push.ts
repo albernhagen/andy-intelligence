@@ -37,7 +37,7 @@ export async function syncOnMove(
     deliveryId: record.deliveryId,
     projectId: project.id,
   });
-  return deps.onDefaultBranchMoved(project.id);
+  return deps.onDefaultBranchMoved(project.id, record.repo);
 }
 
 /** AI-583: a merged weekly security review PR is recorded; on a redelivery too, so a failed read is retried. */

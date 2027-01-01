@@ -53,6 +53,10 @@ export const repairProjectUrl = (publicUrl: string, projectId: string) =>
 export const openPrProjectUrl = (publicUrl: string, projectId: string) =>
   `${publicUrl}/projects/${encodeURIComponent(projectId)}/open-pr-pass`;
 
+/** A project's updates from main after a batch of merges (apps/api `MERGE_BATCH_PATH`, AI-1578). */
+export const mergeBatchUrl = (publicUrl: string, projectId: string) =>
+  `${publicUrl}/projects/${encodeURIComponent(projectId)}/merge-batch`;
+
 /** An epic breakdown's Autopilot check at its grace end (apps/api `AUTOPILOT_DRAFT_CHECK_PATH`, AI-720). */
 export const autopilotDraftUrl = (publicUrl: string, projectId: string, epicId: string) =>
   `${publicUrl}/projects/${encodeURIComponent(projectId)}/epics/${encodeURIComponent(epicId)}/autopilot-check`;
@@ -142,6 +146,7 @@ const CHECK_URLS: {
   repair_pass: (base) => repairPassUrl(base),
   repair_project: (base, c) => repairProjectUrl(base, c.projectId),
   open_pr_project: (base, c) => openPrProjectUrl(base, c.projectId),
+  merge_batch: (base, c) => mergeBatchUrl(base, c.projectId),
   breakdown_approve: (base, c) => breakdownApproveUrl(base, c.projectId, c.epicId),
   plan_approve: (base, c) => planApproveUrl(base, c.projectId),
   config_accept: (base, c) => configAcceptUrl(base, c.projectId, c.changeId),

@@ -90,6 +90,32 @@ describe("MergeAll and Autopilot's docs PRs (AI-1463)", () => {
   });
 });
 
+describe("MergeAll and PRs being updated from main (AI-1578)", () => {
+  it("GivenAPrBeingUpdated_WhenPreviewedAndRun_ThenItIsLeftOut", async () => {
+    const { all, port } = setUp([{ ...pr(1), state: "updating" }, pr(2)]);
+    const p = await all.preview(OWNER, null);
+    expect(p.rows.map((r) => r.subject.id)).toEqual(["AI-2"]);
+    const run = await all.run(OWNER, null, ["AI-1", "AI-2"], "web", pins);
+    expect(port.merge.mock.calls.map(([, m]) => m.prNumber)).toEqual([2]);
+    expect(run.results.map((r) => r.outcome)).toEqual(["done", "skipped"]);
+  });
+
+  it("GivenAPrTheFirstMergeMakesConflict_WhenRun_ThenItIsLeftOutNotMerged", async () => {
+    const { all, port } = setUp([pr(1), pr(2)]);
+    port.head.mockImplementation(async (m) => ({
+      sha: `h-${m.ticketKey}`,
+      branch: "x",
+      conflicts: m.prNumber === 2 && port.merge.mock.calls.length > 0,
+    }));
+    const run = await all.run(OWNER, null, ["AI-1", "AI-2"], "web", pins);
+    expect(port.merge.mock.calls.map(([, m]) => m.prNumber)).toEqual([1]);
+    expect(run.results[1]).toMatchObject({
+      outcome: "skipped",
+      text: expect.stringContaining("is being updated") as unknown,
+    });
+  });
+});
+
 describe("MergeAll.run", () => {
   it("GivenAPrWhoseHeadMovedAfterThePreview_WhenRun_ThenItIsSkippedNotMerged", async () => {
     const { all, port } = setUp([pr(1), pr(2)]);

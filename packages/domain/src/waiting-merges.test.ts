@@ -9,10 +9,11 @@ import {
   type Ticket,
   emptyMergeQueue,
   PR_FIX_EMPTY,
+  PR_SYNC_EMPTY,
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import type { MergeEvidenceReader } from "./pr-evidence";
-import { WaitingMergesReader, pullRequestRef, waitingRun } from "./waiting-merges";
+import { WaitingMergesReader, pullRequestRef, updatingPatch, waitingRun } from "./waiting-merges";
 
 /** AI-218: "Waiting for your merge", read from the gate's verdict on each build. */
 
@@ -105,6 +106,7 @@ describe("waiting merges", () => {
         prNumber: 1,
         prUrl: `${REPO_URL}/pull/1`,
         mergeMode: "low-risk",
+        state: "ready",
         reasons: ["high_risk_path"],
         note: {
           whatChanged: "The board shows lanes.",
@@ -217,6 +219,150 @@ describe("waiting merges", () => {
     });
 
     expect((await reader.read()).merges).toEqual([]);
+  });
+
+  // AI-1578: a PR that waited for Andy and now conflicts stays listed, as being updated.
+  describe("being updated from main", () => {
+    const since = "2026-11-22T09:00:00.000Z";
+    const head = "a".repeat(40);
+    const stoppedSync = { ...PR_SYNC_EMPTY, stoppedHeadSha: head, stoppedReason: "Both change x." };
+    const states = async (from = reader) =>
+      (await from.read()).merges.map((m) => [m.ticketTitle, m.state, m.updateStopped]);
+    /** A reader whose evidence says this about the PR's head. */
+    const seeing = (evidence: Partial<MergeEvidence>) =>
+      new WaitingMergesReader(tracker, runs, null, undefined, () => new Date(clock), null, {
+        read: async () => evidence as MergeEvidence,
+      });
+
+    it("GivenAConflictTheGateJudged_WhenRead_ThenItIsUpdatingWithOnlyAndysReasons", async () => {
+      await inReview(
+        "Conflicts",
+        ["gate_not_clean", "kept_path", "conflicts_with_default_branch"],
+        {
+          gateReasons: ["sync_pending"],
+          updatingSince: since,
+        },
+      );
+      const { merges } = await reader.read();
+      expect(merges).toMatchObject([{ state: "updating", reasons: ["kept_path"] }]);
+      expect(merges[0]!.updateStopped).toBeUndefined();
+    });
+
+    it("GivenChecksRunningOrFailedOnTheNewHead_WhenRead_ThenItIsStillUpdating", async () => {
+      const gate = ["gate_not_clean", "kept_path"] as MergeWaitReason[];
+      await inReview("Running", gate, { gateReasons: ["checks_pending"], updatingSince: since });
+      await inReview("Failed", gate, { gateReasons: ["checks_failed"], updatingSince: since });
+      // Held only by the gate: a protected path no kept path covers.
+      await inReview("Gate", ["gate_not_clean"], {
+        gateReasons: ["protected_path", "checks_pending"],
+        updatingSince: since,
+      });
+      expect(await states()).toEqual([
+        ["Running", "updating", undefined],
+        ["Failed", "updating", undefined],
+        ["Gate", "updating", undefined],
+      ]);
+    });
+
+    it("GivenAPrThatNoLongerNeedsAndy_WhenRead_ThenItIsNotListed", async () => {
+      await inReview("Mode changed", ["gate_not_clean"], {
+        gateReasons: ["checks_pending"],
+        updatingSince: since,
+      });
+      expect(await states()).toEqual([]);
+    });
+
+    it("GivenAConflictOnlyTheHostKnowsYet_WhenRead_ThenItIsUpdatingNotReady", async () => {
+      await inReview("Just conflicted", ["kept_path"]);
+      expect(await states(seeing({ headSha: head, conflicts: true }))).toEqual([
+        ["Just conflicted", "updating", undefined],
+      ]);
+      expect(await states(seeing({ headSha: head, conflicts: false }))).toEqual([
+        ["Just conflicted", "ready", undefined],
+      ]);
+    });
+
+    it("GivenAnUpdateThatStopped_WhenRead_ThenItsReasonShowsUntilTheHeadMoves", async () => {
+      await inReview("Stopped", ["kept_path", "conflicts_with_default_branch"], {
+        updatingSince: since,
+        prSync: stoppedSync,
+      });
+      const why = "The update from main stopped: Both change x.";
+      expect(await states(seeing({ headSha: head }))).toEqual([["Stopped", "updating", why]]);
+      expect(await states(seeing({ headSha: "b".repeat(40) }))).toEqual([
+        ["Stopped", "updating", undefined],
+      ]);
+    });
+
+    it("GivenAStoppedUpdateWithATaskAtWorkOnTheTicket_WhenRead_ThenItIsBeingUpdated", async () => {
+      const t = await inReview("Retrying", ["kept_path"], {
+        updatingSince: since,
+        prSync: stoppedSync,
+      });
+      await runs.create({
+        projectId: "ai",
+        ticketId: t.id,
+        step: "sync",
+        route: { harness: "claude-code", provider: "claude-sub", model: "opus" },
+        tier: null,
+        deadline: null,
+        prompt: null,
+        maxTurns: null,
+      });
+      expect(await states()).toEqual([["Retrying", "updating", undefined]]);
+    });
+
+    it("GivenTheDailyCapOrAnotherFlag_WhenRead_ThenThatReasonShows", async () => {
+      await inReview("Capped", ["kept_path"], {
+        updatingSince: since,
+        prSync: { ...PR_SYNC_EMPTY, waiting: "daily_cap", pendingSince: since },
+      });
+      const flagged = await inReview("Flagged", ["kept_path"], { updatingSince: since });
+      const note = "Needs you: PR #2 used both fix tasks.";
+      const flag = (cause: "fix_cap" | "merge_hold") =>
+        tracker.updateTicket(
+          "ai",
+          flagged.id,
+          {
+            fields: {
+              needsAttention: true,
+              needsYouReason: { kind: "system", cause, note, at: since },
+            },
+          },
+          "system",
+        );
+      await flag("fix_cap");
+      expect(await states()).toEqual([
+        ["Capped", "updating", "The update from main waits: 10 updates from main in 24 hours"],
+        ["Flagged", "updating", note],
+      ]);
+      // A leftover "waits for your merge" flag is not a reason.
+      await flag("merge_hold");
+      expect((await states())[1]).toEqual(["Flagged", "updating", undefined]);
+    });
+
+    it("GivenTheGatesVerdicts_WhenPatched_ThenUpdatingStartsOnAConflictAndEndsWhenReady", () => {
+      const now = new Date(clock);
+      const ready = {
+        outcome: null,
+        mergeVerdict: "wait" as const,
+        verdictReasons: ["kept_path"] as MergeWaitReason[],
+        gateReasons: [],
+      };
+      const wait = (...reasons: MergeWaitReason[]) => ({ verdict: "wait" as const, reasons });
+      const conflict = wait("kept_path", "conflicts_with_default_branch");
+      const pending = wait("kept_path", "gate_not_clean");
+      const updating = { ...ready, verdictReasons: conflict.reasons, updatingSince: since };
+
+      expect(updatingPatch(ready, [], conflict, now)).toEqual({ updatingSince: now.toISOString() });
+      expect(updatingPatch(ready, ["checks_pending"], pending, now)).toEqual({});
+      // Never ready for Andy before: a conflict doesn't put it on his list.
+      const fresh = { ...ready, verdictReasons: pending.reasons };
+      expect(updatingPatch(fresh, [], conflict, now)).toEqual({});
+      // The new head, its checks still running, then clean.
+      expect(updatingPatch(updating, ["checks_pending"], pending, now)).toEqual({});
+      expect(updatingPatch(updating, [], wait("kept_path"), now)).toEqual({ updatingSince: null });
+    });
   });
 
   it("GivenAListedPr_WhenAndyMergesIt_ThenItLeavesTheList", async () => {

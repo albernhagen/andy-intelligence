@@ -43,7 +43,7 @@ export class CriticalBlockersReader {
    */
   async read(
     canRead: (projectId: string) => Promise<boolean>,
-    merges: readonly Pick<WaitingMerge, "ticketTitle" | "prUrl">[],
+    merges: readonly Pick<WaitingMerge, "ticketTitle" | "prUrl" | "state">[],
     projectId?: string,
   ): Promise<CriticalBlocker[]> {
     return (await this.readWithStatus(canRead, merges, projectId)).rows;
@@ -55,7 +55,7 @@ export class CriticalBlockersReader {
    */
   async readWithStatus(
     canRead: (projectId: string) => Promise<boolean>,
-    merges: readonly Pick<WaitingMerge, "ticketTitle" | "prUrl">[],
+    merges: readonly Pick<WaitingMerge, "ticketTitle" | "prUrl" | "state">[],
     projectId?: string,
   ): Promise<{ rows: CriticalBlocker[]; partial: boolean }> {
     const all = (await this.tracker.listProjects()).filter((p) => !projectId || p.id === projectId);

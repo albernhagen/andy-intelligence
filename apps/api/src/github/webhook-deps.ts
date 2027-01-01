@@ -48,11 +48,16 @@ export interface WebhookDeps extends EvalRunDeps, LeaseDeps, ReviewStartDeps {
   codeHost: CodeHost;
   runs: RunStore;
   /**
-   * The default branch of the project's repo moved (AI-72): queue sync runs for open agent PRs.
+   * The default branch of `repo`, the project's, moved (AI-72): queue sync runs for open agent PRs.
    * Called after a default-branch push and after a PR merges into it, on a redelivery too.
    * Resolves false when the tick failed (it logs why). Must not throw.
    */
-  onDefaultBranchMoved?: (projectId: string) => Promise<boolean>;
+  onDefaultBranchMoved?: (projectId: string, repo: string) => Promise<boolean>;
+  /**
+   * The merge queue wants a queued PR updated from main: one sync tick. Not `onDefaultBranchMoved`:
+   * nothing merged, so it opens no batch of merges (AI-1578). Must not throw.
+   */
+  onUpdateWanted?: (projectId: string) => Promise<unknown>;
   /** AI-786: a push to an open PR (first delivery); a clean PR drops its conflict flag. */
   onPullRequestPushed?: (project: Project, repo: string, pr: PullRequest) => Promise<boolean>;
   /**

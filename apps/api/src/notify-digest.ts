@@ -18,6 +18,7 @@ import {
   inboxCards,
   withoutCovered,
   isHaltingMerge,
+  isReadyMerge,
   needsYouLine,
   needsYouWeekCauseLines,
   needsYouWeekCounts,
@@ -264,17 +265,19 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
       extra: renderWhatChangedLines({ ...changes, drift: [] }, CHANGES_SHOWN),
     });
   }
+  // AI-1578: one being updated from main needs nothing from him.
+  const ready = merges.merges.filter(isReadyMerge);
   // AI-979: two or more PRs waiting: how many, linked to the merge group, where Merge all is.
-  if (merges.merges.length >= 2) {
+  if (ready.length >= 2) {
     items.push({
       kind: "merge",
       project: "All",
-      label: `${merges.merges.length} PRs wait for your merge`,
+      label: `${ready.length} PRs wait for your merge`,
       line: "Merge all in the inbox merges the green ones in one click",
       link: `${appUrl}/all/inbox#needs-you-merge`,
     });
   }
-  for (const m of merges.merges) {
+  for (const m of ready) {
     items.push({
       kind: "merge",
       project: key(m.projectId),

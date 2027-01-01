@@ -1,5 +1,5 @@
-import { Stage, type Question, type Ticket } from "@andy/contracts";
-import { isHaltingMerge } from "./critical-blockers";
+import { Stage, type Question, type Ticket, type WaitingMergeState } from "@andy/contracts";
+import { isHaltingMerge, isReadyMerge } from "./critical-blockers";
 import { checkDor } from "./dor";
 import { handChecksOf, isHandCheck, type InboxHandChecks } from "./hand-checks";
 import { mergeSiblingQuestions, siblingsOf } from "./merged-questions";
@@ -98,7 +98,11 @@ export interface WaitingParts {
 export function waitingCounts(
   data: NeedsYou,
   parts: Omit<WaitingParts, "merges"> & {
-    merges?: readonly { projectId: string | null; ticketTitle?: string }[];
+    merges?: readonly {
+      projectId: string | null;
+      ticketTitle?: string;
+      state?: WaitingMergeState | undefined;
+    }[];
   } = {},
 ) {
   // One entry per inbox row: a ticket's card, a rollout's (AI-1058) or a project's hand checks'
@@ -152,7 +156,8 @@ export function waitingCounts(
   }
   const decisions = parts.decisions ?? [];
   const alerts = parts.alerts ?? [];
-  const merges = parts.merges ?? [];
+  // AI-1578: a PR being updated from main is listed but waits for nothing from Andy.
+  const merges = (parts.merges ?? []).filter(isReadyMerge);
   const configProposals = parts.configProposals ?? [];
   const epicsToBreakDown = parts.epicsToBreakDown ?? [];
   const reviews = parts.reviews ?? [];

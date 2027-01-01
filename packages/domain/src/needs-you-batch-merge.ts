@@ -8,6 +8,7 @@ import {
   type MergeWaitReason,
   type WaitingMerge,
 } from "@andy/contracts";
+import { isReadyMerge } from "./critical-blockers";
 import { isAutopilotDocsBranch } from "./docs-pr-branch";
 import { DomainError } from "./errors";
 import { requireCan } from "./permissions";
@@ -18,7 +19,8 @@ import { requireCan } from "./permissions";
  * order the group lists them, and says which it skipped and why. Web app only: MCP sessions use
  * Andy's sign-in, so the platform can't tell him from an agent there (ADR-0157); over MCP the
  * group previews and merges nothing. AI-1463: it never merges a docs PR Autopilot opened; Andy
- * reads that one and merges it by itself.
+ * reads that one and merges it by itself. AI-1578: nor one being updated from main, including one
+ * that an earlier merge of the same run made conflict.
  */
 
 export const MERGE_ALL_LABEL = "Merge all";
@@ -59,12 +61,19 @@ export interface MergeAllOutcome {
   mergeError?: string;
 }
 
+/** A PR's head now. `conflicts`: with main, by the host; null or absent: not known. */
+interface PrHead {
+  sha: string;
+  branch: string;
+  conflicts?: boolean | null | undefined;
+}
+
 /** The merge group's reads and writes (wired to `WaitingMergesReader` and `PullRequestMerger`). */
 export interface MergeAllPort {
   /** The PRs waiting now, green and conflict-free, in merge order; one project's or all. */
   waiting(projectId: string | null): Promise<readonly WaitingMerge[]>;
-  /** The PR's head commit and branch now; null when they can't be read. */
-  head(m: WaitingMerge): Promise<{ sha: string; branch: string } | null>;
+  /** The PR's head commit, branch and conflict now; null when they can't be read. */
+  head(m: WaitingMerge): Promise<PrHead | null>;
   /** Andy's Merge click on one of them. */
   merge(actor: EventActor, m: WaitingMerge): Promise<MergeAllOutcome>;
 }
@@ -95,28 +104,44 @@ const CHANGED =
 const AUTOPILOT_DOCS =
   "Left out: a docs PR Autopilot sent, with text you haven't read. Read it and merge it by itself.";
 
+const UPDATING =
+  "Left out: it conflicts with main and is being updated. It comes back once it is clean.";
+
+/** Why Merge all leaves the PR out, whatever its head; null when it doesn't. */
+const leftOut = (head: PrHead | null | undefined): string | null =>
+  head && isAutopilotDocsBranch(head.branch)
+    ? AUTOPILOT_DOCS
+    : head?.conflicts === true
+      ? UPDATING
+      : null;
+
 const NO_LONGER =
   "Skipped: it is no longer waiting for your merge (not green or conflict-free now, or already merged).";
 
 export class MergeAll {
   constructor(private readonly port: MergeAllPort) {}
 
+  /** The waiting PRs he can merge now: none being updated from main (AI-1578). */
+  private async ready(projectId: string | null): Promise<WaitingMerge[]> {
+    return (await this.port.waiting(projectId)).filter(isReadyMerge);
+  }
+
   /** The PRs Merge all would merge, in order, at most `DO_ALL_MAX`; nothing is merged. */
   async preview(actor: EventActor, projectId: string | null): Promise<DoAllPreview> {
     requireCan(actor, "merge_pr", projectId);
-    const all = await this.port.waiting(projectId);
+    const all = await this.ready(projectId);
     const shown = all.slice(0, DO_ALL_MAX);
     const heads = await Promise.all(shown.map((m) => this.port.head(m)));
     let place = 0;
     const rows: DoAllRow[] = shown.map((m, i) => {
       const head = heads[i];
-      const out = !!head && isAutopilotDocsBranch(head.branch);
+      const out = leftOut(head);
       return {
         projectId: m.projectId,
         subject: subjectOf(m),
         act: !out,
         why: null,
-        text: out ? AUTOPILOT_DOCS : previewText(m, place++),
+        text: out ?? previewText(m, place++),
         pin: out ? null : (head?.sha ?? null),
       };
     });
@@ -143,18 +168,18 @@ export class MergeAll {
     if (via !== "web") throw new DomainError("not_acceptable", MERGE_ALL_WEB_ONLY);
     requireCan(actor, "merge_pr", projectId);
     const wanted = new Set(ids.slice(0, DO_ALL_MAX));
-    const now = (await this.port.waiting(projectId)).filter((m) => wanted.has(m.ticketKey));
+    const now = (await this.ready(projectId)).filter((m) => wanted.has(m.ticketKey));
     const results: DoAllResult[] = [];
     for (const m of now) {
       const pin = pins[m.ticketKey];
       const head = await this.port.head(m);
-      const out = !!head && isAutopilotDocsBranch(head.branch);
+      const out = leftOut(head);
       if (out || !pin || head?.sha !== pin) {
         results.push({
           projectId: m.projectId,
           subject: subjectOf(m),
           outcome: "skipped",
-          text: out ? AUTOPILOT_DOCS : CHANGED,
+          text: out ?? CHANGED,
           actionId: null,
         });
         continue;

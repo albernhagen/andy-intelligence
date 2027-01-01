@@ -15,7 +15,6 @@ import {
   startNextAgentTask,
   wakeAfterRunEnd,
 } from "@andy/domain";
-import { InMemoryMergeQueueStore } from "@andy/contracts";
 import { PullRequestMerger } from "../merge";
 import { ReleaseMatcher } from "../merge-baseline";
 import { refusedOverAlerts } from "../merge-deferral";
@@ -32,8 +31,7 @@ export type RunsContext = WeeklyContext & ReturnType<typeof runServices>;
  * fixes a red main, a failed deploy or an unowned PR files.
  */
 export function mergeServices(c: RunsContext) {
-  const { deps, late, now, host, runs, syncer, fixer, connection } = c;
-  const mergeQueues = deps.mergeQueues ?? new InMemoryMergeQueueStore();
+  const { deps, late, now, host, runs, syncer, fixer, connection, mergeQueues } = c;
   // AI-615: the ticket service is built later; the fixers read it when a fix is due.
   const tickets = () => late.service;
   const mergeQueue = host
@@ -92,7 +90,7 @@ export function mergeServices(c: RunsContext) {
   unownedPrs?.offerWith((project, repo, n) => merges.offer(project, repo, n));
   // AI-382: repos held while their default branch is red, for MCP `status`.
   const mergeHolds = new MergeHoldReader(mergeQueues);
-  return { mergeQueues, mergeQueue, deployFixes, unownedPrs, merges, mergeHolds };
+  return { mergeQueue, deployFixes, unownedPrs, merges, mergeHolds };
 }
 
 export type MergeContext = RunsContext & ReturnType<typeof mergeServices>;

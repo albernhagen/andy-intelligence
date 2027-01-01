@@ -42,6 +42,8 @@ export const SyncWaitReason = z.enum([
   "builds_off",
   /** More open agent PRs than one tick checks; it comes first on the next tick. */
   "pr_cap",
+  /** More merges into the default branch may still come: it starts once the batch ends (AI-1578). */
+  "merge_batch",
 ]);
 export type SyncWaitReason = z.infer<typeof SyncWaitReason>;
 
@@ -163,6 +165,11 @@ export const runSyncFields = {
   syncRun: SyncRunRecord.nullable().default(null),
   /** A build run's PR sync state; null until main first moves under its PR. */
   prSync: PrSyncState.nullable().default(null),
+  /**
+   * AI-1578: since when a build's PR that waited for Andy's merge is being updated from the default
+   * branch: set when it starts to conflict, null again once the gate finds it ready for his merge.
+   */
+  updatingSince: Timestamp.nullable().optional(),
   /**
    * AI-852: how many times the merge queue asked for its PR to be updated from the default
    * branch (the queue entry's `syncs`); 0 until the first one.

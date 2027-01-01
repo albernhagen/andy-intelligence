@@ -198,6 +198,7 @@ export const SYNC_WAIT_WORDS: Record<SyncWaitReason, string> = {
   builds_off: "builds are off, so no update-from-main tasks",
   daily_cap: `${MAX_SYNC_RUNS_PER_PR_PER_DAY} updates from main in 24 hours`,
   global_cap: "the global cap is reached",
+  merge_batch: "more PRs may still merge; it starts when they stop, within 20 minutes",
   paused: "auto-build is paused",
   pr_cap: "not checked yet (more open PRs than one check covers); next in line",
   quota_reserve: "quota is at the reserve",
