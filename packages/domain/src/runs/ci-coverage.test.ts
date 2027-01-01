@@ -453,6 +453,11 @@ describe("AI-1557: what CI runs on a pull request", () => {
       "node --import tsx x.mts",
     ],
     ["uv run python scripts/check.py", "uv run python scripts/check.py", "uv run python x.py"],
+    ["pnpm tsx scripts/verify.ts", "pnpm tsx scripts/verify.ts", "pnpm tsx scripts/deploy.ts"],
+    ["uv run scripts/check.py", "uv run scripts/check.py", "uv run scripts/deploy.py"],
+    ["npx tsx ./ci/verify.ts", "npx tsx ci/verify.ts", "npx tsx ci/deploy.ts"],
+    ["go run ./tools/verify", "go run tools/verify", "go run ./cmd/verify"],
+    ["deno task verify", "deno task verify", "deno task deploy"],
   ])(
     "GivenAnOwnCommandThatRunsAScript_WhenNoJobRunsIt_ThenOnlyThatScriptCanName: %s",
     async (own, name, other) => {

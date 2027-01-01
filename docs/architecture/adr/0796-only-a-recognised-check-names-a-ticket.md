@@ -13,11 +13,11 @@ AI-1576. Found by the security review of PR #1398: ADR-0785 let any make target 
 
 A command no CI job runs names a ticket only when it is one of these:
 
-- one of the project's check commands (its own, else those detected from its repo, else the default), compared in the same shared form as CI commands;
+- one of the project's check commands (its own, else those detected from its repo, else the default), compared as written with every script and path kept (see below);
 - a make target or package script of the default branch that reads as a check: its first word is `check`, `e2e`, `fmt`, `lint`, `staticcheck`, `test`, `typecheck` or `vet`, and nothing in it says it acts. A name holding `deploy`, `destroy`, `migrat`, `promot`, `publish`, `push`, `releas` or `rollback` anywhere is refused, as is one with a word starting `apply` or `ship` (words split at punctuation and at camelCase). So `test-and-deploy`, `test:deployStaging` and `e2e:publishes` are refused and `lint:changed` is accepted;
 - a known check tool with listed subcommands and flags, as before.
 
-The shared form keeps the script an interpreter runs (`node`, `python3`, `bash`, also behind `uv run`), without a leading `./`. Otherwise `node ./scripts/verify.mjs` shrank to `node`, and any other `node` script matched it.
+CI commands are compared in a shared form that drops paths, and keeps only the script an interpreter runs (`node`, `python3`, `bash`, also behind `uv run`). That form can't match the project's own commands: `pnpm tsx scripts/verify.ts` shrinks to `pnpm tsx`, as does `pnpm tsx scripts/deploy.ts`. So an own command is matched with only quiet flags, a pick of one workspace and a leading `./` on arguments removed, and the ticket is then named with those paths.
 
 Any other command is named in the build's comment only. ADR-0785's other limits stand.
 

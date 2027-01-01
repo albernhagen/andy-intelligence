@@ -82,7 +82,7 @@ function isToolName([tool = "", ...rest]: string[]): boolean {
   return subcommands.includes(subcommand) && flags.every((w) => FLAG.test(w));
 }
 
-/** `own`: the project's check commands, in the same shared form as `name`. */
+/** `own`: the project's check commands as written, paths kept; a name from them is whole. */
 export function isCheckName(
   name: string,
   { targets, scripts }: MergedNames,

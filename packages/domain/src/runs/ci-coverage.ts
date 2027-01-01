@@ -75,9 +75,10 @@ const ARRAY_FILL = /\b([A-Za-z_]\w*)(\+?)=\(((?:"[^"]{0,500}"|'[^']{0,500}'|[^)"
 const ARRAY_USE = /\$\{([A-Za-z_]\w*)\[[@*]\]\}/g;
 /** A package manager's pick of one workspace: the check without it is the wider one. */
 const ONE_WORKSPACE = /\s(--filter|--workspace|-F)(=|\s+)\S+/g;
-/** Arguments that pick files or output, not what is checked. */
-const NOISE =
-  /^(--?|\.|\.\/.*|-v|--verbose|-s|--silent|--if-present|-count(=.*)?|\S*(_test|\.test|\.spec)\.\w+)$/;
+/** Flags that change the output or how often, not what is checked. */
+const QUIET = /^(--?|-v|--verbose|-s|--silent|--if-present|-count(=.*)?)$/;
+/** Arguments that pick files, not what is checked. */
+const NOISE = /^(\.|\.\/.*|\S*(_test|\.test|\.spec)\.\w+)$/;
 /** Flags after which an interpreter runs no script file: a later path picks what is checked. */
 const NO_SCRIPT = new Set(["-c", "-m", "--test"]);
 /** Flags whose value is a file loaded before the script. */
@@ -111,9 +112,19 @@ function essential(words: string[]): string[] {
     if (i === script) return [word.replace(/^(\.\/)+/, "")];
     if (PICKS_TESTS.has(word) || PICKS_TESTS.has(words[i - 1] ?? "")) return [];
     const isPath = word.includes("/") && !/^-|@/.test(word);
-    return isPath || NOISE.test(word) ? [] : [word];
+    return isPath || QUIET.test(word) || NOISE.test(word) ? [] : [word];
   });
 }
+
+/**
+ * The words as written, less quiet flags and a leading `./`: no script or path is dropped, whatever
+ * runs it. The project's own check commands are compared this way before one names a ticket.
+ */
+const written = (words: string[]): string[] =>
+  words.flatMap((w, i) => {
+    if (i === 0) return [w];
+    return QUIET.test(w) ? [] : [w.replace(/^(\.\/)+(?=.)/, "")];
+  });
 
 /**
  * The program a runner starts: `npx <tool>`, `pnpm exec <tool>`, `go run <path>/<tool>`. A runner
@@ -134,7 +145,7 @@ const withoutFolder = (program: string) =>
   program.includes("$") || /\bbin\//.test(program) ? program.replace(/^.*\/(?=.)/, "") : program;
 
 /** One command in a form two ways of writing it share; several for a `make` with many targets. */
-function normal(text: string): string[] {
+function normal(text: string, asWritten: boolean): string[] {
   const words = text
     // `"$GOBIN"/staticcheck` and `out="$1"` are one word each.
     .replace(/(["'])([^"'\s]*)\1/g, "$2")
@@ -144,7 +155,8 @@ function normal(text: string): string[] {
     .split(/\s+/)
     .filter(Boolean);
   const start = words.findIndex((w) => !PREFIX.test(w));
-  const [program, second, ...rest] = essential(unwrapped(start < 0 ? [] : words.slice(start)));
+  const found = start < 0 ? [] : words.slice(start);
+  const [program, second, ...rest] = asWritten ? written(found) : essential(unwrapped(found));
   if (program === undefined) return [];
   const first = withoutFolder(program);
   if (NOT_A_CHECK.has(first)) return [];
@@ -181,8 +193,8 @@ function withArrays(text: string): string {
 }
 
 /** One command line's commands: those of a pipe in one list, without its output filters. */
-function pipeline(line: string): string[][] {
-  const [first = [], ...later] = stagesOf(line).map(normal);
+function pipeline(line: string, asWritten: boolean): string[][] {
+  const [first = [], ...later] = stagesOf(line).map((stage) => normal(stage, asWritten));
   const fed = later.flat().filter((command) => !isOutputFilter(command));
   return fed.length === 0 ? first.map((command) => [command]) : [[...first, ...fed]];
 }
@@ -191,7 +203,7 @@ function pipeline(line: string): string[][] {
  * The commands in `script`, each in its shared form, in one list per pipe; `$` where a word isn't
  * known. `withInner` adds what command substitutions run; without it backticks are code marks.
  */
-function pipelines(script: string, withInner: boolean): string[][] {
+function pipelines(script: string, withInner: boolean, asWritten = false): string[][] {
   const code = (withInner ? script : script.replace(/`/g, " "))
     .split("\n")
     .filter((line) => !line.trim().startsWith("#"))
@@ -205,11 +217,14 @@ function pipelines(script: string, withInner: boolean): string[][] {
     .replace(VARIABLE, "$$")
     .split("\n")
     .flatMap((line) => line.split(/&&|\|\||;/))
-    .flatMap(pipeline);
+    .flatMap((line) => pipeline(line, asWritten));
 }
 
 /** The commands a check names, in order. */
 export const normalCommands = (script: string): string[] => pipelines(script, false).flat();
+
+/** The same commands with their paths and runners kept (AI-1576). */
+const writtenCommands = (script: string): string[] => pipelines(script, false, true).flat();
 
 /** The commands CI runs for a script: also those in its substitutions, `test -z "$(gofmt -l .)"`. */
 const ciCommands = (script: string): string[] => pipelines(script, true).flat();
@@ -296,7 +311,7 @@ class CiRead {
     private readonly host: Host,
     private readonly reader: CiReader,
     private readonly at: Ref,
-    /** The project's own check commands, which may name a ticket (AI-1576). */
+    /** The project's own check commands as written, which may name a ticket (AI-1576). */
     readonly own: ReadonlySet<string>,
   ) {}
 
@@ -436,9 +451,16 @@ const HIDDEN_RUN = /^(\$( -|$)|(make|npm|pnpm|yarn|bun) .*\$)/;
 function commandAnswers(ci: CiRead, check: UnrunCheck): CheckAnswer[] {
   const asked = normalCommands(check.command);
   // Named without its workspace: a CI job that runs the whole of it covers the part.
-  const wide = normalCommands(check.command.replace(ONE_WORKSPACE, ""));
-  return wide.map((name, i) => {
-    const forms = [name, asked[i] ?? name];
+  const whole = check.command.replace(ONE_WORKSPACE, "");
+  const wide = normalCommands(whole);
+  const full = writtenCommands(whole);
+  return wide.map((shared, i) => {
+    const forms = [shared, asked[i] ?? shared];
+    // One of the project's own check commands, not known by its shared form, keeps its paths:
+    // `pnpm tsx scripts/verify.ts` must not stand for every `pnpm tsx`.
+    const mine = full[i] ?? shared;
+    const isOwn = ci.own.has(mine) && !isCheckName(shared, ci.merged, new Set());
+    const name = isOwn ? mine : shared;
     if (forms.some((c) => ci.runs(c))) return { name, answer: "runs" };
     const unsure = !ci.complete || forms.some((c) => ci.mayRun(c));
     const named = isCheckName(name, ci.merged, ci.own);
@@ -475,7 +497,7 @@ export async function ciAnswers(
   projectChecks: readonly string[],
 ): Promise<CheckAnswer[]> {
   // In the form a check is named: without a pick of one workspace.
-  const own = projectChecks.flatMap((c) => normalCommands(c.replace(ONE_WORKSPACE, "")));
+  const own = projectChecks.flatMap((c) => writtenCommands(c.replace(ONE_WORKSPACE, "")));
   const ci = new CiRead(host, reader, at, new Set(own));
   await ci.collect();
   const byName = new Map<string, CheckAnswer>();
