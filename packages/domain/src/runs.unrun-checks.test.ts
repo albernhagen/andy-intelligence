@@ -88,8 +88,9 @@ describe("AI-1557: checks a build couldn't run", () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
     tracker = new InMemoryWorkTracker(() => NOW);
     host = new InMemoryCodeHost([REPO]);
-    const targets = ["staticcheck", ...Array.from({ length: 8 }, (_, i) => `check${i}`)];
+    const targets = ["staticcheck", "deploy", ...Array.from({ length: 8 }, (_, i) => `check-${i}`)];
     host.files.set("Makefile", targets.map((t) => `${t}:\n`).join(""));
+    host.files.set("package.json", JSON.stringify({ scripts: { release: "semantic-release" } }));
     service = new RunService(
       tracker,
       new InMemoryRunStore(() => NOW),
@@ -204,13 +205,13 @@ describe("AI-1557: checks a build couldn't run", () => {
   it("GivenMoreKindsThanTheCap_WhenTheyReport_ThenOpenTicketsStayAtTheCap", async () => {
     ciRuns("go test ./...");
     const unrunChecks = Array.from({ length: UNRUN_TICKETS_OPEN_MAX + 2 }, (_, i) => ({
-      command: `make check${i}`,
+      command: `make check-${i}`,
       kind: "command",
       reason: "",
     }));
     const { comment } = await build("Board", { unrunChecks }, 1);
     expect(await filed()).toHaveLength(UNRUN_TICKETS_OPEN_MAX);
-    expect(comment).toContain(`make check${UNRUN_TICKETS_OPEN_MAX + 1}`);
+    expect(comment).toContain(`make check-${UNRUN_TICKETS_OPEN_MAX + 1}`);
   });
 
   it("GivenTheRankWriteFailed_WhenTheCheckRepeats_ThenTheTicketReachesUpNext", async () => {
@@ -267,7 +268,7 @@ describe("AI-1557: checks a build couldn't run", () => {
   it("GivenAWeekOfFiledAndClosedTickets_WhenANewCheckRepeats_ThenNoMoreAreFiled", async () => {
     ciRuns("go test ./...");
     for (let i = 0; i < UNRUN_TICKETS_WEEK_MAX; i++) {
-      await build(`B${i}`, { unrunChecks: [{ ...staticcheck, command: `make check${i}` }] }, i);
+      await build(`B${i}`, { unrunChecks: [{ ...staticcheck, command: `make check-${i}` }] }, i);
     }
     for (const t of await filed()) {
       await tracker.updateTicket(
@@ -293,7 +294,7 @@ describe("AI-1557: checks a build couldn't run", () => {
       { fields: { size: "S", sizeReason: "one job" } },
       "andy",
     );
-    const other = { ...staticcheck, command: "make check0" };
+    const other = { ...staticcheck, command: "make check-0" };
     const { comment } = await build("", { unrunChecks: [other] }, 2, made);
     expect(await filed()).toHaveLength(1);
     expect(comment).toContain("Not filed");
@@ -302,7 +303,7 @@ describe("AI-1557: checks a build couldn't run", () => {
   it("GivenManyChecks_WhenTheyReport_ThenTheTicketListIsNotReadOncePerCheck", async () => {
     ciRuns("go test ./...");
     const unrunChecks = Array.from({ length: 8 }, (_, i) => ({
-      command: `make check${i}`,
+      command: `make check-${i}`,
       kind: "command",
       reason: "",
     }));
@@ -310,5 +311,28 @@ describe("AI-1557: checks a build couldn't run", () => {
     await build("Board", { unrunChecks }, 1);
     // One for the report, and two for each ticket filed (the race check and the rank).
     expect(list.mock.calls.length).toBeLessThanOrEqual(2 + 2 * UNRUN_TICKETS_OPEN_MAX);
+  });
+
+  it("GivenDeployAndReleaseOnTheDefaultBranch_WhenABuildReportsThemUnrun_ThenNoneReachesUpNext", async () => {
+    ciRuns("go test ./...");
+    const unrunChecks = ["make deploy", "pnpm release", "pnpm run release"].map((command) => ({
+      command,
+      kind: "command",
+      reason: "",
+    }));
+    const { source, comment } = await build("Board", { unrunChecks }, 1);
+    const others = (await tracker.listTickets(projectId)).filter((t) => t.id !== source.id);
+    expect(others).toEqual([]);
+    expect(comment).toContain("- make deploy:");
+    expect(comment).toContain("- pnpm release:");
+    expect(comment).toContain("nothing was filed");
+  });
+
+  it("GivenOneOfTheProjectsOwnCheckCommands_WhenNoCiJobRunsIt_ThenItsTicketIsFiled", async () => {
+    ciRuns("go test ./...");
+    await tracker.updateProject(projectId, { checkCommands: ["node scripts/verify.mjs"] });
+    const own = { command: "node scripts/verify.mjs", kind: "command", reason: "" };
+    await build("Board", { unrunChecks: [own] }, 1);
+    expect((await filed()).map((t) => t.title)).toEqual(["CI never runs: node scripts/verify.mjs"]);
   });
 });

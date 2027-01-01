@@ -42,10 +42,10 @@ describe("AI-1557: what CI runs on a pull request", () => {
     on: { pull_request: null },
     jobs: { check: { steps: list } },
   });
+  const answers = (command: string, kind: "command" | "browser" | "emulator", own: string[] = []) =>
+    ciAnswers(host, reader, { repo: REPO, ref: "b" }, [{ command, kind, reason: "" }], own);
   const ask = async (command: string, kind: "command" | "browser" | "emulator" = "command") =>
-    (await ciAnswers(host, reader, { repo: REPO, ref: "b" }, [{ command, kind, reason: "" }])).map(
-      (a) => a.answer,
-    );
+    (await answers(command, kind)).map((a) => a.answer);
 
   beforeEach(() => {
     host = new InMemoryCodeHost([
@@ -298,14 +298,14 @@ describe("AI-1557: what CI runs on a pull request", () => {
   it("GivenATargetWhoseRecipeIsAPipe_WhenCiRunsOneStage_ThenTheAnswerIsUnknown", async () => {
     host.files.set(
       "Makefile",
-      "shell:\n\tfind . | sort | xargs shellcheck\ntest:\n\tgo test ./... | gotestfmt\nvet:\n\tgo vet ./... | tee out\n",
+      "lint:\n\tfind . | sort | xargs shellcheck\ntest:\n\tgo test ./... | gotestfmt\nvet:\n\tgo vet ./... | tee out\n",
     );
     workflow("ci.yml", steps({ run: "shellcheck a.sh\ngo test ./..." }));
-    expect(await ask("make shell")).toEqual(["unknown"]);
+    expect(await ask("make lint")).toEqual(["unknown"]);
     expect(await ask("make test")).toEqual(["unknown"]);
     expect(await ask("make vet")).toEqual(["never"]);
     workflow("ci.yml", steps({ run: "go vet ./..." }));
-    expect(await ask("make shell")).toEqual(["never"]);
+    expect(await ask("make lint")).toEqual(["never"]);
     expect(await ask("make vet")).toEqual(["runs"]);
   });
 
@@ -373,5 +373,106 @@ describe("AI-1557: what CI runs on a pull request", () => {
       throw new Error("rate limit");
     };
     expect(await ask("make lint")).toEqual(["unknown"]);
+  });
+
+  const named = [
+    "check",
+    "check-fonts",
+    "e2e",
+    "fmt_check",
+    "lint-changed",
+    "staticcheck",
+    "test.unit",
+    "test-relationships",
+    "test-applicationForm",
+    "typecheck",
+    "vet",
+  ];
+  const acting = [
+    "deploy",
+    "release",
+    "publish",
+    "testflight",
+    "checkout",
+    "deploy-check",
+    "test-and-deploy",
+    "check:release",
+    "test+deploy",
+    "lint_then_push",
+    "test:deployStaging",
+    "test-deployStaging",
+    "e2e:publishes",
+    "e2e_publishes",
+    "test-redeploy",
+    "check-releasing",
+    "check-rollBack",
+    "lint-roll-back",
+    "check-applies",
+    "test-andShipIt",
+    "build",
+  ];
+
+  it.each([...named.map((n) => [n, "never"]), ...acting.map((n) => [n, "unknown"])])(
+    "GivenATargetAndScriptOnTheDefaultBranch_WhenNoJobRunsIt_ThenOnlyACheckNameCanFile: %s",
+    async (name, answer) => {
+      workflow("ci.yml", steps({ run: "go build ./..." }));
+      host.files.set("Makefile", `${name}:\n`);
+      host.files.set("package.json", JSON.stringify({ scripts: { [name]: "x" } }));
+      expect(await ask(`make ${name}`)).toEqual([answer]);
+      expect(await ask(`pnpm run ${name}`)).toEqual([answer]);
+    },
+  );
+
+  it("GivenAColonNamedScript_WhenNoJobRunsIt_ThenItsFirstWordDecides", async () => {
+    workflow("ci.yml", steps({ run: "go build ./..." }));
+    const scripts = { "test:firestore": "x", "test:deploy": "x", "db:check": "x" };
+    host.files.set("package.json", JSON.stringify({ scripts }));
+    expect(await ask("pnpm test:firestore")).toEqual(["never"]);
+    expect(await ask("pnpm test:deploy")).toEqual(["unknown"]);
+    expect(await ask("pnpm db:check")).toEqual(["unknown"]);
+  });
+
+  it.each([
+    ["make verify", "make verify"],
+    ["pnpm run --if-present verify", "pnpm verify"],
+    ["pnpm --filter web verify", "pnpm --filter web verify"],
+    ["node scripts/verify.mjs", "node scripts/verify.mjs"],
+  ])("GivenTheProjectsOwnCheckCommand_WhenNoJobRunsIt_ThenItCanName: %s", async (own, command) => {
+    workflow("ci.yml", steps({ run: "go build ./..." }));
+    expect((await answers(command, "command", [own])).map((a) => a.answer)).toEqual(["never"]);
+    expect(await ask(command)).toEqual(["unknown"]);
+  });
+
+  it.each([
+    ["node ./scripts/verify.mjs", "node scripts/verify.mjs", "node ./scripts/deploy.mjs"],
+    ["python3 -I scripts/check.py", "python3 -I scripts/check.py", "python3 -I scripts/ship.py"],
+    ["bash -eo pipefail ./ci/e2e_test.sh", "bash -eo pipefail ci/e2e_test.sh", "bash ./ci/x.sh"],
+    [
+      "node --import tsx ./ci/check.mts",
+      "node --import tsx ci/check.mts",
+      "node --import tsx x.mts",
+    ],
+    ["uv run python scripts/check.py", "uv run python scripts/check.py", "uv run python x.py"],
+    ["pnpm tsx scripts/verify.ts", "pnpm tsx scripts/verify.ts", "pnpm tsx scripts/deploy.ts"],
+    ["uv run scripts/check.py", "uv run scripts/check.py", "uv run scripts/deploy.py"],
+    ["npx tsx ./ci/verify.ts", "npx tsx ci/verify.ts", "npx tsx ci/deploy.ts"],
+    ["go run ./tools/verify", "go run tools/verify", "go run ./cmd/verify"],
+    ["deno task verify", "deno task verify", "deno task deploy"],
+  ])(
+    "GivenAnOwnCommandThatRunsAScript_WhenNoJobRunsIt_ThenOnlyThatScriptCanName: %s",
+    async (own, name, other) => {
+      workflow("ci.yml", steps({ run: "go build ./..." }));
+      expect(await answers(own, "command", [own])).toEqual([{ name, answer: "never" }]);
+      expect((await answers(other, "command", [own])).map((a) => a.answer)).toEqual(["unknown"]);
+    },
+  );
+
+  it("GivenCiRunsAScript_WhenAnotherUnderTheSameInterpreterIsAsked_ThenOnlyTheSameOneRuns", async () => {
+    workflow("ci.yml", steps({ run: "node ./scripts/a.mjs\npython3 -m pytest\nnode --test" }));
+    expect(await ask("node scripts/a.mjs")).toEqual(["runs"]);
+    expect(await ask("node ./scripts/b.mjs")).not.toEqual(["runs"]);
+    // After `-m` or `--test` a path picks what is checked, not what runs.
+    expect(await ask("python3 -m pytest tests/unit")).toEqual(["runs"]);
+    expect(await ask("node --test ./test/a.test.mjs")).toEqual(["runs"]);
   });
 });
