@@ -69,7 +69,8 @@ export function ReleaseActions({
   if (deployKind === "own-workflow") {
     return (
       <p className="text-sm text-muted-foreground">
-        This project deploys with its own workflow, so it has no promote or rollback here.
+        This project deploys with its own workflow. The platform doesn't know which image each
+        deploy shipped, so it can't promote or roll back.
       </p>
     );
   }

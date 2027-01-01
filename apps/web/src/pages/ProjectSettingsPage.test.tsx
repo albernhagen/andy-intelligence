@@ -288,6 +288,100 @@ describe("project settings page", () => {
     expect((await h.tracker.getProject("ops"))?.deployKind).toBe("none");
   });
 
+  describe("own workflow (AI-1517)", () => {
+    const REPO = "albernhagen/andy-intelligence";
+    const FILE = ".github/workflows/deploy-prod.yml";
+    const SHIPS =
+      "name: Deploy\non:\n  push:\n    branches: [main]\njobs:\n  ship:\n    steps:\n      - run: ./ship.sh\n";
+    const openDefaults = async (workflow: string | null) => {
+      const h = renderApp("/p/ai/settings", { githubConnected: true });
+      if (workflow !== null) h.codeHost.files.set(FILE, workflow);
+      await h.tracker.createProject({ name: "Andy Intelligence", key: "AI", repos: [REPO] });
+      await h.queryClient.invalidateQueries();
+      const defaults = await open(h, "Defaults");
+      await h.user.click(defaults.getByRole("radio", { name: /^Own workflow/ }));
+      return {
+        h,
+        defaults,
+        file: defaults.getByLabelText<HTMLInputElement>("Deploy workflow file"),
+      };
+    };
+    const saveButton = (d: Awaited<ReturnType<typeof open>>) =>
+      d.getByRole<HTMLButtonElement>("button", { name: "Save own workflow" });
+
+    it("GivenAWorkflowTheSetupPageFound_WhenOwnWorkflowIsPickedAndSaved_ThenKindFileAndUrlAreStored", async () => {
+      const { h, defaults, file } = await openDefaults(SHIPS);
+      expect(
+        defaults.getByText(/^Turns on release records, a check after each deploy/),
+      ).toBeTruthy();
+      expect(defaults.getByText(/Promote and rollback stay off/)).toBeTruthy();
+      expect(defaults.getByText(/a public https host name with no port/)).toBeTruthy();
+      await waitFor(() => expect(file.value).toBe("deploy-prod.yml"));
+      // Picking it saves nothing yet: it needs the file first.
+      expect((await h.tracker.getProject("ai"))?.deployKind).toBe("none");
+
+      const url = defaults.getByLabelText("Live URL (optional)");
+      await h.user.type(url, "http://medi.example");
+      expect(saveButton(defaults).disabled).toBe(true);
+      await h.user.clear(url);
+      await h.user.type(url, "https://medi.example");
+      await h.user.click(saveButton(defaults));
+
+      await waitFor(async () =>
+        expect(await h.tracker.getProject("ai")).toMatchObject({
+          deployKind: "own-workflow",
+          deployWorkflow: "deploy-prod.yml",
+          deployUrl: "https://medi.example",
+        }),
+      );
+      expect(
+        await defaults.findByText(/^Not in use: this project deploys with its own/),
+      ).toBeTruthy();
+      expect(picked(defaults.getByRole("radiogroup", { name: "Deploy kind" }))).toBe(
+        "Own workflow",
+      );
+
+      // Emptying the live URL turns the health check off again.
+      await h.user.clear(defaults.getByLabelText("Live URL (optional)"));
+      await h.user.click(saveButton(defaults));
+      await waitFor(async () => expect((await h.tracker.getProject("ai"))?.deployUrl).toBeNull());
+    });
+
+    it("GivenOwnWorkflowSavedHere_WhenTheKindChangesElsewhere_ThenThePickerFollows", async () => {
+      const { h, defaults, file } = await openDefaults(SHIPS);
+      await waitFor(() => expect(file.value).toBe("deploy-prod.yml"));
+      await h.user.click(saveButton(defaults));
+      expect(
+        await defaults.findByText(/^Not in use: this project deploys with its own/),
+      ).toBeTruthy();
+
+      // As MCP `set_setting` or a revert does, with this page still open.
+      await h.tracker.updateProject("ai", { deployKind: "none" });
+      await h.queryClient.invalidateQueries();
+
+      const kinds = defaults.getByRole("radiogroup", { name: "Deploy kind" });
+      await waitFor(() => expect(picked(kinds)).toBe("No deploys"));
+      expect(defaults.queryByRole("button", { name: "Save own workflow" })).toBeNull();
+    });
+
+    it("GivenAFileThatIsNotOnTheDefaultBranch_WhenSaved_ThenTheReasonShowsAndNothingIsStored", async () => {
+      const { h, defaults, file } = await openDefaults(null);
+      expect(saveButton(defaults).disabled).toBe(true);
+      await h.user.type(file, "deploy-prod.yml");
+      await h.user.click(saveButton(defaults));
+
+      expect(
+        await defaults.findByText(/has no \.github\/workflows\/deploy-prod\.yml on main/),
+      ).toBeTruthy();
+      expect((await h.tracker.getProject("ai"))?.deployKind).toBe("none");
+
+      // Back to the saved kind: the fields close and nothing is written.
+      await h.user.click(defaults.getByRole("radio", { name: /^No deploys/ }));
+      expect(defaults.queryByLabelText("Deploy workflow file")).toBeNull();
+      await waitFor(() => expect(defaults.queryByText(/^albernhagen.* has no/)).toBeNull());
+    });
+  });
+
   it("GivenAnAlertIdentity_WhenAndySavesOneTurnsItOffAndGoesBack_ThenEachIsStoredAndShown", async () => {
     const h = await withProjects("/p/ai/settings");
     const defaults = await open(h, "Defaults");
@@ -367,7 +461,7 @@ describe("project settings page", () => {
     check(defaults);
     expect(defaults.map((x) => x.names)).toEqual([
       ["Agent", "Me", "Ask each ticket"],
-      ["No deploys", "Cloud Run"],
+      ["No deploys", "Cloud Run", "Own workflow"],
       ["Prod only", "Dev and prod"],
     ]);
   });

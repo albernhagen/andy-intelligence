@@ -29,6 +29,7 @@ import { DefaultWorkerSelect } from "@/components/WorkerControls";
 import { CheckCommandsControl } from "@/components/CheckCommandsControl";
 import { E2eCommandControl } from "@/components/E2eCommandControl";
 import { AlertIdentityControl } from "@/components/AlertIdentityControl";
+import { DeployKindControl } from "@/components/DeployKindControl";
 import {
   PickerRow,
   SaveError,
@@ -46,7 +47,6 @@ import { showsError } from "@/lib/live";
 import { dateOnly } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import {
-  DEPLOY_KIND_OPTIONS,
   ENVIRONMENT_OPTIONS,
   MERGE_MODE_OPTIONS,
   PROJECT_PRIORITY_OPTIONS,
@@ -247,7 +247,7 @@ function Section({ id, project }: { id: SectionId; project: Project }) {
             <LayerOrderHint />
           </div>
           <DefaultWorkerSelect project={project} />
-          <DeployKindPicker project={project} />
+          <DeployKindControl key={project.id} project={project} />
           <EnvironmentsPicker project={project} />
           <AlertIdentityControl key={`alert:${project.alertIdentity}`} project={project} />
           <CheckCommandsControl key={project.checkCommands.join("\n")} project={project} />
@@ -572,24 +572,6 @@ function MilestonesInOrderSwitch({ project }: { project: Project }) {
   );
 }
 
-/** How the project ships (ADR-0114, AI-387: M6.21): Verifying, verify runs and releases read it. */
-function DeployKindPicker({ project }: { project: Project }) {
-  const update = useUpdateProject(project.id);
-  // Own workflow can't be picked yet (AI-1515), so it has no card: a project on it shows none picked.
-  const { "own-workflow": _notYet, ...choices } = DEPLOY_KIND_OPTIONS;
-  return (
-    <PickerRow
-      label={SETTING_LABELS.deployKind}
-      description="How this project ships. Cloud Run turns on the Post-deploy check step and promote or rollback."
-      value={project.deployKind === "own-workflow" ? undefined : project.deployKind}
-      options={choices}
-      disabled={update.isPending}
-      onValueChange={(deployKind) => update.mutate({ deployKind })}
-      state={update}
-    />
-  );
-}
-
 /**
  * Where the project's releases go (ADR-0050, AI-160: M6.2); read only when the deploy kind is
  * Cloud Run (ADR-0114), so with no deploys it says it is not in use. Still editable either way.
@@ -600,8 +582,8 @@ function EnvironmentsPicker({ project }: { project: Project }) {
     <PickerRow
       label={SETTING_LABELS.environments}
       description={
-        project.deployKind === "none"
-          ? "Not in use: this project does not deploy. Set Deploy kind to Cloud Run to use it."
+        project.deployKind !== "cloud-run"
+          ? `Not in use: this project ${project.deployKind === "none" ? "does not deploy" : "deploys with its own workflow"}. Set Deploy kind to Cloud Run to use it.`
           : "Where releases go. Merges deploy to the first environment, where they are verified."
       }
       value={project.environments}

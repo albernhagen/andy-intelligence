@@ -1,5 +1,8 @@
 import {
   DEFAULT_CHECK_COMMANDS,
+  InMemoryCodeEventLog,
+  InMemoryCodeHost,
+  InMemoryCodeHostConnectionStore,
   InMemoryConfigChangeStore,
   InMemoryOAuthGrantStore,
   InMemoryRunStore,
@@ -25,8 +28,35 @@ const verifier: TokenVerifier = {
   },
 };
 
-/** The app with MCP on, a connected client, and two projects (AI and OPS). */
-async function setup() {
+/**
+ * The app with MCP on, a connected client, and two projects (AI and OPS). With `repo`, GitHub is
+ * connected (`host`) and AI has that repo.
+ */
+async function setup(repo?: string) {
+  const host = new InMemoryCodeHost(
+    repo
+      ? [
+          {
+            fullName: repo,
+            defaultBranch: "main",
+            private: false,
+            url: `https://github.com/${repo}`,
+          },
+        ]
+      : [],
+  );
+  const connections = new InMemoryCodeHostConnectionStore();
+  if (repo) {
+    await connections.save({
+      appId: "42",
+      slug: "andy-intelligence",
+      clientId: "Iv23x",
+      owner: "albernhagen",
+      privateKey: "PEM",
+      webhookSecret: "whs",
+      connectedAt: "2026-11-03T00:00:00.000Z",
+    });
+  }
   const tracker = new InMemoryWorkTracker();
   const grants = new InMemoryOAuthGrantStore();
   const configChanges = new InMemoryConfigChangeStore();
@@ -40,6 +70,13 @@ async function setup() {
     runs: new InMemoryRunStore(),
     configChanges,
     mcp: { publicUrl: PUBLIC_URL, grants, clients: new ClientMetadataResolver() },
+    github: {
+      publicUrl: PUBLIC_URL,
+      connections,
+      events: new InMemoryCodeEventLog(),
+      codeHostFor: () => host,
+      exchangeCode: () => Promise.reject(new Error("not used")),
+    },
   });
   const token = newToken();
   await grants.put(hashToken(token), {
@@ -73,9 +110,13 @@ async function setup() {
       body: JSON.stringify(body),
       headers: { authorization: "Bearer andy", "content-type": "application/json" },
     });
-  await tracker.createProject({ name: "Andy Intelligence", key: "AI" });
+  await tracker.createProject({
+    name: "Andy Intelligence",
+    key: "AI",
+    ...(repo ? { repos: [repo] } : {}),
+  });
   await tracker.createProject({ name: "Ops", key: "OPS" });
-  return { tracker, call, rest, configChanges };
+  return { tracker, call, rest, configChanges, host };
 }
 
 describe("get_project_settings", () => {
@@ -142,6 +183,8 @@ describe("get_project_settings", () => {
       emailNotifications: false,
       environments: "dev-and-prod",
       deployKind: "cloud-run",
+      deployWorkflow: null,
+      deployUrl: null,
       alertIdentity: null,
       alertIdentityInUse: null,
       checkCommands: [],
@@ -863,5 +906,76 @@ describe("set_setting e2eCommand (AI-856)", () => {
       value: "x; id",
     });
     expect(bad.isError).toBe(true);
+  });
+});
+
+describe("set_setting own workflow (AI-1517)", () => {
+  const REPO = "albernhagen/medi";
+  const FILE = ".github/workflows/deploy-prod.yml";
+  const ON_PUSH = "on:\n  push:\n    branches: [main]\njobs: {}\n";
+  const set = (ctx: Awaited<ReturnType<typeof setup>>, setting: string, value: unknown) =>
+    ctx.call("set_setting", { project: "AI", setting, value });
+
+  it("GivenAWorkflowThatRunsOnPush_WhenFileUrlAndKindAreSet_ThenReadBackLoggedAndRevertable", async () => {
+    const ctx = await setup(REPO);
+    ctx.host.files.set(FILE, ON_PUSH);
+
+    expect((await set(ctx, "deployWorkflow", "deploy-prod.yml")).data).toEqual({
+      project: "AI",
+      deployWorkflow: "deploy-prod.yml",
+    });
+    expect((await set(ctx, "deployUrl", "https://medi.example.com")).isError).toBe(false);
+    expect((await set(ctx, "deployKind", "own-workflow")).isError).toBe(false);
+
+    expect((await ctx.call("get_project_settings", { project: "AI" })).data).toMatchObject({
+      deployKind: "own-workflow",
+      deployWorkflow: "deploy-prod.yml",
+      deployUrl: "https://medi.example.com",
+    });
+    const { changes } = (await ctx.call("list_settings_changes", { project: "AI" })).data;
+    expect(changes.map((c: { diff: object }) => c.diff)).toEqual(
+      expect.arrayContaining([
+        { deployKind: { from: "none", to: "own-workflow" } },
+        { deployUrl: { from: null, to: "https://medi.example.com" } },
+        { deployWorkflow: { from: null, to: "deploy-prod.yml" } },
+      ]),
+    );
+    // Newest first would depend on the clock: the kind goes back first, then the other two.
+    for (const field of ["deployKind", "deployUrl", "deployWorkflow"]) {
+      const change = changes.find((c: { diff: object }) => field in c.diff);
+      const reverted = await ctx.call("revert_settings_change", { project: "AI", id: change.id });
+      expect(reverted.isError, reverted.text).toBe(false);
+    }
+    expect(await ctx.tracker.getProject("ai")).toMatchObject({
+      deployKind: "none",
+      deployWorkflow: null,
+      deployUrl: null,
+    });
+  });
+
+  it("GivenAMissingFileOrOneNotRunOnPush_WhenSet_ThenRefusedWithTheReasonAsInTheWebApp", async () => {
+    const ctx = await setup(REPO);
+    const refused = async (reason: string) => {
+      const res = await set(ctx, "deployWorkflow", "deploy-prod.yml");
+      expect(res).toMatchObject({ isError: true, text: expect.stringContaining(reason) });
+      const web = await ctx.rest("/api/projects/ai", {
+        deployKind: "own-workflow",
+        deployWorkflow: "deploy-prod.yml",
+      });
+      expect(web.status).toBe(422);
+      expect(((await web.json()) as { error: string }).error).toContain(reason);
+    };
+
+    await refused("has no .github/workflows/deploy-prod.yml on main");
+    ctx.host.files.set(FILE, "on: workflow_dispatch\njobs: {}\n");
+    await refused("doesn't run on push to main");
+
+    expect((await set(ctx, "deployKind", "own-workflow")).text).toContain(
+      "needs the workflow file",
+    );
+    expect(await ctx.tracker.getProject("ai")).toMatchObject({
+      deployKind: "none",
+      deployWorkflow: null,
+    });
   });
 });

@@ -3,7 +3,7 @@ import type {
   AlertIdentitySetting,
   AutoMerge,
   MergeMode,
-  DeployKindChoice,
+  DeployKind,
   EnvironmentPolicy,
   ProjectAutonomy,
   ProjectPriority,
@@ -53,7 +53,10 @@ export function useUpdateProject(projectId: string) {
       defaultWorker?: DefaultWorker;
       emailNotifications?: boolean;
       environments?: EnvironmentPolicy;
-      deployKind?: DeployKindChoice;
+      deployKind?: DeployKind;
+      /** AI-1517: an own workflow's file and live URL. */
+      deployWorkflow?: string;
+      deployUrl?: string | null;
       checkCommands?: string[];
       e2eCommand?: string;
       /** AI-1375: an email, "off" (kept off), or null for the prod GCP project's default. */

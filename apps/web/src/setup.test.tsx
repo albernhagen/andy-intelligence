@@ -377,6 +377,22 @@ describe("setup path", () => {
     expect(screen.getByText("1 of 2 milestones on the roadmap are approved.")).toBeTruthy();
   });
 
+  it("GivenAProjectThatDeploysWithDeployKindNone_WhenItsNoticeShows_ThenItLinksToTheSetting", async () => {
+    // AI-1517: the fix is the Own workflow setting, so its page is the card's main button.
+    const h = renderApp("/p/trl/setup", { githubConnected: true });
+    await h.tracker.createProject({ name: "Trail log", key: "TRL", repos: [REPO] });
+    await onboard(h);
+    h.codeHost.files.set(
+      ".github/workflows/deploy-prod.yml",
+      "on: push\njobs:\n  ship:\n    steps:\n      - run: ./ship.sh\n",
+    );
+    await h.queryClient.invalidateQueries();
+    const card = await screen.findByRole("region", { name: "Deploy environments" });
+    expect(within(card).getByText(/Set the deploy kind to Own workflow/)).toBeTruthy();
+    const setting = within(card).getByRole("link", { name: "Open the setting" });
+    expect(setting.getAttribute("href")).toBe("/p/trl/settings#defaults");
+  });
+
   it("GivenAHandStepTheAppCantRead_WhenAndyMarksItDone_ThenItShowsMarkedByHandAndTheNextStepOpens", async () => {
     const h = await project("/p/trl/setup");
     await h.tracker.updateProject("trl", { setupMarks: {} });

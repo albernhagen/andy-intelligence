@@ -100,6 +100,8 @@ export type OnboardingRepoFacts =
       terraform: SettingFact<TerraformEnvironmentFact[]>;
       /** Names of the repo's own workflows that deploy on push to its default branch (AI-1505). */
       deployWorkflows: SettingFact<string[]>;
+      /** Those of them a push starts itself, which Own workflow takes (AI-1517). */
+      ownWorkflows: string[];
       /**
        * The App's open platform files PR (AI-524), read only while platform files are missing (null:
        * not read): the step links it, so there is nothing to run, only a PR to merge (AI-563).
@@ -152,6 +154,8 @@ export interface OnboardingFacts {
   autoRefine: boolean;
   /** The project's deploy kind (ADR-0114). `none`: nothing to apply, unless a workflow deploys. */
   deployKind: DeployKind;
+  /** The file an `own-workflow` project names (AI-1517). */
+  deployWorkflow: string | null;
   /** The project has a succeeded deployment: its environments are applied already. */
   deployed: boolean;
   marks: OnboardingMarks;
@@ -512,8 +516,10 @@ function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
     },
     deploy_env: deployEnvStep({
       deployKind: f.deployKind,
+      deployWorkflow: f.deployWorkflow,
       deployed: f.deployed,
       workflows: r?.deployWorkflows,
+      ownWorkflows: r?.ownWorkflows,
       why,
       branch: r?.defaultBranch ?? "main",
       marked: f.marks.deploy_env !== undefined,
@@ -524,7 +530,7 @@ function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
       fact: r?.terraform,
       why,
       filesMerged: r !== null && missing.length === 0,
-      deployDone: f.deployKind === "none" || f.deployed || f.marks.deploy_env !== undefined,
+      deployDone: f.deployKind !== "cloud-run" || f.deployed || f.marks.deploy_env !== undefined,
       link: link("Open environments", gh("/settings/environments")),
     }),
     reusable_workflows: {
@@ -628,6 +634,7 @@ export function onboarding(f: OnboardingFacts): Onboarding {
     limits: repoLimits(f.repo, f.repoCount),
     steps,
     refine: f.refine,
+    deployWorkflowFound: f.repo.kind === "read" ? (f.repo.ownWorkflows[0] ?? null) : null,
     complete: steps.every((s) => s.status === "done"),
     readAt: f.readAt,
   };

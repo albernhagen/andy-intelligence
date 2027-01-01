@@ -385,6 +385,14 @@ test("project settings defaults", async ({ page }) => {
   await expect(page).toShowScreen("project-settings-defaults.png", { fullPage: true });
 });
 
+/** AI-1517: Own workflow picked: its two fields, what turns on and what stays off. */
+test("project settings own workflow", async ({ page }) => {
+  await open(page, "/p/ai/settings#defaults", "AI: Andy Intelligence settings");
+  await page.getByRole("radio", { name: /^Own workflow/ }).click();
+  await expect(page.getByLabel("Deploy workflow file")).toBeVisible();
+  await expect(page).toShowScreen("project-settings-own-workflow.png", { fullPage: true });
+});
+
 /** AI-393: Settings → Logo with AI's uploaded mark, Replace and Remove. */
 test("project settings logo", async ({ page }) => {
   await open(page, "/p/ai/settings#logo", "AI: Andy Intelligence settings");

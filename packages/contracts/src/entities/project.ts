@@ -44,10 +44,6 @@ export type EnvironmentPolicy = z.infer<typeof EnvironmentPolicy>;
 export const DeployKind = z.enum(["none", "cloud-run", "own-workflow"]);
 export type DeployKind = z.infer<typeof DeployKind>;
 
-/** The kinds a caller may pick: `own-workflow` can't be picked yet (AI-1515 only records it). */
-export const DeployKindChoice = DeployKind.exclude(["own-workflow"]);
-export type DeployKindChoice = z.infer<typeof DeployKindChoice>;
-
 export const Project = z.object({
   id: Id,
   name: z.string().min(1),

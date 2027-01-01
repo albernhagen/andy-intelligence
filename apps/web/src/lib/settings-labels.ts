@@ -35,6 +35,8 @@ export const SETTING_LABELS: Record<keyof ProjectSettings, string> = {
   dailyQuestionCap: "Questions per day",
   defaultWorker: "Default worker",
   deployKind: "Deploy kind",
+  deployUrl: "Live URL",
+  deployWorkflow: "Deploy workflow file",
   dispatchPriority: "Project priority",
   e2eCommand: "E2E command",
   emailNotifications: "Email notifications",
@@ -118,7 +120,7 @@ export const DEPLOY_KIND_OPTIONS: Record<DeployKind, SettingOption> = {
   "own-workflow": {
     label: "Own workflow",
     description:
-      "A workflow of the project's own deploys it. Each run is recorded as a prod release; no promote or rollback.",
+      "A workflow of the project's own deploys it, and the platform follows its deploys.",
   },
 };
 

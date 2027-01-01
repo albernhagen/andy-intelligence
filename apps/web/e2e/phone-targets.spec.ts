@@ -24,6 +24,14 @@ for (const section of ["setup", "automation", "limits", "defaults", "changes"]) 
   });
 }
 
+test("phone targets: project settings, own workflow", async ({ page }) => {
+  await page.goto("/p/ai/settings#defaults");
+  await page.getByRole("radio", { name: /^Own workflow/ }).click();
+  await expect(page.getByLabel("Live URL (optional)")).toBeVisible();
+  await expectTouchTargets(page.locator("main"));
+  await expectPageFits(page);
+});
+
 test("phone targets: Models", async ({ page }) => {
   await page.goto("/settings/models");
   await expect(page.getByRole("region", { name: "Providers" })).toBeVisible();

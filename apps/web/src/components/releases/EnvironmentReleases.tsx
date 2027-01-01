@@ -62,14 +62,14 @@ export function EnvironmentReleases({
   environment,
   repo,
   rollback,
-  canRollback = true,
+  ownWorkflow,
 }: {
   projectId: string;
   environment: "prod" | "dev";
   repo: string | null;
   rollback: RollbackWrite;
-  /** False: the project deploys with its own workflow, so no release offers a rollback (ADR-0763). */
-  canRollback?: boolean;
+  /** The project deploys with its own workflow, so no release offers a rollback (ADR-0763). */
+  ownWorkflow: boolean;
 }) {
   const releases = useReleases(projectId, environment);
   const [ask, setAsk] = useState<RollbackAsk | null>(null);
@@ -80,7 +80,7 @@ export function EnvironmentReleases({
   /** The confirm step for rolling back to `item`, or undefined when it can't be the target. */
   const offer = (item: ReleaseListItem) => {
     const d = item.deployment;
-    if (!canRollback || d.id === live || d.status !== "succeeded" || !d.revision) return;
+    if (ownWorkflow || d.id === live || d.status !== "succeeded" || !d.revision) return;
     const target = rollbackTarget(deployments, environment, d.revision);
     if (typeof target === "string") return;
     const shipped = item.tickets.map((t) => t.key).join(", ");
@@ -105,8 +105,12 @@ export function EnvironmentReleases({
       ) : items.length === 0 ? (
         <EmptyState
           title={`No deployments to ${environment} yet.`}
-          description="A deployment shows here once the project's deploy workflow reports one."
-          action={<RunbookLink />}
+          description={
+            ownWorkflow
+              ? "A deployment shows here once a run of the project's own workflow ends."
+              : "A deployment shows here once the project's deploy workflow reports one."
+          }
+          action={ownWorkflow ? undefined : <RunbookLink />}
         />
       ) : (
         <ul className="space-y-2">

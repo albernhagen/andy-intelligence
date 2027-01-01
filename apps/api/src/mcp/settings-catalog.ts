@@ -12,7 +12,9 @@ import {
   E2eCommand,
   e2eCommandWarning,
   DEFAULT_CHECK_COMMANDS,
-  DeployKindChoice,
+  DeployKind,
+  DeployWorkflowFile,
+  DeploymentUrl,
   EnvironmentPolicy,
   LIVE_WEEKLY_REVIEW_TYPES,
   MergeModeChoice,
@@ -296,8 +298,20 @@ export const SETTINGS = {
   ),
   deployKind: field(
     "deployKind",
-    DeployKindChoice.describe("none or cloud-run."),
-    "How the project ships; cloud-run turns on Post-deploy check, promote and rollback.",
+    DeployKind.describe("none, cloud-run or own-workflow."),
+    "How the project ships; cloud-run turns on Post-deploy check, promote and rollback. own-workflow: the project's own workflow deploys it, and the platform records each deploy, checks it and opens a fix ticket when one fails; no promote or rollback. Set deployWorkflow before picking it.",
+  ),
+  deployWorkflow: field(
+    "deployWorkflow",
+    DeployWorkflowFile.nullable().describe(
+      "A file name in .github/workflows, e.g. deploy-prod.yml; null: none.",
+    ),
+    "The workflow an own-workflow project deploys with. Refused unless the file is on the repo's default branch and runs on push to it; null is refused while deployKind is own-workflow.",
+  ),
+  deployUrl: field(
+    "deployUrl",
+    DeploymentUrl.nullable().describe("An https address with no credentials; null: none."),
+    "An own-workflow project's live URL, checked after each deploy if it is a public https host name with no port; with null there is no health check.",
   ),
   alertIdentity: field(
     "alertIdentity",
