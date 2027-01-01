@@ -22,7 +22,7 @@ The App retries a project's update once when its PR couldn't open for one of two
 - **GitHub's API limit for the App:** a minute after the limit resets.
 - **A red default branch:** an hour after it was seen. No update PR opens while the repo's merge queue holds for it with a PR waiting and the hold is under 24 hours old. A hold with an empty queue, or an older one, is stale and doesn't stop the update.
 
-Any other cause is never retried, and a failed retry isn't retried again. Neither opens a Needs-you ticket. MCP `baseline_status` gives a repo's failure as `updateFailure` (`cause`, `error`, `retryAt`, `retried`); the settings page doesn't show it. The cause is kept per API instance, so a restart drops it.
+Any other cause is never retried, and a failed retry isn't retried again. Neither opens a Needs-you ticket. The repo's card shows the reason in its **Files** part (AI-1561): that the automatic update PR couldn't open, the cause (GitHub's API limit, a red default branch or another error), the recorded error text, and when the App tries again, that the retry failed too, or that there is no retry. Once the retry time has passed with the failure still recorded (say the project was paused then), the card says when the retry was due and promises none. **Open update PR** stays on the card; opening the PR there replaces the reason with the PR's link. MCP `baseline_status` gives the same as `updateFailure` (`cause`, `error`, `retryAt`, `retried`). The failure is kept per API instance, so an API restart clears it from the card and MCP.
 
 ## Platform manual updates (AI-522, ADR-0204; catch-ups in code)
 

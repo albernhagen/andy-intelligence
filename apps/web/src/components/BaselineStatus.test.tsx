@@ -1,9 +1,15 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import type { ProjectBaselineStatus, UpdateFailure } from "@andy/contracts";
 import { systemReasonOf } from "@andy/domain";
+import { ApiContext, createApi } from "@/lib/api";
+import { dateTime } from "@/lib/format";
+import { makeQueryClient } from "@/lib/query-client";
 import { renderApp } from "@/test/harness";
+import { BaselineStatus } from "./BaselineStatus";
 
 /** AI-496: project settings → Platform files: version, drift and Open update PR. */
 
@@ -269,5 +275,155 @@ describe("baseline settings", () => {
       { name: `${TARGET} Apply settings result` },
       { timeout: 5000 },
     );
+  });
+});
+
+/**
+ * AI-1561: a repo card shows why its automatic update PR couldn't open. The API keeps the failure
+ * in memory after a webhook run, so these serve the status itself.
+ */
+describe("a failed automatic update on the repo card", () => {
+  const FAILED: UpdateFailure = {
+    cause: "rate_limit",
+    error: "API rate limit exceeded",
+    // Still to come, whenever the test runs.
+    retryAt: "2999-12-04T00:31:00.000Z",
+    retried: false,
+  };
+  const PR = { number: 7, url: `https://github.com/${TARGET}/pull/7` };
+
+  function status(
+    updateFailure: UpdateFailure | null,
+    openPr: { number: number; url: string; current: boolean } | null = null,
+  ): ProjectBaselineStatus {
+    return {
+      connected: true,
+      cli: "files <repo> --ref <sha>",
+      catchUps: [],
+      catchUpError: null,
+      settingsTicket: null,
+      repos: [
+        {
+          repo: TARGET,
+          state: "read",
+          record: null,
+          latest: "a".repeat(40),
+          upToDate: false,
+          behind: false,
+          drift: [{ path: "lefthook.yml", kind: "missing", note: "not there", fixer: "app" }],
+          deviations: [],
+          missingChecks: [],
+          appFixable: 1,
+          openPr,
+          updateFailure,
+          readAt: "2026-12-04T00:00:00.000Z",
+        },
+      ],
+    };
+  }
+
+  /** Renders the section; `after` is what the API reads once Open update PR was pressed. */
+  function show(before: ProjectBaselineStatus, after = before) {
+    let opened = false;
+    let readsAfter = 0;
+    const api = createApi({
+      baseUrl: "http://localhost",
+      getToken: async () => "t",
+      fetch: async (request) => {
+        const post = request.method === "POST";
+        if (post) opened = true;
+        else if (opened) readsAfter++;
+        const body = post ? { ...PR, files: ["lefthook.yml"] } : opened ? after : before;
+        return new Response(JSON.stringify(body), {
+          status: post ? 201 : 200,
+          headers: { "content-type": "application/json" },
+        });
+      },
+    });
+    render(
+      <QueryClientProvider
+        client={makeQueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <ApiContext.Provider value={api}>
+          <BaselineStatus projectId="web" />
+        </ApiContext.Provider>
+      </QueryClientProvider>,
+    );
+    return { readsAfter: () => readsAfter };
+  }
+
+  const name = `${TARGET} update PR failure`;
+  const note = async () => within(await screen.findByRole("group", { name }));
+
+  it.each([
+    ["rate_limit", "GitHub's API limit for the App"],
+    ["red_main", "the default branch is red"],
+    ["other", "another error"],
+  ] as const)("GivenAFailureCause_%s_WhenShown_ThenTheCardNamesIt", async (cause, text) => {
+    show(status({ ...FAILED, cause, error: "**bold** <b>x</b>" }));
+    const failure = await note();
+    expect(failure.getByText(`The automatic update PR couldn't open: ${text}.`)).toBeTruthy();
+    // GitHub's text stays plain: no markdown, no HTML.
+    const error = failure.getByText("**bold** <b>x</b>");
+    expect(error.children).toHaveLength(0);
+    const files = within(screen.getByRole("region", { name: `${TARGET} files` }));
+    expect(files.getByRole("group", { name })).toBeTruthy();
+    expect(files.getByRole("button", { name: "Open update PR" })).toBeTruthy();
+  });
+
+  it("GivenARetryQueued_WhenShown_ThenTheCardSaysWhenAsALocalTime", async () => {
+    show(status(FAILED));
+    const failure = await note();
+    expect(failure.getByText(`The App tries again ${dateTime(FAILED.retryAt!)}.`)).toBeTruthy();
+    expect(screen.queryByText(new RegExp(FAILED.retryAt!))).toBeNull();
+  });
+
+  it("GivenTheRetryTimeHasPassed_WhenShown_ThenNoRetryIsPromised", async () => {
+    const past = "2020-12-04T00:31:00.000Z";
+    show(status({ ...FAILED, retryAt: past }));
+    const failure = await note();
+    const text = `A retry was due ${dateTime(past)}. This update PR still hasn't opened.`;
+    expect(failure.getByText(text)).toBeTruthy();
+    expect(failure.queryByText(/tries again/)).toBeNull();
+  });
+
+  it.each([
+    [
+      "TheRetryFailed",
+      { retried: true },
+      "The one retry failed too. The App won't retry it again.",
+    ],
+    ["ACauseNeverRetried", { cause: "other" }, "The App doesn't retry this kind of error."],
+    ["NoRetryQueued", {}, "A retry couldn't be queued, so the App won't retry it."],
+  ] as const)("Given%s_WhenShown_ThenTheCardSaysSo", async (_, over, text) => {
+    show(status({ ...FAILED, retryAt: null, ...over }));
+    expect((await note()).getByText(text)).toBeTruthy();
+  });
+
+  it("GivenNoFailure_WhenShown_ThenThereIsNoFailureLine", async () => {
+    show(status(null));
+    expect(await screen.findByRole("button", { name: "Open update PR" })).toBeTruthy();
+    expect(screen.queryByRole("group", { name })).toBeNull();
+    expect(screen.queryByText(/automatic update PR couldn't open/)).toBeNull();
+  });
+
+  it("GivenAFailure_WhenTheUpdatePrOpens_ThenTheFailureGoesAndThePrStaysLinked", async () => {
+    const api = show(status(FAILED), status(null, { ...PR, current: true }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open update PR" }));
+    // After the fresh read, which holds the open PR.
+    const link = await screen.findByRole("link", { name: "Review and merge PR #7" });
+    expect(api.readsAfter()).toBeGreaterThan(0);
+    expect(link.getAttribute("href")).toBe(PR.url);
+    expect(screen.queryByRole("group", { name })).toBeNull();
+  });
+
+  it("GivenTheFreshReadStillHoldsTheFailure_WhenTheUpdatePrOpens_ThenItIsHidden", async () => {
+    // The API couldn't list the open PRs: the PR's own link stays, the failure doesn't come back.
+    const api = show(status(FAILED));
+    fireEvent.click(await screen.findByRole("button", { name: "Open update PR" }));
+    const link = await screen.findByRole("link", { name: /PR #7 opened/ });
+    await waitFor(() => expect(api.readsAfter()).toBeGreaterThan(0));
+    expect(link.getAttribute("href")).toBe(PR.url);
+    expect(screen.queryByRole("group", { name })).toBeNull();
   });
 });
