@@ -135,8 +135,19 @@ jobs:
           [[ "$platform_sha" =~ ^[0-9a-f]{40}$ ]] || platform_sha=""
 
           body="$RUNNER_TEMP/context.json"
-          code=$(curl -sS --retry 2 --max-time 30 -o "$body" -w '%{http_code}' \
-            -H "Authorization: Bearer $oidc" "$CONTROL_PLANE_URL/runs/$RUN_ID/context") || code=000
+          # AI-1585: the control plane learns this workflow run's ID from the dispatch that started
+          # it, so a quick runner can ask before the ID is recorded and gets the "not started for
+          # the caller" 403. Ask again for a minute on that answer alone; any other stops at once.
+          for delay in 2 4 8 16 30 0; do
+            code=$(curl -sS --retry 2 --max-time 30 -o "$body" -w '%{http_code}' \
+              -H "Authorization: Bearer $oidc" "$CONTROL_PLANE_URL/runs/$RUN_ID/context") || code=000
+            if [ "$code" != 403 ] || [ "$delay" = 0 ] \
+              || ! jq -e '.error == "this run was not started for the caller"' "$body" > /dev/null 2>&1; then
+              break
+            fi
+            echo "This workflow run isn't recorded for the task yet; asking again in $delay s."
+            sleep "$delay"
+          done
           if [ "$code" != 200 ]; then
             fail "GET /runs/$RUN_ID/context returned HTTP $code: $(head -c 300 "$body" 2>/dev/null | tr -d '\r\n')"
           fi

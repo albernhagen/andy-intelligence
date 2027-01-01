@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -46,22 +46,42 @@ export function stepScript(name) {
 /** Text as the context job hands it to later jobs (AI-1528): gzip, then base64 on one line. */
 export const gz = (text) => gzipSync(text).toString("base64");
 
-// The OIDC call gets a token whose payload is `{}`; the context call gets $CONTEXT_JSON.
+// The OIDC call gets a token whose payload is `{}`; the context call gets $CONTEXT_JSON, after
+// $REFUSALS answers of HTTP 403 with $REFUSAL_JSON. Each context call adds a line to `calls`.
 const FAKE_CURL = `#!/usr/bin/env bash
 out=""
 while [ $# -gt 0 ]; do
   case "$1" in -o) out="$2"; shift ;; esac
   shift
 done
-if [ -n "$out" ]; then printf '%s' "$CONTEXT_JSON" > "$out"; printf 200; else printf '{"value":"h.e30.s"}'; fi
+if [ -z "$out" ]; then printf '{"value":"h.e30.s"}'; exit 0; fi
+echo call >> "$RUNNER_TEMP/calls"
+if [ "$(wc -l < "$RUNNER_TEMP/calls")" -le "$REFUSALS" ]; then
+  printf '%s' "$REFUSAL_JSON" > "$out"; printf 403
+else
+  printf '%s' "$CONTEXT_JSON" > "$out"; printf 200
+fi
 `;
 
-export function runContext(context, repoVars = {}) {
+// Records each wait instead of waiting.
+const FAKE_SLEEP = `#!/usr/bin/env bash
+echo "$1" >> "$RUNNER_TEMP/waits"
+`;
+
+const linesOf = (file) =>
+  existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean) : [];
+
+export function runContext(context, repoVars = {}, { refusals = 0, refusal = "" } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "context-step-"));
   const bin = join(dir, "bin");
   spawnSync("mkdir", [bin]);
-  writeFileSync(join(bin, "curl"), FAKE_CURL);
-  chmodSync(join(bin, "curl"), 0o755);
+  for (const [name, source] of [
+    ["curl", FAKE_CURL],
+    ["sleep", FAKE_SLEEP],
+  ]) {
+    writeFileSync(join(bin, name), source);
+    chmodSync(join(bin, name), 0o755);
+  }
   const script = join(dir, "step.sh");
   const output = join(dir, "output");
   writeFileSync(script, stepScript("Validate inputs and fetch the run context"));
@@ -89,9 +109,13 @@ export function runContext(context, repoVars = {}) {
       ACTIONS_ID_TOKEN_REQUEST_URL: "https://actions.example/token?x=1",
       CONTROL_PLANE_URL: "https://ai.andybernhagen.com",
       CONTEXT_JSON: JSON.stringify(context),
+      REFUSALS: String(refusals),
+      REFUSAL_JSON: refusal,
     },
   });
   const text = readFileSync(output, "utf8");
   const value = (key) => text.match(new RegExp(`^${key}=(.*)$`, "m"))?.[1];
-  return { status: res.status, log: res.stdout + res.stderr, value, text };
+  const calls = linesOf(join(dir, "calls")).length;
+  const waits = linesOf(join(dir, "waits")).map(Number);
+  return { status: res.status, log: res.stdout + res.stderr, value, text, calls, waits };
 }
