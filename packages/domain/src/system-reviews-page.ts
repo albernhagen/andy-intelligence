@@ -2,7 +2,6 @@ import {
   LIVE_WEEKLY_REVIEW_TYPES,
   FindingDecisionInput,
   SYSTEM_REVIEW_LIST_MAX,
-  SYSTEM_REVIEW_SUMMARY_LIMITS,
   SystemReviewType,
   WorkTrackerError,
   type EventActor,
@@ -14,8 +13,6 @@ import {
   type SystemReviewSkip,
   type SystemReviewStart,
   type SystemReviewStore,
-  type SystemReviewSummary,
-  type SystemReviewSummaryStore,
   type SystemReviewTypeState,
   type Ticket,
   type WorkTracker,
@@ -131,17 +128,6 @@ export function canRunNow(
   return !projectSkipReason(project) && project.systemReviews[type];
 }
 
-/** Weekly summaries as the page shows them: done only, newest week first, capped. Pure. */
-export function shownSummaries(
-  stored: readonly SystemReviewSummary[],
-  max = SYSTEM_REVIEW_SUMMARY_LIMITS.history + 1,
-): SystemReviewSummary[] {
-  return stored
-    .filter((s) => s.status === "done")
-    .sort((a, b) => b.week.localeCompare(a.week))
-    .slice(0, max);
-}
-
 /** The skip a type's newest recorded week shows (AI-1508); null when that week was reviewed. */
 function skipOf(newest: SystemReviewRun | undefined): SystemReviewSkip | null {
   return newest?.verdict === "skipped" && newest.source.kind === "weekly_review"
@@ -149,12 +135,11 @@ function skipOf(newest: SystemReviewRun | undefined): SystemReviewSkip | null {
     : null;
 }
 
-/** A project's page from its stored runs (newest first) and weekly summaries. Pure. */
+/** A project's page from its stored runs (newest first). Pure. */
 export function projectSystemReviews(
   project: Project,
   runs: readonly SystemReviewRun[],
   nowMs: number,
-  summaries: readonly SystemReviewSummary[] = [],
 ): ProjectSystemReviews {
   // Milestone-end reviews stopped with AI-770 (ADR-0271): their stored runs list apart, so a
   // type's latest run, age and trend come from the reviews that still recur.
@@ -196,7 +181,6 @@ export function projectSystemReviews(
     projectKey: project.key,
     projectName: project.name,
     types,
-    summaries: shownSummaries(summaries),
     milestoneReviews: earlierMilestoneReviews(runs),
   };
 }
@@ -253,35 +237,25 @@ export class SystemReviewsPage {
     private readonly tracker: Pick<WorkTracker, "getProject" | "listProjects" | "listTickets">,
     private readonly tickets: Pick<TicketService, "create">,
     private readonly now: () => Date,
-    /** Weekly summaries (AI-593); null: none shown. */
-    private readonly summaries: Pick<SystemReviewSummaryStore, "list"> | null = null,
   ) {}
 
-  /** One project's page, with its latest summary and earlier ones. */
+  /** One project's page. */
   async project(projectId: string): Promise<ProjectSystemReviews> {
     const project = await this.tracker.getProject(projectId);
     if (!project) throw notFound(`no project ${projectId}`);
-    return this.forProject(project, SYSTEM_REVIEW_SUMMARY_LIMITS.history + 1);
+    return this.forProject(project);
   }
 
   /** Every project `canRead` allows, in the tracker's order. */
   async all(canRead: (projectId: string) => Promise<boolean>): Promise<ProjectSystemReviews[]> {
     const projects = await this.tracker.listProjects();
     const readable = await Promise.all(projects.map((p) => canRead(p.id)));
-    return Promise.all(projects.filter((_, i) => readable[i]).map((p) => this.forProject(p, 1)));
+    return Promise.all(projects.filter((_, i) => readable[i]).map((p) => this.forProject(p)));
   }
 
-  /** `shown`: summaries returned, the latest first. */
-  private async forProject(project: Project, shown: number): Promise<ProjectSystemReviews> {
-    const [runs, summaries] = await Promise.all([
-      this.store.list(project.id, SYSTEM_REVIEW_LIST_MAX),
-      // A few failed or in-progress weeks may sit among the newest rows: read past them.
-      this.summaries ? this.summaries.list(project.id, shown + 5) : Promise.resolve([]),
-    ]);
-    return {
-      ...projectSystemReviews(project, runs, this.now().getTime()),
-      summaries: shownSummaries(summaries, shown),
-    };
+  private async forProject(project: Project): Promise<ProjectSystemReviews> {
+    const runs = await this.store.list(project.id, SYSTEM_REVIEW_LIST_MAX);
+    return projectSystemReviews(project, runs, this.now().getTime());
   }
 
   /**

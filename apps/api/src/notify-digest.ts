@@ -8,7 +8,6 @@ import {
   type DigestAutopilot,
   type EventActor,
   type SystemReviewAlert,
-  type SystemReviewSummary,
   type Ticket,
   type WaitingEpicBreakdown,
   type WaitingMerge,
@@ -24,7 +23,6 @@ import {
   needsYouWeekCounts,
   needsYouWeekHeadline,
   renderWhatChangedLines,
-  summaryGrowthLines,
   requireCan,
   type DailyDigest,
   type DigestItem,
@@ -58,12 +56,6 @@ export interface DigestSources {
   alerts: () => Promise<Pick<DependencyAlerts, "groups">>;
   /** Stale, failed or long-open review rows (AI-591); absent: none. */
   systemReviews?: () => Promise<readonly SystemReviewAlert[]>;
-  /** Weekly summaries no sent digest has named yet (AI-593); absent: none. */
-  summaries?: () => Promise<
-    readonly { projectId: string; projectKey: string; summary: SystemReviewSummary }[]
-  >;
-  /** A project's product and tech changes over the last 7 days (AI-784); absent: none. */
-  weekChanges?: (projectId: string) => Promise<WhatChanged>;
   /** A project's changes over the 24 hours before this run (AI-794); absent: none. */
   dayChanges?: (projectId: string) => Promise<WhatChanged>;
   /** Halting blockers with no row of their own (AI-901), given the merges read; absent: none. */
@@ -74,8 +66,8 @@ export interface DigestSources {
   needsYouWeek?: (projectId: string) => Promise<NeedsYouWeek | null>;
 }
 
-/** Product and tech entries the weekly summary names; the rest are counted (AI-784). */
-const WEEK_CHANGES_SHOWN = 3;
+/** Product and tech entries a What changed item names; the rest are counted (AI-794). */
+const CHANGES_SHOWN = 3;
 
 const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
@@ -121,7 +113,7 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
   const autopilotOf = s.autopilot;
   const weekOf = s.needsYouWeek;
   const dayChangesOf = s.dayChanges;
-  const [inbox, breakdowns, merges, alerts, systemReviews, summaries, choices, weeks, dayChanges] =
+  const [inbox, breakdowns, merges, alerts, systemReviews, choices, weeks, dayChanges] =
     await Promise.all([
       settle("needs-you", s.needsYou, null),
       settle("breakdowns", s.breakdowns, []),
@@ -132,7 +124,6 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
         s.systemReviews ?? (() => Promise.resolve([])),
         [] as readonly SystemReviewAlert[],
       ),
-      settle("summaries", s.summaries ?? (() => Promise.resolve([])), []),
       // AI-721: one log read per project; a project whose log fails is left out.
       Promise.all(
         projects.map(async (p) => ({
@@ -237,33 +228,6 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
       link: `${appUrl}${a.href}`,
     });
   }
-  // AI-784: each summary carries its week's product and tech changes, three of each.
-  const weekChangesOf = s.weekChanges;
-  const changes = await Promise.all(
-    summaries.map(async ({ projectId }) =>
-      weekChangesOf
-        ? settle(`week changes ${projectId}`, () => weekChangesOf(projectId), null)
-        : null,
-    ),
-  );
-  for (const [i, { projectId, projectKey, summary }] of summaries.entries()) {
-    const week = changes[i];
-    // AI-1361: the summary's own product and architecture lines lead when it has them.
-    const growth = summaryGrowthLines(summary);
-    items.push({
-      kind: "summary",
-      project: projectKey,
-      label: `Week of ${summary.week}, health: ${summary.health ?? "unknown"}`,
-      line: summary.headline ?? "This week's state of the system is written",
-      link: at(projectId, "/reviews#summary"),
-      summary: { projectId, week: summary.week },
-      ...(growth.length
-        ? { extra: growth }
-        : week
-          ? { extra: renderWhatChangedLines(week, WEEK_CHANGES_SHOWN) }
-          : {}),
-    });
-  }
   for (const { p, entries } of choices) {
     for (const e of entries) {
       items.push({
@@ -297,7 +261,7 @@ export async function readDigestItems(s: DigestSources, appUrl: string): Promise
       line: `${plural(changes.product.length, "product change")}, ${plural(changes.tech.length, "tech change")}`,
       // Insights' State view, where What changed is the first card (AI-784).
       link: at(p.id, "/insights"),
-      extra: renderWhatChangedLines({ ...changes, drift: [] }, WEEK_CHANGES_SHOWN),
+      extra: renderWhatChangedLines({ ...changes, drift: [] }, CHANGES_SHOWN),
     });
   }
   // AI-979: two or more PRs waiting: how many, linked to the merge group, where Merge all is.

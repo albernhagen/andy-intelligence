@@ -21,6 +21,14 @@ export const TOKEN_PATTERNS: readonly RegExp[] = [
   /\bxox[abposr]-[A-Za-z0-9-]{10,}/g,
 ];
 
+/**
+ * `text` with each token-shaped part replaced (AI-1555): what the platform shows instead of it
+ * when it publishes a ticket's title. The stored ticket keeps its text. The placeholder is shorter
+ * than any token shape, so redacting never makes a title longer.
+ */
+export const redactTokens = (text: string): string =>
+  TOKEN_PATTERNS.reduce((out, pattern) => out.replace(pattern, "[redacted]"), text);
+
 export const EMAIL_PATTERN =
   /(?<![\p{L}\p{N}._%+-])[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.\p{L}{2,}/gu;
 

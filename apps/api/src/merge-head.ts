@@ -76,10 +76,9 @@ export function accessOf(
     files: Listing<ChangedFile>;
   },
 ): Promise<AccessVerdict> {
-  return judgeAccess(host, checks?.securityReview ?? null, {
-    projectId: at.project.id,
-    repo: at.repo,
-    pr: at.pr,
-    files: at.files.items,
-  });
+  const { repo, pr, files } = at;
+  const kept = checks
+    ? () => checks.securityReview({ projectId: at.project.id, repo, pr, files })
+    : null;
+  return judgeAccess(host, kept, { repo, pr, files: files.items });
 }

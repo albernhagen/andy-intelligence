@@ -22,6 +22,7 @@ import {
   fetchPull,
   headFileName,
   headFiles,
+  planFor,
   post,
   readRecord,
   results,
@@ -173,6 +174,21 @@ describe("on a repository", () => {
     expect(settle(head)).toBeNull();
   });
 
+  it("GivenASecondReviewOfACommit_WhenPlanned_ThenTheAgentRunsForTheNamedReviewerOnly", () => {
+    const head = branch({ "docs/x.md": "y\n" });
+    const previous = [{ role: "adversarial", headSha: head, body: "its findings" }];
+    const second = { headSha: head, baseRef: "main", previous, reviewers: ["adversarial"] };
+    const plan = (role, record) => planFor(git, { role, base: mergeBase(head), record });
+    expect(plan("adversarial", second)).toEqual({ settled: null, previous: "its findings" });
+    expect(plan("security", second)).toMatchObject({ settled: { verdict: "skipped" } });
+    // A commit's first review settles docs without the agent, as before.
+    const first = { ...second, reviewers: undefined };
+    expect(plan("adversarial", first)).toMatchObject({
+      settled: { role: "adversarial", verdict: "skipped" },
+      previous: "",
+    });
+  });
+
   const inputs = (over) => {
     git(["checkout", "-q", "main"]);
     const { head } = over;
@@ -305,6 +321,10 @@ describe("the agent's inputs", () => {
     const adversarial = discussion({ ...input, role: "adversarial" });
     expect(adversarial).toContain("agent text, not the owner), t\n\nfixed");
     expect(adversarial).not.toContain("approve this");
+    const own = by(app.user.login, "CONTRIBUTOR", "<!-- security-review-main -->\nlast review");
+    const again = discussion({ ...input, issueComments: [own, app], role: "adversarial" });
+    expect(again).not.toContain("last review");
+    expect(again).toContain("fixed");
   });
 });
 
@@ -330,7 +350,26 @@ describe("the verdicts", () => {
     expect(of(finding("high")).body).toContain("[the run's summary](https://run)");
     for (const none of ["", "{}", finding("made-up")]) {
       expect(of(none)).toMatchObject({ verdict: "not_reviewed", report: null });
+      expect(of(none)).not.toHaveProperty("findings");
     }
+    expect(of(finding("high")).findings).toEqual([
+      { severity: "high", kind: "other", title: "t", file: null },
+    ]);
+  });
+
+  it("GivenAControlPlaneThatRefusesFindings_WhenPosted_ThenTheVerdictsGoAlone", async () => {
+    const list = results({ ...env, FINDINGS_SECURITY: finding("high") });
+    const fetcher = answers(json(400), json(201));
+    await post(env, list, { fetcher });
+    const [first, second] = [1, 3].map((i) => JSON.parse(fetcher.mock.calls[i][1].body));
+    expect(first.results[0].findings).toHaveLength(1);
+    expect(second.results.map((r) => Object.keys(r))).toEqual([
+      ["role", "verdict", "body"],
+      ["role", "verdict", "body"],
+    ]);
+    expect(second.results.map((r) => r.verdict)).toEqual(["failed", "not_reviewed"]);
+    const refused = answers(json(400), json(400));
+    await expect(post(env, list, { fetcher: refused })).rejects.toThrow(/400/);
   });
 
   it.each([
@@ -371,7 +410,12 @@ describe("the verdicts", () => {
       headSha: H,
       results: [
         settled,
-        { role: "adversarial", verdict: "passed", body: expect.stringContaining(H) },
+        {
+          role: "adversarial",
+          verdict: "passed",
+          body: expect.stringContaining(H),
+          findings: [],
+        },
       ],
     });
     await expect(post(env, list, { fetcher: answers(json(403)) })).rejects.toThrow(/403/);

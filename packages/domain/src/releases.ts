@@ -200,6 +200,20 @@ export function canKeepRelease(
   );
 }
 
+/**
+ * Whether a kept release names the wrong previous deployment (AI-1515): one that started before
+ * `target` was recorded after the release was worked out. When no earlier one is in `recent`, the
+ * kept release stands: its previous one is past the page.
+ */
+export function keptReleaseIsStale(
+  target: Deployment,
+  recent: readonly Deployment[],
+  kept: Pick<StoredRelease, "previous">,
+): boolean {
+  const { found } = previousSucceeded(target, recent);
+  return found !== null && found.id !== kept.previous?.deploymentId;
+}
+
 /** The tickets a release shipped, from its PRs' stored notes, in order of their first PR. */
 export function releaseTickets(
   entries: readonly ReleaseEntry[],
@@ -240,7 +254,8 @@ export function renderReleaseListingText(listing: ReleaseListing): string {
  * Releases per deployment (AI-169: M6.8; listing and caching AI-183: M6.9). Each release is
  * worked out once: the environment's latest deployments (one capped list), one compare on the code
  * host (capped), and the listed PRs' notes (one read each, at most the commit cap); then it is
- * kept on the deployment when it can't change (`canKeepRelease`) and read from there after.
+ * kept on the deployment (`canKeepRelease`) and read from there after, until a deployment recorded
+ * late becomes its previous one (`keptReleaseIsStale`); then it is worked out again and replaced.
  * Tickets are read once per call, only when a note names one.
  */
 export class ReleaseReader {
@@ -341,14 +356,15 @@ export class ReleaseReader {
     });
   }
 
-  /** The kept release, or one computed now (and kept when it can't change). */
+  /** The kept release while it is right, or one computed now (and kept when it can't change). */
   private async coreOf(
     deployment: Deployment,
     recent: readonly Deployment[],
     repo: string | null,
     budget: CompareBudget,
   ): Promise<ReleaseCore> {
-    if (deployment.release) return { ...deployment.release, reason: null };
+    const old = deployment.release;
+    if (old && !keptReleaseIsStale(deployment, recent, old)) return { ...old, reason: null };
     const nowMs = this.now().getTime();
     const cooling = this.cooldown.get(deployment.id);
     if (cooling && cooling.until > nowMs) return cooling.core;
@@ -360,13 +376,17 @@ export class ReleaseReader {
     this.cooldown.delete(deployment.id);
     if (!canKeepRelease(deployment, recent, core)) return core;
     try {
-      const kept = await this.deployments.cacheRelease(deployment.id, {
-        status: core.status,
-        previous: core.previous,
-        entries: core.entries,
-        truncated: core.truncated,
-        computedAt: this.now().toISOString(),
-      });
+      const kept = await this.deployments.cacheRelease(
+        deployment.id,
+        {
+          status: core.status,
+          previous: core.previous,
+          entries: core.entries,
+          truncated: core.truncated,
+          computedAt: this.now().toISOString(),
+        },
+        old,
+      );
       // Another read may have kept one first: the kept one wins, so every reader agrees.
       return kept.release ? { ...kept.release, reason: null } : core;
     } catch (err) {

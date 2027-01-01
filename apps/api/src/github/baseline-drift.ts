@@ -36,6 +36,7 @@ import {
   updatePrBody,
 } from "./baseline-update";
 import { BaselineRenderer, planUpdate } from "./baseline-render";
+import { platformFilesSettings } from "./platform-files-settings";
 import { BASELINE_REF, BASELINE_SOURCE } from "./registration";
 import { limitedError } from "./settings-retry";
 import { openSettingsTicket } from "./settings-ticket";
@@ -181,7 +182,7 @@ export class BaselineDriftService {
   async read(projectId: string, opts: { refresh?: boolean } = {}): Promise<ProjectBaselineStatus> {
     const project = await this.tracker.getProject(projectId);
     if (!project) throw notFound("project", projectId);
-    const cli = `${BASELINE_CLI} files <repo> --ref <sha>${deployFlags(project)}`;
+    const cli = `${BASELINE_CLI} files <repo> --ref <sha>${deployFlags(platformFilesSettings(project))}`;
     if (!this.codeHost)
       return {
         connected: false,
@@ -476,7 +477,7 @@ export class BaselineDriftService {
       sha,
       ref: BASELINE_REF,
       date: this.now().toISOString().slice(0, 10),
-      deployKind: project.deployKind,
+      deployKind: platformFilesSettings(project).deployKind,
       overrides: read.overrides,
     });
     const left = read.status.drift.filter((d) => d.fixer === "cli").map((d) => d.path);

@@ -3,18 +3,16 @@ import {
   ConfigProposals,
   SystemReviewAlertsReader,
   SystemReviewService,
-  SystemReviewSummaryService,
   SystemReviewsPage,
 } from "@andy/domain";
 import { noReviewFindings } from "../config-proposals";
-import { chatSummaryWriter } from "../system-review-summary";
 import type { DocsContext, planServices } from "./plan";
 import { PLATFORM_PROJECT_ID } from "./types";
 
 export type PlanContext = DocsContext & ReturnType<typeof planServices>;
 
-/** The system review record, its page, summaries and Needs-you rows (AI-583, AI-584, AI-591, AI-593). */
-export function reviewServices({ deps, late, now, service, chat }: PlanContext) {
+/** The system review record, its page and Needs-you rows (AI-583, AI-584, AI-591). */
+export function reviewServices({ deps, late, now, service }: PlanContext) {
   // AI-583: the system review record: merged security reviews (milestone-end reviews were
   // recorded here until AI-770 folded them into the weekly reviews).
   const systemReviews: SystemReviewService | null = deps.systemReviews
@@ -22,31 +20,9 @@ export function reviewServices({ deps, late, now, service, chat }: PlanContext) 
     : null;
   // AI-584: the Reviews page reads the record; every finding is decided on its run.
   const systemReviewsPage: SystemReviewsPage | null = deps.systemReviews
-    ? new SystemReviewsPage(
-        deps.systemReviews,
-        deps.tracker,
-        service,
-        now,
-        deps.systemReviewSummaries ?? null,
-      )
+    ? new SystemReviewsPage(deps.systemReviews, deps.tracker, service, now)
     : null;
   late.systemReviewsPage = systemReviewsPage;
-  // AI-593: the weekly summary, written by one capped chat turn per project and week after the
-  // weekly review pass; null without the record, the summary store or the chat gateway.
-  const systemReviewSummaries: SystemReviewSummaryService | null =
-    deps.systemReviews && deps.systemReviewSummaries && chat
-      ? new SystemReviewSummaryService({
-          tracker: deps.tracker,
-          reviews: deps.systemReviews,
-          summaries: deps.systemReviewSummaries,
-          runs: deps.runs,
-          // AI-1361: the week's merges and the project's model spend, both optional.
-          notes: deps.releaseNotes ?? null,
-          spend: deps.spendLedger ?? null,
-          writer: chatSummaryWriter(chat),
-          now,
-        })
-      : null;
   // AI-591: review rows in Needs-you, read from the record and the weekly tasks (cached a minute).
   const systemReviewAlerts: SystemReviewAlertsReader | null = deps.systemReviews
     ? new SystemReviewAlertsReader({
@@ -56,7 +32,7 @@ export function reviewServices({ deps, late, now, service, chat }: PlanContext) 
         now,
       })
     : null;
-  return { systemReviews, systemReviewsPage, systemReviewSummaries, systemReviewAlerts };
+  return { systemReviews, systemReviewsPage, systemReviewAlerts };
 }
 
 export type ReviewContext = PlanContext & ReturnType<typeof reviewServices>;

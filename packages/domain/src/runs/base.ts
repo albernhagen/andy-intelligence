@@ -97,6 +97,8 @@ export abstract class RunServiceBase {
           Partial<Pick<CodeHost, "listHeadChecks" | "checkLog">> &
           // AI-880: an accepted preview verdict's table in the PR's description.
           Partial<Pick<CodeHost, "getPullRequest" | "editPullRequestBody">> &
+          // AI-1529: main's tip when an update from main or a fix task starts.
+          Partial<Pick<CodeHost, "branchSha">> &
           // AI-881: a draft agent PR is marked ready for review when its preview check passes.
           Pick<CodeHost, "setPullRequestDraft">)
       | null = null,
@@ -159,7 +161,7 @@ export abstract class RunServiceBase {
     this.freshBuilder = builder;
   }
 
-  /** AI-658: a `sync_cap` ticket's one more update from main, past the daily cap; null: none. */
+  /** AI-658, AI-1529: Andy's own start of an update from main on a flagged ticket; null: none. */
   protected updateStarter: {
     requestStart(projectId: string, ticketId: string, actor: EventActor): Promise<Run>;
   } | null = null;
@@ -406,6 +408,20 @@ export abstract class RunServiceBase {
       return checkCommandsOf(project);
     }
     return checkCommandsOf({ ...project, detectedChecks: detected });
+  }
+
+  /** AI-1529: the default branch's tip; null when it can't be read, and the task starts. */
+  protected async mainShaNow(repo: string): Promise<string | null> {
+    try {
+      const info = await this.codeHost?.getRepo(repo);
+      return (info && (await this.codeHost?.branchSha?.(repo, info.defaultBranch))) ?? null;
+    } catch (err) {
+      log("WARNING", "main's tip not read; the agent task starts without it", {
+        repo,
+        error: String(err),
+      });
+      return null;
+    }
   }
 
   /** A doc on the repo's default branch; missing or unreadable: null, and the task starts. */

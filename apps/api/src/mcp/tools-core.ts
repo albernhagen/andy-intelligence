@@ -89,7 +89,7 @@ const BuildInput = {
     .boolean()
     .optional()
     .describe(
-      "AI-658: true on a ticket flagged `sync_cap` (10 update-from-main tasks in 24 hours): starts one more on its PR now, outside the daily cap. Refused while an agent task runs on the ticket. Don't combine with `fresh`.",
+      "True on a ticket flagged `sync_cap` (10 update-from-main tasks in 24 hours, AI-658): starts one more on its PR now, outside the daily cap. Also on one flagged `sync_stopped`, or by a fix task whose checks failed in test files (AI-1529): the same, within the daily cap, worth it once main fixed what stopped it. Refused while an agent task runs on the ticket. Don't combine with `fresh`.",
     ),
 };
 
@@ -241,7 +241,7 @@ export function registerCoreTools(server: McpServer, deps: ToolDeps, run: Run): 
     "build",
     {
       description:
-        "Starts a build task on a ticket now: an agent plans read-only, implements the ticket, runs the project's checks and opens a PR titled `<KEY>: <title>` (about 15-60 minutes). The ticket moves to In progress, then In review when the PR opens. When no agent task slot is free (the project's dial or the cap across all projects) it is queued instead (`queued` with the message, `run` null) and starts first when a slot frees. Only needed when auto-build is off or a build failed. Not held by the per-ticket build cap (AI-656): call it only when Andy asks. With `updateFromMain: true` (AI-658) it starts an update-from-main task instead, on a `sync_cap` ticket's PR.",
+        "Starts a build task on a ticket now: an agent plans read-only, implements the ticket, runs the project's checks and opens a PR titled `<KEY>: <title>` (about 15-60 minutes). The ticket moves to In progress, then In review when the PR opens. When no agent task slot is free (the project's dial or the cap across all projects) it is queued instead (`queued` with the message, `run` null) and starts first when a slot frees. Only needed when auto-build is off or a build failed. Not held by the per-ticket build cap (AI-656): call it only when Andy asks. With `updateFromMain: true` (AI-658) it starts an update-from-main task instead, on the PR of a ticket flagged `sync_cap`, `sync_stopped` or by a fix task that failing tests stopped.",
       inputSchema: BuildInput,
       _meta: CHAT_ACTION_META,
       annotations: { destructiveHint: false, idempotentHint: false, openWorldHint: true },

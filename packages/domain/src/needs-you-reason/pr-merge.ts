@@ -9,6 +9,7 @@ export const PR_LINK_CAUSES: ReadonlySet<NeedsYouCause> = new Set([
   "pr_closed",
   "fix_cap",
   "sync_cap",
+  "sync_stopped",
   "required_check_missing",
 ]);
 
@@ -21,7 +22,7 @@ export function branchRulesUrl(prUrl: string): string | null {
   return m ? `${m[1]}/settings/rules` : null;
 }
 
-/** The `sync_cap` flag's button (AI-658). */
+/** The `sync_cap` (AI-658) and `sync_stopped` (AI-1529) flags' button. */
 export const UPDATE_START_LABEL = "Start an update from main";
 
 /**
@@ -90,5 +91,10 @@ export const PR_MERGE_RULES = {
     restart: "may_repeat",
     group: "failed",
   },
-  sync_stopped: { action: { kind: "pr" }, restart: "none", group: "act" },
+  // AI-1529: helps once main fixed what stopped it; the PR's link stays beside the button.
+  sync_stopped: {
+    action: { kind: "update_start", label: UPDATE_START_LABEL },
+    restart: "may_repeat",
+    group: "act",
+  },
 } satisfies CauseRules;

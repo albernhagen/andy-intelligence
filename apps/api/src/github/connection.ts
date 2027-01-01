@@ -10,6 +10,7 @@ import type {
   FileProposal,
   ProposedPullRequest,
   RepoSettingMethod,
+  ReviewOverrideLabel,
 } from "@andy/contracts";
 import { BASELINE_SOURCE_REPO, type AppPrTickets, type AppProposal } from "@andy/domain";
 import { GitHubCodeHost } from "@andy/github";
@@ -212,6 +213,11 @@ export class ConnectedCodeHost implements CodeHost {
     );
   }
 
+  async putAppComment(fullName: string, number: number, marker: string, body: string) {
+    const host = await this.connection.codeHost();
+    return (await host?.putAppComment(fullName, number, marker, body)) ?? false;
+  }
+
   async rerunCheck(fullName: string, checkId: number) {
     return (await this.connection.codeHost())?.rerunCheck(fullName, checkId) ?? false;
   }
@@ -224,6 +230,15 @@ export class ConnectedCodeHost implements CodeHost {
     return (
       (await this.connection.codeHost())?.markReviewDeferred(fullName, number, comment) ?? false
     );
+  }
+
+  async removeReviewLabels(
+    fullName: string,
+    number: number,
+    labels: readonly ReviewOverrideLabel[],
+  ) {
+    const host = await this.connection.codeHost();
+    return host?.removeReviewLabels(fullName, number, labels) ?? false;
   }
 
   async listRequiredChecks(fullName: string, branch: string) {

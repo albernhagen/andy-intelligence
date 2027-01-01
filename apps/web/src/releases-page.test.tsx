@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
-import type { DeploymentRelease, NewDeployment } from "@andy/contracts";
+import type { DeployKind, DeploymentRelease, NewDeployment } from "@andy/contracts";
 import { buildReleaseNote } from "@andy/domain";
 import { actorText } from "@/components/releases/DeploymentRow";
 import { DEPLOY_RUNBOOK } from "@/components/releases/EnvironmentReleases";
@@ -14,7 +14,7 @@ const sha = (c: string) => c.repeat(40);
 const digest = (c: string) => `sha256:${c.repeat(64)}`;
 
 async function open(
-  settings: { deployKind: "cloud-run" | "none"; environments: "prod-only" | "dev-and-prod" },
+  settings: { deployKind: DeployKind; environments: "prod-only" | "dev-and-prod" },
   seed = true,
 ) {
   vi.spyOn(console, "log").mockImplementation(() => {});
@@ -195,6 +195,31 @@ describe("Releases page", () => {
     expect(within(prod).getByRole("link", { name: "Deploy runbook" }).getAttribute("href")).toBe(
       DEPLOY_RUNBOOK,
     );
+  });
+
+  it("GivenAnOwnWorkflowProject_WhenThePageOpens_ThenItsRunsAreListedWithNoPromoteOrRollback", async () => {
+    // AI-1515 (ADR-0763): deployments recorded from runs name no image and no revision.
+    const h = await open({ deployKind: "own-workflow", environments: "dev-and-prod" });
+    await h.deployments.record({
+      projectId: "ai",
+      environment: "prod",
+      imageDigest: null,
+      gitSha: sha("d"),
+      kind: "deploy",
+      status: "succeeded",
+      startedAt: "2026-11-26T12:00:00.000Z",
+      finishedAt: "2026-11-26T12:05:00.000Z",
+      actor: "system",
+      runUrl: `https://github.com/${REPO}/actions/runs/9`,
+    });
+    await h.queryClient.invalidateQueries();
+    const prod = await column("prod");
+    const newest = (await within(prod).findByText("ddddddd")).closest("li");
+    expect(newest?.textContent).toMatch(/^Live/);
+    expect(within(prod).getAllByText("Live")).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: /Roll back|Promote/ })).toBeNull();
+    expect(screen.getByText(/deploys with its own workflow/)).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "dev" })).toBeNull();
   });
 
   it("GivenDeployKindNone_WhenThePageOpens_ThenItSaysTheProjectDoesNotDeploy", async () => {

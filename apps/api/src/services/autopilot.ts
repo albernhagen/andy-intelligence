@@ -81,8 +81,8 @@ function autopilotSlices(c: ReadsContext) {
   late.epicSyncPress = epicSync
     ? (projectId, epicId) => epicSync.onFlagged(projectId, epicId)
     : null;
-  // AI-943 (ADR-0463): Autopilot files a weekly review's high and critical findings and the weekly
-  // summary's recommended next tickets as Ideas tickets, as each lands.
+  // AI-943 (ADR-0463): Autopilot files a weekly review's high and critical findings as Ideas
+  // tickets, as each review lands.
   const reviewFiling =
     autopilot && deps.systemReviews && c.systemReviewsPage
       ? new AutopilotReviewFiling({
@@ -96,7 +96,6 @@ function autopilotSlices(c: ReadsContext) {
       : null;
   if (reviewFiling) {
     c.weeklyReviews?.onRecorded((run) => reviewFiling.onRun(run));
-    c.systemReviewSummaries?.onWritten((summary) => reviewFiling.onSummary(summary));
   }
   // AI-866: Autopilot presses a `fix_cap` flag's button once per ticket, as soon as it is raised.
   const freshBuild = autopilot

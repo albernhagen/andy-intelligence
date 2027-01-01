@@ -1,9 +1,18 @@
+import { Buffer } from "node:buffer";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { gunzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { ROOT, WORKFLOW, runContext, stepBlock, stepScript } from "./executor-workflow-testlib.mjs";
+import {
+  ROOT,
+  WORKFLOW,
+  gz,
+  runContext,
+  stepBlock,
+  stepScript,
+} from "./executor-workflow-testlib.mjs";
 import { cleanGitEnv } from "./git-env.mjs";
 
 /**
@@ -38,7 +47,8 @@ describe("executor context step: eval graders (AI-701)", () => {
     expect(r.status, r.log).toBe(0);
     expect(r.value("eval_known_good")).toBe(sha("b"));
     expect(r.value("eval_hidden_tests")).toBe('["src/a.test.ts",".github/b.test.mjs"]');
-    expect(r.value("eval_criteria")).toBe('["The page shall load."]');
+    const criteria = gunzipSync(Buffer.from(r.value("eval_criteria_gz"), "base64")).toString();
+    expect(JSON.parse(criteria)).toEqual(["The page shall load."]);
     expect(r.value("eval_judge_model")).toBe("claude-haiku-5-5");
   });
 
@@ -47,7 +57,7 @@ describe("executor context step: eval graders (AI-701)", () => {
     expect(r.status, r.log).toBe(0);
     expect(r.value("eval_known_good")).toBe("");
     expect(r.value("eval_hidden_tests")).toBe("[]");
-    expect(r.value("eval_criteria")).toBe("[]");
+    expect(r.value("eval_criteria_gz")).toBe("");
     expect(r.value("eval_judge_model")).toBe("");
   });
 
@@ -193,7 +203,7 @@ describe("executor agent job: the grade (AI-701)", () => {
     const r = runStep("Grade the eval (eval)", dir, {
       RUNNER_TEMP: dir,
       REPORT: SUCCEEDED,
-      CRITERIA: '["One","Two"]',
+      CRITERIA_GZ: gz('["One","Two"]'),
       CHECKS_PROBLEM: "the checks did not run",
       ...env,
     });
@@ -266,6 +276,29 @@ describe("executor agent job: the grade (AI-701)", () => {
       criteria: null,
       problem: "The judge gave no usable marks: the judge marked 1 of 2 criteria",
     });
+  });
+});
+
+describe("executor agent job: the judge's criteria (AI-1528)", () => {
+  it("GivenACriterionWithAnAuthorizationHeader_WhenTheJudgeIsPrepared_ThenItReadsItWhole", () => {
+    const criterion = "The API shall accept Authorization: Bearer abc.def-123";
+    const context = runContext(build({ criteria: [criterion] }));
+    expect(context.text).not.toContain("Bearer");
+    const dir = mkdtempSync(join(tmpdir(), "judge-step-"));
+    mkdirSync(join(dir, "platform"));
+    symlinkSync(join(ROOT, "scripts"), join(dir, "platform/scripts"));
+    const r = runStep("Prepare the judge (eval)", dir, {
+      RUNNER_TEMP: dir,
+      GITHUB_WORKSPACE: dir,
+      STEP: "build",
+      REPORT: SUCCEEDED,
+      CRITERIA_GZ: context.value("eval_criteria_gz"),
+      PATCH_FILE: "",
+      PROCEDURES_DIR: join(ROOT, "platform/procedures"),
+    });
+    expect(r.status, r.log).toBe(0);
+    expect(r.multi("prompt")).toContain(`1. ${criterion}`);
+    expect(r.value("ready")).toBe("true");
   });
 });
 

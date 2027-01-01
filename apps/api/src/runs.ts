@@ -117,7 +117,7 @@ const routes = {
       503: ok(ErrorBody, "GitHub isn't connected"),
     },
   }),
-  // AI-658: "Start an update from main" on a ticket flagged `sync_cap`.
+  // AI-658, AI-1529: "Start an update from main" on a `sync_cap` or `sync_stopped` ticket.
   updateStart: createRoute({
     ...secured,
     method: "post",
@@ -127,7 +127,10 @@ const routes = {
       201: ok(Run, "The update-from-main task started"),
       403: ok(ErrorBody, "Not allowed"),
       404: ok(ErrorBody, "Not found"),
-      409: ok(ErrorBody, "Not waiting on the update cap, or an agent task is already running"),
+      409: ok(
+        ErrorBody,
+        "Not waiting on an update from main, its daily cap is used up, or an agent task is running",
+      ),
       422: ok(ErrorBody, "Rule violation"),
       503: ok(ErrorBody, "GitHub isn't connected"),
     },

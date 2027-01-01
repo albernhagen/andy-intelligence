@@ -16,6 +16,7 @@ import {
   type DeferralTicket,
   type ReviewRow,
 } from "./review-deferrals";
+import type { ReviewOverrides } from "./review-overrides";
 
 /** A random claim id; `crypto` is global in Node and browsers (the web app bundles this package). */
 const randomUUID = () => globalThis.crypto.randomUUID();
@@ -58,7 +59,15 @@ export interface DeferralInput {
   /** The build run's PR fix state as stored now (the claim's read-back). */
   stored: () => Promise<PrFixState | null>;
   setState: (patch: Partial<PrFixState>) => Promise<void>;
+  /**
+   * AI-1519: records the move for a review from the default branch, once every ticket is filed.
+   * False: the stored reviews no longer allow it (a second review started meanwhile).
+   */
+  moved?: (tickets: string[]) => Promise<boolean>;
 }
+
+/** AI-1519: a commit's reviews from the default branch, and the record of a move. */
+export type StoredReviews = Pick<ReviewOverrides, "leftoversOn" | "findingsMoved">;
 
 function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: object = {}) {
   console.log(JSON.stringify({ severity, message, component: "review-deferrals", ...fields }));
@@ -91,6 +100,34 @@ export async function deferLeftovers(input: DeferralInput): Promise<true | strin
   } catch (err) {
     log("ERROR", "review deferral failed", { ticket: ticket.key, error: String(err) });
     return not("the platform hit an error");
+  }
+}
+
+/**
+ * AI-1519 (ADR-0759): the same move for a PR reviewed from the default branch. The findings come
+ * from the control plane's stored verdicts, never from a comment. Never throws.
+ */
+export async function deferFromMain(
+  stored: StoredReviews,
+  input: Omit<DeferralInput, "readReview" | "moved">,
+): Promise<true | string> {
+  const { repo, pr, ticket } = input;
+  try {
+    const texts = await stored.leftoversOn(ticket.projectId, repo, pr);
+    if (!texts && !input.state.deferral) {
+      return not("the stored reviews of this commit don't allow it");
+    }
+    return await deferLeftovers({
+      ...input,
+      readReview: (check) =>
+        Promise.resolve(
+          (check === "adversarial-review" ? texts?.adversarial : texts?.security) ?? null,
+        ),
+      moved: (tickets) => stored.findingsMoved(ticket.projectId, repo, pr, tickets),
+    });
+  } catch (err) {
+    log("WARNING", "stored reviews not read", { pr: pr.number, error: String(err) });
+    return not("the stored reviews couldn't be read");
   }
 }
 
@@ -164,6 +201,14 @@ async function file(input: DeferralInput, rows: readonly ReviewRow[]): Promise<t
   if (failed > 0) {
     const some = keys.length > 0 ? `filed ${keys.join(", ")} but ` : "";
     return not(`${some}couldn't file a ticket for every finding`);
+  }
+  // Only that record passes a check from the default branch, so nothing says it passes without it.
+  const recorded = await (input.moved?.(keys) ?? Promise.resolve(true)).catch((err: unknown) => {
+    log("ERROR", "moved findings not recorded", { pr: pr.number, error: String(err) });
+    return false;
+  });
+  if (!recorded) {
+    return not(`filed ${keys.join(", ")} but couldn't record the move, so the check still fails`);
   }
   const comment = deferralComment(pr.headSha, ticket.projectId, named, input.origin);
   const labelled = await input.host.markReviewDeferred(repo, pr.number, comment).catch((err) => {

@@ -1,4 +1,5 @@
 import {
+  AutopilotAction,
   InMemoryAutopilotLog,
   InMemorySystemReviewStore,
   InMemoryWorkTracker,
@@ -6,7 +7,7 @@ import {
   type SystemReviewRun,
   type Ticket,
 } from "@andy/contracts";
-import { systemReviewRun, systemReviewSummary } from "@andy/contracts/testing";
+import { systemReviewRun } from "@andy/contracts/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   AutopilotReviewFiling,
@@ -132,35 +133,6 @@ describe("AutopilotReviewFiling (AI-943)", () => {
     expect(await tracker.listTickets("ai")).toHaveLength(0);
   });
 
-  it("GivenASummary_WhenItLands_ThenItsNextTicketsAreFiledInIdeas", async () => {
-    const done = await filing.onSummary(
-      systemReviewSummary({
-        projectId: "ai",
-        nextTickets: [
-          { title: "Fix the inbox contrast", why: "Closes the design finding." },
-          { title: "Trim the bundle", why: "It grew." },
-        ],
-      }),
-    );
-    expect(done).toHaveLength(2);
-    expect((await tracker.listTickets("ai")).map((t) => t.title).sort()).toEqual([
-      "Fix the inbox contrast",
-      "Trim the bundle",
-    ]);
-  });
-
-  it("GivenAnOpenTicketWithTheTitle_WhenFiling_ThenItIsSkipped", async () => {
-    await tracker.createTicket("ai", { title: "Fix the inbox contrast" }, "andy");
-    const done = await filing.onSummary(
-      systemReviewSummary({
-        projectId: "ai",
-        nextTickets: [{ title: "fix the inbox contrast", why: "x" }],
-      }),
-    );
-    expect(done).toEqual([]);
-    expect(await tracker.listTickets("ai")).toHaveLength(1);
-  });
-
   describe("subjects (AI-1414)", () => {
     const SENTENCE =
       "ADR-0139 says reviews run on every push, but the review workflow skips draft pull requests";
@@ -230,10 +202,10 @@ describe("AutopilotReviewFiling (AI-943)", () => {
     const many = Array.from({ length: 8 }, (_, i) => finding(`f${i}`, "high"));
     const run = await reviews.put(weekly(many));
     expect(await filing.onRun(run)).toHaveLength(REVIEW_FILINGS_PER_WEEK);
-    const later = await filing.onSummary(
-      systemReviewSummary({ projectId: "ai", nextTickets: [{ title: "More", why: "x" }] }),
+    const later = await reviews.put(
+      weekly([finding("g1", "high", "More")], { id: "weekly-product-2026-12-07", type: "product" }),
     );
-    expect(later).toEqual([]);
+    expect(await filing.onRun(later)).toEqual([]);
     expect(await tracker.listTickets("ai")).toHaveLength(5);
   });
 
@@ -257,6 +229,22 @@ describe("AutopilotReviewFiling (AI-943)", () => {
     await filing.putBack("ai", orphan, "user:uid-1");
     const f = (await reviews.get("ai", run.id))!.findings[0]!;
     expect(f).toMatchObject({ status: "open", ticketKey: null });
+  });
+
+  it("GivenAnActionLoggedForAWeeklySummarysTicket_WhenUndone_ThenTheTicketIsCancelled", async () => {
+    // AI-1536: summaries stopped; the log still holds their filings, which name no finding.
+    const run = await reviews.put(weekly([finding("f1", "high")]));
+    const [filed] = await filing.onRun(run);
+    const ticket = await tracker.createTicket("ai", { title: "Trim the bundle" }, "andy");
+    const stored = AutopilotAction.parse({
+      ...filed!,
+      subject: { type: "ticket", id: ticket.id, title: `${ticket.key}: ${ticket.title}` },
+      reason: "Filed the weekly summary's recommended next ticket in Ideas: It grew.",
+      restore: { needsYouReason: null, sentBackReason: null },
+    });
+    await filing.putBack("ai", stored, "user:uid-1");
+    expect((await tracker.getTicket("ai", ticket.id))?.stage).toBe("cancelled");
+    expect((await reviews.get("ai", run.id))?.findings[0]?.status).toBe("ticketed");
   });
 
   it("GivenTheTicketLeftIdeas_WhenUndone_ThenRefused", async () => {

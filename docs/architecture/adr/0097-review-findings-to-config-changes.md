@@ -1,6 +1,6 @@
 ---
 title: Review-finding proposals
-status: accepted (Andy, 2026-11-25); amended by 0208 (proposed: accepting opens the App's rules PR)
+status: accepted (Andy, 2026-11-25); amended by 0208 (proposed: accepting opens the App's rules PR); amended by 0762 (a PR reviewed from main may not post its own findings)
 date: 2026-11-12
 implements: 0040 row 5 (repeated review findings become a pending ConfigChange)
 ---

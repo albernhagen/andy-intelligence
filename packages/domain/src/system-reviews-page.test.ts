@@ -1,11 +1,10 @@
 import {
   InMemorySystemReviewStore,
-  InMemorySystemReviewSummaryStore,
   InMemoryWorkTracker,
   type Project,
   type SystemReviewRun,
 } from "@andy/contracts";
-import { systemReviewRun, systemReviewSummary } from "@andy/contracts/testing";
+import { systemReviewRun } from "@andy/contracts/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   FINDING_CLAIM_STALE_MS,
@@ -240,39 +239,6 @@ describe("carryDecisions", () => {
     prev.findings[0] = { ...prev.findings[0]!, status: "ticketed", ticketKey: null };
     expect(carryDecisions(security({ id: "new" }), prev).findings[0]?.status).toBe("open");
     expect(carryDecisions(security(), null)).toEqual(security());
-  });
-});
-
-describe("projectSystemReviews summaries (AI-593)", () => {
-  it("GivenStoredWeeks_WhenRead_ThenDoneOnlyNewestFirst", () => {
-    const page = projectSystemReviews(project(), [], NOW.getTime(), [
-      systemReviewSummary({ week: "2026-11-23" }),
-      systemReviewSummary({ week: "2026-12-07", status: "failed" }),
-      systemReviewSummary({ week: "2026-11-30" }),
-    ]);
-    expect(page.summaries.map((s) => s.week)).toEqual(["2026-11-30", "2026-11-23"]);
-  });
-
-  it("GivenTheSummaryStore_WhenAPageIsRead_ThenTheProjectHasHistoryAndAllHasTheLatest", async () => {
-    const tracker = new InMemoryWorkTracker(() => NOW);
-    const p = await tracker.createProject({ name: "Proj", key: "P", repos: ["o/r"] });
-    const summaries = new InMemorySystemReviewSummaryStore();
-    for (const week of ["2026-11-23", "2026-11-30"]) {
-      await summaries.update(p.id, week, () => systemReviewSummary({ projectId: p.id, week }));
-    }
-    const page = new SystemReviewsPage(
-      new InMemorySystemReviewStore(),
-      tracker,
-      new TicketService(tracker, null, null, () => NOW),
-      () => NOW,
-      summaries,
-    );
-    expect((await page.project(p.id)).summaries.map((s) => s.week)).toEqual([
-      "2026-11-30",
-      "2026-11-23",
-    ]);
-    const [all] = await page.all(() => Promise.resolve(true));
-    expect(all?.summaries.map((s) => s.week)).toEqual(["2026-11-30"]);
   });
 });
 

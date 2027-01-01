@@ -33,6 +33,8 @@ import {
   type OnboardingRepoFacts,
   deployWorkflows,
   type ProjectService,
+  type PullsReviewed,
+  type ReviewDispatches,
   type RoutingSettings,
   type SettingFact,
   type WorkflowFile,
@@ -160,17 +162,41 @@ const REVIEW_DONE =
  * Whether a review agent finished a review: a comment by the repo's own Actions bot that starts
  * with a review marker and the reviewed sha, which is written only when the agent ran (so the
  * reviewer token is set and works). Comment text is untrusted: only the author and that fixed
- * prefix are read, and nothing from it is shown.
+ * prefix are read, and nothing from it is shown. A comment on one of `fromMain`, the PRs reviewed
+ * from the default branch, doesn't count: the PR's own workflow can write it (AI-1518).
  */
-const reviewSeen = (data: unknown) =>
+const reviewSeen = (data: unknown, fromMain: ReadonlySet<number>) =>
   Array.isArray(data) &&
-  data.some((c: { user?: { login?: unknown }; body?: unknown } | null) => {
+  data.some((c: { user?: { login?: unknown }; body?: unknown; issue_url?: unknown } | null) => {
+    const pull =
+      typeof c?.issue_url === "string" ? /\/issues\/(\d+)$/.exec(c.issue_url)?.[1] : null;
     return (
       c?.user?.login === "github-actions[bot]" &&
       typeof c.body === "string" &&
-      REVIEW_DONE.test(c.body)
+      REVIEW_DONE.test(c.body) &&
+      !(pull && fromMain.has(Number(pull)))
     );
   });
+
+/** AI-1518: the repo's PRs reviewed from the default branch (`ReviewDispatches.pullsReviewed`). */
+type ReadPullsReviewed = (repo: string) => Promise<PullsReviewed>;
+
+/** Whether a review was completed: from the control plane's record, else from the PR comments. */
+async function reviewedFact(
+  host: CodeHost,
+  repo: string,
+  pullsReviewed: ReadPullsReviewed | undefined,
+): Promise<SettingFact<boolean>> {
+  try {
+    const main = await pullsReviewed?.(repo);
+    if (main?.completed) return { kind: "read", value: true };
+    return await found200(host, repo, REVIEW_COMMENTS, (data) =>
+      reviewSeen(data, main?.pulls ?? new Set()),
+    );
+  } catch (err) {
+    return { kind: "unknown", error: errorText(err) };
+  }
+}
 
 /** A read that only a 200 answers: these paths always exist, so a 404 says nothing. */
 async function found200<T>(
@@ -267,7 +293,11 @@ async function workflowFacts(
 export async function readOnboardingRepo(
   host: CodeHost | null,
   repo: string | undefined,
-  terraform: { deployKind: DeployKind; appId: number | null },
+  opts: {
+    deployKind: DeployKind;
+    appId: number | null;
+    pullsReviewed?: ReadPullsReviewed | undefined;
+  },
 ): Promise<OnboardingRepoFacts> {
   if (!repo) return { kind: "no_repo" };
   if (!host) return { kind: "not_installed", repo };
@@ -300,7 +330,7 @@ export async function readOnboardingRepo(
             (data as { default_workflow_permissions?: unknown } | null)
               ?.default_workflow_permissions === "read",
         ),
-        found200(host, name, REVIEW_COMMENTS, reviewSeen),
+        reviewedFact(host, name, opts.pullsReviewed),
         setting(host, name, env, (status, data) => ({
           exists: status === 200,
           custom:
@@ -310,7 +340,7 @@ export async function readOnboardingRepo(
         })),
         // AI-565: the agent token's two secrets, by name (up to two reads).
         secretFacts(host, name),
-        workflowFacts(host, at, terraform),
+        workflowFacts(host, at, opts),
       ]);
     // Main only: custom branch rules that are exactly `main`. One more read, only when needed.
     let env2: SettingFact<{ exists: boolean; mainOnly: boolean }> =
@@ -486,6 +516,8 @@ export class OnboardingReader {
     private readonly agentTokens: AgentTokenSyncLedger | null = null,
     /** The App's id (AI-1483): the secrets check on `plan` is this App's rule. */
     private readonly appId: () => Promise<string | null> = () => Promise.resolve(null),
+    /** AI-1518: the reviews started from the default branch; null: none are. */
+    private readonly mainReviews: Pick<ReviewDispatches, "pullsReviewed"> | null = null,
   ) {}
 
   async read(projectId: string, opts: { refresh?: boolean } = {}): Promise<Onboarding> {
@@ -588,7 +620,14 @@ export class OnboardingReader {
     if (hit && fresh) return hit;
     const appId = Number(await this.appId()) || null;
     const { deployKind } = project;
-    const facts = await readOnboardingRepo(this.codeHost, repo, { deployKind, appId });
+    const { mainReviews } = this;
+    const facts = await readOnboardingRepo(this.codeHost, repo, {
+      deployKind,
+      appId,
+      pullsReviewed: mainReviews
+        ? (name) => mainReviews.pullsReviewed(project.id, name)
+        : undefined,
+    });
     const entry = { at: now, repo, facts };
     this.cache.delete(project.id);
     this.cache.set(project.id, entry);

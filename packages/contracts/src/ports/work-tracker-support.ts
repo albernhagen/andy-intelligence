@@ -58,6 +58,8 @@ export function buildProject(input: NewProject): Project {
     defaultWorker: "agent",
     environments: "prod-only",
     deployKind: "none",
+    deployWorkflow: null,
+    deployUrl: null,
     alertIdentity: null,
     checkCommands: [],
     e2eCommand: "",

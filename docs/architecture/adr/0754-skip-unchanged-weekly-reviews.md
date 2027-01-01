@@ -1,6 +1,6 @@
 ---
 title: A weekly review is skipped while nothing merged since its last one, at most four weeks in a row
-status: proposed
+status: proposed, amended by 0772 (the summary is gone)
 date: 2026-12-31
 amends: 0221 (when a type is due, a new verdict), 0230 (no summary when every review was skipped)
 ---

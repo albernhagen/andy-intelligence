@@ -76,9 +76,9 @@ export abstract class RunStarts extends RunTicketChecks {
   }
 
   /**
-   * Andy's "Start an update from main" on a ticket flagged `sync_cap` (AI-658): one more update from main
-   * on its PR, outside the daily cap. Checks `start_run`; refused when a task is already running
-   * on the ticket or the ticket isn't waiting on the cap.
+   * Andy's "Start an update from main" (AI-658, AI-1529): one more update from main on the PR of a
+   * ticket flagged `sync_cap` (outside the daily cap), `sync_stopped` or by a fix task its checks
+   * stopped (inside it). Checks `start_run`; see `requestUpdateFromMain` for what is refused.
    */
   async requestUpdate(projectId: string, ticketId: string, actor: EventActor): Promise<Run> {
     requireCan(actor, "start_run", projectId);
@@ -555,6 +555,7 @@ export abstract class RunStarts extends RunTicketChecks {
       ...tryOf(again),
       syncRun: {
         ...target,
+        mainSha: await this.mainShaNow(repo),
         outcome: null,
         pushedSha: null,
         conflictFiles: [],
@@ -650,6 +651,7 @@ export abstract class RunStarts extends RunTicketChecks {
       retryOf: null,
       fixRun: {
         ...target,
+        mainSha: await this.mainShaNow(repo),
         checks,
         outcome: null,
         answerable: mayAnswer(failures, reviews),

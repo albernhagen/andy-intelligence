@@ -1,6 +1,6 @@
 ---
 title: Dev → prod releases design
-status: proposed (AI-156; Andy decided the options on 2026-11-25, accepted when merged)
+status: proposed (AI-156; Andy decided the options on 2026-11-25, accepted when merged), amended by 0763 (a third deploy kind, recorded from its workflow runs)
 date: 2026-11-25
 amends: 0050 (environments), 0069 (the verification stage), ARCHITECTURE §4.6 (Cloud Deploy)
 ---
