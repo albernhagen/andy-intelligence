@@ -5,6 +5,7 @@ import * as prClose from "./pr-close";
 import { postFakeCheck, withPostedChecks, type PostedCheck } from "./posted-checks";
 import {
   fakeMarkDeferred,
+  fakePutAppComment,
   fakeRemoveLabels,
   fakeReviewComment,
   type FakeComment,
@@ -309,6 +310,10 @@ export class InMemoryCodeHost implements CodeHost {
   ): Promise<string | null> {
     if (!(await this.getRepo(fullName))) return null;
     return fakeReviewComment(this.prComments.get(number), marker, maxChars);
+  }
+
+  async putAppComment(fullName: string, number: number, marker: string, body: string) {
+    return fakePutAppComment(this, await this.getRepo(fullName), number, marker, body);
   }
 
   /** Test seam (AI-982): PRs `markReviewDeferred` labelled, in order; refused when false. */

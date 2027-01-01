@@ -1,6 +1,6 @@
 ---
 title: Leftover adversarial should-fix findings become follow-up tickets
-status: proposed (accepted when Andy merges AI-982's PR), amended by 0759 (reviews started from main)
+status: proposed (accepted when Andy merges AI-982's PR), amended by 0759 and 0762 (reviews started from main)
 date: 2026-12-22
 amends: 0134 (should-fix fails the adversarial check), 0293 (a spent review fix cap flags Andy)
 ---

@@ -504,4 +504,29 @@ describe("a description edit", () => {
     expect(await reviews.sweep(P.id)).toEqual({ lost: 0, restarted: 0 });
     expect(check()).toContain("success");
   });
+
+  it("GivenASecondReviewWithNoAnswer_WhenReadersLook_ThenTheFirstReviewAndItsCommentStand", async () => {
+    const look = () =>
+      reviews.reviewsOn({ projectId: P.id, repo: REPO, pr: { number: 7, headSha: H1 } });
+    await reviewed("failed");
+    const first = await look();
+    expect(first).toMatchObject({ status: "done" });
+    const comments = structuredClone(host.prComments.get(7));
+    expect(comments).toHaveLength(2);
+
+    await edit();
+    expect(await look()).toMatchObject({ status: "open", results: [] });
+    await report("not_reviewed");
+    expect((await look())!.results).toEqual(first!.results);
+    expect(host.prComments.get(7)).toEqual(comments);
+
+    // Lost: its record never gets a result.
+    await edit();
+    for (let n = 0; n < 4; n++) {
+      tick(REVIEW_LOST_AFTER_MS);
+      await reviews.sweep(P.id);
+    }
+    expect((await last()).status).not.toBe("open");
+    expect((await look())!.results).toEqual(first!.results);
+  });
 });

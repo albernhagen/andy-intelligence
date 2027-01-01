@@ -3,15 +3,20 @@ import {
   InMemoryAgentTokenSource,
   InMemoryAgentTokenSyncLedger,
   InMemoryDeploymentStore,
+  InMemoryOAuthGrantStore,
+  InMemoryReviewDispatchLedger,
   InMemoryRoutingConfigStore,
   InMemoryRunStore,
   InMemoryWorkTracker,
   TERRAFORM_ENVIRONMENTS,
   type Onboarding,
+  type ReviewDispatch,
 } from "@andy/contracts";
-import { BASELINE_FILES, BASELINE_SOURCE_PATHS } from "@andy/domain";
+import { BASELINE_FILES, BASELINE_SOURCE_PATHS, ProjectService } from "@andy/domain";
 import { describe, expect, it, vi } from "vitest";
-import { createdApp, githubApp, REPO } from "./github/test-app";
+import { createdApp, githubApp, PUBLIC_URL, REPO } from "./github/test-app";
+import { ClientMetadataResolver } from "./mcp/client-metadata";
+import { mcpCaller } from "./mcp/test-client";
 import {
   ONBOARDING_REFRESH_MIN_MS,
   provingRefine,
@@ -32,6 +37,8 @@ async function setup(
     deployments?: InMemoryDeploymentStore;
     routing?: InMemoryRoutingConfigStore;
     agentTokens?: InMemoryAgentTokenSyncLedger;
+    grants?: InMemoryOAuthGrantStore;
+    reviewDispatches?: InMemoryReviewDispatchLedger;
   } = {},
 ) {
   const t = githubApp(
@@ -39,6 +46,16 @@ async function setup(
     {
       ...(opts.deployments ? { deployments: opts.deployments } : {}),
       ...(opts.routing ? { routing: opts.routing } : {}),
+      ...(opts.reviewDispatches ? { reviewDispatches: opts.reviewDispatches } : {}),
+      ...(opts.grants
+        ? {
+            mcp: {
+              publicUrl: PUBLIC_URL,
+              grants: opts.grants,
+              clients: new ClientMetadataResolver(),
+            },
+          }
+        : {}),
       ...(opts.agentTokens
         ? {
             agentTokenSync: {
@@ -115,6 +132,108 @@ describe("onboarding API: deploy environments (AI-109: M6.22)", () => {
     const step = (await t.read("?refresh=true")).body.steps.find((s) => s.key === "deploy_env")!;
     expect(step.status).toBe("done");
     expect(step.commands).toEqual([]);
+  });
+});
+
+describe("onboarding API: a project that deploys with deploy kind none (AI-1505)", () => {
+  const DEPLOY = ".github/workflows/deploy-prod.yml";
+  const SHIPS = `name: Deploy
+on:
+  push:
+    branches: [main]
+jobs:
+  ship:
+    steps:
+      - run: gcloud run deploy api --image "$IMAGE" # TEXT-OF-THE-FILE
+`;
+  const deployStep = (o: Onboarding) => o.steps.find((s) => s.key === "deploy_env")!;
+
+  it("GivenAWorkflowThatDeploysOnPush_WhenRead_ThenTheStepIsAndysAndNamesOnlyTheFile", async () => {
+    const t = await setup();
+    t.host.files.set(DEPLOY, SHIPS);
+
+    const step = deployStep((await t.read()).body);
+
+    expect(step).toMatchObject({ status: "not_yet", owner: "andy", how: "hand" });
+    expect(step.instruction).toContain("deploy-prod.yml");
+    expect(step.instruction).toContain("set the deploy kind to cloud-run");
+    expect(step.instruction).toContain("mark this step done");
+    expect(JSON.stringify(step)).not.toContain("TEXT-OF-THE-FILE");
+  });
+
+  it("GivenTheNotice_WhenAndyMarksItDone_ThenItReadsDoneAndStaysDoneOnTheNextRead", async () => {
+    const t = await setup();
+    t.host.files.set(DEPLOY, SHIPS);
+
+    expect(t.status((await t.mark("deploy_env")).body, "deploy_env")).toBe("done");
+    vi.useFakeTimers({ now: Date.now() + 120_000, toFake: ["Date"] });
+    const again = await t.read("?refresh=true");
+    vi.useRealTimers();
+    expect(t.status(again.body, "deploy_env")).toBe("done");
+  });
+
+  it("GivenTheNoticeMarkedDone_WhenTheDeployKindBecomesCloudRun_ThenTheGuidedDeployIsNotYetDone", async () => {
+    const t = await setup();
+    t.host.files.set(DEPLOY, SHIPS);
+    await t.mark("deploy_env");
+    const project = (await t.tracker.listProjects()).find((p) => p.key === "WID")!;
+    const by = { actor: "user:andy", email: "andy@example.com" };
+
+    await new ProjectService(t.tracker, t.host).update(project.id, { deployKind: "cloud-run" }, by);
+
+    const step = deployStep((await t.read()).body);
+    expect(step).toMatchObject({ status: "not_yet", marked: null });
+    expect(step.commands).toHaveLength(1);
+  });
+
+  it("GivenNoWorkflowThatDeploys_WhenRead_ThenTheStepIsDone", async () => {
+    const t = await setup();
+    t.host.files.set(".github/workflows/test.yml", "name: Test\non: push\njobs: {}\n");
+
+    const step = deployStep((await t.read()).body);
+    expect(step).toMatchObject({ status: "done", owner: "system" });
+    // Files under a platform file's name aren't read, so the step doesn't speak for them.
+    expect(step.instruction).toContain("such as ci.yml or e2e.yml, isn't read");
+  });
+
+  it("GivenAWorkflowThatCantBeRead_WhenRead_ThenTheStepCantTell", async () => {
+    const t = await setup();
+    t.host.files.set(DEPLOY, SHIPS);
+    const read = t.host.readFile.bind(t.host);
+    t.host.readFile = (repo: string, path: string, ref?: string) =>
+      path === DEPLOY ? Promise.reject(new Error("HTTP 502")) : read(repo, path, ref);
+
+    const step = deployStep((await t.read()).body);
+
+    expect(step).toMatchObject({ status: "unknown", owner: "andy" });
+    expect(step.checks[0]?.detail).toContain("HTTP 502");
+    expect(JSON.stringify(step)).not.toContain("doesn't deploy");
+  });
+
+  it("GivenTerraformsEnvironmentsCantBeRead_WhenTheWorkflowsCan_ThenTheDeployIsStillNoticed", async () => {
+    const t = await setup();
+    t.host.files.set(DEPLOY, SHIPS);
+    t.host.files.set(".github/workflows/plan.yml", "jobs:\n  a:\n    environment: plan\n");
+    t.host.settings.set(`${KEY}#`, { status: 403, data: null });
+
+    const { body } = await t.read();
+
+    expect(t.status(body, "terraform_environments")).toBe("unknown");
+    expect(deployStep(body)).toMatchObject({ status: "not_yet", owner: "andy" });
+  });
+
+  it("GivenTheNotice_WhenReadOnceAndOverMcp_ThenEachFileIsReadOnceAndBothSayTheSame", async () => {
+    const grants = new InMemoryOAuthGrantStore();
+    const t = await setup({ grants });
+    t.host.files.set(DEPLOY, SHIPS);
+    const read = vi.spyOn(t.host, "readFile");
+
+    const { body } = await t.read();
+    expect(read.mock.calls.filter(([, path]) => path === DEPLOY)).toHaveLength(1);
+
+    const call = await mcpCaller(t.app, grants, `${PUBLIC_URL}/mcp`);
+    const viaMcp = await call("project_setup", { project: "WID" });
+    expect(deployStep(viaMcp.data.onboarding as Onboarding)).toEqual(deployStep(body));
   });
 });
 
@@ -436,6 +555,63 @@ describe("onboarding API (AI-381)", () => {
     });
     const cleared = await t.mark("reusable_workflows", false);
     expect(t.status(cleared.body, "reusable_workflows")).toBe("unknown");
+  });
+
+  it("GivenAPrReviewedFromMain_WhenRead_ThenOnlyTheKeptReviewShowsTheReviewerWorks", async () => {
+    // AI-1518 (ADR-0762): that PR's own workflow can write the review bot's comment.
+    const ledger = new InMemoryReviewDispatchLedger();
+    const t = await setup({ reviewDispatches: ledger });
+    t.fullyOnboard();
+    const record = (results: ReviewDispatch["results"]) =>
+      ledger.update("wid", () => ({
+        state: {
+          dispatches: [
+            {
+              id: "11111111-1111-4111-8111-111111111111",
+              repo: REPO,
+              pullNumber: 12,
+              headSha: "a".repeat(40),
+              baseRef: "main",
+              attempt: 1,
+              runId: "1",
+              status: "done",
+              results,
+              createdAt: "2026-12-31T10:00:00.000Z",
+              endedAt: "2026-12-31T10:10:00.000Z",
+            },
+          ],
+        },
+        result: null,
+      }));
+    const comments = (pull: number) =>
+      t.host.settings.set(`${KEY}#issues/comments?sort=updated&direction=desc&per_page=30`, {
+        status: 200,
+        data: [
+          {
+            user: { login: "github-actions[bot]" },
+            body: `<!-- security-review -->\n<!-- reviewed-sha: ${"a".repeat(40)} -->\n### ok`,
+            issue_url: `https://api.github.com/repos/${REPO}/issues/${pull}`,
+          },
+        ],
+      });
+    let now = Date.now();
+    vi.useFakeTimers({ toFake: ["Date"], now });
+    const step = async () => {
+      vi.setSystemTime((now += ONBOARDING_REFRESH_MIN_MS));
+      return t.status((await t.read("?refresh=true")).body, "reviewer_token");
+    };
+    try {
+      await record([{ role: "security", verdict: "not_reviewed" }]);
+      comments(12);
+      expect(await step()).toBe("unknown");
+      comments(13);
+      expect(await step()).toBe("done");
+      comments(12);
+      await record([{ role: "security", verdict: "failed" }]);
+      expect(await step()).toBe("done");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("GivenActionsSettingsAndAFinishedReview_WhenRead_ThenBothStepsAreDoneLive", async () => {

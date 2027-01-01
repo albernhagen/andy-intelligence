@@ -15,6 +15,7 @@ import {
   reviewRunning,
   reviewStopped,
 } from "./review-dispatch-checks";
+import { samePull } from "./review-pull-marks";
 
 /**
  * AI-1519 (ADR-0759): where each review from the default branch stands on a commit, from the
@@ -25,11 +26,6 @@ import {
 
 /** One commit of a PR. */
 export type ReviewedCommit = Pick<ReviewDispatch, "repo" | "pullNumber" | "headSha">;
-
-export const samePull = (
-  a: Pick<ReviewedCommit, "repo" | "pullNumber">,
-  b: Pick<ReviewedCommit, "repo" | "pullNumber">,
-) => a.pullNumber === b.pullNumber && a.repo.toLowerCase() === b.repo.toLowerCase();
 
 export const sameCommit = (a: ReviewedCommit, b: ReviewedCommit) =>
   samePull(a, b) && a.headSha === b.headSha;

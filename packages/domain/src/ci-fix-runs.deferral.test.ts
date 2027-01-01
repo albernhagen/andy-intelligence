@@ -248,6 +248,50 @@ describe("CiFixRuns review deferral", () => {
     expect(host.deferredPrs).toEqual([40]);
   });
 
+  it("GivenAPrReviewedFromMain_WhenItsReviewFails_ThenAFixGetsTheKeptFindingsAndAnswersGoToAndy", async () => {
+    // AI-1518 (ADR-0762): the review bot's comment is the PR's own workflow's.
+    const pr = await agentPr(40, sha("a"));
+    const ledger = new InMemoryReviewDispatchLedger();
+    const main = new ReviewDispatches({ ledger, codeHost: host, now: clock });
+    fixer.reviewsFromMain = main;
+    host.pullRequests.get(40)!.files.items = [
+      { path: ".github/workflows/ci.yml", previousPath: null },
+    ];
+    head(40, sha("a"), [...green, check("adversarial-review", "failure", 9)]);
+    reviews(40, verdict(sha("a"), ["blocker"]));
+    await completed(40, sha("a")); // no review of it yet
+    await main.pullRequestUpdated({ id: projectId }, REPO.fullName, 40);
+    await completed(40, sha("a")); // still running
+    expect(await fixRunsOf(pr.ticket.id)).toEqual([]);
+
+    const record = (await ledger.get(projectId))!.dispatches[0]!;
+    await main.report(projectId, REPO.fullName, record.id, record.runId!, {
+      headSha: sha("a"),
+      results: [
+        { role: "security", verdict: "passed", body: security() },
+        { role: "adversarial", verdict: "failed", body: verdict(sha("a"), ["should-fix"]) },
+      ],
+    });
+    await completed(40, sha("a"));
+    const [run] = await fixRunsOf(pr.ticket.id);
+    expect(run!.fixRun).toMatchObject({ checks: ["adversarial-review"], headSha: sha("a") });
+    const { prompt } = await runs.context(run!.id, run!.executor!);
+    expect(prompt).toContain("| should-fix |");
+    expect(prompt).not.toContain("| blocker |");
+
+    // That review can't run again on this commit, and its leftovers don't become tickets.
+    const replies = [
+      { finding: "Finding 0", answer: "not_a_problem" as const, evidence: "a.ts line 9" },
+    ];
+    const { output } = fixed("", "");
+    await reportFix(run!, { output: { ...output, outcome: "answered", replies } });
+    await fixer.next(projectId);
+    expect(host.reruns).toEqual([]);
+    expect(created).toEqual([]);
+    expect(await flagged(pr.ticket.id)).toBe(true);
+    expect((await comments(pr.ticket.id)).at(-1)).toContain("Open findings: Finding 0.");
+  });
+
   it("GivenTheLabelledRunStillFailed_WhenSeen_ThenAndyIsToldWithTheTickets", async () => {
     const pr = await spent(["should-fix"]);
     const { tickets } = (await store.get(pr.build.id))!.prFix!.deferral!;
@@ -335,7 +379,7 @@ describe("CiFixRuns review deferral", () => {
   async function reviewedFromMain(severities: readonly string[], fixTasks = "spent") {
     const ledger = new InMemoryReviewDispatchLedger();
     const main = new ReviewDispatches({ ledger, codeHost: host, now: clock });
-    fixer.fromMain = main.overrides;
+    fixer.reviewsFromMain = main;
     const pr = fixTasks === "spent" ? await spent(["blocker"]) : await agentPr(40, sha("c"));
     created.length = 0;
     const at = fixTasks === "spent" ? "d" : "c";
@@ -417,5 +461,46 @@ describe("CiFixRuns review deferral", () => {
     expect(created).toHaveLength(1);
     expect(host.deferredPrs).toEqual([40]);
     expect(await flagged(pr.ticket.id)).toBe(false);
+  });
+
+  it("GivenMainsReviewAndTheLastFixOnlyAnswered_WhenReported_ThenTheStoredFindingsMove", async () => {
+    const ledger = new InMemoryReviewDispatchLedger();
+    const main = new ReviewDispatches({ ledger, codeHost: host, now: clock });
+    fixer.reviewsFromMain = main;
+    const pr = await agentPr(40, sha("a"));
+    const files = host.pullRequests.get(40)!.files;
+    files.items = [{ path: ".github/workflows/ci.yml", previousPath: null }];
+    const reviewedOn = async (at: string) => {
+      head(40, sha(at), [...green, check("adversarial-review", "success", 10)]);
+      await main.pullRequestUpdated({ id: projectId }, REPO.fullName, 40);
+      const d = (await ledger.get(projectId))!.dispatches.at(-1)!;
+      await main.report(projectId, REPO.fullName, d.id, d.runId!, {
+        headSha: sha(at),
+        results: [
+          { role: "security", verdict: "passed", body: security() },
+          { role: "adversarial", verdict: "failed", body: verdict(sha(at), ["should-fix"]) },
+        ],
+      });
+      await completed(40, sha(at));
+      return (await fixRunsOf(pr.ticket.id)).find((r) => r.fixRun!.headSha === sha(at))!;
+    };
+    await reportFix(await reviewedOn("a"), fixed(pr.build.branch!, sha("b")));
+    created.length = 0;
+    const { output } = fixed("", "");
+    const replies = [
+      { finding: "Finding 0", answer: "not_a_problem" as const, evidence: "a.ts line 9" },
+    ];
+    now = new Date(now.getTime() + 60_000); // so the second fix task is the newest
+    const last = await reviewedOn("b");
+    await reportFix(last, { output: { ...output, outcome: "answered", replies } });
+    await fixer.next(projectId);
+    expect(host.reruns).toEqual([]);
+    expect(created.map((t) => t.title)).toEqual(["Review follow-up: Finding 0"]);
+    expect(host.postedChecks.at(-1)!.check.title).toContain("Findings moved to");
+    expect(await flagged(pr.ticket.id)).toBe(false);
+    // The moved findings start no further fix task.
+    await completed(40, sha("b"));
+    expect(created).toHaveLength(1);
+    expect(await fixRunsOf(pr.ticket.id)).toHaveLength(2);
   });
 });

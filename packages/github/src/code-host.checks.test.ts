@@ -478,6 +478,45 @@ describe("GitHubCodeHost", () => {
       ).toBeNull();
     });
 
+    it("GivenAReviewToShow_WhenPut_ThenTheAppsOwnCommentIsEditedElseANewOnePosted", async () => {
+      const marker = "<!-- security-review-main -->";
+      const comment = (id: number, login: string) => ({
+        id,
+        user: { login },
+        body: `${marker}\nx`,
+      });
+      const sent: [string, unknown][] = [];
+      const take = (what: string) => (init?: RequestInit) => {
+        sent.push([what, JSON.parse(init?.body as string)]);
+        return json(200, {});
+      };
+      const fetch = fakeGitHub({
+        ...installed,
+        [`GET ${R}/issues/5/comments`]: () =>
+          json(200, [
+            comment(1, "github-actions[bot]"),
+            comment(2, "andy-intelligence[bot]"),
+            comment(3, "someone"),
+          ]),
+        [`GET ${R}/issues/6/comments`]: () => json(200, [comment(1, "github-actions[bot]")]),
+        [`GET ${R}/issues/7/comments`]: () => json(404, { message: "Not Found" }),
+        [`GET ${R}/issues/8/comments`]: () => json(500, { message: "down" }),
+        [`PATCH ${R}/issues/comments/2`]: take("edited 2"),
+        [`POST ${R}/issues/6/comments`]: take("posted on 6"),
+      });
+      const put = (number: number, body = `${marker}\nnew`) =>
+        host(fetch).putAppComment("albernhagen/andy-intelligence", number, marker, body);
+      expect(await put(5)).toBe(true);
+      expect(await put(6)).toBe(true);
+      expect(await put(7)).toBe(false);
+      await expect(put(8)).rejects.toThrow();
+      await expect(put(5, "no marker")).rejects.toThrow(/marker/);
+      expect(sent).toEqual([
+        ["edited 2", { body: `${marker}\nnew` }],
+        ["posted on 6", { body: `${marker}\nnew` }],
+      ]);
+    });
+
     it("GivenBranchRules_WhenRequiredChecksRead_ThenOnlyStatusChecksReturn", async () => {
       const fetch = fakeGitHub({
         ...installed,

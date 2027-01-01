@@ -1,10 +1,13 @@
 import {
   REVIEW_DISPATCHES_MAX,
   type CodeHost,
+  type ChangedFile,
+  type Listing,
   type Project,
   type PullRequest,
   type PullRequestEvent,
   type PullReviews,
+  type ReportedFindings,
   type ReviewDispatch,
   type ReviewDispatchLedger,
   type ReviewDispatchReport,
@@ -13,15 +16,20 @@ import {
   type ReviewDispatchView,
   type ReviewerRole,
 } from "@andy/contracts";
-import { REVIEWERS, reviewFinished, reviewRunning } from "./review-dispatch-checks";
-import { ReviewOverrides, reviewedFromMain } from "./review-overrides";
+import {
+  REVIEWERS,
+  reviewFinished,
+  reviewMainComment,
+  reviewRunning,
+} from "./review-dispatch-checks";
+import { ReviewOverrides } from "./review-overrides";
+import { markPull, needsReviewFromMain, pullFromMain, samePull } from "./review-pull-marks";
 import {
   ReviewChecks,
   acceptedOn,
   logReview,
   overrideOn,
   sameCommit,
-  samePull,
   verdictOn,
   type ReviewedCommit,
 } from "./review-standing";
@@ -35,7 +43,7 @@ import { prEvalRefusal } from "./task-eval-runs";
  * The ledger's record says which commit a run reviews. A run is told its commit only from there,
  * and its result counts only while the record is open, so a late result for an older commit or a
  * run nobody here started changes nothing. The newest review of each PR is kept here too and never
- * read from a comment.
+ * read from a comment: the App's comment with it (AI-1518) is a copy for people.
  */
 
 /** Starts per PR per hour, retries included (ADR-0191: automatic spend). */
@@ -52,6 +60,39 @@ const REVIEW_RETRY_FOR_MS = 24 * HOUR_MS;
 const OVER_A_CAP = "skipped: over a cap";
 const KNOWN = "skipped: this commit's reviews already started, or used all their attempts";
 
+/** One reviewer's findings on a commit, to record beside the ordinary reviews' (AI-1518). */
+export interface MainReviewFindings {
+  projectId: string;
+  repo: string;
+  pullNumber: number;
+  reviewer: ReviewerRole;
+  headSha: string;
+  findings: ReportedFindings;
+}
+
+/** A PR's head; `files` when the caller has read them, which saves a read. */
+export interface ReviewedHead {
+  projectId: string;
+  repo: string;
+  pr: Pick<PullRequest, "number" | "headSha">;
+  files?: Listing<ChangedFile> | undefined;
+}
+
+/** What the control plane keeps of a commit's reviews from the default branch. */
+export interface MainReviews {
+  /** `open`: still running. `none`: this commit has no review, or its start was refused or lost. */
+  status: "open" | "done" | "none";
+  endedAt: string | null;
+  /** Empty unless `done`. `text` is null for a review that wasn't completed. */
+  results: {
+    role: ReviewerRole;
+    verdict: ReviewDispatchVerdict;
+    text: string | null;
+    /** The owner accepted its findings, or they moved to tickets (ADR-0759). Not a pass. */
+    settled: boolean;
+  }[];
+}
+
 export interface ReviewDispatchDeps {
   ledger: ReviewDispatchLedger;
   codeHost: Pick<
@@ -60,10 +101,21 @@ export interface ReviewDispatchDeps {
     | "listChangedFiles"
     | "dispatchWorkflow"
     | "postCheck"
+    | "putAppComment"
     | "cancelWorkflowRun"
     | "removeReviewLabels"
   >;
+  /** The one repo whose PRs are reviewed from the default branch; absent: any (tests). */
+  repo?: string | undefined;
+  /** AI-1518: writes a completed review's findings where the ordinary reviews' go. */
+  recordFindings?: ((review: MainReviewFindings) => Promise<unknown>) | undefined;
   now?: (() => Date) | undefined;
+}
+
+/** A repo's PRs reviewed from the default branch, as far back as the records go. */
+export interface PullsReviewed {
+  pulls: ReadonlySet<number>;
+  completed: boolean;
 }
 
 type Decision =
@@ -73,6 +125,8 @@ type Decision =
 
 type Update = { state: ReviewDispatchState; result: Decision };
 
+/** The reviewer read the commit and gave an answer. */
+const completed = (verdict: ReviewDispatchVerdict) => verdict === "passed" || verdict === "failed";
 const sameRepo = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const pullKey = (d: Pick<ReviewDispatch, "repo" | "pullNumber">) =>
   `${d.repo.toLowerCase()}#${d.pullNumber}`;
@@ -127,11 +181,14 @@ export class ReviewDispatches {
     const pr = await this.deps.codeHost.getPullRequest(repo, number);
     if (!pr) return "skipped: the PR couldn't be read";
     const refusal = reviewRefusal(pr);
+    // A fork's workflows can't write here.
+    if (refusal && pr.fromFork) return `skipped: ${refusal}`;
+    const fromMain = await needsReviewFromMain(this.deps.codeHost, repo, number);
+    // Before any refusal or cap: the PR's own workflow ran on a draft, or on a PR closed since, too (ADR-0762).
+    if (fromMain) await this.mark(project.id, repo, number);
     if (refusal) return `skipped: ${refusal}`;
     // Two reviews of each push cost twice the quota, so every other PR only gets its own.
-    if (!(await reviewedFromMain(this.deps.codeHost, repo, number))) {
-      return "skipped: the PR's own review workflows review it";
-    }
+    if (!fromMain) return "skipped: the PR's own review workflows review it";
     return this.start(project.id, repo, pr);
   }
 
@@ -157,6 +214,14 @@ export class ReviewDispatches {
     return this.start(project.id, repo, pr, AFTER_EDIT);
   }
 
+  /** Keeps that the PR is reviewed from the default branch; written once per PR. */
+  private async mark(projectId: string, repo: string, pullNumber: number): Promise<void> {
+    const pull = { repo, pullNumber };
+    const marked = (await this.deps.ledger.get(projectId))?.pullsFromMain ?? [];
+    if (marked.some((p) => samePull(p, pull))) return;
+    await this.deps.ledger.update(projectId, (s) => ({ state: markPull(s, pull), result: null }));
+  }
+
   /**
    * AI-1434: whether both reviewers passed this exact commit. Read from the record, never from a
    * check or comment, which the PR's own workflow can write. An accepted label or moved findings
@@ -167,15 +232,77 @@ export class ReviewDispatches {
     repo: string,
     pr: Pick<PullRequest, "number" | "headSha">,
   ): Promise<boolean> {
-    const newest = (await this.dispatches(projectId)).findLast((d) =>
-      samePull(d, { repo, pullNumber: pr.number }),
-    );
+    const newest = await this.newestOf(projectId, repo, pr.number);
     return (
       newest?.status === "done" &&
       newest.headSha === pr.headSha &&
       REVIEWERS.every((role) =>
         newest.results.some((r) => r.role === role && r.verdict === "passed"),
       )
+    );
+  }
+
+  /**
+   * AI-1518 (ADR-0762): whether the PR is reviewed from the default branch, so nothing its own
+   * workflows write counts as a review of it: it changes a file the review jobs run, or was seen
+   * doing so before. The second holds after the PR drops that change, since a run of its
+   * earlier commit can still write a comment. Reads the record first, then the files.
+   */
+  async reviewedFromMain({
+    projectId,
+    repo,
+    pr,
+    files,
+  }: Omit<ReviewedHead, "pr"> & {
+    pr: Pick<PullRequest, "number">;
+  }): Promise<boolean> {
+    if (this.deps.repo !== undefined && !sameRepo(this.deps.repo, repo)) return false;
+    const state = await this.deps.ledger.get(projectId);
+    if (pullFromMain(state, { repo, pullNumber: pr.number })) return true;
+    return needsReviewFromMain(this.deps.codeHost, repo, pr.number, files);
+  }
+
+  /** The kept reviews of this exact commit, from the record; null: none was started for the PR. */
+  async reviewsOn({ projectId, repo, pr }: ReviewedHead): Promise<MainReviews | null> {
+    if (this.deps.repo !== undefined && !sameRepo(this.deps.repo, repo)) return null;
+    const state = await this.deps.ledger.get(projectId);
+    const commit = { repo, pullNumber: pr.number, headSha: pr.headSha };
+    const own = (state?.dispatches ?? []).filter((d) => samePull(d, commit));
+    const newest = own.at(-1);
+    if (!newest) return null;
+    const none: MainReviews = { status: "none", endedAt: null, results: [] };
+    if (!sameCommit(newest, commit)) return none;
+    if (newest.status === "open") return { ...none, status: "open" };
+    // A second review that gave no result leaves the first one standing (AI-1519).
+    const done = own.findLast((d) => sameCommit(d, commit) && d.status === "done");
+    if (!done) return none;
+    const kept = await this.deps.ledger.getReviews(projectId, repo, pr.number);
+    const text = (role: ReviewerRole) =>
+      kept.find((r) => r.role === role && r.headSha === pr.headSha)?.body ?? null;
+    const settled = (role: ReviewerRole) =>
+      acceptedOn(state, commit, role) ||
+      (role === "adversarial" && !!overrideOn(state, commit)?.moved);
+    return {
+      status: "done",
+      endedAt: done.endedAt,
+      results: done.results.map((r) => ({ ...r, text: text(r.role), settled: settled(r.role) })),
+    };
+  }
+
+  /** The repo's PRs reviewed from the default branch, and whether a reviewer completed one of them. */
+  async pullsReviewed(projectId: string, repo: string): Promise<PullsReviewed> {
+    const state = await this.deps.ledger.get(projectId);
+    const own = (state?.dispatches ?? []).filter((d) => sameRepo(d.repo, repo));
+    const marked = (state?.pullsFromMain ?? []).filter((p) => sameRepo(p.repo, repo));
+    return {
+      pulls: new Set([...own, ...marked].map((d) => d.pullNumber)),
+      completed: own.some((d) => d.results.some((r) => completed(r.verdict))),
+    };
+  }
+
+  private async newestOf(projectId: string, repo: string, number: number) {
+    return (await this.dispatches(projectId)).findLast(
+      (d) => sameRepo(d.repo, repo) && d.pullNumber === number,
     );
   }
 
@@ -239,14 +366,46 @@ export class ReviewDispatches {
       };
     });
     if (!done) return false;
+    // Before the checks: a finished check makes the merge check and the fix tasks look.
+    await this.recordFindings(projectId, done, ran);
     for (const { role, verdict, body } of ran) {
-      const news =
-        done.reviewers && !completed(verdict)
-          ? { note: "The review after the description edit gave no result, so this one stands." }
-          : { check: reviewFinished(role, verdict, body) };
+      const noAnswer = done.reviewers !== undefined && !completed(verdict);
+      const news = noAnswer
+        ? { note: "The review after the description edit gave no result, so this one stands." }
+        : { check: reviewFinished(role, verdict, body) };
       await this.checks.show(projectId, done, role, news);
+      if (!noAnswer) await this.comment(done, role, body);
     }
     return true;
+  }
+
+  /** AI-1518: a review that sent no findings, or wasn't completed, leaves the recorded ones. */
+  private async recordFindings(
+    projectId: string,
+    done: ReviewDispatch,
+    results: ReviewDispatchReport["results"],
+  ): Promise<void> {
+    const { repo, pullNumber, headSha } = done;
+    for (const { role, verdict, findings } of results) {
+      if (!findings || !completed(verdict)) continue;
+      try {
+        const review = { projectId, repo, pullNumber, reviewer: role, headSha, findings };
+        await this.deps.recordFindings?.(review);
+      } catch (err) {
+        logReview("review findings not recorded", done, err);
+      }
+    }
+  }
+
+  /** The App's comment for people, one per reviewer. Not posted: logged, the record counts. */
+  private async comment(d: ReviewDispatch, role: ReviewerRole, body: string): Promise<void> {
+    try {
+      const { marker, text } = reviewMainComment(role, d.headSha, body);
+      const put = await this.deps.codeHost.putAppComment(d.repo, d.pullNumber, marker, text);
+      if (!put) throw new Error("the PR or the App's installation wasn't found");
+    } catch (err) {
+      logReview("review comment not posted", d, err);
+    }
   }
 
   /**
@@ -452,8 +611,6 @@ export class ReviewDispatches {
     }
   }
 }
-
-const completed = (verdict: ReviewDispatchVerdict) => verdict === "passed" || verdict === "failed";
 
 /**
  * The verdicts a run's report leaves on its record. A second review of a commit keeps the first

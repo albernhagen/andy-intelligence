@@ -328,16 +328,12 @@ export class ChecksHost extends ReposHost {
     return true;
   }
 
-  async reviewComment(
-    fullName: string,
-    number: number,
-    marker: string,
-    maxChars: number,
-  ): Promise<string | null> {
-    const client = await this.repoClient(fullName);
-    if (!client || marker === "") return null;
-    // Oldest first; a review's sticky comment is usually early, but a later one wins.
-    let found: string | null = null;
+  /**
+   * The newest comment by `login` that starts with `marker`, oldest first over at most
+   * `REVIEW_COMMENT_PAGES` pages; undefined when there is none, null when the PR isn't known.
+   */
+  private async commentBy(client: RepoClient, number: number, login: string, marker: string) {
+    let found: { id: number; body: string } | undefined;
     for (let page = 1; page <= REVIEW_COMMENT_PAGES; page++) {
       const res = await this.notFoundAsNull(() =>
         client.octokit.request("GET /repos/{owner}/{repo}/issues/{issue_number}/comments", {
@@ -350,11 +346,52 @@ export class ChecksHost extends ReposHost {
       if (!res) return null;
       for (const c of res.data) {
         const body = c.body ?? "";
-        if (c.user?.login === REVIEW_BOT_LOGIN && body.startsWith(marker)) found = body;
+        if (c.user?.login === login && body.startsWith(marker)) found = { id: Number(c.id), body };
       }
       if (res.data.length < PER_PAGE) break;
     }
-    return found === null ? null : found.slice(-maxChars);
+    return found;
+  }
+
+  async reviewComment(
+    fullName: string,
+    number: number,
+    marker: string,
+    maxChars: number,
+  ): Promise<string | null> {
+    const client = await this.repoClient(fullName);
+    if (!client || marker === "") return null;
+    const found = await this.commentBy(client, number, REVIEW_BOT_LOGIN, marker);
+    return found ? found.body.slice(-maxChars) : null;
+  }
+
+  async putAppComment(
+    fullName: string,
+    number: number,
+    marker: string,
+    body: string,
+  ): Promise<boolean> {
+    if (marker === "" || !body.startsWith(marker)) {
+      throw new Error("the comment doesn't start with its marker");
+    }
+    const client = await this.repoClient(fullName);
+    if (!client) return false;
+    const own = await this.commentBy(client, number, `${this.credentials.slug}[bot]`, marker);
+    if (own === null) return false;
+    const written = await this.notFoundAsNull(async () =>
+      own
+        ? client.octokit.request("PATCH /repos/{owner}/{repo}/issues/comments/{comment_id}", {
+            ...client.repo,
+            comment_id: own.id,
+            body,
+          })
+        : client.octokit.request("POST /repos/{owner}/{repo}/issues/{issue_number}/comments", {
+            ...client.repo,
+            issue_number: number,
+            body,
+          }),
+    );
+    return written !== null;
   }
 
   async markReviewDeferred(fullName: string, number: number, comment: string): Promise<boolean> {

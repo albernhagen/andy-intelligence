@@ -31,14 +31,18 @@ import {
   PROTECT_MAIN_RULESET,
   onboarding,
   type OnboardingRepoFacts,
+  deployWorkflows,
   type ProjectService,
+  type PullsReviewed,
+  type ReviewDispatches,
   type RoutingSettings,
   type SettingFact,
-  type TerraformEnvironmentFact,
+  type WorkflowFile,
 } from "@andy/domain";
+import { parse } from "yaml";
 import { signedIn, type AuthEnv } from "./auth";
 import { BASELINE_SOURCE } from "./github/registration";
-import { readTerraformFacts } from "./github/terraform-environments";
+import { readTerraformFacts, readWorkflows } from "./github/terraform-environments";
 import type { RouteModule } from "./services";
 
 /**
@@ -48,8 +52,9 @@ import type { RouteModule } from "./services";
  * per project, plus the project's refine tasks. At most 101 code-host calls (ADR-0028, tested):
  * 16 for the repo; 10 only while a platform file is missing (7 for the platform files PR, 3 for
  * the source repo's folders); up to 60 for the project's own workflow files, read for every project
- * to see whether one names a Terraform environment (AI-1483); and 15 only with Terraform, for the
- * owner, the secret names and the four environments. So at most 86 without Terraform.
+ * to see whether one names a Terraform environment (AI-1483) or deploys (AI-1505); and 15 only
+ * with Terraform, for the owner, the secret names and the four environments. So at most 86 without
+ * Terraform.
  * The platform files' source repo lists up to three more folders while a file is missing (AI-747).
  * Read-only toward the code host: no step is run, no secret or token is read. Actions settings
  * read only once the App has Administration, and the reviewer token is proven by a finished
@@ -157,17 +162,41 @@ const REVIEW_DONE =
  * Whether a review agent finished a review: a comment by the repo's own Actions bot that starts
  * with a review marker and the reviewed sha, which is written only when the agent ran (so the
  * reviewer token is set and works). Comment text is untrusted: only the author and that fixed
- * prefix are read, and nothing from it is shown.
+ * prefix are read, and nothing from it is shown. A comment on one of `fromMain`, the PRs reviewed
+ * from the default branch, doesn't count: the PR's own workflow can write it (AI-1518).
  */
-const reviewSeen = (data: unknown) =>
+const reviewSeen = (data: unknown, fromMain: ReadonlySet<number>) =>
   Array.isArray(data) &&
-  data.some((c: { user?: { login?: unknown }; body?: unknown } | null) => {
+  data.some((c: { user?: { login?: unknown }; body?: unknown; issue_url?: unknown } | null) => {
+    const pull =
+      typeof c?.issue_url === "string" ? /\/issues\/(\d+)$/.exec(c.issue_url)?.[1] : null;
     return (
       c?.user?.login === "github-actions[bot]" &&
       typeof c.body === "string" &&
-      REVIEW_DONE.test(c.body)
+      REVIEW_DONE.test(c.body) &&
+      !(pull && fromMain.has(Number(pull)))
     );
   });
+
+/** AI-1518: the repo's PRs reviewed from the default branch (`ReviewDispatches.pullsReviewed`). */
+type ReadPullsReviewed = (repo: string) => Promise<PullsReviewed>;
+
+/** Whether a review was completed: from the control plane's record, else from the PR comments. */
+async function reviewedFact(
+  host: CodeHost,
+  repo: string,
+  pullsReviewed: ReadPullsReviewed | undefined,
+): Promise<SettingFact<boolean>> {
+  try {
+    const main = await pullsReviewed?.(repo);
+    if (main?.completed) return { kind: "read", value: true };
+    return await found200(host, repo, REVIEW_COMMENTS, (data) =>
+      reviewSeen(data, main?.pulls ?? new Set()),
+    );
+  } catch (err) {
+    return { kind: "unknown", error: errorText(err) };
+  }
+}
 
 /** A read that only a 200 answers: these paths always exist, so a 404 says nothing. */
 async function found200<T>(
@@ -232,14 +261,31 @@ async function readAppAccess(
   }
 }
 
-/** The project's Terraform environments (AI-1483), or why they couldn't be read. */
-async function terraformFacts(
-  ...args: Parameters<typeof readTerraformFacts>
-): Promise<SettingFact<TerraformEnvironmentFact[]>> {
+/**
+ * What the repo's own workflow files say, each read once: the project's Terraform environments
+ * (AI-1483), and which files deploy on push to the default branch (AI-1505), or why they couldn't
+ * be read.
+ */
+async function workflowFacts(
+  host: CodeHost,
+  repo: { name: string; defaultBranch: string; workflows: string[] | null },
+  { deployKind, appId }: { deployKind: DeployKind; appId: number | null },
+): Promise<Pick<Extract<OnboardingRepoFacts, { kind: "read" }>, "terraform" | "deployWorkflows">> {
+  const { name, defaultBranch } = repo;
+  let workflows: WorkflowFile[];
   try {
-    return { kind: "read", value: await readTerraformFacts(...args) };
+    workflows = await readWorkflows(host, name, defaultBranch, repo.workflows);
   } catch (err) {
-    return { kind: "unknown", error: errorText(err) };
+    const unknown = { kind: "unknown" as const, error: errorText(err) };
+    return { terraform: unknown, deployWorkflows: unknown };
+  }
+  const readYaml = (text: string): unknown => parse(text, { logLevel: "error" });
+  const deploys = deployWorkflows(readYaml, workflows, defaultBranch);
+  try {
+    const terraform = await readTerraformFacts(host, { name, workflows }, deployKind, appId);
+    return { terraform: { kind: "read", value: terraform }, deployWorkflows: deploys };
+  } catch (err) {
+    return { terraform: { kind: "unknown", error: errorText(err) }, deployWorkflows: deploys };
   }
 }
 
@@ -247,7 +293,11 @@ async function terraformFacts(
 export async function readOnboardingRepo(
   host: CodeHost | null,
   repo: string | undefined,
-  terraform: { deployKind: DeployKind; appId: number | null },
+  opts: {
+    deployKind: DeployKind;
+    appId: number | null;
+    pullsReviewed?: ReadPullsReviewed | undefined;
+  },
 ): Promise<OnboardingRepoFacts> {
   if (!repo) return { kind: "no_repo" };
   if (!host) return { kind: "not_installed", repo };
@@ -264,7 +314,7 @@ export async function readOnboardingRepo(
       defaultBranch: found.defaultBranch,
       workflows: listings[ONBOARDING_DIRS.indexOf(".github/workflows")] ?? null,
     };
-    const [ruleset, actionsAllowed, actionsReadOnly, reviewed, environment, secrets, environments] =
+    const [ruleset, actionsAllowed, actionsReadOnly, reviewed, environment, secrets, workflows] =
       await Promise.all([
         setting(host, name, "rulesets", rulesetActive),
         // AI-446: the hand steps the App can now read (three more reads, cached with the rest).
@@ -280,7 +330,7 @@ export async function readOnboardingRepo(
             (data as { default_workflow_permissions?: unknown } | null)
               ?.default_workflow_permissions === "read",
         ),
-        found200(host, name, REVIEW_COMMENTS, reviewSeen),
+        reviewedFact(host, name, opts.pullsReviewed),
         setting(host, name, env, (status, data) => ({
           exists: status === 200,
           custom:
@@ -290,7 +340,7 @@ export async function readOnboardingRepo(
         })),
         // AI-565: the agent token's two secrets, by name (up to two reads).
         secretFacts(host, name),
-        terraformFacts(host, at, terraform.deployKind, terraform.appId),
+        workflowFacts(host, at, opts),
       ]);
     // Main only: custom branch rules that are exactly `main`. One more read, only when needed.
     let env2: SettingFact<{ exists: boolean; mainOnly: boolean }> =
@@ -351,7 +401,7 @@ export async function readOnboardingRepo(
               },
       reviewed,
       secrets,
-      terraform: environments,
+      ...workflows,
       baselinePr,
       appAccess,
     };
@@ -466,6 +516,8 @@ export class OnboardingReader {
     private readonly agentTokens: AgentTokenSyncLedger | null = null,
     /** The App's id (AI-1483): the secrets check on `plan` is this App's rule. */
     private readonly appId: () => Promise<string | null> = () => Promise.resolve(null),
+    /** AI-1518: the reviews started from the default branch; null: none are. */
+    private readonly mainReviews: Pick<ReviewDispatches, "pullsReviewed"> | null = null,
   ) {}
 
   async read(projectId: string, opts: { refresh?: boolean } = {}): Promise<Onboarding> {
@@ -568,7 +620,14 @@ export class OnboardingReader {
     if (hit && fresh) return hit;
     const appId = Number(await this.appId()) || null;
     const { deployKind } = project;
-    const facts = await readOnboardingRepo(this.codeHost, repo, { deployKind, appId });
+    const { mainReviews } = this;
+    const facts = await readOnboardingRepo(this.codeHost, repo, {
+      deployKind,
+      appId,
+      pullsReviewed: mainReviews
+        ? (name) => mainReviews.pullsReviewed(project.id, name)
+        : undefined,
+    });
     const entry = { at: now, repo, facts };
     this.cache.delete(project.id);
     this.cache.set(project.id, entry);

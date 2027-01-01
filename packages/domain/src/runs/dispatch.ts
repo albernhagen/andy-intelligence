@@ -1,17 +1,22 @@
 // Part of the run service (AI-727: split from runs.ts).
 import {
   ADR_NUMBER_MAX,
+  type FixNoPush,
   type Route,
   type Run,
   type RoutedStep,
   type StartFailure,
   type Ticket,
+  type TierKey,
 } from "@andy/contracts";
 import { flagStartFailed } from "../needs-you-reason";
 import { highestAdrOnDefaultBranch } from "../adr-numbers";
 import { PROVIDER_BILLING } from "../provider-billing";
-import { buildCandidates, buildRoute } from "../builds";
+import { asFixTicket, buildCandidates, buildRoute } from "../builds";
 import { DomainError, GitHubLimited, NoRoute, gitHubLimitedUntil } from "../errors";
+import { fixRunsOf } from "../fix-cap-note";
+import { noPushOf, strongerModelMayCure, type FixEnd } from "../fix-no-push";
+import type { FixTarget } from "../fix-prompt";
 import {
   PIN_SKIP_PREFIX,
   skippedText,
@@ -27,6 +32,8 @@ import {
   type RouteFallback,
 } from "./shared";
 import { RunServiceBase } from "./base";
+
+const STRONGER_THAN_FAST: ReadonlySet<TierKey> = new Set(["frontier", "strong"]);
 
 /**
  * Choosing a run's route, and handing it to the cloud executor.
@@ -87,6 +94,55 @@ export abstract class RunDispatch extends RunServiceBase {
       `${ticket.key}: ${reason}`,
       modelPin,
     );
+  }
+
+  /**
+   * AI-1507: a fix task's route (`asFixTicket`): the fast tier for the PR's first, then the tier
+   * its build ran on. Every earlier fix task that reached the executor counts, and so does the
+   * update from main whose failed checks this one fixes: it is that update's last try (ADR-0664).
+   */
+  protected async fixRoute(
+    ticket: Ticket,
+    target: Pick<FixTarget, "buildRunId" | "pullRequest" | "afterSync">,
+    opts: { quiet?: boolean } = {},
+  ) {
+    const { buildRunId, pullRequest } = target;
+    const fixes = fixRunsOf(
+      await this.runs.listForTicket(ticket.projectId, ticket.id, "fix"),
+      buildRunId,
+      buildRunId ? null : pullRequest,
+    );
+    const triedBefore = fixes.length > 0 || Boolean(target.afterSync);
+    const built = triedBefore && buildRunId ? await this.runs.get(buildRunId) : null;
+    const routed = asFixTicket(await this.withEpic(ticket), triedBefore, built?.tier);
+    return this.routeFor(routed, "fix", opts);
+  }
+
+  /**
+   * AI-1507: whether the PR's next fix task runs on a stronger tier and another model than `run`,
+   * a fix task on the fast tier that just ended. False when that can't be worked out: Andy is asked instead.
+   */
+  private async nextFixStepsUp(run: Run): Promise<boolean> {
+    if (run.tier !== "fast" || !run.fixRun || !run.ticketId) return false;
+    try {
+      const ticket = await this.requireTicket(run.projectId, run.ticketId);
+      const next = await this.fixRoute(ticket, run.fixRun, { quiet: true });
+      return STRONGER_THAN_FAST.has(next.tier) && next.route.model !== run.route.model;
+    } catch (err) {
+      log("WARNING", "next fix route unknown", { runId: run.id, error: String(err) });
+      return false;
+    }
+  }
+
+  /**
+   * Why a fix task that just ended pushed nothing (AI-1391), with the one retry it gets. AI-1507:
+   * a first fix the fast model couldn't make gets it too, on the build's tier, unless a blocker in
+   * its environment stopped it.
+   */
+  protected async noPushFor(run: Run, end: FixEnd, blocked = false): Promise<FixNoPush | null> {
+    const noPush = noPushOf(end);
+    if (!noPush || blocked || !strongerModelMayCure(end, noPush)) return noPush;
+    return { ...noPush, retry: await this.nextFixStepsUp(run) };
   }
 
   /**

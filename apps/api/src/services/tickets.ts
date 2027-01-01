@@ -14,10 +14,11 @@ import {
   weeklyRegressionFiler,
 } from "@andy/domain";
 import { InMemoryFileLeaseStore } from "@andy/contracts";
+import { recordMainReview } from "../review-findings";
 import { workflowChecks } from "../workflow-checks";
 import { gitHubLimit } from "../github/call-meter";
 import type { MergeContext, dispatchServices } from "./dispatch";
-import { PLATFORM_PROJECT_ID } from "./types";
+import { PLATFORM_PROJECT_ID, need } from "./types";
 
 export type DispatchContext = MergeContext & ReturnType<typeof dispatchServices>;
 
@@ -176,14 +177,19 @@ export function evalsAndVerification(c: TicketContext) {
       : null;
   late.verification = verification;
   // AI-1433 (ADR-0715): both PR reviews from the default branch's workflow; the ledger keeps the
-  // commit and the verdict.
+  // commit and the verdict. AI-1518: its findings go where the ordinary reviews' do.
   const reviewDispatches =
     host && deps.reviewDispatches
-      ? new ReviewDispatches({ ledger: deps.reviewDispatches, codeHost: host, now })
+      ? new ReviewDispatches({
+          ledger: deps.reviewDispatches,
+          codeHost: host,
+          repo: PLATFORM_REPO,
+          recordFindings: (review) => recordMainReview(need(late.services, "the services"), review),
+          now,
+        })
       : null;
+  c.fixer.reviewsFromMain = reviewDispatches;
   // AI-1434 (ADR-0745): a workflow edit merges without Andy only once both of these passed.
   c.merges.workflowChecks = workflowChecks(reviewDispatches);
-  // AI-1519 (ADR-0759): leftover findings of those reviews move to tickets from the stored verdict.
-  c.fixer.fromMain = reviewDispatches?.overrides ?? null;
   return { taskEvals, verification, reviewDispatches };
 }

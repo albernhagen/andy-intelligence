@@ -15,7 +15,7 @@ export const HELD_ACCEPT_PATH = "/projects/:projectId/tickets/:ticketId/held-acc
 /** A closed ticket's follow-ups; `own` wakes its own project too, `others` only the rest. */
 export const TICKET_CLOSED_PATH = "/projects/:projectId/tickets/:ticketId/closed/:wake";
 
-/** Autopilot's ideas review of one project, queued by the hourly stall check (AI-1292). */
+/** Autopilot's ideas review of one project, queued by the hourly repair pass (AI-1292). */
 export const IDEA_REVIEW_PATH = "/projects/:projectId/idea-review";
 
 export interface FollowUpDeps {
@@ -86,7 +86,7 @@ export function registerFollowUps(app: Hono<AuthEnv>, deps: FollowUpDeps, gate: 
   });
 }
 
-/** AI-1292: one Autopilot ideas review, queued by the hourly stall check. */
+/** AI-1292: one Autopilot ideas review, queued by the hourly repair pass. */
 function registerIdeaReviewCheck(app: Hono<AuthEnv>, deps: FollowUpDeps, gate: WatchdogGate) {
   const ideaReview = deps.ideaReview;
   if (!ideaReview) return;

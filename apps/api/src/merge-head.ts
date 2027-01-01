@@ -1,5 +1,11 @@
 import type { ChangedFile, CodeHost, Listing, Project, PullRequest } from "@andy/contracts";
-import { DomainError, judgeWorkflows, type WorkflowChecks } from "@andy/domain";
+import {
+  DomainError,
+  judgeAccess,
+  judgeWorkflows,
+  type AccessVerdict,
+  type WorkflowChecks,
+} from "@andy/domain";
 
 /** Reads of a PR's head that `PullRequestMerger` judges it by (split from merge.ts). */
 
@@ -57,4 +63,22 @@ export async function clearedWorkflows(
     );
   }
   return cleared;
+}
+
+/** AI-1506 (ADR-0748): what the security review of this head said about who gets more access. */
+export function accessOf(
+  host: Pick<CodeHost, "reviewComment">,
+  checks: WorkflowChecks | null,
+  at: {
+    project: Pick<Project, "id">;
+    repo: string;
+    pr: Pick<PullRequest, "number" | "headSha">;
+    files: Listing<ChangedFile>;
+  },
+): Promise<AccessVerdict> {
+  const { repo, pr, files } = at;
+  const kept = checks
+    ? () => checks.securityReview({ projectId: at.project.id, repo, pr, files })
+    : null;
+  return judgeAccess(host, kept, { repo, pr, files: files.items });
 }

@@ -101,29 +101,30 @@ export async function deferLeftovers(input: DeferralInput): Promise<true | strin
 }
 
 /**
- * AI-1519 (ADR-0759): the same move for a PR reviewed from the default branch, whose own review
- * checks pass without an agent. The findings come from the control plane's stored verdicts, never
- * from a comment. What can't move waits for Andy, as such a PR does anyway, so nothing is flagged.
- * Never throws.
+ * AI-1519 (ADR-0759): the same move for a PR reviewed from the default branch. The findings come
+ * from the control plane's stored verdicts, never from a comment. Never throws.
  */
 export async function deferFromMain(
   stored: StoredReviews,
   input: Omit<DeferralInput, "readReview" | "moved">,
-): Promise<void> {
+): Promise<true | string> {
   const { repo, pr, ticket } = input;
-  if (input.state.deferral) return; // once per PR (ADR-0481)
   try {
     const texts = await stored.leftoversOn(ticket.projectId, repo, pr);
-    if (!texts) return;
-    const outcome = await deferLeftovers({
+    if (!texts && !input.state.deferral) {
+      return not("the stored reviews of this commit don't allow it");
+    }
+    return await deferLeftovers({
       ...input,
       readReview: (check) =>
-        Promise.resolve(check === "adversarial-review" ? texts.adversarial : texts.security),
+        Promise.resolve(
+          (check === "adversarial-review" ? texts?.adversarial : texts?.security) ?? null,
+        ),
       moved: (tickets) => stored.findingsMoved(ticket.projectId, repo, pr, tickets),
     });
-    if (outcome !== true) log("INFO", "findings stay on the PR", { pr: pr.number, why: outcome });
   } catch (err) {
     log("WARNING", "stored reviews not read", { pr: pr.number, error: String(err) });
+    return not("the stored reviews couldn't be read");
   }
 }
 

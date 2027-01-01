@@ -144,6 +144,8 @@ export class ProjectService {
    * when; turning it off turns `autoBuild` off too, and `autoBuild` can't be on without it
    * (ADR-0063: no build before the live sandbox proof). A write that changes a setting appends an
    * `applied` ConfigChange with the changed fields' before and after (M4.11); `reason` is optional.
+   * A new deploy kind clears the Deploy environments step's mark (AI-1505): under `none` it means
+   * "deploys its own way", under `cloud-run` "the environments are applied".
    */
   async update(
     projectId: string,
@@ -182,8 +184,11 @@ export class ProjectService {
         "turn builds on first, after the live sandbox proof (runbook agent-runs.md §9)",
       ]);
     }
+    const { deploy_env: mark, ...otherMarks } = current.setupMarks;
+    const newKind = patch.deployKind !== undefined && patch.deployKind !== current.deployKind;
     const project = await this.tracker.updateProject(projectId, {
       ...patch,
+      ...(newKind && mark ? { setupMarks: otherMarks } : {}),
       ...(patch.buildEnabled === undefined
         ? {}
         : {

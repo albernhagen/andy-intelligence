@@ -282,12 +282,22 @@ describe("judgeWorkflows", () => {
     files: ChangedFile[],
     reviewed: (() => Promise<boolean>) | null = async () => true,
   ) =>
-    judgeWorkflows(host, workflowChecks(reviewed && { passedOn: reviewed }), {
-      projectId: "ai",
-      repo: "acme/app",
-      pr,
-      files,
-    });
+    judgeWorkflows(
+      host,
+      workflowChecks(
+        reviewed && {
+          passedOn: reviewed,
+          reviewedFromMain: async () => true,
+          reviewsOn: async () => null,
+        },
+      ),
+      {
+        projectId: "ai",
+        repo: "acme/app",
+        pr,
+        files,
+      },
+    );
 
   it("GivenACleanEditAndBothReviews_WhenJudged_ThenItIsCleared", async () => {
     const reviewed = vi.fn(async () => true);

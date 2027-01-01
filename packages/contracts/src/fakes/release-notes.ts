@@ -24,14 +24,6 @@ export class InMemoryReleaseNoteStore implements ReleaseNoteStore {
     return structuredClone(parsed);
   }
 
-  async create(note: ReleaseNote): Promise<"created" | "exists"> {
-    const parsed = ReleaseNote.parse(note);
-    const key = this.key(parsed.projectId, parsed.id);
-    if (this.notes.has(key)) return "exists";
-    this.notes.set(key, parsed);
-    return "created";
-  }
-
   async get(projectId: string, id: string): Promise<ReleaseNote | null> {
     const found = this.notes.get(this.key(projectId, id));
     return found ? structuredClone(found) : null;

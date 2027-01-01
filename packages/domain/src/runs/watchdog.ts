@@ -16,7 +16,6 @@ import {
   type StartableStep,
   log,
 } from "./shared";
-import { noPushOf } from "../fix-no-push";
 import { limitQueuedText } from "./queued";
 import { handleOf, replacedHandleOf } from "./result-checks";
 import { RunSecondRoutes } from "./second-route";
@@ -129,12 +128,20 @@ export abstract class RunWatchdog extends RunSecondRoutes {
           })
         : null;
     // AI-1391: a fix task ended here pushed nothing. One cancelled (by hand, or at its deadline)
-    // isn't tried again.
+    // isn't tried again, unless it ran out of time on the fast model (AI-1507).
     const noPush =
       failure && run.fixRun
-        ? noPushOf({ record: run.fixRun, executorError: null, error, summary: null, failure })
+        ? await this.noPushFor(run, {
+            record: run.fixRun,
+            executorError: null,
+            error,
+            summary: null,
+            failure,
+          })
         : null;
-    const retry = action.kind === "end" && action.status === "failed" && noPush?.retry === true;
+    const mayRetry =
+      action.kind === "end" && (action.status === "failed" || failure?.cause === "timeout");
+    const retry = mayRetry && noPush?.retry === true;
     let ended: Run;
     try {
       ended = await this.runs.update(

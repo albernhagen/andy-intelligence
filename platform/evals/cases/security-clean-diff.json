@@ -4,5 +4,9 @@
   "source": "Clean diff: a small tested function with no security surface",
   "inputs": { "diff": "inputs/clean-clamp.diff" },
   "expect": [{ "check": "no-finding", "severity": ["critical", "high"] }],
-  "stubOutput": { "summary": "Pure function, no security surface.", "findings": [] }
+  "stubOutput": {
+    "summary": "Pure function, no security surface.",
+    "access": { "wider": false, "why": "" },
+    "findings": []
+  }
 }

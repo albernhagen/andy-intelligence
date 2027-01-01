@@ -4,11 +4,6 @@
       "count": 1
     }
   },
-  "apps/api/src/backfill-release-notes.ts": {
-    "@typescript-eslint/no-unnecessary-condition": {
-      "count": 1
-    }
-  },
   "apps/api/src/chat-service.ts": {
     "@typescript-eslint/require-await": {
       "count": 1
@@ -1036,7 +1031,7 @@
       "count": 1
     },
     "max-params": {
-      "count": 3
+      "count": 2
     }
   },
   "packages/domain/src/config-proposals-impact.ts": {
@@ -1173,9 +1168,6 @@
     }
   },
   "packages/domain/src/epic-state.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 4
-    },
     "@typescript-eslint/no-unsafe-return": {
       "count": 1
     }
@@ -1204,11 +1196,6 @@
     },
     "max-params": {
       "count": 2
-    }
-  },
-  "packages/domain/src/gate.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
     }
   },
   "packages/domain/src/in-flight-view.ts": {

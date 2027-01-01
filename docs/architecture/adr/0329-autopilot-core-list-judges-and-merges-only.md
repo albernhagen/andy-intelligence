@@ -1,6 +1,6 @@
 ---
 title: On Autopilot, the gate's core list holds only files that judge or merge a PR or hold a credential
-status: proposed (Andy chose this on 2026-12-19 in the "Review why auto-built features are slow" review, option B; accepted when he merges its PR)
+status: proposed (Andy chose this on 2026-12-19 in the "Review why auto-built features are slow" review, option B; accepted when he merges its PR); amended by 0748 (proposed: files that grant access wait only when the security review says access widens)
 date: 2026-12-20
 amends: 0296 (what is in the core list; test files under core script directories; tooling only off Autopilot)
 ---

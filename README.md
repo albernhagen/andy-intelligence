@@ -59,6 +59,7 @@ pnpm glossary        # glossary page, from one file per term
 pnpm reference       # every MCP tool and API route, from the code
 pnpm test:firestore  # Firestore adapters on the emulator (Java 21+; CI runs them on adapter changes, ADR-0048)
 scripts/sandbox-lab/run.sh  # build sandbox in Docker; CI runs it on executor changes (runbook agent-runs.md §9a)
+node scripts/restore-rehearsal.mjs  # restores the newest Firestore backup into a temporary database, compares it with live, then deletes it (runbook ticket-core.md; AI-1514)
 node scripts/coordinator/<tool>.mjs --help  # coordinator tools (runbook coordinating-sessions.md §7)
 ```
 

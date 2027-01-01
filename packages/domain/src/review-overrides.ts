@@ -15,16 +15,15 @@ import {
 } from "@andy/contracts";
 import { movableFindings } from "./review-deferrals";
 import { REVIEWERS } from "./review-dispatch-checks";
+import { needsReviewFromMain, samePull } from "./review-pull-marks";
 import {
   acceptedOn,
   overrideOn,
   sameCommit,
-  samePull,
   verdictOn,
   type ReviewChecks,
   type ReviewedCommit,
 } from "./review-standing";
-import { runGateProtected } from "./run-gate";
 import { prEvalRefusal } from "./task-eval-runs";
 
 /**
@@ -41,21 +40,6 @@ const EMPTY: ReviewDispatchState = { dispatches: [] };
 
 const labelledRole = (label: string | null): ReviewerRole | undefined =>
   REVIEWERS.find((role) => REVIEW_ACCEPTED_LABELS[role] === label);
-
-/**
- * AI-1434 (ADR-0745): whether a PR changes a file the review jobs run (`SECRETS_CHECK_PATHS`), so
- * its own reviews get no token and the default branch's workflow reviews it. A file list cut short
- * counts as one.
- */
-export async function reviewedFromMain(
-  codeHost: Pick<CodeHost, "listChangedFiles">,
-  repo: string,
-  number: number,
-): Promise<boolean> {
-  const files = await codeHost.listChangedFiles(repo, number);
-  const paths = files.items.flatMap((f) => (f.previousPath ? [f.path, f.previousPath] : [f.path]));
-  return !files.complete || runGateProtected(paths).length > 0;
-}
 
 /** A draft counts: its review waits, but its labels and commits are the same. */
 const refusal = (pr: PullRequest) => prEvalRefusal({ ...pr, draft: false });
@@ -103,7 +87,7 @@ export class ReviewOverrides {
     if (why) return `skipped: ${why}`;
     if (pr.headSha !== headSha) return "skipped: the PR has a newer commit";
     if (!pr.labels?.includes(REVIEW_ACCEPTED_LABELS[role])) return "skipped: the label is gone";
-    if (!(await reviewedFromMain(this.deps.codeHost, repo, number))) {
+    if (!(await needsReviewFromMain(this.deps.codeHost, repo, number))) {
       return "skipped: the PR's own review workflows review it";
     }
     const commit = { repo, pullNumber: number, headSha };
@@ -189,7 +173,7 @@ export class ReviewOverrides {
     const stale = REVIEW_OVERRIDE_LABELS.filter((l) => change.labels.includes(l));
     if (stale.length === 0) return null;
     const pr = await this.deps.codeHost.getPullRequest(repo, number);
-    if (!pr || refusal(pr) || !(await reviewedFromMain(this.deps.codeHost, repo, number))) {
+    if (!pr || refusal(pr) || !(await needsReviewFromMain(this.deps.codeHost, repo, number))) {
       return null;
     }
     const current = await this.deps.ledger.get(projectId);

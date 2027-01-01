@@ -20,6 +20,8 @@ export interface PrJudgement {
    * merge queue on its own, so it merges like an agent's. Absent: not known.
    */
   mode?: MergeMode | null;
+  /** AI-1506: why it is Andy's, in a sentence (`MergeVerdict.keptWhy`). Absent: only the path. */
+  keptWhy?: readonly string[];
 }
 
 export interface PrWaitWords {
@@ -55,8 +57,8 @@ export function prWaitOf(j: PrJudgement): PrWaitWords {
     g.every((x) => ANDYS_GATE_REASONS.includes(x)) &&
     r.every((x) => x === "gate_not_clean" || ANDYS_MERGE_REASONS.includes(x))
   ) {
-    const why = [...g.map((x) => ANDYS_WORDS[x] ?? x), ...r.flatMap((x) => ANDYS_WORDS[x] ?? [])];
-    return { kind: "your_merge", text: `waits for your merge (${[...new Set(why)].join(", ")})` };
+    const merge = r.filter((x) => x !== "gate_not_clean");
+    return yourMerge([...g, ...merge].flatMap((x) => wordsFor(j, x)));
   }
   const unknown = UNKNOWN_TEXT.find(([reason]) => has(g, reason) || has(r, reason));
   if (unknown) return { kind: "unknown", text: unknown[1] };
@@ -66,7 +68,7 @@ export function prWaitOf(j: PrJudgement): PrWaitWords {
       : { kind: "session_merge", text: "clean: its session merges it" };
   }
   if (r.length > 0 && r.every((x) => ANDYS_MERGE_REASONS.includes(x))) {
-    return { kind: "your_merge", text: `waits for your merge (${andysWhy(r)})` };
+    return yourMerge(r.flatMap((x) => wordsFor(j, x)));
   }
   return { kind: "unknown", text: "can't be judged yet" };
 }
@@ -106,8 +108,15 @@ const ANDYS_WORDS: Record<string, string> = {
   bot_merge_class: "bot PR outside its merge class",
 };
 
-const andysWhy = (reasons: readonly MergeWaitReason[]) =>
-  reasons.map((r) => ANDYS_WORDS[r] ?? r).join(", ");
+/** Why each reason is Andy's: a sentence about this PR when the verdict has one (AI-1506). */
+const wordsFor = (j: PrJudgement, reason: string): readonly string[] =>
+  reason === "kept_path" && j.keptWhy?.length ? j.keptWhy : [ANDYS_WORDS[reason] ?? reason];
+
+/** `PrWait.text` holds 300 characters. */
+const yourMerge = (why: readonly string[]): PrWaitWords => ({
+  kind: "your_merge",
+  text: `waits for your merge (${[...new Set(why)].join(", ").slice(0, 270)})`,
+});
 
 /**
  * A build agent's PR, from what the gate recorded on its agent task; null before the gate

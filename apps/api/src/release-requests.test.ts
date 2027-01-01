@@ -105,7 +105,7 @@ describe("Promote and rollback API and MCP (AI-199: M6.12)", () => {
     ]);
     expect(body.request).toMatchObject({ status: "dispatched", actor: "user:andy" });
     expect(body.summary).toContain("prod will serve");
-    // AI-981: the boot also queues the hourly open PR pass.
+    // AI-981: the boot also queues the hourly repair pass.
     expect([...queue.queued.values()].find((c) => c.kind === "release")).toBeDefined();
   });
 

@@ -5,7 +5,8 @@ import type {
   MergeWaitReason,
   ReviewFinding,
 } from "@andy/contracts";
-import { globToRegExp } from "./gate";
+import { accessHold, type AccessVerdict } from "./gate-access";
+import { globToRegExp } from "./gate-glob";
 import {
   DOCS_ONLY_HIGH_RISK_PATHS,
   HIGH_RISK_PATHS,
@@ -118,6 +119,12 @@ export interface MergeFacts {
    * the default branch passed (`judgeWorkflows`). On Autopilot they hold no PR; off it they do.
    */
   clearedWorkflows?: readonly string[] | undefined;
+  /**
+   * AI-1506 (ADR-0748): what the security review said about who gets more access (`judgeAccess`),
+   * for a PR that changes `ACCESS_PATHS`. In every mode those files hold the PR unless it is
+   * cleared; absent: they hold.
+   */
+  access?: AccessVerdict | undefined;
 }
 
 export interface MergeVerdict {
@@ -126,6 +133,8 @@ export interface MergeVerdict {
   reasons: MergeWaitReason[];
   /** Changed paths on the kept list, capped. */
   keptFiles: string[];
+  /** Why the PR is Andy's, in a sentence he can act on (AI-1506); empty when only the path says. */
+  keptWhy: string[];
   /** Changed paths on the high-risk list, capped; checked in `low-risk` mode only. */
   highRiskFiles: string[];
   /** The default branch's failing required checks when main is red, capped; else empty. */
@@ -220,7 +229,9 @@ export function mergeVerdict(
   if (!facts.files.complete) reasons.push("files_incomplete");
   const autopilot = facts.autopilot === true;
   const cleared = autopilot ? (facts.clearedWorkflows ?? []) : [];
-  const kept = keptFiles(facts.files.items, autopilot).filter((p) => !cleared.includes(p));
+  const access = accessHold(facts.files.items, facts.access);
+  const listed = keptFiles(facts.files.items, autopilot).filter((p) => !cleared.includes(p));
+  const kept = [...new Set([...access.held, ...listed])];
   if (kept.length > 0) reasons.push("kept_path");
   const risky =
     mode === "low-risk" ? highRiskFiles(facts.files.items, facts.npmClass === true) : [];
@@ -246,6 +257,7 @@ export function mergeVerdict(
     verdict: left.length === 0 ? "merge" : "wait",
     reasons: left,
     keptFiles: cap(kept),
+    keptWhy: access.why,
     highRiskFiles: cap(risky),
     mainRedChecks:
       facts.mainChecks?.state === "failed"

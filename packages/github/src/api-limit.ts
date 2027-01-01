@@ -23,7 +23,18 @@ export interface GitHubCall {
   refused: boolean;
   /** Whether the call used the App's own key (JWT), which has a bucket of its own. */
   app: boolean;
+  /** AI-1513: a hot read with no answer in memory, whose 200 answer was then kept. */
+  coldRead?: boolean;
+  /** AI-1513: a hot read asked with an ETag got under an earlier installation token. */
+  oldToken?: boolean;
 }
+
+/** AI-1513: the reads a stored cache would hold: PR lists, PR files and check runs. */
+const HOT_ROUTES = new Set([
+  "GET /repos/{owner}/{repo}/pulls",
+  "GET /repos/{owner}/{repo}/pulls/{pull_number}/files",
+  "GET /repos/{owner}/{repo}/commits/{ref}/check-runs",
+]);
 
 /** A call refused because GitHub's API limit is used up; shaped like GitHub's own 403. */
 export class GitHubLimitedError extends Error {
@@ -157,6 +168,8 @@ interface KeptAnswer {
   url: string;
   headers: Record<string, unknown>;
   data: unknown;
+  /** AI-1513: which installation token last got or confirmed this answer. Not the token. */
+  tokenMark?: string | undefined;
 }
 
 /**
@@ -178,20 +191,29 @@ export class EtagCache {
     return hit;
   }
 
-  set(key: string, answer: KeptAnswer): void {
+  /**
+   * False when the answer is too big (or can't be sized) and so isn't kept; the one it replaces
+   * is dropped too, so its out-of-date ETag isn't sent, or counted, again.
+   */
+  set(key: string, answer: KeptAnswer): boolean {
+    this.entries.delete(key);
     let size: number;
     try {
       size = JSON.stringify(answer.data ?? null).length;
     } catch {
-      return;
+      return false;
     }
-    if (size > MAX_ETAG_BODY_CHARS) return;
-    this.entries.delete(key);
+    if (size > MAX_ETAG_BODY_CHARS) return false;
     if (this.entries.size >= MAX_ETAG_ENTRIES) {
       const oldest = this.entries.keys().next();
       if (!oldest.done) this.entries.delete(oldest.value);
     }
     this.entries.set(key, answer);
+    return true;
+  }
+
+  delete(key: string): void {
+    this.entries.delete(key);
   }
 
   get size(): number {
@@ -212,18 +234,54 @@ const statusOf = (err: unknown): number => {
 const headersOf = (err: unknown): Record<string, unknown> =>
   (err as { response?: { headers?: Record<string, unknown> } } | null)?.response?.headers ?? {};
 
+/** Keeps a 200 answer that has an ETag under `key`; true when kept, else drops the old one. */
+function keep(
+  etags: EtagCache,
+  key: string | null,
+  res: Omit<KeptAnswer, "etag">,
+  tokenMark: string | undefined,
+): boolean {
+  const { status, url, headers } = res;
+  const etag = headers.etag;
+  if (!key || status !== 200) return false;
+  if (typeof etag !== "string") {
+    etags.delete(key);
+    return false;
+  }
+  const data = structuredClone(res.data);
+  return etags.set(key, { etag, status, url, headers, data, tokenMark });
+}
+
+/** AI-1513: true when the kept answer's ETag was got with another token than the one asking. */
+const fromEarlierToken = (kept: KeptAnswer | undefined, tokenMark: string | undefined): boolean =>
+  kept !== undefined && kept.tokenMark !== tokenMark;
+
 /**
  * Wraps every request of `client` (AI-917): refuses it here while the installation's limit is
  * used up, asks GETs conditionally, records the limit headers of every answer, and reports each
  * call to `onCall` for the per-caller count. `installationId` null: the App's own JWT calls,
- * which have a bucket of their own, so they are only counted.
+ * which have a bucket of their own, so they are only counted. `tokenMark` tells the client's
+ * token from the next one (AI-1513), to count whether GitHub still honours an earlier token's ETag.
  */
-export function watchCalls(client: Octokit, installationId: number | null, watch: CallWatch): void {
+export function watchCalls(
+  client: Octokit,
+  installationId: number | null,
+  watch: CallWatch,
+  tokenMark?: string,
+): void {
   client.hook.wrap("request", async (request, options) => {
     const method = options.method.toUpperCase();
     const route = `${method} ${options.url}`;
     const app = installationId === null;
-    const report = (status: number, headers: Record<string, unknown>, refused = false) =>
+    const report = (
+      status: number,
+      headers: Record<string, unknown>,
+      {
+        refused = false,
+        coldRead = false,
+        oldToken = false,
+      }: Partial<Pick<GitHubCall, "refused" | "coldRead" | "oldToken">> = {},
+    ) =>
       watch.onCall?.({
         route,
         status,
@@ -231,11 +289,14 @@ export function watchCalls(client: Octokit, installationId: number | null, watch
         limit: num(headers["x-ratelimit-limit"]),
         refused,
         app,
+        coldRead,
+        // Only an answer says whether the ETag held: a failed call tells nothing.
+        oldToken: oldToken && (status === 200 || status === 304),
       });
     if (installationId !== null) {
       const refusal = watch.limit.refusal(installationId);
       if (refusal) {
-        report(0, {}, true);
+        report(0, {}, { refused: true });
         throw refusal;
       }
     }
@@ -250,27 +311,22 @@ export function watchCalls(client: Octokit, installationId: number | null, watch
       // In place: the hooks inside this one (auth) were bound to this same options object.
       if (kept) options.headers = { ...options.headers, "if-none-match": kept.etag };
     }
+    const hot = HOT_ROUTES.has(route);
+    const oldToken = hot && fromEarlierToken(kept, tokenMark);
     try {
       const res = await request(options);
       if (installationId !== null) watch.limit.observe(installationId, res.status, res.headers);
-      report(res.status, res.headers);
-      const etag = res.headers.etag;
-      if (key && typeof etag === "string" && res.status === 200) {
-        watch.etags.set(key, {
-          etag,
-          status: res.status,
-          url: res.url,
-          headers: res.headers,
-          data: structuredClone(res.data),
-        });
-      }
+      const held = keep(watch.etags, key, res, tokenMark);
+      report(res.status, res.headers, { coldRead: hot && held && !kept, oldToken });
       return res;
     } catch (err) {
       const status = statusOf(err);
       const headers = headersOf(err);
       if (installationId !== null) watch.limit.observe(installationId, status, headers);
-      report(status, headers);
+      report(status, headers, { oldToken });
       if (status === 304 && kept) {
+        // Counted once per token: GitHub has now confirmed this answer to the current one.
+        kept.tokenMark = tokenMark;
         watch.etags.hits += 1;
         return {
           status: kept.status,

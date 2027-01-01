@@ -1,6 +1,6 @@
 ---
 title: A fix task that pushed nothing records why and runs once more on the same head
-status: proposed
+status: proposed, amended by 0764 (a first fix on the fast tier that a stronger model may cure gets the retry too)
 date: 2026-12-30
 amends: 0178 (a second fix task on one head, after one that pushed nothing), 0293 (a text answer to findings that need a fix gets one retry, not a failed task)
 ---

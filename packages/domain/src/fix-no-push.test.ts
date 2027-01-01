@@ -8,6 +8,7 @@ import {
   NEEDS_YOU_REASON_MAX,
   type HeadCheck,
   type Run,
+  type TicketOverrides,
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AUTOPILOT_ASK_TEXT } from "./autopilot";
@@ -102,7 +103,7 @@ describe("a fix task that pushed nothing", () => {
   let buildId: string;
   const clock = () => now;
 
-  async function readyTicket(title: string, touches: string[]) {
+  async function readyTicket(title: string, touches: string[], size: "S" | "M" = "S") {
     const ticket = await tracker.createTicket(
       projectId,
       {
@@ -110,8 +111,8 @@ describe("a fix task that pushed nothing", () => {
         title,
         body: "Andy can't see it.",
         acceptanceCriteria: ["WHEN Andy looks THE SYSTEM SHALL show it"],
-        size: "S",
-        sizeReason: "small",
+        size,
+        sizeReason: "sized",
         touches,
       },
       "andy",
@@ -200,8 +201,14 @@ describe("a fix task that pushed nothing", () => {
       .id;
     await tracker.updateProject(projectId, { buildEnabled: true, runsAtOnce: 4 });
 
-    const built = await readyTicket("Red PR", ["apps/web/board.ts"]);
+    await openPr("S");
+  });
+
+  /** A built ticket of `size` whose PR is open: a small one builds on the fast tier. */
+  async function openPr(size: "S" | "M", overrides: TicketOverrides = {}) {
+    const built = await readyTicket("Red PR", ["apps/web/board.ts"], size);
     ticketId = built.id;
+    await tracker.updateTicket(projectId, ticketId, { fields: { overrides } }, "andy");
     const run = await runs.start(projectId, ticketId, "build");
     buildId = run.id;
     branch = `agent/${built.key}/${run.id}`;
@@ -230,6 +237,77 @@ describe("a fix task that pushed nothing", () => {
       checks: { items: [], complete: true },
       commits: { items: [], complete: true },
     });
+  }
+
+  describe("on the fast model, with a build on a stronger one (AI-1507)", () => {
+    beforeEach(() => openPr("M"));
+
+    const gaveUp = { output: output("not_fixed", "I could not find the cause.") };
+    const outOf = (summary: string) => ({ status: "failed" as const, summary });
+
+    it.each([
+      ["gave up", gaveUp, null],
+      ["failed the project's checks", { output: output("not_fixed", CHECKS_FAILED) }, null],
+      ["ran out of turns", outOf("Agent stopped: error_max_turns"), "turn_limit"],
+    ])(
+      "GivenAFirstFixThat%s_WhenReported_ThenOneMoreRunsOnTheBuildsTier",
+      async (_, result, cause) => {
+        const first = await firstFix(result);
+
+        expect(first.failure?.cause ?? null).toBe(cause);
+        expect(first).toMatchObject({ tier: "fast", fixRun: { noPush: { retry: true } } });
+        expect((await ticket()).needsAttention).toBe(false);
+        const all = await fixes();
+        expect(all).toHaveLength(2);
+        expect(all[1]).toMatchObject({ tier: "strong", route: { model: "opus" } });
+        expect(all[1]!.fixRun).toMatchObject({ headSha: sha("a"), afterNoPush: first.id });
+
+        await report(all[1]!, result);
+        expect((await ticket()).needsAttention).toBe(true);
+        expect(await fixes()).toHaveLength(2);
+      },
+    );
+
+    it("GivenAFirstFixPastItsDeadline_WhenTheWatchdogEndsIt_ThenOneMoreRunsOnTheBuildsTier", async () => {
+      reviewFailed(sha("a"));
+      await completed();
+      const [run] = await fixes();
+      now = new Date(Date.parse(run!.deadline!) + 60_000);
+      await runs.checkDeadline(run!.id);
+
+      expect((await fixes()).map((r) => r.tier)).toEqual(["fast", "strong"]);
+      expect((await ticket()).needsAttention).toBe(false);
+    });
+
+    it.each([
+      [
+        "a blocker in its environment",
+        { blockers: [{ kind: "missing_credential", detail: "no key" }] },
+      ],
+      ["a protected path", { reason: "infra/main.tf: protected (infra/**)" }],
+    ])("GivenAFirstFixStoppedBy_%s_WhenReported_ThenAndyIsAsked", async (_, over) => {
+      await firstFix({ output: { ...gaveUp.output, ...over } });
+
+      expect(await fixes()).toHaveLength(1);
+      expect((await ticket()).needsAttention).toBe(true);
+    });
+  });
+
+  it("GivenABuildOnTheCheapTier_WhenTheFastFixGivesUp_ThenNoWeakerModelTriesAgain", async () => {
+    await openPr("M", { tier: "cheap" });
+
+    const first = await firstFix({ output: output("not_fixed", "I could not find the cause.") });
+
+    expect(first.tier).toBe("fast");
+    expect(await fixes()).toHaveLength(1);
+    expect((await ticket()).needsAttention).toBe(true);
+  });
+
+  it("GivenASmallTicketsFix_WhenItGivesUp_ThenTheSameModelIsNotTriedAgain", async () => {
+    await firstFix({ output: output("not_fixed", "I could not find the cause.") });
+
+    expect(await fixes()).toHaveLength(1);
+    expect((await ticket()).needsAttention).toBe(true);
   });
 
   it("GivenAFixWhosePublishJobWasSkipped_WhenReported_ThenOneMoreFixStartsAndAndyIsNotAsked", async () => {

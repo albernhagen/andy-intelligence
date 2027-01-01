@@ -18,10 +18,19 @@ import {
 } from "@andy/contracts";
 import { AGENT_BRANCH, FAILING_CONCLUSIONS, mayBeAgentBranch } from "./check-delivery";
 import type { ChecksRunning } from "./check-delivery";
-import { CODEOWNERS_PATHS, codeownersGlobs, decideGate, type GateDecision } from "./gate";
+import {
+  CODEOWNERS_PATHS,
+  codeownersGlobs,
+  decideGate,
+  type GateDecision,
+  type GateFacts,
+} from "./gate";
+import { judgeAccess } from "./gate-access";
 import { judgeGoMods } from "./gate-go-mod";
+import { awaitsAccessAnswer, holdNote } from "./gate-hold-note";
 import { judgeManifests } from "./gate-manifest";
-import { judgeWorkflows, type WorkflowChecks, type WorkflowVerdict } from "./gate-workflow";
+import { emptyOr, gateOutcome, progress } from "./gate-outcome";
+import { judgeWorkflows, type WorkflowChecks } from "./gate-workflow";
 import {
   mainFactsFor,
   openFindingsFor,
@@ -58,7 +67,6 @@ import type { TicketService } from "./tickets";
 
 /** A check can name several PRs; each costs host reads (ADR-0028). */
 const MAX_PRS_PER_CHECK = 3;
-const MAX_LISTED_FILES = 20;
 
 function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: object = {}) {
   console.log(JSON.stringify({ severity, message, component: "gate", ...fields }));
@@ -388,7 +396,7 @@ export class PullRequestGate {
     { ticket, run }: AgentPr,
     project: Project,
     gateClean: boolean,
-    head: HeadFacts & { workflows?: WorkflowVerdict | undefined },
+    head: HeadFacts & Pick<GateFacts, "workflows" | "access">,
     /** The default branch's tip the head must contain; null: unknown (wait). */
     baseSha: string | null,
   ): Promise<{ mode: MergeMode | null; verdict: MergeVerdict }> {
@@ -412,6 +420,7 @@ export class PullRequestGate {
         // ADR-0659: on Autopilot only the short kept list holds it.
         autopilot: fresh.autopilot === true,
         clearedWorkflows: head.workflows?.cleared,
+        access: head.access,
         // AI-596 (ADR-0219): main's checks, and whether this head fixes a red main.
         ...(await mainFactsFor(this.host, repo, pr, baseSha, head, "gate")),
       },
@@ -511,7 +520,7 @@ export class PullRequestGate {
     }
     const andyCommits = await this.countAndyCommits(repo, pr, run);
     const metrics = await this.finalMetrics(run, ticket, pr, decision, andyCommits);
-    const outcome = outcomeOf(pr.state === "merged", metrics);
+    const outcome = gateOutcome(pr.state === "merged", metrics);
     await this.runs.update(
       run.id,
       {
@@ -604,7 +613,7 @@ export class PullRequestGate {
     run: Run,
     ticket: Ticket,
     project: Project,
-  ): Promise<HeadFacts & { decision: GateDecision; workflows: WorkflowVerdict | undefined }> {
+  ): Promise<HeadFacts & Pick<GateFacts, "workflows" | "access"> & { decision: GateDecision }> {
     const rules = pr.baseRef;
     const [files, codeowners, required, checks, active] = await Promise.all([
       this.host.listChangedFiles(repo, pr.number),
@@ -614,13 +623,21 @@ export class PullRequestGate {
       this.host.listHeadChecks(repo, pr.headSha),
       this.runs.listActive(run.projectId),
     ]);
-    const head = { repo, pr, files: files.items, required, checks: checks.items };
+    // AI-1518 (ADR-0762): a PR reviewed from the default branch is judged by the kept review.
+    const reviewed = { projectId: project.id, repo, pr, files };
+    const securityFromMain = async () =>
+      (await this.workflowChecks?.securityReview(reviewed)) ?? null;
+    const own = { repo, pr, files: files.items };
+    const head = { ...own, required, checks: checks.items, securityFromMain };
     // AI-1434 (ADR-0745): off Autopilot every workflow change holds, so nothing is read.
     const workflows = project.autopilot
       ? await judgeWorkflows(this.host, this.workflowChecks, { ...head, projectId: project.id })
       : undefined;
+    // AI-1506 (ADR-0748): in every mode, since these files hold no PR the review cleared.
+    const access = await judgeAccess(this.host, securityFromMain, own);
     const decision = decideGate({
       workflows,
+      access,
       // AI-1372: off Autopilot every package.json change holds, so nothing is read.
       manifests: project.autopilot ? await judgeManifests(this.host, head) : undefined,
       goMods: await judgeGoMods(this.host, head),
@@ -644,7 +661,7 @@ export class PullRequestGate {
       scanRefusal: run.prFix?.scanRefusal ?? null,
       headSha: pr.headSha,
     });
-    return { decision, files, required, checks, workflows };
+    return { decision, files, required, checks, workflows, access };
   }
 
   /**
@@ -665,14 +682,9 @@ export class PullRequestGate {
     decision: GateDecision,
     number: number,
   ): Promise<void> {
-    if (run.gateFlaggedAt) return;
+    const note = holdNote(decision, number);
+    if (run.gateFlaggedAt && !awaitsAccessAnswer(ticket, number, note)) return;
     await this.runs.update(run.id, { gateFlaggedAt: this.now().toISOString() }, ["succeeded"]);
-    // A spike's protected path is also outside docs/: list it once.
-    const files = [...new Set([...decision.protectedFiles, ...decision.outsideDocs])]
-      .slice(0, MAX_LISTED_FILES)
-      .join(", ");
-    const why = decision.manifestNotes.map((n) => ` ${n}.`).join("");
-    const note = `PR #${number} is green and only you merge it (${decision.reasons.join(", ")})${files ? `: ${files}` : ""}.${why} Review it, then merge it yourself or send it back.`;
     await this.tickets.flag(ticket.projectId, ticket.id, "system", { cause: "merge_hold", note });
     await this.tracker.addComment(ticket.projectId, ticket.id, note, "system");
   }
@@ -696,38 +708,6 @@ export class PullRequestGate {
     const ticket = await this.tracker.getTicket(run.projectId, run.ticketId);
     return ticket && ticket.key === m[1] ? { run, ticket } : null;
   }
-}
-
-/** Failures seen so far stay seen: a later green rerun doesn't erase them. */
-function progress(prior: RunMetrics | null, decision: GateDecision, sha: string): RunMetrics {
-  const seen = emptyOr(prior);
-  return {
-    ...seen,
-    ciGreenFirstTry: seen.ciGreenFirstTry === false || decision.ciFailed ? false : null,
-    reviewFailures: [
-      ...new Set([...seen.reviewFailures, ...decision.failedReviews.map((n) => `${n}@${sha}`)]),
-    ].slice(0, 50),
-  };
-}
-
-function emptyOr(metrics: RunMetrics | null): RunMetrics {
-  return (
-    metrics ?? {
-      ciGreenFirstTry: null,
-      reviewFailures: [],
-      reviewBlockers: null,
-      andyCommits: null,
-      reworks: null,
-      costEstimateUsd: null,
-    }
-  );
-}
-
-function outcomeOf(merged: boolean, metrics: RunMetrics): RunOutcome {
-  if (!merged) return "failed";
-  return (metrics.andyCommits ?? 0) === 0 && metrics.reviewBlockers === 0
-    ? "merged_clean"
-    : "reworked";
 }
 
 /** The PR a revert PR undoes, from GitHub's `revert-<n>-…` branch or "Reverts owner/repo#<n>". */

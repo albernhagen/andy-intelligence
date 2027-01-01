@@ -101,6 +101,20 @@ export function reviewMoved(tickets: readonly string[], body: string): CommitChe
   };
 }
 
+/**
+ * AI-1518: the App's comment with a reviewer's result on `headSha`; one per reviewer, found again by
+ * `marker`. The marker isn't the ordinary reviews' own, which nothing may take this comment for.
+ */
+export function reviewMainComment(
+  role: ReviewerRole,
+  headSha: string,
+  body: string,
+): { marker: string; text: string } {
+  const marker = `<!-- ${REVIEW_MAIN_CHECKS[role]} -->`;
+  const head = `Review of commit ${headSha}. The control plane keeps the result itself, so editing this comment changes nothing. ${FOOT}`;
+  return { marker, text: `${marker}\n${head}\n\n${body}` };
+}
+
 /** A review that didn't start or was stopped, and why. */
 export function reviewStopped(role: ReviewerRole, why: string): CommitCheck {
   return {
