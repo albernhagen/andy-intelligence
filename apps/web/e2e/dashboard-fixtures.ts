@@ -72,6 +72,7 @@ function week(i: number): DashboardWeek {
       reverts: { value: 0, gap: null },
       readyToMergedHours: { value: 6 + (i % 4) * 2, gap: null },
       costPerMerged: { value: 1.4, gap: null },
+      needsYouPerDone: { value: 0.75, gap: null },
     },
   };
 }

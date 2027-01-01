@@ -78,7 +78,7 @@ export const OutcomeNumber = z.object({
 export type OutcomeNumber = z.infer<typeof OutcomeNumber>;
 
 /**
- * The seven numbers that say whether agent work holds up, for one week (AI-1067). Computed on
+ * The eight numbers that say whether agent work holds up, for one week (AI-1067). Computed on
  * read from the stored daily agent-task records and ticket stage moves.
  */
 export const WeekOutcomes = z.object({
@@ -99,6 +99,12 @@ export const WeekOutcomes = z.object({
   readyToMergedHours: OutcomeNumber,
   /** Estimated agent-task cost this week ÷ tickets moved to Done this week, in USD. */
   costPerMerged: OutcomeNumber,
+  /**
+   * Times a ticket was flagged Needs-you this week ÷ tickets moved to Done this week (AI-1184):
+   * the first goal in docs/product/brief.md. Epics' flags count, since they ask Andy too; epics
+   * moved to Done don't.
+   */
+  needsYouPerDone: OutcomeNumber,
 });
 export type WeekOutcomes = z.infer<typeof WeekOutcomes>;
 

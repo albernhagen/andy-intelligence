@@ -120,7 +120,10 @@ export function dashboardFigures(
     const weekMoves: TicketEvent[] = [];
     const leadTimes: number[] = [];
     let reworks = 0;
+    let needsYouRaises = 0;
     for (const [ticketId, events] of data.ticketEvents) {
+      // AI-1184: before the epic check, since a flagged epic asks Andy too.
+      needsYouRaises += events.filter((e) => raisesFlag(e) && inWeek(e.createdAt)).length;
       // ADR-0164: an epic's moves are its tickets' moves, so they'd count twice.
       if (ticketsById.get(ticketId)?.type === "epic") continue;
       const moves = events.filter((e) => e.kind === "stage_changed");
@@ -166,6 +169,7 @@ export function dashboardFigures(
         costUsd: tasks.cost.estimatedCostUsd,
         readyToDoneMedian: median,
         bugsFromMerged,
+        needsYouRaises,
       }),
     };
   });
@@ -177,6 +181,13 @@ export function dashboardFigures(
     expensiveRuns: expensiveRuns(data.runDays, ticketsById),
     partial: [...partial],
   };
+}
+
+/** A `fields_changed` event that set the Needs-you flag, as the stage-move reader returns it. */
+function raisesFlag(e: TicketEvent): boolean {
+  if (e.kind !== "fields_changed") return false;
+  const diff = e.data.diff as Record<string, { to?: unknown } | undefined> | undefined;
+  return diff?.needsAttention?.to === true;
 }
 
 /**

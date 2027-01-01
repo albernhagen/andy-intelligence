@@ -3,6 +3,7 @@ import {
   InMemoryOAuthGrantStore,
   InMemoryRunStore,
   InMemoryWorkTracker,
+  type DashboardWeek,
   type ScorerPassRates,
 } from "@andy/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -105,6 +106,9 @@ describe("dashboard parity (AI-295)", () => {
     expect(tool.isError).toBe(false);
     expect(tool.data).toEqual(rest.body);
     expect(tool.data).not.toHaveProperty("factory");
+    // AI-1542: the brief's first goal measure stays, among the weekly outcomes.
+    const weeks = (tool.data as { weeks: DashboardWeek[] }).weeks;
+    expect(weeks[0]?.outcomes).toHaveProperty("needsYouPerDone");
   });
 
   it("GivenAProject_WhenReadOverMcp_ThenItIsTheProjectDashboardAndDoraRoutesTogether", async () => {

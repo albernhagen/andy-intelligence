@@ -28,5 +28,11 @@ export const StoredStageMoves = z.object({
   readAt: Timestamp,
   /** Oldest first. */
   moves: z.array(StageMove).max(MAX_STORED_STAGE_MOVES),
+  /**
+   * AI-1184: when the ticket was flagged Needs-you (its `needsAttention` went from false to
+   * true), oldest first, the newest kept. Absent on a record written before raises were read:
+   * such a record is out of date, so the reader reads the ticket's history again.
+   */
+  raises: z.array(Timestamp).max(MAX_STORED_STAGE_MOVES).optional(),
 });
 export type StoredStageMoves = z.infer<typeof StoredStageMoves>;

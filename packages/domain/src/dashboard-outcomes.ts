@@ -34,6 +34,8 @@ export interface WeekOutcomeInput {
    * replayed from the same stage moves (so a capped read leaves it unread).
    */
   bugsFromMerged: number;
+  /** Times a ticket, epics included, was flagged Needs-you this week (AI-1184). */
+  needsYouRaises: number;
 }
 
 const value = (v: number): OutcomeNumber => ({ value: v, gap: null });
@@ -78,5 +80,6 @@ export function weekOutcomes(input: WeekOutcomeInput): WeekOutcomes {
     ),
     costPerMerged:
       daysRead && input.movesComplete ? ratio(input.costUsd, done, 2) : gap("not_read"),
+    needsYouPerDone: fromMoves(() => ratio(input.needsYouRaises, done, 2)),
   };
 }
