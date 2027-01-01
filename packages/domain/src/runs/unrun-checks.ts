@@ -1,5 +1,6 @@
 import {
   WorkTrackerError,
+  checkCommandsOf,
   compareRanks,
   type CodeHost,
   type NewTicket,
@@ -21,9 +22,10 @@ import { log } from "./shared";
  * platform can't see, doesn't come back with every build.
  *
  * The ticket goes to Up next, so it holds no free agent text: only the check's name, one the
- * platform can verify (`check-names.ts`) or one of three fixed names. Its words and reason stay in
- * the PR. Refine and builds follow, so filing is capped: `UNRUN_TICKETS_OPEN_MAX` open per
- * project, `UNRUN_TICKETS_WEEK_MAX` new a week, and none from the build of a standing ticket.
+ * platform recognises as a check (`check-names.ts`) or one of three fixed names. Its words and
+ * reason stay in the PR. Refine and builds follow, so filing is capped: `UNRUN_TICKETS_OPEN_MAX`
+ * open per project, `UNRUN_TICKETS_WEEK_MAX` new a week, and none from the build of a standing
+ * ticket.
  */
 
 /** Standing tickets open at once in a project (ADR-0191: refine and builds follow from them). */
@@ -56,7 +58,10 @@ function standingTicket(a: CheckAnswer, build: LeftBy): NewTicket {
   };
 }
 
-type Tracker = Pick<WorkTracker, "listTickets" | "getTicket" | "createTicket" | "updateTicket">;
+type Tracker = Pick<
+  WorkTracker,
+  "getProject" | "listTickets" | "getTicket" | "createTicket" | "updateTicket"
+>;
 
 const isOpen = (t: Ticket) => !t.archived && !CLOSED.has(t.stage);
 
@@ -190,7 +195,10 @@ export async function settleUnrunChecks(
   at: Date,
 ): Promise<string> {
   if (checks.length === 0 || !host || !reader || !repo || !branch) return "";
-  const answers = await ciAnswers(host, reader, { repo, ref: branch }, checks);
+  // The project's check commands may name a ticket (AI-1576); unread, only the default ones do.
+  const project = await tracker.getProject(build.source.projectId).catch(() => null);
+  const own = checkCommandsOf(project ?? {});
+  const answers = await ciAnswers(host, reader, { repo, ref: branch }, checks, own);
   const lines: string[] = [];
   let tickets: Ticket[] | null = null;
   for (const a of answers.filter((x) => x.answer !== "runs")) {

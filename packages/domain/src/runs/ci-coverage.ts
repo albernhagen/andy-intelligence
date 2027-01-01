@@ -273,6 +273,8 @@ class CiRead {
     private readonly host: Host,
     private readonly reader: CiReader,
     private readonly at: Ref,
+    /** The project's own check commands, which may name a ticket (AI-1576). */
+    readonly own: ReadonlySet<string>,
   ) {}
 
   async collect(): Promise<void> {
@@ -416,7 +418,8 @@ function commandAnswers(ci: CiRead, check: UnrunCheck): CheckAnswer[] {
     const forms = [name, asked[i] ?? name];
     if (forms.some((c) => ci.runs(c))) return { name, answer: "runs" };
     const unsure = !ci.complete || forms.some((c) => ci.mayRun(c));
-    return { name, answer: unsure || !isCheckName(name, ci.merged) ? "unknown" : "never" };
+    const named = isCheckName(name, ci.merged, ci.own);
+    return { name, answer: unsure || !named ? "unknown" : "never" };
   });
 }
 
@@ -437,16 +440,20 @@ function answersOf(ci: CiRead, check: UnrunCheck): CheckAnswer[] {
 /**
  * What the CI of `at`'s branch says of each check, one entry per name: several commands in one
  * check are asked one by one, the same name is asked once, and at most as many names come back as
- * a result may list checks (one check can name many). Never throws: what can't be read makes the
- * answer `unknown`.
+ * a result may list checks (one check can name many). A command no CI job runs is `never` only
+ * when it may name a ticket: `projectChecks` are the project's own check commands, which may.
+ * Never throws: what can't be read makes the answer `unknown`.
  */
 export async function ciAnswers(
   host: Host,
   reader: CiReader,
   at: Ref,
   checks: readonly UnrunCheck[],
+  projectChecks: readonly string[],
 ): Promise<CheckAnswer[]> {
-  const ci = new CiRead(host, reader, at);
+  // In the form a check is named: without a pick of one workspace.
+  const own = projectChecks.flatMap((c) => normalCommands(c.replace(ONE_WORKSPACE, "")));
+  const ci = new CiRead(host, reader, at, new Set(own));
   await ci.collect();
   const byName = new Map<string, CheckAnswer>();
   for (const a of checks.flatMap((c) => answersOf(ci, c))) {
