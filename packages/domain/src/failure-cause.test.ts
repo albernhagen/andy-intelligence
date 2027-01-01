@@ -424,6 +424,15 @@ describe("classifyFailure (AI-653)", () => {
       evidence: "Executor could not start: context job failure",
       platform: true,
     });
+    // AI-1528: the executor's words when the prompt didn't reach the agent job (NO_PROMPT).
+    expect(
+      classifyFailure({
+        ...build,
+        summary:
+          "The prompt was empty or unreadable in the agent job, so the agent did not run (GitHub drops a job output that looks like a secret)",
+        platformFailure: true,
+      }),
+    ).toMatchObject({ cause: "setup_failed", platform: true });
     expect(classifyFailure({ ...build, summary: "odd", platformFailure: true })).toMatchObject({
       cause: "setup_failed",
       platform: true,

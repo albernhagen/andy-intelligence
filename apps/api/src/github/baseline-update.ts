@@ -6,6 +6,7 @@ import type {
   BaselineRecord,
   BaselineRepoStatus,
   CodeHost,
+  DeployKindChoice,
   Project,
 } from "@andy/contracts";
 import {
@@ -32,6 +33,7 @@ import {
   RECORD_PATH,
   type BaselinePlan,
 } from "../../../../platform/baseline/plan.mjs";
+import { platformFilesSettings } from "./platform-files-settings";
 import { BASELINE_REF, BASELINE_SOURCE } from "./registration";
 
 /**
@@ -166,7 +168,7 @@ export function updateFiles(
     sha: string;
     ref: string;
     date: string;
-    deployKind: string;
+    deployKind: DeployKindChoice;
     overrides?: BaselineOverrides | null;
   },
 ): { path: string; content: string }[] {
@@ -192,10 +194,7 @@ export function updateFiles(
       if (content !== undefined && !files.has(e.path)) files.set(e.path, content);
     }
   }
-  files.set(
-    RECORD_PATH,
-    baselineRecord({ ...record, deployKind: record.deployKind as Project["deployKind"] }),
-  );
+  files.set(RECORD_PATH, baselineRecord(record));
   return [...files].map(([path, content]) => ({ path, content }));
 }
 
@@ -212,11 +211,12 @@ export function fromFor(
   path: string,
   project: Pick<Project, "deployKind" | "environments">,
 ): string | null {
+  const { deployKind, environments } = platformFilesSettings(project);
   const entry = [...manifest.managed, ...manifest.lines].find(
     (f) =>
       f.path === path &&
-      (!f.deployKind || f.deployKind === project.deployKind) &&
-      (!f.environments || f.environments === project.environments),
+      (!f.deployKind || f.deployKind === deployKind) &&
+      (!f.environments || f.environments === environments),
   );
   return entry?.from ?? null;
 }
@@ -416,7 +416,7 @@ function updateBody(
       `### Left for you (${left.length})`,
       "The App can't write these. With your `gh` login, this opens a PR with every platform file at this version:",
       "```bash",
-      `${BASELINE_CLI} files ${repo} --ref ${sha}${deployFlags(project)}`,
+      `${BASELINE_CLI} files ${repo} --ref ${sha}${deployFlags(platformFilesSettings(project))}`,
       "```",
       left.map((d) => `- \`${d.path}\`: ${d.note}`).join("\n"),
     );
