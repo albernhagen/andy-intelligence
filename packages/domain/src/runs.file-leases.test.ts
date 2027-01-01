@@ -1,4 +1,5 @@
 import {
+  type CodeHostEvent,
   InMemoryCodeHost,
   InMemoryFileLeaseStore,
   InMemoryRunStore,
@@ -8,8 +9,10 @@ import {
 } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FileLeases } from "./file-leases";
+import { PullRequestTickets } from "./pull-requests";
 import { RunService } from "./runs";
 import { WorkflowExecutor, buildOutput } from "./test-executor";
+import { TicketService } from "./tickets";
 
 const REPO = {
   fullName: "albernhagen/andy-intelligence",
@@ -51,6 +54,30 @@ describe("RunService file leases (AI-847)", () => {
   const succeeded = (run: Run) =>
     runs.update(run.id, { status: "succeeded", endedAt: NOW.toISOString() }, ["queued", "running"]);
   const held = async () => (await leases.held(projectId)).map((l) => [l.ticketKey, l.paths]);
+
+  const tickets = () => new TicketService(tracker, service, null, () => NOW);
+  const linkPr = (ticketId: string, number: number, state: "open" | "merged" | "closed") =>
+    tracker.linkPullRequest(
+      projectId,
+      ticketId,
+      { number, url: `${REPO.url}/pull/${number}`, state },
+      "system",
+    );
+  const toStage = (ticketId: string, to: "done" | "cancelled") =>
+    tracker.updateTicket(
+      projectId,
+      ticketId,
+      { stage: { to, forced: true, reason: null } },
+      "andy",
+    );
+  const failedReport = {
+    status: "failed" as const,
+    summary: "the checks failed",
+    output: buildOutput,
+    tokensIn: 1000,
+    tokensOut: 200,
+    costUsd: 0.42,
+  };
 
   beforeEach(async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
@@ -248,5 +275,96 @@ describe("RunService file leases (AI-847)", () => {
       [a.key, []],
       [b.key, ["docs/x.md"]],
     ]);
+  });
+
+  it.each(["queued", "running"])(
+    "GivenA%sBuild_WhenAndyCancelsItsTicket_ThenItsLeaseIsReleased (AI-1568)",
+    async (state) => {
+      const t = await ready("Board", { touches: ["apps/web/board.tsx"] });
+      const run = await service.start(projectId, t.id, "build");
+      if (state === "running") await service.context(run.id, run.executor!);
+      expect((await runs.get(run.id))?.status).toBe(state);
+      await tickets().cancel(projectId, t.id, "andy");
+      expect((await runs.get(run.id))?.status).toBe("cancelled");
+      expect(await held()).toEqual([]);
+    },
+  );
+
+  it("GivenACancelledTicketWithAnOpenPr_WhenItsPrCloses_ThenTheLeaseIsKeptUntilThen (AI-1568)", async () => {
+    const t = await ready("Board", { touches: ["apps/web/board.tsx"] });
+    const run = await service.start(projectId, t.id, "build");
+    await service.context(run.id, run.executor!);
+    await linkPr(t.id, 7, "open");
+    // A newer PR that merged doesn't hide the one still open.
+    await linkPr(t.id, 8, "merged");
+    await tickets().cancel(projectId, t.id, "andy");
+    await service.releaseClosedLeases(projectId);
+    expect(await held()).toEqual([[t.key, ["apps/web/board.tsx"]]]);
+
+    const project = (await tracker.getProject(projectId))!;
+    const closed: Extract<CodeHostEvent, { kind: "pull_request" }> = {
+      kind: "pull_request",
+      deliveryId: "d-1",
+      projectId,
+      repo: REPO.fullName,
+      action: "closed",
+      receivedAt: NOW.toISOString(),
+      pullRequest: {
+        number: 7,
+        state: "closed",
+        draft: false,
+        title: `${t.key}: Board`,
+        bodyFirstLine: "",
+        fromFork: false,
+        intoDefaultBranch: true,
+        headRef: `${t.key}/board`,
+        headSha: "abc",
+        baseRef: "main",
+        url: `${REPO.url}/pull/7`,
+      },
+    };
+    await new PullRequestTickets(tickets(), tracker, { leases }).apply(closed, project);
+    expect(await held()).toEqual([]);
+  });
+
+  it("GivenADoneTicketArchivedWhileItsBuildRuns_WhenTheBuildEnds_ThenItsLeaseIsReleased (AI-1568)", async () => {
+    const t = await ready("Board", { touches: ["apps/web/board.tsx"] });
+    const run = await service.start(projectId, t.id, "build");
+    await service.context(run.id, run.executor!);
+    await toStage(t.id, "done");
+    await tickets().archive(projectId, t.id, true, "andy");
+    // The task still runs, so the sweep leaves its lease.
+    expect(await service.releaseClosedLeases(projectId)).toEqual([]);
+    expect(await held()).toHaveLength(1);
+    await service.report(run.id, run.executor!, failedReport);
+    expect(await held()).toEqual([]);
+  });
+
+  it("GivenLeasesOfClosedTicketsWithNothingRunningOrOpen_WhenTheSweepRuns_ThenOnlyThoseAreReleased (AI-1568)", async () => {
+    const leased = async (title: string) => {
+      const t = await ready(title, { touches: [`apps/web/${title}.tsx`] });
+      await leases.acquire(projectId, { ticketId: t.id, ticketKey: t.key, paths: t.touches });
+      return t;
+    };
+    const cancelled = await leased("cancelled");
+    await toStage(cancelled.id, "cancelled");
+    const done = await leased("done");
+    await linkPr(done.id, 5, "open");
+    await linkPr(done.id, 5, "merged");
+    await toStage(done.id, "done");
+    const archived = await leased("archived");
+    await toStage(archived.id, "done");
+    await tracker.updateTicket(projectId, archived.id, { fields: { archived: true } }, "andy");
+    const openPr = await leased("open-pr");
+    await linkPr(openPr.id, 6, "open");
+    await toStage(openPr.id, "done");
+    const waiting = await leased("ready");
+
+    expect(await service.releaseClosedLeases(projectId)).toEqual([
+      cancelled.key,
+      done.key,
+      archived.key,
+    ]);
+    expect((await held()).map(([key]) => key)).toEqual([openPr.key, waiting.key]);
   });
 });

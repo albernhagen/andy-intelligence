@@ -27,6 +27,7 @@ import {
   type RouteSkip,
 } from "@andy/contracts";
 import type { FileLeases } from "../file-leases";
+import { hasOpenPullRequest } from "../linked-pull-request";
 import { sharedFiles, sharedFilesLines } from "../shared-files";
 import type { PackagesPrFlow } from "../packages-prs";
 import type { PlatformFixer } from "../platform-fixes";
@@ -327,13 +328,40 @@ export abstract class RunServiceBase {
   }
 
   /**
+   * AI-1568: the regular sweep's half of lease release: drops the leases held by cancelled,
+   * archived or Done tickets with no agent task in flight and no open PR, and returns their ticket
+   * keys. At most `FILE_LEASES_MAX` tickets are read. Never throws: a failed read is logged and
+   * the next sweep tries again.
+   */
+  async releaseClosedLeases(projectId: string): Promise<string[]> {
+    const released: string[] = [];
+    try {
+      for (const { ticketId, ticketKey } of await this.heldLeases(projectId)) {
+        const ticket = await this.tracker.getTicket(projectId, ticketId);
+        if (!ticket) continue;
+        if (!ticket.archived && ticket.stage !== "done" && ticket.stage !== "cancelled") continue;
+        if (hasOpenPullRequest(await this.tracker.listEvents(projectId, ticketId))) continue;
+        // Read last, so a task started meanwhile keeps its lease.
+        const active = await this.runs.listActive(projectId);
+        if (active.some((r) => r.ticketId === ticketId)) continue;
+        if (!(await this.fileLeases?.release(projectId, ticketId))) continue;
+        released.push(ticketKey);
+        log("INFO", "file lease released: its ticket is closed", { projectId, ticketId });
+      }
+    } catch (err) {
+      log("ERROR", "closed tickets' file leases not released", { projectId, error: String(err) });
+    }
+    return released;
+  }
+
+  /**
    * AI-847: a build that ended without opening a PR (failed, cancelled, or succeeded with none)
    * releases its ticket's file lease, unless another build of the ticket is in flight (the
    * watchdog's retry starts before this runs) or the ticket's PR is still open (it waits in Ready
    * for review, or a rework runs In progress): its merge or close releases the lease. Logs, never throws: a lease left
    * behind expires (`FILE_LEASE_MAX_AGE_MS`).
    */
-  private async releaseLease(run: Run): Promise<void> {
+  protected async releaseLease(run: Run): Promise<void> {
     if (!this.fileLeases || run.step !== "build") return;
     if (run.status === "succeeded" && run.links.pullRequest) return;
     const ticketId = run.ticketId;
@@ -346,9 +374,8 @@ export abstract class RunServiceBase {
       const ticket = await this.tracker.getTicket(run.projectId, ticketId);
       // An open PR keeps the lease whatever the stage: a rework runs In progress with its PR open.
       if (ticket?.stage === "ready_for_review") return;
-      if (ticket) {
-        const events = await this.tracker.listEvents(run.projectId, ticketId);
-        if (events.findLast((e) => e.kind === "pr_linked")?.data.state === "open") return;
+      if (ticket && hasOpenPullRequest(await this.tracker.listEvents(run.projectId, ticketId))) {
+        return;
       }
       if (await this.fileLeases.release(run.projectId, ticketId)) {
         log("INFO", "file lease released: build ended without a PR", {
