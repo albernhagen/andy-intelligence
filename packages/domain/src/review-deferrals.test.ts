@@ -153,4 +153,12 @@ describe("deferred tickets and the PR comment", () => {
     expect(body).toContain("- [AI-9](https://a.b/p/ai/t/AI-9): Fix @\u200bx");
     expect(deferralComment(SHA, "ai", [{ key: "AI-9", title: "t" }], null)).toContain("- AI-9: t");
   });
+
+  it("GivenATokenInAFiledTitle_WhenCommented_ThenAPlaceholderStandsForIt", () => {
+    // Built from parts so no scanner reads this file as holding a key.
+    const title = `Rotate ${"ghp_" + "a1B2".repeat(10)}`;
+    const body = deferralComment(SHA, "ai", [{ key: "AI-9", title }], null);
+    expect(body).toContain("- AI-9: Rotate [redacted]");
+    expect(body).not.toContain("a1B2");
+  });
 });
