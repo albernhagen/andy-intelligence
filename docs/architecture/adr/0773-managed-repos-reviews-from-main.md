@@ -2,7 +2,7 @@
 title: Managed repos get reviews started from their main, through the platform's shared workflow
 status: proposed (accepted when Andy merges its PR)
 date: 2027-01-01
-amends: 0715 (this repo only, and its own workflow held the jobs), 0745 (managed repos' workflow edits all waited)
+amends: 0715 (this repo only, and its own workflow held the jobs), 0745 (managed repos' workflow edits all waited), 0759 and 0762 (managed repos had no reviews from main, so their rules covered this repo only)
 ---
 
 # 0773 — Managed repos get reviews started from main
@@ -17,6 +17,8 @@ AI-1521. Only this repo had `review-dispatch.yml`, the workflow that reviews a P
 4. **Which repos:** every enabled project's public repos that have the file on a default branch named `main`. In any other repo nothing starts and the PR waits for Andy.
 5. **Limits are per project:** 60 starts a day, and 60 calls a minute to the API. The 30-minute retry pass handles each project by itself.
 6. **The merge rule is ADR-0745's, unchanged.** It reads the control plane's record, so it needed no managed case.
+7. **In these repos only that record counts as the review** (ADR-0762), and the owner's labels, moved findings and description edits work as here (ADR-0759). The owner is the account that owns that repo. A repo that can't start a review from `main` keeps today's rules: its PR's own review workflows and comments count, and a PR that changes a workflow waits for Andy.
+8. **The secrets check doesn't read which workflow the started file calls.** It hands out the model token when the App started `review-dispatch.yml` on the repo's `main` for an open record. Only the API checks for the shared workflow, so a changed file on `main` could read the token but not post a verdict.
 
 ## Options considered
 

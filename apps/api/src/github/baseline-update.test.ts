@@ -21,7 +21,13 @@ const rendered = {
 } as unknown as Rendered;
 
 const opts = { source: SOURCE, sha: NEW, ref: "main", date: "2026-12-29", holdWorkflows: false };
-const record = { source: SOURCE, sha: NEW, ref: "main", date: "2026-12-29", deployKind: "none" };
+const record = {
+  source: SOURCE,
+  sha: NEW,
+  ref: "main",
+  date: "2026-12-29",
+  deployKind: "none" as const,
+};
 const recordAt = (sha: string) =>
   JSON.stringify({ source: SOURCE, version: sha, deployKind: "none" });
 

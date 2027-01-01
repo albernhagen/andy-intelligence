@@ -1,4 +1,4 @@
-import type { CodeHostEvent, Project, WorkTracker } from "@andy/contracts";
+import type { CodeHostEvent, Project, PullRequestEvent, WorkTracker } from "@andy/contracts";
 import {
   projectForRepo,
   type OpenReviewRun,
@@ -8,6 +8,7 @@ import {
 import type { Services } from "../services";
 import { workflowChecks } from "../workflow-checks";
 import { bounded } from "./webhook-bounded";
+import { errorText, log, type Step } from "./webhook-deps";
 import { PR_COMMIT_ACTIONS } from "./webhook-task-evals";
 
 // AI-1433 (ADR-0715): a PR's new commit starts both reviews from the default branch's workflow
@@ -15,10 +16,15 @@ import { PR_COMMIT_ACTIONS } from "./webhook-task-evals";
 // runs are theirs. Every enabled project's repos (AI-1521, ADR-0773).
 
 type ReviewStart = (project: Project, repo: string, number: number) => Promise<string>;
+type OnPrChange = (project: Project, event: PullRequestEvent) => Promise<string | null>;
 
 export interface ReviewStartDeps {
   /** A PR opened, reopened, turned ready or pushed; resolves to the log line. */
   onPullRequestForReviews?: ReviewStart;
+  /** AI-1519: a label or a push that may change what passes those reviews' checks. */
+  onReviewOverride?: OnPrChange;
+  /** AI-1519: a PR's title or description was edited. */
+  onPullRequestEdited?: OnPrChange;
   openReviewRun?: OpenReviewRun;
   /** AI-1434: what the merge check judges a PR's workflow edits with. */
   workflowChecks?: WorkflowChecks | null;
@@ -74,9 +80,20 @@ export function reviewsOnPrs(
   return {
     onPullRequestForReviews: (project, repo, number) =>
       reviews.pullRequestUpdated(project, repo, number),
+    onReviewOverride: (project, event) => reviews.overrides.pullRequestChanged(project, event),
+    onPullRequestEdited: (project, event) => reviews.descriptionEdited(project, event),
     openReviewRun: open,
     workflowChecks: workflowChecks(reviews),
   };
+}
+
+/** The PR event of an enabled project; `ReviewDispatches` decides whether its repo has reviews. */
+const prOf = (record: CodeHostEvent, project: Project): PullRequestEvent | null =>
+  record.kind === "pull_request" && project.enabled ? record : null;
+
+function logOutcome(message: string, event: PullRequestEvent, outcome: string | null): void {
+  if (outcome === null) return;
+  log("INFO", message, { deliveryId: event.deliveryId, pr: event.pullRequest.number, outcome });
 }
 
 /** A first delivery of one of those PR events, waited on for at most 3 s. Never throws. */
@@ -84,24 +101,50 @@ export async function reviewOnPrUpdate(
   start: ReviewStart | undefined,
   record: CodeHostEvent,
   project: Project,
-  step: <T>(name: string, fn: () => Promise<T>) => Promise<T>,
+  step: Step,
 ): Promise<void> {
-  if (!start || record.kind !== "pull_request" || !PR_COMMIT_ACTIONS.has(record.action)) return;
-  if (!project.enabled) return;
-  const { number } = record.pullRequest;
-  const work = step("reviews from main", () => start(project, record.repo, number)).then(
-    (outcome) => {
-      console.log(
-        JSON.stringify({
-          severity: "INFO",
-          message: "reviews from main",
-          component: "github-webhook",
-          deliveryId: record.deliveryId,
-          pr: number,
-          outcome,
-        }),
-      );
-    },
+  const event = prOf(record, project);
+  if (!start || !event || !PR_COMMIT_ACTIONS.has(event.action)) return;
+  const { number } = event.pullRequest;
+  const work = step("reviews from main", () => start(project, event.repo, number)).then((outcome) =>
+    logOutcome("reviews from main", event, outcome),
   );
   await bounded("reviews from main", work, project.id);
+}
+
+/**
+ * AI-1519: a first delivery of a label or a push. Runs before the gate and the merge queue see the
+ * same event and is waited on to the end, so a check the label passed is back first. A failed one is
+ * tried once more, since a lost removal would leave the acceptance on. Never throws.
+ */
+export async function reviewOverrideOnPr(
+  onChange: OnPrChange | undefined,
+  record: CodeHostEvent,
+  project: Project,
+  step: Step,
+): Promise<void> {
+  const event = prOf(record, project);
+  if (!onChange || !event) return;
+  try {
+    const change = () => onChange(project, event);
+    const outcome = await step("review labels", () => change().catch(change));
+    logOutcome("review labels", event, outcome);
+  } catch (err) {
+    log("ERROR", "review labels failed", { deliveryId: event.deliveryId, error: errorText(err) });
+  }
+}
+
+/** AI-1519: a first delivery of an edit, waited on for at most 3 s. Never throws. */
+export async function reviewOnPrEdit(
+  onEdit: OnPrChange | undefined,
+  record: CodeHostEvent,
+  project: Project,
+  step: Step,
+): Promise<void> {
+  const event = prOf(record, project);
+  if (!onEdit || event?.action !== "edited") return;
+  const work = step("review after an edit", () => onEdit(project, event)).then((outcome) =>
+    logOutcome("review after an edit", event, outcome),
+  );
+  await bounded("review after an edit", work, project.id);
 }

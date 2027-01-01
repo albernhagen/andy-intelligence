@@ -379,6 +379,12 @@ export const WorkflowRun = z.object({
    */
   createdAt: Timestamp.nullable().optional(),
   /**
+   * AI-1515: when this attempt of the run started, and when it finished (null until it has); absent
+   * when not known.
+   */
+  startedAt: Timestamp.nullable().optional(),
+  finishedAt: Timestamp.nullable().optional(),
+  /**
    * AI-1433: this control plane's own App started this attempt of the run (a re-run by anyone else
    * doesn't count); absent when not known.
    */
@@ -503,11 +509,35 @@ export const BranchPush = z.object({
 });
 export type BranchPush = z.infer<typeof BranchPush>;
 
+/**
+ * AI-1519: who changed a pull request and what, on a label, a description edit or a push. `owner`
+ * is the repo's owner; `bot` is any app or workflow, and anyone whose kind isn't known.
+ */
+export const PullRequestChange = z.object({
+  by: z.enum(["owner", "person", "bot"]),
+  /** When the code host made the change, to order deliveries that arrive out of order. */
+  at: Timestamp,
+  /** The label added or removed; null for any other change. */
+  label: z.string().max(100).nullable(),
+  /** The description changed (not only the title). */
+  description: z.boolean(),
+  /** The labels on the pull request right after the change, capped. */
+  labels: z.array(z.string().max(100)).max(100),
+});
+export type PullRequestChange = z.infer<typeof PullRequestChange>;
+
 /** One webhook delivery about a registered repo, normalized. Idempotent by `deliveryId`. */
 export const CodeHostEvent = z.discriminatedUnion("kind", [
-  CodeHostEventBase.extend({ kind: z.literal("pull_request"), pullRequest: PullRequest }),
+  CodeHostEventBase.extend({
+    kind: z.literal("pull_request"),
+    pullRequest: PullRequest,
+    /** Set on labels, edits and pushes; absent on other actions and events recorded before it. */
+    change: PullRequestChange.optional(),
+  }),
   CodeHostEventBase.extend({ kind: z.literal("check_run"), checkRun: CheckRun }),
   CodeHostEventBase.extend({ kind: z.literal("workflow_run"), workflowRun: WorkflowRun }),
   CodeHostEventBase.extend({ kind: z.literal("push"), push: BranchPush }),
 ]);
 export type CodeHostEvent = z.infer<typeof CodeHostEvent>;
+/** @public Used by @andy/domain and apps/api through `exports.gen.ts`, which knip does not follow. */
+export type PullRequestEvent = Extract<CodeHostEvent, { kind: "pull_request" }>;

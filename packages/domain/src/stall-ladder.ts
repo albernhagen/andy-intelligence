@@ -15,7 +15,8 @@ import {
   type Ticket,
   type WorkTracker,
 } from "@andy/contracts";
-import { failedRequiredChecks, type CiFixRuns } from "./ci-fix-runs";
+import type { CiFixRuns } from "./ci-fix-runs";
+import { failedRequiredChecks } from "./failed-required-checks";
 import type { FileLeases } from "./file-leases";
 import type { FreshBuilds } from "./fresh-builds";
 import { AUTOPILOT_ACTOR } from "./permissions";

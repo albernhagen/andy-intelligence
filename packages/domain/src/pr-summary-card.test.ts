@@ -118,6 +118,27 @@ describe("cell", () => {
   });
 });
 
+describe("token-like text on the card (AI-1555)", () => {
+  // Built from parts so no scanner reads this file as holding a key.
+  const key = "ghp_" + "a1B2".repeat(10);
+
+  it("GivenATokenInTheTicketAndEpicTitles_WhenRendered_ThenAPlaceholderStandsForIt", () => {
+    const card = renderPrCard(
+      input({
+        ticket: ticket({ title: `Rotate ${key}` }),
+        epic: { key: "AI-664", title: `Retire ${key}` },
+      }),
+    );
+    expect(card).not.toContain("a1B2");
+    expect(card).toContain("AI-665: Rotate \\[redacted\\]");
+    expect(card).toContain("AI-664: Retire \\[redacted\\]");
+  });
+
+  it("GivenATokenAcrossTheCellCap_WhenEscaped_ThenNoPartOfItIsLeft", () => {
+    expect(cell(`${"x".repeat(180)} ${key}`)).not.toContain("ghp");
+  });
+});
+
 describe("renderPrCard", () => {
   it("GivenATicketWithRuns_WhenRendered_ThenDeepLinksModelTierAndCost", () => {
     const card = renderPrCard(input());

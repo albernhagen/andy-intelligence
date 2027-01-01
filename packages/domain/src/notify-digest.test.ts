@@ -171,14 +171,6 @@ describe("composeDigest", () => {
     expect(composeDigest([], APP)).toBeNull();
   });
 
-  const summaryItem = {
-    kind: "summary" as const,
-    project: "AI",
-    label: "Week of 2026-12-07, health: watch",
-    line: "One high finding open.",
-    link: `${APP}/p/ai/reviews#summary`,
-  };
-
   // AI-1052: the email opens with the inbox's ranked decisions, each linked to its inbox row.
   const decision = (id: string, over: Partial<NeedsYouDecision> = {}): NeedsYouDecision => ({
     id: `row:${id}`,
@@ -233,7 +225,7 @@ describe("composeDigest", () => {
       ],
       more: 0,
     };
-    const body = composeDigest([ticket(1), ticket(2), merge, summaryItem], APP, decisions)!.body;
+    const body = composeDigest([ticket(1), ticket(2), merge], APP, decisions)!.body;
     expect(body).toContain(
       [
         "Decide first",
@@ -311,7 +303,7 @@ describe("composeDigest", () => {
       ],
       more: 0,
     };
-    const body = composeDigest([ticket(1), summaryItem], APP, decisions)!.body;
+    const body = composeDigest([ticket(1)], APP, decisions)!.body;
     expect(body).toContain(`  ${APP}/p/ai/product#goals`);
   });
 
@@ -343,14 +335,6 @@ describe("composeDigest", () => {
     expect(body).toContain("AI · AI-1: Ticket 1");
   });
 
-  it("GivenOnlyAWeeklySummary_WhenComposed_ThenSentAsNewsNotAsAThingWaiting", () => {
-    const notice = composeDigest([summaryItem], APP)!;
-    expect(notice.title).toBe("andy-intelligence: this week's state of the system");
-    expect(notice.body).toContain("Nothing waits on you.");
-    expect(notice.body).toContain("Weekly state of the system (1)");
-    expect(notice.body).toContain(`${APP}/p/ai/reviews#summary`);
-  });
-
   // AI-794: What changed is news: never counted as waiting.
   const changesItem = {
     kind: "changes" as const,
@@ -379,18 +363,6 @@ describe("composeDigest", () => {
   it("GivenAChangesLinkOffTheAppsOrigin_WhenComposed_ThenTheInboxStandsIn", () => {
     const notice = composeDigest([{ ...changesItem, link: "https://evil.test/x" }], APP)!;
     expect(notice.body).not.toContain("evil.test");
-  });
-
-  it("GivenASummaryWithTheWeeksChanges_WhenComposed_ThenEachLinePrintedPlainUnderIt", () => {
-    const notice = composeDigest(
-      [{ ...summaryItem, extra: ["Product changes (1)", "- Feature: New\u0007 page · PR #9"] }],
-      APP,
-    )!;
-    const lines = notice.body.split("\n");
-    const at = lines.indexOf(`  ${APP}/p/ai/reviews#summary`);
-    expect(lines[at + 1]).toBe("  Product changes (1)");
-    expect(lines[at + 2]).toMatch(/^ {2}- Feature: New ?page · PR #9$/);
-    expect(notice.body).not.toContain("\u0007");
   });
 
   // AI-721: Autopilot's choices are news with their Undo, never a thing waiting.
@@ -468,12 +440,6 @@ describe("composeDigest", () => {
       notice.body.indexOf("Answer and approve"),
     );
     expect(notice.body).not.toContain("To merge");
-  });
-
-  it("GivenASummaryAndATicket_WhenComposed_ThenOnlyTheTicketCountsAsWaiting", () => {
-    const notice = composeDigest([ticket(1), summaryItem], APP)!;
-    expect(notice.title).toBe("andy-intelligence: 1 thing needs you today");
-    expect(notice.body).toContain("1 thing waits on you across 1 project.");
   });
 
   // AI-683: sections follow the inbox's groups: merges, then answers, failed work and the
@@ -620,36 +586,6 @@ describe("DailyDigest", () => {
     expect(await digest.runIfDue()).toBe("retry_later");
     setNow("2026-12-05T15:15:00Z");
     expect(await digest.runIfDue()).toBe("sent");
-  });
-
-  it("GivenASentOrFailedDigest_WhenRun_ThenTheSentHookGetsItemsOnlyAfterASend", async () => {
-    const hooked: DigestItem[][] = [];
-    const failing = new DailyDigest({
-      ledger: new InMemoryNotifyLedger(),
-      notifier: { notify: async () => Promise.reject(new Error("down")) },
-      queue: null,
-      read: async () => [ticket(1)],
-      sent: async (items) => void hooked.push([...items]),
-      appUrl: APP,
-      now: () => new Date("2026-12-05T15:00:00Z"),
-    });
-    expect(await failing.runIfDue()).toBe("failed");
-    expect(hooked).toEqual([]);
-    const ok = new DailyDigest({
-      ledger: new InMemoryNotifyLedger(),
-      notifier: { notify: async () => undefined },
-      queue: null,
-      read: async () => [ticket(1)],
-      sent: async (items) => {
-        hooked.push([...items]);
-        throw new Error("mark failed");
-      },
-      appUrl: APP,
-      now: () => new Date("2026-12-05T15:00:00Z"),
-    });
-    // A failing hook never fails the send: the email went.
-    expect(await ok.runIfDue()).toBe("sent");
-    expect(hooked).toEqual([[ticket(1)]]);
   });
 
   it("GivenANonOwner_WhenChangingSettingsOrSendingNow_ThenForbidden", async () => {

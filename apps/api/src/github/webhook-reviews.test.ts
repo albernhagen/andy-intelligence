@@ -11,9 +11,20 @@ import {
 } from "@andy/contracts";
 import { sign } from "@octokit/webhooks-methods";
 import { describe, expect, it, vi } from "vitest";
+import { ReviewDispatches } from "@andy/domain";
+import { toCodeHostEvent } from "@andy/github";
 import { createApp } from "../app";
 import { ownerOnlyAccess } from "../project-access";
-import { openReviewRun, reviewOnPrUpdate, reviewsOnPrs, sweepReviews } from "./webhook-reviews";
+import {
+  openReviewRun,
+  reviewOnPrEdit,
+  reviewOnPrUpdate,
+  reviewOverrideOnPr,
+  reviewsOnPrs,
+  sweepReviews,
+} from "./webhook-reviews";
+import { deliveryHandler } from "./webhook-delivery";
+import type { WebhookDeps } from "./webhook-deps";
 import { WEBHOOK_PATH } from "./webhooks";
 
 // AI-1433 (ADR-0715): a PR's new commit starts the reviews, and only their run gets the token.
@@ -65,6 +76,36 @@ describe("reviewOnPrUpdate", () => {
     await sweepReviews({ sweep }, { listProjects });
     expect(sweep.mock.calls).toEqual([["ai"], ["broken"], ["app"]]);
     expect(log.mock.calls.flat().join()).toContain('"projectId":"broken","error":"store down"');
+  });
+
+  it("GivenAFailingOverrideOrEdit_WhenDelivered_ThenItIsLoggedAndTheDeliveryGoesOn", async () => {
+    const lines = vi.spyOn(console, "log").mockImplementation(() => {});
+    const project = { id: "ai", enabled: true } as Project;
+    const fail = vi.fn(async () => Promise.reject(new Error("store down")));
+    await reviewOverrideOnPr(fail, event({ action: "unlabeled" }), project, step);
+    await reviewOnPrEdit(fail, event({ action: "edited" }), project, step);
+    expect(fail).toHaveBeenCalledTimes(3); // the label twice
+    expect(lines.mock.calls.filter(([l]) => String(l).includes("store down"))).toHaveLength(2);
+    // A disabled project's, or another action's, never gets there.
+    await reviewOverrideOnPr(fail, event(), { ...project, enabled: false }, step);
+    await reviewOnPrEdit(fail, event({ action: "labeled" }), project, step);
+    expect(fail).toHaveBeenCalledTimes(3);
+    // A managed repo's does (AI-1521).
+    await reviewOverrideOnPr(fail, event({ repo: "acme/managed" }), project, step);
+    expect(fail).toHaveBeenCalledTimes(5);
+  });
+
+  it("GivenALabelChangeFailsOnce_WhenDelivered_ThenItIsTriedAgain", async () => {
+    const once = vi.fn(async () => "withdrawn").mockRejectedValueOnce(new Error("store down"));
+    const lines = vi.spyOn(console, "log").mockImplementation(() => {});
+    await reviewOverrideOnPr(
+      once,
+      event({ action: "unlabeled" }),
+      { id: "ai", enabled: true } as Project,
+      step,
+    );
+    expect(once).toHaveBeenCalledTimes(2);
+    expect(lines.mock.calls.some(([l]) => String(l).includes("withdrawn"))).toBe(true);
   });
 
   it("GivenNoReviewService_WhenWired_ThenNoRunIsAnOpenReview", () => {
@@ -140,7 +181,7 @@ describe.each([
         now: () => new Date("2026-12-31T00:00:00.000Z"),
       },
     });
-    const deliver = async (name: string, body: unknown) => {
+    const deliver = async (name: string, body: unknown, id: string = crypto.randomUUID()) => {
       const raw = JSON.stringify(body);
       return app.request(WEBHOOK_PATH, {
         method: "POST",
@@ -148,7 +189,7 @@ describe.each([
           "content-type": "application/json",
           "x-github-event": name,
           "x-hub-signature-256": await sign(SECRET, raw),
-          "x-github-delivery": crypto.randomUUID(),
+          "x-github-delivery": id,
         },
         body: raw,
       });
@@ -198,5 +239,110 @@ describe.each([
       ["1", true],
       ["2", false],
     ]);
+  });
+
+  // AI-1519 (ADR-0759): labels and description edits, from GitHub's payload to the check.
+  const LABEL = "review-accepted";
+  const person = { login: REPO.split("/")[0], type: "User" }; // the repo's owner
+  const workflow = { login: "github-actions[bot]", type: "Bot" };
+  const change = (action: string, minute: number, sender: object, more: object = {}) => ({
+    ...opened,
+    action,
+    sender,
+    pull_request: { ...opened.pull_request, updated_at: `2026-12-31T00:0${minute}:00Z` },
+    ...more,
+  });
+
+  async function failedReview() {
+    const t = await setup();
+    await t.deliver("pull_request", opened);
+    const dispatches = new ReviewDispatches({ ledger: t.reviewDispatches, codeHost: t.host });
+    const record = (await t.reviewDispatches.get(t.project.id))!.dispatches[0]!;
+    await dispatches.report(t.project.id, REPO, record.id, "1", {
+      headSha: HEAD,
+      results: [
+        { role: "security", verdict: "passed", body: "ok" },
+        { role: "adversarial", verdict: "failed", body: "findings" },
+      ],
+    });
+    const check = () =>
+      t.host.postedChecks.filter((c) => c.check.name === "adversarial-review-main").at(-1)!.check
+        .conclusion;
+    const setLabels = (labels: string[]) =>
+      (t.host.pullRequests.get(12)!.pullRequest.labels = labels);
+    return { ...t, check, setLabels };
+  }
+
+  it("GivenAFailedReview_WhenLabelled_ThenOnlyTheOwnersLabelPassesItAndAnyRemovalRestoresIt", async () => {
+    const t = await failedReview();
+    const label = { label: { name: LABEL } };
+    t.setLabels([LABEL]);
+    await t.deliver("pull_request", change("labeled", 1, workflow, label));
+    expect(t.check()).toBe("failure");
+    await t.deliver("pull_request", change("labeled", 2, person, label));
+    expect(t.check()).toBe("success");
+    t.setLabels([]);
+    await t.deliver("pull_request", change("unlabeled", 3, workflow, label));
+    expect(t.check()).toBe("failure");
+  });
+
+  it("GivenOneEditDeliveredTwice_WhenHandled_ThenOneReviewStarts", async () => {
+    const t = await failedReview();
+    const edit = change("edited", 1, person, { changes: { body: { from: "old" } } });
+    await t.deliver("pull_request", change("edited", 1, workflow, { changes: { body: {} } }));
+    await t.deliver("pull_request", change("edited", 1, person, { changes: { title: {} } }));
+    expect(t.host.workflowRuns.size).toBe(1);
+    await t.deliver("pull_request", edit, "one-delivery");
+    await t.deliver("pull_request", edit, "one-delivery");
+    expect(t.host.workflowRuns.size).toBe(2);
+    expect(t.check()).toBe("failure");
+  });
+
+  it("GivenALabelRemoved_WhenDelivered_ThenTheCheckIsBackBeforeThePrIsJudgedForAMerge", async () => {
+    const order: string[] = [];
+    const host = new InMemoryCodeHost();
+    const tracker = new InMemoryWorkTracker();
+    const handle = deliveryHandler(
+      {
+        codeHost: host,
+        tracker,
+        runs: new InMemoryRunStore(),
+        onReviewOverride: async () => {
+          await new Promise((done) => setTimeout(done, 20));
+          order.push("check restored");
+          return null;
+        },
+        autoOfferSessionPr: async () => {
+          order.push("judged");
+          return "waits";
+        },
+      } as unknown as WebhookDeps,
+      () => new Date(),
+    );
+    const project = {
+      id: "ai",
+      key: "AI",
+      repos: [REPO],
+      enabled: true,
+      mergeMode: "all-clean",
+    } as Project;
+    const record = toCodeHostEvent(
+      {
+        event: "pull_request",
+        deliveryId: "d",
+        projectId: "ai",
+        receivedAt: "2026-12-31T00:00:00.000Z",
+      },
+      change("unlabeled", 1, person, { label: { name: LABEL } }),
+    );
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    await handle({
+      record,
+      result: "recorded",
+      project,
+      delivery: "webhook",
+      receivedMs: Date.now(),
+    });
+    expect(order).toEqual(["check restored", "judged"]);
   });
 });

@@ -9,7 +9,10 @@ import { Timestamp } from "./common";
  * state, a session PR's state is read from its sync runs.
  */
 
-/** How a sync run ended. The last two stop syncs on the PR head: one more after 24 hours, then none (ADR-0280). */
+/**
+ * How a sync run ended. The last two stop syncs on the PR head: one more after 24 hours, or sooner
+ * once main changes a test file its checks failed in, then none (ADR-0280, ADR-0765).
+ */
 export const SyncOutcome = z.enum([
   "synced",
   "already_current",
@@ -43,7 +46,14 @@ export const SyncWaitReason = z.enum([
 export type SyncWaitReason = z.infer<typeof SyncWaitReason>;
 
 /** Caps on agent text and lists in a sync result (ADR-0028). */
-export const SYNC_LIMITS = { files: 50, path: 300, reason: 2000, summary: 4000 } as const;
+export const SYNC_LIMITS = {
+  files: 50,
+  path: 300,
+  reason: 2000,
+  summary: 4000,
+  /** AI-1529: test files a stopped task's failed checks named. */
+  failedFiles: 20,
+} as const;
 const Path = z.string().min(1).max(SYNC_LIMITS.path);
 const Sha = z.string().regex(/^[0-9a-f]{40}$/);
 
@@ -82,6 +92,17 @@ export const MergedPrRef = z.object({
 });
 export type MergedPrRef = z.infer<typeof MergedPrRef>;
 
+/**
+ * AI-1529 (ADR-0765): on a sync or fix run, what says whether a later merge to main may have fixed
+ * the checks that stopped it.
+ */
+export const stoppedChecksFields = {
+  /** The default branch's tip when the run started; absent or null when it wasn't read. */
+  mainSha: Sha.nullable().optional(),
+  /** Test files its failed checks named: untrusted text, only compared with main's paths. */
+  failedFiles: z.array(Path).max(SYNC_LIMITS.failedFiles).optional(),
+};
+
 /** On a sync run: the PR it syncs and how it ended. */
 export const SyncRunRecord = z.object({
   /** The build run that opened the PR; null for a session's PR, which no build run opened (AI-715). */
@@ -102,6 +123,7 @@ export const SyncRunRecord = z.object({
   reason: z.string().max(SYNC_LIMITS.reason).nullable(),
   /** AI-853: the merged PR the conflict likely came from; absent or null when unknown. */
   mergedPr: MergedPrRef.nullable().optional(),
+  ...stoppedChecksFields,
 });
 export type SyncRunRecord = z.infer<typeof SyncRunRecord>;
 
@@ -113,7 +135,8 @@ export const PrSyncState = z.object({
   waiting: SyncWaitReason.nullable(),
   /**
    * The PR head a sync stopped on (conflict_unresolved or checks_failed): no sync starts on it,
-   * except one more after 24 hours, read from the sync runs (ADR-0280).
+   * except one more after 24 hours or once main fixes its checks, read from the sync runs
+   * (ADR-0280, ADR-0765).
    */
   stoppedHeadSha: Sha.nullable(),
   stoppedReason: z.string().max(SYNC_LIMITS.reason).nullable(),

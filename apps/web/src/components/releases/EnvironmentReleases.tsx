@@ -24,11 +24,15 @@ export const DEPLOY_RUNBOOK =
   "https://github.com/albernhagen/andy-intelligence/blob/main/docs/runbooks/project-env.md";
 
 /**
- * The deployment serving an environment now: the newest succeeded one with a revision, the same
+ * The deployment serving an environment now: the newest succeeded one with a revision, or recorded
+ * from a run of the project's own workflow, which names none (no image digest, ADR-0763). The same
  * rule `rollbackTarget` reads (`@andy/domain`). Null when none has succeeded.
  */
 export function liveDeploymentId(items: readonly ReleaseListItem[]): string | null {
-  const live = items.find((i) => i.deployment.status === "succeeded" && i.deployment.revision);
+  const live = items.find(
+    ({ deployment: d }) =>
+      d.status === "succeeded" && (d.revision !== null || d.imageDigest === null),
+  );
   return live?.deployment.id ?? null;
 }
 
@@ -58,11 +62,14 @@ export function EnvironmentReleases({
   environment,
   repo,
   rollback,
+  canRollback = true,
 }: {
   projectId: string;
   environment: "prod" | "dev";
   repo: string | null;
   rollback: RollbackWrite;
+  /** False: the project deploys with its own workflow, so no release offers a rollback (ADR-0763). */
+  canRollback?: boolean;
 }) {
   const releases = useReleases(projectId, environment);
   const [ask, setAsk] = useState<RollbackAsk | null>(null);
@@ -73,7 +80,7 @@ export function EnvironmentReleases({
   /** The confirm step for rolling back to `item`, or undefined when it can't be the target. */
   const offer = (item: ReleaseListItem) => {
     const d = item.deployment;
-    if (d.id === live || d.status !== "succeeded" || !d.revision) return;
+    if (!canRollback || d.id === live || d.status !== "succeeded" || !d.revision) return;
     const target = rollbackTarget(deployments, environment, d.revision);
     if (typeof target === "string") return;
     const shipped = item.tickets.map((t) => t.key).join(", ");

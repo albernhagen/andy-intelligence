@@ -42,7 +42,7 @@ export class ScanAlertsError extends Error {
   }
 }
 
-/** Pages of 100 PR comments `reviewComment` reads at most (ADR-0028). */
+/** Pages of 100 PR comments `reviewComment` and `putAppComment` read at most (ADR-0028). */
 export const REVIEW_COMMENT_PAGES = 3;
 /** The login review workflows comment as. */
 export const REVIEW_BOT_LOGIN = "github-actions[bot]";
@@ -52,6 +52,18 @@ export const REVIEW_BOT_LOGIN = "github-actions[bot]";
  * check on it only when the App added it; it is removed on the next push.
  */
 export const REVIEW_DEFERRED_LABEL = "review-deferred";
+/** The labels by which the repo's owner accepts one reviewer's findings on a commit. */
+export const REVIEW_ACCEPTED_LABELS = {
+  security: "security-accepted",
+  adversarial: "review-accepted",
+} as const;
+/** AI-1519: the labels that pass a review's check on one commit, so a push removes them. */
+export const REVIEW_OVERRIDE_LABELS = [
+  REVIEW_ACCEPTED_LABELS.security,
+  REVIEW_ACCEPTED_LABELS.adversarial,
+  REVIEW_DEFERRED_LABEL,
+] as const;
+export type ReviewOverrideLabel = (typeof REVIEW_OVERRIDE_LABELS)[number];
 /** AI-982: starts the control App's PR comment naming the follow-up tickets. */
 export const REVIEW_DEFERRED_MARKER = "<!-- review-deferred -->";
 
@@ -232,12 +244,29 @@ export interface CodeHost {
     maxChars: number,
   ): Promise<string | null>;
   /**
+   * AI-1518 (ADR-0762): writes the App's own comment that starts with `marker` on a pull request:
+   * replaces it when the App already has one in the first `REVIEW_COMMENT_PAGES` pages, else posts
+   * it. Never touches anyone else's comment. `body` starts with `marker`. False when the repo or
+   * PR isn't known or the App isn't installed; throws on any other host error.
+   */
+  putAppComment(fullName: string, number: number, marker: string, body: string): Promise<boolean>;
+  /**
    * AI-982 (ADR-0481): posts `comment` on the pull request, then puts the `REVIEW_DEFERRED_LABEL`
    * on it, which re-runs its adversarial review check to pass on the findings the comment defers.
    * Only that label: this port can't add Andy's override labels. False when the repo or PR isn't
    * known or the App isn't installed. Throws on any other host error.
    */
   markReviewDeferred(fullName: string, number: number, comment: string): Promise<boolean>;
+  /**
+   * AI-1519: takes these labels off the pull request; one that isn't on it is fine. Only the
+   * `REVIEW_OVERRIDE_LABELS`, and this port can't add the owner's two. False when the repo isn't
+   * known or the App isn't installed. Throws on any other host error.
+   */
+  removeReviewLabels(
+    fullName: string,
+    number: number,
+    labels: readonly ReviewOverrideLabel[],
+  ): Promise<boolean>;
   /**
    * The first notes (at most 50) a check left on its run (AI-548: the merge card reads CI's
    * changed-line coverage from one); null when the repo or check isn't known.

@@ -23,7 +23,6 @@ import type {
   SystemReviewAlertsReader,
   NewWorkSortService,
   IdeaReviewService,
-  SystemReviewSummaryService,
   SystemReviewsPage,
   ReviewDispatches,
   TaskEvalService,
@@ -125,8 +124,6 @@ export interface Services extends Required<ToolServices> {
   criticalNotices: CriticalNotices | null;
   /** AI-1363: Needs-you pushes and email; its grouped pushes end on the email flush path. */
   needsYouNotices: NeedsYouNotices | null;
-  /** Weekly summaries (AI-593); null without the record, its summary store or chat. */
-  systemReviewSummaries: SystemReviewSummaryService | null;
   /** AI-626: each PR's failed checks and merge, for the dashboards; null without GitHub. */
   prOutcomes: PrOutcomes | null;
   /** AI-944: eval cases from fixed failures; null without GitHub or the task eval store. */

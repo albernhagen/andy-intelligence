@@ -16,13 +16,11 @@ Once a week every project with the switch on gets a read-only review of its repo
 | Skipped        | Nothing merged since the type's last review: no task starts, and the week is stored as skipped with the reason (AI-1508) |
 | Screens        | Design only: the UI check's cached renders of the default branch, else committed snapshots, else the code                |
 
-**Model (AI-1046, ADR-0384):** the project's Weekly reviews group on Models, Frontier (Fable) unless the project changes it; the system security review and the [weekly summary](weekly-summary.md) use the same group. PR reviews and post-deploy checks stay in Reviewing.
+**Model (AI-1046, ADR-0384):** the project's Weekly reviews group on Models, Frontier (Fable) unless the project changes it; the system security review uses the same group. PR reviews and post-deploy checks stay in Reviewing.
 
 **When:** a check every 6 hours starts each due review. **Caps:** 2 tries per project and type a week, 5 starts per check across projects, 80 turns per task, plus the project's agent-tasks-at-once dial and spend caps.
 
 **Nothing merged (AI-1508, ADR-0754):** before it starts a type, the check compares the default branch's newest commit with the one that was newest when the type's last review started. Same commit: no task starts and the week is stored as skipped ("No changes this week: …"). The last review and its open findings stay on the [Reviews page](reviews-page.md), and a skipped week is not stale. After four skipped weeks the type runs anyway, so open findings get looked at again; it keeps being due until a review lands. **Run now** starts a skipped week's review. If GitHub can't say which commit is newest, nothing is skipped; nor is a project with more than one repo, where another repo may have changed. Reviews from before AI-1508 stored no commit, so each type runs once more before it can skip.
-
-**Summary (AI-593):** once the week's reviews land, a [weekly summary](weekly-summary.md) is written from them.
 
 **Finished milestones (AI-770, ADR-0271):** each review's input names the approved milestones whose epics all reached Done since that type's last run (or the last 7 days), at most 5, with their outcome and epics. The review checks what they shipped first and its summary opens "Covers milestone …". There is no separate milestone-end review.
 

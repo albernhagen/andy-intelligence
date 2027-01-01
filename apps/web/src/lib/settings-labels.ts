@@ -115,6 +115,11 @@ export const DEPLOY_KIND_OPTIONS: Record<DeployKind, SettingOption> = {
     label: "Cloud Run",
     description: "Releases ship to Cloud Run on GCP, to the environments below.",
   },
+  "own-workflow": {
+    label: "Own workflow",
+    description:
+      "A workflow of the project's own deploys it. Each run is recorded as a prod release; no promote or rollback.",
+  },
 };
 
 /**
@@ -300,9 +305,10 @@ export const STEP_LABELS: Record<RoutedStep, RoutingLabel> = {
   },
   review: { name: "Review", description: "Open PR → adversarial and security review findings" },
   summarize: { name: "Summarize", description: "A day's tickets and PRs → the digest's summary" },
+  // AI-1536: retired (never listed on Models); kept so older tasks still have a name.
   "summary-chat": {
-    name: "Weekly summary",
-    description: "The week's review findings → state-of-the-system summary, in one Claude turn",
+    name: "Weekly summary (retired)",
+    description: "The week's review findings → summary of the system's state",
   },
   sync: { name: "Update from main", description: "Agent PR behind main → main merged into it" },
   verify: {
@@ -335,7 +341,7 @@ export const STEP_GROUP_LABELS: Record<StepGroup, RoutingLabel> = {
   "weekly-reviews": {
     name: "Weekly reviews",
     description:
-      "The weekly architecture, design, product and system security reviews, and their summary. Frontier by default: they run once a week and look across the whole system.",
+      "The weekly architecture, design, product and system security reviews. Frontier by default: they run once a week and look across the whole system.",
   },
 };
 

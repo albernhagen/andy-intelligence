@@ -10,13 +10,12 @@ import {
 import { SORT_NEW_WORK_SYSTEM } from "./new-work-sort";
 import { PLAN_CHANGE_SYSTEM } from "./plan-change-chat";
 import { REFINE_CHAT_SYSTEM } from "./refine-chat";
-import { REVIEW_SUMMARY_SYSTEM } from "./system-review-summary";
 
 const read = (path: string) => readFileSync(new URL(`../../../${path}`, import.meta.url), "utf8");
 
 describe("plain writing (AI-686)", () => {
   it("GivenEveryChatSystemPrompt_WhenBuilt_ThenItCarriesThePlainWritingRule", () => {
-    for (const system of [EPIC_CHAT_SYSTEM, REFINE_CHAT_SYSTEM, REVIEW_SUMMARY_SYSTEM]) {
+    for (const system of [EPIC_CHAT_SYSTEM, REFINE_CHAT_SYSTEM]) {
       expect(system).toContain(PLAIN_WRITING_RULE);
     }
   });

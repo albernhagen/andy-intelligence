@@ -285,7 +285,13 @@ describe("judgeWorkflows", () => {
   ) =>
     judgeWorkflows(
       host,
-      workflowChecks(reviewed && { passedOn: reviewed, reviewOn: async () => null }),
+      workflowChecks(
+        reviewed && {
+          passedOn: reviewed,
+          reviewedFromMain: async () => true,
+          reviewsOn: async () => null,
+        },
+      ),
       {
         projectId: "ai",
         repo: "acme/app",

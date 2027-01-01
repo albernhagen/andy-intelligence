@@ -35,10 +35,32 @@ export function reviewDispatchLedgerContract(
 
     it("GivenAnUpdate_WhenRead_ThenOnlyThatProjectHasIt", async () => {
       const ledger = await make();
-      const state = { dispatches: [dispatch(1)] };
+      const state = {
+        dispatches: [dispatch(1)],
+        pullsFromMain: [{ repo: "andy/repo", pullNumber: 2 }],
+      };
       expect(await ledger.update("p", () => ({ state, result: "ok" }))).toBe("ok");
       expect(await ledger.get("p")).toEqual(state);
       expect(await ledger.get("q")).toBeNull();
+    });
+
+    it("GivenOverrides_WhenRead_ThenTheyAreKeptAsWritten", async () => {
+      const ledger = await make();
+      const at = "2026-12-31T10:00:00.000Z";
+      const state = {
+        dispatches: [{ ...dispatch(1), reviewers: ["adversarial" as const] }],
+        overrides: [
+          {
+            repo: "andy/repo",
+            pullNumber: 1,
+            headSha: "a".repeat(40),
+            labels: [{ role: "security" as const, accepted: true, at }],
+            moved: { tickets: ["AI-1"], at },
+          },
+        ],
+      };
+      await ledger.update("p", () => ({ state, result: null }));
+      expect(await ledger.get("p")).toEqual(state);
     });
 
     it(

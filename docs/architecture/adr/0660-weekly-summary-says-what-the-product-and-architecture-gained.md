@@ -1,6 +1,6 @@
 ---
 title: "Weekly summary says what the product and its architecture gained, with the week's model cost"
-status: proposed
+status: superseded by 0772 (weekly summary removed, AI-1536); was proposed
 date: 2026-12-29
 ---
 

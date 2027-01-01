@@ -4,11 +4,13 @@ import {
   InMemoryAgentTokenSyncLedger,
   InMemoryDeploymentStore,
   InMemoryOAuthGrantStore,
+  InMemoryReviewDispatchLedger,
   InMemoryRoutingConfigStore,
   InMemoryRunStore,
   InMemoryWorkTracker,
   TERRAFORM_ENVIRONMENTS,
   type Onboarding,
+  type ReviewDispatch,
 } from "@andy/contracts";
 import { BASELINE_FILES, BASELINE_SOURCE_PATHS, ProjectService } from "@andy/domain";
 import { describe, expect, it, vi } from "vitest";
@@ -36,6 +38,7 @@ async function setup(
     routing?: InMemoryRoutingConfigStore;
     agentTokens?: InMemoryAgentTokenSyncLedger;
     grants?: InMemoryOAuthGrantStore;
+    reviewDispatches?: InMemoryReviewDispatchLedger;
   } = {},
 ) {
   const t = githubApp(
@@ -43,6 +46,7 @@ async function setup(
     {
       ...(opts.deployments ? { deployments: opts.deployments } : {}),
       ...(opts.routing ? { routing: opts.routing } : {}),
+      ...(opts.reviewDispatches ? { reviewDispatches: opts.reviewDispatches } : {}),
       ...(opts.grants
         ? {
             mcp: {
@@ -551,6 +555,63 @@ describe("onboarding API (AI-381)", () => {
     });
     const cleared = await t.mark("reusable_workflows", false);
     expect(t.status(cleared.body, "reusable_workflows")).toBe("unknown");
+  });
+
+  it("GivenAPrReviewedFromMain_WhenRead_ThenOnlyTheKeptReviewShowsTheReviewerWorks", async () => {
+    // AI-1518 (ADR-0762): that PR's own workflow can write the review bot's comment.
+    const ledger = new InMemoryReviewDispatchLedger();
+    const t = await setup({ reviewDispatches: ledger });
+    t.fullyOnboard();
+    const record = (results: ReviewDispatch["results"]) =>
+      ledger.update("wid", () => ({
+        state: {
+          dispatches: [
+            {
+              id: "11111111-1111-4111-8111-111111111111",
+              repo: REPO,
+              pullNumber: 12,
+              headSha: "a".repeat(40),
+              baseRef: "main",
+              attempt: 1,
+              runId: "1",
+              status: "done",
+              results,
+              createdAt: "2026-12-31T10:00:00.000Z",
+              endedAt: "2026-12-31T10:10:00.000Z",
+            },
+          ],
+        },
+        result: null,
+      }));
+    const comments = (pull: number) =>
+      t.host.settings.set(`${KEY}#issues/comments?sort=updated&direction=desc&per_page=30`, {
+        status: 200,
+        data: [
+          {
+            user: { login: "github-actions[bot]" },
+            body: `<!-- security-review -->\n<!-- reviewed-sha: ${"a".repeat(40)} -->\n### ok`,
+            issue_url: `https://api.github.com/repos/${REPO}/issues/${pull}`,
+          },
+        ],
+      });
+    let now = Date.now();
+    vi.useFakeTimers({ toFake: ["Date"], now });
+    const step = async () => {
+      vi.setSystemTime((now += ONBOARDING_REFRESH_MIN_MS));
+      return t.status((await t.read("?refresh=true")).body, "reviewer_token");
+    };
+    try {
+      await record([{ role: "security", verdict: "not_reviewed" }]);
+      comments(12);
+      expect(await step()).toBe("unknown");
+      comments(13);
+      expect(await step()).toBe("done");
+      comments(12);
+      await record([{ role: "security", verdict: "failed" }]);
+      expect(await step()).toBe("done");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("GivenActionsSettingsAndAFinishedReview_WhenRead_ThenBothStepsAreDoneLive", async () => {

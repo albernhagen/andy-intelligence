@@ -72,6 +72,7 @@ export type HarnessKey = z.infer<typeof HarnessKey>;
  * finished milestone. Nothing starts it; it stays so runs and routing configs stored before still
  * read (domain `RETIRED_STEPS`; `LIVE_STEPS` leaves it out). `ideate` and `ideate-chat` (Shape an
  * idea, AI-134, AI-433) are retired the same way (AI-779): Plan this change replaced them.
+ * `summary-chat` (AI-593) wrote the weekly summary; retired the same way (AI-1536, ADR-0772).
  * `epic-chat` (AI-527, ADR-0205) drafts an epic's tickets in one direct Claude turn (the
  * breakdown panel's Draft, Redraft and Send back); unlike other chat steps its run carries the epic.
  * `fix` (AI-443, ADR-0178) fixes failed required checks on an open agent PR; an editing step like sync.
@@ -123,6 +124,7 @@ export const RunStep = z.enum([
   "architecture-review",
   "design-review",
   "product-review",
+  /** History only: the weekly summary was removed (AI-1536). */
   "summary-chat",
   "chat",
   "first-fill",

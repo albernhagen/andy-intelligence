@@ -268,6 +268,21 @@ describe("a fix task that pushed nothing", () => {
       },
     );
 
+    it("GivenMainFixedTheTestThatStoppedTheFirstFixMeanwhile_WhenReported_ThenItsRetryRunsWithMainMergedIn", async () => {
+      // AI-1529: the head's one retry; on the old head it would stop on the same test.
+      host.commitRanges.set(`${InMemoryCodeHost.DEFAULT_TIP}...main`, {
+        status: "ahead",
+        commits: { items: [], complete: true },
+        files: { items: ["infra/plan.test.ts"], complete: true },
+      });
+      const reason = `${CHECKS_FAILED} FAIL infra/plan.test.ts`;
+      const first = await firstFix({ output: output("not_fixed", reason) });
+
+      expect(first.fixRun?.noPush?.retry).toBe(true);
+      expect(host.branchUpdates).toEqual([{ fullName: REPO.fullName, number: PR, sha: sha("a") }]);
+      expect(await fixes()).toHaveLength(1);
+    });
+
     it("GivenAFirstFixPastItsDeadline_WhenTheWatchdogEndsIt_ThenOneMoreRunsOnTheBuildsTier", async () => {
       reviewFailed(sha("a"));
       await completed();

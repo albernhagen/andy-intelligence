@@ -7,6 +7,7 @@ import type { AuthEnv } from "./auth";
 import type { ActionsClaims, ActionsTokenVerifier } from "./github/token";
 import { RepoIndex } from "./github/webhooks";
 import { KeyedWindowLimiter } from "./mcp/rate-limit";
+import { foreignSeverity } from "./review-findings";
 import type { RouteModule } from "./services";
 
 /**
@@ -25,7 +26,10 @@ export const REVIEW_DISPATCH_PATH = "/review/dispatch/:id";
 export const REVIEW_DISPATCH_RATE_LIMIT = 60;
 /** Projects counted at once; only registered ones are. */
 const RATE_LIMITED_PROJECTS = 200;
-/** Two reviews of at most 60,000 characters, up to 3 bytes each, and their JSON escapes. */
+/**
+ * Two reviews, which the script cuts to 40,000 characters, and at most 50 findings each (AI-1518),
+ * all at up to 3 bytes a character, and their JSON escapes.
+ */
 const BODY_MAX_BYTES = 512 * 1024;
 const RECORD_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
@@ -112,6 +116,10 @@ export function registerReviewDispatch(app: Hono<AuthEnv>, deps: ReviewDispatchR
       if (who instanceof Response) return who;
       const body = ReviewDispatchReport.safeParse(await c.req.json().catch(() => null));
       if (!body.success) return c.json({ error: "invalid report" }, 400);
+      // AI-1518: the check `POST /review/findings` makes; the run then sends its verdicts alone.
+      if (body.data.results.some((r) => r.findings && foreignSeverity(r.role, r.findings))) {
+        return c.json({ error: "a severity the reviewer doesn't use" }, 400);
+      }
       if (!(await deps.reviews.report(who.projectId, who.repo, who.id, who.runId, body.data))) {
         log("WARNING", "review result refused: no open review for this run and commit", who);
         return c.json({ error: "forbidden" }, 403);

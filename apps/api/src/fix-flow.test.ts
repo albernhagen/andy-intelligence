@@ -51,7 +51,7 @@ describe("fix run flow", () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
   });
 
-  async function world() {
+  async function world(size: "S" | "M" = "M") {
     const t = githubApp({ verifyActionsToken: verify });
     await t.connections.save({ ...createdApp, connectedAt: "2026-11-03T00:00:00Z" });
     const json = async <T>(res: Response | Promise<Response>) => (await (await res).json()) as T;
@@ -94,7 +94,7 @@ describe("fix run flow", () => {
         title: "Thing",
         body: "Andy can't do it yet.",
         acceptanceCriteria: ["WHEN Andy asks THE SYSTEM SHALL do it"],
-        size: "M",
+        size,
         sizeReason: "one screen",
       }),
     );
@@ -168,7 +168,7 @@ describe("fix run flow", () => {
         .filter((r) => r.step === "fix")
         .reverse();
     const read = () => json<{ needsAttention: boolean }>(t.call(ticketPath));
-    const reportFixed = async (runId: string, headSha: string) =>
+    const reportFixed = async (runId: string, headSha: string, output: object = fixOutput) =>
       json<{ result: string }>(
         asExecutor(`/runs/${runId}/report`, {
           method: "POST",
@@ -178,13 +178,23 @@ describe("fix run flow", () => {
             tokensIn: 1,
             tokensOut: 1,
             costUsd: 0,
-            output: fixOutput,
+            output,
             branch: context.branch,
             headSha,
           }),
         }),
       );
-    return { t, json, asExecutor, branch: context.branch, ciFails, fixes, read, reportFixed };
+    return {
+      t,
+      json,
+      asExecutor,
+      deliver,
+      branch: context.branch,
+      ciFails,
+      fixes,
+      read,
+      reportFixed,
+    };
   }
 
   it("GivenARedRequiredCheckOnAnAgentPr_WhenItsResultArrives_ThenAFixRunPushesAndTheThirdFailureNeedsYou", async () => {
@@ -232,6 +242,30 @@ describe("fix run flow", () => {
     await w.ciFails(sha("c"), 13);
     expect(await w.fixes()).toHaveLength(2);
     expect((await w.read()).needsAttention).toBe(true);
+  });
+
+  it("GivenAFixMainsBrokenTestStopped_WhenAPushToMainFixesIt_ThenMainIsMergedIntoThePr (AI-1529)", async () => {
+    const w = await world("S");
+    w.t.host.branches.set(`${REPO.toLowerCase()}#main`, sha("1"));
+    await w.ciFails(sha("a"), 11);
+    const [fix] = await w.fixes();
+    await w.asExecutor(`/runs/${fix!.id}/context`);
+    const reason = "infra/plan.test.ts fails on main too.";
+    const verification = [{ command: "pnpm test", passed: false, output: "" }];
+    const stopped = { outcome: "not_fixed", summary: "Fixed it.", reason, verification };
+    await w.reportFixed(fix!.id, sha("a"), stopped);
+    expect((await w.read()).needsAttention).toBe(true);
+
+    w.t.host.commitRanges.set(`${sha("1")}...main`, {
+      status: "ahead",
+      commits: { items: [], complete: true },
+      files: { items: ["infra/plan.test.ts"], complete: true },
+    });
+    const repository = { full_name: REPO, default_branch: "main" };
+    await w.deliver("push", { ref: "refs/heads/main", after: sha("2"), repository });
+
+    expect(w.t.host.branchUpdates).toEqual([{ fullName: REPO, number: 40, sha: sha("a") }]);
+    expect((await w.read()).needsAttention).toBe(false);
   });
 
   it("GivenARedAgentPrWhoseCheckDeliveryNamedNoPr_WhenAnyDeliveryArrives_ThenTheHourlyFixSweepStartsItsFix", async () => {

@@ -466,7 +466,7 @@ function FreshBuildButton({
   );
 }
 
-/** A `sync_cap` flag's button (AI-658): starts one more update from main on the PR. */
+/** A `sync_cap` or `sync_stopped` flag's button (AI-658, AI-1529): one more update from main on the PR. */
 function UpdateStartButton({
   ticket,
   label,

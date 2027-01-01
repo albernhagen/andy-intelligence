@@ -86,8 +86,18 @@ export function deployOutcome(
   project: Pick<Project, "deployKind">,
   run: WorkflowRun,
 ): "failed" | "succeeded" | null {
-  if (project.deployKind !== "cloud-run") return null;
-  if (run.path !== DEPLOY_WORKFLOW_PATH || run.onDefaultBranch !== true) return null;
+  return project.deployKind === "cloud-run"
+    ? deployRunOutcome(repo, DEPLOY_WORKFLOW_PATH, run)
+    : null;
+}
+
+/** How a run of the workflow file at `path` ended, by the same rule for any deploy workflow. */
+export function deployRunOutcome(
+  repo: string,
+  path: string,
+  run: WorkflowRun,
+): "failed" | "succeeded" | null {
+  if (run.path !== path || run.onDefaultBranch !== true) return null;
   if (run.status !== "completed" || !TRIGGERS.has(run.trigger)) return null;
   if (!SAFE_REPO.test(repo) || !SAFE_SHA.test(run.headSha) || !SAFE_RUN_ID.test(run.id)) {
     return null;

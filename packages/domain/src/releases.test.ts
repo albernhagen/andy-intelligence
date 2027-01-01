@@ -17,6 +17,7 @@ import {
   RELEASE_UNAVAILABLE_COOLDOWN_MS,
   ReleaseReader,
   canKeepRelease,
+  keptReleaseIsStale,
   oneLine,
   epicLookup,
   previousSucceeded,
@@ -343,6 +344,45 @@ describe("ReleaseReader", () => {
     });
   });
 
+  it("GivenAKeptRelease_WhenAnOlderDeployIsRecordedLate_ThenItIsWorkedOutAgainAndReplaced", async () => {
+    const x = await deploy(sha("a"), "2026-11-20T10:00:00.000Z", "succeeded");
+    const newer = await deploy(sha("c"), "2026-11-20T12:00:00.000Z", "succeeded");
+    host.commitRanges.set(`${sha("a")}...${sha("c")}`, range(["One (#1)", "Two (#2)"]));
+    host.commitRanges.set(`${sha("a")}...${sha("b")}`, range(["One (#1)"]));
+    host.commitRanges.set(`${sha("b")}...${sha("c")}`, range(["Two (#2)"]));
+    const prs = (r: { entries: { prNumber: number | null }[] }) => r.entries.map((e) => e.prNumber);
+    expect(prs(await reader.read(project.id, newer.id))).toEqual([1, 2]);
+
+    // A failed one changes nothing: it is never the previous deployment.
+    await deploy(sha("d"), "2026-11-20T11:30:00.000Z", "failed");
+    expect(prs(await reader.read(project.id, newer.id))).toEqual([1, 2]);
+
+    const late = await deploy(sha("b"), "2026-11-20T11:00:00.000Z", "succeeded");
+    const spy = vi.spyOn(host, "listCommitsBetween");
+    const listing = await reader.list(project.id, "prod");
+    const releaseOf = (id: string) => listing.items.find((i) => i.deployment.id === id)!.release;
+    expect(prs(releaseOf(newer.id))).toEqual([2]);
+    expect(releaseOf(newer.id).previous?.deploymentId).toBe(late.id);
+    expect(prs(releaseOf(late.id))).toEqual([1]);
+    expect(releaseOf(late.id).previous?.deploymentId).toBe(x.id);
+
+    spy.mockClear();
+    expect(prs(await reader.read(project.id, newer.id))).toEqual([2]);
+    expect(spy).not.toHaveBeenCalled();
+    expect((await deployments.get(newer.id))?.release?.previous?.deploymentId).toBe(late.id);
+  });
+
+  it("GivenAFirstRelease_WhenAnOlderDeployIsRecordedLate_ThenItIsNoLongerTheFirst", async () => {
+    const newer = await deploy(sha("b"), "2026-11-20T12:00:00.000Z", "succeeded");
+    expect((await reader.read(project.id, newer.id)).status).toBe("first");
+    await deploy(sha("a"), "2026-11-20T11:00:00.000Z", "succeeded");
+    host.commitRanges.set(`${sha("a")}...${sha("b")}`, range(["Two (#2)"]));
+    expect(await reader.read(project.id, newer.id)).toMatchObject({
+      status: "listed",
+      entries: [{ prNumber: 2 }],
+    });
+  });
+
   it("GivenAnUnavailableRelease_WhenRead_ThenNothingIsKeptAndTheNextReadComparesAgain", async () => {
     await deploy(sha("a"), "2026-11-20T10:00:00.000Z", "succeeded");
     const current = await deploy(sha("b"), "2026-11-20T12:00:00.000Z", "succeeded");
@@ -449,7 +489,7 @@ describe("ReleaseReader", () => {
   });
 });
 
-describe("canKeepRelease", () => {
+describe("canKeepRelease and keptReleaseIsStale", () => {
   const dep = (id: string, startedAt: string, status: Deployment["status"]): Deployment => ({
     id,
     projectId: "ai",
@@ -494,6 +534,13 @@ describe("canKeepRelease", () => {
     expect(canKeepRelease(target, [target, older], { status: "first", previous: null })).toBe(
       false,
     );
+  });
+
+  it("GivenThePreviousOnePastThePage_WhenChecked_ThenTheKeptReleaseStands", () => {
+    expect(keptReleaseIsStale(target, [target], listed)).toBe(false);
+    expect(keptReleaseIsStale(target, [target, prev], listed)).toBe(false);
+    const late = dep("l", "2026-11-20T11:00:00.000Z", "succeeded");
+    expect(keptReleaseIsStale(target, [target, late, prev], listed)).toBe(true);
   });
 });
 

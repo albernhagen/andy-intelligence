@@ -1,6 +1,7 @@
 import type { ChangedFile, CodeHost, PullRequest } from "@andy/contracts";
-import type { SecurityReviewFromMain } from "./gate-access";
+import type { SecurityFromMain } from "./gate-access";
 import { shown } from "./gate-manifest";
+import type { ReviewedHead } from "./review-dispatch";
 
 /**
  * Which GitHub workflow edits merge without Andy (AI-1434, ADR-0745). `.github/` is kept because a
@@ -283,8 +284,11 @@ export type ReviewedFromMain = (
 export interface WorkflowChecks {
   parseYaml: ParseYaml;
   reviewed: ReviewedFromMain;
-  /** AI-1506: the security review's own text, to read what it said about access. */
-  securityReview: SecurityReviewFromMain;
+  /**
+   * AI-1518: the kept security review, for what it says about access and new packages; null when
+   * the PR's own workflows review it.
+   */
+  securityReview: (head: ReviewedHead) => ReturnType<SecurityFromMain>;
 }
 
 const UNREVIEWED = "both reviews started from the default branch haven't passed on this commit";

@@ -22,6 +22,7 @@ import {
   ticketKeyFor,
   unownedMergeMiss,
   type UnownedOffer,
+  type WorkflowChecks,
 } from "@andy/domain";
 
 /** Why the queue drops an unowned PR that conflicts with main instead of updating it. */
@@ -149,7 +150,12 @@ function decide(judged: Judged): AutoOffer | "offer" {
  * that ticket is already Done or Cancelled; the owner ticket is then the PR's follow-up.
  */
 export async function unownedSubject(
-  deps: { host: CodeHost; tracker: Pick<WorkTracker, "listTickets" | "getLatestPullRequest"> },
+  deps: {
+    host: CodeHost;
+    tracker: Pick<WorkTracker, "listTickets" | "getLatestPullRequest">;
+    /** AI-1518: the kept review of a PR reviewed from the default branch; null: none is. */
+    checks?: Pick<WorkflowChecks, "securityReview"> | null;
+  },
   project: Project,
   repo: string,
   pr: PullRequest,
@@ -161,8 +167,29 @@ export async function unownedSubject(
 ) {
   const owner = await ownerTicketOf(deps.tracker, project, repo, pr);
   const closedKey = at.closed?.key ?? null;
-  const hold = owner ? await unownedHold(deps.host, project, repo, pr, { ...at, closedKey }) : null;
+  const reviews = deps.checks ?? null;
+  const hold = owner
+    ? await unownedHold(deps.host, project, repo, pr, { ...at, closedKey, reviews })
+    : null;
   return { owner, hold };
+}
+
+/** The security review a packages PR is judged by: the kept one (AI-1518), else the comment. */
+async function securityReviewText(
+  host: Pick<CodeHost, "reviewComment">,
+  project: Pick<Project, "id">,
+  repo: string,
+  pr: PullRequest,
+  at: {
+    changed: Listing<ChangedFile>;
+    reviews?: Pick<WorkflowChecks, "securityReview"> | null;
+  },
+): Promise<string | null> {
+  const head = { projectId: project.id, repo, pr, files: at.changed };
+  const kept = (await at.reviews?.securityReview(head)) ?? null;
+  if (kept) return kept.passed ? kept.text : null;
+  const marker = REVIEW_MARKERS["security-review"] ?? "";
+  return host.reviewComment(repo, pr.number, marker, REVIEW_COMMENT_CHARS);
 }
 
 /**
@@ -178,7 +205,12 @@ export async function unownedHold(
   project: Project,
   repo: string,
   pr: PullRequest,
-  at: { checks: Listing<HeadCheck>; changed: Listing<ChangedFile>; closedKey: string | null },
+  at: {
+    checks: Listing<HeadCheck>;
+    changed: Listing<ChangedFile>;
+    closedKey: string | null;
+    reviews?: Pick<WorkflowChecks, "securityReview"> | null;
+  },
 ): Promise<{
   outsideBotClass: boolean;
   npmClass: boolean;
@@ -196,10 +228,7 @@ export async function unownedHold(
   // AI-1435: a packages PR's rule also reads its files and what the security review looked at.
   const packages = listed?.authorKind === "app" && isPackagesBranch(pr.headRef);
   const files = packages ? await host.listChangedPatches(repo, pr.number) : null;
-  const marker = REVIEW_MARKERS["security-review"] ?? "";
-  const comment = packages
-    ? await host.reviewComment(repo, pr.number, marker, REVIEW_COMMENT_CHARS)
-    : null;
+  const comment = packages ? await securityReviewText(host, project, repo, pr, at) : null;
   const miss = unownedMergeMiss(project.key, {
     listed,
     commits,
