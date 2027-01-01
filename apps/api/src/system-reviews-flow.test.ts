@@ -15,8 +15,9 @@ import { weekOf } from "@andy/domain";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { REPO, createdApp, githubApp } from "./github/test-app";
 import { ClientMetadataResolver } from "./mcp/client-metadata";
-import { mcpCaller } from "./mcp/test-client";
+import { mcpCaller, mcpTools } from "./mcp/test-client";
 import type { ProjectAccess } from "./project-access";
+import { fullApp } from "./registry-snapshot";
 
 /**
  * AI-584: the Reviews page over REST and MCP, in-process (ADR-0148 parity): the same reads and the
@@ -248,6 +249,18 @@ describe("weekly summary removed (AI-1536)", () => {
     expect(one).not.toHaveProperty("summaries");
     const all = (await mcp("system_reviews", {})).data;
     expect(all.projects[0]).not.toHaveProperty("summaries");
+  });
+
+  it("GivenTheRoutingTools_WhenListed_ThenNoneSaysWeeklyReviewsHaveASummary", async () => {
+    const { app, grants } = fullApp();
+
+    const tools = await mcpTools(app, grants, `${PUBLIC_URL}/mcp`);
+
+    for (const name of ["get_routing", "set_setting"]) {
+      const description = tools.find((t) => t.name === name)?.description;
+      expect(description).toContain("weekly-reviews (the weekly architecture");
+      expect(description).not.toMatch(/reviews (and their summary|and summaries)/);
+    }
   });
 
   it("GivenAStoredSummaryChatTask_WhenReadOverRest_ThenItStillReads", async () => {

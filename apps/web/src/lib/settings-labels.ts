@@ -336,7 +336,7 @@ export const STEP_GROUP_LABELS: Record<StepGroup, RoutingLabel> = {
   "weekly-reviews": {
     name: "Weekly reviews",
     description:
-      "The weekly architecture, design, product and system security reviews, and their summary. Frontier by default: they run once a week and look across the whole system.",
+      "The weekly architecture, design, product and system security reviews. Frontier by default: they run once a week and look across the whole system.",
   },
 };
 
