@@ -39,7 +39,7 @@ import { growthOf, summaryNotes, weekCost, type NoteRef } from "./system-review-
 /**
  * The weekly "state of the system" summary (AI-593, ADR-0230, epic AI-580): once a project's
  * weekly reviews of the week have landed, one direct Claude turn (chat step `summary-chat`,
- * per-project routing, behind the spend caps) reads the stored runs, their trends and open
+ * per-project routing, behind the spend caps) reads the stored runs and their open
  * findings and writes a short summary: overall health, what changed since last week, the top 3
  * risks (each resolved by the system to a stored finding and its link) and recommended next
  * tickets. The Reviews page shows it first, MCP `system_reviews` returns it, and the next daily
@@ -189,7 +189,7 @@ const SEVERITY_RANK: Record<ReviewFindingSeverity, number> = {
 
 /**
  * The turn's data from the project's Reviews page state and last week's summary: per type its
- * latest run (verdict, date, summary cut short, open counts, the last two trend weeks), the open
+ * latest run (verdict, date, summary cut short, open counts), the open
  * findings worst first as `F1`… refs (at most `findingsIn`), and last week's headline and risks.
  * Pure.
  */
@@ -208,7 +208,6 @@ export function summaryInput(
         if (f.status === "open") open.push({ type: t.type, run, finding: f });
       }
     }
-    const weeks = t.trend?.weeks ?? [];
     return {
       type: t.type,
       latest: run
@@ -222,14 +221,6 @@ export function summaryInput(
       stale: t.stale,
       skippedThisWeek: t.skipped?.week === week ? t.skipped.reason : null,
       openCounts: t.openCounts,
-      lastTwoWeeks: weeks.slice(-2).map((w) => ({
-        week: w.week,
-        open: w.open,
-        opened: w.opened,
-        closed: w.closed,
-        verdict: w.verdict,
-      })),
-      meanOpenAgeDays: t.trend?.meanOpenAgeDays ?? null,
     };
   });
   const ranked = open
@@ -291,7 +282,7 @@ export const REVIEW_SUMMARY_SYSTEM = [
   "- health: good (nothing high or critical open and no failing review), watch (concerns to plan for), poor (a critical finding, a failing review, or high findings piling up).",
   `- headline: one plain sentence, at most ${SL.headline} characters, the state in a glance.`,
   "- overview: markdown, at most 120 words: the state of architecture, security, design and product in a few sentences; name a review that is stale or didn't run. One with skippedThisWeek set had nothing new to read: its latest still stands.",
-  `- changed: up to ${SL.changed} short lines on what changed since lastWeek (verdicts, findings opened and closed, from lastTwoWeeks). With no lastWeek, say it is the first summary.`,
+  `- changed: up to ${SL.changed} short lines on what changed since lastWeek: health, the top risks, and what this week's reviews report. A risk that left the top list may still be open. With no lastWeek, say it is the first summary.`,
   `- risks: the top ${SL.risks} open findings that matter most now, each by its ref from openFindings (never invent one) with one line on why. Fewer when fewer matter; none when none are open.`,
   `- nextTickets: up to ${SL.nextTickets} tickets you recommend Andy create next, each a plain title (what changes) and one line on why; tied to the risks where it helps.`,
   "- product and architecture come from merges: the week's merged PRs, each with a ref (N1…), group (product, tech, both, or other: code that touched no product or architecture doc) and its release note. Andy no longer reads single PRs; these lines are how he keeps up with what the system has become.",
