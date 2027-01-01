@@ -1,6 +1,6 @@
 ---
 title: A description fix re-runs the failed adversarial review
-status: proposed (AI-1240; accepted when Andy merges its PR)
+status: proposed (AI-1240; accepted when Andy merges its PR), amended by 0759 (reviews started from main)
 date: 2026-12-29
 amends: 0026 (a failed review stays failed until a new push or Andy's label), 0293 (review discussion)
 ---

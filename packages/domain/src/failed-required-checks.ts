@@ -3,8 +3,6 @@ import { judgedScans, type HeadRefusal } from "./code-scanning";
 import { REVIEW_CHECKS } from "./gate";
 import { missingRequiredChecks } from "./missing-checks";
 
-// The failed checks a fix task gets, split from `ci-fix-runs.ts` (max-lines, AI-1529).
-
 /** Conclusions a fix can do something about; a cancelled or stale check is rerun, not fixed. */
 const FAILED = new Set(["failure", "timed_out"]);
 
@@ -50,4 +48,24 @@ export function failedRequiredChecks(
     if (bad) reviewFailed.push(bad);
   }
   return { settled: true, failed, reviewFailed, missing: [] };
+}
+
+/**
+ * AI-1226: how long a session PR's failed checks stay red on one head before a fix task starts,
+ * so the thread working on it has room to fix them itself.
+ */
+export const SESSION_FIX_AFTER_MS = 2 * 60 * 60_000;
+
+/**
+ * AI-1226: whether every failed check finished at least `SESSION_FIX_AFTER_MS` before `now`.
+ * False when none did or a finish time is unknown: a preview failure alone has none.
+ */
+export function redSince(failed: readonly HeadCheck[], now: Date): boolean {
+  return (
+    failed.length > 0 &&
+    failed.every((c) => {
+      const at = Date.parse(c.completedAt ?? "");
+      return !Number.isNaN(at) && now.getTime() - at >= SESSION_FIX_AFTER_MS;
+    })
+  );
 }

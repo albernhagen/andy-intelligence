@@ -84,6 +84,49 @@ describe("toCodeHostEvent", () => {
     });
   });
 
+  // AI-1519: a label or an edit only counts by who sent it.
+  it.each([
+    ["the owner", { login: "AlbernHagen", type: "User" }, "owner"],
+    ["another person", { login: "someone", type: "User" }, "person"],
+    ["a workflow", { login: "github-actions[bot]", type: "Bot" }, "bot"],
+    ["an organization", { login: "albernhagen", type: "Organization" }, "bot"],
+    ["a sender of no known kind", { login: "albernhagen" }, "bot"],
+    ["nobody", null, "bot"],
+  ])("GivenALabelAddedBy %s_WhenMapped_ThenTheChangeSaysSo", (_, sender, by) => {
+    const event = toCodeHostEvent(meta("pull_request"), {
+      ...pullRequest({
+        updated_at: "2026-12-31T10:00:00Z",
+        labels: [{ name: "review-accepted" }, { name: "x" }],
+      }),
+      action: "labeled",
+      sender,
+      label: { name: "review-accepted" },
+    });
+    expect(event.kind === "pull_request" && event.change).toEqual({
+      by,
+      at: "2026-12-31T10:00:00.000Z",
+      label: "review-accepted",
+      description: false,
+      labels: ["review-accepted", "x"],
+    });
+  });
+
+  it("GivenAnEdit_WhenMapped_ThenOnlyAChangedBodyIsADescriptionChange", () => {
+    const edited = (changes: object) => {
+      const event = toCodeHostEvent(meta("pull_request"), {
+        ...pullRequest(),
+        action: "edited",
+        changes,
+      });
+      return event.kind === "pull_request" && event.change;
+    };
+    expect(edited({ body: { from: "old" } })).toMatchObject({
+      description: true,
+      at: "2026-11-02T12:00:00.000Z", // no time from GitHub: when it was received
+    });
+    expect(edited({ title: { from: "old" } })).toMatchObject({ description: false });
+  });
+
   it("GivenAClosedAndMergedPullRequest_WhenMapped_ThenStateIsMerged", () => {
     const payload = { ...pullRequest({ state: "closed", merged: true }), action: "closed" };
     const event = toCodeHostEvent(meta("pull_request"), payload);

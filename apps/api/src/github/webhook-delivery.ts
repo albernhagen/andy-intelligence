@@ -21,7 +21,7 @@ import {
   syncOnMove,
   updateBaselines,
 } from "./webhook-push";
-import { reviewOnPrUpdate } from "./webhook-reviews";
+import { reviewOnPrEdit, reviewOnPrUpdate, reviewOverrideOnPr } from "./webhook-reviews";
 import { evalRunOnPrUpdate } from "./webhook-task-evals";
 
 // Split from webhooks.ts (AI-1399): the steps a recorded delivery runs, in order. Each event
@@ -64,6 +64,7 @@ export function deliveryHandler(deps: WebhookDeps, now: () => Date): DeliveryHan
         project.id,
       );
     }
+    await reviewOverrideOnPr(deps.onReviewOverride, record, project, step); // before any merge
     let queueAdvanced = await step("gate", () => queue.applyGate(record, project, running));
     // ADR-0223: a clean session PR joins the queue on its own under all-clean.
     if (!low && (await step("auto offer", () => queue.offerSessionPrs(record, project, running)))) {
@@ -75,6 +76,7 @@ export function deliveryHandler(deps: WebhookDeps, now: () => Date): DeliveryHan
     await checkPushed(deps, record, project);
     await evalRunOnPrUpdate(deps.onPullRequestForEvals, record, project.id, step);
     await reviewOnPrUpdate(deps.onPullRequestForReviews, record, project, step);
+    await reviewOnPrEdit(deps.onPullRequestEdited, record, project, step);
     return queueAdvanced;
   }
 

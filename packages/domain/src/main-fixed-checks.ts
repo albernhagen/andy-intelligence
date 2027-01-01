@@ -145,6 +145,10 @@ export function mainRetryOf(fixes: readonly Run[], headSha: string): Run | null 
   return before?.mainRetryAt && (before.mainRetryHeadSha ?? headSha) === headSha ? null : newest;
 }
 
+/** Whether the PR's newest fix task may get that retry, on the head it ran on. */
+export const mayRetryOnMain = (fixes: readonly Run[]): boolean =>
+  mainRetryOf(fixes, fixes[0]?.fixRun?.headSha ?? "") !== null;
+
 /**
  * Records `headSha`, whose checks have finished, as the head made by merging main in for the PR's
  * newest fix task, when that isn't known yet: GitHub makes the merge after it answers. A fix on a

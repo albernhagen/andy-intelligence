@@ -154,6 +154,21 @@ export function settledWithoutAgent({ git, role, base, headSha, baseRef, previou
   return pass ? { role, verdict: "passed", body: cut(body) } : null;
 }
 
+/**
+ * What this run does for one reviewer: its settled result, or null and the last review for the
+ * agent. A second review of a commit (AI-1519) names the only reviewers that run. It always asks
+ * the agent, and the control plane keeps the other reviewer's first verdict whatever is posted.
+ */
+export function planFor(git, { role, base, record }) {
+  const { headSha, baseRef, reviewers } = record;
+  const previous = record.previous.find((p) => p.role === role)?.body ?? "";
+  if (reviewers?.includes(role)) return { settled: null, previous };
+  const settled = reviewers
+    ? { role, verdict: "skipped", body: "Not run again: only a push starts this review again." }
+    : settledWithoutAgent({ git, role, base, headSha, baseRef, previous });
+  return { settled, previous: settled ? "" : previous };
+}
+
 const cut = (body) => (body.length > CAPS.body ? `${body.slice(0, CAPS.body)}\n\n[cut]` : body);
 
 // ── the agent's inputs ───────────────────────────────────────────────────────
@@ -430,10 +445,9 @@ const STEPS = {
     const base = fetchPull(git, { pr: env.PR_NUMBER, headSha, baseRef });
     const roles = [];
     for (const role of REVIEWERS) {
-      const previous = record.previous.find((p) => p.role === role)?.body ?? "";
-      const settled = settledWithoutAgent({ git, role, base, headSha, baseRef, previous });
+      const { settled, previous } = planFor(git, { role, base, record });
       output(env, `settled-${role}`, settled ? JSON.stringify(settled) : "");
-      output(env, `previous-${role}`, JSON.stringify(settled ? "" : previous));
+      output(env, `previous-${role}`, JSON.stringify(previous));
       if (!settled) roles.push(role);
     }
     output(env, "head", headSha);
