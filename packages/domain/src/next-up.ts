@@ -1,6 +1,6 @@
 import {
-  DIGEST_NEXT_UP_MAX,
-  type DigestNextUpItem,
+  NEXT_UP_MAX,
+  type NextUpItem,
   type DispatchIdleReason,
   type FileLease,
   type PrCapBreakdown,
@@ -129,7 +129,7 @@ export interface NextUpInput {
 }
 
 export interface NextUp {
-  items: DigestNextUpItem[];
+  items: NextUpItem[];
   truncated: boolean;
   idle: string;
   /** AI-1084: the cap's parts when `idle` is the open-PR cap and the waits were read. */
@@ -138,7 +138,7 @@ export interface NextUp {
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-/** The idle reasons in plain words; the digest's exceptions use the same lines. */
+/** The idle reasons in plain words. */
 export function idleText(
   reason: DispatchIdleReason,
   project: Pick<Project, "runsAtOnce">,
@@ -202,7 +202,7 @@ const STAGE_TEXT: Record<Stage, string> = {
 const named = (t: Pick<Ticket, "key" | "title">) => `${t.key}: ${t.title}`;
 
 /**
- * The Ready tickets in the dispatcher's order (urgent first, AI-1151, then rank), up to `DIGEST_NEXT_UP_MAX`, each marked
+ * The Ready tickets in the dispatcher's order (urgent first, AI-1151, then rank), up to `NEXT_UP_MAX`, each marked
  * starts now, next, or skipped with why; and one line on why nothing (more) starts now.
  */
 export function nextUp(input: NextUpInput): NextUp {
@@ -235,8 +235,8 @@ export function nextUp(input: NextUpInput): NextUp {
   const wouldStart = new Set<string>();
   let verdict = off ? null : mayDispatch(project, counts);
 
-  const items: DigestNextUpItem[] = [];
-  for (const ticket of ready.slice(0, DIGEST_NEXT_UP_MAX)) {
+  const items: NextUpItem[] = [];
+  for (const ticket of ready.slice(0, NEXT_UP_MAX)) {
     const why = skipReason(ticket, input, byRef, { inFlight, leases, wouldStart });
     if (why !== null) {
       items.push({ ...label(ticket), status: "skipped", reason: why });
@@ -269,7 +269,7 @@ export function nextUp(input: NextUpInput): NextUp {
       : null;
   return {
     items,
-    truncated: ready.length > DIGEST_NEXT_UP_MAX,
+    truncated: ready.length > NEXT_UP_MAX,
     idle: idleLine(
       off,
       verdict,

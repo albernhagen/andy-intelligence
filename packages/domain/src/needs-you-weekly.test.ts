@@ -13,9 +13,10 @@ import {
   isNeedsYouWeekDay,
   needsYouRaises,
   needsYouWeek,
+  needsYouWeekCauseLines,
+  needsYouWeekCounts,
   needsYouWeekHeadline,
   needsYouWeekOnMonday,
-  needsYouWeekText,
 } from "./needs-you-weekly";
 
 const NOW = new Date("2026-12-14T12:00:00.000Z");
@@ -164,10 +165,11 @@ describe("weekly Needs-you report", () => {
       ["verify_cap", 0, 1, 0],
       ["verifying_stuck", 1, 0, 0],
     ]);
-    const text = needsYouWeekText(report);
-    expect(text).toContain("4 Needs-you rows this week, 2 last week");
-    expect(text).toContain("Autopilot is off.");
-    expect(text).toContain("settled 1, would be settled 0, needs Andy 0");
+    expect(needsYouWeekHeadline(report)).toContain("4 Needs-you rows this week, 2 last week");
+    expect(needsYouWeekCounts(report)).toContain("Autopilot is off.");
+    expect(needsYouWeekCauseLines(report).join("\n")).toContain(
+      "settled 1, would be settled 0, needs Andy 0",
+    );
   });
 
   it("GivenATrackerAndLog_WhenReportRead_ThenItReadsTheSwitchAndCountsTheWeek", async () => {
@@ -220,7 +222,7 @@ describe("weekly Needs-you report", () => {
     expect(capped.lastWeek.total).toBe(0);
     expect(needsYouWeekHeadline(capped)).not.toContain("last week,");
     expect(needsYouWeekHeadline(capped)).toContain("not compared with last week");
-    expect(needsYouWeekText(capped)).toContain("Partial:");
+    expect(needsYouWeekCounts(capped)).toContain("Partial:");
 
     const full = await new NeedsYouWeekly(tracker, log, () => NOW, 3).report(project.id);
     expect(full.partial).toBe(false);

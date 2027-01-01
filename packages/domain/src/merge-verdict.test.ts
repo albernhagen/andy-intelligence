@@ -451,7 +451,6 @@ describe("path lists", () => {
       "platform/procedures/refine.md",
       "platform/procedures/ideate.md",
       "platform/procedures/plan-epic.schema.json",
-      "platform/procedures/summarize.md",
       "platform/baseline/prettier.mjs",
       "platform/baseline/files.test.mjs",
       "platform/baseline/plan.mjs",

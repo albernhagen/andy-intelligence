@@ -100,7 +100,6 @@ describe("a week with nothing merged (AI-1508)", () => {
       new InMemoryRoutingConfigStore(() => now),
       null, // spend gate
       null, // project tasks
-      null, // digest summaries
       null, // epic tasks
       null, // verify results
       undefined, // model catalog

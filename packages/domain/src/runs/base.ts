@@ -48,7 +48,6 @@ import {
   skippedText,
   type EffectiveRouting,
 } from "../route-resolver";
-import type { DigestSummaryResults } from "../digest-summary";
 import type { VerifyResults } from "../verify-dispatch";
 import type { ProjectTaskResults } from "../project-tasks";
 import type { SpendGate } from "../spend-gate";
@@ -108,8 +107,6 @@ export abstract class RunServiceBase {
     protected readonly spendGate: SpendGate | null = null,
     /** Stores project-level task results (AI-134); null: those tasks can't start. */
     protected readonly projectTasks: ProjectTaskResults | null = null,
-    /** Stores and fails digest summaries (AI-323); null: summarize tasks can't start. */
-    protected readonly digestSummaries: DigestSummaryResults | null = null,
     /** Epic breakdowns (AI-383): checks and prompts plan-epic tasks, stores results; null: off. */
     protected readonly epicTasks: Pick<
       EpicBreakdownService,
@@ -376,8 +373,6 @@ export abstract class RunServiceBase {
         }),
       );
     }
-    // AI-323: a summarize run that ended without storing its summary fails it (no-op otherwise).
-    if (run.step === "summarize" && this.digestSummaries) await this.digestSummaries.ended(run);
     // AI-188: a post-deploy check that ended without a verdict leaves its deployment waiting again, so
     // the retry below starts another (each ticket in at most MAX_VERIFY_TASKS_PER_TICKET).
     if (run.step === "verify" && this.verifyResults) await this.verifyResults.ended(run);

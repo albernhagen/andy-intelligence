@@ -16,7 +16,7 @@ import { mcpCaller } from "./mcp/test-client";
 import { ownerOnlyAccess } from "./project-access";
 
 /**
- * AI-318: Dashboard, digest, epic status, What's new and milestone map read the whole project per
+ * AI-318: Dashboard, epic status, What's new and milestone map read the whole project per
  * call.
  *
  * AI-319: Needs-you reads every flagged ticket and open question across projects per call.
@@ -187,7 +187,6 @@ describe("whole-project reads (AI-318, AI-319)", () => {
       const s = await setup(size);
       const entries: Entry[] = [
         { name: "dashboard", path: "/api/projects/ai/dashboard" },
-        { name: "digest", path: "/api/projects/ai/digest" },
         { name: "epic status", path: `/api/projects/ai/tickets/${s.epic.id}/epic` },
         { name: "epic status (MCP)", path: "", mcp: "status", onEpic: true },
         { name: "what's new", path: "/api/projects/ai/whats-new" },

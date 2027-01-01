@@ -417,7 +417,6 @@ describe("RunService", () => {
       null,
       null,
       null,
-      null,
       async () => moved,
     );
     const run = await priced.start(projectId, ticketId, "refine");
@@ -449,7 +448,6 @@ describe("RunService", () => {
         runs,
         new WorkflowExecutor(host),
         () => NOW,
-        null,
         null,
         null,
         null,

@@ -4,7 +4,7 @@ import { useClearQuotaIdle, useQuota } from "@/lib/queries";
 /**
  * Andy's clear of a quota idle (AI-74), beside the idle reason on the settings page and in the
  * quota banner: shown only while a reading holds auto-build at the reserve. The API refuses a
- * second clear of the same reading; the clear shows in the digest. A 44 px target on phones (AI-176).
+ * second clear of the same reading; the clear is kept with who and when. A 44 px target on phones (AI-176).
  */
 export function ClearQuotaIdle() {
   const quota = useQuota();

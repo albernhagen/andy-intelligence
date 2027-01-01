@@ -45,8 +45,6 @@
     // Kept (AI-1109): knip doesn't count the apps' imports of @andy/domain, and each of these five
     // has app users only. boardCards: apps/web BoardPage, apps/api MCP board tools.
     "packages/domain/src/board.ts": ["exports"],
-    // withDigestSummary: apps/api/src/digest.ts.
-    "packages/domain/src/digest-summary.ts": ["exports"],
     // aliasesOf: apps/web ModelCatalog, apps/api MCP model tools.
     "packages/domain/src/model-catalog.ts": ["exports"],
     // readyList: apps/api/src/ready.ts and MCP score tools.

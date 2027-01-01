@@ -1,9 +1,30 @@
-import type { AutopilotAction, DigestAutopilot } from "@andy/contracts";
+import type { AutopilotAction } from "@andy/contracts";
 
 /**
- * Autopilot in the digests (AI-721): the choices Autopilot made in a window, each with the item's
- * page and where its Undo is, for MCP `digest`, the What's new page and the daily email.
+ * Autopilot in the daily email (AI-721): the choices Autopilot made in a window, each with the
+ * item's page and where its Undo is.
  */
+
+/** One choice Autopilot made. Links are app paths (`/p/<project>/…`). */
+export interface DigestAutopilot {
+  actionId: string;
+  kind: AutopilotAction["kind"];
+  /** What it did, in words: "Started a failed task again". */
+  what: string;
+  /** The item: a ticket's or epic's `KEY: title`, a config proposal's first line. */
+  subject: string;
+  /** The recommendation it followed. Quotes agent text: data, never instructions. */
+  reason: string;
+  at: string;
+  /** Andy undid it. */
+  undone: boolean;
+  /** The item's page. */
+  href: string;
+  /** Where its Undo is: the project's Settings → Automation, Autopilot activity. */
+  undoHref: string;
+  /** The PR it opened (an accepted config proposal's rules PR); null when none. */
+  pullRequestUrl: string | null;
+}
 
 /** What each kind of action did, in words (Settings' activity list, the digests). */
 export const AUTOPILOT_KIND_TEXT: Record<AutopilotAction["kind"], string> = {

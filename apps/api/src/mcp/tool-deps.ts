@@ -12,7 +12,6 @@ import {
   type NeedsYouBatch,
   type MilestoneService,
   DomainError,
-  type DigestReader,
   type DailyDigest,
   type EmailNotifications,
   type ProjectService,
@@ -48,8 +47,6 @@ import {
   type DependencyBumps,
   type CatchUps,
   type WhatsNewReader,
-  type DigestSummaryService,
-  type NeedsYouWeekly,
   type ProjectTickets,
   type DashboardReader,
   type DoraReader,
@@ -94,8 +91,6 @@ export interface ToolDeps {
   service: TicketService;
   runs: RunService;
   projects: ProjectService;
-  /** The daily digest (AI-70); the app always passes it, unit tests may not. */
-  digest?: DigestReader;
   /** Needs-you email (AI-77); null or absent: not configured. */
   notifyEmail?: EmailNotifications | null;
   /** AI-479: email is off because the Resend key is malformed. */
@@ -221,11 +216,7 @@ export interface ToolDeps {
   dependencyBumps?: DependencyBumps | null;
   /** Platform catch-ups (AI-522): Start catch-up by hand (`start_catch_up`). Absent or null: none. */
   catchUps?: CatchUps | null;
-  /** AI-323: the digest's model-written summary; null where it isn't wired. */
-  digestSummaries?: DigestSummaryService | null;
-  /** AI-864: the weekly Needs-you report, in `digest`; absent or null: not shown. */
-  needsYouWeekly?: NeedsYouWeekly | null;
-  /** The app's public URL for page links in tool text (the digest links What's new); null in dev. */
+  /** The app's public URL for page links in tool text; null in dev. */
   publicUrl?: string | null;
   /** Milestones (ADR-0131): `status` shows a ticket's milestone hold (AI-306); null holds any. */
   milestones?: MilestoneReader | null;

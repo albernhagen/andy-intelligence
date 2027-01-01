@@ -130,7 +130,6 @@ describe("weekly system reviews (AI-588)", () => {
       routing,
       null, // spend gate
       null, // project tasks
-      null, // digest summaries
       null, // epic tasks
       null, // verify results
       undefined, // model catalog
@@ -433,7 +432,6 @@ describe("weekly system reviews (AI-588)", () => {
         null,
         null,
         null,
-        null,
         undefined,
         weekly,
       );
@@ -492,7 +490,6 @@ describe("weekly system reviews (AI-588)", () => {
         null,
         null,
         null,
-        null,
         undefined,
         weekly,
       );
@@ -529,7 +526,6 @@ describe("weekly system reviews (AI-588)", () => {
         null,
         null,
         null,
-        null,
         undefined,
         weekly,
       );
@@ -554,7 +550,6 @@ describe("weekly system reviews (AI-588)", () => {
         runs,
         new WorkflowExecutor(new InMemoryCodeHost([REPO])),
         () => now,
-        null,
         null,
         null,
         null,

@@ -51,11 +51,6 @@
       "count": 2
     }
   },
-  "apps/api/src/digest.ts": {
-    "max-params": {
-      "count": 1
-    }
-  },
   "apps/api/src/epic-draft-service.ts": {
     "max-params": {
       "count": 1
@@ -483,11 +478,6 @@
   },
   "apps/web/src/components/inbox/InboxTicketCard.tsx": {
     "@typescript-eslint/no-misused-promises": {
-      "count": 1
-    }
-  },
-  "apps/web/src/components/inbox/MergeButton.tsx": {
-    "@typescript-eslint/no-unnecessary-condition": {
       "count": 1
     }
   },
@@ -1105,27 +1095,6 @@
       "count": 1
     }
   },
-  "packages/domain/src/digest-reader.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    },
-    "max-params": {
-      "count": 1
-    }
-  },
-  "packages/domain/src/digest-summary.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 4
-    }
-  },
-  "packages/domain/src/digest.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 4
-    },
-    "complexity": {
-      "count": 1
-    }
-  },
   "packages/domain/src/dispatch-conflicts.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 2
@@ -1486,7 +1455,7 @@
   },
   "packages/domain/src/runs/tasks.ts": {
     "complexity": {
-      "count": 4
+      "count": 3
     }
   },
   "packages/domain/src/runs/ticket-checks.ts": {

@@ -35,6 +35,7 @@ import type {
   TaskEvalCandidates,
   ChangeRecords,
   FileLeases,
+  NeedsYouWeekly,
 } from "@andy/domain";
 import type { BaselineConfigStore, AutopilotLog, Ticket } from "@andy/contracts";
 import type { AppDeps } from "../app";
@@ -103,6 +104,8 @@ export interface Services extends Required<ToolServices> {
   verifying: VerifyingChecks;
   /** AI-188: starts verify tasks on deploys and retries waiting ones; null without deployments. */
   verification: VerificationService | null;
+  /** AI-864: the weekly Needs-you report, for the daily email on Mondays. */
+  needsYouWeekly: NeedsYouWeekly;
   /** AI-558: dependency alerts without the bump-starting read (AI-518), for the daily digest. */
   dependencyAlertsReadOnly: Pick<DependencyAlertsReader, "read">;
   /** The system review record (AI-583, ADR-0218); null without its store or milestones. */
@@ -131,7 +134,7 @@ export interface Services extends Required<ToolServices> {
   autopilotTasks: AutopilotTasks | null;
   /** AI-720 (ADR-0268): Autopilot on waiting epic breakdowns; null without Autopilot. */
   autopilotDrafts: AutopilotDrafts | null;
-  /** AI-721: the Autopilot log every slice writes, for "Why you" and the digests. */
+  /** AI-721: the Autopilot log every slice writes, for "Why you" and the daily email. */
   autopilotLog: AutopilotLog;
   /** Task evals (AI-700, ADR-0245); null without their store. */
   taskEvals: TaskEvalService | null;

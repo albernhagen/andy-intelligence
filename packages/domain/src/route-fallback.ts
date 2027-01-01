@@ -124,8 +124,7 @@ export function subscriptionLevel(
 
 /**
  * Each enabled subscription's level under `routing` (`subscriptionLevel`), from the latest
- * readings; empty without a quota store (every level unknown). Used by dispatch and by the
- * digest summary's start (AI-323).
+ * readings; empty without a quota store (every level unknown). Used by dispatch.
  */
 export async function subscriptionQuotaLevels(
   store: Pick<QuotaStore, "latest"> | null,

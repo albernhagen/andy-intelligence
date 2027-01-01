@@ -129,7 +129,6 @@ const ENTRIES: [string, (s: S) => Promise<unknown>][] = [
     "MCP move_ticket to Ready (dispatches)",
     (s) => s.call("move_ticket", { ticket: s.ready.key, to: "ready" }),
   ],
-  ["GET digest", (s) => s.get("/api/projects/ai/digest")],
   ["GET needs-you", (s) => s.get("/api/needs-you")],
   ["MCP list_needs_me", (s) => s.call("list_needs_me")],
   ["GET milestone-map", (s) => s.get("/api/projects/ai/milestone-map")],

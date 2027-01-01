@@ -281,21 +281,16 @@ describe("config change tools", () => {
     expect((await ctx.call("list_config_changes", { project: "AI" })).data.changes).toMatchObject([
       { status: "pending" },
     ]);
-    // AI-721: the proposal back in Needs-you says why it is Andy's, and the digest lists the
-    // choice with where its Undo is.
+    // AI-721: the proposal back in Needs-you says why it is Andy's, and the activity
+    // list marks the choice undone.
     const needs = await ctx.call("list_needs_me");
     expect(needs.data.configProposals).toMatchObject([
       { whyYou: { reason: "undone", text: expect.stringContaining("You undid") as unknown } },
     ]);
-    const digest = await ctx.call("digest", { project: "AI" });
-    expect(digest.data.autopilot).toMatchObject([
-      {
-        what: "Rejected config proposal",
-        undone: true,
-        undoHref: "/p/ai/settings#automation",
-      },
+    const after = await ctx.call("list_autopilot_actions", { project: "ai" });
+    expect(after.data.actions).toMatchObject([
+      { kind: "reject_config_change", undoneBy: "user:andy" },
     ]);
-    expect(digest.text).toContain("Autopilot (1)");
   });
 
   it("GivenAutopilotOff_WhenActOnGroupPreviewsThenRuns_ThenOnlyThePreviewedRowsRunAsAndys", async () => {

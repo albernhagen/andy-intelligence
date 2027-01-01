@@ -143,10 +143,10 @@ export const Stall = z.object({
 });
 export type Stall = z.infer<typeof Stall>;
 
-/** Stalls the dashboard and the digest list by name per project (ADR-0028); the rest are counted. */
+/** Stalls the dashboard lists by name per project (ADR-0028); the rest are counted. */
 export const STALL_LINES_MAX = 10;
 
-/** One open stall as the dashboard and the digest list it (AI-988): which ticket, what was done. */
+/** One open stall as the dashboard lists it (AI-988): which ticket, what was done. */
 export const StallLine = z.object({
   ticketKey: z.string().min(1).max(100),
   stage: Stage,

@@ -2,7 +2,7 @@ import type { ParityEntry } from "./types";
 import { P } from "./paths";
 
 /**
- * Insights and status reads: reviews, Improve runs, task evals, in flight, the digest, dashboards,
+ * Insights and status reads: reviews, Improve runs, task evals, in flight, dashboards,
  * What's new and change records. Part of the parity registry (`../parity.ts`, AI-300).
  */
 
@@ -34,22 +34,10 @@ export const INSIGHTS_PARITY: readonly ParityEntry[] = [
     note: "One service (`TaskEvalService`), same caps and refusals.",
   },
   {
-    action: "In flight; work across projects; digest",
-    routes: [
-      `GET ${P}/in-flight`,
-      `GET ${P}/in-flight/view`,
-      "GET /api/work",
-      "GET /api/now",
-      `GET ${P}/digest`,
-    ],
-    tools: ["list_in_flight", "list_work", "now", "digest"],
-    note: "AI-342 removed the board's In flight box (the cards and the Agents chip carry it); the web reads in-flight for the ticket status line, and a build's panel shows its branch and touches. AI-341 folded the Digest screen into What's new; AI-775 removed What's new (its URL opens Insights), so the web no longer reads the digest; MCP digest is unchanged. AI-545: the inbox's Now strip reads GET /api/now (MCP now): running, stuck, shipped today. AI-902: Board → In flight reads …/in-flight/view (MCP list_in_flight): tasks, in-review PRs with their state, the Ready queue.",
-  },
-  {
-    action: "Retry the digest summary after it failed (AI-323)",
-    routes: [`POST ${P}/digest/summary/retry`],
-    tools: ["retry_digest_summary"],
-    note: "AI-775 removed What's new, the summary's only web home, so the web neither starts nor retries it; MCP digest and retry_digest_summary still do. AI-784 replaces it with What changed (no model call) and retires or rehomes this summary.",
+    action: "In flight; work across projects",
+    routes: [`GET ${P}/in-flight`, `GET ${P}/in-flight/view`, "GET /api/work", "GET /api/now"],
+    tools: ["list_in_flight", "list_work", "now"],
+    note: "AI-342 removed the board's In flight box (the cards and the Agents chip carry it); the web reads in-flight for the ticket status line, and a build's panel shows its branch and touches. AI-1535 removed the project digest. AI-545: the inbox's Now strip reads GET /api/now (MCP now): running, stuck, shipped today. AI-902: Board → In flight reads …/in-flight/view (MCP list_in_flight): tasks, in-review PRs with their state, the Ready queue.",
   },
   {
     action: "Dashboards; DORA metrics",

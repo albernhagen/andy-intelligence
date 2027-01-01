@@ -606,7 +606,7 @@ describe("merge_pr while main is red (AI-382)", () => {
     expect(t.host.merges).toEqual([{ fullName: REPO, number: 7, sha: HEAD }]);
   });
 
-  it("GivenAPrHeldForMainRed_WhenStatusAndTheDigestAreRead_ThenBothShowTheHoldWithTheFailingCheck", async () => {
+  it("GivenAPrHeldForMainRed_WhenStatusIsRead_ThenItShowsTheHoldWithTheFailingCheck", async () => {
     const t = await redMain("failure");
     t.host.behindDefault.add(HEAD);
     await t.mergePr();
@@ -614,13 +614,6 @@ describe("merge_pr while main is red (AI-382)", () => {
     expect(status.data.mergeHolds).toEqual([
       expect.objectContaining({ project: "AI", repo: REPO, checks: ["ci"], waiting: 1 }),
     ]);
-    const digest = await t.call("digest", { project: "AI" });
-    expect(digest.data.exceptions).toContainEqual(
-      expect.objectContaining({
-        kind: "merge_held",
-        reason: expect.stringContaining("failing: ci"),
-      }),
-    );
   });
 
   it("GivenASessionPrWithChecksRunning_WhenStatusAndTheBoardsWaitsAreRead_ThenBothSayChecksRunningWithoutMerging", async () => {

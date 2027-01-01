@@ -23,7 +23,6 @@ import {
   InMemoryCatchUpLedger,
   InMemoryBaselineConfigStore,
   InMemoryReleaseNoteStore,
-  InMemoryDigestSummaryStore,
   InMemoryReviewFindingSource,
   InMemoryQuotaStore,
   InMemoryRunStore,
@@ -84,7 +83,6 @@ export function renderApp(
   const improveRuns = new InMemoryImproveRunStore();
   const projectLogos = new InMemoryProjectLogoStore();
   const releaseNotes = new InMemoryReleaseNoteStore();
-  const digestSummaries = new InMemoryDigestSummaryStore();
   const reviewFindings = new InMemoryReviewFindingSource();
   // GitHub fakes (ADR-0043): one installed repo; any manifest code "connects" this App.
   const connections = new InMemoryCodeHostConnectionStore();
@@ -117,7 +115,6 @@ export function renderApp(
     milestones,
     epicBreakdowns,
     releaseNotes,
-    digestSummaries,
     reviewFindings,
     routing,
     spendCapsStore,
@@ -203,7 +200,6 @@ export function renderApp(
     improveRuns,
     projectLogos,
     releaseNotes,
-    digestSummaries,
     reviewFindings,
     configChanges,
     autopilotLog,
