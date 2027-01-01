@@ -31,8 +31,8 @@ export const AUTOPILOT_LOG_MAX = 100;
  * log end. AI-1181: `eval_fix_build` started one fix build once per ticket on an `eval_regressed`
  * flag (the weekly eval run on main scored worse). AI-1015 (ADR-0428): `accept_recommendation` took the recommended answer on a ticket,
  * whatever its scores since AI-1364 (ADR-0663): its open questions answered, its held questions accepted.
- * AI-943 (ADR-0463): `file_review_ticket` filed a weekly review's high or critical finding, or a
- * weekly summary's recommended next ticket, as an Ideas ticket. AI-1053 (ADR-0488):
+ * AI-943 (ADR-0463): `file_review_ticket` filed a weekly review's high or critical finding (until
+ * AI-1536 also a weekly summary's recommended next ticket) as an Ideas ticket. AI-1053 (ADR-0488):
  * `answer_recommended` answered one question with its recommended option on Andy's Apply
  * recommended click (always `askedBy`); Undo opens the question again. AI-947 (ADR-0512):
  * `revert_change` opened a PR undoing a change whose record's verdict was `worse`;
@@ -142,7 +142,8 @@ export const AutopilotAction = z.strictObject({
         .nullish(),
       /**
        * AI-943: the review finding a `file_review_ticket` made a ticket of, so Undo opens it again
-       * and Autopilot never files it a second time. Absent for a summary's next ticket.
+       * and Autopilot never files it a second time. Absent on a weekly summary's
+       * next ticket, filed until AI-1536.
        */
       finding: z
         .strictObject({ runId: z.string().min(1).max(200), findingId: z.string().min(1).max(60) })
