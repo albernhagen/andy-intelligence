@@ -1,3 +1,4 @@
+import { RunStep } from "@andy/contracts";
 import { describe, expect, it } from "vitest";
 import { LIVE_STEPS, RETIRED_STEPS, STEP_GROUPS, stepGroup, stepsOf } from "./step-groups";
 
@@ -11,6 +12,9 @@ describe("step groups (AI-777)", () => {
     for (const s of RETIRED_STEPS) expect(grouped).not.toContain(s);
     // ADR-0273: history-only `scout` is in no group either.
     expect(grouped).not.toContain("scout");
+    // AI-1536: the weekly summary is gone; its step stays readable on old runs and configs.
+    expect(LIVE_STEPS).not.toContain("summary-chat");
+    expect(RunStep.parse("summary-chat")).toBe("summary-chat");
   });
 
   it("GivenTheFiveGroups_WhenListed_ThenChatPlanningBuildingReviewingWeeklyReviews", () => {
@@ -23,7 +27,6 @@ describe("step groups (AI-777)", () => {
       "architecture-review",
       "design-review",
       "product-review",
-      "summary-chat",
       "merged-pr-audit",
       "improve",
     ]);

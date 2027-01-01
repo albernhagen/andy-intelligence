@@ -34,6 +34,7 @@ import {
   syncsInLastDay,
   syncsOfPrInLastDay,
 } from "./sync-cap";
+import { mainFixedSync } from "./main-fixed-checks";
 import { SyncFlags } from "./sync-flag-clearer";
 import { requestUpdateFromMain } from "./sync-update-request";
 import { noLongerConflicts } from "./sync-flags";
@@ -50,7 +51,8 @@ import { isNonSessionOwnerTicket } from "./pr-owner-tickets";
  * State lives on the PR's build run (`prSync`): a wanted sync is `pendingSince` (queued) until it
  * starts; a newer push while one is pending or running coalesces into it. A sync that stops on a
  * conflict or failing checks records the PR head; that head gets one more sync once 24 hours have
- * passed and it still conflicts, then none again (ADR-0280: a platform fault can cause a stop).
+ * passed and it still conflicts, then none again (ADR-0280: a platform fault can cause a stop). It
+ * comes sooner once main changes a test file its checks failed in (ADR-0765).
  */
 
 export { MAX_SYNC_RUNS_PER_PR_PER_DAY, syncsInLastDay, syncsOfPrInLastDay } from "./sync-cap";
@@ -124,6 +126,7 @@ export const MAX_SESSION_LINK_READS_PER_TICK = 40;
  * AI-1394 (ADR-0674): a first stop the platform caused (`isPlatformStop`) gets that retry as soon
  * as `platformHealed` (the caller's `platformHealedFor` on it) says the platform works again.
  * AI-1496: a refusal for the missing workflows permission also holds the PR for 24 hours.
+ * AI-1529 (ADR-0765): main fixing the failed checks ends the wait too (`SyncRuns.stoppedOn`).
  */
 export function syncsStoppedOn(
   runs: readonly Run[],
@@ -342,15 +345,20 @@ export class SyncRuns {
     }
   }
 
-  /** `syncsStoppedOn`, with AI-1394's early retry once the platform works again. */
+  /**
+   * `syncsStoppedOn`, with the early retry once the platform works again (AI-1394) or main fixed
+   * the tests that stopped it (AI-1529: one compare per stopped PR a tick checks).
+   */
   private async stoppedOn(
     runs: readonly Run[],
     ofPr: (record: SyncRunRecord) => boolean,
-    headSha: string,
+    repo: string,
+    pr: PullRequest,
   ): Promise<boolean> {
     const now = this.now();
-    const healed = await syncStopHealed(this.runStore, runs, ofPr, headSha, now);
-    return syncsStoppedOn(runs, ofPr, headSha, now, healed);
+    const healed = await syncStopHealed(this.runStore, runs, ofPr, pr.headSha, now);
+    if (!syncsStoppedOn(runs, ofPr, pr.headSha, now, healed)) return false;
+    return !this.host || !(await mainFixedSync(this.host, repo, pr, runs, ofPr));
   }
 
   /**
@@ -413,7 +421,7 @@ export class SyncRuns {
         !conflicts ||
         // AI-1496: refused for the App's permission: nothing is wanted for a day.
         heldForWorkflowsAccept(ticketRuns, ofBuildRun(run.id), now) ||
-        (stopped && (await this.stoppedOn(ticketRuns, ofBuildRun(run.id), pr.headSha)))
+        (stopped && (await this.stoppedOn(ticketRuns, ofBuildRun(run.id), repo, pr)))
       ) {
         // Closed, no conflict, or stopped on this head: nothing wanted.
         if (state.pendingSince || state.waiting || rotate) {
@@ -497,7 +505,7 @@ export class SyncRuns {
     }
     const ticketRuns = await this.runStore.listForTicket(project.id, ticket.id);
     const now = this.now();
-    if (await this.stoppedOn(ticketRuns, ofSessionPr(pr.url), pr.headSha)) return null;
+    if (await this.stoppedOn(ticketRuns, ofSessionPr(pr.url), repo, pr)) return null;
     const verdict = maySync(project, {
       globalActive: (await this.runs.activeCounts(project.id)).global,
       quotaLevel,
@@ -641,7 +649,7 @@ export class SyncRuns {
     return out;
   }
 
-  /** AI-658: Andy's "Start an update from main" on a `sync_cap` ticket; see `requestUpdateFromMain`. */
+  /** AI-658, AI-1529: Andy's "Start an update from main"; see `requestUpdateFromMain`. */
   requestStart(projectId: string, ticketId: string, actor: EventActor): Promise<Run> {
     return requestUpdateFromMain(
       {

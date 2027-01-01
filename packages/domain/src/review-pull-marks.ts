@@ -1,6 +1,7 @@
 import {
   PULLS_FROM_MAIN_MAX,
   type ChangedFile,
+  type CodeHost,
   type Listing,
   type ReviewDispatchState,
 } from "@andy/contracts";
@@ -32,8 +33,18 @@ export function markPull(state: ReviewDispatchState | null, pull: Pull): ReviewD
   };
 }
 
-/** Whether the files include one the review jobs run. A file list cut short counts as one. */
-export function changesReviewFile(files: Listing<ChangedFile>): boolean {
+/**
+ * AI-1434 (ADR-0745): whether the PR now changes a file the review jobs run
+ * (`SECRETS_CHECK_PATHS`), so its own reviews get no token and the default branch's workflow
+ * reviews it. A file list cut short counts as one. `read`: its files, when the caller has them.
+ */
+export async function needsReviewFromMain(
+  codeHost: Pick<CodeHost, "listChangedFiles">,
+  repo: string,
+  number: number,
+  read?: Listing<ChangedFile>,
+): Promise<boolean> {
+  const files = read ?? (await codeHost.listChangedFiles(repo, number));
   const paths = files.items.flatMap((f) => (f.previousPath ? [f.path, f.previousPath] : [f.path]));
   return !files.complete || runGateProtected(paths).length > 0;
 }

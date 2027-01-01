@@ -22,6 +22,7 @@ import {
   fetchPull,
   headFileName,
   headFiles,
+  planFor,
   post,
   readRecord,
   results,
@@ -171,6 +172,21 @@ describe("on a repository", () => {
     expect(settle(head, passed(reviewed).replace("✅", "❌"))).toBeNull();
     expect(settle(head, passed(H))).toBeNull();
     expect(settle(head)).toBeNull();
+  });
+
+  it("GivenASecondReviewOfACommit_WhenPlanned_ThenTheAgentRunsForTheNamedReviewerOnly", () => {
+    const head = branch({ "docs/x.md": "y\n" });
+    const previous = [{ role: "adversarial", headSha: head, body: "its findings" }];
+    const second = { headSha: head, baseRef: "main", previous, reviewers: ["adversarial"] };
+    const plan = (role, record) => planFor(git, { role, base: mergeBase(head), record });
+    expect(plan("adversarial", second)).toEqual({ settled: null, previous: "its findings" });
+    expect(plan("security", second)).toMatchObject({ settled: { verdict: "skipped" } });
+    // A commit's first review settles docs without the agent, as before.
+    const first = { ...second, reviewers: undefined };
+    expect(plan("adversarial", first)).toMatchObject({
+      settled: { role: "adversarial", verdict: "skipped" },
+      previous: "",
+    });
   });
 
   const inputs = (over) => {

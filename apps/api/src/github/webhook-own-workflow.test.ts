@@ -1,4 +1,5 @@
 import {
+  InMemoryCodeHost,
   InMemoryDeploymentStore,
   InMemoryOAuthGrantStore,
   InMemoryReleaseNoteStore,
@@ -54,6 +55,12 @@ describe("Own-workflow deploys (AI-1515)", () => {
         mcp: { publicUrl: "https://cp.example", grants, clients: new ClientMetadataResolver() },
       },
     );
+    // `main` holds commits a and b. The fake's own answer looks at one side only.
+    vi.spyOn(t.host, "headContains").mockImplementation(
+      (async (_repo: string, head: string, base: string) =>
+        head === InMemoryCodeHost.DEFAULT_TIP &&
+        [sha("a"), sha("b")].includes(base)) as InMemoryCodeHost["headContains"],
+    );
     await t.connections.save({ ...createdApp, connectedAt: "2026-11-03T00:00:00.000Z" });
     await t.tracker.createProject({ name: "AI", key: "AI", repos: [REPO] });
     await t.tracker.updateProject("ai", {
@@ -100,6 +107,20 @@ describe("Own-workflow deploys (AI-1515)", () => {
         url: "https://medi.example.com",
       }),
     ]);
+  });
+
+  it("GivenATagNamedMainOnAnUnmergedCommit_WhenItsRunIsDelivered_ThenNoDeployIsRecorded", async () => {
+    // GitHub reports a tag's name in `head_branch`.
+    await deliver(deployRun({ event: "workflow_dispatch", head_sha: sha("c") }));
+    expect(await recorded()).toEqual([]);
+  });
+
+  it("GivenGitHubCannotSayIfTheCommitIsOnMain_WhenRedeliveredLater_ThenItIsRecorded", async () => {
+    vi.mocked(t.host.headContains).mockResolvedValueOnce(null);
+    await deliver(deployRun(), "d-same");
+    expect(await recorded()).toEqual([]);
+    await deliver(deployRun(), "d-same");
+    expect(await recorded()).toHaveLength(1);
   });
 
   it("GivenADeliveredRun_WhenDeliveredAgain_ThenOneDeploymentIsKept", async () => {

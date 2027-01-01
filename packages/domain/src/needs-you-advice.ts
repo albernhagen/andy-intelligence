@@ -146,7 +146,7 @@ export const CAUSE_ADVICE: Record<NeedsYouCause, { headline: string; nextStep: s
   sync_stopped: {
     headline: "Its PR conflicts with main and the update from main couldn't fix it",
     nextStep:
-      "Open the PR, merge main into its branch and resolve the files the note names, then push. A new head gets an update from main again on its own.",
+      "If main has since fixed what stopped it, start an update from main to try once more now. If not, open the PR, merge main into its branch, settle what the note names, then push. A new head gets an update from main again on its own.",
   },
   todo: {
     headline: "A step for you",

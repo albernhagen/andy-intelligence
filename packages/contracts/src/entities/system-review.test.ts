@@ -2,14 +2,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { systemReviewRun, systemReviewSummary } from "../testing/system-review-store";
+import { systemReviewRun } from "../testing/system-review-store";
 import {
   LIVE_WEEKLY_REVIEW_TYPES,
   ProjectSystemReviews,
-  SystemReviewSummary,
-  SystemReviewSummaryOutput,
   systemFindingAnchor,
-  systemReviewSummaryJsonSchema,
   SYSTEM_REVIEW_LIMITS,
   SystemReviewRun,
   WEEKLY_REVIEW_STEPS,
@@ -165,70 +162,17 @@ describe("weekly reviews (AI-588)", () => {
   });
 });
 
-describe("weekly summary (AI-593)", () => {
-  it("GivenAStoredSummary_WhenParsed_ThenAccepted", () => {
-    expect(SystemReviewSummary.parse(systemReviewSummary())).toEqual(systemReviewSummary());
-  });
-
-  it("GivenASummaryStoredBeforeGrowthLines_WhenParsed_ThenEmptyLinesAndNoCost", () => {
-    // AI-1361: a summary written before product, architecture, notes and cost existed.
-    const { product, architecture, notes, cost, ...old } = systemReviewSummary();
-    void [product, architecture, notes, cost];
-    expect(SystemReviewSummary.parse(old)).toMatchObject({
-      product: [],
-      architecture: [],
-      notes: null,
-      cost: null,
-    });
-  });
-
-  it("GivenAGrowthLineWithAModelLink_WhenParsed_ThenRefsAreTheOnlyLinks", () => {
-    const base = { health: "good", headline: "h", overview: "o", changed: [], risks: [] };
-    const ok = SystemReviewSummaryOutput.safeParse({
-      ...base,
-      nextTickets: [],
-      product: [{ text: "You can export.", refs: ["N1"] }],
-    });
-    expect(ok.success && ok.data.architecture).toEqual([]);
-    const bad = SystemReviewSummaryOutput.safeParse({
-      ...base,
-      nextTickets: [],
-      product: [{ text: "x", refs: ["https://evil.example"] }],
-    });
-    expect(bad.success).toBe(false);
-  });
-
-  it("GivenAPageStoredBeforeSummaries_WhenParsed_ThenNoSummaries", () => {
+describe("Reviews page contract", () => {
+  it("GivenAPageWithWeeklySummaries_WhenParsed_ThenTheyAreDropped", () => {
+    // AI-1536: an API revision from before the removal may still send them.
     const page = ProjectSystemReviews.parse({
       projectId: "p1",
       projectKey: "P",
       projectName: "Proj",
       types: [],
+      summaries: [{ week: "2026-11-30", status: "done" }],
     });
-    expect(page.summaries).toEqual([]);
-  });
-
-  it("GivenModelOutput_WhenChecked_ThenRefsOnlyAndTextCapped", () => {
-    const ok = {
-      health: "good",
-      headline: "Fine.",
-      overview: "All pass.",
-      changed: [],
-      risks: [{ ref: "F1", why: "Matters." }],
-      nextTickets: [],
-    };
-    expect(SystemReviewSummaryOutput.safeParse(ok).success).toBe(true);
-    const link = { ...ok, risks: [{ ref: "https://evil.example", why: "x" }] };
-    expect(SystemReviewSummaryOutput.safeParse(link).success).toBe(false);
-    expect(SystemReviewSummaryOutput.safeParse({ ...ok, headline: "x".repeat(201) }).success).toBe(
-      false,
-    );
-  });
-
-  it("GivenTheOutputSchema_WhenBuilt_ThenAPlainJsonSchemaObject", () => {
-    const schema = systemReviewSummaryJsonSchema();
-    expect(schema.type).toBe("object");
-    expect(schema).not.toHaveProperty("$schema");
+    expect(page).not.toHaveProperty("summaries");
   });
 
   it("GivenAFinding_WhenAnchored_ThenTypeAndIdInTheAnchor", () => {

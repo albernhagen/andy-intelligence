@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { count, dateOnly, dateTime, elapsed, timeOfDay } from "@/lib/format";
-import { settingLabel, settingValue } from "@/lib/settings-labels";
+import { STEP_GROUP_LABELS, settingLabel, settingValue } from "@/lib/settings-labels";
 
 /** AI-329: times, durations, counts and setting names read as words. */
 
@@ -47,5 +47,11 @@ describe("settings labels", () => {
     expect(settingValue(1500)).toBe("1,500");
     expect(settingValue(null)).toBe("not set");
     expect(settingValue("epics")).toBe("epics");
+  });
+});
+
+describe("step group labels", () => {
+  it("GivenTheWeeklyReviewsGroup_WhenDescribed_ThenNoSummaryIsPromised", () => {
+    expect(STEP_GROUP_LABELS["weekly-reviews"].description).not.toMatch(/summar/i);
   });
 });

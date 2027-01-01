@@ -10,7 +10,6 @@ import type {
   VerifyingChecks,
   WeeklyReviewService,
   ImproveService,
-  SystemReviewSummaryService,
   OpenPrPass,
   RepairPass,
 } from "@andy/domain";
@@ -144,8 +143,6 @@ export interface RunWatchdogDeps extends FollowUpDeps {
   updateRetry?: Pick<BaselineDriftService, "retryUpdate">;
   /** AI-1141: the source's ruleset check after a merge; throws to be delivered again. */
   sourceRuleset?: ((pr: { number: number; mergeSha: string }) => Promise<unknown>) | null;
-  /** Weekly summaries (AI-593), written after each weekly review pass; absent: none. */
-  summaries?: Pick<SystemReviewSummaryService, "pass">;
   now?: () => Date;
 }
 
@@ -361,17 +358,14 @@ export function registerRunWatchdog(app: Hono<AuthEnv>, deps: RunWatchdogDeps): 
       // Queued first, so a pass that dies midway still has a next one.
       const next = await weekly.scheduleNext();
       const results = await weekly.pass();
-      // AI-593: then each project whose week of reviews landed gets its summary (capped per pass).
-      const summaries = deps.summaries ? await deps.summaries.pass() : [];
-      // AI-1117: and each project's weekly Improve task (one a week; never throws).
+      // AI-1117: then each project's weekly Improve task (one a week; never throws).
       const improve = deps.improve ? await deps.improve.pass() : [];
       log("INFO", "weekly review pass delivered", {
         next,
         started: results.filter((r) => r.outcome === "started").length,
-        summaries: summaries.filter((r) => r.outcome === "written").length,
         improveStarted: improve.filter((r) => r.outcome === "started").length,
       });
-      return c.json({ next, results, summaries, improve }, 200);
+      return c.json({ next, results, improve }, 200);
     });
   }
 
@@ -585,7 +579,6 @@ export const publicRoutes: RouteModule = (app, s) => {
     settingsRetry: s.baselineSettings,
     updateRetry: s.baselineDrift,
     sourceRuleset: s.sourceRuleset,
-    ...(s.systemReviewSummaries ? { summaries: s.systemReviewSummaries } : {}),
     dispatch: (projectId) => s.dispatchNext(projectId),
     // AI-917: one project's failure doesn't stop the others; dispatch never throws by design.
     dispatchAll: async () => {
