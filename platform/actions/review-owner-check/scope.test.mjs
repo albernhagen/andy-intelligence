@@ -11,7 +11,8 @@ const read = (path) => readFileSync(join(root, path), "utf8");
 const REVIEW_WORKFLOWS = [
   ".github/workflows/security-review.yml",
   ".github/workflows/adversarial-review.yml",
-  ".github/workflows/review-dispatch.yml", // AI-1433: runs scripts straight from the workflow
+  ".github/workflows/review-dispatch.yml",
+  ".github/workflows/review-dispatch-run.yml", // AI-1433: runs scripts straight from the workflow
 ];
 
 /** Local files a review workflow runs: its local actions and the scripts they start, imports followed. */
@@ -19,8 +20,10 @@ function executedFiles() {
   const files = new Set(REVIEW_WORKFLOWS);
   const scripts = [];
   for (const wf of REVIEW_WORKFLOWS) {
-    for (const [, path] of read(wf).matchAll(/node (scripts\/[\w.-]+\.mjs)/g)) scripts.push(path);
-    for (const [, dir] of read(wf).matchAll(/uses:\s*\.\/(\S+)/g)) {
+    for (const [, path] of read(wf).matchAll(/node (?:"\$PLATFORM\/)?(scripts\/[\w.-]+\.mjs)/g))
+      scripts.push(path);
+    // A local action in any folder; a called workflow is listed in REVIEW_WORKFLOWS itself.
+    for (const [, dir] of read(wf).matchAll(/uses:\s*\.\/(?!\.github\/workflows\/)(\S+)/g)) {
       const action = `${dir}/action.yml`;
       files.add(action);
       const text = read(action);

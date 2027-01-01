@@ -11,6 +11,7 @@ import type {
   WorkTracker,
 } from "@andy/contracts";
 import { isHaltingTicket } from "./critical-blockers";
+import { isHandCheck } from "./hand-checks";
 import { onlyToMerge } from "./needs-you-reason";
 import type { EmailNotifications } from "./notify-email";
 import {
@@ -138,6 +139,16 @@ interface GroupSent {
   covered: PushGroupItem[];
 }
 
+/** What an item counts as in a group push. */
+export interface PushDecision {
+  kind: PushKind;
+  /** AI-1511: items of one `row` are one inbox row and count once; null: it counts on its own. */
+  row: string | null;
+}
+
+/** A kept item with its decision. */
+type DecidedItem = PushDecision & { item: PushGroupItem };
+
 const itemKey = (i: PushGroupItem) => `${i.item}:${i.projectId}:${i.ticketId}`;
 
 /** Sends Needs-you pushes to every owner's devices, under each owner's settings and caps. */
@@ -214,24 +225,26 @@ export class NeedsYouPushes {
   }
 
   /**
-   * Ends every owner's grouping window that is due: `decide` names each item's push kind now,
-   * or null to drop it. Each owner gets one push counting the items their settings let through.
+   * Ends every owner's grouping window that is due: `decide` names each item's push kind and
+   * inbox row now, or null to drop it. Each owner gets one push counting the rows of the items
+   * their settings let through.
    * Returns the kept items no owner's device took, for the per-item email, and the earliest
    * window still open. Idempotent: a second call finds the windows empty.
    */
   async flushGroups(
-    decide: (item: PushGroupItem) => Promise<PushKind | null>,
+    decide: (item: PushGroupItem) => Promise<PushDecision | null>,
   ): Promise<{ unsent: PushGroupItem[]; nextAt: string | null }> {
     if (!this.deps.sender.enabled) return { unsent: [], nextAt: null };
     const byUid = new Map<string, PushSubscription[]>();
     for (const sub of await this.deps.store.listAll()) {
       byUid.set(sub.uid, [...(byUid.get(sub.uid) ?? []), sub]);
     }
-    const decided = new Map<string, Promise<PushKind | null>>();
-    const kindOf = (i: PushGroupItem) => {
+    const decided = new Map<string, Promise<PushDecision | null>>();
+    const decisionOf = (i: PushGroupItem) => {
       const key = itemKey(i);
       // A read fault counts the item: better a push too many than a stop Andy never hears of.
-      const known = decided.get(key) ?? decide(i).catch(() => "needs_you" as const);
+      const known =
+        decided.get(key) ?? decide(i).catch(() => ({ kind: "needs_you" as const, row: null }));
       decided.set(key, known);
       return known;
     };
@@ -246,10 +259,10 @@ export class NeedsYouPushes {
         nextAt = taken.endsAt;
       }
       if (taken.kind !== "due") continue;
-      const items: { item: PushGroupItem; kind: PushKind }[] = [];
+      const items: DecidedItem[] = [];
       for (const item of taken.items) {
-        const kind = await kindOf(item);
-        if (kind) items.push({ item, kind });
+        const decision = await decisionOf(item);
+        if (decision) items.push({ item, ...decision });
       }
       for (const { item } of items) kept.set(itemKey(item), item);
       const sent = await this.sendGroupSafe(uid, subs, items);
@@ -281,7 +294,7 @@ export class NeedsYouPushes {
   private async sendGroupSafe(
     uid: string,
     subs: PushSubscription[],
-    items: { item: PushGroupItem; kind: PushKind }[],
+    items: DecidedItem[],
   ): Promise<GroupSent> {
     try {
       return await this.sendGroup(uid, subs, items);
@@ -295,19 +308,19 @@ export class NeedsYouPushes {
   private async sendGroup(
     uid: string,
     subs: PushSubscription[],
-    items: { item: PushGroupItem; kind: PushKind }[],
+    items: DecidedItem[],
   ): Promise<GroupSent> {
     const now = this.now();
     const settings = await this.deps.store.getSettings(uid);
-    const allowed = items
-      .filter((i) => pushGate(i.kind, settings, uid, now) === "allowed")
-      .map((i) => i.item);
-    if (allowed.length === 0) return { outcome: "skipped", covered: [] };
+    const passed = items.filter((i) => pushGate(i.kind, settings, uid, now) === "allowed");
+    if (passed.length === 0) return { outcome: "skipped", covered: [] };
+    const allowed = passed.map((i) => i.item);
+    const rows = new Set(passed.map((i) => i.row ?? itemKey(i.item))).size;
     const slot = await this.deps.store.updateSendState(uid, (s) => takePushSlot(s, uid, now));
     if (slot.kind === "held") return { outcome: "held", covered: allowed };
     const payload = pushPayloadJson(
       slot.kind === "send"
-        ? buildGroupPayload(allowed.length, this.deps.appUrl)
+        ? buildGroupPayload(rows, this.deps.appUrl)
         : buildOverflowPayload(this.deps.appUrl),
     );
     const sends = await Promise.all(subs.map((sub) => this.sendOne(sub, payload, now)));
@@ -469,9 +482,9 @@ export class NeedsYouNotices {
   /**
    * The push kind an item counts as now, or null when it no longer stops work until the owner
    * acts: settled or archived, a merge-only flag (the To merge list and digest carry it), or a
-   * flag Autopilot takes on its next pass.
+   * flag Autopilot takes on its next pass. A project's hand checks share one row (AI-1511).
    */
-  async decide(item: PushGroupItem): Promise<PushKind | null> {
+  async decide(item: PushGroupItem): Promise<PushDecision | null> {
     const t = await this.tracker.getTicket(item.projectId, item.ticketId);
     if (!t || t.archived) return null;
     const open = await this.tracker.listQuestions({
@@ -479,13 +492,27 @@ export class NeedsYouNotices {
       ticketId: t.id,
       status: "open",
     });
-    if (item.item === "breakdown") return open.length > 0 ? "plan_waiting" : null;
+    const alone = (kind: PushKind): PushDecision => ({ kind, row: null });
+    if (item.item === "breakdown") return open.length > 0 ? alone("plan_waiting") : null;
     if (!t.needsAttention) return null;
-    if (isHaltingTicket(t)) return "blocks_all_work";
+    if (isHaltingTicket(t)) return alone("blocks_all_work");
     if (open.length === 0 && onlyToMerge(t)) return null;
     const reason = this.opts.autopilotReason ? await this.opts.autopilotReason(t, open) : null;
     if (reason && AUTOPILOT_TAKES.has(reason)) return null;
-    return needsYouPushKind(open, t);
+    const folds = open.length === 0 && isHandCheck(t) && !(await this.holdsUpWork(t));
+    return {
+      kind: needsYouPushKind(open, t),
+      row: folds ? `hand-checks:${t.projectId}` : null,
+    };
+  }
+
+  /** Whether an open ticket in any project waits for this one, as the inbox's `waitingBehind`. */
+  private async holdsUpWork(t: Ticket): Promise<boolean> {
+    const projects = await this.tracker.listProjects();
+    const blocked = await Promise.all(
+      projects.map((p) => this.tracker.listTickets(p.id, { blockedBy: t.key, archived: false })),
+    );
+    return blocked.flat().some((b) => b.stage !== "done" && b.stage !== "cancelled");
   }
 
   /** Queues the item for a group push; false when no device has push working (email instead). */

@@ -51,7 +51,6 @@ export function fullAppDeps(
     dependencyBumps: new contracts.InMemoryDependencyBumpLedger(),
     catchUps: new contracts.InMemoryCatchUpLedger(),
     autopilotLog: new contracts.InMemoryAutopilotLog(),
-    ideaReviews: new contracts.InMemoryIdeaReviewStore(),
     publicHost: "localhost",
     watchdog: {
       queue: new contracts.InMemoryWatchdogQueue(),

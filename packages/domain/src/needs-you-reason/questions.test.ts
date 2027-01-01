@@ -172,3 +172,18 @@ describe("not_ready points at its held questions (AI-1000)", () => {
     expect(needsYouAction(advice, null)?.kind).toBe("refine_chat");
   });
 });
+
+describe("a flag the removed Tolerance guard left (AI-1543)", () => {
+  it("GivenAStoredToleranceLoweredFlag_WhenActed_ThenMoveToDoneAndTheStepSaysRestoreIsGone", () => {
+    const advice = needsYouAdvice({
+      needsAttention: true,
+      needsYouReason: { kind: "system", cause: "tolerance_lowered", note: "n", at: AT },
+    })!;
+    expect(advice.nextStep).toContain("The Tolerance stays as it is now");
+    expect(needsYouAction(advice, null)).toEqual({
+      kind: "move",
+      to: "done",
+      label: "Move to Done",
+    });
+  });
+});

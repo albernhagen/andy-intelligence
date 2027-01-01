@@ -195,6 +195,7 @@ describe("CiFixRuns review deferral", () => {
     tracker = new InMemoryWorkTracker(clock);
     store = new InMemoryRunStore(clock);
     host = new InMemoryCodeHost([REPO], clock);
+    host.files.set(".github/workflows/review-dispatch.yml", "name: Review from main\n");
     host.requiredChecks = [
       { name: "ci", sourceId: null },
       { name: "e2e", sourceId: null },

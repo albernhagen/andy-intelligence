@@ -30,9 +30,8 @@ import {
  */
 export const MAX_DAY_RUNS = 2_000;
 /**
- * Days one dashboard read rebuilds (ADR-0028): the tolerance review's 13 weeks (AI-1250), up to
- * 91 days on a Sunday, and a few dirty days. Past it the rest keep their stale record or none,
- * and the figures say partial until a later read rebuilds them. At 90, a Sunday's first review read was always partial (AI-1279).
+ * Days one dashboard read rebuilds (ADR-0028): 14 weeks. Past it the rest keep their stale
+ * record or none, and the figures say partial until a later read rebuilds them.
  */
 export const MAX_DAY_FILLS = 98;
 /** Days rebuilt at once on a dashboard read. */

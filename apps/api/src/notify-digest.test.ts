@@ -1,5 +1,5 @@
 import type { Question, Ticket } from "@andy/contracts";
-import { needsYouWeek } from "@andy/domain";
+import { CHECK_LINE, needsYouWeek } from "@andy/domain";
 import { describe, expect, it, vi } from "vitest";
 import { readDigestItems, type DigestSources } from "./notify-digest";
 
@@ -93,6 +93,55 @@ describe("readDigestItems", () => {
       link: `${APP}/all/inbox?item=t1`,
     });
     expect(items[0]?.details?.map((d) => d.split(":")[0])).toEqual(["AI AI-1", "MEDI MEDI-4"]);
+  });
+
+  // AI-1511: a project's hand checks are one item; one that blocks a ticket is its own.
+  it("GivenHandChecksInOneProject_WhenRead_ThenOneItemListsEachAndABlockingOneIsItsOwn", async () => {
+    const check = (n: number) =>
+      ticket({
+        id: `t${n}`,
+        key: `AI-${n}`,
+        title: `Try ${n}`,
+        body: CHECK_LINE,
+        rank: String(n),
+        stage: "ready",
+        needsYouReason: { kind: "system", cause: "todo", note: "n", at: "2026-12-31T00:00:00Z" },
+      });
+    const items = await readDigestItems(
+      sources({
+        needsYou: async () => ({
+          questions: [],
+          tickets: [check(1), check(2), check(3)],
+          waitingBehind: { t2: [{ ticketId: "w", projectId: "ai" }] },
+        }),
+      }),
+      APP,
+    );
+    expect(items.map((i) => i.label)).toEqual(["2 things to try", "AI-2: Try 2"]);
+    expect(items[0]).toMatchObject({
+      kind: "ticket",
+      project: "AI",
+      group: "act",
+      details: ["AI-1: Try 1", "AI-3: Try 3"],
+      link: `${APP}/all/inbox?item=t1`,
+    });
+  });
+
+  it("GivenMoreHandChecksThanASectionNames_WhenRead_ThenTheRestAreCounted", async () => {
+    const tickets = Array.from({ length: 27 }, (_, n) =>
+      ticket({
+        id: `t${n}`,
+        rank: String(n).padStart(2, "0"),
+        stage: "ready",
+        body: CHECK_LINE,
+        needsYouReason: { kind: "system", cause: "todo", note: "n", at: "2026-12-31T00:00:00Z" },
+      }),
+    );
+    const needsYou = async () => ({ questions: [], tickets });
+    const [item] = await readDigestItems(sources({ needsYou }), APP);
+    expect(item?.label).toBe("27 things to try");
+    expect(item?.details).toHaveLength(26);
+    expect(item?.details?.at(-1)).toBe("and 2 more");
   });
 
   // AI-721: each project's Autopilot choices, linked to the item and to Undo; a failing log

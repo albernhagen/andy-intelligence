@@ -1,6 +1,6 @@
 ---
 title: The ideas review recommends Up next, keep or drop and never moves an idea
-status: proposed (AI-1292; accepted when its PR merges)
+status: "superseded by 0774 (ideas review removed, AI-1540); was proposed"
 date: 2026-12-27
 ---
 

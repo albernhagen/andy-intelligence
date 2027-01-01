@@ -19,7 +19,7 @@ describe("hand-offs (AI-989)", () => {
     expect(h.maxItems).toBe(HAND_OFF_LIMITS.max);
     expect(h.items.properties.step.maxLength).toBe(HAND_OFF_LIMITS.step);
     expect(h.items.properties.why.maxLength).toBe(HAND_OFF_LIMITS.why);
-    expect(h.items.required).toEqual(["step", "onlyAndy", "why", "decision", "waitsOn"]);
+    expect(h.items.required).toEqual(["step", "onlyAndy", "why", "decision", "waitsOn", "check"]);
     expect(h.items.properties.waitsOn.maxItems).toBe(HAND_OFF_LIMITS.waitsOn);
     const d = h.items.properties.decision;
     expect(d.properties.question.maxLength).toBe(DRAFT_QUESTION_LIMITS.question);
@@ -170,6 +170,42 @@ describe("AI-1286: the tickets a step waits for", () => {
     const step = read(["MEDI-197"], { decision });
     expect(step.decision).toBeDefined();
     expect(step.waitsOn).toBeUndefined();
+  });
+});
+
+describe("AI-1511: a step that is only a hand check", () => {
+  const read = (more: Record<string, unknown>) =>
+    handOffsOf([{ step: "Open it on an iPhone", onlyAndy: true, why: "", ...more }])[0]!;
+
+  it("GivenAnAndyStepMarkedACheck_WhenRead_ThenTheMarkIsKeptBesideWhatItWaitsFor", () => {
+    expect(read({ check: true, waitsOn: ["AI-7"] })).toMatchObject({
+      check: true,
+      waitsOn: ["AI-7"],
+    });
+  });
+
+  it.each([
+    ["false", { check: false }],
+    ["no value", {}],
+    ["text", { check: "true" }],
+    ["a platform step", { check: true, onlyAndy: false }],
+    [
+      "a decision",
+      {
+        check: true,
+        decision: {
+          question: "Keep it?",
+          context: "",
+          options: [
+            { label: "Yes", consequence: "Stays.", effect: "close" },
+            { label: "No", consequence: "Goes.", effect: "build" },
+          ],
+          recommendation: null,
+        },
+      },
+    ],
+  ])("Given%s_WhenRead_ThenItIsNoHandCheck", (_, more) => {
+    expect(read(more).check).toBeUndefined();
   });
 });
 

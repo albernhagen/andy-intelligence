@@ -1,4 +1,4 @@
-import { InMemoryWorkTracker, type NewTicket, type Run } from "@andy/contracts";
+import { InMemoryWorkTracker, type NeedsYouCause, type NewTicket, type Run } from "@andy/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TicketService } from "./tickets";
 
@@ -24,7 +24,7 @@ describe("a session's move to Done of a ticket its Needs-you step settles", () =
   });
 
   const stageOf = async (id: string) => (await tracker.getTicket(projectId, id))?.stage;
-  const flagTodo = async (id: string) =>
+  const flagTodo = async (id: string, cause: NeedsYouCause = "todo") =>
     tracker.updateTicket(
       projectId,
       id,
@@ -33,7 +33,7 @@ describe("a session's move to Done of a ticket its Needs-you step settles", () =
           needsAttention: true,
           needsYouReason: {
             kind: "system",
-            cause: "todo",
+            cause,
             note: "A step for you.",
             at: "2026-01-01T00:00:00.000Z",
           },
@@ -52,6 +52,14 @@ describe("a session's move to Done of a ticket its Needs-you step settles", () =
       actor: "andy",
       data: { from: "backlog", to: "done", forced: true },
     });
+  });
+
+  // AI-1543: the row the removed weekly Tolerance guard left.
+  it("GivenALeftoverToleranceRowInBacklog_WhenAndyMovesItToDone_ThenItCloses", async () => {
+    const t = await service.create(projectId, readyStory, "andy");
+    await flagTodo(t.id, "tolerance_lowered");
+    const moved = await service.moveBySession(t.key, "done", "andy");
+    expect(moved).toMatchObject({ stage: "done", needsAttention: false });
   });
 
   it("GivenAHandStepInBacklog_WhenAnAgentMovesItToDone_ThenRefusedAndUnchanged", async () => {

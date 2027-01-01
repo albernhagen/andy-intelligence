@@ -58,6 +58,7 @@ describe("workflows that start Claude Code (AI-1420)", () => {
       "adversarial-review.yml",
       "security-review.yml",
       "system-security-review-run.yml",
+      "review-dispatch-run.yml",
     ])
       expect(fixed(f), f).toEqual([]);
   });

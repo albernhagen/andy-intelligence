@@ -50,7 +50,12 @@ export class ReviewOverrides {
       ledger: ReviewDispatchLedger;
       codeHost: Pick<
         CodeHost,
-        "getPullRequest" | "listChangedFiles" | "postCheck" | "removeReviewLabels"
+        | "getPullRequest"
+        | "listChangedFiles"
+        | "getRepo"
+        | "readFile"
+        | "postCheck"
+        | "removeReviewLabels"
       >;
     },
     private readonly checks: ReviewChecks,
@@ -88,7 +93,7 @@ export class ReviewOverrides {
     if (pr.headSha !== headSha) return "skipped: the PR has a newer commit";
     if (!pr.labels?.includes(REVIEW_ACCEPTED_LABELS[role])) return "skipped: the label is gone";
     if (!(await needsReviewFromMain(this.deps.codeHost, repo, number))) {
-      return "skipped: the PR's own review workflows review it";
+      return "skipped: the PR isn't reviewed from main";
     }
     const commit = { repo, pullNumber: number, headSha };
     const accepted = await this.saveLabel(projectId, commit, {

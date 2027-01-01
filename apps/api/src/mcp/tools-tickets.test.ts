@@ -7,6 +7,7 @@ import {
   type Ticket,
 } from "@andy/contracts";
 import {
+  CHECK_LINE,
   TicketService,
   inboxCards,
   inboxDecisions,
@@ -273,6 +274,41 @@ describe("list_needs_me rollout rows", () => {
     });
     expect(listed.data.counts.total).toBe(1);
     expect(listed.data.counts.byProject).toEqual({ ai: 1, ops: 1 });
+  });
+});
+
+// AI-1511: a project's hand checks are one card, as the inbox shows them; one that blocks is its own.
+describe("list_needs_me hand checks", () => {
+  it("GivenThreeHandChecksOneBlocking_WhenListed_ThenOneCardListsTwoStepsAndCountsOnce", async () => {
+    const ctx = await setup();
+    const filed = [];
+    for (const n of [1, 2, 3]) {
+      const at = "2026-12-31T00:00:00.000Z";
+      const needsYouReason = { kind: "system", cause: "todo", note: `Step ${n}`, at } as const;
+      const check = { title: `Try ${n}`, body: CHECK_LINE, needsAttention: true, needsYouReason };
+      filed.push(await ctx.tracker.createTicket("ai", check, "system"));
+    }
+    const blocking = filed[1]!;
+    await ctx.tracker.createTicket(
+      "ai",
+      { title: "Waits for it", blockedBy: [blocking.key] },
+      "andy",
+    );
+    const { data } = await ctx.call("list_needs_me");
+    expect(data.cards).toHaveLength(2);
+    const [row] = data.cards.filter((c: { handChecks?: unknown }) => c.handChecks);
+    expect(row.handChecks).toEqual({
+      title: "2 things to try",
+      steps: [
+        { ticket: filed[0]!.key, title: "Try 1", step: "Step 1" },
+        { ticket: filed[2]!.key, title: "Try 3", step: "Step 3" },
+      ],
+    });
+    expect(data.counts).toMatchObject({ total: 2, tickets: 2, byProject: { ai: 2 } });
+    expect(data.decisions.shown.map((d: { text: string }) => d.text).sort()).toEqual([
+      "2 things to try",
+      "Try 2",
+    ]);
   });
 });
 

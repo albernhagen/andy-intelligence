@@ -23,6 +23,7 @@ const REPO = "acme/app";
 const P = { id: "ai" };
 const H1 = "a".repeat(40);
 const H2 = "b".repeat(40);
+const WORKFLOW = ".github/workflows/review-dispatch.yml";
 
 const report = (
   headSha: string,
@@ -79,13 +80,13 @@ describe("ReviewDispatches", () => {
     host = new InMemoryCodeHost([
       { fullName: REPO, defaultBranch: "main", private: false, url: `https://github.com/${REPO}` },
     ]);
+    host.files.set(WORKFLOW, "name: Review from main\n");
     ledger = new InMemoryReviewDispatchLedger();
     at = new Date("2026-12-31T10:00:00.000Z");
     recorded = [];
     reviews = new ReviewDispatches({
       ledger,
       codeHost: host,
-      repo: REPO,
       recordFindings: async (review) => recorded.push(review),
       now: () => at,
     });
@@ -132,6 +133,52 @@ describe("ReviewDispatches", () => {
     // A file list cut short may hide a workflow.
     setPr(7, {}, ["apps/web/src/a.tsx"], false);
     expect(await reviews.pullRequestUpdated(P, REPO, 7)).toContain("started");
+  });
+
+  it.each([
+    ["private", { private: true }, true],
+    ["without the workflow", {}, false],
+    ["whose default branch isn't main", { defaultBranch: "trunk" }, true],
+  ])("GivenARepo %s_WhenUpdated_ThenNothingStartsOrIsPosted", async (_, over, hasFile) => {
+    const url = `https://github.com/${REPO}`;
+    host = new InMemoryCodeHost([
+      { fullName: REPO, defaultBranch: "main", private: false, url, ...over },
+    ]);
+    if (hasFile) host.files.set(WORKFLOW, "name: Review from main\n");
+    reviews = new ReviewDispatches({ ledger, codeHost: host, now: () => at });
+    setPr(7);
+    expect(await reviews.pullRequestUpdated(P, REPO, 7)).toContain("no review workflow");
+    expect(host.workflowRuns.size).toBe(0);
+    expect(host.postedChecks).toEqual([]);
+    expect(await ledger.get(P.id)).toBeNull();
+    // The owner's label has no review here to accept (AI-1519).
+    const label = {
+      repo: REPO,
+      action: "labeled",
+      pullRequest: { number: 7, headSha: H1 },
+      change: { by: "owner", label: "review-accepted", at: at.toISOString(), labels: [] },
+    } as unknown as PullRequestEvent;
+    setPr(7, { labels: ["review-accepted"] });
+    expect(await reviews.overrides.pullRequestChanged(P, label)).toContain("isn't reviewed");
+    expect(host.postedChecks).toEqual([]);
+  });
+
+  it("GivenALostReview_WhenTheRepoLostItsWorkflow_ThenItIsGivenUpAndTheCheckSaysSo", async () => {
+    await reviews.pullRequestUpdated(P, REPO, 7);
+    later(REVIEW_LOST_AFTER_MS);
+    host.files.delete(WORKFLOW);
+    expect(await reviews.sweep(P.id)).toEqual({ lost: 1, restarted: 0 });
+    expect(checks(H1).at(-1)).toBe("adversarial-review-main: neutral: Not reviewed");
+    expect((await last()).status).toBe("lost");
+  });
+
+  it("GivenAProjectAtItsDailyCap_WhenAnotherProjectsPrIsUpdated_ThenItsReviewsStart", async () => {
+    for (let n = 1; n <= REVIEW_STARTS_PER_DAY + 1; n++) {
+      setPr(n);
+      await reviews.pullRequestUpdated(P, REPO, n);
+    }
+    expect(host.workflowRuns.size).toBe(REVIEW_STARTS_PER_DAY);
+    expect(await reviews.pullRequestUpdated({ id: "other" }, REPO, 7)).toContain("started");
   });
 
   it("GivenReviewsOfACommit_WhenAskedIfTheyPassed_ThenOnlyBothPassesOnThatCommitCount", async () => {
@@ -346,10 +393,13 @@ describe("ReviewDispatches", () => {
   });
 
   it("GivenAPr_WhenAskedWhoReviewsIt_ThenAReviewFileOrAnEarlierRecordMeansFromMain", async () => {
-    const fromMain = (repo = REPO) =>
-      reviews.reviewedFromMain({ projectId: P.id, repo, pr: { number: 7 } });
+    const fromMain = () =>
+      reviews.reviewedFromMain({ projectId: P.id, repo: REPO, pr: { number: 7 } });
     expect(await fromMain()).toBe(true);
-    expect(await fromMain("acme/managed")).toBe(false);
+    // AI-1521: a repo that can't start one keeps its own workflows' reviews.
+    host.files.delete(WORKFLOW);
+    expect(await fromMain()).toBe(false);
+    host.files.set(WORKFLOW, "name: Review from main\n");
     setPr(7, {}, ["a.ts"]);
     expect(await fromMain()).toBe(false);
     setPr(7, {}, ["a.ts"], false);

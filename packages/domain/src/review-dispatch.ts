@@ -23,7 +23,14 @@ import {
   reviewRunning,
 } from "./review-dispatch-checks";
 import { ReviewOverrides } from "./review-overrides";
-import { markPull, needsReviewFromMain, pullFromMain, samePull } from "./review-pull-marks";
+import {
+  changesReviewFile,
+  markPull,
+  needsReviewFromMain,
+  pullFromMain,
+  samePull,
+  startsReviews,
+} from "./review-pull-marks";
 import {
   ReviewChecks,
   acceptedOn,
@@ -99,14 +106,14 @@ export interface ReviewDispatchDeps {
     CodeHost,
     | "getPullRequest"
     | "listChangedFiles"
+    | "getRepo"
+    | "readFile"
     | "dispatchWorkflow"
     | "postCheck"
     | "putAppComment"
     | "cancelWorkflowRun"
     | "removeReviewLabels"
   >;
-  /** The one repo whose PRs are reviewed from the default branch; absent: any (tests). */
-  repo?: string | undefined;
   /** AI-1518: writes a completed review's findings where the ordinary reviews' go. */
   recordFindings?: ((review: MainReviewFindings) => Promise<unknown>) | undefined;
   now?: (() => Date) | undefined;
@@ -183,12 +190,14 @@ export class ReviewDispatches {
     const refusal = reviewRefusal(pr);
     // A fork's workflows can't write here.
     if (refusal && pr.fromFork) return `skipped: ${refusal}`;
-    const fromMain = await needsReviewFromMain(this.deps.codeHost, repo, number);
+    const changed = await changesReviewFile(this.deps.codeHost, repo, number);
+    const starts = changed && (await startsReviews(this.deps.codeHost, repo));
     // Before any refusal or cap: the PR's own workflow ran on a draft, or on a PR closed since, too (ADR-0762).
-    if (fromMain) await this.mark(project.id, repo, number);
+    if (starts) await this.mark(project.id, repo, number);
     if (refusal) return `skipped: ${refusal}`;
     // Two reviews of each push cost twice the quota, so every other PR only gets its own.
-    if (!fromMain) return "skipped: the PR's own review workflows review it";
+    if (!changed) return "skipped: the PR's own review workflows review it";
+    if (!starts) return "skipped: the repo is private, or its main has no review workflow";
     return this.start(project.id, repo, pr);
   }
 
@@ -246,7 +255,8 @@ export class ReviewDispatches {
    * AI-1518 (ADR-0762): whether the PR is reviewed from the default branch, so nothing its own
    * workflows write counts as a review of it: it changes a file the review jobs run, or was seen
    * doing so before. The second holds after the PR drops that change, since a run of its
-   * earlier commit can still write a comment. Reads the record first, then the files.
+   * earlier commit can still write a comment. Reads the record first, then the files, then whether
+   * the repo has these reviews (AI-1521): in one without them nothing is kept, so its own count.
    */
   async reviewedFromMain({
     projectId,
@@ -256,7 +266,6 @@ export class ReviewDispatches {
   }: Omit<ReviewedHead, "pr"> & {
     pr: Pick<PullRequest, "number">;
   }): Promise<boolean> {
-    if (this.deps.repo !== undefined && !sameRepo(this.deps.repo, repo)) return false;
     const state = await this.deps.ledger.get(projectId);
     if (pullFromMain(state, { repo, pullNumber: pr.number })) return true;
     return needsReviewFromMain(this.deps.codeHost, repo, pr.number, files);
@@ -264,7 +273,6 @@ export class ReviewDispatches {
 
   /** The kept reviews of this exact commit, from the record; null: none was started for the PR. */
   async reviewsOn({ projectId, repo, pr }: ReviewedHead): Promise<MainReviews | null> {
-    if (this.deps.repo !== undefined && !sameRepo(this.deps.repo, repo)) return null;
     const state = await this.deps.ledger.get(projectId);
     const commit = { repo, pullNumber: pr.number, headSha: pr.headSha };
     const own = (state?.dispatches ?? []).filter((d) => samePull(d, commit));
@@ -458,12 +466,16 @@ export class ReviewDispatches {
           : `${lost.attempt} runs on this commit ended with no result.`,
       );
     }
-    const pr = await this.deps.codeHost
-      .getPullRequest(lost.repo, lost.pullNumber)
-      .catch((err: unknown) => (logReview("lost review's PR not read", lost, err), null));
+    const [pr, starts] = await Promise.all([
+      this.deps.codeHost.getPullRequest(lost.repo, lost.pullNumber),
+      startsReviews(this.deps.codeHost, lost.repo),
+    ]).catch((err: unknown) => {
+      logReview("lost review's PR not read", lost, err);
+      return [null, false] as const;
+    });
     const age = this.now().getTime() - Date.parse(lost.createdAt);
     if (!pr && age < REVIEW_RETRY_FOR_MS) return false;
-    if (pr && !reviewRefusal(pr) && pr.headSha === lost.headSha) {
+    if (pr && starts && !reviewRefusal(pr) && pr.headSha === lost.headSha) {
       const outcome = await this.start(projectId, lost.repo, pr, lost.reviewers);
       // Over a cap: its check already says which, and when a push starts one. Known: the owner
       // accepted the findings meanwhile, or they moved to tickets (AI-1519).

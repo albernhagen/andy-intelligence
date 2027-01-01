@@ -341,7 +341,7 @@ describe("the review workflows' turn limit (AI-1446)", () => {
   );
 
   it("GivenTheReviewsFromMain_WhenRead_ThenTheCollectStepIsToldTheAgentsOwnLimit", () => {
-    const text = readFileSync(join(ROOT, ".github/workflows/review-dispatch.yml"), "utf8");
+    const text = readFileSync(join(ROOT, ".github/workflows/review-dispatch-run.yml"), "utf8");
     expect(/--max-turns (\d+)/.exec(text)?.[1]).toBe("100");
     expect(/MAX_TURNS: "(\d+)"/.exec(text)?.[1]).toBe("100");
   });

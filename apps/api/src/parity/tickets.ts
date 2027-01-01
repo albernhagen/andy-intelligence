@@ -13,12 +13,6 @@ export const TICKET_PARITY: readonly ParityEntry[] = [
     tools: ["board"],
   },
   {
-    action:
-      "Board → Ideas: read the latest ideas review, or review every idea now (AI-1292): Up next, keep or drop per idea",
-    routes: [`GET ${P}/ideas/review`, `POST ${P}/ideas/review`],
-    tools: ["review_ideas"],
-  },
-  {
     action: "New: draft a ticket from a description, before creating it (AI-916, AI-1005)",
     routes: [`POST ${P}/new/sort`],
     tools: ["sort_new_work"],

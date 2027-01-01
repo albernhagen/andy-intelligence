@@ -533,6 +533,39 @@ describe("inbox v2", () => {
     expect(JSON.stringify(moved)).toContain("Moved to Done from the Needs-you box");
   });
 
+  // AI-1543: a row the removed Tolerance guard left in Backlog still has a button that closes it.
+  it("GivenALeftoverToleranceRow_WhenMoveToDoneIsPressed_ThenItClosesAndTheToleranceStays", async () => {
+    const h = renderApp("/all/board");
+    await h.tracker.createProject({ name: "Andy Intelligence", key: "AI" });
+    await h.tracker.updateProject("ai", { autoBuildMaxSize: "S" });
+    const t = await h.tracker.createTicket(
+      "ai",
+      {
+        title: "Tolerance lowered: an outcome number crossed its line",
+        type: "chore",
+        needsAttention: true,
+        needsYouReason: {
+          kind: "system",
+          cause: "tolerance_lowered",
+          note: "Needs you: reverts of agent PRs were 2.",
+          at: "2026-12-21T09:00:00.000Z",
+        },
+      },
+      "system",
+    );
+    await open(h, "/p/ai/t/AI-1");
+    const why = await screen.findByRole("region", { name: "Why it needs you" });
+    expect(within(why).queryByRole("button", { name: /restore/i })).toBeNull();
+    await h.user.click(within(why).getByRole("button", { name: "Move to Done" }));
+    await waitFor(async () =>
+      expect(await h.tracker.getTicket("ai", t.id)).toMatchObject({
+        stage: "done",
+        needsAttention: false,
+      }),
+    );
+    expect((await h.tracker.getProject("ai"))!.autoBuildMaxSize).toBe("S");
+  });
+
   // AI-683: rows sit under their kind of ask, every project's together; each row names its key.
   it("GivenAllProjects_WhenTheInboxOpens_ThenEveryProjectsQuestionsSitUnderAnswerAndApprove", async () => {
     const h = await twoTickets("/all/inbox", async (h) => {

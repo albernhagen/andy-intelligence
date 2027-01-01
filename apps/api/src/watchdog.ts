@@ -12,7 +12,6 @@ import type {
   ImproveService,
   OpenPrPass,
   RepairPass,
-  ToleranceGuard,
 } from "@andy/domain";
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
 import { z } from "@hono/zod-openapi";
@@ -24,7 +23,6 @@ import { FixedWindowLimiter } from "./mcp/rate-limit";
 import type { RouteModule } from "./services";
 import { openPrPass } from "./open-pr-pass";
 import { repairPass } from "./repair-pass";
-import { toleranceGuard } from "./tolerance-guard";
 import { weeklyEvalOf } from "./weekly-eval";
 import { registerFollowUps, type FollowUpDeps } from "./watchdog-follow-ups";
 
@@ -137,19 +135,12 @@ export interface RunWatchdogDeps extends FollowUpDeps {
    * reserve or another run starts within the hour once it may. Never throws.
    */
   weeklyEval?: (() => Promise<unknown>) | null;
-  /** AI-1292: queues Autopilot's due ideas reviews, asked by the hourly repair pass. */
-  ideaReviews?: (() => Promise<unknown>) | null;
   /** AI-966: a project's settings apply after GitHub's limit resets; its route is absent when unset. */
   settingsRetry?: Pick<BaselineSettingsService, "retry">;
   /** AI-1059: a project's one automatic update retry; its route is absent when unset. */
   updateRetry?: Pick<BaselineDriftService, "retryUpdate">;
   /** AI-1141: the source's ruleset check after a merge; throws to be delivered again. */
   sourceRuleset?: ((pr: { number: number; mergeSha: string }) => Promise<unknown>) | null;
-  /**
-   * AI-1069: the weekly outcome guard, run on the weekly review pass's chain (never throws);
-   * absent: none.
-   */
-  toleranceGuard?: Pick<ToleranceGuard, "pass"> | null;
   now?: () => Date;
 }
 
@@ -221,7 +212,7 @@ function registerSourceRuleset(
  */
 function registerRepairs(
   app: Hono<AuthEnv>,
-  deps: Pick<RunWatchdogDeps, "repairs" | "weeklyEval" | "ideaReviews">,
+  deps: Pick<RunWatchdogDeps, "repairs" | "weeklyEval">,
   verified: (authorization: string | undefined, subject: string) => Promise<boolean>,
   limiter: FixedWindowLimiter,
 ): void {
@@ -237,8 +228,6 @@ function registerRepairs(
     const projects = await repairs.pass();
     // The pass answers even if the weekly ask fails; the next pass asks again.
     await deps.weeklyEval?.().catch(() => undefined);
-    // AI-1292: and queues the due ideas reviews (quick: each runs as its own queued check).
-    await deps.ideaReviews?.().catch(() => undefined);
     log("INFO", "repair pass delivered", { next, projects });
     return c.json({ next, projects }, 200);
   });
@@ -367,15 +356,12 @@ export function registerRunWatchdog(app: Hono<AuthEnv>, deps: RunWatchdogDeps): 
       const results = await weekly.pass();
       // AI-1117: then each project's weekly Improve task (one a week; never throws).
       const improve = deps.improve ? await deps.improve.pass() : [];
-      // AI-1069: and each project's weekly outcome check (one drop a week at most; never throws).
-      const tolerance = deps.toleranceGuard ? await deps.toleranceGuard.pass() : [];
       log("INFO", "weekly review pass delivered", {
         next,
         started: results.filter((r) => r.outcome === "started").length,
         improveStarted: improve.filter((r) => r.outcome === "started").length,
-        toleranceLowered: tolerance.filter((r) => r.outcome === "lowered").length,
       });
-      return c.json({ next, results, improve, tolerance }, 200);
+      return c.json({ next, results, improve }, 200);
     });
   }
 
@@ -572,8 +558,6 @@ export const publicRoutes: RouteModule = (app, s) => {
     ...(openPrs ? { openPrs } : {}),
     repairs,
     weeklyEval: weeklyEvalOf(s.taskEvals),
-    ideaReviews: () => s.ideaReviews.autoPass(),
-    ideaReview: (projectId) => s.ideaReviews.autoReview(projectId),
     runs: s.runs,
     projects: s.projects,
     tickets: s.service,
@@ -581,7 +565,6 @@ export const publicRoutes: RouteModule = (app, s) => {
     ...(s.releaseRequests ? { release: s.releaseRequests } : {}),
     ...(s.weeklyReviews ? { weeklyReviews: s.weeklyReviews } : {}),
     improve: s.improve,
-    toleranceGuard: toleranceGuard(s),
     ...(s.autopilotDrafts ? { autopilotDrafts: s.autopilotDrafts } : {}),
     ...(s.breakdowns ? { breakdowns: s.breakdowns } : {}),
     ...(s.planChanges ? { planChanges: s.planChanges } : {}),

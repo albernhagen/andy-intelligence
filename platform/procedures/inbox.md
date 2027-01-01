@@ -30,9 +30,9 @@ Procedure for a harness connected to the `andy-intelligence` MCP server (ADR-003
    | "skip"                                 | Go to the next item, leaving this one open                                                                  |
    | "stop"                                 | Go to step 6                                                                                                |
 
-5. For a card with no questions: say it's flagged and give the link `https://ai.andybernhagen.com/p/<project>/t/<KEY>` to open.
+5. For a card with `handChecks`: list its `steps`, each `KEY: step`; `move_ticket` to Done each one Andy says is done. For any other card with no questions: say it's flagged and give the link `https://ai.andybernhagen.com/p/<project>/t/<KEY>` to open.
 6. After each card, call `status` for the ticket and report where it ended, using its `statusLine.text` and stage (for example "Ready", "still waiting", "Building"). At the end, give one line per ticket touched.
 
 ## Tools
 
-`list_needs_me`, `answer_question`, `status`. Edits Andy asks for along the way: `edit_ticket`, `comment_ticket`, `set_ticket_parent`, `reorder_ticket`.
+`list_needs_me`, `answer_question`, `move_ticket`, `status`. Edits Andy asks for along the way: `edit_ticket`, `comment_ticket`, `set_ticket_parent`, `reorder_ticket`.

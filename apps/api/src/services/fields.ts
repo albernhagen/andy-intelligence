@@ -100,7 +100,6 @@ function planAndReviewFields(c: MergeReadContext) {
     itemChat: c.itemChat,
     firstFill: c.firstFill,
     newWork: c.newWork,
-    ideaReviews: c.ideaReviews,
     refineChat: c.refineChat,
     breakdowns: c.breakdowns,
     epicDrafts: c.epicDrafts,
