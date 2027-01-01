@@ -1,6 +1,7 @@
 import {
   WorkTrackerError,
   type CodeHost,
+  type MainRerun,
   type MergeQueueState,
   type MergeQueueStore,
   type WorkTracker,
@@ -48,6 +49,9 @@ function log(severity: "INFO" | "WARNING" | "ERROR", message: string, fields: ob
 
 const errorText = (err: unknown) =>
   (err instanceof Error ? err.message : String(err)).slice(0, 2000);
+
+/** A check's name as the round's record keeps it. */
+const storedName = (check: string) => check.slice(0, 256);
 
 /** The ticket title for a check that passed only on its re-run: one open ticket per check. */
 export const flakyTitle = (check: string) => `Make the ${check} check deterministic`;
@@ -118,7 +122,7 @@ export class MainCheckReruns implements MainRerunner {
       (t) => !t.archived && !CLOSED.has(t.stage),
     );
     const commit = `https://github.com/${repo}/commit/${sha}`;
-    const seen = `\`${checks.join("`, `")}\` failed on the default branch at [${sha.slice(0, 12)}](${commit}) and passed when the merge queue re-ran it once.`;
+    const seen = `\`${checks.join("`, `")}\` failed on the default branch at [${sha.slice(0, 12)}](${commit}) and passed when it was re-run once.`;
     for (const check of checks.slice(0, MAX_RERUNS_PER_ROUND)) {
       const title = flakyTitle(check);
       const found = open.find((t) => t.title === title);
@@ -149,12 +153,21 @@ export class MainCheckReruns implements MainRerunner {
 export const MAX_FIX_TRIES = 3;
 export const FIX_RETRY_MS = 2 * 60_000;
 
+/**
+ * AI-1566: how long a running round waits for a re-run GitHub keeps refusing (it does while the
+ * check's workflow still runs) before the check counts as red.
+ */
+export const REFUSED_RERUN_MS = 30 * 60_000;
+
 /** Compare-and-set retries per round write; a conflict past them throws (the next event retries). */
 const MAX_WRITE_RETRIES = 5;
 
 /**
  * The merge queue's re-run rounds (AI-595, ADR-0220), kept on its record as `mainRerun`: one
- * round per red tip commit, and nothing merges onto that tip until the round settles.
+ * round per red tip commit, and nothing merges onto that tip until the round settles. AI-1566: a
+ * check finishing on main starts and settles it too (`look`), so a red main no PR is queued for
+ * gets its fix. Calls may run side by side: every write is a compare-and-set, GitHub refuses a
+ * second re-run while the first goes, and filing the fix is claimed, so one commit gets one ticket.
  */
 export class RerunRounds {
   constructor(
@@ -187,27 +200,64 @@ export class RerunRounds {
       // The judge may have read the replaced runs: only a fresh read settles the round.
       const state = await this.reruns.mainState(repo, sha, round.ids);
       if (state?.state !== "failed") return round.checks;
-      await this.redAgain(repo, sha, projectId, state.failing);
-      return null;
+      return (await this.redAgain(repo, round, projectId, state.failing)) ? null : round.checks;
     }
+    const started = await this.rerun(repo, sha, checks);
+    return started.length > 0 ? started : null;
+  }
+
+  /**
+   * AI-1566: looks at the default branch's checks on `sha`, a PR queued or not: starts the round of a
+   * red tip, settles a running one, retries a fix that couldn't be filed, and tells the fix ticket
+   * when `sha` is green. A commit that is no longer the tip (`isTip` false) only settles green:
+   * the newer commit's checks say whether main needs a fix. `released`: a round that held queued
+   * PRs just passed, so the queue should move.
+   */
+  async look(
+    repo: string,
+    projectId: string,
+    sha: string,
+    isTip: boolean,
+  ): Promise<{ state: MainChecks["state"] | null; released: boolean }> {
+    const q = await this.store.get(repo);
+    const round = q.mainRerun?.sha === sha ? q.mainRerun : null;
+    const main = await this.reruns.mainState(repo, sha, round?.ids ?? []);
+    const state = main?.state ?? null;
+    if (main?.state === "failed" && isTip) await this.start(repo, main.failing, sha, projectId);
+    if (state !== "passed") return { state, released: false };
+    const go = (await this.settled(repo, projectId, sha)) === "go";
+    if (isTip) await this.recovered(repo, sha);
+    const held = round?.outcome === "running" && q.entries.length > 0;
+    return { state, released: go && held };
+  }
+
+  /**
+   * Re-runs `checks` on `sha` and records those that started: a new round, or more checks of the
+   * one already running there. A round that settled meanwhile is left as it is.
+   */
+  private async rerun(repo: string, sha: string, checks: readonly string[]): Promise<string[]> {
     const started = await this.reruns.rerunFailed(repo, sha, checks);
-    if (started.checks.length === 0) return null;
+    if (started.checks.length === 0) return [];
     const at = this.now().toISOString();
-    const stored = started.checks.map((c) => c.slice(0, 256));
-    const ids = started.ids.slice(0, 100);
-    await this.update(repo, (q) => ({
-      ...q,
-      mainRerun: {
+    await this.update(repo, (q) => {
+      const same = q.mainRerun?.sha === sha ? q.mainRerun : null;
+      if (same && same.outcome !== "running") return null;
+      const round = same ?? {
         sha,
-        checks: stored,
-        ids,
         at,
         outcome: "running",
         fix: null,
         fixTries: 0,
         fixTriedAt: null,
-      },
-    }));
+      };
+      const names = [...(same?.checks ?? []), ...started.checks.map(storedName)];
+      const mainRerun = {
+        ...round,
+        checks: [...new Set(names)].slice(0, MAX_RERUNS_PER_ROUND),
+        ids: [...new Set([...(same?.ids ?? []), ...started.ids])].slice(0, 100),
+      };
+      return { ...q, mainRerun };
+    });
     log("WARNING", "merge queue main re-run", { repo, sha, checks: started.checks });
     return started.checks;
   }
@@ -224,8 +274,8 @@ export class RerunRounds {
     if (state.state === "running") return `main_rerun: ${round.checks.join(", ")}`;
     if (state.state === "failed") {
       // Red again between the judgement and now: the next judgement holds.
-      await this.redAgain(repo, sha, projectId, state.failing);
-      return `main_red: ${state.failing.join(", ")}`;
+      const red = await this.redAgain(repo, round, projectId, state.failing);
+      return `${red ? "main_red" : "main_rerun"}: ${state.failing.join(", ")}`;
     }
     // The ticket first: a round marked passed is never looked at again, so filing must not fail
     // after it. A failed filing waits, and the next event on the tip files it.
@@ -240,16 +290,26 @@ export class RerunRounds {
   }
 
   /**
-   * AI-615 (ADR-0225): the round on `sha` failed again. Settles it, then files its fix.
+   * AI-615 (ADR-0225): main is red while `round` runs. A check that failed on its re-run settles
+   * the round and files its fix: true. AI-1566: when only checks with no re-run yet fail (they
+   * finished later, or GitHub refused them while their workflow ran), those are re-run first and
+   * the round goes on: false.
    */
   private async redAgain(
     repo: string,
-    sha: string,
+    round: MainRerun,
     projectId: string | null,
     failing: readonly string[],
-  ): Promise<void> {
+  ): Promise<boolean> {
+    const { sha } = round;
+    const full = round.checks.length >= MAX_RERUNS_PER_ROUND;
+    if (!full && !failing.some((c) => round.checks.includes(storedName(c)))) {
+      if ((await this.rerun(repo, sha, failing)).length > 0) return false;
+      if (this.now().getTime() - Date.parse(round.at) < REFUSED_RERUN_MS) return false;
+    }
     await this.settle(repo, sha, "failed");
     await this.fileFix(repo, sha, projectId, failing);
+    return true;
   }
 
   /**
@@ -347,5 +407,32 @@ export class RerunRounds {
     throw new Error(
       `the merge queue of ${repo} kept changing: gave up after ${MAX_WRITE_RETRIES} tries`,
     );
+  }
+}
+
+/** The merge queue as `lookAtMain` uses it. */
+export interface MainQueue {
+  rounds: Pick<RerunRounds, "look"> | null;
+  advance(repo: string): Promise<unknown>;
+}
+
+/**
+ * AI-1566: one look at the default branch's checks on `sha` (`tip`: its latest commit), from a
+ * finished check or the hourly open PR pass; the queue moves on when a round that held it passed.
+ * Returns main's state; null when it couldn't be read or nothing re-runs here. Never throws.
+ */
+export async function lookAtMain(
+  queue: MainQueue,
+  projectId: string,
+  at: { repo: string; sha: string; tip: string },
+): Promise<MainChecks["state"] | null> {
+  const repo = at.repo.toLowerCase();
+  try {
+    const looked = await queue.rounds?.look(repo, projectId, at.sha, at.sha === at.tip);
+    if (looked?.released) await queue.advance(repo);
+    return looked?.state ?? null;
+  } catch (err) {
+    log("ERROR", "main's checks not looked at", { repo, sha: at.sha, error: errorText(err) });
+    return null;
   }
 }

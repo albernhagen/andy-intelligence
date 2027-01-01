@@ -9,6 +9,7 @@ import type {
 import { PR_STAGES } from "./board";
 import { type CallBudgetReading, delayHourlyPass } from "./call-budget";
 import { AGENT_BRANCH } from "./check-delivery";
+import { type MainQueue, lookAtMain } from "./main-reruns";
 import { readMainChecks } from "./merge-facts";
 import { repoOfPullRequestUrl } from "./pull-request-sweep";
 import type { StallLadder } from "./stall-ladder";
@@ -35,7 +36,8 @@ import { isOwnerTicket } from "./pr-owner-tickets";
  *   steps (`stall-ladder.ts`), each at most once per stall, before anything is raised to Andy.
  *
  * Starts nothing while the GitHub limit guard is on (AI-917) or the default branch's required
- * checks failed (ADR-0154: the red-main fix task owns that). A paused project or one with builds
+ * checks failed (ADR-0154: the red-main fix task owns that; AI-1566: the pass starts or settles the
+ * re-run that leads to it, `lookAtMain`). A paused project or one with builds
  * off is skipped. Caps (ADR-0191): `OPEN_PR_PASS_MAX_PRS` GitHub PR reads and
  * `OPEN_PR_PASS_MAX_LINKS` link reads per project per pass, least recently updated tickets
  * first, so a PR nobody touched comes up before busy ones. Each PR's outcome is logged (one
@@ -154,7 +156,15 @@ export interface OpenPrProjectResult {
 
 export interface OpenPrPassDeps {
   tracker: Pick<WorkTracker, "getProject" | "listTickets" | "getLatestPullRequest">;
-  host: Pick<CodeHost, "getPullRequest" | "branchSha" | "listRequiredChecks" | "listHeadChecks">;
+  host: Pick<
+    CodeHost,
+    "getRepo" | "getPullRequest" | "branchSha" | "listRequiredChecks" | "listHeadChecks"
+  >;
+  /**
+   * AI-1566: the merge queue, whose re-run round the pass starts or settles on main's tip, in case
+   * GitHub's event about main's checks was missed; null or absent: no round.
+   */
+  queue?: MainQueue | null;
   /** The gate's judgement of an agent PR, offering it to the merge queue when clean. */
   gate: {
     recheck(repo: string, number: number, project: Project): Promise<{ result: string }>;
@@ -278,10 +288,10 @@ export class OpenPrPass {
     if (why || !repo) return skip(why ?? "no_repo");
 
     const open = await this.openPrs(project, repo);
-    const first = open[0];
-    if (!first) return result;
-    // ADR-0154: a red default branch holds every merge, and its own fix task comes first.
-    if (await this.mainRed(repo, first.pr)) return skip("main_red");
+    // ADR-0154: a red default branch holds every merge, and its own fix task comes first. AI-1566:
+    // looked at with no PR open too, so a missed event delays that fix by one pass at most.
+    if (await this.mainRed(project, repo)) return skip("main_red");
+    if (open.length === 0) return result;
 
     // Rotated by the hour: a pass that is always cut short still reaches every PR in turn.
     for (const { ticket, pr, kind } of rotated(open, this.offset())) {
@@ -476,18 +486,26 @@ export class OpenPrPass {
     return out;
   }
 
-  /** True when the default branch's required checks failed on its tip; unknown is not red. */
-  private async mainRed(repo: string, pr: PullRequest): Promise<boolean> {
+  /**
+   * True when the default branch's required checks failed on its tip; unknown is not red. AI-1566:
+   * starts or settles the re-run round there, as a finished check's event does.
+   */
+  private async mainRed(project: Project, repo: string): Promise<boolean> {
+    let branch = "";
     let tip: string | null = null;
     try {
-      tip = await this.deps.host.branchSha(repo, pr.baseRef);
+      branch = (await this.deps.host.getRepo(repo))?.defaultBranch ?? "";
+      tip = branch ? await this.deps.host.branchSha(repo, branch) : null;
     } catch (err) {
       log("WARNING", "open PR pass couldn't read the default branch", {
         repo,
         error: errorText(err),
       });
     }
-    const checks = await readMainChecks(this.deps.host, repo, pr.baseRef, tip, "open-pr-pass");
+    const checks = await readMainChecks(this.deps.host, repo, branch, tip, "open-pr-pass");
+    if (tip && this.deps.queue) {
+      await lookAtMain(this.deps.queue, project.id, { repo, sha: tip, tip });
+    }
     return checks?.state === "failed";
   }
 }

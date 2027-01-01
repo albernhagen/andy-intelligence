@@ -31,6 +31,8 @@ export function stallCheck(s: Services): StallCheck | null {
     // AI-1497: a stalled build waits for the 90% stop on new builds, as the dispatcher does.
     buildsHeld: async (id) =>
       quotaBrakeReached(s.deps.quota ?? null, await s.runs.routingOf(id), s.now()),
+    // AI-1566: a PR that fails only what main fails too is main's fix to move, not Andy's.
+    waitsOnMain: async (...args) => (await s.mainRed?.waitsOnMain(...args)) ?? false,
     now: s.now,
   });
   return new StallCheck({

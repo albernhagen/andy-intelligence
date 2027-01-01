@@ -58,6 +58,9 @@ export function webhookDeps(
     ...evalRunsOnPrs(s.taskEvals, s.changeRecords),
     ...reviewsOnPrs(s.reviewDispatches, s.deps.tracker),
     onCheckCompleted: (...args) => s.fixer.checkCompleted(...args),
+    // AI-1566: main's checks finished green: the PRs that waited for it take it in.
+    onMainChecked: (projectId) =>
+      bounded("fixes waiting for main", s.fixer.mainChecked(projectId), projectId),
     onFixSweep: (project) => s.fixer.maybeSweep(project),
     releaseNotes: s.deps.releaseNotes,
     rollOutSettings: (sha, tag) =>

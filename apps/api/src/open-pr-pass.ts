@@ -37,6 +37,7 @@ export function openPrPass(s: Services): OpenPrPass | null {
     offerSessionPr: (project, repo, n) => merges.autoOffer(project, repo, n),
     fixer: s.fixer,
     syncer: s.syncer,
+    queue: s.mergeQueue, // AI-1566: main's re-run round
     ladder: s.deps.stalls
       ? new StallLadder({
           stalls: s.deps.stalls,
@@ -49,6 +50,7 @@ export function openPrPass(s: Services): OpenPrPass | null {
           // AI-1502: no PR is closed for a rebuild the 90% stop on new builds would hold.
           buildsHeld: async (id) =>
             quotaBrakeReached(s.deps.quota ?? null, await s.runs.routingOf(id), s.now()),
+          waitsOnMain: async (...args) => (await s.mainRed?.waitsOnMain(...args)) ?? false,
           now: s.now,
         })
       : null,

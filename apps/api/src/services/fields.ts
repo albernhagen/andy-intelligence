@@ -18,6 +18,7 @@ export function serviceFields(c: MergeReadContext, services: () => Services): Se
     deployFixes: c.deployFixes,
     unownedPrs: c.unownedPrs,
     mergeQueue: c.mergeQueue,
+    mainRed: c.mainRed,
     fileLeases: c.fileLeases,
     freshBuilds: c.freshBuilds,
     dispatchNext: c.dispatchNext,

@@ -6,6 +6,7 @@ import {
   DeployFixes,
   MainCheckReruns,
   MainFixes,
+  MainRedHold,
   MergeHoldReader,
   MergeQueueWithUpdateFixes,
   PlatformUpdateBugs,
@@ -50,6 +51,11 @@ export function mergeServices(c: RunsContext) {
         new MainFixes(host, deps.tracker, tickets, runs, now),
       )
     : null;
+  // AI-1566: a PR that fails only what main fails too waits for main's fix, not one of its own.
+  const mainRed = host
+    ? new MainRedHold({ host, rounds: mergeQueues, tracker: deps.tracker, runs: deps.runs, now })
+    : null;
+  fixer.mainRed = mainRed;
   // AI-726 (ADR-0251): a failed deploy on main files its fix like a red main (shared cap).
   const deployFixes = host
     ? new DeployFixes(host, deps.tracker, tickets, runs, mergeQueues, now)
@@ -92,7 +98,7 @@ export function mergeServices(c: RunsContext) {
   unownedPrs?.offerWith((project, repo, n) => merges.offer(project, repo, n));
   // AI-382: repos held while their default branch is red, for MCP `status`.
   const mergeHolds = new MergeHoldReader(mergeQueues);
-  return { mergeQueues, mergeQueue, deployFixes, unownedPrs, merges, mergeHolds };
+  return { mergeQueues, mergeQueue, mainRed, deployFixes, unownedPrs, merges, mergeHolds };
 }
 
 export type MergeContext = RunsContext & ReturnType<typeof mergeServices>;

@@ -50,6 +50,11 @@ export const FixWaitReason = z.enum([
   "required_check_missing",
   /** AI-1391: the last fix's push hit GitHub's API limit; its retry waits for the reset. */
   "github_limit",
+  /**
+   * AI-1566: the default branch fails the same required checks for the same reason, so its own fix
+   * comes first; once it is green it is merged into the PR, whose checks then run again.
+   */
+  "main_red",
 ]);
 export type FixWaitReason = z.infer<typeof FixWaitReason>;
 

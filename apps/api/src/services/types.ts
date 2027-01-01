@@ -8,6 +8,7 @@ import type {
   DeployFixes,
   UnownedPullRequests,
   PlatformFixes,
+  MainRedHold,
   MergeQueue,
   ConfigProposals,
   AutopilotDrafts,
@@ -71,6 +72,8 @@ export interface Services extends Required<ToolServices> {
   unownedPrs: UnownedPullRequests | null;
   /** The merge queue per repo (AI-110), shared by the gate and `merge_pr`; null without GitHub. */
   mergeQueue: MergeQueue | null;
+  /** AI-1566: holds fix tasks for checks main fails too; null without GitHub. */
+  mainRed: MainRedHold | null;
   /** File leases (AI-847, ADR-0307): released when a ticket's PR merges or closes. */
   fileLeases: FileLeases;
   /** AI-866: close a PR and build fresh; AI-1065: the repair ladder's third step. */

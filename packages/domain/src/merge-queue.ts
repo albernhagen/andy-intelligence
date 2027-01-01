@@ -46,7 +46,8 @@ import { reorderQueue as reorder, waitsOnBlocker, type QueueTicketFacts } from "
  * - **Re-run once** (AI-595, ADR-0220): before holding, the queue re-runs main's failed required
  *   checks once per tip commit (`mainRerun`). While the re-run has no verdict nothing merges onto
  *   that tip. Red again: the hold above. Green: the queue moves on and a ticket asks for the
- *   check to be made deterministic; the re-run never counts as a fix.
+ *   check to be made deterministic; the re-run never counts as a fix. AI-1566: with an empty queue
+ *   a check finishing on main starts and settles the same round (`lookAtMain`).
  *
  * The queue moves on events (webhooks, `merge_pr` calls): no polling job. The hold cap is checked
  * on the next event in its repo.
@@ -240,7 +241,8 @@ const parked = (e: MergeQueueEntry) =>
 
 export class MergeQueue {
   private readonly judges = new Map<MergeQueueKind, QueueJudge>();
-  private readonly rounds: RerunRounds | null;
+  /** Main's re-run rounds: `lookAtMain` starts and settles them with no PR queued too (AI-1566). */
+  readonly rounds: RerunRounds | null;
 
   constructor(
     private readonly store: MergeQueueStore,

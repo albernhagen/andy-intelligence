@@ -49,9 +49,12 @@ function isTestFile(path: string): boolean {
 /**
  * The test files `texts` (reasons, check output) name, capped. Those after a passed or skipped mark
  * are left out, up to a failed mark or the line's end: a task's reason has the lines joined, and
- * Vitest prints the project between the mark and the file.
+ * Vitest prints the project between the mark and the file. `max`: files kept at most.
  */
-export function testFilesIn(texts: readonly (string | null)[]): string[] {
+export function testFilesIn(
+  texts: readonly (string | null)[],
+  max: number = SYNC_LIMITS.failedFiles,
+): string[] {
   const found = new Set<string>();
   for (const line of texts.flatMap((text) => (text ?? "").replace(ANSI, "").split("\n"))) {
     let passed = false;
@@ -62,7 +65,7 @@ export function testFilesIn(texts: readonly (string | null)[]): string[] {
       if (!passed && path.length <= SYNC_LIMITS.path && isTestFile(path)) found.add(path);
     }
   }
-  return [...found].slice(0, SYNC_LIMITS.failedFiles);
+  return [...found].slice(0, max);
 }
 
 /** Whether `named` is the repo's `path`: check output also prints package paths and full ones. */

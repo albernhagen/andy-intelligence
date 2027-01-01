@@ -1,6 +1,6 @@
 ---
 title: A red main starts its own fix task
-status: proposed
+status: proposed; amended by 0793 (with no PR queued too)
 date: 2026-12-07
 amends: 0220 (a failed re-run starts a fix)
 ---

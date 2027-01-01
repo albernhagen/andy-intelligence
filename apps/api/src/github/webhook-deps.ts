@@ -64,6 +64,11 @@ export interface WebhookDeps extends EvalRunDeps, LeaseDeps, ReviewStartDeps {
     check: Parameters<CiFixRuns["checkCompleted"]>[1],
     checksRunning: ChecksRunning | null,
   ) => Promise<void>;
+  /**
+   * AI-1566: the default branch's checks finished and none failed: PRs whose fix waited for main
+   * (`CiFixRuns.mainChecked`) are looked at. Must not throw. Off when unset.
+   */
+  onMainChecked?: (projectId: string) => Promise<unknown>;
   /** AI-974: the hourly fix sweep (`CiFixRuns.maybeSweep`) for missed check deliveries. */
   onFixSweep?: ((project: Project) => Promise<unknown>) | null;
   /** Release notes (AI-159): a PR merged into the default branch stores one. Off when unset. */

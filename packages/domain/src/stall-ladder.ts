@@ -19,6 +19,7 @@ import type { CiFixRuns } from "./ci-fix-runs";
 import { failedRequiredChecks } from "./failed-required-checks";
 import type { FileLeases } from "./file-leases";
 import type { FreshBuilds } from "./fresh-builds";
+import type { MainRedHold } from "./main-red-hold";
 import { AUTOPILOT_ACTOR } from "./permissions";
 
 /**
@@ -106,6 +107,8 @@ export interface StallLadderDeps {
   leases: Pick<FileLeases, "release">;
   /** AI-1502: whether quota holds new builds; a red PR then stays open until one can start. */
   buildsHeld?: (projectId: string) => Promise<boolean>;
+  /** AI-1566: the PR fails only what main fails too (`MainRedHold`): main's fix moves it. */
+  waitsOnMain?: MainRedHold["waitsOnMain"];
   now: () => Date;
 }
 
@@ -253,7 +256,8 @@ export class StallLadder {
 
   /**
    * The stall's ticket and its PR's failed checks, or null when the ladder leaves it this hour:
-   * the ticket is gone, closed or in Needs-you, or its checks still run (their result may move it).
+   * the ticket is gone, closed or in Needs-you, its checks still run (their result may move it), or
+   * it waits for main's own fix (AI-1566).
    */
   private async target(
     project: Project,
@@ -271,7 +275,11 @@ export class StallLadder {
     const refusal = builds.find((b) => b.links.pullRequest === pr.url)?.prFix?.scanRefusal;
     const head = { headSha: pr.headSha, refusal };
     const looked = failedRequiredChecks(required, checks, this.deps.now(), head);
-    return looked.settled ? { project, repo, stall, ticket, pr, failed: looked.failed } : null;
+    if (!looked.settled) return null;
+    if (looked.failed.length > 0 && (await this.deps.waitsOnMain?.(project, ticket, pr.number))) {
+      return null;
+    }
+    return { project, repo, stall, ticket, pr, failed: looked.failed };
   }
 
   /**
