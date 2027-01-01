@@ -8,6 +8,7 @@ import {
   type PullRequestEvent,
   type PullReviews,
   type ReportedFindings,
+  type ReviewCheckReason,
   type ReviewDispatch,
   type ReviewDispatchLedger,
   type ReviewDispatchReport,
@@ -16,6 +17,7 @@ import {
   type ReviewDispatchView,
   type ReviewerRole,
 } from "@andy/contracts";
+import { capReached, pullKey } from "./review-caps";
 import {
   REVIEWERS,
   reviewFinished,
@@ -31,6 +33,8 @@ import {
   samePull,
   startsReviews,
 } from "./review-pull-marks";
+import { AFTER_EDIT, KNOWN, OpenPullReviews } from "./review-open-pulls";
+import { RequiredReviews, isDependabots } from "./review-required";
 import {
   ReviewChecks,
   acceptedOn,
@@ -53,19 +57,13 @@ import { prEvalRefusal } from "./task-eval-runs";
  * read from a comment: the App's comment with it (AI-1518) is a copy for people.
  */
 
-/** Starts per PR per hour, retries included (ADR-0191: automatic spend). */
-export const REVIEW_STARTS_PER_PULL_HOUR = 6;
-/** Starts per project per UTC day, retries included. */
-export const REVIEW_STARTS_PER_DAY = 60;
 /** Starts per commit: the first, then again after a lost run or a description edit. */
 export const REVIEW_ATTEMPTS_PER_COMMIT = 3;
 /** No result after this long: the run is lost. Its jobs' own time limits add up to 35 minutes. */
 export const REVIEW_LOST_AFTER_MS = 45 * 60 * 1000;
-const HOUR_MS = 60 * 60 * 1000;
 /** How long the sweep keeps a review whose PR can't be read, before it gives up. */
-const REVIEW_RETRY_FOR_MS = 24 * HOUR_MS;
+const REVIEW_RETRY_FOR_MS = 24 * 60 * 60 * 1000;
 const OVER_A_CAP = "skipped: over a cap";
-const KNOWN = "skipped: this commit's reviews already started, or used all their attempts";
 
 /** One reviewer's findings on a commit, to record beside the ordinary reviews' (AI-1518). */
 export interface MainReviewFindings {
@@ -113,7 +111,15 @@ export interface ReviewDispatchDeps {
     | "putAppComment"
     | "cancelWorkflowRun"
     | "removeReviewLabels"
+    | "listRequiredChecks"
+    | "listHeadChecks"
+    | "listOpenPullRequestSummaries"
+    | "listPullRequestCommits"
   >;
+  /** AI-1520: this control plane's App id, which a repo's branch rules may name; absent: none. */
+  appId?: (() => Promise<string | null>) | undefined;
+  /** AI-1520: the repo with the higher daily cap; absent: none has it. */
+  platformRepo?: string | undefined;
   /** AI-1518: writes a completed review's findings where the ordinary reviews' go. */
   recordFindings?: ((review: MainReviewFindings) => Promise<unknown>) | undefined;
   now?: (() => Date) | undefined;
@@ -135,34 +141,7 @@ type Update = { state: ReviewDispatchState; result: Decision };
 /** The reviewer read the commit and gave an answer. */
 const completed = (verdict: ReviewDispatchVerdict) => verdict === "passed" || verdict === "failed";
 const sameRepo = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
-const pullKey = (d: Pick<ReviewDispatch, "repo" | "pullNumber">) =>
-  `${d.repo.toLowerCase()}#${d.pullNumber}`;
 
-/** Why a PR gets no review from the default branch; null when it may. */
-export function reviewRefusal(pr: PullRequest): string | null {
-  // As the required reviews: Dependabot's PRs are covered by dependency review and CodeQL.
-  if (pr.headRef.startsWith("dependabot/")) return "the PR is Dependabot's";
-  return prEvalRefusal(pr);
-}
-
-/** The cap a new start of this PR's reviews would pass, or null. */
-function capReached(all: ReviewDispatch[], pull: string, now: Date): string | null {
-  const at = now.getTime();
-  const hour = all.filter(
-    (d) => pullKey(d) === pull && at - Date.parse(d.createdAt) < HOUR_MS,
-  ).length;
-  if (hour >= REVIEW_STARTS_PER_PULL_HOUR) {
-    return `This PR had ${hour} reviews started in the last hour, the most allowed. A push after that starts one again.`;
-  }
-  const today = now.toISOString().slice(0, 10);
-  const day = all.filter((d) => d.createdAt.startsWith(today)).length;
-  return day >= REVIEW_STARTS_PER_DAY
-    ? `This project had ${day} reviews started today, the most allowed. A push after midnight UTC starts one again.`
-    : null;
-}
-
-/** The review a description edit starts again: its findings can be about the description. */
-const AFTER_EDIT: ReviewerRole[] = ["adversarial"];
 /** The reviewers a record's run runs. */
 const reviewersOf = (d: ReviewDispatch): readonly ReviewerRole[] => d.reviewers ?? REVIEWERS;
 
@@ -171,11 +150,38 @@ export class ReviewDispatches {
   private readonly checks: ReviewChecks;
   /** AI-1519: the owner's accepted labels, and findings moved to tickets. */
   readonly overrides: ReviewOverrides;
+  private readonly required: RequiredReviews;
+  private readonly openPulls: OpenPullReviews;
 
   constructor(private readonly deps: ReviewDispatchDeps) {
     this.now = deps.now ?? (() => new Date());
-    this.checks = new ReviewChecks(deps.ledger, deps.codeHost);
-    this.overrides = new ReviewOverrides(deps, this.checks, this.now);
+    this.required = new RequiredReviews(deps.codeHost, deps.appId ?? (() => Promise.resolve(null)));
+    const fromApp = (repo: string) => this.required.fromApp(repo);
+    this.checks = new ReviewChecks(deps.ledger, deps.codeHost, fromApp);
+    this.overrides = new ReviewOverrides(deps, this.checks, this.now, {
+      fromApp,
+      again: (id, repo, number) => this.pullRequestUpdated({ id }, repo, number),
+    });
+    this.openPulls = new OpenPullReviews(deps, this.checks, this.required, {
+      update: (id, repo, number) => this.pullRequestUpdated({ id }, repo, number),
+      start: (...args) => this.start(...args),
+      mark: (...args) => this.mark(...args),
+      refusal: (...args) => this.refusal(...args),
+      capOn: (...args) => this.capOn(...args),
+    });
+  }
+
+  /** AI-1520: one sweep of a repo's open PRs; returns how many it acted on. */
+  catchUp(projectId: string, repo: string): Promise<number> {
+    return this.openPulls.catchUp(projectId, repo);
+  }
+
+  /** Why a PR gets no review from the default branch; null when it may. */
+  private async refusal(repo: string, pr: PullRequest): Promise<string | null> {
+    const why = prEvalRefusal(pr);
+    if (why) return why;
+    // As the required reviews: Dependabot's PRs are covered by dependency review and CodeQL.
+    return (await isDependabots(this.deps.codeHost, repo, pr)) ? "the PR is Dependabot's" : null;
   }
 
   /** A PR was opened, reopened, turned ready or pushed. Resolves to one line for the log. */
@@ -187,7 +193,8 @@ export class ReviewDispatches {
     // Read now: deliveries can arrive out of order, and only the PR's current commit is reviewed.
     const pr = await this.deps.codeHost.getPullRequest(repo, number);
     if (!pr) return "skipped: the PR couldn't be read";
-    const refusal = reviewRefusal(pr);
+    if (await this.required.fromApp(repo)) return this.openPulls.update(project.id, repo, pr);
+    const refusal = await this.refusal(repo, pr);
     // A fork's workflows can't write here.
     if (refusal && pr.fromFork) return `skipped: ${refusal}`;
     const changed = await changesReviewFile(this.deps.codeHost, repo, number);
@@ -199,6 +206,11 @@ export class ReviewDispatches {
     if (!changed) return "skipped: the PR's own review workflows review it";
     if (!starts) return "skipped: the repo is private, or its main has no review workflow";
     return this.start(project.id, repo, pr);
+  }
+
+  /** The cap that stops a start on this PR now, or null. */
+  private capOn(all: ReviewDispatch[], pull: Pick<ReviewDispatch, "repo" | "pullNumber">) {
+    return capReached(all, pull, this.now(), this.deps.platformRepo);
   }
 
   /**
@@ -217,7 +229,7 @@ export class ReviewDispatches {
     if (!state || !mayRepeat(state, commit)) return "skipped: no failed review of this commit";
     const pr = await this.deps.codeHost.getPullRequest(repo, number);
     if (!pr) return "skipped: the PR couldn't be read";
-    const refusal = reviewRefusal(pr);
+    const refusal = await this.refusal(repo, pr);
     if (refusal) return `skipped: ${refusal}`;
     if (pr.headSha !== headSha) return "skipped: the PR has a newer commit";
     return this.start(project.id, repo, pr, AFTER_EDIT);
@@ -257,6 +269,7 @@ export class ReviewDispatches {
    * doing so before. The second holds after the PR drops that change, since a run of its
    * earlier commit can still write a comment. Reads the record first, then the files, then whether
    * the repo has these reviews (AI-1521): in one without them nothing is kept, so its own count.
+   * AI-1520: every PR is, where the branch rules take both review checks from this App.
    */
   async reviewedFromMain({
     projectId,
@@ -268,6 +281,7 @@ export class ReviewDispatches {
   }): Promise<boolean> {
     const state = await this.deps.ledger.get(projectId);
     if (pullFromMain(state, { repo, pullNumber: pr.number })) return true;
+    if (await this.required.fromApp(repo)) return true;
     return needsReviewFromMain(this.deps.codeHost, repo, pr.number, files);
   }
 
@@ -380,7 +394,7 @@ export class ReviewDispatches {
       const noAnswer = done.reviewers !== undefined && !completed(verdict);
       const news = noAnswer
         ? { note: "The review after the description edit gave no result, so this one stands." }
-        : { check: reviewFinished(role, verdict, body) };
+        : { check: (required: boolean) => reviewFinished(role, required, verdict, body) };
       await this.checks.show(projectId, done, role, news);
       if (!noAnswer) await this.comment(done, role, body);
     }
@@ -408,7 +422,8 @@ export class ReviewDispatches {
   /** The App's comment for people, one per reviewer. Not posted: logged, the record counts. */
   private async comment(d: ReviewDispatch, role: ReviewerRole, body: string): Promise<void> {
     try {
-      const { marker, text } = reviewMainComment(role, d.headSha, body);
+      const required = await this.required.fromApp(d.repo);
+      const { marker, text } = reviewMainComment(role, required, d.headSha, body);
       const put = await this.deps.codeHost.putAppComment(d.repo, d.pullNumber, marker, text);
       if (!put) throw new Error("the PR or the App's installation wasn't found");
     } catch (err) {
@@ -466,20 +481,21 @@ export class ReviewDispatches {
           : `${lost.attempt} runs on this commit ended with no result.`,
       );
     }
-    const [pr, starts] = await Promise.all([
+    const [pr, starts, required] = await Promise.all([
       this.deps.codeHost.getPullRequest(lost.repo, lost.pullNumber),
       startsReviews(this.deps.codeHost, lost.repo),
+      this.required.fromApp(lost.repo),
     ]).catch((err: unknown) => {
       logReview("lost review's PR not read", lost, err);
-      return [null, false] as const;
+      return [null, false, false] as const;
     });
     const age = this.now().getTime() - Date.parse(lost.createdAt);
     if (!pr && age < REVIEW_RETRY_FOR_MS) return false;
-    if (pr && starts && !reviewRefusal(pr) && pr.headSha === lost.headSha) {
-      const outcome = await this.start(projectId, lost.repo, pr, lost.reviewers);
-      // Over a cap: its check already says which, and when a push starts one. Known: the owner
+    const outcome = pr && (await this.startAgain(projectId, lost, pr, { starts, required }));
+    if (outcome) {
+      // Over a cap: its check already says which, and `catchUp` starts it later. Known: the owner
       // accepted the findings meanwhile, or they moved to tickets (AI-1519).
-      if (outcome === OVER_A_CAP || outcome === KNOWN) await giveUp();
+      if (outcome.startsWith("skipped")) await giveUp();
       return outcome.startsWith("started");
     }
     return stop(
@@ -487,6 +503,20 @@ export class ReviewDispatches {
         ? "The review run couldn't be started."
         : "The review run ended with no result.",
     );
+  }
+
+  /** Starts a lost review again while the PR is on its commit; null: it gets none now. */
+  private async startAgain(
+    projectId: string,
+    lost: ReviewDispatch,
+    pr: PullRequest,
+    { starts, required }: { starts: boolean; required: boolean },
+  ): Promise<string | null> {
+    if (pr.headSha !== lost.headSha) return null;
+    // AI-1520: a PR that is a draft now, say, gets that reason instead of a failed check.
+    if (required && !lost.reviewers) return this.openPulls.update(projectId, lost.repo, pr);
+    if (!starts || (await this.refusal(lost.repo, pr))) return null;
+    return this.start(projectId, lost.repo, pr, lost.reviewers);
   }
 
   /** `reviewers`: only these, on a commit both already reviewed (AI-1519). */
@@ -513,7 +543,8 @@ export class ReviewDispatches {
     };
     let dropped: ReviewDispatch[] = [];
     const decision = await this.deps.ledger.update<Decision>(projectId, (state) => {
-      const update = decide(state ?? { dispatches: [] }, dispatch, now);
+      const all = state ?? { dispatches: [] };
+      const update = decide(all, dispatch, now, this.capOn(all.dispatches, dispatch));
       const kept = update.state.dispatches.slice(-REVIEW_DISPATCHES_MAX);
       dropped = update.state.dispatches.slice(0, -REVIEW_DISPATCHES_MAX);
       const pulls = new Set(kept.map(pullKey));
@@ -527,7 +558,7 @@ export class ReviewDispatches {
     }
     let outcome: string;
     if (decision.kind === "capped") {
-      await this.stopped(projectId, dispatch, decision.why);
+      await this.stopped(projectId, dispatch, decision.why, "capped");
       outcome = OVER_A_CAP;
     } else {
       outcome = await this.dispatch(projectId, decision.next);
@@ -557,20 +588,20 @@ export class ReviewDispatches {
       for (const role of reviewersOf(dispatch)) {
         const news = dispatch.reviewers
           ? { note: "Reviewing again after a description edit.", detailsUrl: run.url }
-          : { check: reviewRunning(role, run.url) };
+          : { check: (required: boolean) => reviewRunning(role, required, run.url) };
         await this.checks.show(projectId, dispatch, role, news);
       }
       return `started: run ${run.id}`;
     } catch (err) {
       logReview("review run not started", dispatch, err);
       await this.change(projectId, dispatch.id, (d) => ended(d, "not_started", this.now()));
-      await this.stopped(
-        projectId,
-        dispatch,
-        dispatch.attempt < REVIEW_ATTEMPTS_PER_COMMIT
-          ? "The review run couldn't be started. It is tried again within 30 minutes."
-          : "The review run couldn't be started. Push to try again.",
-      );
+      if (dispatch.attempt < REVIEW_ATTEMPTS_PER_COMMIT) {
+        const why = "The review run couldn't be started. It is tried again within 30 minutes.";
+        await this.stopped(projectId, dispatch, why, "retrying");
+      } else {
+        const why = "The review run couldn't be started. Push to try again.";
+        await this.stopped(projectId, dispatch, why);
+      }
       return "failed: the review run couldn't be started";
     }
   }
@@ -610,8 +641,14 @@ export class ReviewDispatches {
   }
 
   /** The run gives no result: says why, on the check of each reviewer it was started for. */
-  private async stopped(projectId: string, d: ReviewDispatch, why: string): Promise<void> {
-    for (const role of reviewersOf(d)) await this.checks.show(projectId, d, role, { note: why });
+  private async stopped(
+    projectId: string,
+    d: ReviewDispatch,
+    why: string,
+    reason?: ReviewCheckReason,
+  ): Promise<void> {
+    const news = { note: why, ...(reason ? { reason } : {}) };
+    for (const role of reviewersOf(d)) await this.checks.show(projectId, d, role, news);
   }
 
   private async cancelRun(d: ReviewDispatch): Promise<void> {
@@ -673,8 +710,14 @@ const retryable = (d: ReviewDispatch, all: ReviewDispatch[]) =>
 
 /**
  * Whether `next` starts, as which attempt on its commit; it ends the PR's older open reviews. Pure.
+ * `why`: the cap that stops it, or null.
  */
-function decide(state: ReviewDispatchState, next: ReviewDispatch, now: Date): Update {
+function decide(
+  state: ReviewDispatchState,
+  next: ReviewDispatch,
+  now: Date,
+  why: string | null,
+): Update {
   const all = state.dispatches;
   // A review stopped for a newer commit doesn't count: the PR may be back on it.
   const before = all.filter((d) => sameCommit(d, next) && d.status !== "superseded");
@@ -687,7 +730,6 @@ function decide(state: ReviewDispatchState, next: ReviewDispatch, now: Date): Up
   const older = (d: ReviewDispatch) => d.status === "open" && samePull(d, next);
   const stopped = all.filter(older);
   const rest = all.map((d) => (older(d) ? ended(d, "superseded", now) : d));
-  const why = capReached(all, pullKey(next), now);
   if (why) {
     const result: Decision = { kind: "capped", why, ended: stopped };
     return { state: { ...state, dispatches: rest }, result };

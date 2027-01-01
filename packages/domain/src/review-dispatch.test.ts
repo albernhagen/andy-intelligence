@@ -10,13 +10,8 @@ import {
   type ReviewDispatch,
   type ReviewDispatchReport,
 } from "@andy/contracts";
-import {
-  REVIEW_LOST_AFTER_MS,
-  REVIEW_STARTS_PER_DAY,
-  REVIEW_STARTS_PER_PULL_HOUR,
-  ReviewDispatches,
-  type MainReviewFindings,
-} from "./review-dispatch";
+import { REVIEW_STARTS_PER_DAY, REVIEW_STARTS_PER_PULL_HOUR } from "./review-caps";
+import { REVIEW_LOST_AFTER_MS, ReviewDispatches, type MainReviewFindings } from "./review-dispatch";
 import { headReviewsOf, securityFromMain } from "./review-source";
 
 const REPO = "acme/app";
@@ -118,7 +113,6 @@ describe("ReviewDispatches", () => {
     [{ fromFork: true }, "fork"],
     [{ state: "closed" as const }, "isn't open"],
     [{ intoDefaultBranch: false }, "default branch"],
-    [{ headRef: "dependabot/npm/x" }, "Dependabot"],
   ])("GivenAPrThatGetsNoReview_WhenUpdated_ThenSkipped (%o)", async (over, why) => {
     setPr(7, over);
     expect(await reviews.pullRequestUpdated(P, REPO, 7)).toContain(why);

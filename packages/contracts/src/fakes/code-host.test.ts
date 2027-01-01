@@ -260,6 +260,29 @@ describe("InMemoryCodeHost.postCheck", () => {
     ]);
   });
 
+  it("GivenTheAppsId_WhenItPostsAnotherAppsName_ThenBothShowAndItsReasonIsKept", async () => {
+    const h = host();
+    h.appId = "42";
+    const name = "security-review" as const;
+    const ci = { name, status: "completed", conclusion: "failure", sourceId: "15368" } as const;
+    h.commitChecks.set(A, { items: [ci], complete: true });
+    await h.postCheck(REPO, A, { ...check, name, reason: "draft" });
+    await h.postCheck(REPO, A, { ...check, name, conclusion: "failure", reason: "capped" });
+    expect((await h.listHeadChecks(REPO, A)).items).toEqual([
+      ci,
+      { ...ci, sourceId: "42", reason: "capped" },
+    ]);
+  });
+
+  it("GivenARequiredReviewCheck_WhenPostedNeutral_ThenItThrows", async () => {
+    const h = host();
+    const neutral = { ...check, conclusion: "neutral" as const };
+    for (const name of ["security-review", "adversarial-review"] as const) {
+      await expect(h.postCheck(REPO, A, { ...neutral, name })).rejects.toThrow(/never neutral/);
+    }
+    expect(await h.postCheck(REPO, A, { ...neutral, name: "security-review-main" })).toBe(true);
+  });
+
   it("GivenAnUnknownRepo_WhenACheckIsPosted_ThenFalse", async () => {
     const h = host();
     expect(await h.postCheck("someone/else", A, check)).toBe(false);

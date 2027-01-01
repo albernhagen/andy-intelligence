@@ -207,6 +207,18 @@ export const CODEOWNERS_PATHS = [".github/CODEOWNERS", "CODEOWNERS", "docs/CODEO
 /** The review agents' check runs: required on every PR, even if the branch rules omit them. */
 export const REVIEW_CHECKS = ["adversarial-review", "security-review"];
 
+/**
+ * AI-1520: the app a review check must come from: the one the branch rules name for that check, else
+ * the one they name for a CI check. Never the other review's, which may have another source. Null:
+ * the rules name none, so no review check can pass.
+ */
+export const reviewSource = (required: readonly RequiredCheck[], name: string): string | null =>
+  required.find((r) => r.name === name && r.sourceId !== null)?.sourceId ?? ciSource(required);
+
+/** The app the branch rules name for the first CI check that has one; null when none does. */
+export const ciSource = (required: readonly RequiredCheck[]): string | null =>
+  required.find((r) => r.sourceId !== null && !REVIEW_CHECKS.includes(r.name))?.sourceId ?? null;
+
 /** Reasons that won't clear by waiting: the ticket is flagged for Andy. */
 export const FLAGGED_REASONS: readonly GateReason[] = [
   "no_verification_output",
@@ -456,17 +468,13 @@ export function assessChecks(
   const { required, checks: items } = judgedScans(listed, checks.items, marks);
   if (!checks.complete) reasons.push("checks_incomplete");
   if (required.length === 0) reasons.push("no_required_checks");
-  // A review check must come from the reporter the branch rules trust; none known means no pass.
-  const reporter = required.find((r) => r.sourceId !== null)?.sourceId ?? null;
   const ci = required.filter((r) => !REVIEW_CHECKS.includes(r.name));
   // AI-994: a CI check silent long after the rest finished is missing, not pending.
   const missingChecks = missingRequiredChecks(ci, checks, now);
   const wanted: RequiredCheck[] = [
     ...ci.filter((r) => !missingChecks.includes(r.name)),
-    ...REVIEW_CHECKS.map((name) => ({
-      name,
-      sourceId: required.find((r) => r.name === name)?.sourceId ?? reporter,
-    })),
+    // A review check must come from the reporter the branch rules trust; none known means no pass.
+    ...REVIEW_CHECKS.map((name) => ({ name, sourceId: reviewSource(required, name) })),
   ];
   let failing = false;
   let pending = false;
@@ -484,7 +492,9 @@ export function assessChecks(
           : want.sourceId === null || c.sourceId === want.sourceId),
     );
     const found = judgedRuns(want.name, runs, marks);
-    if (found.length === 0 || found.some((c) => c.status !== "completed")) {
+    // AI-1520: a pass for being a draft says nothing once the PR is ready; its review is coming.
+    const waits = (c: HeadCheck) => c.status !== "completed" || (isReview && c.reason === "draft");
+    if (found.length === 0 || found.some(waits)) {
       pending = true;
       continue;
     }

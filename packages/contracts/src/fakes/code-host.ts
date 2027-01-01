@@ -268,7 +268,7 @@ export class InMemoryCodeHost implements CodeHost {
   ): Promise<Listing<HeadCheck>> {
     const pr = [...this.pullRequests.values()].find((p) => p.pullRequest.headSha === sha);
     const stored = this.commitChecks.get(sha) ?? pr?.checks;
-    return withPostedChecks(stored, this.postedChecks, sha, names);
+    return withPostedChecks(stored, this.postedChecks, sha, names, this.appId);
   }
 
   /** Test seam: checks on a commit that is no PR's head (the default branch's tip), by sha. */
@@ -294,6 +294,8 @@ export class InMemoryCodeHost implements CodeHost {
 
   /** Test seam (AI-885): checks `postCheck` posted, in order. */
   readonly postedChecks: PostedCheck[] = [];
+  /** Test seam (AI-1520): the App's id, the source of the checks it posts. */
+  appId: string | null = null;
 
   async postCheck(fullName: string, sha: string, check: CommitCheck): Promise<boolean> {
     return postFakeCheck(this.postedChecks, await this.getRepo(fullName), sha, check);

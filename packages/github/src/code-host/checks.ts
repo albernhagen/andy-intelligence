@@ -5,6 +5,7 @@ import {
   CommitCheck,
   HeadCheck,
   RequiredCheck,
+  ReviewCheckReason,
   WorkflowJob,
   type Listing,
   type NewAlerts,
@@ -68,6 +69,12 @@ export function newAlertsIn(title: string | null | undefined): NewAlerts | undef
   const named = title.matchAll(/\b[1-9]\d{0,5} (critical|high|medium|low|error|warning|note)/gi);
   const severities = new Set([...named].map((m) => AlertSeverity.parse(m[1]?.toLowerCase())));
   return { total: Number(total), severities: [...severities] };
+}
+
+/** AI-1520: the reason `postCheck` left on a run; another app's own id isn't one of them. */
+function reasonOf(externalId: string | null | undefined): Pick<HeadCheck, "reason"> {
+  const reason = ReviewCheckReason.safeParse(externalId).data;
+  return reason ? { reason } : {};
 }
 
 /** Null for a log or run GitHub says isn't there (404) or has expired (410); other errors throw. */
@@ -136,6 +143,7 @@ export class ChecksHost extends ReposHost {
             url: c.html_url?.startsWith("https://") ? c.html_url : undefined,
             ...(c.completed_at ? { completedAt: new Date(c.completed_at).toISOString() } : {}),
             ...(newAlerts ? { newAlerts } : {}),
+            ...reasonOf(c.external_id),
           }),
         );
       }
@@ -323,6 +331,7 @@ export class ChecksHost extends ReposHost {
       status: c.status,
       ...(c.conclusion ? { conclusion: c.conclusion } : {}),
       ...(c.detailsUrl ? { details_url: c.detailsUrl } : {}),
+      ...(c.reason ? { external_id: c.reason } : {}),
       output: { title: c.title, summary: c.summary },
     });
     return true;

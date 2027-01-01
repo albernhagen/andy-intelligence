@@ -257,6 +257,38 @@ describe("merge evidence", () => {
     expect(checks).toEqual([{ name: "lint", state: "passed", url: `${URL}/checks` }]);
   });
 
+  it("GivenReviewsAndCiFromDifferentSources_WhenRead_ThenEachCountsOnlyFromItsOwn", async () => {
+    const REVIEWS = "42";
+    const rules = [
+      { name: "security-review", sourceId: REVIEWS },
+      { name: "adversarial-review", sourceId: REVIEWS },
+      { name: "check", sourceId: APP },
+    ];
+    const items = [
+      check("check"),
+      check("check-test"),
+      check("security-review", { sourceId: REVIEWS }),
+      check("security-review", { conclusion: "failure" }),
+      check("adversarial-review"),
+    ];
+    const h = host({
+      listRequiredChecks: vi.fn(async () => rules),
+      listHeadChecks: vi.fn(async () => ({ complete: true, items })),
+    });
+    const e = await new MergeEvidenceReader(h, null).read(ticket, {
+      repo: REPO,
+      number: 9,
+      url: URL,
+    });
+    expect(e.checks?.map((c) => c.state)).toEqual(["passed"]);
+    const states = Object.fromEntries(e.reviews!.map((r) => [r.name, r.state]));
+    expect(states).toEqual({ "security-review": "passed", "adversarial-review": "missing" });
+    // Coverage is CI's, whatever the order of the rules.
+    expect(e.coverage).not.toBeNull();
+    const draft = check("security-review", { sourceId: REVIEWS, reason: "draft" });
+    expect(stateOf([draft], true)).toBe("running");
+  });
+
   // AI-1436: the card reads a review check's skipped runs as the gate does.
   const securityEvidence = (...items: HeadCheck[]) =>
     checkEvidence(

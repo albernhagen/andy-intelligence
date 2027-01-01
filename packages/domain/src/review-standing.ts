@@ -1,6 +1,7 @@
 import type {
   CodeHost,
   CommitCheck,
+  ReviewCheckReason,
   ReviewDispatch,
   ReviewDispatchLedger,
   ReviewDispatchState,
@@ -81,12 +82,16 @@ function standingOf(
 const MAX_POSTS = 3;
 
 /** What to say when nothing overrides the review: a check, or why a run gave no new verdict. */
-export type ReviewNews = { check: CommitCheck } | { note: string; detailsUrl?: string };
+export type ReviewNews =
+  | { check: (required: boolean) => CommitCheck }
+  | { note: string; detailsUrl?: string; reason?: ReviewCheckReason };
 
 export class ReviewChecks {
   constructor(
     private readonly ledger: Pick<ReviewDispatchLedger, "get" | "getReviews">,
     private readonly codeHost: Pick<CodeHost, "postCheck">,
+    /** AI-1520: whether the repo's branch rules take both review checks from this App. */
+    private readonly required: (repo: string) => Promise<boolean>,
   ) {}
 
   /**
@@ -101,10 +106,11 @@ export class ReviewChecks {
     news: ReviewNews | null = null,
   ): Promise<void> {
     try {
+      const required = await this.required(commit.repo);
       let at = standingOf(await this.ledger.get(projectId), commit, role);
       let said = news;
       for (let posts = 0; posts < MAX_POSTS; posts++) {
-        const check = await this.checkOf(projectId, commit, role, at, said);
+        const check = await this.checkOf(projectId, commit, { role, required }, at, said);
         await this.codeHost.postCheck(commit.repo, commit.headSha, check);
         const now = standingOf(await this.ledger.get(projectId), commit, role);
         if (JSON.stringify(now) === JSON.stringify(at)) return;
@@ -119,25 +125,27 @@ export class ReviewChecks {
   private async checkOf(
     projectId: string,
     commit: ReviewedCommit,
-    role: ReviewerRole,
+    { role, required }: { role: ReviewerRole; required: boolean },
     at: Standing,
     news: ReviewNews | null,
   ): Promise<CommitCheck> {
-    if (at.accepted) return reviewAccepted(role, await this.body(projectId, commit, role));
-    if (at.moved.length > 0) {
-      return reviewMoved(at.moved, await this.body(projectId, commit, role));
+    if (at.accepted) {
+      return reviewAccepted(role, required, await this.body(projectId, commit, role));
     }
-    if (news && "check" in news) return news.check;
+    if (at.moved.length > 0) {
+      return reviewMoved(at.moved, required, await this.body(projectId, commit, role));
+    }
+    if (news && "check" in news) return news.check(required);
     if (at.verdict) {
       // A second review that gave no verdict leaves the first one's check as it was (AI-1519).
-      const note = news ? { text: news.note, ...urlOf(news) } : undefined;
+      const note = news ? { text: news.note, ...urlOf(news), ...reasonOf(news) } : undefined;
       const body = await this.body(projectId, commit, role);
-      return reviewFinished(role, at.verdict, body, note);
+      return reviewFinished(role, required, at.verdict, body, note);
     }
-    if (news) return reviewStopped(role, news.note);
+    if (news) return reviewStopped(role, required, news.note, news.reason);
     return at.running
-      ? reviewRunning(role, null)
-      : reviewStopped(role, "No review of this commit gave a result. Push to try again.");
+      ? reviewRunning(role, required, null)
+      : reviewStopped(role, required, "No review of this commit gave a result. Push to try again.");
   }
 
   /** The stored text of the reviewer's verdict on this commit; "" when none is kept or read. */
@@ -155,6 +163,8 @@ export class ReviewChecks {
 
 const urlOf = (news: { detailsUrl?: string }) =>
   news.detailsUrl ? { detailsUrl: news.detailsUrl } : {};
+const reasonOf = (news: { reason?: ReviewCheckReason }) =>
+  news.reason ? { reason: news.reason } : {};
 
 export function logReview(
   message: string,

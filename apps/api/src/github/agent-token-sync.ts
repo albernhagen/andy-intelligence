@@ -382,7 +382,7 @@ export interface AgentTokenSyncRouteDeps {
   job: Pick<AgentTokenSync, "run">;
   /** AI-1276: the missed secrets check sweep, run beside the sync on the same scheduled call. */
   sweep?: Pick<RunGateSweep, "run">;
-  /** AI-1433: ends and restarts every project's lost reviews, on the same call. */
+  /** AI-1433: restarts every project's lost reviews, AI-1520: and catches up open PRs; same call. */
   reviews?: (() => Promise<unknown>) | null;
   verify: InvokerTokenVerifier;
   now?: () => Date;

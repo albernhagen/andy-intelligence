@@ -64,16 +64,23 @@ describe("reviewOnPrUpdate", () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     const listProjects = async () =>
       [
-        { id: "ai", enabled: true },
-        { id: "broken", enabled: true },
-        { id: "paused", enabled: false },
-        { id: "app", enabled: true },
+        { id: "ai", enabled: true, repos: ["a/one", "a/two"] },
+        { id: "broken", enabled: true, repos: ["b/one"] },
+        { id: "paused", enabled: false, repos: ["c/one"] },
+        { id: "app", enabled: true, repos: ["d/one"] },
       ] as Project[];
     const sweep = vi.fn(async (id: string) => {
       if (id === "broken") throw new Error("store down");
       return { lost: 0, restarted: 0 };
     });
-    await sweepReviews({ sweep }, { listProjects });
+    const catchUp = vi.fn(async () => 0);
+    await sweepReviews({ sweep, catchUp }, { listProjects });
+    // AI-1520: then each repo's open PRs.
+    expect(catchUp.mock.calls).toEqual([
+      ["ai", "a/one"],
+      ["app", "d/one"],
+      ["ai", "a/two"],
+    ]);
     expect(sweep.mock.calls).toEqual([["ai"], ["broken"], ["app"]]);
     expect(log.mock.calls.flat().join()).toContain('"projectId":"broken","error":"store down"');
   });
@@ -239,6 +246,32 @@ describe.each([
       ["1", true],
       ["2", false],
     ]);
+  });
+
+  // AI-1520 (ADR-0784): the branch rules name the connected App (id 1) for both reviews.
+  it("GivenRulesNamingTheApp_WhenADraftTurnsReady_ThenItsPassesBecomeRunningRequiredChecks", async () => {
+    const t = await setup();
+    t.host.appId = "1";
+    t.host.requiredChecks = ["security-review", "adversarial-review"].map((name) => ({
+      name,
+      sourceId: "1",
+    }));
+    const pr = t.host.pullRequests.get(12)!;
+    pr.files.items = [{ path: "apps/web/src/a.tsx" } as ChangedFile];
+    pr.pullRequest.draft = true;
+    await t.deliver("pull_request", opened);
+    const now = async () =>
+      (await t.host.listHeadChecks(REPO, HEAD)).items.map(
+        (c) => `${c.name}: ${c.conclusion ?? c.status}`,
+      );
+    expect(await now()).toEqual(["security-review: success", "adversarial-review: success"]);
+    pr.pullRequest.draft = false;
+    await t.deliver("pull_request", { ...opened, action: "ready_for_review" });
+    expect(await now()).toEqual([
+      "security-review: in_progress",
+      "adversarial-review: in_progress",
+    ]);
+    expect(t.host.workflowRuns.size).toBe(1);
   });
 
   // AI-1519 (ADR-0759): labels and description edits, from GitHub's payload to the check.

@@ -11,11 +11,8 @@ import {
   type ReviewDispatchVerdict,
   type ReviewerRole,
 } from "@andy/contracts";
-import {
-  REVIEW_LOST_AFTER_MS,
-  REVIEW_STARTS_PER_PULL_HOUR,
-  ReviewDispatches,
-} from "./review-dispatch";
+import { REVIEW_STARTS_PER_PULL_HOUR } from "./review-caps";
+import { REVIEW_LOST_AFTER_MS, ReviewDispatches } from "./review-dispatch";
 
 // AI-1519 (ADR-0759): what changes the result of a review from the default branch after it ran.
 

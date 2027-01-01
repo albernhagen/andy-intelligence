@@ -16,6 +16,7 @@ import {
 import { movableFindings } from "./review-deferrals";
 import { REVIEWERS } from "./review-dispatch-checks";
 import { needsReviewFromMain, samePull } from "./review-pull-marks";
+import { reviewedOn } from "./review-required";
 import {
   acceptedOn,
   overrideOn,
@@ -42,7 +43,13 @@ const labelledRole = (label: string | null): ReviewerRole | undefined =>
   REVIEWERS.find((role) => REVIEW_ACCEPTED_LABELS[role] === label);
 
 /** A draft counts: its review waits, but its labels and commits are the same. */
-const refusal = (pr: PullRequest) => prEvalRefusal({ ...pr, draft: false });
+const refusal = (pr: PullRequest, required: boolean) =>
+  prEvalRefusal({
+    ...pr,
+    draft: false,
+    // AI-1520: a required check on a fork's PR passes by these labels only.
+    fromFork: pr.fromFork && !required,
+  });
 
 export class ReviewOverrides {
   constructor(
@@ -60,6 +67,12 @@ export class ReviewOverrides {
     },
     private readonly checks: ReviewChecks,
     private readonly now: () => Date,
+    private readonly required: {
+      /** AI-1520: whether the repo's branch rules take both review checks from this App. */
+      fromApp: (repo: string) => Promise<boolean>;
+      /** Posts what holds for the PR's commit without the label, and starts its missing review. */
+      again: (projectId: string, repo: string, number: number) => Promise<unknown>;
+    },
   ) {}
 
   /** A label or a push on a PR. Resolves to one line for the log; null when it isn't about this. */
@@ -88,11 +101,12 @@ export class ReviewOverrides {
     const { number, headSha } = event.pullRequest;
     const pr = await this.deps.codeHost.getPullRequest(repo, number);
     if (!pr) return "skipped: the PR couldn't be read";
-    const why = refusal(pr);
+    const required = await this.required.fromApp(repo);
+    const why = refusal(pr, required);
     if (why) return `skipped: ${why}`;
     if (pr.headSha !== headSha) return "skipped: the PR has a newer commit";
     if (!pr.labels?.includes(REVIEW_ACCEPTED_LABELS[role])) return "skipped: the label is gone";
-    if (!(await needsReviewFromMain(this.deps.codeHost, repo, number))) {
+    if (!required && !(await needsReviewFromMain(this.deps.codeHost, repo, number))) {
       return "skipped: the PR isn't reviewed from main";
     }
     const commit = { repo, pullNumber: number, headSha };
@@ -125,7 +139,13 @@ export class ReviewOverrides {
       at: change.at,
     });
     if (!removed) return "skipped: nothing was accepted on this commit";
-    await this.checks.show(projectId, commit, role);
+    // AI-1520: a commit with no review (a draft, a fork's, over a cap) has no result to restore.
+    const reviewed = reviewedOn(await this.deps.ledger.get(projectId), commit);
+    if (!reviewed && (await this.required.fromApp(event.repo))) {
+      await this.required.again(projectId, event.repo, number);
+    } else {
+      await this.checks.show(projectId, commit, role);
+    }
     return `restored: ${role}`;
   }
 
@@ -178,9 +198,9 @@ export class ReviewOverrides {
     const stale = REVIEW_OVERRIDE_LABELS.filter((l) => change.labels.includes(l));
     if (stale.length === 0) return null;
     const pr = await this.deps.codeHost.getPullRequest(repo, number);
-    if (!pr || refusal(pr) || !(await needsReviewFromMain(this.deps.codeHost, repo, number))) {
-      return null;
-    }
+    const required = await this.required.fromApp(repo);
+    if (!pr || refusal(pr, required)) return null;
+    if (!required && !(await needsReviewFromMain(this.deps.codeHost, repo, number))) return null;
     const current = await this.deps.ledger.get(projectId);
     const now = { ...commit, headSha: pr.headSha };
     const gone = stale.filter((l) => !standsOn(current, now, l) && pr.labels?.includes(l));

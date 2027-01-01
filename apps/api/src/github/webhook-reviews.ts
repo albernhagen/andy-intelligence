@@ -43,18 +43,20 @@ export function openReviewRun(
 }
 
 /**
- * Ends and restarts lost reviews, each enabled project by itself, so one that fails is logged and
- * the others still get their pass. Throws only when the projects can't be read.
+ * Ends and restarts lost reviews, then catches up each repo's open PRs (AI-1520), each enabled
+ * project by itself, so one that fails is logged and the others still get their pass. Throws only
+ * when the projects can't be read.
  */
 export async function sweepReviews(
-  reviews: Pick<ReviewDispatches, "sweep">,
+  reviews: Pick<ReviewDispatches, "sweep" | "catchUp">,
   tracker: Pick<WorkTracker, "listProjects">,
 ): Promise<void> {
   const projects = (await tracker.listProjects()).filter((p) => p.enabled);
   await Promise.all(
-    projects.map(async ({ id: projectId }) => {
+    projects.map(async ({ id: projectId, repos }) => {
       try {
         await reviews.sweep(projectId);
+        for (const repo of repos) await reviews.catchUp(projectId, repo);
       } catch (err) {
         console.log(
           JSON.stringify({

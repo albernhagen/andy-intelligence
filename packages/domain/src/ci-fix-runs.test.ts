@@ -89,6 +89,18 @@ describe("failedRequiredChecks", () => {
       ).settled,
     ).toBe(false);
     expect(failedRequiredChecks([], listing([check("ci", "failure")])).settled).toBe(false);
+    // AI-1520: each review counts only from the source the rules name for it, not CI's.
+    const name = "security-review";
+    const mixed = [
+      { name, sourceId: "42" },
+      { name: "ci", sourceId: "15368" },
+    ];
+    const ci = { ...check("ci", "success"), sourceId: "15368" };
+    const review = (sourceId: string) => ({ ...check(name, "failure"), sourceId });
+    const failedFrom = (sourceId: string) =>
+      failedRequiredChecks(mixed, listing([ci, review(sourceId)])).reviewFailed.map((c) => c.name);
+    expect(failedFrom("42")).toEqual([name]);
+    expect(failedFrom("15368")).toEqual([]);
   });
 
   it("GivenACodeScanningRule_WhenItsRunFailedOrIsAbsent_ThenAFailureCountsAndAbsenceDoesNotWait", () => {
