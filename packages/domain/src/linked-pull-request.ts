@@ -18,3 +18,12 @@ export function linkedPullRequest(
   if (!repo || !repos.some((r) => r.toLowerCase() === repo)) return null;
   return { number: pr.data.number, url: pr.data.url, state: pr.data.state };
 }
+
+/** Whether any PR linked to the ticket is still open: each PR's latest link counts. */
+export function hasOpenPullRequest(events: readonly TicketEvent[]): boolean {
+  const latest = new Map<unknown, unknown>();
+  for (const e of events) {
+    if (e.kind === "pr_linked") latest.set(e.data.number, e.data.state);
+  }
+  return [...latest.values()].includes("open");
+}

@@ -71,6 +71,8 @@ export abstract class RunWatchdog extends RunSecondRoutes {
       }
       log("INFO", "run cancelled with its ticket", { runId: run.id, ticketId });
       await this.closeSpend(run);
+      // AI-1568: the cancelled job's own report is a duplicate, so its lease is released here.
+      await this.releaseLease(run);
     }
     return cancelled;
   }

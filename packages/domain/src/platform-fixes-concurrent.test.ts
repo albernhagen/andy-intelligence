@@ -49,6 +49,8 @@ describe("two projects' repairs at the same moment", () => {
     repairs = new RepairPass({
       tracker,
       openPrs: null,
+      leases: { releaseClosedLeases: async () => [] },
+      wake: async () => {},
       stalls: {
         project: async ({ id }) => {
           await fixes.stalled(
