@@ -6,6 +6,12 @@ import type {
   WatchdogQueue,
   WorkTracker,
 } from "@andy/contracts";
+import {
+  DEPLOY_START_MS,
+  movedByHand,
+  type DeployStartCheck,
+  type DeployStartOutcome,
+} from "./deploy-started";
 import { flagForAndy } from "./needs-you-reason";
 
 /**
@@ -74,6 +80,8 @@ export type VerifyingCheckOutcome =
   | "superseded"
   /** Delivered before the 2 hours were up: the queue retries it. */
   | "early"
+  /** Before the 2 hours: what became of its merge's own deploy workflow run (AI-1516). */
+  | DeployStartOutcome
   | "not_found";
 
 /** How far before its due time a delivery counts as early (and is retried) rather than stale. */
@@ -85,6 +93,9 @@ const EARLY_SLACK_MS = 5 * 60 * 1000;
  * replayed or stale delivery changes nothing. AI-1012 (ADR-0351): the same check, on the same
  * queue kind and route, watches a hand or session move into Ready for review, an hour later: a
  * ticket still there with no open PR (a spike, a review, a hand step) is flagged `review_no_pr`.
+ *
+ * AI-1516: an `own-workflow` project's ticket gets one more check, 5 minutes in: whether its merge
+ * started a deploy at all (`deploy-started.ts`).
  */
 export class VerifyingChecks {
   constructor(
@@ -98,9 +109,27 @@ export class VerifyingChecks {
       ((projectId: string, ticketId: string) => Promise<readonly unknown[]>) | null = null,
   ) {}
 
-  /** Queues the ticket's check 2 hours from now. Logs and swallows a queue failure. */
-  entered(ticket: Pick<Ticket, "projectId" | "id" | "key">): Promise<void> {
-    return this.schedule(ticket, VERIFYING_NEEDS_YOU_MS);
+  private deployStart: Pick<DeployStartCheck, "check"> | null = null;
+
+  /** AI-1516: wires the 5-minute check in; without it every ticket waits for the 2-hour one. */
+  checkDeployStartsWith(check: Pick<DeployStartCheck, "check">): this {
+    this.deployStart = check;
+    return this;
+  }
+
+  /**
+   * Queues the ticket's check 2 hours from now and, for an `own-workflow` project, the one for a
+   * merge that started no deploy. Logs and swallows a failure.
+   */
+  async entered(ticket: Pick<Ticket, "projectId" | "id" | "key">): Promise<void> {
+    await this.schedule(ticket, VERIFYING_NEEDS_YOU_MS);
+    if (!this.deployStart) return;
+    try {
+      const project = await this.tracker.getProject(ticket.projectId);
+      if (project?.deployKind === "own-workflow") await this.schedule(ticket, DEPLOY_START_MS);
+    } catch (err) {
+      log("ERROR", "deploy start check not queued", { ticket: ticket.key, error: String(err) });
+    }
   }
 
   /** AI-1012: queues the no-PR check an hour after a move into Ready for review. Never throws. */
@@ -129,7 +158,10 @@ export class VerifyingChecks {
     }
   }
 
-  /** The queue's delivery: flags the ticket when it has been in Verifying for 2 hours. */
+  /**
+   * The queue's delivery: flags the ticket when it has been in Verifying for 2 hours. Before that,
+   * an `own-workflow` project's ticket is checked for a merge that started no deploy (AI-1516).
+   */
   async check(projectId: string, ticketId: string): Promise<VerifyingCheckOutcome> {
     const ticket = await this.tracker.getTicket(projectId, ticketId);
     if (!ticket) return "not_found";
@@ -138,13 +170,14 @@ export class VerifyingChecks {
     }
     if (ticket.stage !== "verifying") return "left";
     const events = await this.tracker.listEvents(projectId, ticketId);
-    const entry = events.findLast((e) => e.kind === "stage_changed" && e.data.to === "verifying");
+    const at = events.findLastIndex((e) => e.kind === "stage_changed" && e.data.to === "verifying");
+    const entry = events[at];
     const due = this.due(ticket, entry, VERIFYING_NEEDS_YOU_MS);
+    if (due === "superseded") return (await this.deployStart?.check(ticket, events, at)) ?? due;
     if (due) return due;
     if (ticket.needsAttention) return "already_flagged";
     // ADR-0189: a hand move into Verifying starts no deploy watch or post-deploy check, so say so.
-    const byHand =
-      entry !== undefined && entry.actor !== "system" && !entry.actor.startsWith("agent:");
+    const byHand = entry !== undefined && movedByHand(entry);
     await flagForAndy(
       this.tracker,
       ticket,

@@ -2,6 +2,7 @@ import {
   AppPrTickets,
   autopilotPassSoon,
   dispatchSoon,
+  DeployStartCheck,
   DeployFixes,
   MainCheckReruns,
   MainFixes,
@@ -197,5 +198,11 @@ export function dispatchServices({
     // AI-1012: a no-PR ticket in review with a task in flight is looked at again, not flagged.
     (projectId, ticketId) => runs.activeForTicket(projectId, ticketId),
   );
+  // AI-1516: an own-workflow project's merge that started no deploy goes to Done.
+  if (c.host) {
+    verifying.checkDeployStartsWith(
+      new DeployStartCheck(deps.tracker, c.host, () => late.service, now),
+    );
+  }
   return { dispatchNext, wakeSoon, autopilotPass, verifying };
 }

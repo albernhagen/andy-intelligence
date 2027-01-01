@@ -22,6 +22,7 @@ The verify agent task after each deploy (AI-188: M6.7: Verification run, ADR-015
 Every ticket still in Verifying after 2 hours is flagged Needs-you. Look at, in order:
 
 1. **The deploy:** did `deploy.yml` finish and report? `GET /api/projects/<id>/releases?env=dev` (or MCP `list_releases`) lists the deployment.
+   With deploy kind `own-workflow`: did the workflow named in the project's settings run for the merge? Logs (`component: "verifying"`) say `"deploy runs not read"` or `"deploy runs not readable"` when GitHub couldn't tell the platform (an outage, or a file name that doesn't exist).
 2. **Waiting:** the deployment's verification is `waiting` while a cap, the quota reserve, a pause or the spend gate holds it; it retries when any agent task ends. The reason is in the API logs (`component: "verification"`, `"verification waits"`).
 3. **No merge commit:** a ticket merged before this shipped, or by a webhook GitHub didn't send, has none; logs say `"verifying ticket has no merge commit"`.
 4. **The task failed** (schema, deadline, turns): the agent task page says why; another task starts when an agent task next ends, up to 3 per ticket, then Needs-you.

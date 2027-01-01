@@ -50,7 +50,17 @@ const deployRun = (over: Partial<WorkflowRun> = {}): WorkflowRun => ({
   onDefaultBranch: true,
   ...over,
 });
-const CLOUD_RUN = { deployKind: "cloud-run" } as const;
+type DeployProject = Parameters<typeof deployOutcome>[1];
+const CLOUD_RUN: DeployProject = { deployKind: "cloud-run", deployWorkflow: null, repos: [REPO] };
+/** AI-1516: a project that deploys with a workflow of its own. */
+const OWN_FILE = "deploy-prod.yml";
+const OWN: DeployProject = {
+  deployKind: "own-workflow",
+  deployWorkflow: OWN_FILE,
+  repos: [REPO, "albernhagen/docs"],
+};
+const ownRun = (over: Partial<WorkflowRun> = {}): WorkflowRun =>
+  deployRun({ path: `.github/workflows/${OWN_FILE}`, headRepo: REPO, ...over });
 
 describe("deployOutcome", () => {
   it("GivenADeployRunOnMain_WhenItEnds_ThenFailureAndTimeoutFailAndSuccessSucceeds", () => {
@@ -63,8 +73,11 @@ describe("deployOutcome", () => {
   });
 
   it("GivenAnythingElse_WhenItEnds_ThenItIsNotADeployOutcome", () => {
-    const none = (p: Pick<Project, "deployKind">, r: WorkflowRun) => deployOutcome(REPO, p, r);
-    expect(none({ deployKind: "none" }, deployRun())).toBeNull();
+    const none = (p: DeployProject, r: WorkflowRun) => deployOutcome(REPO, p, r);
+    expect(none({ ...CLOUD_RUN, deployKind: "none" }, deployRun())).toBeNull();
+    // AI-1516: a named file counts for its own kind only.
+    expect(none({ ...OWN, deployKind: "none" }, ownRun())).toBeNull();
+    expect(none({ ...OWN, deployKind: "cloud-run" }, ownRun())).toBeNull();
     expect(none(CLOUD_RUN, deployRun({ conclusion: "cancelled" }))).toBeNull();
     expect(none(CLOUD_RUN, deployRun({ path: ".github/workflows/ci.yml" }))).toBeNull();
     expect(none(CLOUD_RUN, deployRun({ path: undefined }))).toBeNull();
@@ -76,6 +89,18 @@ describe("deployOutcome", () => {
     expect(none(CLOUD_RUN, deployRun({ id: "../1" }))).toBeNull();
     expect(none(CLOUD_RUN, deployRun({ headSha: "zz" }))).toBeNull();
     expect(deployOutcome("not a repo", CLOUD_RUN, deployRun())).toBeNull();
+  });
+
+  it("GivenAnOwnWorkflowProject_WhenARunEnds_ThenOnlyItsNamedFileInItsFirstRepoCounts", () => {
+    expect(deployOutcome(REPO, OWN, ownRun())).toBe("failed");
+    expect(deployOutcome(REPO, OWN, ownRun({ conclusion: "success" }))).toBe("succeeded");
+    expect(deployOutcome(REPO, OWN, ownRun({ conclusion: "cancelled" }))).toBeNull();
+    expect(deployOutcome(REPO, OWN, ownRun({ path: DEPLOY_WORKFLOW_PATH }))).toBeNull();
+    expect(deployOutcome(REPO, OWN, ownRun({ onDefaultBranch: false }))).toBeNull();
+    expect(deployOutcome(REPO, OWN, ownRun({ headRepo: "stranger/fork" }))).toBeNull();
+    expect(deployOutcome(REPO, { ...OWN, deployWorkflow: null }, ownRun())).toBeNull();
+    const second = "albernhagen/docs";
+    expect(deployOutcome(second, OWN, ownRun({ headRepo: second }))).toBeNull();
   });
 });
 
@@ -95,6 +120,16 @@ describe("deployFixTicket", () => {
     expect(t.acceptanceCriteria![0]).toMatch(/deploy workflow shall succeed/);
     expect(isDeployFixTicketFor({ title: t.title, body: t.body! }, REPO)).toBe(true);
     expect(isDeployFixTicketFor({ title: t.title, body: t.body! }, "someone/else")).toBe(false);
+  });
+
+  it("GivenAnOwnWorkflow_WhenBuilt_ThenItNamesTheFileAndNoStepTheWorkflowMayLack", () => {
+    const file = `.github/workflows/${OWN_FILE}`;
+    const t = deployFixTicket(REPO, TIP, RUN_ID, [], file);
+    const text = [t.title, t.body, ...t.acceptanceCriteria!].join("\n");
+    expect(text).toContain(file);
+    expect(text).toContain("Don't skip or weaken any step of the workflow");
+    expect(text).not.toMatch(/scan|break-glass|image|vulnerability/i);
+    expect(isDeployFixTicketFor({ title: t.title, body: t.body! }, REPO)).toBe(true);
   });
 
   it("GivenNoSafeJobName_WhenTitled_ThenItNamesTheWorkflow", () => {
@@ -336,6 +371,80 @@ describe("DeployFixes", () => {
     await fixes.workflowRunCompleted(project, REPO, deployRun());
     const [ticket] = await fixTickets();
     expect(ticket!.title).toBe("Fix deploy: the deploy workflow failed");
+  });
+
+  describe("an own-workflow project (AI-1516)", () => {
+    beforeEach(async () => {
+      project = await tracker.updateProject(project.id, {
+        deployKind: "own-workflow",
+        deployWorkflow: OWN_FILE,
+      });
+    });
+
+    it("GivenItsNamedWorkflow_WhenRunsFail_ThenOneFixTicketAndTheLaterFailureComments", async () => {
+      await fixes.workflowRunCompleted(project, REPO, ownRun());
+      await fixes.workflowRunCompleted(project, REPO, ownRun({ id: "4243", headSha: NEXT }));
+      const [ticket, ...more] = await fixTickets();
+      expect(more).toEqual([]);
+      expect(ticket).toMatchObject({ stage: "ready" });
+      expect(ticket!.body).toContain(`.github/workflows/${OWN_FILE}`);
+      expect(ticket!.body).not.toContain("break-glass");
+      expect(await comments(ticket!.id)).toContain("The deploy failed again at eeeeeeeeeeee");
+      expect(start).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ["a tag named like main on an unmerged commit", () => Promise.resolve(false)],
+      ["a commit GitHub can't place", () => Promise.resolve(null)],
+      ["a compare that fails", () => Promise.reject(new Error("rate limit"))],
+    ])("GivenARunOf%s_WhenItFails_ThenNothingIsFiled", async (_name, answer) => {
+      vi.spyOn(host, "headContains").mockImplementation(answer);
+      await fixes.workflowRunCompleted(project, REPO, ownRun());
+      expect(await fixTickets()).toEqual([]);
+      expect(start).not.toHaveBeenCalled();
+    });
+
+    it("GivenAnIdleFix_WhenARunOffTheBranchSucceeds_ThenTheFixStays", async () => {
+      await fixes.workflowRunCompleted(project, REPO, ownRun());
+      vi.spyOn(host, "headContains").mockResolvedValue(false);
+      await fixes.workflowRunCompleted(
+        project,
+        REPO,
+        ownRun({ id: "4243", headSha: NEXT, conclusion: "success" }),
+      );
+      expect((await fixTickets())[0]).toMatchObject({ stage: "ready" });
+    });
+
+    it("GivenTheDailyCapIsUsed_WhenItsWorkflowFails_ThenTheTicketIsFlaggedAndNoBuildStarts", async () => {
+      for (let i = 0; i < MAIN_FIX_DAILY_CAP; i++) {
+        const t = await tracker.createTicket(project.id, mainFixTicket(REPO, TIP, []), "system");
+        await tracker.updateTicket(
+          project.id,
+          t.id,
+          { fields: {}, stage: { to: "done", forced: true, reason: null } },
+          "system",
+        );
+      }
+      await fixes.workflowRunCompleted(project, REPO, ownRun());
+      const [ticket] = await fixTickets();
+      expect(ticket!.needsYouReason).toMatchObject({ cause: "deploy_fix" });
+      expect(start).not.toHaveBeenCalled();
+    });
+
+    it("GivenAnIdleFix_WhenALaterRunSucceeds_ThenItIsCancelled", async () => {
+      await fixes.workflowRunCompleted(project, REPO, ownRun());
+      await fixes.workflowRunCompleted(
+        project,
+        REPO,
+        ownRun({ id: "4243", headSha: NEXT, conclusion: "success" }),
+      );
+      expect((await fixTickets())[0]).toMatchObject({ stage: "cancelled", needsAttention: false });
+    });
+
+    it("GivenAnotherWorkflow_WhenItFails_ThenNothingIsFiled", async () => {
+      await fixes.workflowRunCompleted(project, REPO, ownRun({ path: DEPLOY_WORKFLOW_PATH }));
+      expect(await fixTickets()).toEqual([]);
+    });
   });
 
   it("GivenAProjectThatDoesntDeploy_WhenARunFails_ThenNothingIsFiled", async () => {
