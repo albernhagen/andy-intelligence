@@ -37,14 +37,14 @@ import { AFTER_EDIT, KNOWN, OpenPullReviews } from "./review-open-pulls";
 import { RequiredReviews, isDependabots } from "./review-required";
 import {
   ReviewChecks,
-  acceptedOn,
   completed,
   logReview,
   mayRepeat,
-  overrideOn,
   resultsOf,
   sameCommit,
   sameHead,
+  textsDropped,
+  textsOn,
   type ReviewedCommit,
 } from "./review-standing";
 import { REVIEW_DISPATCH_WORKFLOW } from "./run-gate";
@@ -142,6 +142,8 @@ type Decision =
 type Update = { state: ReviewDispatchState; result: Decision };
 
 const sameRepo = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+const pullOf = ({ pullNumber }: ReviewDispatch) => ({ pullNumber });
 
 /** The reviewers a record's run runs. */
 const reviewersOf = (d: ReviewDispatch): readonly ReviewerRole[] => d.reviewers ?? REVIEWERS;
@@ -289,26 +291,24 @@ export class ReviewDispatches {
   /** The kept reviews of this exact commit, from the record; null: none was started for the PR. */
   async reviewsOn({ projectId, repo, pr }: ReviewedHead): Promise<MainReviews | null> {
     const state = await this.deps.ledger.get(projectId);
-    const commit = await this.reviewedAs(state, {
-      repo,
-      pullNumber: pr.number,
-      headSha: pr.headSha,
-    });
-    const own = (state?.dispatches ?? []).filter((d) => samePull(d, commit));
-    const newest = own.at(-1);
-    if (!newest) return null;
+    const commit = { repo, pullNumber: pr.number, headSha: pr.headSha };
+    const found = await this.recordsOn(state, commit);
+    if (!found) return null;
+    const { records, same } = found;
     const none: MainReviews = { status: "none", endedAt: null, results: [] };
-    if (!sameCommit(newest, commit)) return none;
-    if (newest.status === "open") return { ...none, status: "open" };
+    if (records.some((d) => d.status === "open")) return { ...none, status: "open" };
     // A second review that gave no result leaves the first one standing (AI-1519).
-    const done = own.findLast((d) => sameCommit(d, commit) && d.status === "done");
+    const done = records.findLast((d) => d.status === "done");
     if (!done) return none;
-    const kept = await this.deps.ledger.getReviews(projectId, repo, commit.pullNumber);
-    const text = (role: ReviewerRole) =>
-      kept.find((r) => r.role === role && r.headSha === pr.headSha)?.body ?? null;
+    const kept = await textsOn(this.deps.ledger, projectId, { ...commit, ...pullOf(done) });
+    const text = (role: ReviewerRole) => kept.find((r) => r.role === role)?.body ?? null;
+    const overrides = state?.overrides?.filter((o) => same(o, commit)) ?? [];
     const settled = (role: ReviewerRole) =>
-      acceptedOn(state, commit, role) ||
-      (role === "adversarial" && !!overrideOn(state, commit)?.moved);
+      overrides.some(
+        (o) =>
+          o.labels.some((l) => l.role === role && l.accepted) ||
+          (role === "adversarial" && !!o.moved),
+      );
     return {
       status: "done",
       endedAt: done.endedAt,
@@ -317,19 +317,23 @@ export class ReviewDispatches {
   }
 
   /**
-   * The PR whose records say how a commit was reviewed: itself, or, where every PR's commit is
-   * reviewed once (AI-1520), the one that had it reviewed.
+   * The records that say how the PR's commit was reviewed, and which overrides go with them: every
+   * PR's on that commit where a commit is reviewed once (AI-1520), else the PR's own while its
+   * newest is of that commit. Null: the PR has none.
    */
-  private async reviewedAs(
+  private async recordsOn(
     state: ReviewDispatchState | null,
     commit: ReviewedCommit,
-  ): Promise<ReviewedCommit> {
-    if (state?.dispatches.some((d) => sameCommit(d, commit))) return commit;
-    const other = state?.dispatches.findLast(
-      (d) => sameHead(d, commit) && (d.status === "open" || d.status === "done"),
-    );
-    if (!other || !(await this.required.fromApp(commit.repo))) return commit;
-    return { ...commit, pullNumber: other.pullNumber };
+  ): Promise<{ records: ReviewDispatch[]; same: typeof sameCommit } | null> {
+    const all = state?.dispatches ?? [];
+    const onCommit = all.filter((d) => sameHead(d, commit));
+    if (onCommit.length > 0 && (await this.required.fromApp(commit.repo))) {
+      return { records: onCommit, same: sameHead };
+    }
+    const newest = all.findLast((d) => samePull(d, commit));
+    if (!newest) return null;
+    const own = sameCommit(newest, commit) ? all.filter((d) => sameCommit(d, commit)) : [];
+    return { records: own, same: sameCommit };
   }
 
   /** The repo's PRs reviewed from the default branch, and whether a reviewer completed one of them. */
@@ -564,21 +568,19 @@ export class ReviewDispatches {
       createdAt: now.toISOString(),
       endedAt: null,
     };
-    let dropped: ReviewDispatch[] = [];
+    const oncePerCommit = await this.required.fromApp(repo);
+    let dropped: ReturnType<typeof textsDropped> = [];
     const decision = await this.deps.ledger.update<Decision>(projectId, (state) => {
       const all = state ?? { dispatches: [] };
-      const update = decide(all, dispatch, now, this.capOn(all.dispatches, dispatch));
+      const why = this.capOn(all.dispatches, dispatch);
+      const update = decide(all, dispatch, now, { why, oncePerCommit });
       const kept = update.state.dispatches.slice(-REVIEW_DISPATCHES_MAX);
-      dropped = update.state.dispatches.slice(0, -REVIEW_DISPATCHES_MAX);
-      const pulls = new Set(kept.map(pullKey));
-      dropped = dropped.filter((d) => !pulls.has(pullKey(d)));
+      dropped = textsDropped(update.state.dispatches.slice(0, -REVIEW_DISPATCHES_MAX), kept);
       return { state: { ...update.state, dispatches: kept }, result: update.result };
     });
     if (decision.kind === "known") return KNOWN;
-    // The kept review text goes with the PR's last record, so it can't pile up.
-    for (const d of dropped) {
-      await this.deps.ledger.putReviews(projectId, d.repo, d.pullNumber, []);
-    }
+    // A kept review text goes with its PR's or commit's last record, so it can't pile up.
+    for (const d of dropped) await this.deps.ledger.putReviews(projectId, d.repo, d.of, []);
     let outcome: string;
     if (decision.kind === "capped") {
       await this.stopped(projectId, dispatch, decision.why, "capped");
@@ -640,9 +642,12 @@ export class ReviewDispatches {
       .filter((r) => completed(r.verdict))
       .map((r) => ({ role: r.role, headSha: d.headSha, body: r.body }));
     if (next.length === 0) return;
-    const before = await this.deps.ledger.getReviews(projectId, d.repo, d.pullNumber);
-    const kept = before.filter((b) => !next.some((c) => c.role === b.role));
-    await this.deps.ledger.putReviews(projectId, d.repo, d.pullNumber, [...kept, ...next]);
+    // By PR for its next review, and by commit for every PR that shows this one (AI-1520).
+    for (const of of [d.pullNumber, d.headSha]) {
+      const before = await this.deps.ledger.getReviews(projectId, d.repo, of);
+      const kept = before.filter((b) => !next.some((c) => c.role === b.role));
+      await this.deps.ledger.putReviews(projectId, d.repo, of, [...kept, ...next]);
+    }
   }
 
   private async dispatches(projectId: string): Promise<ReviewDispatch[]> {
@@ -702,20 +707,24 @@ const retryable = (d: ReviewDispatch, all: ReviewDispatch[]) =>
 
 /**
  * Whether `next` starts, as which attempt on its commit; it ends the PR's older open reviews. Pure.
- * `why`: the cap that stops it, or null.
+ * `why`: the cap that stops it, or null. `oncePerCommit`: another PR's review of the commit, running
+ * or done, is this one's too (AI-1520). Judged here, in the ledger's transaction, because two PRs
+ * can be updated at once.
  */
 function decide(
   state: ReviewDispatchState,
   next: ReviewDispatch,
   now: Date,
-  why: string | null,
+  { why, oncePerCommit }: { why: string | null; oncePerCommit: boolean },
 ): Update {
   const all = state.dispatches;
   // A review stopped for a newer commit doesn't count: the PR may be back on it.
   const before = all.filter((d) => sameCommit(d, next) && d.status !== "superseded");
   const settled = next.reviewers
     ? !mayRepeat(state, next)
-    : before.some((d) => d.status === "open" || d.status === "done");
+    : (oncePerCommit ? all.filter((d) => sameHead(d, next)) : before).some(
+        (d) => d.status === "open" || d.status === "done",
+      );
   if (settled || before.length >= REVIEW_ATTEMPTS_PER_COMMIT) {
     return { state, result: { kind: "known" } };
   }

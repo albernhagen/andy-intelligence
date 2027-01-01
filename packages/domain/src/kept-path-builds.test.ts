@@ -59,6 +59,7 @@ describe("a build's PR that changes a kept path (AI-873)", () => {
         gateClean: decision.wouldAutoMerge,
         files: { items: [file("AGENTS.md")], complete: true },
         labels: [],
+        acceptedHead: false,
         upToDate: true,
         conflicts: false,
         openFindings: 0,

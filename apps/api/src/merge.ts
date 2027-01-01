@@ -464,7 +464,7 @@ export class PullRequestMerger {
       {
         gateClean: gateReasons.length === 0 && fork.length === 0,
         files,
-        ...prFacts(pr), // labels and conflicts (AI-607: only a conflict waits, not being behind)
+        ...prFacts(pr, { required, checks }), // labels and conflicts (AI-607: only a conflict waits, not being behind)
         upToDate: await upToDateFor(host, repo, pr, baseSha, "merge-pr"),
         // AI-1235 (ADR-0481): should-fix findings moved to follow-up tickets on this head, as the gate.
         openFindings: await openFindingsFor(

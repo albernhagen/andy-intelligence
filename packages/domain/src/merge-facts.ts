@@ -180,13 +180,21 @@ export async function upToDateFor(
 
 /**
  * The verdict's facts read off the PR itself: its labels (AI-215) and whether GitHub reports a
- * conflict with the base (AI-607, ADR-0222); each null when not read.
+ * conflict with the base (AI-607, ADR-0222), each null when not read; and whether a required check
+ * on its head, from the source its rule names, passes only by the owner's acceptance (AI-1520).
  */
-export function prFacts(pr: Pick<PullRequest, "labels" | "conflicts">): {
-  labels: string[] | null;
-  conflicts: boolean | null;
-} {
-  return { labels: pr.labels ?? null, conflicts: pr.conflicts ?? null };
+export function prFacts(
+  pr: Pick<PullRequest, "labels" | "conflicts">,
+  { required, checks }: Pick<HeadFacts, "required" | "checks">,
+): { labels: string[] | null; conflicts: boolean | null; acceptedHead: boolean } {
+  const accepted = (c: HeadCheck) =>
+    c.reason === "accepted" &&
+    required.some((r) => r.name === c.name && (r.sourceId === null || r.sourceId === c.sourceId));
+  return {
+    labels: pr.labels ?? null,
+    conflicts: pr.conflicts ?? null,
+    acceptedHead: checks.items.some(accepted),
+  };
 }
 
 /**

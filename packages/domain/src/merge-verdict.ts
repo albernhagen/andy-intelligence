@@ -69,6 +69,11 @@ export interface MergeFacts {
   /** The PR's labels; null when they couldn't be read. */
   labels: string[] | null;
   /**
+   * AI-1520 (ADR-0784): a required review check passes on this head only by the owner's label,
+   * which can be on another PR with the same commit. Held as if the label were on this PR.
+   */
+  acceptedHead: boolean;
+  /**
    * The head contains the default branch's latest commit; null when it couldn't be checked. Not a
    * merge rule (AI-607, ADR-0222): it only lets a PR that fixes a red main through the hold.
    */
@@ -239,7 +244,9 @@ export function mergeVerdict(
   if (facts.outsideBotClass === true) reasons.push("bot_merge_class");
 
   if (facts.labels === null) reasons.push("labels_unknown");
-  else if (facts.labels.some((l) => ACCEPTED_LABELS.includes(l))) reasons.push("accepted_label");
+  if (facts.acceptedHead || facts.labels?.some((l) => ACCEPTED_LABELS.includes(l))) {
+    reasons.push("accepted_label");
+  }
   // AI-607 (ADR-0222): a PR behind main merges as is; only a conflict needs a sync.
   if (facts.conflicts === true) reasons.push("conflicts_with_default_branch");
   if (facts.openFindings === null) reasons.push("review_findings_unknown");

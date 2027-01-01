@@ -278,6 +278,7 @@ describe("unownedMergeMiss", () => {
               gateClean: true,
               files: { items: [{ path: "svc/go.mod", previousPath: null }], complete: true },
               labels: [],
+              acceptedHead: false,
               upToDate: true,
               conflicts: false,
               openFindings: 0,

@@ -106,6 +106,11 @@ const report = async (security: ReviewDispatchVerdict, adversarial = security) =
     ],
   });
 };
+/** What the merge check and fix tasks read of a PR's reviews on H1. */
+const reviewsOf = async (number: number) =>
+  (
+    await reviews.reviewsOn({ projectId: P.id, repo: REPO, pr: { number, headSha: H1 } })
+  )?.results.map((r) => `${r.verdict}: ${r.text}`);
 /** The newest check of each name on the commit. */
 const checks = (sha = H1) =>
   Object.fromEntries(
@@ -622,6 +627,67 @@ describe("two PRs on one commit", () => {
     const head = { projectId: P.id, repo: REPO, pr: { number: 8, headSha: H1 } };
     const kept = await reviews.reviewsOn(head);
     expect(kept?.results.map((r) => r.text)).toEqual(["security text", "adversarial text"]);
+  });
+
+  it("GivenTwoPrsOnOneCommit_WhenUpdatedAtOnce_ThenOneReviewStartsAndItsVerdictStands", async () => {
+    setPr(8, { headRef: "claude/y" });
+    await Promise.all([update(7), update(8)]);
+    expect(await records()).toHaveLength(1);
+    expect(host.workflowRuns.size).toBe(1);
+    await report("failed");
+    await sweep();
+    expect(host.workflowRuns.size).toBe(1);
+    expect(checks()).toEqual(both("failure: Failed: see the findings"));
+  });
+
+  it("GivenAReusedFailedVerdict_WhenTheReviewedPrMovesOn_ThenTheOtherPrKeepsItsFindings", async () => {
+    await update();
+    await report("failed");
+    setPr(8, { headRef: "claude/y" });
+    await update(8);
+    setPr(7, { headSha: H2 });
+    await update();
+    await report("passed");
+    expect(await reviewsOf(8)).toEqual(["failed: security text", "failed: adversarial text"]);
+    await update(8);
+    expect(checks()).toEqual(both("failure: Failed: see the findings"));
+    expect(why()).toContain("adversarial text");
+    // Back on its first commit, the reviewed PR finds that review again too.
+    setPr(7);
+    await update();
+    expect(await reviewsOf(7)).toEqual(["failed: security text", "failed: adversarial text"]);
+  });
+
+  it("GivenTheLastRecordOfACommit_WhenItIsDropped_ThenItsTextGoesToo", async () => {
+    await update();
+    await report("failed");
+    const texts = async () => (await ledger.getReviews(P.id, REPO, H1)).map((r) => r.body);
+    expect(await texts()).toEqual(["security text", "adversarial text"]);
+    const first = (await records())[0]!;
+    const old = Array.from({ length: REVIEW_DISPATCHES_MAX - 1 }, () => ({
+      ...first,
+      id: crypto.randomUUID(),
+      headSha: H2,
+      createdAt: "2026-12-30T10:00:00.000Z",
+    }));
+    await ledger.update(P.id, () => ({ state: { dispatches: [first, ...old] }, result: null }));
+    setPr(9, { headSha: "c".repeat(40) });
+    await update(9);
+    expect(await texts()).toEqual([]);
+    expect(await ledger.getReviews(P.id, REPO, 7)).toHaveLength(2); // the PR still has records
+  });
+
+  it("GivenAnAcceptanceOnOnePr_WhenTheCheckIsRead_ThenItSaysSoUntilTheLabelGoes", async () => {
+    setPr(8, { headRef: "claude/y" });
+    await update();
+    await report("failed", "passed");
+    const reasons = () => [...host.postedChecks].at(-1)!.check.reason;
+    await label("labeled", "security-accepted", "owner", 8);
+    expect(checks()["security-review"]).toBe("success: Accepted with security-accepted");
+    expect(reasons()).toBe("accepted");
+    await label("unlabeled", "security-accepted", "owner", 8);
+    expect(checks()["security-review"]).toBe("failure: Failed: see the findings");
+    expect(reasons()).toBeUndefined();
   });
 
   it("GivenAPassedReview_WhenAForkOpensOnItsCommit_ThenTheChecksStillPass", async () => {

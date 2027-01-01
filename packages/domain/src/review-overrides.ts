@@ -21,6 +21,7 @@ import {
   acceptedOn,
   overrideOn,
   sameCommit,
+  textsOn,
   verdictOn,
   type ReviewChecks,
   type ReviewedCommit,
@@ -223,9 +224,8 @@ export class ReviewOverrides {
   ): Promise<{ adversarial: string; security: string } | null> {
     const commit = { repo, pullNumber: pr.number, headSha: pr.headSha };
     if (!mayMove(await this.deps.ledger.get(projectId), commit)) return null;
-    const kept = await this.deps.ledger.getReviews(projectId, repo, pr.number);
-    const text = (role: ReviewerRole) =>
-      kept.find((r) => r.role === role && r.headSha === pr.headSha)?.body;
+    const kept = await textsOn(this.deps.ledger, projectId, commit);
+    const text = (role: ReviewerRole) => kept.find((r) => r.role === role)?.body;
     const [adversarial, security] = [text("adversarial"), text("security")];
     return adversarial && security ? { adversarial, security } : null;
   }

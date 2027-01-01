@@ -360,7 +360,8 @@ describe("moved findings", () => {
       return post(...args);
     };
     await report("failed", ["blocker"]);
-    expect(tries).toEqual([false, false, false]);
+    // Each review's text is kept twice, by PR and by commit, then the check is posted.
+    expect(tries).toEqual([false, false, false, false, false]);
     expect(check()).toBe(FAILED);
   });
 

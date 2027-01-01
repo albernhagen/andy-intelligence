@@ -94,6 +94,10 @@ export function reviewDispatchLedgerContract(
       expect(await ledger.getReviews("p", "andy/repo", 1)).toEqual([review]);
       expect(await ledger.getReviews("p", "andy/repo", 2)).toEqual([]);
       expect(await ledger.getReviews("q", "andy/repo", 1)).toEqual([]);
+      const ofCommit = { ...review, body: "### commit" };
+      await ledger.putReviews("p", "andy/repo", review.headSha, [ofCommit]);
+      expect(await ledger.getReviews("p", "Andy/Repo", review.headSha)).toEqual([ofCommit]);
+      expect(await ledger.getReviews("p", "andy/repo", 1)).toEqual([review]);
       await ledger.putReviews("p", "andy/repo", 1, []);
       expect(await ledger.getReviews("p", "andy/repo", 1)).toEqual([]);
     });

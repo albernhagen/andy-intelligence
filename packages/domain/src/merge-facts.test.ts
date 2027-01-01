@@ -161,7 +161,24 @@ describe("upToDateFor and prFacts (AI-607)", () => {
   });
 
   it("GivenAPrWithOrWithoutTheFacts_WhenRead_ThenLabelsAndConflictsOrNull", () => {
-    expect(prFacts({ labels: ["x"], conflicts: true })).toEqual({ labels: ["x"], conflicts: true });
-    expect(prFacts({})).toEqual({ labels: null, conflicts: null });
+    const head = { required, checks: listing() };
+    expect(prFacts({ labels: ["x"], conflicts: true }, head)).toEqual({
+      labels: ["x"],
+      conflicts: true,
+      acceptedHead: false,
+    });
+    expect(prFacts({}, head)).toEqual({ labels: null, conflicts: null, acceptedHead: false });
+  });
+
+  it("GivenARequiredCheckAcceptedOnTheHead_WhenRead_ThenOnlyItsOwnSourceCounts (AI-1520)", () => {
+    const accepted = (name: string, sourceId = "15368") =>
+      prFacts(
+        { labels: [] },
+        { required, checks: listing(check(name, { reason: "accepted", sourceId })) },
+      ).acceptedHead;
+    expect(accepted("adversarial-review")).toBe(true);
+    expect(accepted("lint", "9")).toBe(true); // its rule names no source
+    expect(accepted("adversarial-review", "9")).toBe(false);
+    expect(accepted("security-review")).toBe(false); // not required
   });
 });

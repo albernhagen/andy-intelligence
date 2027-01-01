@@ -195,9 +195,10 @@ export type NewAlerts = z.infer<typeof NewAlerts>;
 /**
  * AI-1520: why the control plane's own review check says what it says, when that can change with no
  * new commit. `draft`: passing because the PR is a draft. `capped`: a limit stopped the review.
- * `retrying`: the review didn't start and is tried again.
+ * `retrying`: the review didn't start and is tried again. `accepted`: passing only by the owner's
+ * label, which can be on another PR with the same commit.
  */
-export const ReviewCheckReason = z.enum(["draft", "capped", "retrying"]);
+export const ReviewCheckReason = z.enum(["draft", "capped", "retrying", "accepted"]);
 export type ReviewCheckReason = z.infer<typeof ReviewCheckReason>;
 
 /** The latest result of one named check on a commit. `sourceId`: the app that reported it. */

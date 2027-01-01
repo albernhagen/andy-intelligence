@@ -110,6 +110,7 @@ export function reviewAccepted(role: ReviewerRole, required: boolean, body: stri
       body,
     ),
     detailsUrl: null,
+    reason: "accepted",
   };
 }
 

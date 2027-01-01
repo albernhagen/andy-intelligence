@@ -1,6 +1,7 @@
 import type {
   CodeHost,
   CommitCheck,
+  PullReviews,
   ReviewCheckReason,
   ReviewDispatch,
   ReviewDispatchLedger,
@@ -71,6 +72,30 @@ export const acceptedOn = (
   state?.overrides?.some(
     (o) => sameHead(o, commit) && o.labels.some((l) => l.role === role && l.accepted),
   ) ?? false;
+
+/**
+ * The kept texts of the commit's reviews, newest first for each reviewer: the commit's own, which
+ * stay when the reviewed PR moves on (AI-1520), then the PR's, for reviews kept before those.
+ */
+export async function textsOn(
+  ledger: Pick<ReviewDispatchLedger, "getReviews">,
+  projectId: string,
+  { repo, pullNumber, headSha }: ReviewedCommit,
+): Promise<PullReviews> {
+  const [commits, pulls] = await Promise.all([
+    ledger.getReviews(projectId, repo, headSha),
+    ledger.getReviews(projectId, repo, pullNumber),
+  ]);
+  return [...commits, ...pulls.filter((r) => r.headSha === headSha)];
+}
+
+/** Whose review texts go with the `dropped` records: PRs and commits no kept record is of. */
+export function textsDropped(dropped: readonly ReviewedCommit[], kept: readonly ReviewedCommit[]) {
+  return dropped.flatMap((d) => [
+    ...(kept.some((k) => samePull(k, d)) ? [] : [{ repo: d.repo, of: d.pullNumber }]),
+    ...(kept.some((k) => sameHead(k, d)) ? [] : [{ repo: d.repo, of: d.headSha }]),
+  ]);
+}
 
 /** The reviewer read the commit and gave an answer. */
 export const completed = (verdict: ReviewDispatchVerdict) =>
@@ -213,10 +238,10 @@ export class ReviewChecks {
     commit: ReviewedCommit,
     role: ReviewerRole,
   ): Promise<string> {
-    const kept = await this.ledger
-      .getReviews(projectId, commit.repo, commit.pullNumber)
-      .catch((err: unknown) => (logReview("review text not read", commit, err), []));
-    return kept.find((r) => r.role === role && r.headSha === commit.headSha)?.body ?? "";
+    const kept = await textsOn(this.ledger, projectId, commit).catch(
+      (err: unknown) => (logReview("review text not read", commit, err), []),
+    );
+    return kept.find((r) => r.role === role)?.body ?? "";
   }
 }
 
