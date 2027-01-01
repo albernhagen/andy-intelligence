@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { runContext } from "./executor-workflow-testlib.mjs";
 
@@ -43,5 +45,15 @@ describe("executor: context asked before the run is recorded (AI-1585)", () => {
     expect(r.calls).toBe(1);
     expect(r.waits).toEqual([]);
     expect(r.value("error")).toContain("is not registered");
+  });
+
+  it("GivenTheRefusalStays_WhenTheRunbookIsRead_ThenItNamesTheWrongWorkflowBranchOrRef", () => {
+    const runbook = readFileSync(
+      join(import.meta.dirname, "../docs/runbooks/agent-runs.md"),
+      "utf8",
+    );
+    const row = runbook.split("\n").find((line) => line.includes("not started for the caller"));
+    expect(row).toContain("another workflow or branch");
+    expect(row).toContain("`claude-executor.yml` at a ref other than `main`");
   });
 });

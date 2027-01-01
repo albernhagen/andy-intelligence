@@ -141,8 +141,10 @@ jobs:
           for delay in 2 4 8 16 30 0; do
             code=$(curl -sS --retry 2 --max-time 30 -o "$body" -w '%{http_code}' \
               -H "Authorization: Bearer $oidc" "$CONTROL_PLANE_URL/runs/$RUN_ID/context") || code=000
-            [ "$code" = 403 ] && [ "$delay" != 0 ] \
-              && jq -e '.error == "this run was not started for the caller"' "$body" > /dev/null 2>&1 || break
+            if [ "$code" != 403 ] || [ "$delay" = 0 ] \
+              || ! jq -e '.error == "this run was not started for the caller"' "$body" > /dev/null 2>&1; then
+              break
+            fi
             echo "This workflow run isn't recorded for the task yet; asking again in $delay s."
             sleep "$delay"
           done
