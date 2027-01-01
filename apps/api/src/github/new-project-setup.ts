@@ -9,6 +9,7 @@ import {
   type WorkTracker,
 } from "@andy/contracts";
 import { baselineBranch, systemReasonOf } from "@andy/domain";
+import { platformFilesSettings } from "./platform-files-settings";
 import { BASELINE_REF, BASELINE_SOURCE, DATA_NOTE } from "./registration";
 import { ROLLOUT_DEADLINE_MS, SettingsRollout } from "./settings-rollout";
 import {
@@ -260,7 +261,7 @@ export class NewProjectSetup {
   ): Promise<{ problems: string[]; refused: boolean }> {
     try {
       const needed =
-        project.deployKind !== "none" ||
+        platformFilesSettings(project).deployKind !== "none" ||
         terraformUses(await readWorkflows(this.codeHost, repo, "main")).length > 0;
       if (!needed) return { problems: [], refused: false };
       const appId = Number(await this.appId());

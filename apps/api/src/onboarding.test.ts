@@ -156,8 +156,8 @@ jobs:
 
     expect(step).toMatchObject({ status: "not_yet", owner: "andy", how: "hand" });
     expect(step.instruction).toContain("deploy-prod.yml");
-    expect(step.instruction).toContain("set the deploy kind to cloud-run");
-    expect(step.instruction).toContain("mark this step done");
+    expect(step.instruction).toContain("Set the deploy kind to Own workflow");
+    expect(step.settings).toBe("defaults");
     expect(JSON.stringify(step)).not.toContain("TEXT-OF-THE-FILE");
   });
 
@@ -184,6 +184,24 @@ jobs:
     const step = deployStep((await t.read()).body);
     expect(step).toMatchObject({ status: "not_yet", marked: null });
     expect(step.commands).toHaveLength(1);
+  });
+
+  it("GivenTheNotice_WhenTheFileItFoundIsSavedAsOwnWorkflow_ThenTheStepIsDone", async () => {
+    const t = await setup();
+    t.host.files.set(DEPLOY, SHIPS);
+    const found = (await t.read()).body.deployWorkflowFound;
+    const project = (await t.tracker.listProjects()).find((p) => p.key === "WID")!;
+    await t.tracker.updateProject(project.id, {
+      deployKind: "own-workflow",
+      deployWorkflow: found,
+    });
+
+    const after = (await t.read()).body;
+
+    expect(found).toBe("deploy-prod.yml");
+    expect(deployStep(after)).toMatchObject({ status: "done", owner: "system", marked: null });
+    // It gets no Terraform environments of the platform's, as with deploy kind none.
+    expect(t.status(after, "terraform_environments")).toBe("done");
   });
 
   it("GivenNoWorkflowThatDeploys_WhenRead_ThenTheStepIsDone", async () => {

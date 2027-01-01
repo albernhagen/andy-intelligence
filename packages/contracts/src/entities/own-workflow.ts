@@ -20,7 +20,7 @@ export const projectOwnWorkflowFields = {
   deployUrl: DeploymentUrl.nullable().default(null),
 };
 
-/** Spread into `ProjectPatch`; not in `ProjectSettings` until the kind can be picked. */
+/** Spread into `ProjectPatch`, and so into the settings a caller may change (AI-1517). */
 export const projectOwnWorkflowPatch = {
   deployWorkflow: DeployWorkflowFile.nullable().optional(),
   deployUrl: DeploymentUrl.nullable().optional(),

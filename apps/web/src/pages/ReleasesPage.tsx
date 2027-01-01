@@ -50,7 +50,7 @@ export function ReleasesPage() {
         {header}
         <EmptyState
           title="This project doesn't deploy."
-          description="Its deploy kind is none, so it has no environments or deployments. Pick a deploy kind in the project's settings, then set the environments up with the deploy runbook."
+          description="Its deploy kind is none, so it has no environments or deployments. Pick a deploy kind in the project's settings. Cloud Run also needs its environments set up with the deploy runbook."
           action={<RunbookLink />}
         />
       </section>
@@ -94,7 +94,7 @@ export function ReleasesPage() {
                 environment={e}
                 repo={repo}
                 rollback={rollback}
-                canRollback={!ownWorkflow}
+                ownWorkflow={ownWorkflow}
               />
             </div>
           ))}

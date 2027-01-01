@@ -39,11 +39,12 @@ import {
   type SettingFact,
   type WorkflowFile,
 } from "@andy/domain";
-import { parse } from "yaml";
 import { signedIn, type AuthEnv } from "./auth";
+import { platformFilesSettings } from "./github/platform-files-settings";
 import { BASELINE_SOURCE } from "./github/registration";
 import { readTerraformFacts, readWorkflows } from "./github/terraform-environments";
 import type { RouteModule } from "./services";
+import { readWorkflowYaml } from "./workflow-checks";
 
 /**
  * A managed project's onboarding (AI-381): every step of runbook `managed-project.md` with its
@@ -279,8 +280,7 @@ async function workflowFacts(
     const unknown = { kind: "unknown" as const, error: errorText(err) };
     return { terraform: unknown, deployWorkflows: unknown };
   }
-  const readYaml = (text: string): unknown => parse(text, { logLevel: "error" });
-  const deploys = deployWorkflows(readYaml, workflows, defaultBranch);
+  const deploys = deployWorkflows(readWorkflowYaml, workflows, defaultBranch);
   try {
     const terraform = await readTerraformFacts(host, { name, workflows }, deployKind, appId);
     return { terraform: { kind: "read", value: terraform }, deployWorkflows: deploys };
@@ -540,6 +540,7 @@ export class OnboardingReader {
       buildEnabled: project.buildEnabled,
       autoRefine: project.autoRefine,
       deployKind: project.deployKind,
+      deployWorkflow: project.deployWorkflow,
       deployed,
       marks: project.setupMarks,
       routingConfirmed: routing,
@@ -619,7 +620,8 @@ export class OnboardingReader {
       hit?.repo === repo && age < (refresh ? ONBOARDING_REFRESH_MIN_MS : ONBOARDING_CACHE_MS);
     if (hit && fresh) return hit;
     const appId = Number(await this.appId()) || null;
-    const { deployKind } = project;
+    // For the Terraform environments: an own workflow's project gets none, as with `none`.
+    const { deployKind } = platformFilesSettings(project);
     const { mainReviews } = this;
     const facts = await readOnboardingRepo(this.codeHost, repo, {
       deployKind,

@@ -6,7 +6,6 @@ import type {
   BaselineRecord,
   BaselineRepoStatus,
   CodeHost,
-  DeployKindChoice,
   Project,
 } from "@andy/contracts";
 import {
@@ -33,7 +32,7 @@ import {
   RECORD_PATH,
   type BaselinePlan,
 } from "../../../../platform/baseline/plan.mjs";
-import { platformFilesSettings } from "./platform-files-settings";
+import { platformFilesSettings, type PlatformFilesKind } from "./platform-files-settings";
 import { BASELINE_REF, BASELINE_SOURCE } from "./registration";
 
 /**
@@ -168,7 +167,7 @@ export function updateFiles(
     sha: string;
     ref: string;
     date: string;
-    deployKind: DeployKindChoice;
+    deployKind: PlatformFilesKind;
     overrides?: BaselineOverrides | null;
   },
 ): { path: string; content: string }[] {

@@ -191,6 +191,7 @@ export function onboardingFixture(
     ],
     steps,
     refine,
+    deployWorkflowFound: null,
     complete: steps.every((s) => s.status === "done"),
     readAt: "2026-11-25T12:00:00.000Z",
   };

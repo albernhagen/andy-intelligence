@@ -152,6 +152,8 @@ export interface OnboardingFacts {
   autoRefine: boolean;
   /** The project's deploy kind (ADR-0114). `none`: nothing to apply, unless a workflow deploys. */
   deployKind: DeployKind;
+  /** The file an `own-workflow` project names (AI-1517). */
+  deployWorkflow: string | null;
   /** The project has a succeeded deployment: its environments are applied already. */
   deployed: boolean;
   marks: OnboardingMarks;
@@ -512,6 +514,7 @@ function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
     },
     deploy_env: deployEnvStep({
       deployKind: f.deployKind,
+      deployWorkflow: f.deployWorkflow,
       deployed: f.deployed,
       workflows: r?.deployWorkflows,
       why,
@@ -524,7 +527,7 @@ function specs(f: OnboardingFacts): Record<OnboardingStepKey, StepSpec> {
       fact: r?.terraform,
       why,
       filesMerged: r !== null && missing.length === 0,
-      deployDone: f.deployKind === "none" || f.deployed || f.marks.deploy_env !== undefined,
+      deployDone: f.deployKind !== "cloud-run" || f.deployed || f.marks.deploy_env !== undefined,
       link: link("Open environments", gh("/settings/environments")),
     }),
     reusable_workflows: {
@@ -628,6 +631,10 @@ export function onboarding(f: OnboardingFacts): Onboarding {
     limits: repoLimits(f.repo, f.repoCount),
     steps,
     refine: f.refine,
+    deployWorkflowFound:
+      f.repo.kind === "read" && f.repo.deployWorkflows.kind === "read"
+        ? (f.repo.deployWorkflows.value[0] ?? null)
+        : null,
     complete: steps.every((s) => s.status === "done"),
     readAt: f.readAt,
   };

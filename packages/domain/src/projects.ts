@@ -21,7 +21,9 @@ import { AUTONOMY_SWITCHES, AUTONOMY_TEXT, autonomyPatch } from "./autonomy";
 import { CONFIG_CHANGE_NOT_RECORDED, projectSettingsChange } from "./config-changes";
 import { dispatchCheckAt, queuedSoon } from "./dispatch-soon";
 import { DomainError } from "./errors";
+import type { ParseYaml } from "./gate-workflow";
 import { requireTightening } from "./merge-mode";
+import { requireDeployWorkflow } from "./own-workflow-setting";
 import { requireCan } from "./permissions";
 import { projectCapsRefusal } from "./spend-settings";
 
@@ -62,6 +64,8 @@ export class ProjectService {
      * registration: setup's routing step then saves them on its next read.
      */
     private readonly onCreated: ((project: Project) => Promise<unknown>) | null = null,
+    /** Reads a project's own deploy workflow before it is saved (AI-1517); null refuses one. */
+    private readonly parseYaml: ParseYaml | null = null,
   ) {}
 
   /**
@@ -145,7 +149,8 @@ export class ProjectService {
    * (ADR-0063: no build before the live sandbox proof). A write that changes a setting appends an
    * `applied` ConfigChange with the changed fields' before and after (M4.11); `reason` is optional.
    * A new deploy kind clears the Deploy environments step's mark (AI-1505): under `none` it means
-   * "deploys its own way", under `cloud-run` "the environments are applied".
+   * "deploys its own way", under `cloud-run` "the environments are applied". The project's own
+   * deploy workflow is checked on GitHub before it is saved (AI-1517, `requireOwnWorkflow`).
    */
   async update(
     projectId: string,
@@ -184,6 +189,7 @@ export class ProjectService {
         "turn builds on first, after the live sandbox proof (runbook agent-runs.md §9)",
       ]);
     }
+    await this.requireOwnWorkflow(current, patch);
     const { deploy_env: mark, ...otherMarks } = current.setupMarks;
     const newKind = patch.deployKind !== undefined && patch.deployKind !== current.deployKind;
     const project = await this.tracker.updateProject(projectId, {
@@ -216,6 +222,25 @@ export class ProjectService {
       await this.dispatchNext?.(projectId);
     }
     return project;
+  }
+
+  /**
+   * Deploy kind `own-workflow` needs a workflow file, and a file is saved only when it deploys on
+   * push (AI-1517). Picking the kind checks the saved file again: it may have changed since.
+   */
+  private async requireOwnWorkflow(current: Project, patch: ProjectSettings): Promise<void> {
+    if (patch.deployKind === undefined && patch.deployWorkflow === undefined) return;
+    const kind = patch.deployKind ?? current.deployKind;
+    const file = patch.deployWorkflow === undefined ? current.deployWorkflow : patch.deployWorkflow;
+    if (file === null) {
+      if (kind !== "own-workflow") return;
+      throw new DomainError(
+        "invalid_field",
+        "deploy kind own-workflow needs the workflow file (deployWorkflow): name it first",
+      );
+    }
+    if (patch.deployKind === "own-workflow" || patch.deployWorkflow !== undefined)
+      await requireDeployWorkflow(this.codeHost, this.parseYaml, current.repos[0], file);
   }
 
   /**

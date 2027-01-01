@@ -105,6 +105,8 @@ export const OnboardingStep = z.object({
   commands: z.array(OnboardingCommand),
   /** Where the step is done, e.g. the repo's settings page; null when nowhere outside the app. */
   link: z.object({ label: z.string(), url: z.url() }).nullable(),
+  /** The project settings section where the step is settled (AI-1517). Absent: none. */
+  settings: z.literal("defaults").optional(),
   how: OnboardingHow,
   checks: z.array(OnboardingCheck),
   /** AI-1483: not done, but the steps after it go on without it. Absent: they wait for it. */
@@ -147,6 +149,11 @@ export const Onboarding = z.object({
   limits: z.array(RepoLimit),
   steps: z.array(OnboardingStep),
   refine: ProvingRefine,
+  /**
+   * The first of the repo's own workflows that deploys on push to its default branch (AI-1517: the
+   * Own workflow setting starts from it); null when none was found or they couldn't be read.
+   */
+  deployWorkflowFound: z.string().nullable(),
   /** Every step done. */
   complete: z.boolean(),
   /** When the code host was read (answers are cached, ADR-0028). */

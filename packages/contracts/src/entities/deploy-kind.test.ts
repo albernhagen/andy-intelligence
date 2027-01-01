@@ -65,10 +65,12 @@ describe("own-workflow deploy kind", () => {
     expect(accepts("https://u:p@medi.example.com")).toBe(false);
   });
 
-  it("GivenOwnWorkflow_WhenParsedAsASetting_ThenItCantBePickedYet", () => {
-    expect(ProjectPatch.safeParse({ deployKind: "own-workflow" }).success).toBe(true);
-    expect(ProjectSettings.safeParse({ deployKind: "own-workflow" }).success).toBe(false);
-    expect(ProjectSettings.safeParse({ deployWorkflow: "deploy.yml" }).success).toBe(false);
-    expect(ProjectSettings.safeParse({ deployUrl: "https://a.example" }).success).toBe(false);
+  it("GivenOwnWorkflow_WhenParsedAsSettings_ThenTheKindItsFileAndUrlAreAccepted", () => {
+    const settings = {
+      deployKind: "own-workflow",
+      deployWorkflow: "deploy.yml",
+      deployUrl: "https://a.example",
+    };
+    expect(ProjectSettings.parse(settings)).toEqual(settings);
   });
 });

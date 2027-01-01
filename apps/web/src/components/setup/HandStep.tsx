@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Check, Copy, ExternalLink } from "lucide-react";
+import { Link } from "@tanstack/react-router";
 import type {
   MarkableStepKey,
   OnboardingCheck,
@@ -143,6 +144,12 @@ export function MarkedLine<TData>({
   );
 }
 
+/** How the step gets done, beside its place. A setting is read live, not marked. */
+function howDone(step: OnboardingStep): string {
+  if (step.how === "both") return "read live, then marked by hand";
+  return step.how === "hand" && !step.settings ? "marked by hand" : "read live";
+}
+
 export function HandStep({
   projectId,
   step,
@@ -169,6 +176,13 @@ export function HandStep({
   const done = step.status === "done";
   const main = done ? (
     <MainButton onClick={onNext}>Go to the next step</MainButton>
+  ) : step.settings ? (
+    // AI-1517: a setting settles the step, so its page is the main button and Mark done is not.
+    <Button asChild className="h-11 sm:h-9">
+      <Link to="/p/$projectId/settings" params={{ projectId }} hash={step.settings}>
+        Open the setting
+      </Link>
+    </Button>
   ) : step.how === "hand" ? (
     <MainButton onClick={markDone} disabled={mark.isPending}>
       Mark done
@@ -182,19 +196,15 @@ export function HandStep({
     <StepCard
       step={step.key}
       title={step.label}
-      meta={
-        step.how === "hand"
-          ? "marked by hand"
-          : step.how === "both"
-            ? "read live, then marked by hand"
-            : "read live"
+      meta={howDone(step)}
+      onSubmit={
+        done ? onNext : step.settings ? undefined : step.how === "hand" ? markDone : checkAgain
       }
-      onSubmit={done ? onNext : step.how === "hand" ? markDone : checkAgain}
       hint="The app never runs these steps and never sees a token."
       actions={
         <>
           {step.link && <ExternalButton label={step.link.label} url={step.link.url} />}
-          {markable && step.how !== "hand" && !step.marked && (
+          {markable && (step.how !== "hand" || step.settings) && !step.marked && (
             <ActionButton
               mutation={mark}
               variables={{ step: key, done: true }}

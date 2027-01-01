@@ -74,6 +74,95 @@ describe("ProjectService", () => {
     expect(await marks()).toEqual(["reviewer_token"]);
   });
 
+  describe("own workflow (AI-1517)", () => {
+    const by = { actor: "user:andy", email: "andy@example.com" };
+    const REPO = "albernhagen/andy-intelligence";
+    const FILE = "deploy-prod.yml";
+    const own = { deployKind: "own-workflow", deployWorkflow: FILE } as const;
+    const put = (on: unknown, file = FILE) =>
+      host.files.set(`.github/workflows/${file}`, JSON.stringify({ on, jobs: {} }));
+    const stored = async () => (await tracker.getProject("ai"))!;
+
+    // JSON is YAML, so the fixtures need no YAML parser here.
+    const withHost = (codeHost: InMemoryCodeHost | null) =>
+      new ProjectService(
+        tracker,
+        codeHost,
+        null,
+        undefined,
+        null,
+        undefined,
+        undefined,
+        null,
+        null,
+        (text) => JSON.parse(text) as unknown,
+      );
+
+    beforeEach(async () => {
+      await tracker.createProject({ name: "AI", key: "AI", repos: [REPO] });
+      service = withHost(host);
+    });
+
+    it("GivenAFileThatRunsOnPush_WhenSavedWithTheKindAndUrl_ThenAllThreeAreStored", async () => {
+      put({ push: { branches: ["main"] } });
+      const saved = await service.update("ai", { ...own, deployUrl: "https://medi.example" }, by);
+      expect(saved).toMatchObject({ ...own, deployUrl: "https://medi.example" });
+    });
+
+    it.each([
+      ["IsMissing", () => undefined, /has no \.github\/workflows\/deploy-prod\.yml on main/],
+      ["RunsOnAnotherBranch", () => put({ push: { branches: ["dev"] } }), /run on push to main/],
+      ["RunsByHandOnly", () => put("workflow_dispatch"), /run on push to main/],
+      ["IsntYaml", () => host.files.set(`.github/workflows/${FILE}`, "{"), /can't be read as YAML/],
+    ])("GivenAFileThat%s_WhenSaved_ThenRefusedWithTheReason", async (_, arrange, reason) => {
+      arrange();
+      for (const patch of [own, { deployWorkflow: FILE }]) {
+        await expect(service.update("ai", patch, by)).rejects.toMatchObject({
+          code: "invalid_field",
+          message: expect.stringMatching(reason),
+        });
+      }
+      expect(await stored()).toMatchObject({ deployKind: "none", deployWorkflow: null });
+    });
+
+    it("GivenNoFile_WhenTheKindIsPickedOrTheFileCleared_ThenRefused", async () => {
+      await rejects(service.update("ai", { deployKind: "own-workflow" }, by), "invalid_field");
+      put("push");
+      await service.update("ai", own, by);
+      await rejects(service.update("ai", { deployWorkflow: null }, by), "invalid_field");
+      expect(await stored()).toMatchObject(own);
+    });
+
+    it("GivenASavedFileThatIsGone_WhenTheKindIsPickedAgain_ThenRefusedButLeavingItIsNot", async () => {
+      put("push");
+      await service.update("ai", own, by);
+      host.files.clear();
+      // Unrelated settings, the URL and leaving the kind read nothing on GitHub.
+      await service.update("ai", { paused: true, deployUrl: "https://medi.example" }, by);
+      await service.update("ai", { deployKind: "none" }, by);
+      await rejects(service.update("ai", { deployKind: "own-workflow" }, by), "invalid_field");
+    });
+
+    it("GivenGitHubCantAnswer_WhenSaved_ThenRefusedAndNothingIsStored", async () => {
+      await rejects(withHost(null).update("ai", own, by), "code_host_unavailable");
+      await rejects(
+        withHost(new InMemoryCodeHost([])).update("ai", own, by),
+        "code_host_unavailable",
+      );
+      host.readFile = () => Promise.reject(new Error("HTTP 502"));
+      await expect(service.update("ai", own, by)).rejects.toMatchObject({
+        code: "code_host_unavailable",
+        message: expect.stringContaining("HTTP 502"),
+      });
+      expect((await stored()).deployKind).toBe("none");
+    });
+
+    it("GivenAProjectWithNoRepo_WhenSaved_ThenRefused", async () => {
+      await tracker.createProject({ name: "Ops", key: "OPS" });
+      await rejects(service.update("ops", own, by), "invalid_field");
+    });
+  });
+
   it.each(["agent:r1", "system"])(
     "GivenTheActor%s_WhenMarkingASetupStep_ThenForbidden",
     async (actor) => {

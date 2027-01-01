@@ -142,6 +142,21 @@ describe("BaselineDriftService", () => {
     expect(s.upToDate).toBe(true);
   });
 
+  it("GivenAnUpToDateRepo_WhenTheKindSwitchesBetweenNoneAndOwnWorkflow_ThenNothingDriftsAndNoPrOpens", async () => {
+    // AI-1517: platform files know own-workflow as none, so the switch changes none of them.
+    await service.openUpdate(project.id, TARGET, OWNER);
+    merge();
+    host.closedProposals.add(3000);
+    for (const deployKind of ["own-workflow", "none"] as const) {
+      await tracker.updateProject(project.id, { deployKind, deployWorkflow: "deploy-prod.yml" });
+      now = new Date(now.getTime() + 60 * 60_000);
+      const s = await repoStatus({ refresh: true });
+      expect(s).toMatchObject({ upToDate: true, drift: [], record: { deployKind: "none" } });
+      expect(await service.autoUpdate()).toEqual([{ repo: TARGET, result: "current" }]);
+    }
+    expect(host.baselineProposals).toHaveLength(1);
+  });
+
   it("GivenAnUpdatePrOpened_WhenDone_ThenStaleRequiredChecksAreDroppedAtItsCommit", async () => {
     const opened: [string, string][] = [];
     const withHook = new BaselineDriftService(

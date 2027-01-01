@@ -175,13 +175,16 @@ describe("Terraform environments at a platform files merge (AI-1483)", () => {
     expect(t.writes().filter((w) => w.startsWith("PUT"))).toEqual(ALL.map((e) => `PUT ${e}`));
   });
 
-  it("GivenAProjectWithoutTerraform_WhenMerged_ThenNoneIsCreatedOrRead", async () => {
-    const t = await setup({ workflow: "jobs:\n  test:\n    steps: []\n" });
-    expect(await t.merge()).toMatchObject({ result: "applied" });
-    expect(t.host.settingWrites).toEqual([]);
-    expect(t.host.settingReads.some((r) => r.includes("environments/plan"))).toBe(false);
-    expect(await t.facts()).toEqual([]);
-  });
+  it.each(["none", "own-workflow"] as const)(
+    "GivenA%sProjectWithoutTerraform_WhenMerged_ThenNoneIsCreatedOrRead",
+    async (deployKind) => {
+      const t = await setup({ deployKind, workflow: "jobs:\n  test:\n    steps: []\n" });
+      expect(await t.merge()).toMatchObject({ result: "applied" });
+      expect(t.host.settingWrites).toEqual([]);
+      expect(t.host.settingReads.some((r) => r.includes("environments/plan"))).toBe(false);
+      if (deployKind === "none") expect(await t.facts("none")).toEqual([]);
+    },
+  );
 
   it("GivenAllFourExist_WhenMergedAgain_ThenNothingIsWritten", async () => {
     const t = await setup({ deployKind: "cloud-run" });

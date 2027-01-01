@@ -80,6 +80,7 @@ function facts(over: Partial<OnboardingFacts> = {}): OnboardingFacts {
     buildEnabled: true,
     autoRefine: true,
     deployKind: "none",
+    deployWorkflow: null,
     deployed: false,
     marks: {
       reusable_workflows: { by: "andy@example.com", at: AT },
@@ -767,12 +768,32 @@ describe("onboarding deploy environments (AI-109: M6.22)", () => {
     const s = step(o, "deploy_env");
     expect(s).toMatchObject({ how: "hand", status: "not_yet", owner: "andy", commands: [] });
     expect(s.instruction).toContain("deploys on push to main (deploy-prod.yml)");
-    expect(s.instruction).toContain("set the deploy kind to cloud-run in project settings");
+    expect(s.instruction).toContain(
+      "Set the deploy kind to Own workflow in project settings → Defaults",
+    );
     expect(s.instruction).toContain("adds deploy.yml and replaces terraform-apply.yml");
-    expect(s.instruction).toContain("Otherwise mark this step done");
+    // AI-1517: the setting replaced the advice to mark the step done.
+    expect(JSON.stringify(s)).not.toMatch(/mark this step/);
+    expect(s.settings).toBe("defaults");
+    expect(o.deployWorkflowFound).toBe("deploy-prod.yml");
     expect(s.checks.map((c) => c.status)).toEqual(["not_yet"]);
     expect(s.link?.url).toBe(`https://github.com/${REPO}/actions/workflows/deploy-prod.yml`);
     expect(o.complete).toBe(false);
+  });
+
+  it.each([
+    ["NotYetDeployed", readRepo({ deployWorkflows: { kind: "read", value: ["deploy-prod.yml"] } })],
+    ["UnreadRepo", { kind: "error", repo: REPO, error: "HTTP 502" } as const],
+  ])("GivenAnOwnWorkflowProject%s_WhenDecided_ThenTheStepIsDone", (_, repo) => {
+    // AI-1517: the project deploys itself, so nothing is applied or marked.
+    const own = { deployKind: "own-workflow", deployWorkflow: "deploy-prod.yml" } as const;
+    const s = step(onboarding(facts({ ...own, repo })), "deploy_env");
+    expect(s).toMatchObject({ status: "done", owner: "system", commands: [], marked: null });
+    expect(s.settings).toBeUndefined();
+    expect(s.checks).toEqual([
+      { label: "Deploys with its own workflow: deploy-prod.yml", status: "done", detail: null },
+    ]);
+    expect(s.link?.url).toBe(`https://github.com/${REPO}/actions/workflows/deploy-prod.yml`);
   });
 
   it("GivenTheNoticeMarkedDone_WhenDecided_ThenTheStepAndItsCheckReadDone", () => {

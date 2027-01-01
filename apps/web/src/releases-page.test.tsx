@@ -218,8 +218,17 @@ describe("Releases page", () => {
     expect(newest?.textContent).toMatch(/^Live/);
     expect(within(prod).getAllByText("Live")).toHaveLength(1);
     expect(screen.queryByRole("button", { name: /Roll back|Promote/ })).toBeNull();
-    expect(screen.getByText(/deploys with its own workflow/)).toBeTruthy();
+    expect(
+      screen.getByText(/deploys with its own workflow.*can't promote or roll back/),
+    ).toBeTruthy();
     expect(screen.queryByRole("region", { name: "dev" })).toBeNull();
+  });
+
+  it("GivenAnOwnWorkflowProjectWithNoRuns_WhenThePageOpens_ThenItSaysWhenOneShowsWithNoDeployRunbook", async () => {
+    await open({ deployKind: "own-workflow", environments: "prod-only" }, false);
+    const prod = await column("prod");
+    expect(await within(prod).findByText(/once a run of the project's own workflow/)).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Deploy runbook" })).toBeNull();
   });
 
   it("GivenDeployKindNone_WhenThePageOpens_ThenItSaysTheProjectDoesNotDeploy", async () => {

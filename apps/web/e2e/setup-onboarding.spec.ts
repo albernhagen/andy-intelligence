@@ -81,11 +81,12 @@ test("setup: unreadable live step and failing limits", async ({ page }) => {
   await expect(page).toShowScreen("setup-unknown-step.png");
 });
 
-/** AI-1505: the deploy kind is none, but a workflow deploys on push: Andy sets it or marks it. */
+/** AI-1505: the deploy kind is none, but a workflow deploys on push: Andy sets Own workflow (AI-1517). */
 function deploysAnyway() {
   const onboarding = onboardingFixture({ deploy_env: "not_yet" });
   const notice = deployEnvStep({
     deployKind: "none",
+    deployWorkflow: null,
     deployed: false,
     workflows: { kind: "read", value: ["deploy-prod.yml"] },
     why: null,
@@ -110,9 +111,9 @@ for (const [size, width, height] of [
     await page.setViewportSize({ width, height });
     await openStep(page, deploysAnyway(), "Deploy environments");
     const card = page.locator('section[aria-labelledby="step-deploy_env-title"]');
-    await expect(card.getByText(/set the deploy kind to cloud-run/)).toBeVisible();
+    await expect(card.getByText(/Set the deploy kind to Own workflow/)).toBeVisible();
     await expect(card.getByRole("link", { name: /Open the workflow/ })).toBeVisible();
-    await expect(card.getByRole("button", { name: /^Mark done/ })).toBeInViewport();
+    await expect(card.getByRole("link", { name: "Open the setting" })).toBeInViewport();
     await expectPageFits(page);
     await expect(page).toShowScreen(`${size}-setup-deploy-notice.png`, { fullPage: true });
   });

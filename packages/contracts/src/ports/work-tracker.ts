@@ -7,7 +7,6 @@ import {
   MergeModeChoice,
   EnvironmentPolicy,
   DeployKind,
-  DeployKindChoice,
   ProjectSpendCaps,
   DorStatus,
   Id,
@@ -333,13 +332,13 @@ export const ProjectSettings = ProjectPatch.pick({
   emailNotifications: true,
   environments: true,
   deployKind: true,
+  deployWorkflow: true,
+  deployUrl: true,
   checkCommands: true,
   e2eCommand: true,
   alertIdentity: true,
   spendCaps: true,
-})
-  // AI-1515: `own-workflow` is stored but can't be picked yet.
-  .extend({ deployKind: DeployKindChoice.optional() });
+});
 export type ProjectSettings = z.infer<typeof ProjectSettings>;
 
 export const TicketFilter = z.object({

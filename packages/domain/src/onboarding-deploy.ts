@@ -243,6 +243,8 @@ export function deployWorkflows(
     : { kind: "read", value: found };
 }
 
+const workflowPage = (file: string) => `/actions/workflows/${encodeURIComponent(file)}`;
+
 type Spec = Omit<OnboardingStep, "status" | "marked" | "label" | "owner">;
 
 /** The step while the deploy kind is `none`: done only when no workflow read here deploys. */
@@ -274,12 +276,13 @@ function noKindStep(input: Parameters<typeof deployEnvStep>[0]): Spec {
     : {
         label: `Deploys on push to ${branch}: ${names}`,
         status: "not_yet",
-        detail: "set the deploy kind, or mark this step done",
+        detail: "set the deploy kind to Own workflow",
       };
   return {
     ...step,
-    instruction: `This project deploys on push to ${branch} (${names}), but its deploy kind is none, so the platform doesn't check or record those deploys, or fix a failed one. If the repo ships one image to one Cloud Run service, set the deploy kind to cloud-run in project settings → Defaults: that opens a platform files PR that adds deploy.yml and replaces terraform-apply.yml. Otherwise mark this step done: the project deploys its own way, and the platform doesn't follow those deploys.`,
-    link: github("Open the workflow", `/actions/workflows/${encodeURIComponent(first)}`),
+    instruction: `This project deploys on push to ${branch} (${names}), but its deploy kind is none, so the platform doesn't check or record those deploys, or fix a failed one. Set the deploy kind to Own workflow in project settings → Defaults and name the file: the platform then follows its deploys. If the repo ships one image to one Cloud Run service, Cloud Run adds promote and rollback: it opens a platform files PR that adds deploy.yml and replaces terraform-apply.yml.`,
+    link: github("Open the workflow", workflowPage(first)),
+    settings: "defaults",
     how: "hand",
     checks: [check],
   };
@@ -289,11 +292,14 @@ function noKindStep(input: Parameters<typeof deployEnvStep>[0]): Spec {
  * Applying the template Terraform root the platform files PR seeds in `infra/` (AI-109: M6.22) and
  * setting the repo variables from its output, by the guided deploy command (AI-1338). A project
  * with deploy kind `none` has nothing to apply, so the step only looks for a workflow that deploys
- * all the same (AI-1505). Any kind but `none` seeds a root with a `repo_variables` output
+ * all the same (AI-1505); `own-workflow` has nothing to apply either: its workflow deploys it
+ * (AI-1517). Any other kind seeds a root with a `repo_variables` output
  * (ADR-0114: the release contract), so the commands hold for a later kind too.
  */
 export function deployEnvStep(input: {
   deployKind: DeployKind;
+  /** The file an `own-workflow` project names. */
+  deployWorkflow: string | null;
   /** The project has a succeeded deployment. */
   deployed: boolean;
   /** The workflows that deploy on push. Undefined: the repo wasn't read, and `why` says why. */
@@ -309,6 +315,24 @@ export function deployEnvStep(input: {
   command: string;
 }): Spec {
   if (input.deployKind === "none") return noKindStep(input);
+  if (input.deployKind === "own-workflow") {
+    const file = input.deployWorkflow;
+    return {
+      key: "deploy_env",
+      instruction:
+        "Nothing to apply: this project deploys itself with its own workflow, and the platform follows those deploys.",
+      commands: [],
+      link: file === null ? null : input.github("Open the workflow", workflowPage(file)),
+      how: "live",
+      checks: [
+        {
+          label: `Deploys with its own workflow${file ? `: ${file}` : ""}`,
+          status: "done",
+          detail: null,
+        },
+      ],
+    };
+  }
   const link = input.github("Open Actions variables", "/settings/variables/actions");
   // Applied before this step existed: a succeeded deployment proves it; never re-apply.
   if (input.deployed) {

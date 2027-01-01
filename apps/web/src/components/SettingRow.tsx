@@ -149,6 +149,8 @@ export function PickerRow<T extends string>(props: {
   disabled?: boolean;
   onValueChange: (value: T) => void;
   state: SaveState;
+  /** What the picked option needs, under the options. */
+  children?: ReactNode;
 }) {
   const order = Object.keys(props.options) as T[];
   return (
@@ -161,6 +163,7 @@ export function PickerRow<T extends string>(props: {
         onValueChange={props.onValueChange}
         options={order.map((value) => ({ value, ...props.options[value] }))}
       />
+      {props.children}
       <SaveError state={props.state} />
     </div>
   );

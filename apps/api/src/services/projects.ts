@@ -11,6 +11,7 @@ import { InMemoryAutopilotLog } from "@andy/contracts";
 import { gitHubLimit } from "../github/call-meter";
 import { BaselineProposer } from "../github/registration";
 import { CriticalBlockersReader } from "../critical-blockers";
+import { readWorkflowYaml } from "../workflow-checks";
 import type { TicketContext, evalsAndVerification } from "./tickets";
 
 export type VerifyContext = TicketContext & ReturnType<typeof evalsAndVerification>;
@@ -41,6 +42,7 @@ export function projectServices(c: VerifyContext) {
     baseline ? (project) => baseline.onProjectRegistered(project) : null,
     // AI-541: a new project saves global's routing defaults as its own, so setup needs no confirm.
     routing ? (project) => routing.saveDefaults(project.id, "created") : null,
+    readWorkflowYaml,
   );
   // AI-1088: the baseline PRs run on the queue, so a create answers once the project is saved.
   projects.setFollowUpQueue(c.queue);

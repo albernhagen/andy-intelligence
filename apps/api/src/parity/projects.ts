@@ -38,6 +38,8 @@ export const PROJECT_PARITY: readonly ParityEntry[] = [
       "systemReviews",
       "defaultWorker",
       "deployKind",
+      "deployUrl",
+      "deployWorkflow",
       "dispatchPriority",
       "emailNotifications",
       "environments",
