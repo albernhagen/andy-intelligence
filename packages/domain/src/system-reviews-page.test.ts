@@ -100,6 +100,8 @@ describe("projectSystemReviews", () => {
     ]);
     const [arch, sec, design] = page.types;
     expect(sec).toMatchObject({ ageDays: 3, stale: false });
+    // AI-1537: no trends on the page or in MCP `system_reviews`, even with two runs of a type.
+    expect(sec).not.toHaveProperty("trend");
     expect(sec?.latest?.id).toBe("security-o-r-7");
     // The unlisted third finding still counts as open.
     expect(sec?.openCounts).toEqual({ critical: 0, high: 1, medium: 0, low: 2 });
@@ -374,21 +376,5 @@ describe("SystemReviewsPage", () => {
     expect((await page().project(projectId)).milestoneReviews[0]?.findings[0]?.ticketKey).toBe(
       ticket?.key,
     );
-  });
-});
-
-describe("projectSystemReviews trends (AI-592)", () => {
-  it("GivenTwoSecurityRunsAndOneArchitectureRun_WhenRead_ThenOnlySecurityHasATrend", () => {
-    const page = projectSystemReviews(
-      project(),
-      [security(), security({ id: "security-o-r-6", ranAt: daysAgo(10) }), weeklyArch()],
-      NOW.getTime(),
-    );
-    const byType = Object.fromEntries(page.types.map((t) => [t.type, t]));
-    expect(byType.security?.runCount).toBe(2);
-    expect(byType.security?.trend?.weeks).toHaveLength(12);
-    expect(byType.architecture?.runCount).toBe(1);
-    expect(byType.architecture?.trend).toBeNull();
-    expect(byType.design?.trend).toBeNull();
   });
 });

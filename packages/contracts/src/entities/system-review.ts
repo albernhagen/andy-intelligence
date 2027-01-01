@@ -7,7 +7,7 @@ import { SECTION_EDIT_MAX_CHARS, SectionId, SectionPath } from "./sections";
 /**
  * System review record (AI-583, ADR-0218): every review of a project's state (architecture,
  * security, design, product) is stored as one dated run with a verdict and findings, so the
- * Reviews page, MCP, alerts and trends read one place. Filled today from the weekly system
+ * Reviews page, MCP and alerts read one place. Filled today from the weekly system
  * security review (when its PR merges) and from milestone-end reviews (AI-483, one run per
  * section). All text comes from agents or repo files: untrusted, so every field is capped
  * (ADR-0028).
@@ -391,39 +391,6 @@ export const SystemReviewStart = z.object({
 });
 export type SystemReviewStart = z.infer<typeof SystemReviewStart>;
 
-/** Weeks a review trend covers (AI-592), the current week last. */
-export const SYSTEM_REVIEW_TREND_WEEKS = 12;
-
-/**
- * One week of a review type's trend (AI-592). Weeks start Monday (UTC); the current week runs to
- * now. `open` is what the newest run by the week's end left open (decisions made by then taken
- * off); null before the type's first run. `opened`: findings that week's runs reported that the
- * run before didn't (matched by risk id, else by title). `closed`: the week's drop in open
- * findings once `opened` is added (decided, or no longer reported).
- */
-export const SystemReviewTrendWeek = z.object({
-  week: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  open: SeverityCounts.nullable(),
-  opened: z.number().int().min(0),
-  closed: z.number().int().min(0),
-  /** Runs that landed this week, a skipped week not counted. */
-  runs: z.number().int().min(0),
-  /** The verdict of the week's newest run; `skipped` when the week was skipped; null: none ran. */
-  verdict: SystemReviewVerdict.nullable(),
-});
-export type SystemReviewTrendWeek = z.infer<typeof SystemReviewTrendWeek>;
-
-/** A review type's trend over the last SYSTEM_REVIEW_TREND_WEEKS weeks, oldest week first. */
-export const SystemReviewTrend = z.object({
-  weeks: z.array(SystemReviewTrendWeek).max(SYSTEM_REVIEW_TREND_WEEKS),
-  /**
-   * Mean days since the latest run's open listed findings were first reported (each walked back
-   * through earlier runs of the type by risk id or title); null: none open.
-   */
-  meanOpenAgeDays: z.number().min(0).nullable(),
-});
-export type SystemReviewTrend = z.infer<typeof SystemReviewTrend>;
-
 /** A type's newest week when it was skipped (AI-1508): no task started, and why. */
 export const SystemReviewSkip = z.object({
   /** The skipped week's Monday (UTC), `YYYY-MM-DD`. */
@@ -453,8 +420,6 @@ export const SystemReviewTypeState = z.object({
   note: z.string().max(300),
   /** Runs of this type stored, skipped weeks left out (the newest SYSTEM_REVIEW_LIST_MAX of the project's at most). */
   runCount: z.number().int().min(0),
-  /** The last 12 weeks (AI-592); null until the type has two runs: trends start after the second. */
-  trend: SystemReviewTrend.nullable(),
 });
 export type SystemReviewTypeState = z.infer<typeof SystemReviewTypeState>;
 
