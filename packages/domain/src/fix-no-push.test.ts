@@ -15,7 +15,7 @@ import { AUTOPILOT_ASK_TEXT } from "./autopilot";
 import { whyContext, whyYouReason } from "./autopilot-why";
 import { CiFixRuns } from "./ci-fix-runs";
 import { FileLeases } from "./file-leases";
-import { PUSH_LIMIT_WAIT_MS, noPushWords } from "./fix-no-push";
+import { PUSH_LIMIT_WAIT_MS, noPushRetryWanted, noPushWords } from "./fix-no-push";
 import { CAUSE_RULES, needsYouAdvice } from "./needs-you-reason";
 import { PlatformFixes, isPlatformFix } from "./platform-fixes";
 import { RunService, type RunResult } from "./runs";
@@ -84,6 +84,21 @@ describe("noPushWords", () => {
     const long = words("x".repeat(900));
     expect(long).toHaveLength(NEEDS_YOU_REASON_MAX);
     expect(long.endsWith(`x…${behind}`)).toBe(true);
+  });
+});
+
+describe("noPushRetryWanted after main was merged in for an earlier stopped fix (AI-1547)", () => {
+  it.each([
+    ["on the merge's head", sha("b"), null, null],
+    ["on the merge's head, by the platform, whose fix closed", sha("b"), { platform: true }, "f2"],
+    ["on a later head", sha("c"), null, "f2"],
+  ])("GivenAFixThatPushedNothing_%s_WhenAsked_ThenItsRetryIs", (_, headSha, failure, wanted) => {
+    const noPush = { cause: "no_change", reason: "r", retry: true };
+    const fixes = [
+      { id: "f2", failure, fixRun: { headSha, noPush } },
+      { id: "f1", fixRun: { headSha: sha("a"), mainRetryAt: "x", mainRetryHeadSha: sha("b") } },
+    ] as unknown as Run[];
+    expect(noPushRetryWanted(fixes, headSha)?.id ?? null).toBe(wanted);
   });
 });
 

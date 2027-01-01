@@ -24,7 +24,6 @@ function fix(
 function note(counted: Run[], over: Partial<FixCapNoteInput> = {}): string {
   return fixCapNote({
     number: 40,
-    cap: 2,
     names: ["ci"],
     behind: "",
     findings: "",
@@ -47,6 +46,12 @@ describe("fixCapNote (AI-996)", () => {
     expect(text).toBe(
       "checks still fail on PR #40 after 2 fix tasks (ci, e2e). Fix tasks, oldest first: (1) Fixed the type error in a.ts (2) Raised the timeout. No more fix tasks start for this PR. Proposed course: split the ticket; each fix task pushed a fix and the checks failed again, so the change is likely too big for one PR.",
     );
+  });
+
+  it("GivenAnUncountedRetryAfterMainWasFixed_WhenTheCapIsReached_ThenTheNoteStatesAllThreeThatRan", () => {
+    const text = note([fix(1, "One."), fix(2, "Two."), fix(3, "Three.")]);
+    expect(text).toContain("after 3 fix tasks (ci).");
+    expect(text).toContain("(1) One (2) Two (3) Three.");
   });
 
   it("GivenAFixTaskWithNoSummary_WhenTheNoteIsWritten_ThenItSaysThatAttemptLeftNoSummary", () => {
@@ -104,7 +109,6 @@ describe("fixCapNote (AI-996)", () => {
     (spent) => {
       const runs = [fix(1, "a".repeat(900)), fix(2, "short one"), fix(3, "b".repeat(400))];
       const text = note(runs, {
-        cap: 3,
         names: ["ci", "e2e", "security-review"],
         findings: " Open findings: Missing test.",
         spent,
@@ -147,11 +151,11 @@ describe("fixCapNote (AI-996)", () => {
 });
 
 describe("fixCapUse", () => {
-  it("GivenThreeFixesRetriedAfterMainFixedTheirTests_WhenCounted_ThenOnlyThePrsFirstTwoAreFree", () => {
-    const retried = (id: string) =>
-      ({ id, step: "fix", fixRun: { checks: ["ci"], mainRetryAt: "x" } }) as unknown as Run;
-    const fixes = [retried("f3"), retried("f2"), retried("f1")];
-    expect(fixCapUse(fixes.slice(1), false).used).toBe(0);
-    expect(fixCapUse(fixes, false).used).toBe(1);
+  it("GivenFixesRetriedAfterMainFixedTheirTests_WhenCounted_ThenOnlyThePrsFirstOneIsFree", () => {
+    const retried = (id: string, mainRetryAt: string | null = "x") =>
+      ({ id, step: "fix", fixRun: { checks: ["ci"], mainRetryAt } }) as unknown as Run;
+    const fixes = [retried("f3"), retried("f2"), retried("f1", null)];
+    expect(fixCapUse(fixes.slice(1), false).used).toBe(1);
+    expect(fixCapUse(fixes, false)).toEqual({ used: 2, cap: 2 });
   });
 });

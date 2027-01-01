@@ -80,7 +80,8 @@ import { headReviewsOf, type HeadReviews, type ReviewsFromMain } from "./review-
  *
  * AI-1529 (ADR-0765): a fix its failing tests stopped gets main merged into its PR once a later
  * merge to main changes such a test file (`main-fixed-checks.ts`); if the new head's checks still
- * fail, one more fix starts there. The stopped fix then isn't counted in the cap.
+ * fail, one more fix starts there. The PR's first such stopped fix isn't counted in the cap.
+ * AI-1547 (ADR-0780): a head whose fix already ran again on a stronger model gets it too.
  *
  * AI-1518 (ADR-0762): on a PR reviewed from the default branch, the failed reviews and their text
  * come from the control plane's record, never from a check or comment its own workflow can write.
@@ -496,7 +497,6 @@ export class CiFixRuns {
       const findings = previewFailureLine(preview) + findingsLine(reviews) + deferred;
       await this.flagCap(run, ticket, state, pr, {
         number: pr.number,
-        cap,
         names,
         findings,
         fixes,

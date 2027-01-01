@@ -20,6 +20,7 @@ import {
   otherHeadWaits,
   retryAfterPlatformFix,
 } from "../fix-no-push";
+import { mainRetryOf } from "../main-fixed-checks";
 import { dispatchCheckAt, queuedSoon } from "../dispatch-soon";
 import type { FixAfterPlatformFix } from "../platform-fix-waiters";
 import { mayFix } from "../fix-may-start";
@@ -89,10 +90,9 @@ function fixSpent(fixes: readonly Run[], headSha: string): string | null {
   if (fixes.some((f) => f.fixRun?.headSha === headSha)) {
     return " A fix task already ran on this head.";
   }
-  if (
-    fixes.filter((f) => !isReviewFix(f) && !freeMainRetry(f, fixes)).length >= MAX_FIX_RUNS_PER_PR
-  ) {
-    return ` No fix task started: the PR's ${MAX_FIX_RUNS_PER_PR} fix tasks are used up.`;
+  const ran = fixes.filter((f) => !isReviewFix(f));
+  if (ran.filter((f) => !freeMainRetry(f, fixes)).length >= MAX_FIX_RUNS_PER_PR) {
+    return ` No fix task started: the PR's fix tasks are used up (${ran.length} ran).`;
   }
   return null;
 }
@@ -310,6 +310,24 @@ export abstract class RunSecondRoutes extends RunCallbacks {
         runId: run.id,
         error: String(err),
       });
+      return false;
+    }
+  }
+
+  /**
+   * AI-1547: whether main fixing the failed tests may still start one more fix on the head `run`
+   * ran on, so its comment may say so (`mainRetryOf`). False when the fix tasks can't be read.
+   */
+  protected async mayFollowMain(run: Run): Promise<boolean> {
+    const record = run.fixRun;
+    if (!record || !run.ticketId) return false;
+    try {
+      const { buildRunId, headSha, pullRequest } = record;
+      const ticketRuns = await this.runs.listForTicket(run.projectId, run.ticketId);
+      const fixes = fixRunsOf(ticketRuns, buildRunId, buildRunId ? null : pullRequest);
+      return mainRetryOf(fixes, headSha)?.id === run.id;
+    } catch (err) {
+      log("WARNING", "retry after main is fixed unknown", { runId: run.id, error: String(err) });
       return false;
     }
   }

@@ -84,6 +84,19 @@ export function strongerModelMayCure(end: FixEnd, noPush: FixNoPush): boolean {
   return !failure.platform && MODEL_CAUSES.has(failure.cause);
 }
 
+/** Tiers above `fast`: only these may cure what the fast tier couldn't. */
+const STRONGER_THAN_FAST: ReadonlySet<Run["tier"]> = new Set(["frontier", "strong"]);
+
+/** AI-1507: whether `next` runs on a stronger tier and another model than `run`, on the fast tier. */
+export function stepsUp(
+  run: Pick<Run, "tier" | "route">,
+  next: Pick<Run, "tier" | "route">,
+): boolean {
+  return (
+    run.tier === "fast" && STRONGER_THAN_FAST.has(next.tier) && next.route.model !== run.route.model
+  );
+}
+
 /** Why the executor didn't push the change there was; null when there was none to push. */
 function refusalOf({ record, executorError, error }: FixEnd): string | null {
   if (executorError?.trim()) return executorError.trim();
@@ -133,14 +146,26 @@ const countedOn = (fixes: readonly Run[], headSha: string) =>
   fixes.filter((f) => f.fixRun?.headSha === headSha && !freePlatformStop(f, fixes));
 
 /**
+ * Whether `headSha` is the head made by merging main in after main fixed the tests that stopped
+ * the PR's fix task on an earlier head (AI-1529): a fix task there is that retry. Until the merge's
+ * head is known, any later head counts as it. `fixes`: the PR's, newest first.
+ */
+export function isMergedHead(fixes: readonly Run[], headSha: string): boolean {
+  const before = fixes.find((f) => f.fixRun?.headSha !== headSha)?.fixRun;
+  return !!before?.mainRetryAt && (before.mainRetryHeadSha ?? headSha) === headSha;
+}
+
+/**
  * The fix task on `headSha` that gets its one retry (`fixes`: the PR's, newest first): the only
  * one that counted on the head, ended with nothing pushed for a cause a retry can cure (for the
- * platform's fault: once its platform fix closed, `retryAfterPlatformFix`).
+ * platform's fault: once its platform fix closed, `retryAfterPlatformFix`). A fix task that was
+ * itself the retry after main was fixed gets only that last kind (AI-1547, ADR-0780).
  */
 export function noPushRetryWanted(fixes: readonly Run[], headSha: string): Run | null {
   const counted = countedOn(fixes, headSha);
   const [only] = counted;
-  return counted.length === 1 && only?.fixRun?.noPush?.retry ? only : null;
+  if (counted.length !== 1 || !only?.fixRun?.noPush?.retry) return null;
+  return isMergedHead(fixes, headSha) && !only.failure?.platform ? null : only;
 }
 
 /** Whether the build's PR already has a fix waiting on another head than `headSha`. */

@@ -298,45 +298,54 @@ describe("second routes", () => {
       expect(note).toContain("pushed ccccccc");
     });
 
-    it("GivenThePrsFixTasksAreUsedUp_WhenAStopIsReported_ThenItFlagsWithNoFixTask", async () => {
-      const pr = await agentPr(40, sha("a"));
-      await sync.defaultBranchMoved(projectId);
-      const [run] = await runsOf(pr.ticket.id, "sync");
-      const fixLike = run!.syncRun!;
-      for (let i = 0; i < MAX_FIX_RUNS_PER_PR; i++) {
-        const fix = await store.create({
-          projectId,
-          ticketId: pr.ticket.id,
-          step: "fix",
-          route: run!.route,
-          tier: run!.tier,
-          deadline: null,
-          prompt: "p",
-          maxTurns: 1,
-          attempt: 1,
-          retryOf: null,
-          fixRun: {
-            ...fixLike,
-            headSha: sha(String(i + 5)),
-            checks: ["ci"],
-            outcome: "not_fixed",
-            answerable: false,
-            pushedSha: null,
-            reason: null,
-          },
-        });
-        await store.update(
-          fix.id,
-          { status: "failed", executor: run!.executor, endedAt: now.toISOString() },
-          ["queued"],
+    it.each([
+      ["none uncounted", 0],
+      ["one uncounted after main was fixed (AI-1547)", 1],
+    ])(
+      "GivenThePrsFixTasksAreUsedUp_%s_WhenAStopIsReported_ThenItFlagsWithHowManyRan",
+      async (_, uncounted) => {
+        const pr = await agentPr(40, sha("a"));
+        await sync.defaultBranchMoved(projectId);
+        const [run] = await runsOf(pr.ticket.id, "sync");
+        const fixLike = run!.syncRun!;
+        for (let i = 0; i < MAX_FIX_RUNS_PER_PR + uncounted; i++) {
+          const fix = await store.create({
+            projectId,
+            ticketId: pr.ticket.id,
+            step: "fix",
+            route: run!.route,
+            tier: run!.tier,
+            deadline: null,
+            prompt: "p",
+            maxTurns: 1,
+            attempt: 1,
+            retryOf: null,
+            fixRun: {
+              ...fixLike,
+              headSha: sha(String(i + 5)),
+              checks: ["ci"],
+              outcome: "not_fixed",
+              answerable: false,
+              pushedSha: null,
+              reason: null,
+              mainRetryAt: i < uncounted ? now.toISOString() : null,
+            },
+          });
+          await store.update(
+            fix.id,
+            { status: "failed", executor: run!.executor, endedAt: now.toISOString() },
+            ["queued"],
+          );
+        }
+
+        await report(run!, { output: checksFailed });
+
+        expect(await runsOf(pr.ticket.id, "fix")).toHaveLength(MAX_FIX_RUNS_PER_PR + uncounted);
+        expect(await noteOf(pr.ticket.id)).toContain(
+          `fix tasks are used up (${MAX_FIX_RUNS_PER_PR + uncounted} ran)`,
         );
-      }
-
-      await report(run!, { output: checksFailed });
-
-      expect(await runsOf(pr.ticket.id, "fix")).toHaveLength(MAX_FIX_RUNS_PER_PR);
-      expect(await noteOf(pr.ticket.id)).toContain("fix tasks are used up");
-    });
+      },
+    );
 
     it("GivenTheMergeChangesToolingFiles_WhenAStopIsReported_ThenItFlagsWithNoFixTask", async () => {
       const pr = await agentPr(40, sha("a"));

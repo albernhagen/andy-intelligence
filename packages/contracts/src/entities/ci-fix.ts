@@ -13,7 +13,8 @@ import { stoppedChecksFields } from "./sync";
  */
 
 /**
- * Fix runs per PR for failed CI checks that reached the executor, ever (ADR-0028).
+ * Fix runs per PR for failed CI checks that reached the executor, ever (ADR-0028). One more isn't
+ * counted: the PR's first retry after main fixed its failing tests (ADR-0780).
  * @public Used by @andy/domain through `exports.gen.ts`, which knip doesn't follow.
  */
 export const MAX_FIX_RUNS_PER_PR = 2;
@@ -165,7 +166,8 @@ export const FixRunRecord = z.object({
   ...stoppedChecksFields,
   /**
    * AI-1529 (ADR-0765): when its PR got main merged in after main changed the tests that stopped
-   * this run. The run then uses none of the PR's fix runs, and the next fix run is its one retry.
+   * this run. The next fix run is its one retry. The PR's first run with this set uses none of the
+   * PR's fix runs (ADR-0780).
    */
   mainRetryAt: Timestamp.nullable().optional(),
   /** AI-1529: the head that merge made, once its checks finished; no fix there gets that retry. */
