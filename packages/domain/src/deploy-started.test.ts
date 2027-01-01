@@ -1,4 +1,5 @@
 import {
+  InMemoryDeploymentStore,
   InMemoryWatchdogQueue,
   InMemoryWorkTracker,
   type CodeHostEvent,
@@ -45,6 +46,9 @@ const merged: Extract<CodeHostEvent, { kind: "pull_request" }> = {
   } satisfies PullRequest,
 };
 
+/** Workflow texts here are JSON, which is YAML: the real parser is wired in by apps/api. */
+const workflow = (on: unknown) => JSON.stringify({ on, jobs: {} });
+
 describe("a merge that started no deploy (AI-1516)", () => {
   const FILE = "deploy-prod.yml";
   const sha = (c: string) => c.repeat(40);
@@ -57,22 +61,53 @@ describe("a merge that started no deploy (AI-1516)", () => {
   let clock: number;
   /** What GitHub answers per merge commit; a commit not listed has no run. */
   let runs: Map<string, boolean | null | Error>;
+  /** The named workflow's text as GitHub has it; null: no such file. */
+  let file: string | null | Error;
+  /** Which merge commits a deployed commit contains; null: GitHub can't say. */
+  let contains: Map<string, string[] | null>;
+  let deployments: InMemoryDeploymentStore;
   const hasWorkflowRun = vi.fn(async (_repo: string, _workflow: string, commit: string) => {
     const answer = runs.get(commit) ?? (runs.has(commit) ? null : false);
     if (answer instanceof Error) throw answer;
     return answer;
   });
 
+  const readFile = vi.fn(async (_repo: string, _path: string, _ref: string) => {
+    if (file instanceof Error) throw file;
+    return file;
+  });
+  const host = {
+    hasWorkflowRun,
+    readFile,
+    getRepo: async (fullName: string) => ({
+      fullName,
+      defaultBranch: "main",
+      private: false,
+      url: `https://github.com/${fullName}`,
+    }),
+    headContains: async (_repo: string, head: string, base: string) => {
+      const held = contains.get(head);
+      return held === null ? null : (held ?? []).includes(base);
+    },
+  };
+
   beforeEach(async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
     hasWorkflowRun.mockClear();
+    readFile.mockClear();
     runs = new Map();
+    file = workflow({ push: { branches: ["main"], paths: ["src/**"] }, workflow_dispatch: null });
+    contains = new Map();
+    deployments = new InMemoryDeploymentStore();
     clock = Date.parse("2026-12-31T12:00:00.000Z");
     const now = () => new Date(clock);
     tracker = new InMemoryWorkTracker(now);
     queue = new InMemoryWatchdogQueue();
     checks = new VerifyingChecks(tracker, queue, now).checkDeployStartsWith(
-      new DeployStartCheck(tracker, { hasWorkflowRun }, () => service, now),
+      new DeployStartCheck(tracker, host, () => service, now, {
+        deployments,
+        parseYaml: JSON.parse,
+      }),
     );
     service = new TicketService(tracker, null, null, now, null, undefined, (t) =>
       t.stage === "verifying" ? checks.entered(t) : Promise.resolve(),
@@ -94,6 +129,24 @@ describe("a merge that started no deploy (AI-1516)", () => {
     return t;
   }
   const reload = async (t: Ticket) => (await tracker.getTicket(project.id, t.id))!;
+  /** Records a finished deploy of `gitSha`, started `ms` after the merge. */
+  async function deployed(gitSha: string, status: "succeeded" | "failed", ms: number) {
+    const at = new Date(Date.parse("2026-12-31T12:00:00.000Z") + ms).toISOString();
+    await deployments.recordRun({
+      projectId: project.id,
+      environment: "prod",
+      imageDigest: null,
+      gitSha,
+      kind: "deploy",
+      status,
+      startedAt: at,
+      finishedAt: at,
+      actor: "system",
+      previousDeploymentId: null,
+      url: null,
+      runUrl: `https://github.com/${merged.repo}/actions/runs/${gitSha.slice(0, 1)}`,
+    });
+  }
   /** Delivers every check due `ms` after the merge; their outcomes. */
   async function deliver(ms: number) {
     clock = Date.parse("2026-12-31T12:00:00.000Z") + ms;
@@ -169,6 +222,54 @@ describe("a merge that started no deploy (AI-1516)", () => {
     expect(await deliver(DEPLOY_START_MS)).toEqual(["superseded"]);
     expect((await reload(t)).stage).toBe("verifying");
     expect(hasWorkflowRun).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["is started by hand only", workflow({ workflow_dispatch: null })],
+    ["starts after another one", workflow({ workflow_run: { workflows: ["CI"] } })],
+    ["runs on pushes to another branch", workflow({ push: { branches: ["release"] } })],
+    ["runs on tag pushes only", workflow({ push: { tags: ["v*"] } })],
+    ["has no such file", null],
+    ["isn't YAML", "on: ["],
+    ["can't be read", new Error("API rate limit")],
+  ])("GivenTheWorkflow %s, WhenNoRun, ThenTheTwoHourCheckDecides", async (_w, text) => {
+    const t = await mergedTicket();
+    file = text;
+    expect(await deliver(DEPLOY_START_MS)).toEqual(["deploy_unknown"]);
+    expect(await reload(t)).toMatchObject({ stage: "verifying", needsAttention: false });
+    expect(await deliver(VERIFYING_NEEDS_YOU_MS)).toEqual(["flagged"]);
+  });
+
+  it("GivenNoRun_WhenChecked_ThenTheNamedWorkflowIsReadAtTheMergeCommit", async () => {
+    await mergedTicket();
+    await deliver(DEPLOY_START_MS);
+    expect(readFile.mock.calls).toEqual([[merged.repo, `.github/workflows/${FILE}`, sha("1")]]);
+  });
+
+  it.each(["succeeded", "failed"] as const)(
+    "GivenARecordedDeployThat %s AndContainsTheCommit, WhenChecked, ThenItStays",
+    async (status) => {
+      const t = await mergedTicket();
+      await deployed(sha("9"), status, 60_000);
+      contains.set(sha("9"), [sha("1")]);
+      expect(await deliver(DEPLOY_START_MS)).toEqual(["deploying"]);
+      expect(await reload(t)).toMatchObject({ stage: "verifying", needsAttention: false });
+    },
+  );
+
+  it("GivenARecordedDeployWithoutTheCommit_WhenChecked_ThenDone", async () => {
+    const t = await mergedTicket();
+    await deployed(sha("8"), "succeeded", 60_000);
+    expect(await deliver(DEPLOY_START_MS)).toEqual(["no_deploy"]);
+    expect((await reload(t)).stage).toBe("done");
+  });
+
+  it("GivenGitHubCantSayWhetherADeployContainsTheCommit_WhenChecked_ThenItStays", async () => {
+    const t = await mergedTicket();
+    await deployed(sha("9"), "failed", 60_000);
+    contains.set(sha("9"), null);
+    expect(await deliver(DEPLOY_START_MS)).toEqual(["deploy_unknown"]);
+    expect((await reload(t)).stage).toBe("verifying");
   });
 
   it("GivenACloudRunProject_WhenItsPullRequestMerges_ThenOnlyTheTwoHourCheckIsQueued", async () => {
